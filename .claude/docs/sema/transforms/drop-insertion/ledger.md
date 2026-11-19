@@ -320,10 +320,19 @@ each file the verdict they conclude through `Walker::file_displaced_store`:
 | the field is not proven sole-held, or the element place is not proven owned | `Leaks { DisplacedValueShared }` | `Leaked` |
 | the place cannot be read twice, the store is a block's value, or whether an earlier store ran is unknown | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
 
-A store that displaces nothing (a constructor's first store, a slot whose elements own
-nothing) files nothing. Only the stores a reclaim examined are in the table: there is no
-floor of "every store of an owning type has a verdict" yet, and a local reassignment
-that no reclaim releases files nothing either.
+### The floor: every store onto an owning target has a verdict
+
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/decision/store_sites.rs` reads, before the walk rewrites the body, the assignments whose
+value type `ReclaimableTypes::admits` (an owned object, a dynamic array, a trait object, a
+struct with a teardown, an enum with an owning payload, a nullable of one). A scalar, a
+`string` and a counted handle are not sites: their discipline is balance or none.
+
+At the end of the walk a store no reclaim filed for is filed `Leaks { DisplacedUnexamined }`
+and the table is closed against the allocation sites and the store sites together. The
+reason names what is true of every such store: a store into a slot nothing wrote (a
+constructor's first store) displaces nothing, and any other leaves its old value
+unreleased. `AXLE_OWNERSHIP_AUDIT` lists them, so a reclaim that learns to examine a shape
+shrinks the list; a store a reclaim filed as `Unproven` is an internal error.
 
 ### The floor: every owned allocation has a verdict
 

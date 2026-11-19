@@ -6,20 +6,24 @@
 //! Exit: the site has one filed decision; a second filing of the same site is an
 //! internal error carrying the allocation's span.
 
+use std::collections::HashMap;
 use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::{
     AllocEscape, HirExpr, HirExprKind, HirFunction, HirNodeId, HirVariableDecl, LocalId,
 };
-use axle_sema_kernel::ownership::decide::{decide, DepartureKind, Filed};
+use axle_sema_kernel::ownership::decide::{decide, DepartureKind, Filed, LeakReason};
 
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
-use crate::hir_passes::memory::drop_insertion::decision::facts::{counted_site, frame_site};
+use crate::hir_passes::memory::drop_insertion::decision::facts::{
+    counted_site, displaced_leaked_site, frame_site,
+};
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::{Handover, HeapSite};
 use crate::hir_passes::memory::drop_insertion::decision::sites::{AllocationSites, SiteTier};
+use crate::hir_passes::memory::drop_insertion::decision::store_sites::StoreSites;
 use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
@@ -144,12 +148,14 @@ impl Walker<'_> {
 
     /// End of the walk: file what the tier or the position of each site fixes,
     /// report the table when the audit is on, then close it against every
-    /// allocation of the body. A site with no verdict and a refused verdict are
-    /// internal errors at the allocation.
+    /// allocation of the body and every store onto an owning target. A site with
+    /// no verdict and a refused verdict are internal errors at the allocation or
+    /// the store.
     pub(in super::super) fn close_site_decisions(
         &mut self,
         f: &HirFunction,
         sites: &AllocationSites,
+        stores: &StoreSites,
     ) {
         for site in sites.iter() {
             if self.decisions.get(site.id).is_some() {
@@ -159,8 +165,19 @@ impl Walker<'_> {
                 self.file_site_decision(site.id, &facts, site.span);
             }
         }
+        for store in stores.iter() {
+            if self.decisions.get(store.node).is_none() {
+                let facts = displaced_leaked_site(LeakReason::DisplacedUnexamined);
+                self.file_site_decision(store.node, &facts, store.span);
+            }
+        }
         release_audit::report_decisions(f, &self.decisions);
-        let closed = mem::take(&mut self.decisions).close(sites.ids());
+        let store_spans: HashMap<HirNodeId, Span> = stores
+            .iter()
+            .map(|store| (store.node, store.span))
+            .collect();
+        let closed = mem::take(&mut self.decisions)
+            .close(sites.ids().into_iter().chain(store_spans.keys().copied()));
         let spans = sites.spans();
         for id in closed.missing {
             if let Some(span) = spans.get(&id) {
@@ -169,7 +186,8 @@ impl Walker<'_> {
             }
         }
         for (id, reason) in closed.refused {
-            if let Some(span) = spans.get(&id) {
+            let span = spans.get(&id).or_else(|| store_spans.get(&id));
+            if let Some(span) = span {
                 self.errors.push(SemanticError::allocation_release_refused(
                     reason.describe(),
                     *span,

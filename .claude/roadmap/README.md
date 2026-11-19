@@ -65,7 +65,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
 | `§714` | Le codegen décide encore là où il devrait lire (reste du lot A) | [`refactor.md`](refactor.md) |
-| `§716` | Le plancher des stockages reste à construire (reste du lot D) | [`refactor.md`](refactor.md) |
+| `§716` | Des stockages qu'aucune récupération n'examine (reste du lot D) | [`refactor.md`](refactor.md) |
 | `§718` | Les analyses ont encore des questions S2 tranchées à plusieurs endroits (reste du lot E) | [`refactor.md`](refactor.md) |
 | `§735` | Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne | [`bugs.md`](bugs.md) |
 | `§737` | Les éléments d'un tableau d'objets réassigné ou possédé en paramètre fuient | [`bugs.md`](bugs.md) |

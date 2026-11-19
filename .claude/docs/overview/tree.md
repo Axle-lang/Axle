@@ -694,18 +694,18 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                1071  [test]
     transfers.rs                             324
-  ownership/                                2767  (24 fichiers)
+  ownership/                                2770  (24 fichiers)
     backing.rs                               319
     close.rs                                  96
     mod.rs                                    53
     reach.rs                                 118
     resource.rs                              247
     sharing.rs                               244
-    decide/                                  807  (8 fichiers)
+    decide/                                  810  (8 fichiers)
       claims.rs                               79
       facts.rs                               136
       mod.rs                                  49
-      release.rs                             167
+      release.rs                             170
       retention.rs                           161
       rules.rs                               141
       table.rs                                74

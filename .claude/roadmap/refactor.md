@@ -2741,7 +2741,7 @@ sont jugés : chaque défaut va dans le sens sûr.
 **Garde** : un test IR vu rouge par point ; une règle `axle_internal_lint` quand la
 forme est interdisable mécaniquement.
 
-## §716. Le plancher des stockages reste à construire (reste du lot D) 🟡
+## §716. Des stockages qu'aucune récupération n'examine (reste du lot D) 🟡
 
 Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`.
 Fait : G4 (un paramètre `own` adopté est nommé par son local d'entrée), G2 (§709 : une lecture
@@ -2759,11 +2759,15 @@ drapeau de la valeur) et G.5 (le kernel porte
 `Escape::Displaced` / `ReleaseOwner::StoreReclaims` ; les récupérations d'un champ, d'un élément
 et d'un local déposent leur verdict dans la `DecisionTable`, au nœud du stockage).
 
+Le plancher des stockages est posé (`decision/store_sites.rs`) : tout stockage dont la valeur est de
+type possédant porte un verdict, et celui qu'aucune récupération n'a examiné est déposé
+`Leaks { DisplacedUnexamined }`, listé par `AXLE_OWNERSHIP_AUDIT`.
+
 Reste, dans l'ordre :
 
 | Étape | Objet | Ce qu'il faut construire |
 |---|---|---|
-| G.5b | le plancher des stockages | un `StoreSites::of(body)` (comme `AllocationSites`) des affectations dont la cible est de type possédant, fermé contre la table : un stockage sans verdict est une erreur interne. Les trois récupérations ne déposent aujourd'hui que ce qu'elles ont examiné ; un stockage de local qu'aucune récupération ne libère ne dépose rien. Les récupérations concluent puis déposent : elles ne lisent pas encore la décision déposée |
+| G.5c | vider `DisplacedUnexamined` | les stockages que le plancher classe ainsi sont, au sondage du corpus `compile_pass`, le premier stockage d'un constructeur dans un champ (rien n'est déplacé) et la réaffectation d'un local qu'aucune récupération n'admet (`a ??= x`, un local nullable). Faire examiner la première forme par `written_fields` (verdict « rien déplacé »), la seconde par `local_reclaim`, puis faire de ce résidu une erreur interne. Les récupérations concluent puis déposent : elles ne lisent pas encore la décision déposée |
 
 Restent retenus par §696 : un store dans un ensemble d'alias sous une branche ou deux fois, et un
 ensemble lâché à la main qui reçoit un store (`hand_release` réarme par nom, pas par support).
@@ -2771,7 +2775,7 @@ ensemble lâché à la main qui reçoit un store (`hand_release` réarme par nom
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.
 
-Décideurs encore hors du centre après G.5b : transfert côté tâche (`ArgHandover`),
+Décideurs encore hors du centre après G.5c : transfert côté tâche (`ArgHandover`),
 jointure et résultat de thread, `refcount_balance` / `object_sharing`,
 `string_reclaim`, destructeur par type.
 

@@ -1191,7 +1191,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              50905  (306 fichiers)
+  hir_passes/                              51021  (307 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1287,7 +1287,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                30582  (194 fichiers)
+    memory/                                30698  (195 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1299,15 +1299,15 @@ src/
       ptr_offset.rs                          259
       refcount_balance.rs                    444
       retention.rs                            75
-      drop_insertion/                      20432  (126 fichiers)
+      drop_insertion/                      20548  (127 fichiers)
         awaited_tests.rs                     190  [test]
-        driver.rs                            131
+        driver.rs                            141
         exit_paths_tests.rs                  871  [test]
         exit_scene.rs                        293  [test]
         mod.rs                                90
         test_support.rs                      185  [test]
         tests.rs                            2032  [test]
-        bindings/                           4656  (27 fichiers)
+        bindings/                           4650  (27 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      243
           caller_owned_params.rs             148
@@ -1328,7 +1328,7 @@ src/
           parked_locals.rs                   243
           reclaimable_ty.rs                  103
           sole_use_temps.rs                  146
-          split_store.rs                     141
+          split_store.rs                     135
           surrendered_scrutinees.rs           66
           transferred.rs                      90
           flag_candidates/                   528  (4 fichiers)
@@ -1336,11 +1336,12 @@ src/
             mod.rs                            54
             scan.rs                          373
             tests.rs                         328  [test]
-        decision/                            555  (5 fichiers)
+        decision/                            635  (6 fichiers)
           facts.rs                            89
           heap_site.rs                       111
-          mod.rs                              46
+          mod.rs                              49
           sites.rs                           196
+          store_sites.rs                      77
           table.rs                           113
         elements/                           2240  (11 fichiers)
           binding_life.rs                    172
@@ -1418,8 +1419,8 @@ src/
           unwind_reach.rs                    185
           unwind_stamp.rs                     46
           unwind_withheld.rs                  95
-        walk/                               4229  (19 fichiers)
-          block_tail.rs                      364
+        walk/                               4261  (19 fichiers)
+          block_tail.rs                      377
           branch_owner.rs                    122
           decl.rs                            433
           element_store.rs                   226
@@ -1432,8 +1433,8 @@ src/
           mod.rs                              24
           return_exit.rs                      82
           rewrite.rs                         178
-          site_decision.rs                   201
-          stmt.rs                            314
+          site_decision.rs                   219
+          stmt.rs                            315
           terminates.rs                       32
           throw_exit.rs                       73
           walker.rs                          446

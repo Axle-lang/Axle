@@ -119,6 +119,9 @@ pub enum LeakReason {
     /// statement list of its own body, so whether the store ran before a given
     /// raise is not known.
     FieldWrittenOffSpine,
+    /// No reclaim examined the value the store displaces. A store into a slot
+    /// nothing wrote displaces none; any other leaves its old value unreleased.
+    DisplacedUnexamined,
 }
 
 /// Why a site is refused rather than answered.

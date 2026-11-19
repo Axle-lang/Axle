@@ -768,15 +768,15 @@ fn main() : i32 {
 **Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
 `allocs=3 frees=0`.
 
-**Cause** : `pick` possède `items` et rend un de ses éléments. Libérer le tableau libérerait
-l'objet rendu, si bien que la rétention de sortie (`walk/exit_retention`) retient tout le
-tableau ; personne ne libère le tampon ni les autres éléments. Le même retour d'un élément
-`string` part en copie (`string_acquire/owned_arrays`) et le tableau est libéré ; un objet ne
-se copie pas.
+**Cause** : le retour d'un élément n'est qu'une des formes de §737. Un paramètre `own items :
+Item[]` dont le corps lit seulement `items[0].v` libère déjà le tampon sans les objets : la
+preuve de propriété des éléments (`sole_object_owners`) n'admet pas un tampon reçu en
+paramètre, donc la libération est un `FreeArray` sans parcours. La rétention de sortie
+(`walk/exit_retention`) retient en plus tout le tableau quand le corps rend un élément.
 
-**Piste** : prendre l'élément avant de libérer : lire l'emplacement dans un temporaire, le
-remettre à zéro (le démontage par emplacement saute un emplacement nul), puis libérer le
-tableau entier et rendre le temporaire.
+**Piste** : après §737 (les éléments d'un paramètre `own` prouvés uniques), prendre l'élément
+avant de libérer : lire l'emplacement dans un temporaire, le remettre à zéro (le démontage par
+emplacement saute un emplacement nul), libérer le tableau entier, rendre le temporaire.
 
 **Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
 `alloc_balanced`.

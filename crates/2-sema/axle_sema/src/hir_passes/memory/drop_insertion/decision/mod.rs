@@ -11,8 +11,10 @@
 //! `decide` answers, and [`SiteDecisions`](table::SiteDecisions) files the
 //! answer under the site, so a second answer for one site is refused. At the end
 //! of the walk the table is closed against [`sites`], every owned allocation of
-//! the body: a site with no verdict, and a verdict that is a refusal, are
-//! internal errors with the allocation's span.
+//! the body, and [`store_sites`], every store onto an owning target: a site with
+//! no verdict, and a verdict that is a refusal, are internal errors with the span
+//! of the allocation or the store. A store no reclaim examined is filed as a
+//! declared leak (`LeakReason::DisplacedUnexamined`).
 //!
 //! # Entry / exit invariants
 //!
@@ -30,6 +32,7 @@
 pub(super) mod facts;
 pub(super) mod heap_site;
 pub(super) mod sites;
+pub(super) mod store_sites;
 pub(super) mod table;
 
 use axle_hir::{HirNodeId, LocalId};
