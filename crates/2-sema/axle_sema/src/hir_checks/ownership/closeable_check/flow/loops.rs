@@ -11,7 +11,8 @@ use std::mem;
 
 use axle_hir::HirExpr;
 use axle_hir_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
-use axle_sema_kernel::dataflow::{self, loop_jumps::Jump};
+use axle_sema_kernel::dataflow;
+use axle_sema_kernel::dataflow::loop_jumps::{Jump, Recorded};
 
 use super::{Path, Walk};
 
@@ -128,7 +129,10 @@ impl Walk<'_> {
         let handler_floor = target.payload.handler_floor;
         let view = self.path_after_finally(handler_floor);
         self.report_held(&view, frame_floor);
-        let _ = self.loops.record(jump, view);
+        match self.loops.record(jump, view) {
+            // `innermost` answered above, so the jump has a loop to leave.
+            Recorded::InLoop | Recorded::OutsideEveryLoop => {}
+        }
         self.path.diverge();
     }
 }

@@ -25,7 +25,7 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::result_sources::ResultSources;
-use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};
+use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps, Recorded};
 
 use super::binders::ScrutineeOwnedBinders;
 use super::element_views::plain_binding;
@@ -153,15 +153,14 @@ impl<'a> Tracker<'a> {
         }
     }
 
-    /// A `break`: the state here reaches the loop's exit, and the path ends.
-    pub(super) fn leave_by_break(&mut self, state: &mut State) {
-        let _ = self.loop_jumps.record(Jump::Break, state.clone());
-        state.leave_path();
-    }
-
-    /// A `continue`: the state here reaches the loop's latch, and the path ends.
-    pub(super) fn leave_by_continue(&mut self, state: &mut State) {
-        let _ = self.loop_jumps.record(Jump::Continue, state.clone());
+    /// A `break` or `continue`: the state here reaches the innermost loop's
+    /// exit or latch, and the path ends.
+    pub(super) fn leave_by(&mut self, jump: Jump, state: &mut State) {
+        match self.loop_jumps.record(jump, state.clone()) {
+            // A jump outside every loop is refused by `break_continue`; the path
+            // ends here either way.
+            Recorded::InLoop | Recorded::OutsideEveryLoop => {}
+        }
         state.leave_path();
     }
 

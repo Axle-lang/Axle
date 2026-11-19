@@ -8,6 +8,7 @@ use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
 use axle_hir_facts::cfg::loop_parts::LoopParts;
 
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
+use axle_sema_kernel::dataflow::loop_jumps::Jump;
 
 use super::branches::walk_loop_fixpoint;
 use super::expr::walk_expr;
@@ -137,8 +138,8 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         }
 
         // ── Exception / concurrency / cleanup flow ────────────────
-        HirStmtKind::Break => t.leave_by_break(state),
-        HirStmtKind::Continue => t.leave_by_continue(state),
+        HirStmtKind::Break => t.leave_by(Jump::Break, state),
+        HirStmtKind::Continue => t.leave_by(Jump::Continue, state),
         HirStmtKind::Throw(thr) => {
             walk_expr(t, &thr.value, state);
             reject_escaping_binder(t, &thr.value, stmt.span, state);
