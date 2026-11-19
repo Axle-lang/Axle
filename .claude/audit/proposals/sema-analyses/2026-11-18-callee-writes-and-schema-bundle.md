@@ -4,7 +4,7 @@ liants de motif) ont atterri. Reste B4, le passage au schéma 85 (`check: Stampe
 `may_throw` supprimé) : il touche aussi `drop_insertion/walk/inline_elements.rs` (un littéral
 `HirIndexExpr`), une soixantaine de fixtures de test, le re-pin d'`ffi_symbols`, et des écrivains
 que le tableau de provenance ci-dessous oublie (`access_grp/lvalue.rs`, `mem/collections.rs`,
-`value_gestures/array_copy.rs`, `copy_source.rs`). Section 1 (§718 ligne 5c) en cours.
+`value_gestures/array_copy.rs`, `copy_source.rs`). Section 1 (§718 ligne 5c) est faite : A1 à A6 ont atterri, le résumé d'écriture est le seul décideur de « cet appel touche-t-il la mémoire de l'appelant ». Une sonde sur le corpus a montré que l'ancienne marche du hoist admettait à tort un appelé qui écrase un paramètre `mut` struct en entier ; le résumé le refuse.
 
 # Design — §718 row 5c (one write summary) and the schema-bump bundle (§717-4, §718-3, §718-7)
 

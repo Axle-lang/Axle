@@ -2782,15 +2782,8 @@ jointure et résultat de thread, `refcount_balance` / `object_sharing`,
 **Garde** : corpus vert à chaque étape, échantillons `-O 0 --alloc-stats` et `-O 2`,
 marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
 
-## §718. Les analyses ont encore des questions S2 tranchées à plusieurs endroits (reste du lot E) 🟠
 
-Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`. Reste du lot : les
-S1 sont corrigés, il reste les moteurs uniques des questions S2 et la provenance des
-verdicts de bornes. Modèle à généraliser : `Stamped<DivGuard>` (plusieurs écrivains, un
-seul mécanisme, provenance enregistrée).
 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
-| 5c | « cet appel touche-t-il la mémoire de l'appelant » : le résumé `HirFunction::writes_when_called` (`CalleeWrites`, `axle_hir_facts::call::writes`, lignes `callee_writes` / `callee_writes_final`) existe et la barrière de champs relationnelle le lit. Restent deux lecteurs sur leur propre règle : `preserves_caller_locals` (`call_effects.rs`, arguments tous scalaires et appelé qui ne lève pas, aveugle au résumé, y compris dans sa reprise `call_effects_post_fault`), et le hoist des bornes (`loop_bounds_hoist/callee_stores.rs` et le point fixe de `stable_callees.rs`, sa propre marche du corps) | A5 : `preserves_caller_locals` devient une méthode de `CallEffectPass` qui garde les caches sur un appel résumé `Nothing`, même avec des arguments pointeurs, si l'appelé ne lève pas ; un test par le front (`lenOf` / `poke`). A6 : `StableCallees::of` lit le résumé (`Nothing` et `ScalarStores`, créneaux versés comme écritures de la boucle), puis `callee_stores.rs`, `Body` / `derive` / `grow_fixpoint`, `RegionFacts::callees` et le test de migration d'A3 sont supprimés ; `effects.md:35` dit encore que `purity` et `stable_callees` ne se lisent pas. Plan : `.claude/audit/proposals/sema-analyses/` | S1/S3 |
 
-**Garde** : un test d'accord sur le corpus avec plancher de non-vacuité par fait.

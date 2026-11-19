@@ -381,9 +381,9 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43557  (305 fichiers)
+  hir_analyses/                            43437  (305 fichiers)
     mod.rs                                   145
-    schedule.rs                              420
+    schedule.rs                              422
     schedule_bounds.rs                       127
     schedule_row.rs                           94
     abi/                                    1206  (7 fichiers)
@@ -573,9 +573,10 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2876  (21 fichiers)
+    effects/                                2906  (22 fichiers)
       arena_usage.rs                          47
-      call_effects.rs                        448
+      call_effects.rs                        408
+      call_effects_tables.rs                  69
       callee_writes.rs                        48
       cold_fn.rs                             226
       error_numbering.rs                      33
@@ -583,7 +584,7 @@ src/
       failure_record_tests.rs                132  [test]
       hash_key_usage.rs                       94
       may_throw.rs                           332
-      mod.rs                                  25
+      mod.rs                                  26
       nofree.rs                              248
       purity.rs                              362
       tail_call.rs                           125
@@ -624,25 +625,24 @@ src/
         tests.rs                             578  [test]
       len_source/                              0  (1 fichiers)
         tests.rs                             488  [test]
-    loops/                                  4534  (34 fichiers)
+    loops/                                  4382  (33 fichiers)
       loop_shape.rs                          106
       mod.rs                                  18
       short_trip.rs                          221
       trip_count.rs                          157
       unpredictable_branch.rs                 72
-      loop_bounds_hoist/                    2720  (16 fichiers)
+      loop_bounds_hoist/                    2568  (15 fichiers)
         base.rs                              190
         bound_invariance.rs                   86
-        callee_stores.rs                      64
         exactness.rs                          72
         groups.rs                            366
         keys.rs                              164
-        mod.rs                                69
+        mod.rs                                68
         nest.rs                              418
-        run.rs                               203
-        scan.rs                              250
+        run.rs                               202
+        scan.rs                              243
         sites.rs                             243
-        stable_callees.rs                    192
+        stable_callees.rs                    113
         unconditional.rs                     222
         verdict.rs                            87
         writes.rs                             94
@@ -1567,7 +1567,7 @@ src/
       mod.rs                                 321
       ops.rs                                  45
       stmt.rs                                408
-  tests/                                   20185  (78 fichiers)  [test]
+  tests/                                   20223  (78 fichiers)  [test]
     accessor_coalesce.rs                     276
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1593,7 +1593,7 @@ src/
     local_generation.rs                      208
     local_nullability.rs                     402
     loop_hoist_displaced.rs                  434
-    loop_hoist_purity.rs                     379
+    loop_hoist_purity.rs                     417
     match_scrutinee_release.rs                86
     method_return_summary.rs                 377
     mod.rs                                   240

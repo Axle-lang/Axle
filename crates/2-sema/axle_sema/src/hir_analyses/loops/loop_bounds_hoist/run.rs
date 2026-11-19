@@ -36,13 +36,12 @@ use crate::hir_analyses::relational::proven_nonneg_locals;
 /// codegen. So the stdlib collections DO get the elision — just on the instance,
 /// never the template.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut facts = ProgramFacts {
+    let facts = ProgramFacts {
+        stable: StableCallees::of(program),
         methods: program.method_functions().collect(),
         families: super::writes::ClassFamilies::of(program),
         trait_rows: TraitRows::of(program),
-        ..ProgramFacts::default()
     };
-    StableCallees::derive(program, &mut facts);
     // `super::groups::hoist` splices cloned bounds, bases and receivers into the
     // prechecks; it re-stamps them from this allocator to keep node ids unique
     // program-wide (I-SEMA-5).

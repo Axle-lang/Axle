@@ -330,6 +330,44 @@ fn test_loop_hoist_call_to_a_callee_that_reassigns_an_array_field_keeps_the_guar
     assert_eq!(touches.guards, vec![BoundsCheckPolicy::Elided]);
 }
 
+/// A `mut` struct parameter is the caller's value, so `h = Holder { .. }`
+/// re-points the array `h.data[i]` indexes. The twin stores a scalar field
+/// beside it and hoists, so the refusal is the whole-value store.
+#[test]
+fn test_loop_hoist_call_that_overwrites_a_struct_parameter_whole_keeps_the_guard() {
+    let walk = |callee: &str| {
+        hoist(
+            &format!(
+                "struct Holder {{ data : i32[]; hits : i32; }}\n\
+                 fn overwrite(mut h : Holder) : i32 {{\n\
+                     h = Holder {{ data : [1, 2, 3, 4], hits : 0 }};\n\
+                     return 0;\n\
+                 }}\n\
+                 fn touch(mut h : Holder) : i32 {{\n\
+                     h.hits = h.hits + 1;\n\
+                     return 0;\n\
+                 }}\n\
+                 fn walk(mut h : Holder, n : i32) : i32 {{\n\
+                     let mut t : i32 = 0;\n\
+                     for (i of 0..n) {{\n\
+                         t = t + h.data[i];\n\
+                         {callee}(h);\n\
+                     }}\n\
+                     return t;\n\
+                 }}\n"
+            ),
+            "walk",
+        )
+    };
+    let overwrites = walk("overwrite");
+    assert!(overwrites.prechecks.is_empty());
+    assert_eq!(overwrites.guards, vec![BoundsCheckPolicy::Checked]);
+
+    let touches = walk("touch");
+    assert_eq!(touches.prechecks.len(), 1);
+    assert_eq!(touches.guards, vec![BoundsCheckPolicy::Elided]);
+}
+
 /// A callee with a loop may never return, and the precheck traps before an
 /// iteration the program might not reach: only a callee proven to return is
 /// admitted. Direct recursion is the same refusal.

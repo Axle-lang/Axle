@@ -9,6 +9,7 @@
 
 pub(crate) mod arena_usage;
 pub(crate) mod call_effects;
+mod call_effects_tables;
 pub(crate) mod callee_writes;
 pub(crate) mod cold_fn;
 pub(crate) mod error_numbering;

@@ -34,9 +34,9 @@
 //!     ([`scan::BodyScan`]).
 //!
 //! A call is exempt only on a verdict: a pure builtin / SIMD call, or a callee
-//! in [`stable_callees::StableCallees`] — one that cannot free, reallocate or
-//! re-point an array, cannot store through a pointer, stores only scalars, lets
-//! no exception out and always returns or traps. The callee is the function
+//! in [`stable_callees::StableCallees`] — one whose write summary frees,
+//! reallocates and re-points nothing, stores only scalars, lets no exception
+//! out and always returns or traps. The callee is the function
 //! the target names: a free function, a method (class dispatch is static, so a
 //! `Method` target is one body), or every implementer of a trait slot, all of
 //! which must be stable. Anything else keeps its guards
@@ -49,7 +49,6 @@
 
 mod base;
 mod bound_invariance;
-mod callee_stores;
 mod exactness;
 mod groups;
 mod keys;

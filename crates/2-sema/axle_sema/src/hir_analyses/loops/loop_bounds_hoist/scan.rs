@@ -16,8 +16,8 @@ use std::collections::HashSet;
 use axle_hir::builtins::builtin_writes_caller_memory;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FieldSlot, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt,
-    HirStmtKind, LocalId, NodeEffect, StmtSideEffect,
+    FieldSlot, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind,
+    LocalId, NodeEffect, StmtSideEffect,
 };
 
 use super::keys::{array_key, ArrayKey};
@@ -38,9 +38,6 @@ pub(super) struct RegionFacts<'f> {
     /// The first one found stands for the region — a second one changes nothing
     /// about what has to go.
     pub(super) relocator: Option<&'static str>,
-    /// Every user function the region calls whose body the call resolved to,
-    /// in the order met: the edges [`super::stable_callees`] closes over.
-    pub(super) callees: Vec<FunctionId>,
 }
 
 /// The relocator a call that is not provably inert files.
@@ -58,7 +55,6 @@ pub(super) fn scan_region<'f>(
             mutated: Mutated::new(&program.families),
             declared: HashSet::new(),
             relocator: None,
-            callees: Vec::new(),
         },
         program,
     };
@@ -95,18 +91,15 @@ impl BodyScan<'_> {
         let reached = program.callees_of(&c.target).and_then(|callees| {
             callees
                 .into_iter()
-                .map(|callee| Some((callee, program.stable.stored_slots(callee)?)))
+                .map(|callee| program.stable.stored_slots(callee))
                 .collect::<Option<Vec<_>>>()
         });
         let Some(reached) = reached else {
             self.note_relocator(CALL_MAY_MOVE_AN_ARRAY);
             return;
         };
-        for (callee, slots) in reached {
-            self.facts.callees.push(callee);
-            for slot in slots {
-                self.facts.mutated.record_slot(*slot);
-            }
+        for slot in reached.into_iter().flatten() {
+            self.facts.mutated.record_slot(*slot);
         }
     }
 }
@@ -468,7 +461,6 @@ mod tests {
         );
         let facts = scanned(&all_stable, 0);
         assert_eq!(facts.relocator, None);
-        assert_eq!(facts.callees, vec![FunctionId::new(4), FunctionId::new(5)]);
         assert!(facts.mutated.stores_to(slot));
 
         let one_unstable = program_with(
@@ -512,7 +504,6 @@ mod tests {
         ));
         let facts = scan_region(&body, &[], &program);
         assert_eq!(facts.relocator, None);
-        assert_eq!(facts.callees, vec![FunctionId::new(4)]);
         assert!(facts.mutated.stores_to(slot));
         assert!(!facts.mutated.stores_to(FieldSlot {
             origin: TypeId::new(2),

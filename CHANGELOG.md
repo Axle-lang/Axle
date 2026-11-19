@@ -52,6 +52,11 @@ under **Breaking**.
   leaves the loop around the `for`, but the objects that loop's body had declared were not
   released on that path and leaked. They are now freed there.
 
+- **A loop that calls a function overwriting a `mut` struct parameter keeps its bounds checks.**
+  In `for (i of 0..n) { t = t + h.data[i]; reset(h); }`, where `reset` does
+  `h = Holder { data : [1, 2, 3, 4] }`, the loop's guard was hoisted before the loop against the
+  array `h.data` held at entry, so an iteration reading the replaced array was no longer checked.
+  Each iteration is checked again.
 - **A `for` update reached by a `continue` is checked for unassigned reads.** In
   `for (…; …; i = i + step) { if (c) { continue; } step = 1; }`, the `continue` skips the
   assignment, yet the read of `step` in the update compiled and read an uninitialised value. It is
