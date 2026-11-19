@@ -386,13 +386,15 @@ Where each caller's answer comes from:
   live slots nobody else owns — and so is every value a statement-position
   re-binding gives it, provided no `let k = arr[i]` names one of the objects the
   store displaces; an `own` parameter qualifies instead when every caller hands
-  it such a buffer (`elements/unique_array_params`);
+  it such a buffer (`elements/unique_array_params`), and an immutable `let b =
+  arr` when `arr` does, the two names judged as one group;
 - every store moves in an object nothing else owns;
 - every appearance of the buffer is one of a short list: the store,
   `arr.length`, a field read or written through a slot, a slot handed to a
   parameter the callee only borrows, the whole buffer handed to one when its
-  slots hold values rather than pointers, or a `let k = arr[i]` alias judged by
-  those same rows.
+  slots hold values rather than pointers, a `let k = arr[i]` alias judged by
+  those same rows, or a `return arr[i]` at a stable slot, which takes the object
+  out of its slot before the teardown.
 
 A heap class with no destructor earns the same walk. `alloc_routing` zeroes a
 `new T[n]` buffer whenever the shared element classifier names a per-slot
@@ -583,6 +585,11 @@ ledger's report rather than recognised by the walker:
   overwriting a live pointer;
 - the name was rebound to storage it already reached — a machine no-op, and the
   ledger is left exactly as it was.
+
+A store whose value is not a name (`a = mk();`) moves `a` only when a statement
+of `a`'s own block runs it and a second name still reaches the old value: that
+name files the old release, and `a` files its new value as a declaration would
+(`reclaim/alias_handoff.rs`).
 
 Two refusals keep the successor from becoming a second release:
 

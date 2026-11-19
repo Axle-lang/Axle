@@ -31,6 +31,7 @@ use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_sema_kernel::ownership::decide::LeakReason;
 use axle_sema_kernel::ownership::Repointed;
 
+use super::alias_handoff::AliasHandoff;
 use super::joined_displaced::AfterTasks;
 use super::value_reads::value_reads_local;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
@@ -184,6 +185,13 @@ impl Walker<'_> {
             }
         }
         let source = assign.value.peel_to_local();
+        if !released_here && source.is_none() {
+            let handoff = self.hand_displaced_to_alias(*local, &assign.value);
+            if handoff == AliasHandoff::HandedOn {
+                self.file_displaced_store(DisplacedStore::of(e), &displaced_handed_on_site());
+                return;
+            }
+        }
         let release = match (released_here, source) {
             (false, _) => None,
             (true, Some(_)) => Some(self.mk_dec_stmt(*local, span)),

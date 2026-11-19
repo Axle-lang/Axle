@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// A body handed an array of objects returns one of them. The object leaves
+// its slot before the teardown walks the others, so the caller owns the one it
+// received and the callee releases the buffer and every sibling.
+
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+fn pick(own items : Item[]) : Item {
+    return items[1];
+}
+
+fn main() : i32 {
+    let mut items : Item[] = new Item[3];
+    items[0] = new Item(3);
+    items[1] = new Item(4);
+    items[2] = new Item(5);
+    let a : Item = pick(items);
+    return a.v - 4;
+}

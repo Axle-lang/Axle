@@ -162,6 +162,19 @@ impl ProgramFacts {
         let unique_array_params =
             UniqueArrayParams::compute(program, owned_array_inputs, owned_arrays.verdicts());
 
+        // After both element verdicts: a `return arr[i]` out of an array the
+        // walk will tear down hands its object over. The readers above keep the
+        // earlier table, which proves less; everything below reads this one.
+        let taken = unique_array_params.taken_elements(
+            program,
+            &owned_array_inputs,
+            owned_arrays.verdicts(),
+        );
+        let returns_owned_fresh = match taken.is_empty() {
+            true => returns_owned_fresh,
+            false => returns_fresh::compute_taking(program, ownership, &trait_dispatch, &taken),
+        };
+
         // Before any body is rewritten: whether a field is single-owner, and
         // whether its element slots can be released at an overwrite, are asked
         // of the stores the author wrote.

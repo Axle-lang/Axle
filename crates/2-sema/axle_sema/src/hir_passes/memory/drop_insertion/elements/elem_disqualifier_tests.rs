@@ -93,3 +93,83 @@ fn test_disqualify_rebinding_to_a_borrowed_buffer_walks_nothing() {
     ));
     assert_eq!(main_releases(&program).walking, 0);
 }
+
+/// The `FreeArray` statements of the function named `name`.
+fn releases_of(program: &HirProgram, name: &str) -> Releases {
+    let f = program
+        .functions
+        .iter()
+        .find(|f| f.name == name)
+        .expect("the fixture declares the function");
+    let mut releases = Releases::default();
+    releases.visit_block(&f.body);
+    releases
+}
+
+#[test]
+fn test_disqualify_second_name_of_a_rebound_array_walks_both_generations() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{MK}fn main() : i32 {{
+    let mut a : Node[] = mk(1);
+    let b : Node[] = a;
+    a = mk(5);
+    return a[0].n + b[0].n - 6;
+}}
+"
+    ));
+    let releases = main_releases(&program);
+    assert_eq!(
+        releases.walking, 2,
+        "each generation is walked by its own name"
+    );
+    assert_eq!(releases.bare, 0);
+}
+
+#[test]
+fn test_disqualify_second_name_lent_away_refuses_its_whole_group() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{MK}@inline(never)
+fn count(xs : Node[]) : i32 {{ return xs.length; }}
+fn main() : i32 {{
+    let a : Node[] = mk(1);
+    let b : Node[] = a;
+    return count(b) - 2;
+}}
+"
+    ));
+    assert_eq!(main_releases(&program).walking, 0);
+}
+
+#[test]
+fn test_disqualify_returned_stable_slot_is_taken_out_before_the_walk() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{MK}@inline(never)
+fn first() : Node {{
+    let mut all : Node[] = mk(1);
+    return all[0];
+}}
+fn main() : i32 {{
+    let n : Node = first();
+    return n.n - 1;
+}}
+"
+    ));
+    assert_eq!(releases_of(&program, "first").walking, 1);
+}
+
+#[test]
+fn test_disqualify_returned_computed_slot_walks_nothing() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{MK}@inline(never)
+fn shifted(i : i32) : Node {{
+    let mut all : Node[] = mk(1);
+    return all[i + 1];
+}}
+fn main() : i32 {{
+    let n : Node = shifted(0);
+    return n.n - 2;
+}}
+"
+    ));
+    assert_eq!(releases_of(&program, "shifted").walking, 0);
+}

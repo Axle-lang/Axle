@@ -10,10 +10,11 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
 
 use super::exit_value::ValueOrder;
 use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElement;
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 
 impl Walker<'_> {
@@ -35,6 +36,7 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
+        let expr = expr.map(|value| self.take_returned_element(value, span, out));
         match expr {
             // POD value reading through a local while owning bindings are live:
             // a scalar copy cannot alias freed storage, so hoist it, free every
@@ -77,6 +79,32 @@ impl Walker<'_> {
                 out.push(HirStmt::new(HirStmtKind::Return(None), span));
             }
         }
+    }
+
+    /// `return arr[i]` out of an array whose teardown walks its slots: bind
+    /// the object to a temp and empty its slot, so the walk the return chain
+    /// runs releases every sibling and the caller receives the object alone.
+    /// The element proof clears exactly this return (`elements::taken_element`),
+    /// so a walked array never reaches the chain with the object still in it.
+    fn take_returned_element(
+        &mut self,
+        value: HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> HirExpr {
+        let walked = TakenElement::of(&value)
+            .and_then(|taken| taken.array_local())
+            .is_some_and(|array| self.sole_object_owners.contains(&array));
+        if !walked {
+            return value;
+        }
+        let Some(empty_slot) = self.clear_freed_slot(&value, span) else {
+            return value;
+        };
+        let ty = value.ty.clone();
+        let taken = self.snapshot_into_temp(value, span, out);
+        out.push(empty_slot);
+        self.build_expr(span, ty, HirExprKind::Local(taken))
     }
 }
 

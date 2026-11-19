@@ -50,6 +50,7 @@ use super::appearance_modes::OwnArgs;
 use super::elem_ownership::{AskedOf, ElementFacts};
 use super::owned_array_producers::OwnedArrayInputs;
 use super::param_elements::SoleOwners;
+use super::taken_element::{TakenElement, TakenElementOwners};
 
 /// One parameter of one function: the key the kernel solves over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -102,6 +103,48 @@ impl UniqueArrayParams {
                 p.set_caller_elements(elements);
             }
         }
+    }
+}
+
+impl UniqueArrayParams {
+    /// The arrays each body that returns a stable object slot walks at its
+    /// teardown — its locals, and its `own` parameters every caller handed a
+    /// sole owner — asked the way the walk will ask them, so the verdict of
+    /// such a return can count on the take-out the walk performs.
+    pub(in super::super) fn taken_elements(
+        &self,
+        program: &HirProgram,
+        inputs: &OwnedArrayInputs<'_>,
+        owned_arrays: &[bool],
+    ) -> TakenElementOwners {
+        let mut taken = TakenElementOwners::default();
+        let returning = program
+            .functions
+            .iter()
+            .filter(|f| f.is_rewritable_body() && TakenElement::any_returned_by(f));
+        for f in returning {
+            let handed: Vec<ParamId> = f
+                .params
+                .iter()
+                .enumerate()
+                .filter(|(position, _)| {
+                    let slot = ArrayParamSlot {
+                        function: f.id,
+                        position: *position,
+                    };
+                    self.verdicts.verdict(slot).is_unique()
+                })
+                .map(|(_, p)| p.id)
+                .collect();
+            let owners = with_element_facts(f, inputs, owned_arrays, |element| SoleOwners {
+                locals: element.sole_object_owners(f),
+                params: element
+                    .sole_owners_with_params(f, &handed, OwnArgs::Keep)
+                    .params,
+            });
+            taken.record(f.id, owners);
+        }
+        taken
     }
 }
 

@@ -256,6 +256,25 @@ store (`TransferEvidence::verdict`).
 inherits the first buffer, each `c` is released at the end of its round, and `a`
 reads a released buffer once the loop has ended (Limits).
 
+### A second name inherits the old value
+
+`let b = a; a = mk();`: the store's value is not a name, so nothing moves `a`
+onto another backing, and `b` still reaches the old one. When nothing releases
+the old value at the store and the store is a statement of `a`'s own block,
+`reclaim/alias_handoff.rs` (`hand_displaced_to_alias`) settles both values:
+
+1. `a`'s filing on the old backing is withdrawn and `a` is rebound to fresh
+   storage;
+2. `b` files the old value's release in **its** declaring block, through the
+   filing door (`file_release_in`), under the plan the old value had;
+3. `a` files its new value through the same door, as a `let` of that value
+   would: a value no producer proves this body obtained earns no release.
+
+The site decision is the store's `HandedOn`. A store under a branch or in a loop
+is refused: a path that skips it would leave `a` holding the value `b` now
+releases. A strong `Shared<T>`, a flagged name, a withheld backing or a heir of
+another type refuses too, and the old value leaks as before.
+
 ### The floor
 
 `reclaim::local_reclaim::eligible_reassigned_locals` is flow-insensitive. A local qualifies

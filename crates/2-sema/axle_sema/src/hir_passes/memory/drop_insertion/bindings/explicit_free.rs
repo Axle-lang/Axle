@@ -114,7 +114,11 @@ impl Walker<'_> {
     /// for the siblings and makes a second release of the same slot a no-op
     /// (a null operand is released under a guard). Only a slot that can be
     /// spelled twice is emptied (`HirIndexExpr::names_a_stable_slot`).
-    fn clear_freed_slot(&mut self, ptr: &HirExpr, span: Span) -> Option<HirStmt> {
+    pub(in super::super) fn clear_freed_slot(
+        &mut self,
+        ptr: &HirExpr,
+        span: Span,
+    ) -> Option<HirStmt> {
         let HirExprKind::Index(slot) = &ptr.kind else {
             return None;
         };

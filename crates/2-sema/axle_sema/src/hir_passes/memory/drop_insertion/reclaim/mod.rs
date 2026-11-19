@@ -7,6 +7,7 @@
 //! `V` reads the displaced value), or none when that value is not provably
 //! uniquely owned.
 
+pub(super) mod alias_handoff;
 pub(super) mod aliasing;
 pub(super) mod flow_escapes;
 pub(super) mod joined_displaced;

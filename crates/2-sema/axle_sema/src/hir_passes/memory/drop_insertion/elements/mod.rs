@@ -16,6 +16,7 @@
 //! a parameter a buffer whose objects it alone held.
 
 pub(super) mod appearance_modes;
+pub(super) mod array_aliases;
 pub(super) mod binding_life;
 pub(super) mod deferred_buffer;
 pub(super) mod elem_disqualifier;
@@ -27,4 +28,5 @@ pub(super) mod param_elements;
 mod reclaim_lends;
 pub(super) mod reclaim_proof;
 pub(super) mod slot_shapes;
+pub(super) mod taken_element;
 pub(super) mod unique_array_params;

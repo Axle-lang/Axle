@@ -53,6 +53,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 use super::appearance_modes::{OwnArgs, Returns};
+use super::array_aliases::ArrayAliases;
 use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::disqualify;
 use super::owned_array_producers::call_returns;
@@ -161,7 +162,18 @@ impl ElementFacts<'_, '_> {
         if candidates.is_empty() {
             return HashSet::new();
         }
-        let disqualified = disqualify(&candidates, &self, f, returns, &deferred, own_args);
+        let aliases = ArrayAliases::of(f, &candidates);
+        candidates.extend(aliases.names());
+        let mut disqualified = disqualify(
+            &candidates,
+            &self,
+            f,
+            returns,
+            &deferred,
+            own_args,
+            &aliases,
+        );
+        aliases.spread_over_groups(&mut disqualified);
         candidates.difference(&disqualified).copied().collect()
     }
 

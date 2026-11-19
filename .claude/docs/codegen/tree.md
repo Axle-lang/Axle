@@ -365,7 +365,7 @@ src/
       lvalue.rs                              155
       mod.rs                                 221
       store_shape.rs                          52
-      tests.rs                              1855  [test]
+      tests.rs                              1856  [test]
     builtins/                               2609  (15 fichiers)
       bits.rs                                244
       cmp3.rs                                253
@@ -501,7 +501,7 @@ src/
       mod.rs                                  20
       prof_hooks.rs                          110
       return_policy.rs                        70
-      tests.rs                               736  [test]
+      tests.rs                               738  [test]
     loops/                                  2951  (16 fichiers)
       bulk_bounds.rs                         141
       bulk_bounds_tests.rs                   310
@@ -534,7 +534,7 @@ src/
       realloc_guard.rs                        92
       reclaim_slot.rs                        117
       struct_init.rs                          36
-      tests.rs                              2009  [test]
+      tests.rs                              2012  [test]
       index/                                1845  (9 fichiers)
         field_gep.rs                          59
         gep.rs                               371
@@ -561,7 +561,7 @@ src/
       guard_msg.rs                            23
       magic_div.rs                           214
       mod.rs                                 267
-      tests.rs                              2996  [test]
+      tests.rs                              3002  [test]
       vector_div_guard.rs                    110
       vector_math.rs                         105
       cmp/                                   313  (2 fichiers)
@@ -698,8 +698,8 @@ src/
     strings.rs                                35
     testing.rs                                 9  [test]
     tests.rs                                 377  [test]
-  tests/                                     784  (4 fichiers)  [test]
-    emission.rs                              291
+  tests/                                     785  (4 fichiers)  [test]
+    emission.rs                              292
     linkage.rs                               137
     linking.rs                                77
     target.rs                                279

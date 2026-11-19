@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// A second name keeps the array a re-bound name held. The store hands the old
+// buffer's release, and its slots' walk, to that name; the re-bound name
+// releases the new buffer and its objects.
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+@inline(never)
+fn mk(base : i32) : Node[] {
+    let mut x : Node[] = new Node[2];
+    x[0] = new Node(base);
+    x[1] = new Node(base + 1);
+    return x;
+}
+
+fn main() : i32 {
+    let mut a : Node[] = mk(5);
+    let b : Node[] = a;
+    a = mk(7);
+    return a[0].n + b[1].n - 13;
+}

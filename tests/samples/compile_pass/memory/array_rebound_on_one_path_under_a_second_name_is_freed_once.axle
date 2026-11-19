@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
+// The re-binding store runs on one path only, or inside a loop, while a second
+// name keeps the old buffer. Nothing proves which name holds what at the exit,
+// so the buffers a store displaces are left to leak and nothing is released
+// twice, at every optimisation level.
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+@inline(never)
+fn mk(base : i32) : Node[] {
+    let mut x : Node[] = new Node[2];
+    x[0] = new Node(base);
+    x[1] = new Node(base + 1);
+    return x;
+}
+
+@inline(never)
+fn branch(flip : bool) : i32 {
+    let mut a : Node[] = mk(5);
+    let b : Node[] = a;
+    if (flip) {
+        a = mk(7);
+    }
+    return a[0].n + b[1].n;
+}
+
+@inline(never)
+fn looped(rounds : i32) : i32 {
+    let mut a : Node[] = mk(1);
+    let b : Node[] = a;
+    let mut i : i32 = 0;
+    while (i < rounds) {
+        a = mk(i);
+        i = i + 1;
+    }
+    return a[0].n + b[0].n;
+}
+
+fn main() : i32 {
+    let x : i32 = branch(true) + branch(false);
+    let y : i32 = looped(3) + looped(0);
+    return x + y - 29;
+}

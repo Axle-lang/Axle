@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// A second name keeps the buffer a re-bound name held: the store hands the old
+// buffer's release to that name, and the re-bound name releases the new one.
+
+@inline(never)
+fn mk(base : i32) : i32[] {
+    let mut x : i32[] = new i32[2];
+    x[0] = base;
+    x[1] = base + 1;
+    return x;
+}
+
+fn main() : i32 {
+    let mut a : i32[] = mk(5);
+    let b : i32[] = a;
+    a = mk(7);
+    return a[0] + b[1] - 13;
+}

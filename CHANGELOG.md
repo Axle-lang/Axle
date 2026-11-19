@@ -48,6 +48,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A function returning one object out of an array releases the rest.** `return items[1]` out
+  of an array of objects (built in the function, or received as an `own` parameter) kept the
+  whole array and every object in it alive. The returned object is now taken out of the array,
+  the array and the other objects are freed, and the caller frees the one it received. The index
+  must be a literal or a variable; a computed index keeps the leak.
+
+- **An array re-bound while a second name holds it frees both arrays.** After `let b = a;
+  a = mk();` the old array was freed by nobody. `b` now frees it, with its objects, and `a`
+  frees the new one. A re-binding under a branch or in a loop keeps the leak.
+
 - **An array of objects passed to an `own` parameter, or re-bound to a new array, releases its
   objects.** `fn total(own items : Item[])` freed the array but not the `Item`s in it, and
   `a = mk();` on an array of objects freed the old array without its objects. When every caller

@@ -49,6 +49,7 @@ use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
+use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElementOwners;
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::fresh_locals::FreshLocals;
@@ -72,6 +73,19 @@ pub(in crate::hir_passes) fn compute(
     facts: &OwnershipFacts,
     dispatch: &TraitDispatch,
 ) -> Vec<ReturnedStorage> {
+    compute_taking(program, facts, dispatch, &TakenElementOwners::default())
+}
+
+/// [`compute`], once the arrays each body's teardown walks are known: a
+/// `return arr[i]` out of one of them hands its object over
+/// ([`TakenElementOwners`]). Every verdict is at least [`compute`]'s, so a
+/// reader given the earlier table has proven less, never more.
+pub(in crate::hir_passes) fn compute_taking(
+    program: &HirProgram,
+    facts: &OwnershipFacts,
+    dispatch: &TraitDispatch,
+    taken: &TakenElementOwners,
+) -> Vec<ReturnedStorage> {
     let verdicts: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
     // The temps a struct literal on a return path may take a buffer over from
     // — the reading `acquisition` gives the same literal bound by a `let`.
@@ -93,7 +107,9 @@ pub(in crate::hir_passes) fn compute(
             .iter()
             .zip(&temps)
             .zip(verdicts.iter().copied())
-            .map(|((f, temps), verdict)| verdict.max(returned_storage_under(f, temps, callees)))
+            .map(|((f, temps), verdict)| {
+                verdict.max(returned_storage_under(f, temps, callees, taken))
+            })
             .collect()
     })
     .widened()
@@ -140,6 +156,7 @@ fn returned_storage(f: &HirFunction) -> ReturnedStorage {
             proven: &[],
             dispatch: &TraitDispatch::default(),
         },
+        &TakenElementOwners::default(),
     )
 }
 
@@ -227,6 +244,7 @@ fn returned_storage_under(
     f: &HirFunction,
     temps: &SoleUseTemps<'_>,
     callees: CalleeReturns<'_>,
+    taken: &TakenElementOwners,
 ) -> ReturnedStorage {
     if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
@@ -260,9 +278,17 @@ fn returned_storage_under(
     // intermediate values and are not enumerated.
     let mut verdict = ReturnedStorage::FreshAlloc;
     let mut saw_return = false;
+    // A stable object slot of a walked array is taken out of it before the
+    // teardown, and only on the `return` itself: the same read bound to a
+    // local first is not, so it is asked here rather than in `path_storage`,
+    // which also judges initialisers.
     f.for_each_return_value(|value| {
         saw_return = true;
-        verdict = verdict.meet(path_storage(value, &ctx));
+        let path = match taken.takes_out(f.id, value) {
+            true => ReturnedStorage::SoleOwner,
+            false => path_storage(value, &ctx),
+        };
+        verdict = verdict.meet(path);
     });
     if saw_return {
         verdict

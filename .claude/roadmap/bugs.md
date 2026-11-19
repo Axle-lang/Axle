@@ -28,8 +28,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§735` | Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne | 🟡 | sema · drop_insertion (rétention de sortie) |
-| `§738` | Un tableau d'objets réassigné sous un second nom du tampon : l'ancien tampon n'est libéré par personne | 🟢 | sema · drop_insertion (récupération locale) |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -744,82 +742,6 @@ si la classe n'a pas de destructeur qui lit ce champ.
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
 **Dépendances** : aucune.
-
-### §735 — Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne 🟡
-
-```axle
-class Item {
-    pub v : i32;
-    constructor(v : i32) { self.v = v; }
-    drop() { self.v = 0; }
-}
-fn pick(own items : Item[]) : Item {
-    return items[0];
-}
-fn main() : i32 {
-    let mut items : Item[] = new Item[2];
-    items[0] = new Item(3);
-    items[1] = new Item(4);
-    let a : Item = pick(items);
-    return a.v - 3;
-}
-```
-
-**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
-`allocs=3 frees=0`.
-
-**Cause** : les appelants sont prouvés (`elements/unique_array_params`, `HirParameter::caller_elements`)
-et le corps qui ne fait que lire `items[0].v` libère déjà les objets avec le tampon. Mais
-`return items[0]` est une lecture d'élément hors des positions admises : la preuve des éléments
-du paramètre tombe, et la rétention de sortie (`walk/exit_retention`) retient tout le tableau
-puisque la valeur rendue vit dans un de ses emplacements.
-
-**Piste** : prendre l'élément avant de libérer : lire l'emplacement dans un temporaire, le
-remettre à zéro (le démontage par emplacement saute un emplacement nul), libérer le tableau
-entier avec son parcours, rendre le temporaire. Une ligne de la preuve admettrait alors
-`return arr[i]` à indice stable, et la rétention de sortie ne retiendrait plus le tableau.
-
-**Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
-`alloc_balanced`.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
-
-### §738 — Un tableau d'objets réassigné sous un second nom du tampon : l'ancien tampon n'est libéré par personne 🟢
-
-```axle
-class Node {
-    pub n : i32;
-    constructor(n : i32) { self.n = n; }
-    drop() { self.n = 0; }
-}
-fn mk() : Node[] {
-    let mut x : Node[] = new Node[2];
-    x[0] = new Node(5);
-    x[1] = new Node(6);
-    return x;
-}
-fn main() : i32 {
-    let mut a : Node[] = mk();
-    let b : Node[] = a;
-    a = mk();
-    return a[0].n + b[0].n - 10;
-}
-```
-
-**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
-`allocs=6 frees=1`.
-
-**Cause** : `let b = a` est une apparition nue de `a`, qui sort de la preuve des éléments, et la
-récupération à la réaffectation ne libère pas un tampon qu'un second nom atteint encore. Ni `b`
-ni `a` ne libèrent l'ancien tampon à la sortie.
-
-**Piste** : `b` partage le support de l'ancienne valeur ; le registre peut lui confier la
-libération du tampon (sans parcours des emplacements, qu'aucune preuve ne couvre).
-
-**Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
-`alloc_balanced`.
-
-**Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
 ### §345 — Les supertraits génériques n'ont pas d'arguments de type 🟢
 

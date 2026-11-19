@@ -45,6 +45,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::Reclaim
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
+use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
@@ -193,10 +194,17 @@ impl<'a> Walker<'a> {
 
         // The stricter question an element overwrite asks: a release that runs
         // mid-scope may not leave a second name dangling. Seeded by the teardown
-        // proof, refined by the reclaim rows.
+        // proof, refined by the reclaim rows; a buffer two names reach is not
+        // seeded, since the rows judge one name at a time.
+        let array_aliases = ArrayAliases::of(f, &sole_object_owners);
+        let reclaim_seeds: HashSet<LocalId> = sole_object_owners
+            .iter()
+            .copied()
+            .filter(|local| !array_aliases.is_grouped(*local))
+            .collect();
         let element_reclaim_locals = LocalElementOwners::of(
             f,
-            &sole_object_owners,
+            &reclaim_seeds,
             retention.facts,
             tables.returns_owned_fresh,
             tables.trait_dispatch,

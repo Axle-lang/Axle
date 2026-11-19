@@ -157,6 +157,8 @@ allowlist.
 | Hand `drop arr[i]` | cleared | it empties its slot, so the array's own walk finds nothing there and still visits the siblings |
 | Bare candidate handed to an asked `own` parameter, under `OwnArgs::HandOver` | cleared | the call is the end of the caller's story; the question is what the caller gave up |
 | `let k = arr[i]`, under `OwnArgs::HandOver` | disqualifies | the second name outlives the hand-over, and the callee releases the object it names |
+| `return arr[i]` at a stable object slot (`HirIndexExpr::names_a_stable_slot`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
+| `let b = arr`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
 
 ## An `own` array parameter
 
@@ -196,12 +198,59 @@ slots.
 A refusal anywhere leaves the slots unwalked: a leak, never a release of an object
 a caller still reaches.
 
+## A returned element
+
+`return arr[i]`, where `arr`'s teardown walks its slots, hands one object out of
+a buffer that is about to be released. The walk takes it out first
+(`walk/return_exit.rs`, `take_returned_element`):
+
+```
+let __ret = arr[i];     // the object, bound before any release
+arr[i] = null;          // the per-slot walk skips an empty slot
+free_array(arr) [walk]  // the siblings and the buffer
+return __ret;
+```
+
+The element proof clears exactly this `return` and the walk takes out exactly
+the slots the proof cleared: both ask `elements/taken_element.rs`
+(`TakenElement`), so a walked buffer never reaches the chain still holding the
+returned object. The slot must be spelled twice to the same place, a bare array
+and an index that is a literal or a name, and hold an object pointer.
+
+The caller then owns the object, and `program/returns_fresh` says so. The arrays
+each body walks are only known once the element verdicts are, so the prelude
+computes the return verdicts a second time (`compute_taking`) after
+`UniqueArrayParams`, with `TakenElementOwners` naming, per body, the locals and
+the `own` parameters its walk will tear down. Such a path is `SoleOwner`, never
+`FreshAlloc`: the pointer existed before the call. The readers that ran before
+keep the first table, which proves less, never more.
+
+Only the `return` itself takes the object out. `let k = arr[i]; return k;`
+leaves it in its slot, so `path_storage`, which also judges initialisers, does
+not read the table.
+
+## A second name
+
+`let b = arr` puts a second name on the buffer. While `arr` is not re-bound the
+two reach one storage and the ledger releases it once, through `arr`. When a
+statement of `arr`'s own block re-binds it to a value that is not a name
+(`arr = mk();`), `b` is the only name of the old buffer, and the store hands it
+the release (`reclaim/alias_handoff.rs`, [`reclaim.md`](reclaim.md#a-second-name-inherits-the-old-value)).
+
+Whichever name releases, its teardown walks the slots only when the proof
+cleared that name. `elements/array_aliases.rs` (`ArrayAliases`) collects every
+immutable `let b = arr` over a candidate and makes `b` a candidate; the
+appearance walk clears the declaration, judges `b`'s own appearances with the
+same rows, and spreads a refusal, and a re-binding, over the whole group. The
+element-store reclaim judges one name at a time, so it is not seeded with a
+grouped name.
+
 ## Limits
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `return items[0]` out of an `own` array parameter | The element read leaves the proof and the exit retains the whole array: nothing is freed | take the element out of its slot before the walk, then a row clearing `return arr[i]` at a stable index |
-| A buffer re-bound while a second name (`let b = a`) still holds the old one | The old buffer is released by nobody | the ledger handing the release to the second name |
+| `return arr[i]` at a computed index, or an element bound to a local and returned through it | The element read leaves the proof and the exit retains the whole array: nothing is freed | a take-out that evaluates the index once |
+| A buffer re-bound under a branch or in a loop while a second name holds the old one | The stored name keeps the old value's release, and a value a store displaces leaks | a release conditional on the store having run |
 | An element store into a buffer `element_reclaim` refuses (an element read or alias anywhere, a non-fresh value, an effectful index) | The displaced object leaks until teardown; nothing is freed twice | the `elements/element_reclaim.rs` rows |
 
 ## See also
