@@ -110,7 +110,7 @@ mod tests {
         AccessBytes, BoundsCheckPolicy, FunctionId, HirAssignExpr, HirBlock, HirCallExpr,
         HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirIncDecExpr, HirLValue,
         HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
-        IndexSignedness, LocalId, ParamId, TypeId,
+        IndexSignedness, LocalId, ParamId, Stamped, TypeId,
     };
 
     use super::{address_escaped_fields, rebound_fields};
@@ -275,7 +275,7 @@ mod tests {
             receiver: Box::new(field_of(node(HirExprKind::SelfExpr), WATCHED_FIELD)),
             idx: Box::new(local(4)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };

@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     7118  (46 fichiers)
+  expr/                                     7134  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
@@ -396,7 +396,7 @@ src/
     arg_mem.rs                               155
     branching.rs                              40
     call_effect.rs                           352
-    call_target.rs                           294
+    call_target.rs                           295
     closure.rs                               178
     count_proof.rs                            54
     effect.rs                                148
@@ -414,7 +414,7 @@ src/
     pure_leaf.rs                              64
     realloc.rs                                73
     roundtrip.rs                              68
-    signedness.rs                            261
+    signedness.rs                            274
     slot_fill.rs                              77
     storage_origin.rs                        145
     store_shape.rs                           102
@@ -424,8 +424,8 @@ src/
     vector_op.rs                             359
     vector_shape.rs                          312
     writes.rs                                233
-    payloads/                               1286  (11 fichiers)
-      access.rs                              103
+    payloads/                               1288  (11 fichiers)
+      access.rs                              105
       alloc.rs                               317
       arena_finalizer.rs                      15
       call.rs                                 23
@@ -442,12 +442,12 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7336  (52 fichiers)
+  program/                                  7322  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
     fact_doors.rs                            213
-    fingerprint.rs                           428
+    fingerprint.rs                           427
     hir_program.rs                           425
     invariants.rs                            240
     mod.rs                                    70
@@ -462,7 +462,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3660  (24 fichiers)
+    model/                                  3647  (24 fichiers)
       alloc_strategy.rs                      154
       analysis_doors.rs                      284
       annotation_value.rs                     92
@@ -472,11 +472,11 @@ src/
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            433
+      function.rs                            426
       function_hints.rs                      128
       function_inline_gate.rs                 51
       function_kind.rs                        90
-      function_methods.rs                    397
+      function_methods.rs                    391
       lambda.rs                               20
       mod.rs                                  30
       owned_children.rs                       45
@@ -519,10 +519,10 @@ src/
     control_flow/                            233  (2 fichiers)
       jumps.rs                               233
       tests.rs                               730  [test]
-  stamp/                                     363  (3 fichiers)
+  stamp/                                     382  (3 fichiers)
     mod.rs                                   107
-    pass.rs                                   70
-    reason.rs                                186
+    pass.rs                                   77
+    reason.rs                                198
   stdlib_metadata/                          1546  (9 fichiers)
     defaults.rs                               92
     mod.rs                                   204

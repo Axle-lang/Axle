@@ -208,3 +208,16 @@ Top 5 risks:
   Closeable, assignment flow); it belongs in the kernel. `drop_insertion`,
   which places the releases a `break` owes, was not read for the update
   case: it is another lot's.
+
+## 8. Verdicts after the schema-bump bundle
+
+- **F7/F8 (the carriers of "may raise").** Closed. The two stored carriers the
+  §5 verdict left in place are gone: the program set without a wire change, the
+  node bool with the v85 bump. `HirFunction::escapes` is the one fact;
+  `HirFunction::may_throw()` and `HirProgram::may_throw_for` read it. The check
+  window still cannot read it (the analysis runs after the checks), so
+  `cfg::unwind::raises_into_a_handler` keeps the declared set, as §5 states.
+- **The write door (B3).** `fact-write-outside-setter` covers the expression
+  payloads `HirIndexExpr` and `HirLValue::Index` through the patterns that reach
+  them, derived from `axle_hir`'s enum declarations; three fixtures, the two
+  rejections seen red with the binding disabled.

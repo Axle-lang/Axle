@@ -184,7 +184,7 @@ mod tests {
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr,
         HirIndexExpr, HirLenSource, HirNodeId, HirRangeBinary, HirType, HirVariableDecl,
-        IndexSignedness, ScalarSignedness,
+        IndexSignedness, ScalarSignedness, Stamped,
     };
 
     use std::collections::HashMap;
@@ -262,7 +262,7 @@ mod tests {
                         receiver: Box::new(local(dst_id, HirType::HeapOwned(Box::new(elem)))),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -315,7 +315,7 @@ mod tests {
                         receiver: Box::new(receiver(dst_id)),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -327,7 +327,7 @@ mod tests {
                             receiver: Box::new(receiver(src_id)),
                             idx: Box::new(local(idx_id, HirType::I64)),
                             idx_signedness: IndexSignedness::default(),
-                            check: BoundsCheckPolicy::default(),
+                            check: Stamped::conservative(BoundsCheckPolicy::Checked),
                             len_source: HirLenSource::Unknown,
                             bytes: AccessBytes::default(),
                         }),
@@ -474,7 +474,7 @@ mod tests {
                             )),
                             idx: Box::new(local(1, HirType::I64)),
                             idx_signedness: IndexSignedness::default(),
-                            check: BoundsCheckPolicy::default(),
+                            check: Stamped::conservative(BoundsCheckPolicy::Checked),
                             len_source: HirLenSource::Unknown,
                             bytes: AccessBytes::default(),
                         }),
@@ -554,7 +554,7 @@ mod tests {
                 receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
                 idx: Box::new(idx_plus_one),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

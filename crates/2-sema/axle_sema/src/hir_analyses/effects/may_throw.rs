@@ -80,7 +80,6 @@ pub(crate) fn compute(program: &mut HirProgram) {
             // escapes", so every function answers the unnamed escape instead.
             for f in program.functions.iter_mut() {
                 f.set_escapes(ErrorMask::unnamed());
-                f.set_may_throw(true);
             }
             return;
         }
@@ -186,12 +185,8 @@ pub(crate) fn compute(program: &mut HirProgram) {
         },
     );
 
-    // The serialised flag is written from the mask in the same loop, so a
-    // carried body records what its mask says.
     for (node, f) in program.functions.iter_mut().enumerate() {
-        let mask = labels.get(node).cloned().unwrap_or_default();
-        f.set_may_throw(!mask.is_empty());
-        f.set_escapes(mask);
+        f.set_escapes(labels.get(node).cloned().unwrap_or_default());
     }
 }
 
@@ -1015,10 +1010,6 @@ class Derived : Base {
         let once = throwing(&p);
         compute(&mut p);
         assert_eq!(throwing(&p), once, "a second run must change nothing");
-        assert!(
-            p.functions.iter().all(|f| f.may_throw == f.may_throw()),
-            "the serialised flag stays in lockstep with the mask"
-        );
 
         // Drop the edge, as `fault_lower` does when it retargets a bounded
         // accessor to a raw access, and the caller's taint must drop with it.
@@ -1382,7 +1373,6 @@ fn runner() : i32 {
                 "`{}`: the id-keyed door",
                 f.name
             );
-            assert_eq!(f.may_throw, escapes, "`{}`: the serialised flag", f.name);
             if escapes {
                 raising += 1;
             }

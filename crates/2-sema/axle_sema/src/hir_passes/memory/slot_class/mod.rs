@@ -232,7 +232,7 @@ mod tests {
     /// underlying `p` as addressed — the param must stay `Alloca`.
     #[test]
     fn addr_of_indexed_param_marks_root_alloca() {
-        use axle_hir::{HirIndexExpr, TypeId};
+        use axle_hir::{HirIndexExpr, Stamped, TypeId};
         let recv = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -256,7 +256,7 @@ mod tests {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

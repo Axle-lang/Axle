@@ -74,7 +74,7 @@ dereference for an answer it discards.
 ## Who writes a fact, and how it is read
 
 - **A stamped fact is written through a named door** (CONV-040): `set_<fact>`
-  (or `clear_<fact>` when the pass only withdraws it), so `git grep set_may_throw`
+  (or `clear_<fact>` when the pass only withdraws it), so `git grep set_uses_arena`
   names exactly who concludes the fact. One writer or several, the door is what
   lets the lint confine the write. The field stays `pub`: Rust has no
   private-readonly, and `..Default::default()` (CONV-026) needs every field

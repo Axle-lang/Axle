@@ -53,7 +53,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     refresh_subtree_ids, AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, HirCastExpr, HirExpr,
     HirExprKind, HirIndexExpr, HirLenSource, HirProgram, HirType, IndexSignedness, NodeBuilder,
-    NodeIdAllocator, ScalarSignedness,
+    NodeIdAllocator, PassId, Reason, ScalarSignedness, Stamped,
 };
 
 /// Rewrite every foldable pointer-offset round trip across the program's
@@ -150,7 +150,11 @@ impl Folder<'_> {
                 // The author signed for the offset's range under the `unsafe`
                 // block the raw-pointer cast already requires; sema proved
                 // nothing here, and says so.
-                check: BoundsCheckPolicy::Waived,
+                check: Stamped::new(
+                    BoundsCheckPolicy::Waived,
+                    PassId::Lowering,
+                    Reason::AuthorWaived,
+                ),
                 len_source: HirLenSource::Unknown,
                 // A byte window reached through a raw pointer states nothing
                 // about the bytes it covers (`ptr<T>` is the reinterpretation

@@ -67,4 +67,11 @@ pub enum PassId {
     /// "proven safe" from "unchecked by contract", which are very different
     /// things to read on an elided check.
     IntrinsicContract,
+    /// `hir_analyses::relational::elide_conditional_faults`, the `fault_lower`
+    /// row — the bounded accessor call replaced by the
+    /// raw store its relational proof covers.
+    ///
+    /// Appended rather than placed beside `Relational`: `PassId` reaches the
+    /// stdlib metadata blob, which bincode writes by variant index.
+    FaultLower,
 }

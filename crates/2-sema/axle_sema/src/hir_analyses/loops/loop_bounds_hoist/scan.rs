@@ -262,7 +262,7 @@ mod tests {
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::stable_callees::StableCallees;
     use axle_common::Mutability;
-    use axle_hir::{HirVariableDecl, ParamId};
+    use axle_hir::{HirVariableDecl, ParamId, Stamped};
 
     fn no_pure_callees() -> ProgramFacts {
         ProgramFacts::default()
@@ -326,7 +326,7 @@ mod tests {
                 receiver: Box::new(array_local(0)),
                 idx: Box::new(local(1)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source,
                 bytes: AccessBytes::default(),
             }),

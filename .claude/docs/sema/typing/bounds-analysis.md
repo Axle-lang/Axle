@@ -33,10 +33,29 @@ The three policy values name different reasons for the same absence of a guard:
 `Waived` and `Elided` both emit no guard, but the elision passes treat them
 apart: the compiler never claims a bound it did not prove.
 
-Every elision system writes through one door: `BoundsCheckPolicy::elide` (or
-`HirIndexExpr::set_check` / `HirLValue::set_index_check` for a node held whole).
-It turns `Checked` into `Elided` and changes nothing else, so no system can
-reclassify a `Waived` access as proven or put a removed guard back.
+The stamp is a `Stamped<BoundsCheckPolicy>`: the policy, the system that
+concluded it (`PassId`) and the rule (`Reason`). Every elision system writes
+through one door per node shape, `HirIndexExpr::set_check` and
+`HirLValue::set_index_check`, and the protocol is `Stamped::concluded`: the
+stamp is replaced whole only when the policy moves, so `Checked` becomes
+`Elided` and nothing else changes. No system can reclassify a `Waived` access as
+proven or put a removed guard back, and the **first** system to prove an access
+is the one it names.
+
+| Writer | `by` | `why` |
+|---|---|---|
+| lowering, a proven literal window | `Lowering` | `StaticRangeBelowLength` |
+| lowering, `i < arr.length` | `Lowering` | `SymbolicLengthGuard` |
+| `getUnchecked` / `setUnchecked`, a raw pointer offset | `Lowering` | `AuthorWaived` |
+| an access the compiler builds in bounds | `Lowering` | `SynthesisedInBounds` |
+| `range` | `Range` | `StaticRangeBelowLength` |
+| `bounds_dom` / `bounds_redundancy` | `BoundsDom` / `BoundsRedundancy` | `DominatingGuard` |
+| `relational` / `fault_lower` | `Relational` / `FaultLower` | `RelationalUpperAndLower` |
+| `loop_bounds_hoist` | `LoopBoundsHoist` | `HoistedPrecheck` |
+
+A helper that decides an elision returns the verdict (`#[must_use]`) and its
+caller writes it through the door, so a pattern-bound `&mut` policy has no
+mutator; `fact-write-outside-setter` refuses a bare `*check = …`.
 
 The policy is stamped **at lowering**, because that is the only point the
 `BoundsScope` ranges are live.

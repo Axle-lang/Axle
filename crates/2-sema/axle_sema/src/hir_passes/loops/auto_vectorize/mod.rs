@@ -374,7 +374,7 @@ impl Vectorizer<'_> {
         let mut buffers = build.buffers;
         buffers.push(IndexedBuffer {
             receiver: dst,
-            check: *check,
+            check: check.value,
             len_source: *len_source,
         });
         let prechecks =

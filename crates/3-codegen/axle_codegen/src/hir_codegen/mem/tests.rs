@@ -587,7 +587,7 @@ fn new_array_libc_strategy_uses_libc_malloc() {
 /// as source, not on a scalar.
 #[test]
 fn index_array_uses_two_index_gep() {
-    use axle_hir::{ArraySize, HirIndexExpr};
+    use axle_hir::{ArraySize, HirIndexExpr, Stamped};
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(4),
@@ -606,7 +606,7 @@ fn index_array_uses_two_index_gep() {
             receiver: Box::new(arr_init),
             idx: Box::new(int(2)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             // Sema's stamp for a static `i32[4]`; codegen's guard reads only this,
             // so the default would test an unguarded access.
             len_source: HirLenSource::Const(4),
@@ -668,7 +668,11 @@ fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
             receiver: Box::new(arr_init),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
-            check,
+            check: axle_hir::Stamped::new(
+                check,
+                axle_hir::PassId::Lowering,
+                axle_hir::Reason::SynthesisedInBounds,
+            ),
             len_source: HirLenSource::Const(4),
             bytes: AccessBytes::default(),
         }),
@@ -734,7 +738,7 @@ fn elided_static_index_has_no_bounds_guard() {
 /// `heap.ptr.load`: the per-block cache collapses the second reload.
 #[test]
 fn heap_ptr_load_is_cached_within_block() {
-    use axle_hir::{HirIndexExpr, LocalId};
+    use axle_hir::{HirIndexExpr, LocalId, Stamped};
 
     // fn sum2() : i32 { let arr : owned<i32> = new i32[2]; return arr[0] + arr[1]; }
     // `new T[n]` returns `HeapOwned<T>`, a heap-pointer wrapper, so each access
@@ -770,7 +774,7 @@ fn heap_ptr_load_is_cached_within_block() {
                 )),
                 idx: Box::new(int(i128::from(i))),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 // `len_source` folds in the declaring local's `static_buf_count`,
                 // here 2.
                 len_source: HirLenSource::Const(2),
@@ -860,7 +864,7 @@ fn checked_dynamic_index_reads_header_length() {
             receiver: Box::new(recv),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: axle_hir::Stamped::conservative(BoundsCheckPolicy::Checked),
             // A dynamic `i32[]` parameter: its count lives in the header.
             len_source: HirLenSource::Header,
             bytes: AccessBytes::default(),
@@ -952,7 +956,7 @@ fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
 /// source under test and `static_buf_count: Some(8)` throughout, so the two cases
 /// differ in the stamped field alone.
 fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
-    use axle_hir::{HirIndexExpr, HirLocal, LocalId};
+    use axle_hir::{HirIndexExpr, HirLocal, LocalId, PassId, Reason, Stamped};
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -983,7 +987,11 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
             )),
             idx: Box::new(int(3)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::new(
+                BoundsCheckPolicy::Elided,
+                PassId::Lowering,
+                Reason::SynthesisedInBounds,
+            ),
             len_source,
             bytes: AccessBytes::default(),
         }),
@@ -1054,7 +1062,11 @@ fn known_nonneg_index_widens_with_zext() {
             receiver: Box::new(arr_init),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::KnownNonNeg,
-            check: BoundsCheckPolicy::Elided,
+            check: axle_hir::Stamped::new(
+                BoundsCheckPolicy::Elided,
+                axle_hir::PassId::Lowering,
+                axle_hir::Reason::SynthesisedInBounds,
+            ),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -1098,7 +1110,7 @@ fn known_nonneg_index_widens_with_zext() {
 /// `mem/reclaim_slot` lowering directly with the disposition sema would stamp.
 #[cfg(test)]
 fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
-    use axle_hir::{HirIndexExpr, HirVariableDecl, LocalId};
+    use axle_hir::{HirIndexExpr, HirVariableDecl, LocalId, PassId, Reason, Stamped};
     let arr_ty = HirType::HeapOwned(Box::new(HirType::String));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -1129,7 +1141,11 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
             )),
             idx: Box::new(int(0)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::new(
+                BoundsCheckPolicy::Elided,
+                PassId::Lowering,
+                Reason::SynthesisedInBounds,
+            ),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -1646,7 +1662,7 @@ fn test_array_len_header_load_carries_nonnegative_range() {
 /// arm of `receiver_base_ptr`.
 #[test]
 fn index_non_indexable_receiver_is_internal_error() {
-    use axle_hir::HirIndexExpr;
+    use axle_hir::{HirIndexExpr, PassId, Reason, Stamped};
     let ix = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -1656,7 +1672,11 @@ fn index_non_indexable_receiver_is_internal_error() {
             receiver: Box::new(int(99)),
             idx: Box::new(int(0)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::new(
+                BoundsCheckPolicy::Elided,
+                PassId::Lowering,
+                Reason::SynthesisedInBounds,
+            ),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),

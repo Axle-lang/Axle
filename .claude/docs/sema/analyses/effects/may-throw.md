@@ -36,9 +36,9 @@ has two doors, both projections of it:
 
 A function `push_function` copies under a fresh id keeps its source's mask, so
 the copy answers what its body says; a stored id set would have answered
-`false` for it until the next run. The serialised `HirFunction::may_throw: bool`
-is still written beside the mask in the same loop, read by no pass; a test pins
-the two doors and that flag to the mask on a real program.
+`false` for it until the next run. The mask is not serialised: a carried body's
+verdict is recomputed in every compilation, as every body's is. A test pins
+the two doors to the mask on a real program.
 
 Which body a call site enters is not resolved here. It comes from
 `axle_hir_facts::call` — the one resolution six passes read — which
@@ -210,8 +210,3 @@ shown to name a class nobody named), and the verdict is recomputed by
 - [`stable-callees.md`](stable-callees.md): reads `may_throw` as one of its refusals.
 - [`../effects.md`](../effects.md): the index of the effects pages.
 
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| The serialised `HirFunction::may_throw: bool` | Written beside the mask, read by nobody | Removed with the next metadata schema bump, which moves every later field of a carried body |

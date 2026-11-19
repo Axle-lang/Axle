@@ -53,7 +53,7 @@ fn recv_of(ty: &HirType) -> HirExpr {
 fn run(recv: &HirType, idx: &HirExpr, scope: &BoundsScope) -> (BoundsCheckPolicy, usize) {
     let mut errs = Vec::new();
     let f = check_index_access(&recv_of(recv), idx, scope, &mut errs, Span::dummy());
-    (f.check, errs.len())
+    (f.check.value, errs.len())
 }
 
 /// The length source stamped for `recv` — the other half of the pair, which
@@ -184,7 +184,7 @@ fn dynamic_array_len_bound_against_other_array_is_checked() {
     );
     let mut errs = Vec::new();
     let p = check_index_access(&other, &local(1), &s, &mut errs, Span::dummy());
-    assert_eq!(p.check, BoundsCheckPolicy::Checked);
+    assert_eq!(p.check, Stamped::conservative(BoundsCheckPolicy::Checked));
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn address_of_array_param_poisons_dependent_len_bound() {
     );
     let mut errs = Vec::new();
     let p = check_index_access(&recv, &local(1), &s, &mut errs, Span::dummy());
-    assert_eq!(p.check, BoundsCheckPolicy::Checked);
+    assert_eq!(p.check, Stamped::conservative(BoundsCheckPolicy::Checked));
 }
 
 #[test]

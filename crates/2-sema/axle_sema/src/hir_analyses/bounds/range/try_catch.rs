@@ -88,7 +88,7 @@ mod tests {
     impl HirVisit for IndexReads {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Index(i) = &expr.kind {
-                self.0.push(i.check);
+                self.0.push(i.check.value);
             }
             walk_hir_expr(self, expr);
         }

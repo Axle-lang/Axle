@@ -629,7 +629,7 @@ constructing the `TypeId`.
 ### CONV-026 — `HirFunction` via `..Default::default()` for analysis-phase fields
 
 **Rule**: a `HirFunction { … }` literal never explicitly sets the fields
-populated by analysis passes (`may_throw`, `uses_arena`, `ctor_inits_all`,
+populated by analysis passes (`uses_arena`, `ctor_inits_all`,
 `effective_return_type`, `inline_hint`, `fp_mode`, `link_symbol: None`); it
 absorbs their default via `..Default::default()`.
 
@@ -638,7 +638,7 @@ N sites instead of one.
 
 **✅**: `HirFunction { id, name, kind, params, return_type, body, …, ..Default::default() }`.
 
-**❌**: `HirFunction { …, may_throw: false, uses_arena: false, … }`.
+**❌**: `HirFunction { …, uses_arena: false, ctor_inits_all: false, … }`.
 
 **Enforcement**: `axle_internal_lint`, rule `handwritten-hir-function` — asked of
 the **assigned value**, because restating a default is the debt and stating a
@@ -694,7 +694,7 @@ nothing.
 **Why**: a field assigned from anywhere acquires as many writers as there are
 sites that believe they know it, and two of them diverge with no diagnostic —
 the drift CONV-001 forbids for readers, one level down. A named setter makes
-the writer a thing you can name: `git grep set_may_throw` states exactly who
+the writer a thing you can name: `git grep set_uses_arena` states exactly who
 concludes the fact, and the write lands at one point where the invariant it
 rests on can be held.
 
@@ -706,10 +706,10 @@ at the literal's site — and `pub(crate)` would hide the field from the sema
 crate that reads it. So the writer is pinned by the confinement rule, the
 mechanism §11 gives to a property of code.
 
-**✅**: `HirFunction::may_throw` written by `f.set_may_throw(v)`, called from
-`hir_analyses::may_throw` alone.
+**✅**: `HirFunction::uses_arena` written by `f.set_uses_arena(v)`, called from
+`hir_analyses::arena_usage` alone.
 
-**❌**: `f.may_throw = true;` inside a pass.
+**❌**: `f.uses_arena = true;` inside a pass.
 
 **Enforcement**: `axle_internal_lint`, rule `fact-write-outside-setter` — a
 bare assignment to a fact a `set_<fact>` declares, on a node a sema or `axle_hir`

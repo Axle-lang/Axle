@@ -230,7 +230,7 @@ impl HirVisit for HirCounts {
                 | HirExprKind::ArrayConcat { .. }
         ));
         if let HirExprKind::Index(i) = &e.kind {
-            self.tally_index(i.check);
+            self.tally_index(i.check.value);
         }
         walk_hir_expr(self, e);
     }
@@ -247,7 +247,7 @@ impl HirVisit for HirCounts {
     /// this counter being made to classify it.
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         match lvalue {
-            HirLValue::Index { check, .. } => self.tally_index(*check),
+            HirLValue::Index { check, .. } => self.tally_index(check.value),
             HirLValue::Local(_)
             | HirLValue::Param(_)
             | HirLValue::Field { .. }

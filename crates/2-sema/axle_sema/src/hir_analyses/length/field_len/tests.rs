@@ -12,7 +12,7 @@ use axle_hir::{
     HirBitBinary, HirBlock, HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr,
     HirFunction, HirFunctionKind, HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirNewArray,
     HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
-    ParamId, TypeId, Visibility,
+    ParamId, Stamped, TypeId, Visibility,
 };
 
 use super::run;
@@ -146,7 +146,7 @@ fn read_element(index: u32) -> HirStmt {
                 receiver: Box::new(field_read(index)),
                 idx: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(0))),
                 idx_signedness: Default::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Header,
                 bytes: AccessBytes::default(),
             }),

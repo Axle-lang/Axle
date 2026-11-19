@@ -19,14 +19,14 @@ fn index_guards(program: &HirProgram, function: &str) -> Vec<BoundsCheckPolicy> 
     impl HirVisit for Guards {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Index(i) = &expr.kind {
-                self.0.push(i.check);
+                self.0.push(i.check.value);
             }
             walk_hir_expr(self, expr);
         }
 
         fn visit_lvalue(&mut self, lvalue: &HirLValue) {
             if let HirLValue::Index { check, .. } = lvalue {
-                self.0.push(*check);
+                self.0.push(check.value);
             }
             walk_hir_lvalue(self, lvalue);
         }

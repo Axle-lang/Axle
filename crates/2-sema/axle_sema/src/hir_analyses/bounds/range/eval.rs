@@ -71,7 +71,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             eval(ctx, env, &mut i.receiver, mode);
             let idx_iv = eval(ctx, env, &mut i.idx, mode);
             if mode.stamps() {
-                maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
+                if let Some(verdict) = maybe_elide(&i.receiver, idx_iv, i.len_source) {
+                    i.set_check(verdict);
+                }
             }
             ctx.cell_read(&i.receiver, self_ty_range)
         }
@@ -417,7 +419,7 @@ mod tests {
     use axle_hir::{
         AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary,
         HirCallTarget, HirLenSource, HirNodeId, HirReturnBound, HirType, IndexSignedness,
-        IntExtremum, LocalId, MethodId, ScalarSignedness, TypeId,
+        IntExtremum, LocalId, MethodId, ScalarSignedness, Stamped, TypeId,
     };
 
     use axle_sema_kernel::interval;
@@ -524,7 +526,7 @@ mod tests {
                 )),
                 idx: Box::new(node_at(22, HirExprKind::Local(LocalId::new(1)))),
                 idx_signedness: IndexSignedness::Signed,
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 // The stamp lowering gives a static `i32[8]` receiver. The
                 // pass reads it, so a fixture without one would exercise a
                 // shape sema never produces.
@@ -536,7 +538,7 @@ mod tests {
         let HirExprKind::Index(i) = &e.kind else {
             unreachable!("the fixture expression is an index");
         };
-        i.check
+        i.check.value
     }
 
     /// An index narrowed to ⊥ must keep its bounds check: ⊥ is *vacuously*

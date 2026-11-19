@@ -102,7 +102,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
                 receiver: &i.receiver,
                 idx: &i.idx,
                 idx_signedness: i.idx_signedness,
-                check: i.check,
+                check: i.check.value,
                 len_source: i.len_source,
             },
         )

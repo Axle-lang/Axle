@@ -43,7 +43,7 @@ pub enum Shape {
     /// field.
     HirNodeFieldRead,
     /// An **assignment** whose target is a field the HIR node structs declare,
-    /// reached through one of the addressing accessors — `f.may_throw = true`,
+    /// reached through one of the addressing accessors — `f.uses_arena = true`,
     /// on an `f` a parameter or `current_fn` handed out.
     ///
     /// The write counterpart of [`Shape::HirNodeFieldRead`], anchored the same
@@ -259,7 +259,7 @@ pub const TABLE: &[Confinement] = &[
             "axle_hir/src/program/model/",
         ],
         remedy: "write the fact through the setter declared beside its field \
-                 (`set_may_throw`, `set_uses_arena`, …). A bare assignment gives the \
+                 (`set_uses_arena`, `set_escapes`, …). A bare assignment gives the \
                  fact a second writer, and two writers of one fact diverge with no \
                  diagnostic — the drift CONV-001 forbids for readers, one level down",
     },

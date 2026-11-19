@@ -243,7 +243,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
                 receiver: &i.receiver,
                 idx: &i.idx,
                 idx_signedness: i.idx_signedness,
-                check: i.check,
+                check: i.check.value,
                 len_source: i.len_source,
             };
             let plan = GepPlan::place(tmp_label, index_gep_label);

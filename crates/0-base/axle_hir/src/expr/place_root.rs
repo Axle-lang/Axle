@@ -63,8 +63,8 @@ pub fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
 #[cfg(test)]
 mod tests {
     use crate::{
-        AccessBytes, BoundsCheckPolicy, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, LoadAbiAttrs, LocalId, ParamId, TypeId,
+        AccessBytes, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType, IndexSignedness,
+        LoadAbiAttrs, LocalId, ParamId, TypeId,
     };
     use axle_diagnostics::Span;
 
@@ -101,7 +101,7 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(local(99)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Default::default(),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),
@@ -142,7 +142,7 @@ mod tests {
             receiver: Box::new(param(2)),
             idx: Box::new(local(0)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Default::default(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };

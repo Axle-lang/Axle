@@ -35,7 +35,7 @@ pub(super) fn elided_in(program: &HirProgram, needle: &str) -> usize {
     impl HirVisit for Count {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::Index(i) = &e.kind {
-                if matches!(i.check, BoundsCheckPolicy::Elided) {
+                if matches!(i.check.value, BoundsCheckPolicy::Elided) {
                     self.0 += 1;
                 }
             }

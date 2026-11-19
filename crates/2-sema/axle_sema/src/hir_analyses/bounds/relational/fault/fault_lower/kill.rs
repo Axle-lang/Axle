@@ -279,7 +279,7 @@ mod tests {
         AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock,
         HirCallTarget, HirCoroCreate, HirIncDecExpr, HirJoinCreate, HirLenSource, HirNodeId,
         HirSpawn, HirSuperCall, HirType, IncDecOp, IndexSignedness, LocalId, NodeIdAllocator,
-        ParamId, SpawnRuntime, TypeId,
+        ParamId, SpawnRuntime, Stamped, TypeId,
     };
     use axle_sema_kernel::relational::Dbc;
 
@@ -443,7 +443,7 @@ mod tests {
             receiver: Box::new(local(2)),
             idx: Box::new(local(1)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }

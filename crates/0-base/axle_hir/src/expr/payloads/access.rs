@@ -4,6 +4,7 @@
 
 use crate::expr::{signedness, AccessBytes, HirExpr};
 use crate::ids::TypeId;
+use crate::stamp::Stamped;
 
 /// Field access payload — `receiver.field` where `index` is the
 /// position of the field within the type identified by `origin`.
@@ -73,10 +74,10 @@ pub struct HirIndexExpr {
     /// `hir_analyses::index_signedness` propagates known-nonneg via
     /// the for-of induction set and IntLiteral ≥ 0 leaves.
     pub idx_signedness: signedness::IndexSignedness,
-    /// Sema-stamped bounds-guard policy. Default `Checked`; set to
-    /// `Elided` by `bounds::check_index_access` when `0 ≤ idx < N`
-    /// is provable against the live `BoundsScope` at lowering.
-    pub check: signedness::BoundsCheckPolicy,
+    /// Sema-stamped bounds-guard policy, and the system that concluded it.
+    /// Default `Checked`; `Elided` by whichever elision system proves
+    /// `0 ≤ idx < N` first, written through [`Self::set_check`] alone.
+    pub check: Stamped<signedness::BoundsCheckPolicy>,
     /// Where this receiver's element count comes from — see
     /// [`signedness::HirLenSource`]. Stamped alongside `check`, from the same
     /// receiver match, because that is the last point the receiver's type still
@@ -100,4 +101,46 @@ pub struct HirArrayLen {
     /// re-derive it (CONV-001).
     #[serde(default)]
     pub len_source: signedness::HirLenSource,
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::expr::{HirExprKind, HirLenSource, IndexSignedness};
+    use crate::{BoundsCheckPolicy, HirNodeId, HirType, LocalId, PassId, Reason};
+
+    fn local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// A carried body keeps the system that proved each access, not only the
+    /// policy: the provenance is part of the serialised stamp.
+    #[test]
+    fn test_index_check_provenance_survives_the_metadata_codec() {
+        let verdict = Stamped::new(
+            BoundsCheckPolicy::Elided,
+            PassId::FaultLower,
+            Reason::RelationalUpperAndLower,
+        );
+        let access = HirIndexExpr {
+            receiver: Box::new(local(0)),
+            idx: Box::new(local(1)),
+            idx_signedness: IndexSignedness::default(),
+            check: verdict,
+            len_source: HirLenSource::Header,
+            bytes: AccessBytes::default(),
+        };
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(&access, cfg).expect("encode");
+        let (back, _): (HirIndexExpr, usize) =
+            bincode::serde::decode_from_slice(&bytes, cfg).expect("decode");
+        assert_eq!(back.check, verdict);
+    }
 }

@@ -18,7 +18,7 @@ use crate::{
     HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt,
     HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray,
     HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering,
-    LocalId,
+    LocalId, Stamped,
 };
 
 impl HirFunction {
@@ -145,11 +145,11 @@ impl HirForOfStmt {
 }
 
 impl HirIndexExpr {
-    /// Record a bounds verdict on the access; see [`BoundsCheckPolicy::after`]
-    /// for what a verdict can change. Every elision system concludes through
-    /// here.
-    pub fn set_check(&mut self, check: BoundsCheckPolicy) {
-        self.check = self.check.after(check);
+    /// Record a bounds verdict on the access; see [`Stamped::concluded`] for
+    /// what a verdict can change. Every elision system concludes through here,
+    /// and the first proof that removes the guard is the one recorded.
+    pub fn set_check(&mut self, verdict: Stamped<BoundsCheckPolicy>) {
+        self.check = self.check.concluded(verdict);
     }
 
     /// Stamp [`Self::len_source`]; `hir_analyses::len_source` completes it.
@@ -240,9 +240,9 @@ impl HirProgram {
 impl HirLValue {
     /// Record a bounds verdict on an index target; a no-op for any other target,
     /// which carries none. The lvalue twin of [`HirIndexExpr::set_check`].
-    pub fn set_index_check(&mut self, found: BoundsCheckPolicy) {
+    pub fn set_index_check(&mut self, verdict: Stamped<BoundsCheckPolicy>) {
         if let Self::Index { check, .. } = self {
-            *check = check.after(found);
+            *check = check.concluded(verdict);
         }
     }
 

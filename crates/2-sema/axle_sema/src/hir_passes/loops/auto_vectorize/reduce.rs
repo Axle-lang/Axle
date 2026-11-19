@@ -440,7 +440,7 @@ mod tests {
     use axle_hir::decision::Outcome;
     use axle_hir::{
         AccessBytes, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr,
-        HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator,
+        HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator, Stamped,
     };
     use axle_sema_kernel::pass::Changed;
 
@@ -506,7 +506,7 @@ mod tests {
                 receiver: Box::new(array_local(arr, elem)),
                 idx: Box::new(local(induction, HirType::I32)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

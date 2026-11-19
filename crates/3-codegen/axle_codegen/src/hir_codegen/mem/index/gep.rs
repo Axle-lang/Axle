@@ -429,7 +429,11 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check,
+                check: axle_hir::Stamped::new(
+                    check,
+                    axle_hir::PassId::Lowering,
+                    axle_hir::Reason::SynthesisedInBounds,
+                ),
                 len_source,
                 bytes: AccessBytes::default(),
             }),

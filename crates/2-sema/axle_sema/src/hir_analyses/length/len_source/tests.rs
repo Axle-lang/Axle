@@ -8,7 +8,7 @@
 use axle_diagnostics::Span;
 use axle_hir::{
     AccessBytes, BoundsCheckPolicy, CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr,
-    HirNodeId, HirType, IndexSignedness, VectorElem, VectorOp, VectorShape,
+    HirNodeId, HirType, IndexSignedness, Stamped, VectorElem, VectorOp, VectorShape,
 };
 
 use super::*;
@@ -36,7 +36,7 @@ fn index_expr(id: u32, len: HirLenSource) -> HirExpr {
                 HirType::I64,
                 HirExprKind::IntLiteral(0),
             )),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             idx_signedness: IndexSignedness::KnownNonNeg,
             len_source: len,
             bytes: AccessBytes::default(),
@@ -164,7 +164,7 @@ fn test_len_source_completion_reaches_a_write_target() {
             HirType::I64,
             HirExprKind::IntLiteral(0),
         )),
-        check: BoundsCheckPolicy::Checked,
+        check: Stamped::conservative(BoundsCheckPolicy::Checked),
         idx_signedness: IndexSignedness::KnownNonNeg,
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),

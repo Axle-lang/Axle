@@ -6,9 +6,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, BoundsCheckPolicy, CastKind, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr,
-    HirIndexExpr, HirLenSource, HirType, HirTypeDef, IndexSignedness, LocalId, ParamId,
-    ScalarSignedness, TypeId,
+    AccessBytes, CastKind, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr,
+    HirLenSource, HirType, HirTypeDef, IndexSignedness, LocalId, ParamId, ScalarSignedness, TypeId,
 };
 
 use crate::error::SemanticError;
@@ -78,7 +77,7 @@ impl CopySource {
                         receiver: Box::new(receiver),
                         idx: Box::new(position),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Default::default(),
                         len_source: HirLenSource::Header,
                         bytes: AccessBytes::default(),
                     }),

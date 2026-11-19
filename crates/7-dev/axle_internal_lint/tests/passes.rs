@@ -1365,7 +1365,7 @@ use axle_hir::{FpMode, HirFunction, HirType};
 
 pub fn restates_a_default() -> HirFunction {
     HirFunction {
-        may_throw: false,
+        uses_arena: false,
         effective_return_type: HirType::Unit,
         ..Default::default()
     }

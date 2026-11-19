@@ -185,6 +185,8 @@ it only as a default.
   length. The analysis then completes it from the declaring initialiser like every
   other access. The field is therefore *not* a marker for "unchecked": `check` is,
   and `bounds_dom` reads `check` to decide that an elided access dominates nothing.
+  `check` is a `Stamped<BoundsCheckPolicy>`, so it also names the system whose
+  proof removed the guard (`Lowering` / `AuthorWaived` on a waiver).
 - The reclaim-slot rewrite (`hir_builder::stdlib_class::instantiate::element_reclaim`)
   carries the original store's `check`, `idx_signedness` and `len_source`, so the
   `ReclaimSlot` reads the identical slot the store wrote.

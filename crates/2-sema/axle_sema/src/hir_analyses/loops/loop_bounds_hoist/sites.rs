@@ -194,7 +194,7 @@ impl HirVisit for SiteWalk<'_, '_, '_> {
                 Access {
                     receiver: &i.receiver,
                     idx: &i.idx,
-                    check: i.check,
+                    check: i.check.value,
                     len_source: i.len_source,
                     extent: 1,
                 },
@@ -232,7 +232,7 @@ impl HirVisit for SiteWalk<'_, '_, '_> {
                 Access {
                     receiver,
                     idx,
-                    check: *check,
+                    check: check.value,
                     len_source: *len_source,
                     extent: 1,
                 },

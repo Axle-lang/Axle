@@ -306,14 +306,14 @@ mod tests {
 
     #[test]
     fn descends_into_both_index_lvalue_fields() {
-        use crate::expr::{BoundsCheckPolicy, HirIndexExpr, IndexSignedness};
+        use crate::expr::{HirIndexExpr, IndexSignedness};
         let e = wrap(
             0,
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(leaf(1)),
                 idx: Box::new(leaf(2)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Default::default(),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

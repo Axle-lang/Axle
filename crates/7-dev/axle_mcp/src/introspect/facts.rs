@@ -60,9 +60,6 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         is_async,
         is_native,
         c_export,
-        // The serialised copy of `!escapes.is_empty()`; the record reports the
-        // mask's own answer.
-        may_throw: _,
         escapes,
         return_nullability,
         returns_owned_string,

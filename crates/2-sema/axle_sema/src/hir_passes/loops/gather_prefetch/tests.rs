@@ -60,7 +60,7 @@ fn index_with_len(recv: HirExpr, idx: HirExpr, elem: HirType, len_source: HirLen
             receiver: Box::new(recv),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source,
             bytes: AccessBytes::default(),
         }),
@@ -204,7 +204,11 @@ fn test_gather_prefetch_clamps_the_lookahead() {
     );
     assert_eq!(
         inner.check,
-        BoundsCheckPolicy::Elided,
+        Stamped::new(
+            BoundsCheckPolicy::Elided,
+            PassId::Lowering,
+            Reason::SynthesisedInBounds
+        ),
         "the clamp is the proof, so the read carries no guard"
     );
 }

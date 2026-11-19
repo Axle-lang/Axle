@@ -55,7 +55,7 @@ const ADDRESS_FIELD: &str = "id";
 
 const HIR_CRATE: &str = "axle_hir";
 
-/// The prefix a setter carries: `set_may_throw` declares `may_throw` a fact
+/// The prefix a setter carries: `set_uses_arena` declares `uses_arena` a fact
 /// whose only write door is that method.
 const SETTER_PREFIX: &str = "set_";
 

@@ -29,7 +29,10 @@ mod adversarial_tests {
     //! a probe that never sees a stamp would otherwise pass as a proof.
 
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
-    use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
+    use axle_hir::{
+        BoundsCheckPolicy, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, PassId,
+        Stamped,
+    };
 
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;
@@ -66,13 +69,13 @@ mod adversarial_tests {
         impl HirVisit for Checks {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 if let HirExprKind::Index(index) = &expr.kind {
-                    self.0.push(index.check);
+                    self.0.push(index.check.value);
                 }
                 walk_hir_expr(self, expr);
             }
             fn visit_lvalue(&mut self, lvalue: &HirLValue) {
                 if let HirLValue::Index { check, .. } = lvalue {
-                    self.0.push(*check);
+                    self.0.push(check.value);
                 }
                 walk_hir_lvalue(self, lvalue);
             }
@@ -88,6 +91,68 @@ mod adversarial_tests {
             .iter()
             .filter(|check| **check == BoundsCheckPolicy::Elided)
             .count()
+    }
+
+    /// The system each elided access in `name` names as its prover, in walk
+    /// order. An access still guarded names nothing.
+    fn provers_in(program: &HirProgram, name: &str) -> Vec<PassId> {
+        struct Provers(Vec<PassId>);
+        impl Provers {
+            fn note(&mut self, check: &Stamped<BoundsCheckPolicy>) {
+                if check.value == BoundsCheckPolicy::Elided {
+                    self.0.push(check.by);
+                }
+            }
+        }
+        impl HirVisit for Provers {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if let HirExprKind::Index(index) = &expr.kind {
+                    self.note(&index.check);
+                }
+                walk_hir_expr(self, expr);
+            }
+            fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+                if let HirLValue::Index { check, .. } = lvalue {
+                    self.note(check);
+                }
+                walk_hir_lvalue(self, lvalue);
+            }
+        }
+        let mut provers = Provers(Vec::new());
+        walk_hir_block(&mut provers, &function_named(program, name).body);
+        provers.0
+    }
+
+    /// Each system records itself on the access it proved, so a guard that
+    /// disappears can be traced to the proof it rests on.
+    #[test]
+    fn test_each_elision_system_names_itself_on_its_probe() {
+        let p = lowered(
+            r#"
+fn probeLiteral() : i32 {
+    let a : i32[8] = i32[8];
+    return a[3];
+}
+fn probeDominated(i : i64) : i32 {
+    let a : i32[8] = i32[8];
+    let x : i32 = a[i];
+    let y : i32 = a[i];
+    return x + y;
+}
+fn probeRelational(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    if (n <= a.length) {
+        for (let mut i : i64 = 0; i < n; i = i + 1) {
+            s = s + (a[i] as i64);
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(provers_in(&p, "probeLiteral"), vec![PassId::Lowering]);
+        assert_eq!(provers_in(&p, "probeDominated"), vec![PassId::BoundsDom]);
+        assert_eq!(provers_in(&p, "probeRelational"), vec![PassId::Relational]);
     }
 
     // ---- relational: a C-style loop under a dominating length guard ----------

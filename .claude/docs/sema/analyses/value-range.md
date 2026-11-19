@@ -49,7 +49,8 @@ Each tier proves a different fact, so each reaches a different set of guards:
 ## Scheduling
 
 The bounds-elision tiers run in sequence, each pass only upgrading
-`Checked → Elided`. The schedule table is
+`Checked → Elided`, and the stamp records which tier did it first
+(`Stamped<BoundsCheckPolicy>`, [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md)). The schedule table is
 `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`; the bounds-tier rows
 (`range`, `bounds_dom`, `bounds_redundancy`) are built in `schedule_bounds.rs`.
 The part that matters here, with `…` for rows that do not touch these guards:

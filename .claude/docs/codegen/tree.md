@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48509  (328 fichiers)
+  hir_codegen/                             48513  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1594  (16 fichiers)
       enum_ctor.rs                           100
@@ -365,7 +365,7 @@ src/
       lvalue.rs                              155
       mod.rs                                 221
       store_shape.rs                          52
-      tests.rs                              1816  [test]
+      tests.rs                              1852  [test]
     builtins/                               2609  (15 fichiers)
       bits.rs                                244
       cmp3.rs                                253
@@ -520,12 +520,12 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4626  (25 fichiers)
+    mem/                                    4630  (25 fichiers)
       array_alloc_guards.rs                  180
       array_alloc_guards_tests.rs            365
       array_size.rs                          237
       field.rs                               214
-      field_tests.rs                         500
+      field_tests.rs                         504
       frame_buffer.rs                         80
       mod.rs                                  47
       new_array.rs                           364
@@ -534,7 +534,7 @@ src/
       realloc_guard.rs                        92
       reclaim_slot.rs                        117
       struct_init.rs                          36
-      tests.rs                              1985  [test]
+      tests.rs                              2005  [test]
       index/                                1843  (9 fichiers)
         field_gep.rs                          59
         gep.rs                               371
@@ -561,7 +561,7 @@ src/
       guard_msg.rs                            23
       magic_div.rs                           214
       mod.rs                                 267
-      tests.rs                              2988  [test]
+      tests.rs                              2996  [test]
       vector_div_guard.rs                    110
       vector_math.rs                         105
       cmp/                                   313  (2 fichiers)

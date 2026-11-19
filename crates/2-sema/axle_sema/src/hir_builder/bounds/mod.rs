@@ -25,7 +25,9 @@ pub mod scope;
 pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirExpr, HirLenSource, HirType};
+use axle_hir::{
+    ArraySize, BoundsCheckPolicy, HirExpr, HirLenSource, HirType, PassId, Reason, Stamped,
+};
 
 use axle_sema_kernel::bounds::{window_standing, WindowStanding};
 
@@ -60,7 +62,7 @@ use crate::error::SemanticError;
 /// the same node, so they are returned together (CONV-014).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct IndexAccessFacts {
-    pub(crate) check: axle_hir::BoundsCheckPolicy,
+    pub(crate) check: Stamped<BoundsCheckPolicy>,
     pub(crate) len_source: axle_hir::HirLenSource,
 }
 
@@ -134,7 +136,6 @@ pub(crate) fn check_index_access(
     errors: &mut Vec<SemanticError>,
     span: Span,
 ) -> IndexAccessFacts {
-    use axle_hir::BoundsCheckPolicy;
     // Where the length lives, read off the same receiver shape the policy is
     // decided from. This is the last point it is visible: afterwards the same
     // buffer's type reads `HeapOwned(elem)`, with no `Array` marker to tell a
@@ -156,11 +157,15 @@ pub(crate) fn check_index_access(
             elem: _,
         } => {
             if proves_len_bound(receiver, idx, scope) {
-                return facts(BoundsCheckPolicy::Elided);
+                return facts(Stamped::new(
+                    BoundsCheckPolicy::Elided,
+                    PassId::Lowering,
+                    Reason::SymbolicLengthGuard,
+                ));
             }
             None
         }
-        _ => return facts(BoundsCheckPolicy::Checked),
+        _ => return facts(Stamped::conservative(BoundsCheckPolicy::Checked)),
     };
     // The `[lo, hi[` window the index can take, and the kernel's single
     // `0 <= index < len` judgment of it. This module owns only the translation
@@ -168,16 +173,20 @@ pub(crate) fn check_index_access(
     // past `u64::MAX` cannot wrap back inside the array — is the kernel's.
     let r = infer::infer_range(idx, scope);
     match window_standing(r.lo, r.hi, static_len) {
-        WindowStanding::InBounds => facts(BoundsCheckPolicy::Elided),
+        WindowStanding::InBounds => facts(Stamped::new(
+            BoundsCheckPolicy::Elided,
+            PassId::Lowering,
+            Reason::StaticRangeBelowLength,
+        )),
         WindowStanding::Negative => {
             errors.push(SemanticError::index_negative(span));
-            facts(BoundsCheckPolicy::Checked)
+            facts(Stamped::conservative(BoundsCheckPolicy::Checked))
         }
         WindowStanding::PastBound { lo, hi, len } => {
             errors.push(SemanticError::index_out_of_bounds(lo, hi, len, span));
-            facts(BoundsCheckPolicy::Checked)
+            facts(Stamped::conservative(BoundsCheckPolicy::Checked))
         }
-        WindowStanding::Unknown => facts(BoundsCheckPolicy::Checked),
+        WindowStanding::Unknown => facts(Stamped::conservative(BoundsCheckPolicy::Checked)),
     }
 }
 

@@ -459,7 +459,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
 /// the frame get silently stack-promoted.
 #[test]
 fn assign_to_index_lvalue_keeps_alloc_on_heap() {
-    use axle_hir::{HirAssignExpr, HirLValue, LocalId};
+    use axle_hir::{HirAssignExpr, HirLValue, LocalId, Stamped};
     let ty = TypeId::new(0);
     let alloc = heap_node(7, ty);
     let arr_local = HirExpr::new(
@@ -483,7 +483,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
                 receiver: Box::new(arr_local),
                 idx: Box::new(index_at_zero),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             },
@@ -1642,7 +1642,7 @@ fn container_read(id: u32) -> HirExpr {
 
 /// `c[0]` over the container, typed `ty`.
 fn element_read(id: u32, ty: HirType) -> HirExpr {
-    use axle_hir::HirIndexExpr;
+    use axle_hir::{HirIndexExpr, Stamped};
     HirExpr::new(
         HirNodeId::new(id),
         sp(),
@@ -1656,7 +1656,7 @@ fn element_read(id: u32, ty: HirType) -> HirExpr {
                 HirExprKind::IntLiteral(0),
             )),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::default(),
             bytes: AccessBytes::default(),
         }),

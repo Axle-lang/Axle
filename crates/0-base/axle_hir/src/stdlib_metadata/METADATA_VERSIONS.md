@@ -1405,3 +1405,25 @@ decodes an index that names nothing.
 silently wrong loop; the stamp defaults to the guarded latch.
 
 **Snapshot:** none; `HirLoopMeta` is not among the pinned `size_of` types.
+
+## 85 — a function's raise verdict is its mask alone, and a bounds verdict names its prover
+
+**What changed:** `HirFunction` loses `may_throw: bool`, between `fp_mode` and
+`returns_owned_string`; the fact is `escapes`, which is not serialised.
+`HirIndexExpr::check` and `HirLValue::Index`'s `check` become
+`Stamped<BoundsCheckPolicy>`. `PassId` gains `FaultLower` after `IntrinsicContract`,
+and `Reason` gains `AuthorWaived` and `SynthesisedInBounds` after `AliasHeldBySource`.
+
+**Why the bytes move:** a removed positional field moves every later field of every
+carried function one position up. Every index access in a carried body gains two
+variant indices after its policy. The appended variants keep the existing indices,
+but a new blob names indices an old reader does not know.
+
+**What the mis-decode would have cost:** read by the new compiler, a stale blob hands
+the old `may_throw` byte to `returns_owned_string`, so a carried function that may
+raise is read as returning a string its caller owns — a free of a borrowed buffer.
+Every carried index would read its neighbour's bytes as its provenance.
+
+**Snapshot:** `EXPECTED_ENCODED` `HirFunction` 75 → 74 (a bincode `bool` is one
+byte). Every `size_of` entry is unchanged: the bool sat in padding, and the
+`Stamped` provenance packs beside the one-byte policy.

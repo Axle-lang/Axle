@@ -110,7 +110,7 @@ mod tests {
         AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirAssignExpr, HirBlock,
         HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirLValue,
         HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
-        IndexSignedness, LocalId, ParamId, TypeId,
+        IndexSignedness, LocalId, ParamId, Stamped, TypeId,
     };
 
     use super::for_each_self_field_write;
@@ -148,7 +148,7 @@ mod tests {
             )))),
             idx: Box::new(local(4)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }

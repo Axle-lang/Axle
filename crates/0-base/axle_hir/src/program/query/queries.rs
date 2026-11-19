@@ -32,7 +32,7 @@ impl HirProgram {
     }
 
     /// Whether a call to `id` can let an exception out to its caller — the
-    /// id-keyed face of [`HirFunction::may_throw()`], the question codegen asks at
+    /// id-keyed face of [`HirFunction::may_throw`], the question codegen asks at
     /// every call site before planting the post-call poll.
     ///
     /// `false` for an id the program does not carry, and for a function

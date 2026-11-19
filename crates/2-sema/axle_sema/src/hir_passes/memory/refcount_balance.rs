@@ -450,7 +450,7 @@ mod tests {
         AccessBytes, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
         HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit, HirIndexExpr,
         HirLenSource, HirLocal, HirNodeId, HirParameter, HirStructInit, HirVariableDecl,
-        IndexSignedness, Reason, TypeId,
+        IndexSignedness, Reason, Stamped, TypeId,
     };
 
     use super::*;
@@ -1307,7 +1307,7 @@ mod tests {
                 HirExprKind::IntLiteral(0),
             )),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };
@@ -1357,7 +1357,7 @@ mod tests {
                     HirExprKind::IntLiteral(0),
                 )),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

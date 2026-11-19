@@ -4,8 +4,8 @@ use axle_diagnostics::Span;
 use axle_hir::{
     AccessBytes, ArraySize, BoundsCheckPolicy, HirBlock, HirExpr, HirExprKind, HirField,
     HirFieldExpr, HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamId, TypeId,
-    Visibility,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamId, PassId,
+    Reason, Stamped, TypeId, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -237,7 +237,11 @@ fn inline_element_program() -> HirProgram {
                 HirExprKind::IntLiteral(i128::from(ELEMENT)),
             )),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::new(
+                BoundsCheckPolicy::Elided,
+                PassId::Lowering,
+                Reason::SynthesisedInBounds,
+            ),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),

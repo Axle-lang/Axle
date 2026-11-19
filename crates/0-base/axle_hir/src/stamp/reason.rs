@@ -183,4 +183,16 @@ pub enum Reason {
     ///
     /// Appended for the reason `AccessorReadOpened` is.
     AliasHeldBySource,
+
+    /// The author signed for the bound under `unsafe` (`getUnchecked` /
+    /// `setUnchecked`, a raw pointer offset): no guard, and nothing proven.
+    ///
+    /// Appended for the reason `AccessorReadOpened` is.
+    AuthorWaived,
+
+    /// The compiler built the access itself, over an index it chose inside the
+    /// buffer it chose: a binding's own slot, a prefetch of a guarded access.
+    ///
+    /// Appended for the reason `AccessorReadOpened` is.
+    SynthesisedInBounds,
 }

@@ -2792,7 +2792,6 @@ Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
 | 3 | le collecteur des sauts d'une boucle (pile de cadres, états à chaque `break` / `continue`, cadre suspendu pendant le test et la mise à jour) est écrit trois fois : `ownership/flow/tracker.rs` (`LoopJumps`), `closeable_check/flow/loops.rs` (`LoopFrame`), `flow/assignment_flow/loops.rs` (`LoopJumps`) | un moteur `axle_sema_kernel::dataflow` générique sur l'état, qui refuse un saut hors de toute boucle comme une valeur | S3 |
-| 4 | `HirProgram::may_throw` et `HirFunction::may_throw` portent le même fait, écrits par une boucle (voir `cleanup.md` HIR-10 : le retrait du `bool` décale le format sérialisé) | un porteur | S3 |
 
 **Garde** : un échantillon `compile_fail` par porte, un test d'accord sur le corpus.
 
@@ -2805,7 +2804,6 @@ seul mécanisme, provenance enregistrée).
 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
-| 3 | les sept analyses d'élision écrivent par `BoundsCheckPolicy::elide`, mais le verdict ne dit pas quel système l'a prouvé, et `fact-write-outside-setter` ne voit pas une écriture faite par un binding de motif (`i.check = …` sur un `HirExprKind::Index(i)`) | `Stamped<BoundsCheckPolicy>` avec provenance (bump de schéma, `check` lu à ~240 endroits) ; le lint suit les bindings de motif | S3 |
 | 5c | « cet appel touche-t-il la mémoire de l'appelant » : le résumé `HirFunction::writes_when_called` (`CalleeWrites`, `axle_hir_facts::call::writes`, lignes `callee_writes` / `callee_writes_final`) existe et la barrière de champs relationnelle le lit. Restent deux lecteurs sur leur propre règle : `preserves_caller_locals` (`call_effects.rs`, arguments tous scalaires et appelé qui ne lève pas, aveugle au résumé, y compris dans sa reprise `call_effects_post_fault`), et le hoist des bornes (`loop_bounds_hoist/callee_stores.rs` et le point fixe de `stable_callees.rs`, sa propre marche du corps) | A5 : `preserves_caller_locals` devient une méthode de `CallEffectPass` qui garde les caches sur un appel résumé `Nothing`, même avec des arguments pointeurs, si l'appelé ne lève pas ; un test par le front (`lenOf` / `poke`). A6 : `StableCallees::of` lit le résumé (`Nothing` et `ScalarStores`, créneaux versés comme écritures de la boucle), puis `callee_stores.rs`, `Body` / `derive` / `grow_fixpoint`, `RegionFacts::callees` et le test de migration d'A3 sont supprimés ; `effects.md:35` dit encore que `purity` et `stable_callees` ne se lisent pas. Plan : `.claude/audit/proposals/sema-analyses/` | S1/S3 |
 
 **Garde** : un test d'accord sur le corpus avec plancher de non-vacuité par fait.

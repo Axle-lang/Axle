@@ -262,12 +262,6 @@ impl HirFunction {
         }
     }
 
-    /// Stamp [`Self::may_throw`] — the fact's one write door (CONV-040).
-    /// `hir_analyses::may_throw` is the single pass that concludes the flag.
-    pub fn set_may_throw(&mut self, may_throw: bool) {
-        self.may_throw = may_throw;
-    }
-
     /// Stamp [`Self::accessor`] — the fact's one write door (CONV-040).
     /// `hir_analyses::bounds::relational::interproc::accessor_stamp` is the
     /// single pass that concludes it; `None` records that the body is not one.

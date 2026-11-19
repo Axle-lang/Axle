@@ -197,3 +197,21 @@ Partial `_ =>` deciding a fact: `relational/dataflow/nonneg.rs:238` (`_ => top`,
   `cold_fn` and `nofree` never read `may_throw`, though the ledger line said
   they did; `cold_functions` stays unrechecked by design, an advisory layout
   hint.
+- **F8 (the carriers).** One carrier: `HirFunction::escapes`. The program set
+  left first (no reader kept it; `HirFunction::may_throw()` and
+  `HirProgram::may_throw_for` project the mask), then the serialised bool with
+  the v85 schema bump. A test pins both doors to the mask on a real program,
+  seen red with `may_throw_for` answering false.
+- **C5 (F5).** Done as `check: Stamped<BoundsCheckPolicy>` on both node shapes,
+  one door each, the protocol in `Stamped::concluded` (replaced whole only when
+  the policy moves, so the first prover is recorded). `BoundsCheckPolicy::elide`
+  is gone: the four helpers that took a pattern-bound `&mut` policy return a
+  `#[must_use]` verdict, and their callers write it through the door. Every
+  writer names its system (`PassId::FaultLower`, `Reason::AuthorWaived` and
+  `Reason::SynthesisedInBounds` appended, schema 85). Guards: the `concluded`
+  tests, a metadata round-trip of the provenance (red under `#[serde(skip)]`),
+  and `test_each_elision_system_names_itself_on_its_probe` in the adversarial
+  module (red when `concluded` replaces unconditionally: the literal probe then
+  names `Range`). `fact-write-outside-setter` now follows the pattern bindings
+  (`HirExprKind::Index(i)`, `HirLValue::Index { check, .. }`), so a bare
+  `*check = …` is refused.

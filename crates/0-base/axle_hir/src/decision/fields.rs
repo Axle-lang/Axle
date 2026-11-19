@@ -87,7 +87,7 @@ fn lvalue_fields(target: &HirLValue, f: &mut impl FnMut(Field)) {
             bytes,
             ..
         } => {
-            f(Field::bare("check", format!("{check:?}")));
+            f(stamped("check", check));
             f(Field::bare("len", format!("{len_source:?}")));
             f(Field::bare("idx", format!("{idx_signedness:?}")));
             f(Field::bare("bytes", format!("{bytes:?}")));
@@ -104,7 +104,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
     match &expr.kind {
         // ── bounds and place reads ──────────────────────────────────────────
         HirExprKind::Index(i) => {
-            f(Field::bare("check", format!("{:?}", i.check)));
+            f(stamped("check", &i.check));
             f(Field::bare("len", format!("{:?}", i.len_source)));
             f(Field::bare("idx", format!("{:?}", i.idx_signedness)));
             f(Field::bare("bytes", format!("{:?}", i.bytes)));
@@ -319,11 +319,11 @@ mod tests {
 
     use crate::decision::fields::{for_each, Field};
     use crate::{
-        AccessBytes, ArithOp, AsyncDropKind, BoundsCheckPolicy, CallEffect, CallReturn, CastKind,
-        FunctionId, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr,
-        HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirLenSource, HirNodeId, HirNullCoalesce,
-        HirSpawn, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NarrowingFit, PassId,
-        ProvenRange, Reason, SpawnResult, SpawnRuntime, Stamped, TypeId,
+        AccessBytes, ArithOp, AsyncDropKind, CallEffect, CallReturn, CastKind, FunctionId,
+        HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirExpr,
+        HirExprKind, HirFieldExpr, HirLValue, HirLenSource, HirNodeId, HirNullCoalesce, HirSpawn,
+        HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NarrowingFit, PassId, ProvenRange,
+        Reason, SpawnResult, SpawnRuntime, Stamped, TypeId,
     };
 
     fn node(kind: HirExprKind) -> HirExpr {
@@ -556,7 +556,7 @@ mod tests {
             receiver: Box::new(int_expr()),
             idx: Box::new(int_expr()),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Default::default(),
             len_source: HirLenSource::default(),
             bytes: AccessBytes::default(),
         };

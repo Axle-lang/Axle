@@ -374,7 +374,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, BoundsCheckPolicy, HirArithBinary, HirLValue, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, LoadAbiAttrs, ScalarSignedness, TypeId,
+        HirType, IndexSignedness, LoadAbiAttrs, ScalarSignedness, Stamped, TypeId,
     };
 
     use super::*;
@@ -538,7 +538,7 @@ mod tests {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

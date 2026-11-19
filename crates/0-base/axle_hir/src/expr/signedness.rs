@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use crate::TypeId;
+use crate::{Stamped, TypeId};
 
 /// Decision for an array index — picks `zext` vs `sext` when
 /// widening the i32 index to i64 for a GEP.
@@ -53,21 +53,14 @@ pub enum BoundsCheckPolicy {
 }
 
 impl BoundsCheckPolicy {
-    /// Conclude that a proof covers the access: the one door every elision
-    /// system writes through.
+    /// The policy that follows from `proven` being concluded about an access
+    /// holding `self`.
     ///
     /// A proof removes a guard the compiler placed ([`Self::Checked`] becomes
     /// [`Self::Elided`]) and does nothing else. It does not reclassify the
     /// author's [`Self::Waived`] as a compiler proof, which would seed a
     /// dominator set from a bound nobody proved, and nothing here puts a
-    /// removed guard back.
-    pub fn elide(&mut self) {
-        *self = self.after(Self::Elided);
-    }
-
-    /// The policy that follows from `proven` being concluded about an access
-    /// holding `self`. The node doors (`set_check`, `set_index_check`) and
-    /// [`Self::elide`] are its only callers.
+    /// removed guard back. [`Stamped::concluded`] is its one caller.
     #[must_use]
     pub fn after(self, proven: Self) -> Self {
         match (self, proven) {
@@ -80,6 +73,26 @@ impl BoundsCheckPolicy {
             | (Self::Waived, Self::Checked)
             | (Self::Waived, Self::Elided)
             | (Self::Waived, Self::Waived) => self,
+        }
+    }
+}
+
+impl Stamped<BoundsCheckPolicy> {
+    /// The stamp after `verdict` is concluded about the access holding `self`:
+    /// replaced whole, provenance included, when the policy moves
+    /// ([`BoundsCheckPolicy::after`]), kept when it does not.
+    ///
+    /// So the first proof that elides a guard is the one recorded: a second
+    /// system proving the same access again changes nothing, and a dump names
+    /// the system whose proof the elision rests on. The node doors
+    /// (`HirIndexExpr::set_check`, `HirLValue::set_index_check`) are its
+    /// callers.
+    #[must_use]
+    pub fn concluded(self, verdict: Self) -> Self {
+        if self.value.after(verdict.value) == self.value {
+            self
+        } else {
+            verdict
         }
     }
 }
@@ -262,6 +275,7 @@ pub enum NarrowingFit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PassId, Reason};
 
     // The defaults are safety-critical: an unstamped node must fall to
     // the *conservative* witness (sign-extend / emit-the-guard /
@@ -361,18 +375,34 @@ mod tests {
         assert_ne!(RefcountAtomicity::Atomic, RefcountAtomicity::Plain);
     }
 
-    #[test]
-    fn test_bounds_check_elide_removes_only_a_guard_the_compiler_placed() {
-        let mut checked = BoundsCheckPolicy::Checked;
-        checked.elide();
-        assert_eq!(checked, BoundsCheckPolicy::Elided);
+    /// A proof by `by` under `why`.
+    fn elided_by(by: PassId, why: Reason) -> Stamped<BoundsCheckPolicy> {
+        Stamped::new(BoundsCheckPolicy::Elided, by, why)
     }
 
     #[test]
-    fn test_bounds_check_elide_leaves_an_authors_waiver_a_waiver() {
-        let mut waived = BoundsCheckPolicy::Waived;
-        waived.elide();
-        assert_eq!(waived, BoundsCheckPolicy::Waived);
+    fn test_bounds_check_concluded_takes_the_verdict_on_a_compiler_guard() {
+        let checked = Stamped::conservative(BoundsCheckPolicy::Checked);
+        let verdict = elided_by(PassId::Range, Reason::StaticRangeBelowLength);
+        assert_eq!(checked.concluded(verdict), verdict);
+    }
+
+    #[test]
+    fn test_bounds_check_concluded_keeps_the_first_prover() {
+        let first = elided_by(PassId::Range, Reason::StaticRangeBelowLength);
+        let second = elided_by(PassId::Relational, Reason::RelationalUpperAndLower);
+        assert_eq!(first.concluded(second), first);
+    }
+
+    #[test]
+    fn test_bounds_check_concluded_leaves_an_authors_waiver_a_waiver() {
+        let waived = Stamped::new(
+            BoundsCheckPolicy::Waived,
+            PassId::Lowering,
+            Reason::AuthorWaived,
+        );
+        let verdict = elided_by(PassId::BoundsDom, Reason::DominatingGuard);
+        assert_eq!(waived.concluded(verdict), waived);
     }
 
     #[test]

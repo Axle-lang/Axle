@@ -270,7 +270,6 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         nonneg_locals,
         span,
         fp_mode,
-        may_throw,
         returns_owned_string,
         returns_fresh_alloc,
         uses_arena,
@@ -299,9 +298,9 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         inline_request,
         wait,
         writes_when_called,
-        // Derived from the body and the classes, and ranked by a numbering that
-        // belongs to one compilation.
-        escapes: _,
+        // Ranked by a numbering that belongs to one compilation, so only the
+        // decision codegen reads off it is hashed: whether anything escapes.
+        escapes,
     } = function;
 
     debug_hash(id, h);
@@ -331,7 +330,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     unordered(nonneg_locals, h);
     debug_hash(span, h);
     debug_hash(fp_mode, h);
-    debug_hash(may_throw, h);
+    debug_hash(&!escapes.is_empty(), h);
     debug_hash(returns_owned_string, h);
     debug_hash(returns_fresh_alloc, h);
     debug_hash(uses_arena, h);
@@ -440,7 +439,8 @@ mod tests {
         HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
     use crate::{
-        BoundsCheckPolicy, FunctionId, HirTypeDef, IndexSignedness, InlineHint, LayoutRepr, TypeId,
+        BoundsCheckPolicy, FunctionId, HirTypeDef, IndexSignedness, InlineHint, LayoutRepr, PassId,
+        Reason, Stamped, TypeId,
     };
 
     fn sp() -> Span {
@@ -527,7 +527,11 @@ mod tests {
         moves("an index's bounds policy", |p| {
             if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
                 if let HirExprKind::Index(i) = &mut e.kind {
-                    i.set_check(BoundsCheckPolicy::Elided);
+                    i.set_check(Stamped::new(
+                        BoundsCheckPolicy::Elided,
+                        PassId::Range,
+                        Reason::StaticRangeBelowLength,
+                    ));
                 }
             }
         });
@@ -589,7 +593,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_may_throw_is_stamped() {
         moves("a function's may_throw", |p| {
-            p.functions[0].set_may_throw(true);
+            p.functions[0].set_escapes(crate::ErrorMask::unnamed());
         });
     }
 

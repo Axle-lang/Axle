@@ -81,7 +81,7 @@ impl Vectorizer<'_> {
                     expr: load,
                     buffers: vec![IndexedBuffer {
                         receiver: receiver.as_ref(),
-                        check: *check,
+                        check: check.value,
                         len_source: *len_source,
                     }],
                 })
@@ -426,7 +426,7 @@ mod tests {
     use axle_common::SimdCapabilities;
     use axle_hir::{
         AccessBytes, ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId,
-        IndexSignedness, NodeIdAllocator, VectorElem, VectorShape,
+        IndexSignedness, NodeIdAllocator, Stamped, VectorElem, VectorShape,
     };
     use axle_sema_kernel::pass::Changed;
 
@@ -472,7 +472,7 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

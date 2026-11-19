@@ -784,7 +784,11 @@ fn assign_bool_to_array_element_widens_to_i8() {
         receiver: Box::new(recv),
         idx: Box::new(int(0)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: axle_hir::Stamped::new(
+            BoundsCheckPolicy::Elided,
+            axle_hir::PassId::Lowering,
+            axle_hir::Reason::SynthesisedInBounds,
+        ),
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),
     };
@@ -845,7 +849,11 @@ fn compound_add_assign_to_array_element_compiles() {
         receiver: Box::new(recv),
         idx: Box::new(int(1)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: axle_hir::Stamped::new(
+            BoundsCheckPolicy::Elided,
+            axle_hir::PassId::Lowering,
+            axle_hir::Reason::SynthesisedInBounds,
+        ),
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),
     };
@@ -907,7 +915,11 @@ fn post_inc_array_element_compiles() {
         receiver: Box::new(recv),
         idx: Box::new(int(2)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: axle_hir::Stamped::new(
+            BoundsCheckPolicy::Elided,
+            axle_hir::PassId::Lowering,
+            axle_hir::Reason::SynthesisedInBounds,
+        ),
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),
     };
@@ -1137,7 +1149,11 @@ fn index_lvalue(receiver: HirExpr, index: i128) -> HirLValue {
         receiver: Box::new(receiver),
         idx: Box::new(int(index)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: axle_hir::Stamped::new(
+            BoundsCheckPolicy::Elided,
+            axle_hir::PassId::Lowering,
+            axle_hir::Reason::SynthesisedInBounds,
+        ),
         len_source: HirLenSource::Const(4),
         bytes: AccessBytes::default(),
     }
@@ -1200,7 +1216,11 @@ fn test_index_store_into_inline_array_invalidates_the_whole_slot_load() {
                     receiver: Box::new(local_ref(c, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Elided,
+                    check: axle_hir::Stamped::new(
+                        BoundsCheckPolicy::Elided,
+                        axle_hir::PassId::Lowering,
+                        axle_hir::Reason::SynthesisedInBounds,
+                    ),
                     len_source: HirLenSource::Const(4),
                     bytes: AccessBytes::default(),
                 }),
@@ -1344,7 +1364,11 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                     receiver: Box::new(local_ref(b, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Elided,
+                    check: axle_hir::Stamped::new(
+                        BoundsCheckPolicy::Elided,
+                        axle_hir::PassId::Lowering,
+                        axle_hir::Reason::SynthesisedInBounds,
+                    ),
                     len_source: HirLenSource::Const(4),
                     bytes: AccessBytes::default(),
                 }),
@@ -1469,7 +1493,11 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
                     receiver: Box::new(local_ref(after, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Elided,
+                    check: axle_hir::Stamped::new(
+                        BoundsCheckPolicy::Elided,
+                        axle_hir::PassId::Lowering,
+                        axle_hir::Reason::SynthesisedInBounds,
+                    ),
                     len_source: HirLenSource::Const(4),
                     bytes: AccessBytes::default(),
                 }),
@@ -1618,7 +1646,11 @@ fn test_compound_index_target_evaluates_its_index_call_once() {
         receiver: Box::new(param_ref(&inline_array_4())),
         idx: Box::new(probe_index_call(callee)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: axle_hir::Stamped::new(
+            BoundsCheckPolicy::Elided,
+            axle_hir::PassId::Lowering,
+            axle_hir::Reason::SynthesisedInBounds,
+        ),
         len_source: HirLenSource::Const(4),
         bytes: AccessBytes::default(),
     };
@@ -1649,7 +1681,11 @@ fn test_post_inc_index_target_evaluates_its_index_call_once() {
         receiver: Box::new(param_ref(&inline_array_4())),
         idx: Box::new(probe_index_call(callee)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: axle_hir::Stamped::new(
+            BoundsCheckPolicy::Elided,
+            axle_hir::PassId::Lowering,
+            axle_hir::Reason::SynthesisedInBounds,
+        ),
         len_source: HirLenSource::Const(4),
         bytes: AccessBytes::default(),
     };

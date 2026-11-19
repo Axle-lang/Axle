@@ -13,6 +13,7 @@ use super::vector_op::VectorOp;
 use super::vector_shape::VectorShape;
 use super::{signedness, AccessBytes, HirExpr, HirExprKind};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
+use crate::stamp::Stamped;
 
 /// Which callable a `Call` resolves to.
 ///
@@ -194,9 +195,9 @@ pub enum HirLValue {
         /// idx expression at the write site.
         idx_signedness: signedness::IndexSignedness,
         /// Mirrors [`super::HirIndexExpr::check`] — the bounds-guard
-        /// policy for the write site, stamped by
-        /// `bounds::check_index_access` at lowering.
-        check: signedness::BoundsCheckPolicy,
+        /// policy for the write site and the system that concluded it,
+        /// written through [`HirLValue::set_index_check`] alone.
+        check: Stamped<signedness::BoundsCheckPolicy>,
         /// Mirrors [`super::HirIndexExpr::len_source`] — where this receiver's
         /// element count comes from, stamped at the same point and for the
         /// same reason.

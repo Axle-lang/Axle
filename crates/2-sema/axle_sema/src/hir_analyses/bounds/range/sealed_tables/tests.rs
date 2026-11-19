@@ -17,7 +17,7 @@ use axle_hir::{
     HirBitBinary, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr,
     HirExpr, HirExprKind, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
-    IndexSignedness, LambdaId, LocalId, ParamId, ScalarSignedness,
+    IndexSignedness, LambdaId, LocalId, ParamId, ScalarSignedness, Stamped,
 };
 
 use axle_sema_kernel::interval::Interval;
@@ -134,7 +134,7 @@ fn cell(id: LocalId, elem: HirType, len: u64, idx: HirExpr) -> HirExpr {
             receiver: Box::new(local(id, array_of(HirType::I32, len))),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::Signed,
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Const(len),
             bytes: AccessBytes::default(),
         }),
@@ -150,7 +150,7 @@ fn cell_target(idx: i128) -> HirLValue {
         receiver: Box::new(table_ref()),
         idx: Box::new(lit(HirType::I64, idx)),
         idx_signedness: IndexSignedness::Signed,
-        check: BoundsCheckPolicy::Checked,
+        check: Stamped::conservative(BoundsCheckPolicy::Checked),
         len_source: HirLenSource::Const(LEN),
         bytes: AccessBytes::default(),
     }
@@ -576,7 +576,7 @@ fn policy_of_counts_access(mut program: HirProgram) -> BoundsCheckPolicy {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::Index(i) = &e.kind {
                 if matches!(i.len_source, HirLenSource::Const(4)) {
-                    self.0 = Some(i.check);
+                    self.0 = Some(i.check.value);
                 }
             }
             walk_hir_expr(self, e);

@@ -183,22 +183,15 @@ pub struct HirFunction {
     /// Floating-point precision contract; codegen stamps the matching fast-math
     /// flag bundle on each float instruction. Defaults to [`FpMode::Contract`].
     pub fp_mode: FpMode,
-    /// `!escapes.is_empty()`, written beside the mask by `may_throw::compute`
-    /// and kept in the serialised layout of a carried body.
-    ///
-    /// No reader asks it: [`HirFunction::may_throw`] projects
-    /// [`Self::escapes`], so a copy that kept its source's flag under a fresh
-    /// id cannot answer differently from its mask.
-    ///
-    /// Written through [`HirFunction::set_may_throw`] alone (CONV-040).
-    #[serde(default)]
-    pub may_throw: bool,
 
     /// The classes that can leave this body, ranked
     /// ([`HirProgram::errors`](crate::HirProgram::errors)).
     ///
     /// Not serialised: the ranks belong to one compilation, the contract
     /// [`Self::nonneg_locals`] follows.
+    ///
+    /// The one carrier of the raise verdict: [`HirFunction::may_throw`] and
+    /// [`crate::HirProgram::may_throw_for`] project it.
     #[serde(skip)]
     pub escapes: crate::ErrorMask,
     /// `true` when this `String`-returning function hands its caller a

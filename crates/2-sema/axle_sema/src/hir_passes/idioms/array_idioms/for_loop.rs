@@ -129,7 +129,7 @@ mod tests {
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, FillByte, HirArithBinary, HirAssignExpr,
         HirCmpBinary, HirForLoopStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource,
-        HirNodeId, HirType, IncDecOp, IndexSignedness,
+        HirNodeId, HirType, IncDecOp, IndexSignedness, Stamped,
     };
 
     use super::super::alias::AliasMap;
@@ -199,7 +199,7 @@ mod tests {
                         receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I8)))),
                         idx: Box::new(local(idx, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -386,7 +386,7 @@ mod tests {
     /// reached through the same normalised range.
     #[test]
     fn test_c_style_copy_between_distinct_buffers_rewrites() {
-        use axle_hir::{HirAllocStrategy, HirVariableDecl as VDecl};
+        use axle_hir::{HirAllocStrategy, HirVariableDecl as VDecl, Stamped};
         // Two fresh `i8[8]` buffers (locals 0 and 3) so the alias map
         // proves them distinct.
         let fresh = |id: u32| {
@@ -417,7 +417,7 @@ mod tests {
                 receiver: Box::new(local(3, HirType::HeapOwned(Box::new(HirType::I8)))),
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),
@@ -497,7 +497,7 @@ mod tests {
                         receiver: Box::new(local(0, HirType::HeapOwned(Box::new(elem)))),
                         idx: Box::new(local(idx, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -545,7 +545,7 @@ mod tests {
                 receiver: Box::new(buffer(src)),
                 idx: Box::new(src_idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),
@@ -558,7 +558,7 @@ mod tests {
                         receiver: Box::new(buffer(dst)),
                         idx: Box::new(dst_idx),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },

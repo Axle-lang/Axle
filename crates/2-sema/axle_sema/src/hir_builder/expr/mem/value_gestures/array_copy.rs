@@ -27,11 +27,10 @@ use axle_ast::OwnershipKind;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, AccessBytes, ArithOp, ArrayCountCheck, ArraySize, BoundsCheckPolicy, CmpOp, DataInit,
-    FunctionId, HirAllocStrategy, HirArithBinary, HirArrayLen, HirAssignExpr, HirBlock,
-    HirCmpBinary, HirExpr, HirExprKind, HirLValue, HirLenSource, HirLocal, HirLoopMeta,
-    HirNewArray, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IndexSignedness,
-    LocalId, ParamId, ScalarSignedness,
+    naming, AccessBytes, ArithOp, ArrayCountCheck, ArraySize, CmpOp, DataInit, FunctionId,
+    HirAllocStrategy, HirArithBinary, HirArrayLen, HirAssignExpr, HirBlock, HirCmpBinary, HirExpr,
+    HirExprKind, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ParamId, ScalarSignedness,
 };
 
 use super::copy_source::CopySource;
@@ -243,7 +242,7 @@ impl ArrayWalk {
                     receiver: Box::new(receiver),
                     idx: Box::new(position),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::default(),
+                    check: Default::default(),
                     len_source: HirLenSource::Header,
                     bytes: AccessBytes::default(),
                 },
