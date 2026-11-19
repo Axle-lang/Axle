@@ -11,33 +11,36 @@ decider, and two deciders diverge.
 
 ## 0. Where the work stands
 
-**Resume here (handoff 2026-11-18, end of session).** Branch `fix/ledger-sweep`,
-local tip `8537b9e6e`. Read this section, then the ledger entries it names; each
-entry lists its items with `file:line`, the single decider wanted and the guard.
+**Resume here (handoff 2026-11-19).** Branch `fix/ledger-sweep`, tip `31ce2fa7f`
+(schema 85: the raise verdict is the error mask alone, and every bounds verdict
+names its prover). Read this section, then the ledger entries it names; each entry
+lists its items with `file:line`, the single decider wanted and the guard.
 
-Nothing is in flight: every agent branch is merged and every worktree removed.
+Closed since the previous handoff: `§713`, `§715`, `§709`; `§716` G3 (the drop flag
+belongs to the value: `DropFlags` keyed by `BackingId`, the store split, the drop
+through any name); `§717` rows 1, 2, 4–6; `§718` rows 3, 5a, 5b, 5d, 7; `§714` the
+abandoned-block release and `fastcc` as single stamps.
 
-1. **First action of the next session: the full definition-of-done pass** on the
-   branch tip, once, from the main checkout: fmt, the four staticlibs + `axle_cli`
-   build, clippy `-D warnings`, `cargo test --workspace --no-fail-fast`, every
-   `tools/watchdogs/check_*.sh` + `test_watchdogs.sh`, and
-   `cargo test -p axle_cli --test integration --no-fail-fast -- --include-ignored`.
-   The last merges (§716 remainder, exhaustive match, the `claim_field` rename, §717
-   items 3–6) were each verified narrowly; no full pass has run on all of them
-   together. A red there is the first thing to fix. One known risk: the new
-   compile_pass sample `ownership/do_while_body_reinitialises_what_the_test_reads`
-   reassigns a class-typed local and was not run under the allocation sweep.
+In flight at this handoff (agent worktrees under `.claude/worktrees/`, each cut from
+`31ce2fa7f`; cherry-pick their commits, then remove the worktree and the branch):
 
-What remains, in the order to take it (all in `.claude/roadmap/`):
+| Branch | Takes |
+|---|---|
+| `storeFloorAndLeaks` | `§716`: first the doubt "a join whose target already has an alias" (`let c = b; … b = a;` may free what `c` reads — measure for a double free before anything else), the array-split form, then `§735`, `§736`, and G.5b the store floor |
+| `oneLoopJumpCollector` | `§717` row 3: the loop-jump collector written three times becomes one engine the three flow walkers wire |
+| `callWritesAndCodegenReaders` | `§718` row 5c (every "callee touches caller memory" answer reads `writes_when_called`) and the `§714` findings whose blocker is lifted |
 
-| Order | Entry | What | Where |
-|---|---|---|---|
-| 1 | `§713` | internal error at `-O2`: a string array literal passed to an `own` parameter whose body returns an element (`lvalue: Local(3) not bound`) — a miscompile-class bug | `bugs.md` (repro + guard sample named) |
-| 2 | `§717` | what items 3–6 left: the duplicate `may_throw` storage (schema bump), the catch-entry policy per lattice, an alias bound later in a loop body | `refactor.md` |
-| 3 | `§718` rows 3, 5a–5d, 7 | bounds verdict provenance (`Stamped<BoundsCheckPolicy>`, schema bump) and the lint gap on pattern-bound `i.check =` writes; one engine each for "local >= 0" (two consumers still recompute), "buffer count" (four answers), "callee touches caller memory" (≥5), counted loop | `refactor.md` |
-| 4 | `§716` | on the one alias model G3b built (the drop flag belongs to the ledger backing), the forms §696 still withholds (a store under a branch or twice, a dropped set that receives a store); the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
-| 5 | `§714` | the codegen-readers audit rows not yet done (S2/S3), first the abandoned-block release still combined in `alloc/heap.rs` | `refactor.md`, audit `2026-11-18-deciders-codegen-readers.md` |
-| 7 | `§696`, `§482`, `§709`-family leaks | the own-move forms still withheld (call result that may alias, by design) and the `defer`/`finally` drop | `bugs.md` |
+A full definition-of-done pass on `31ce2fa7f` was started through `guard` from the
+main checkout; if its verdict is lost, run it again before merging the branches above.
+
+What remains after those (all in `.claude/roadmap/`):
+
+| Entry | What |
+|---|---|
+| `§714` | the codegen-readers findings still blocked (see the audit's *Status*) |
+| `§716` | the two §696 forms still withheld: a store into an alias set under a branch or twice, a hand-dropped set that receives a store (`hand_release` re-arms by name, not by backing) |
+| `§696`, `§482` | a call result that may alias (withheld by design; only a `ReturnedStorage::Param { index }` verdict would prove part of it); a `drop` in a `defer` / `finally` |
+| — | deciders still outside the decision table after G.5b: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` / `object_sharing`, `string_reclaim`, the destructor by type |
 
 Working rules learnt this session (the ones that cost time when broken):
 
@@ -51,17 +54,17 @@ Working rules learnt this session (the ones that cost time when broken):
   `CHANGELOG.md` and this record line by line (three-way: keep what either side added,
   drop what either side removed).
 - No `Co-Authored-By` trailer; commit with `rtk proxy git commit -F <file>`.
-- New ledger ids: the highest in the README table is `§718`; ranges §719–§734 were handed to agents and may appear on their branches. Check the table before writing an id.
+- New ledger ids: the highest in the README table is `§736`; the agents of this handoff were given §737+, §745+ and §753+. Check the table before writing an id.
 
 Ledger state per lot:
 
 | Entry | Lot | State |
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
-| `§715` | C — hir_passes single deciders | closed: `HirBlock::bound_locals` is the one binder classifier (licm, gather_prefetch), the `ctor_inline` veto has its test |
-| `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G3b, G3c, G3d (without the re-arm by backing), G.5 merged; the store floor open |
-| `§717` | B — checks and builder | items 1–6 merged in part; remainder in the entry |
-| `§718` | E — analyses | S1 items merged; S2 engines and bounds provenance open |
+| `§715` | C — hir_passes single deciders | closed |
+| `§716` | D — the four remaining leaks (§0.G) | G1–G4 and G.5 merged; G.5b and §735/§736 on `storeFloorAndLeaks` |
+| `§717` | B — checks and builder | rows 1, 2, 4–6 merged; row 3 on `oneLoopJumpCollector` |
+| `§718` | E — analyses | all rows but 5c merged; 5c on `callWritesAndCodegenReaders` |
 
 The five scans of 2026-11-18 are `.claude/audit/decisions/2026-11-18-deciders-*.md`.
 Branches live in agent worktrees under `.claude/worktrees/`; a lost branch restarts
