@@ -35,9 +35,9 @@ use super::alias_handoff::AliasHandoff;
 use super::joined_displaced::AfterTasks;
 use super::value_reads::value_reads_local;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
-    displaced_handed_on_site, displaced_leaked_site, displaced_released_site,
+    displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
+    DisplacedLocal,
 };
-use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
@@ -73,31 +73,6 @@ enum ReleaseTransfer {
     Passes,
     /// The source keeps the release, and the target is an alias of it.
     Stays,
-}
-
-/// Why a store into a local releases nothing of the value it displaces, read
-/// before the name moves.
-#[derive(Clone, Copy, Debug)]
-struct UnreleasedDisplaced {
-    /// No other release reaches the displaced value.
-    alone: bool,
-    /// The new value cannot be the displaced one.
-    survives: bool,
-}
-
-impl UnreleasedDisplaced {
-    /// The verdict: the release another name holds settles the value, or the
-    /// store leaves it, saying why.
-    fn facts(self) -> SiteFacts {
-        if !self.alone {
-            return displaced_handed_on_site();
-        }
-        let reason = match self.survives {
-            true => LeakReason::DisplacedOwnerUnproven,
-            false => LeakReason::DisplacedValueShared,
-        };
-        displaced_leaked_site(reason)
-    }
 }
 
 /// What the ledger says about `target = src` before the name moves: the plan
@@ -175,7 +150,7 @@ impl Walker<'_> {
             self.release_accumulator_displaced(e, *local, span, out);
             return;
         }
-        let unreleased = UnreleasedDisplaced {
+        let unreleased = DisplacedLocal {
             alone: self.holds_its_value_alone(*local),
             survives: self.new_value_survives_the_release(&assign.value, *local),
         };
@@ -218,7 +193,7 @@ impl Walker<'_> {
                 // A flagged name's store is settled by `flagged_store`.
                 DisplacedBacking::Abandoned => match self.flag_of(*local) {
                     Some(_) => None,
-                    None => Some(unreleased.facts()),
+                    None => Some(DisplacedLeft::of_local(unreleased).facts()),
                 },
             };
             if let Some(facts) = facts {

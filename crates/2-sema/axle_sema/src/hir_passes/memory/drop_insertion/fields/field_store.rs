@@ -33,7 +33,7 @@ use super::decline::Decline;
 use super::snapshot::FieldPlace;
 use crate::hir_builder::synth_dtor::field_cleanup::OwnedField;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
-    displaced_handed_on_site, displaced_leaked_site, displaced_released_site,
+    displaced_handed_on_site, displaced_released_site, DisplacedLeft,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
@@ -144,7 +144,10 @@ impl Walker<'_> {
                     Some(self.snapshot_displaced_field(place, span, &owned, out))
                 }
                 Verdict::Leave(why) => {
-                    self.file_displaced_field_leak(store, why);
+                    self.file_displaced_store(
+                        DisplacedStore::of(store),
+                        &DisplacedLeft::of_field(why).facts(),
+                    );
                     None
                 }
             };
@@ -169,7 +172,10 @@ impl Walker<'_> {
                     ),
                 },
                 Verdict::Leave(why) => {
-                    self.file_displaced_field_leak(store, why);
+                    self.file_displaced_store(
+                        DisplacedStore::of(store),
+                        &DisplacedLeft::of_field(why).facts(),
+                    );
                     let displaced = self
                         .releases
                         .withhold(field, Withheld::DisplacedFieldValue(why));
@@ -182,17 +188,6 @@ impl Walker<'_> {
         self.releases.rebind(field);
         self.offer_to_readers(readers.locals);
         release
-    }
-
-    /// File the verdict of a store that leaves the value it displaces alone: a
-    /// declared leak, or nothing displaced when the slot was never written.
-    fn file_displaced_field_leak(&mut self, store: &HirExpr, why: Decline) {
-        let facts = match why.leak_reason() {
-            Some(reason) => displaced_leaked_site(reason),
-            // A slot never written displaces nothing, so its release frees nothing.
-            None => displaced_released_site(),
-        };
-        self.file_displaced_store(DisplacedStore::of(store), &facts);
     }
 
     /// Offer the value a store abandoned to the locals that still read it.

@@ -322,6 +322,10 @@ each file the verdict they conclude through `Walker::file_displaced_store`:
 | the place cannot be read twice, the store is a block's value, whether an earlier store ran is unknown (a branch store, or a base field `super(..)` may have written), or a store into an alias set outside the name's block | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
 | `local_reclaim` did not prove the local the sole owner, the target is a parameter left on the caller's name or a place behind a pointer, a split store's snapshot was refused, a flagged store places a value the body does not own, or the element kind has no per-slot release | `Leaks { DisplacedOwnerUnproven }` | `Leaked` |
 
+The field reclaim's refusal (`Decline`) and what the local reclaim read before its name moved
+are read as a row of this table in one place, `decision::facts::DisplacedLeft`, so the two
+reclaims cannot declare the same refusal differently.
+
 ### The floor: every store onto an owning target has a verdict
 
 `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/decision/store_sites.rs` reads, before the walk rewrites the body, the assignments whose

@@ -1,9 +1,8 @@
 //! Why the value a field store displaces is left alone.
 //!
 //! Entry: the clause of `field_store` that refused a release. Exit: the reason,
-//! as the ledger withholds it and as the decision table declares the leak.
-
-use axle_sema_kernel::ownership::decide::LeakReason;
+//! as the ledger withholds it; the decision table reads it as a declared leak
+//! through `decision::facts::DisplacedLeft::of_field`.
 
 /// Why the value a store displaces is left alone. Every arm leaks it on
 /// purpose, and says which purpose.
@@ -33,19 +32,4 @@ pub(in super::super) enum Decline {
     /// already have written: a store in a branch, or the base constructor for
     /// a field a base class declares. Whether a value is displaced is not known.
     EarlierWriteUnplaced,
-}
-
-impl Decline {
-    /// Why the value is left unreleased, `None` when nothing was displaced.
-    pub(super) fn leak_reason(self) -> Option<LeakReason> {
-        match self {
-            Decline::NotEligible => Some(LeakReason::DisplacedValueShared),
-            Decline::ImpureReceiver
-            | Decline::BlockValue
-            | Decline::NotStraightLine
-            | Decline::NotSelfReceiver
-            | Decline::EarlierWriteUnplaced => Some(LeakReason::DisplacedStoreUnplaced),
-            Decline::FirstStore => None,
-        }
-    }
 }
