@@ -20,10 +20,11 @@
 use axle_ast::declaration::{ClassDecl, ExceptionDecl, HasGenericParams};
 use axle_ast::Declaration;
 use axle_diagnostics::Span;
-use axle_hir::ClauseInstalled;
+use axle_hir::{ClauseInstalled, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor::DeclarationVisitor;
+use crate::hir_builder::tables::InheritanceClause;
 use crate::hir_builder::type_def::{self, lower_class_inheritance};
 
 pub(super) struct InheritanceClauseVisitor;
@@ -43,13 +44,7 @@ impl DeclarationVisitor for InheritanceClauseVisitor {
                 lower_class_inheritance(ctx, id, type_def::class_body(c), span)
             })
         });
-        let installed =
-            ctx.program
-                .set_reserved_inheritance(id, clause.base, clause.traits.clone());
-        // `declared_type` answered a class or exception id, which pass 1
-        // reserved with that kind: anything else is a reservation drift.
-        debug_assert_eq!(installed, ClauseInstalled::Yes);
-        ctx.naming.sigs.inheritance.insert(id, clause);
+        install(ctx, id, clause);
     }
 
     fn on_exception(
@@ -62,13 +57,21 @@ impl DeclarationVisitor for InheritanceClauseVisitor {
         let Some(id) = ctx.naming.ids.declared_type(&e.name) else {
             return;
         };
+        // An exception declares no type parameters, so its clause is lowered in
+        // the enclosing scope as it stands.
         let clause = lower_class_inheritance(ctx, id, type_def::exception_body(e), span);
-        let installed =
-            ctx.program
-                .set_reserved_inheritance(id, clause.base, clause.traits.clone());
-        // `declared_type` answered a class or exception id, which pass 1
-        // reserved with that kind: anything else is a reservation drift.
-        debug_assert_eq!(installed, ClauseInstalled::Yes);
-        ctx.naming.sigs.inheritance.insert(id, clause);
+        install(ctx, id, clause);
     }
+}
+
+/// Install `clause` as the reserved type's inheritance and record it for the
+/// later passes that read the signatures.
+fn install(ctx: &mut LowerCtx, id: TypeId, clause: InheritanceClause) {
+    let installed = ctx
+        .program
+        .set_reserved_inheritance(id, clause.base, clause.traits.clone());
+    // `declared_type` answered a class or exception id, which pass 1 reserved
+    // with that kind: anything else is a reservation drift.
+    debug_assert_eq!(installed, ClauseInstalled::Yes);
+    ctx.naming.sigs.inheritance.insert(id, clause);
 }

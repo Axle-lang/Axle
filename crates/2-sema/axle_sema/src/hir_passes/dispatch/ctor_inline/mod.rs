@@ -48,8 +48,9 @@ use axle_hir::{
     NodeIdAllocator, ParamId, TypeId,
 };
 
-use crate::hir_passes::escape;
 use substitute::CtorSubst;
+
+use crate::hir_passes::escape;
 
 /// Whether a constructor declares what it throws.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -362,7 +363,7 @@ impl Splicer<'_> {
     /// Whether a raising constructor stays a call at the allocation `site`: its
     /// container escapes, or no verdict can be filed against its id.
     fn keeps_the_call(&self, site: HirNodeId) -> bool {
-        !site.is_table_keyable() || self.escaping.contains(&site)
+        !site.names_one_node() || self.escaping.contains(&site)
     }
 
     /// If `stmt` is `let p = new C(pure args)` for an eligible class `C`,
@@ -876,19 +877,19 @@ fn main() : i32 {
         })
     }
 
+    /// A raising constructor building a container its function never lets out.
+    const CONFINED_BUILD: &str = "fn build(x : i32, y : i32) : i32 ! Boom {
+    let p : Pair = new Pair(x, y);
+    return p.a.v + p.b.v;
+}";
+
     /// A constructor that declares what it throws is spliced into a container
     /// nothing outlives: the container is a named local, so its scope release and
     /// the unwind edge free what the stores wrote, and the promotions keep the
     /// stack and arena placement the splice exists for.
     #[test]
     fn test_pipeline_throwing_constructor_of_a_confined_container_is_inlined() {
-        let source = RAISING_PAIR_TEMPLATE.replace(
-            "BUILD_FN",
-            "fn build(x : i32, y : i32) : i32 ! Boom {
-    let p : Pair = new Pair(x, y);
-    return p.a.v + p.b.v;
-}",
-        );
+        let source = RAISING_PAIR_TEMPLATE.replace("BUILD_FN", CONFINED_BUILD);
         let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
         assert_eq!(
             first_let_disposition(&program, "build"),
@@ -901,29 +902,24 @@ fn main() : i32 {
     /// container and both children leave the heap, so the function allocates
     /// nothing with `malloc`.
     #[test]
-    fn test_pipeline_throwing_constructor_of_a_confined_container_keeps_its_children_off_the_heap()
-    {
+    fn test_pipeline_raising_ctor_of_a_confined_container_keeps_children_off_heap() {
         use axle_hir::visitor::{walk_hir_expr, HirVisit};
-        struct HeapAllocations(usize);
+        struct HeapAllocations {
+            count: usize,
+        }
         impl HirVisit for HeapAllocations {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 if matches!(expr.kind, HirExprKind::HeapAlloc(_)) {
-                    self.0 += 1;
+                    self.count += 1;
                 }
                 walk_hir_expr(self, expr);
             }
         }
-        let source = RAISING_PAIR_TEMPLATE.replace(
-            "BUILD_FN",
-            "fn build(x : i32, y : i32) : i32 ! Boom {
-    let p : Pair = new Pair(x, y);
-    return p.a.v + p.b.v;
-}",
-        );
+        let source = RAISING_PAIR_TEMPLATE.replace("BUILD_FN", CONFINED_BUILD);
         let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
-        let mut heap = HeapAllocations(0);
+        let mut heap = HeapAllocations { count: 0 };
         heap.visit_block(&crate::tests::user_fn(&program, "build").body);
-        assert_eq!(heap.0, 0, "the container and its children are promoted");
+        assert_eq!(heap.count, 0, "the container and its children are promoted");
     }
 
     /// A container that is returned has no scope release, so a splice would leak

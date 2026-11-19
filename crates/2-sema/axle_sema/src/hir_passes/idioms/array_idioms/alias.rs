@@ -137,8 +137,9 @@ impl HirVisit for AliasBuilder {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             let origin = match decl.init.as_ref() {
-                // Read bare: a cast over the allocation stays `Unknown`, the
-                // answer the idioms were proven against.
+                // Only a bare allocation is fresh: the idioms were proven
+                // against that shape, so a cast over one keeps the origin
+                // `Unknown`.
                 Some(init) if init.allocation_shape() == Some(AllocationShape::ArrayBuffer) => {
                     let buffer = FreshBuffer {
                         number: self.next_fresh,

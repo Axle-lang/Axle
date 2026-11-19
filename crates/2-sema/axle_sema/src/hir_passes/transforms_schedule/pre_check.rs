@@ -97,8 +97,8 @@ pub(super) fn pre_check_schedule(
         // the allocation lowering read this one verdict, so it is taken over the
         // bodies as written rather than over whichever rewrite each reader ran
         // after. `Lower`: the raising-constructor release frees a block only on
-        // it. Stamps a function fact and moves no binding, so it destroys
-        // nothing.
+        // this verdict. Stamps a function fact and moves no binding, so it
+        // destroys nothing.
         Row {
             label: "retention",
             tier: PassTier::Lower,

@@ -51,7 +51,6 @@
 //! Every refusal is filed as a `Subject::Prefetch` decision, one verdict per
 //! `for … of` loop anchored on its iterable; a gather outside a loop files nothing.
 
-mod declared;
 mod recognise;
 #[cfg(test)]
 mod tests;

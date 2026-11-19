@@ -25,8 +25,9 @@ impl HirFunction {
     }
 
     /// `true` when a pass may copy an expression out of this function's body
-    /// into a call site (`inline_trivial`): the body is one the author wrote and
-    /// the function does not keep it out of line ([`Self::is_kept_out_of_line`]).
+    /// into a call site (`inline_trivial`): the body is one the author wrote,
+    /// the reachability pass marked it [`Reach::Reached`], and the function does
+    /// not keep it out of line ([`Self::is_kept_out_of_line`]).
     ///
     /// A carried body (rebuilt from a precompiled generic's template) is
     /// admitted: the copy is a pure expression, which holds no drop or

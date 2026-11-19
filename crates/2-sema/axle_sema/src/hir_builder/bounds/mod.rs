@@ -33,29 +33,6 @@ use axle_sema_kernel::bounds::{window_standing, WindowStanding};
 
 use crate::error::SemanticError;
 
-/// Run the index-access bounds check against a statically-sized
-/// receiver. Shared by `expr::collections::index_access` (rvalue
-/// reads) and `expr::lvalue::convert` (writes through `arr[i] = …`)
-/// so both surfaces enforce the same compile-time guarantees.
-///
-/// Emits hard errors only for *provably* bad accesses (literal
-/// out-of-range, for-of range overflow, provably-negative index).
-/// Unprovable indices are accepted silently — a strict-mode bounds
-/// check would reject realistic loops that mutate the index, so the
-/// "needs an `if` guard" diagnostic is intentionally not emitted: an
-/// unprovable index is accepted and left to the runtime guard
-/// (`BoundsCheckPolicy::Checked`).
-///
-/// Also returns the [`BoundsCheckPolicy`] codegen reads to decide
-/// whether to emit the runtime guard: `Elided` when `0 ≤ idx < N` is
-/// provable against a statically-known length (or `idx < length(arr)` for
-/// a dynamic array, see [`proves_len_bound`]), else `Checked` (the
-/// conservative default — codegen guards a static-length receiver and
-/// emits a bare GEP for a dynamic receiver). This is the only point the
-/// `BoundsScope` range info is live, so the policy is finalised here at
-/// lowering rather than in a later analysis pass.
-///
-/// [`BoundsCheckPolicy`]: axle_hir::BoundsCheckPolicy
 /// The two facts an index access carries away from lowering: whether its
 /// runtime guard is needed, and where the length that guard compares against
 /// lives. They are decided by the same receiver match and travel together to
@@ -63,7 +40,7 @@ use crate::error::SemanticError;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct IndexAccessFacts {
     pub(crate) check: Stamped<BoundsCheckPolicy>,
-    pub(crate) len_source: axle_hir::HirLenSource,
+    pub(crate) len_source: HirLenSource,
 }
 
 /// Where a receiver of this type keeps its element count.
@@ -82,7 +59,7 @@ pub(crate) struct IndexAccessFacts {
 /// inherit `Unknown` silently, and `Unknown` is not a neutral answer — it is
 /// the value `loop_bounds_hoist` refuses a candidate on and the one codegen has
 /// no length to read for. A new `HirType` must be classified here.
-pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
+pub(crate) fn len_source_of(ty: &HirType) -> HirLenSource {
     match ty {
         HirType::Array {
             size: ArraySize::Static(n),
@@ -129,6 +106,27 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
     }
 }
 
+/// Run the index-access bounds check against a statically-sized
+/// receiver. Shared by `expr::collections::index_access` (rvalue
+/// reads) and `expr::lvalue::convert` (writes through `arr[i] = …`)
+/// so both surfaces enforce the same compile-time guarantees.
+///
+/// Emits hard errors only for *provably* bad accesses (literal
+/// out-of-range, for-of range overflow, provably-negative index).
+/// Unprovable indices are accepted silently — a strict-mode bounds
+/// check would reject realistic loops that mutate the index, so the
+/// "needs an `if` guard" diagnostic is intentionally not emitted: an
+/// unprovable index is accepted and left to the runtime guard
+/// (`BoundsCheckPolicy::Checked`).
+///
+/// Also returns the [`BoundsCheckPolicy`] codegen reads to decide
+/// whether to emit the runtime guard: `Elided` when `0 ≤ idx < N` is
+/// provable against a statically-known length (or `idx < length(arr)` for
+/// a dynamic array, see [`proves_len_bound`]), else `Checked` (the
+/// conservative default — codegen guards a static-length receiver and
+/// emits a bare GEP for a dynamic receiver). This is the only point the
+/// `BoundsScope` range info is live, so the policy is finalised here at
+/// lowering rather than in a later analysis pass.
 pub(crate) fn check_index_access(
     receiver: &HirExpr,
     idx: &HirExpr,

@@ -991,9 +991,10 @@ mod tests {
         ));
     }
 
-    /// A counter stepped by one is non-negative by the relational self-induction,
-    /// which the literal seed scan alone demotes on the write. The reducer reads
-    /// the union door, so its `counter / 8` becomes a logical shift.
+    /// A counter stepped by one is proven non-negative only by the relational
+    /// self-induction: the literal seeds drop it at its first write. The reducer
+    /// reads both proofs together (`proven_nonneg_locals`), so its
+    /// `counter / 8` becomes a logical shift.
     #[test]
     fn test_strength_reduce_stepped_counter_dividend_divides_to_logical_shift() {
         use axle_common::Mutability;

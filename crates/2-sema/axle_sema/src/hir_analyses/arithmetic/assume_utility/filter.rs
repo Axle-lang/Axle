@@ -62,7 +62,7 @@ impl InertWalker<'_> {
     /// A node no minter issued shares its id with every other such node, so a
     /// verdict recorded under it would answer for all of them.
     fn carries_inert_bound(&self, arg: &HirExpr, callee: FunctionId, param: ParamId) -> bool {
-        arg.id.is_table_keyable()
+        arg.id.names_one_node()
             && self.program.nonneg_values.contains_key(&arg.id)
             && self.uses.of(callee, param).withholds_assume()
     }

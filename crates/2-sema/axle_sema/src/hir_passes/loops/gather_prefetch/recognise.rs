@@ -13,8 +13,6 @@ use axle_hir::{
 
 use axle_hir_facts::place::index::{classify, IndexClass};
 
-use super::declared::declared_inside;
-
 /// One recognised gather, with everything the rewrite needs.
 ///
 /// Owned rather than borrowed: the rewrite inserts a statement into the very
@@ -336,4 +334,14 @@ fn established(stamped: HirLenSource) -> Option<HirLenSource> {
         HirLenSource::Header => Some(HirLenSource::Header),
         HirLenSource::Unknown => None,
     }
+}
+
+/// Whether `receiver` names a local the loop body itself declares.
+///
+/// The hint sits at the head of the body and re-emits both receivers there, so
+/// a receiver the body binds does not exist yet where the hint names it:
+/// codegen has no slot for it, and a program that compiles at `-O0` would stop
+/// compiling at `-O1`. `body_locals` is `HirBlock::bound_locals`.
+fn declared_inside(receiver: &HirExpr, body_locals: &HashSet<LocalId>) -> bool {
+    matches!(&receiver.kind, HirExprKind::Local(id) if body_locals.contains(id))
 }

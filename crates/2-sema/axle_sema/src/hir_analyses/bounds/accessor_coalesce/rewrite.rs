@@ -65,7 +65,7 @@ fn proved_nonneg_nodes(program: &HirProgram) -> HashSet<HirNodeId> {
         .nonneg_values
         .iter()
         .filter(|(id, interval)| {
-            id.is_table_keyable() && interval_proves_nonneg(**interval, SRC_RANGE)
+            id.names_one_node() && interval_proves_nonneg(**interval, SRC_RANGE)
         })
         .map(|(id, _)| *id)
         .collect()

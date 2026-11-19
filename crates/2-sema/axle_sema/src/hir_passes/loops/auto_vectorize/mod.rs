@@ -62,8 +62,8 @@
 //! (`axle_hir::refresh_stmt_ids`).
 //!
 //! `counts` is `BufferCounts::trusted` over the *pre-rewrite* body — the raw field
-//! keeps a re-bound local's first count, so it cannot stand in for it here. `next_local_id` is seeded by `hir_passes::mint_seed`
-//! because a `for-of` induction is bound to a phi with no backing `HirLocal`,
+//! keeps a re-bound local's first count, so it cannot stand in for it here.
+//! `next_local_id` is seeded by `hir_passes::mint_seed` because a `for-of` induction is bound to a phi with no backing `HirLocal`,
 //! and published back onto the function when the walk ends.
 //!
 //! Descent is `walk_hir_block_mut`, bottom-up, so a new statement kind cannot
