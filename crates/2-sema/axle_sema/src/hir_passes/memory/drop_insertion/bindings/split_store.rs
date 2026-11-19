@@ -40,8 +40,11 @@ use axle_sema_kernel::ownership::decide::LeakReason;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site,
 };
+use crate::hir_passes::memory::drop_insertion::ledger::rearm::{
+    RearmSite, RearmedName, StoreReach,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{ExitPaths, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -79,12 +82,7 @@ impl Walker<'_> {
             return;
         };
         let name = Backed::Local(target);
-        let declared_here = self
-            .decl_scope
-            .get(&target)
-            .copied()
-            .filter(|serial| *serial == self.current_scope());
-        let Some(serial) = declared_here else {
+        let Some(site) = self.rearm_site(target, StoreReach::DeclaringBlock) else {
             self.file_displaced_store(
                 DisplacedStore::of(store),
                 &displaced_leaked_site(LeakReason::DisplacedStoreUnplaced),
@@ -94,7 +92,7 @@ impl Walker<'_> {
             return;
         };
         match self.releases.holds_release(&name) {
-            true => match self.hand_release_to_snapshot(target, serial, span, out) {
+            true => match self.hand_release_to_snapshot(target, site, span, out) {
                 SnapshotHandover::Filed => self
                     .file_displaced_store(DisplacedStore::of(store), &displaced_handed_on_site()),
                 SnapshotHandover::Refused => {
@@ -107,11 +105,15 @@ impl Walker<'_> {
             },
             false => self.file_displaced_left_by(store, target),
         }
-        self.releases.rebind(name);
         if !self.stored_value_is_owned(&assign.value) {
+            self.releases.rebind(name);
             return;
         }
-        self.file_release_in(target, Some(&assign.value), ReleasePlan::ByType, serial);
+        let stored = RearmedName::StoredName {
+            target,
+            value: &assign.value,
+        };
+        self.rearm(site, stored, ReleasePlan::ByType);
         if self.releases.holds_release(&name) {
             let _ = self.declare_flag_of(target, span, out);
         }
@@ -119,12 +121,12 @@ impl Walker<'_> {
 
     /// Hand the release `target` holds to a snapshot of its value, declared
     /// in `out` ahead of the store and filed on the same backing in the block
-    /// `serial` names. `target` still reaches the backing on return, holding
+    /// `site` proved. `target` still reaches the backing on return, holding
     /// nothing; the caller moves it off.
     fn hand_release_to_snapshot(
         &mut self,
         target: LocalId,
-        serial: ScopeSerial,
+        site: RearmSite,
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> SnapshotHandover {
@@ -140,7 +142,8 @@ impl Walker<'_> {
         self.honour(displaced);
         self.releases.withdraw(&name);
         self.drop_scope_entry(target);
-        self.file_release_acquired_in(snapshot, plan, serial, ExitPaths::EveryExit);
+        let paths = ExitPaths::EveryExit;
+        self.rearm(site, RearmedName::Snapshot { snapshot, paths }, plan);
         match self.releases.holds_release(&Backed::Local(snapshot)) {
             true => SnapshotHandover::Filed,
             false => SnapshotHandover::Refused,

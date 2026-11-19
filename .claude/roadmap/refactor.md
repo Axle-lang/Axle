@@ -2764,7 +2764,6 @@ présent à `ceee8feca` :
 
 | Zone | Constat | Correctif visé |
 |---|---|---|
-| `drop_insertion` | la remise en jeu d'une libération écrite cinq fois (`rearm_caller_owned_store`, `rearm_after_hand_release`, `hand_displaced_to_alias`, `hand_release_to_snapshot`, `release_displaced_after_tasks`) | une porte du walker, la garde de portée dite une fois |
 | `synth_dtor` | `ProgramCallees` / `CleanMoveIns` calculés avant et après les inliners | une estampille lue, ou une vérification d'accord sur le corpus |
 | frontière A/B | `Refusal::describe` (prose dans le kernel L0), ré-export `axle_hir_facts::place::root`, `match_scrutinee_is_read: bool`, clés `(TypeId, u32)` au lieu de `FieldSlot`, `HirPattern::bound_locals` vs `HirBlock::bound_locals` | porter chaque fait sur son propriétaire |
 | divers | les S3 restants de `report1`/`report3` (vocabulaire « departure », en-têtes `//!` de 30+ lignes, noms) | au fil des passages |

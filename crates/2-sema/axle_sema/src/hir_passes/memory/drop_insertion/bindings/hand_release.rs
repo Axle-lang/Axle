@@ -33,6 +33,7 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
 use super::fresh_storage::FreshStorage;
+use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -89,6 +90,18 @@ pub(in super::super) struct HandRelease {
     pub(in super::super) block: ScopeSerial,
     /// Whether a path out of that block has been seen since.
     pub(in super::super) paths: PathsAfterDrop,
+}
+
+impl HandRelease {
+    /// Which stores may re-arm the release this answers: a statement of the
+    /// declaring block, wherever the `drop` was, and a statement of the block
+    /// the `drop` was written in while no jump out of it was walked since.
+    pub(in super::super) fn reach(self) -> StoreReach {
+        match self.paths {
+            PathsAfterDrop::Straight => StoreReach::StraightFrom(self.block),
+            PathsAfterDrop::Jumped => StoreReach::DeclaringBlock,
+        }
+    }
 }
 
 impl Walker<'_> {
@@ -200,36 +213,15 @@ impl Walker<'_> {
         if !self.stores_an_owned_object(*local, &assign.value) {
             return;
         }
-        let Some(scope) = self.rearm_scope(*local, released) else {
+        let Some(site) = self.rearm_site(*local, released.reach()) else {
             return;
         };
         self.hand_released.remove(local);
-        let _ = self.releases.rebind(Backed::Local(*local));
-        self.file_release_in(*local, Some(&assign.value), ReleasePlan::ByType, scope);
-    }
-
-    /// The block the new release is owed at, or `None` when some path to it
-    /// could still hold the freed object.
-    ///
-    /// Two stores qualify:
-    ///
-    /// * a store directly in the declaring block, wherever the `drop` was —
-    ///   control reaches every later statement of that block, and the exit the
-    ///   release is emitted at, only by running it;
-    /// * a store in the block the `drop` was written in, when no jump out of
-    ///   that block was seen since and no handler is open. A handler can resume
-    ///   after the block with the `drop` run and the store not.
-    fn rearm_scope(&self, local: LocalId, released: HandRelease) -> Option<ScopeSerial> {
-        let declared_in = self.decl_scope.get(&local).copied()?;
-        if !self.scope_is_open(declared_in) {
-            return None;
-        }
-        let here = self.current_scope();
-        let in_declaring_block = declared_in == here;
-        let straight_from_the_drop = released.block == here
-            && released.paths == PathsAfterDrop::Straight
-            && !self.exits.is_under_handler();
-        (in_declaring_block || straight_from_the_drop).then_some(declared_in)
+        let name = RearmedName::StoredName {
+            target: *local,
+            value: &assign.value,
+        };
+        self.rearm(site, name, ReleasePlan::ByType);
     }
 
     /// `true` when `value` is storage this body owns and a scope-exit release
@@ -278,6 +270,7 @@ mod tests {
     use axle_hir::LocalId;
 
     use super::{HandRelease, PathsAfterDrop};
+    use crate::hir_passes::memory::drop_insertion::ledger::rearm::RearmSite;
     use crate::hir_passes::memory::drop_insertion::test_support::with_walker;
 
     /// The local every case below stores into.
@@ -286,7 +279,7 @@ mod tests {
     /// A binding declared in an outer block, with a `drop` written in an inner
     /// one: the shape `for (..) { drop a; a = new T(..); }` walks.
     #[test]
-    fn test_rearm_scope_is_the_declaring_block_for_a_straight_store_after_the_drop() {
+    fn test_rearm_site_is_the_declaring_block_for_a_straight_store_after_the_drop() {
         with_walker(|w| {
             let outer = w.exits.open().expect("a serial is available");
             w.decl_scope.insert(LocalId::new(TARGET), outer);
@@ -295,14 +288,18 @@ mod tests {
                 block: inner,
                 paths: PathsAfterDrop::Straight,
             };
-            assert_eq!(w.rearm_scope(LocalId::new(TARGET), released), Some(outer));
+            assert_eq!(
+                w.rearm_site(LocalId::new(TARGET), released.reach())
+                    .map(RearmSite::scope),
+                Some(outer)
+            );
         });
     }
 
     /// A jump out of the dropping block since the `drop` may reach the code
     /// after it with the freed object still in the name.
     #[test]
-    fn test_rearm_scope_is_refused_after_a_jump_out_of_the_dropping_block() {
+    fn test_rearm_site_is_refused_after_a_jump_out_of_the_dropping_block() {
         with_walker(|w| {
             let outer = w.exits.open().expect("a serial is available");
             w.decl_scope.insert(LocalId::new(TARGET), outer);
@@ -314,14 +311,18 @@ mod tests {
             w.hand_released.insert(LocalId::new(TARGET), released);
             w.mark_hand_releases_jumped();
             let jumped = w.hand_released[&LocalId::new(TARGET)];
-            assert_eq!(w.rearm_scope(LocalId::new(TARGET), jumped), None);
+            assert_eq!(
+                w.rearm_site(LocalId::new(TARGET), jumped.reach())
+                    .map(RearmSite::scope),
+                None
+            );
         });
     }
 
     /// A store in a block that is neither the declaring one nor the dropping
     /// one runs on some paths only.
     #[test]
-    fn test_rearm_scope_is_refused_for_a_store_in_an_unrelated_block() {
+    fn test_rearm_site_is_refused_for_a_store_in_an_unrelated_block() {
         with_walker(|w| {
             let outer = w.exits.open().expect("a serial is available");
             w.decl_scope.insert(LocalId::new(TARGET), outer);
@@ -332,14 +333,18 @@ mod tests {
             };
             w.exits.close().expect("the dropping block closes");
             let _sibling = w.exits.open().expect("a serial is available");
-            assert_eq!(w.rearm_scope(LocalId::new(TARGET), released), None);
+            assert_eq!(
+                w.rearm_site(LocalId::new(TARGET), released.reach())
+                    .map(RearmSite::scope),
+                None
+            );
         });
     }
 
     /// A store directly in the declaring block is reached on every path to the
     /// exit, whatever happened to the binding before it.
     #[test]
-    fn test_rearm_scope_accepts_the_declaring_block_after_a_jump() {
+    fn test_rearm_site_accepts_the_declaring_block_after_a_jump() {
         with_walker(|w| {
             let declaring = w.exits.open().expect("a serial is available");
             w.decl_scope.insert(LocalId::new(TARGET), declaring);
@@ -348,7 +353,8 @@ mod tests {
                 paths: PathsAfterDrop::Jumped,
             };
             assert_eq!(
-                w.rearm_scope(LocalId::new(TARGET), released),
+                w.rearm_site(LocalId::new(TARGET), released.reach())
+                    .map(RearmSite::scope),
                 Some(declaring)
             );
         });

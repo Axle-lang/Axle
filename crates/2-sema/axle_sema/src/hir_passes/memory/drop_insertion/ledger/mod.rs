@@ -7,6 +7,7 @@
 //! scope exit is the only release that backing gets.
 
 pub(super) mod acquisition;
+pub(super) mod rearm;
 pub(super) mod release;
 pub(super) mod release_audit;
 pub(super) mod release_order;

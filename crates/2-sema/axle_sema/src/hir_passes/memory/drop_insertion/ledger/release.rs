@@ -192,7 +192,10 @@ impl Walker<'_> {
     /// [`Self::file_release_acquired`] for a value the walker itself took out of
     /// a binding — the snapshot of what a reassignment displaces — registered in
     /// the declaring block `scope` and run only at the exits `paths` names.
-    pub(in super::super) fn file_release_acquired_in(
+    ///
+    /// Reached through `rearm::Walker::rearm` alone, which holds the guard on
+    /// `scope`.
+    pub(super) fn file_release_acquired_in(
         &mut self,
         local: LocalId,
         plan: ReleasePlan,

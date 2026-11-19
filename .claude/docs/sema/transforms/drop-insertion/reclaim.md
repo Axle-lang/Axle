@@ -263,12 +263,13 @@ onto another backing, and `b` still reaches the old one. When nothing releases
 the old value at the store and the store is a statement of `a`'s own block,
 `reclaim/alias_handoff.rs` (`hand_displaced_to_alias`) settles both values:
 
-1. `a`'s filing on the old backing is withdrawn and `a` is rebound to fresh
-   storage;
+1. `a`'s filing on the old backing is withdrawn;
 2. `b` files the old value's release in **its** declaring block, through the
    filing door (`file_release_in`), under the plan the old value had;
-3. `a` files its new value through the same door, as a `let` of that value
-   would: a value no producer proves this body obtained earns no release.
+3. `a` is rebound to fresh storage and files its new value through the re-arm
+   door (`ledger/rearm.rs`, see [`ledger.md`](ledger.md#a-store-that-re-arms-a-release)),
+   as a `let` of that value would: a value no producer proves this body obtained
+   earns no release.
 
 The site decision is the store's `HandedOn`. A store under a branch or in a loop
 is refused: a path that skips it would leave `a` holding the value `b` now

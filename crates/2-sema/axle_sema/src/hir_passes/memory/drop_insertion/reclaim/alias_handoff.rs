@@ -17,6 +17,7 @@
 
 use axle_hir::{HirExpr, HirType, LocalId};
 
+use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -42,23 +43,25 @@ impl Walker<'_> {
             return AliasHandoff::Refused;
         };
         let name = Backed::Local(target);
-        let (Some(plan), Some(heir_scope), Some(own_scope)) = (
+        let (Some(plan), Some(heir_scope)) = (
             self.releases.plan(&name).cloned(),
             self.decl_scope.get(&heir).copied(),
-            self.decl_scope.get(&target).copied(),
         ) else {
             return AliasHandoff::Refused;
         };
-        if own_scope != self.current_scope() || !self.scope_is_open(heir_scope) {
+        let Some(site) = self.rearm_site(target, StoreReach::DeclaringBlock) else {
+            return AliasHandoff::Refused;
+        };
+        if !self.scope_is_open(heir_scope) {
             return AliasHandoff::Refused;
         }
         // Withdrawn while `target` still names the old backing, so the heir's
-        // filing below lands on a backing nobody holds.
+        // filing below lands on a backing nobody holds, before the re-arm moves
+        // `target` off it.
         let _ = self.releases.withdraw(&name);
-        let _ = self.releases.rebind(name);
         self.drop_scope_entry(target);
         self.file_release_in(heir, None, plan.clone(), heir_scope);
-        self.file_release_in(target, Some(value), plan, own_scope);
+        self.rearm(site, RearmedName::StoredName { target, value }, plan);
         AliasHandoff::HandedOn
     }
 

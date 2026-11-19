@@ -23,6 +23,7 @@
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
 
+use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -54,12 +55,9 @@ impl Walker<'_> {
         if !served {
             return AfterTasks::Refused;
         }
-        let Some(serial) = self.decl_scope.get(&local).copied() else {
+        let Some(site) = self.rearm_site(local, StoreReach::DeclaringBlock) else {
             return AfterTasks::Refused;
         };
-        if serial != self.current_scope() {
-            return AfterTasks::Refused;
-        }
         let Some(plan) = self.releases.plan(&Backed::Local(local)).cloned() else {
             return AfterTasks::Refused;
         };
@@ -70,7 +68,8 @@ impl Walker<'_> {
         let snapshot = self.snapshot_into_temp(held, span, out);
         // A fresh temp backs nothing yet, so the acquired filing is always
         // granted: the snapshot owes the one release the displaced value had.
-        self.file_release_acquired_in(snapshot, plan, serial, ExitPaths::NormalExitsOnly);
+        let paths = ExitPaths::NormalExitsOnly;
+        self.rearm(site, RearmedName::Snapshot { snapshot, paths }, plan);
         AfterTasks::Filed
     }
 }

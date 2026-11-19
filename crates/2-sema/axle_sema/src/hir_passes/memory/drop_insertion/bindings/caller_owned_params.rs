@@ -37,6 +37,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::own_params::{
     captured_by_body, EntryBindings, MatchOverParam, RetargetedParam,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
+use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -135,14 +136,16 @@ impl Walker<'_> {
             self.releases.withheld_reason(&Backed::Local(local)),
             Some(Withheld::CallerOwned)
         );
-        let Some(declared_in) = self.decl_scope.get(&local).copied() else {
-            return;
-        };
-        let on_every_path = declared_in == self.current_scope() && self.scope_is_open(declared_in);
-        if !on_caller_backing || !on_every_path {
+        if !on_caller_backing {
             return;
         }
-        let _ = self.releases.rebind(Backed::Local(local));
-        self.file_release_in(local, Some(value), ReleasePlan::ByType, declared_in);
+        let Some(site) = self.rearm_site(local, StoreReach::DeclaringBlock) else {
+            return;
+        };
+        let name = RearmedName::StoredName {
+            target: local,
+            value,
+        };
+        self.rearm(site, name, ReleasePlan::ByType);
     }
 }

@@ -112,6 +112,22 @@ snapshot-then-release shape a `string` accumulator uses. An aliasing store
 (`p = q`) is already paired by `refcount_balance`; a right-hand side that may be
 either (a conditional) is left alone and leaks rather than double-frees.
 
+### A store that re-arms a release
+
+Five stores file a release that the block declaring the stored name owes at its exit,
+not the store's own block: a borrowed parameter's entry binding given a value it owns,
+a name released by hand given a new object, the displaced value handed to a second
+name, the split of a value other names still reach, and the displaced value held
+behind the awaits of its tasks. All five go through one walker door,
+`ledger/rearm.rs`.
+
+The guard is stated once, in `Walker::rearm_site`: the declaring block is open and
+the store is one of its statements, so no path reaches its exit around the store. A
+store straight after a hand release in the block that release was written in also
+qualifies, while no jump left that block and no handler is open. The filing door
+`Walker::rearm` takes only the `RearmSite` the guard mints; it moves the stored name
+to fresh storage and files it, or files the snapshot the walker declared.
+
 ### A value-less declaration
 
 `let a : T[];` has no initialiser, so no provenance question has an answer where
