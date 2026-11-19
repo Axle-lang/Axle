@@ -37,7 +37,7 @@ use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
 
 use crate::hir_passes::memory::drop_insertion::decision::facts::displaced_handed_on_site;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
-use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -125,15 +125,9 @@ impl Walker<'_> {
         self.honour(displaced);
         self.releases.withdraw(&name);
         self.drop_scope_entry(target);
-        match self
-            .releases
-            .claim(Backed::Local(snapshot), plan)
-            .is_granted()
-        {
-            true => {
-                self.register_cleanup_in(snapshot, serial);
-                SnapshotHandover::Filed
-            }
+        self.file_release_acquired_in(snapshot, plan, serial, ExitPaths::EveryExit);
+        match self.releases.holds_release(&Backed::Local(snapshot)) {
+            true => SnapshotHandover::Filed,
             false => SnapshotHandover::Refused,
         }
     }
