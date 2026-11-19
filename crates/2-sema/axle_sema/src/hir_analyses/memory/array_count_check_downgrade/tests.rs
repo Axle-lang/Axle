@@ -36,8 +36,7 @@ fn new_array() -> HirExpr {
             elem: HirType::I32,
             count: Box::new(count()),
             strategy: HirAllocStrategy::default(),
-            runtime_check: ArrayCountCheck::default(),
-            count_ceiling: Box::default(),
+            count_proof: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
@@ -57,7 +56,7 @@ fn array_repeat() -> HirExpr {
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered: true,
-            count_proof: ArrayCountProof::default(),
+            count_proof: Box::default(),
             data_init: Default::default(),
         },
     )
@@ -160,13 +159,31 @@ fn test_count_proof_ceiling_is_exact_at_the_u64_boundary() {
     assert_eq!(past_limit.ceiling, CountCeiling::Unproven);
 }
 
-/// The persisted sign guard of a `new T[n]` stays on a stdlib build; the ceiling,
-/// which is never serialised, is stamped there too.
+/// A stdlib build stamps a `new T[n]` as a user build does: the proof is never
+/// serialised, so nothing it concludes reaches a program it cannot see.
 #[test]
-fn test_count_proof_on_a_stdlib_build_keeps_the_persisted_sign_guard_only() {
-    let proof = stamped(new_array(), range(0, CEILING), true);
-    assert_eq!(proof.check, ArrayCountCheck::RequireNonNegative);
-    assert_eq!(proof.ceiling, CountCeiling::AtMost(CEILING as u64));
+fn test_count_proof_on_a_stdlib_build_is_stamped_as_on_a_user_build() {
+    let stdlib = stamped(new_array(), range(0, CEILING), true);
+    let user = stamped(new_array(), range(0, CEILING), false);
+    assert_eq!(stdlib, user);
+    assert_eq!(stdlib.check, ArrayCountCheck::None);
+}
+
+/// The two counted allocations hold one proof, concluded the same way.
+#[test]
+fn test_count_proof_is_the_same_for_both_counted_allocations() {
+    for interval in [
+        None,
+        range(0, CEILING),
+        range(-1, CEILING),
+        range(0, POS_INF),
+    ] {
+        assert_eq!(
+            stamped(new_array(), interval, false),
+            stamped(array_repeat(), interval, false),
+            "interval {interval:?}"
+        );
+    }
 }
 
 /// The headered `T[n](v)` has the same two guards and is stamped by the same

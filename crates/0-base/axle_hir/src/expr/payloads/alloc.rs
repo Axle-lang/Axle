@@ -6,7 +6,7 @@ use axle_diagnostics::Span;
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
 use crate::ids::{ArenaId, FunctionId, TypeId};
-use crate::program::{ArrayCountCheck, CountCeiling, DataInit, HirAllocStrategy};
+use crate::program::{ArrayCountProof, DataInit, HirAllocStrategy};
 use crate::ty::HirType;
 use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
 
@@ -246,18 +246,19 @@ pub struct HirNewArray {
     /// Routing strategy finalised by
     /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_new_array`.
     pub strategy: HirAllocStrategy,
-    /// Whether codegen must emit a runtime guard on `count`. Sema
-    /// downgrades to [`ArrayCountCheck::None`] when `count` is
-    /// provably positive.
-    pub runtime_check: ArrayCountCheck,
-    /// The largest count sema proved, which discharges the size-overflow trap.
-    /// Written through [`Self::set_count_ceiling`] by
-    /// `hir_analyses::array_count_check_downgrade` alone; never serialised.
+    /// What sema proved about `count`, which decides the two guards codegen
+    /// emits (the sign test and the size-overflow trap). The sign guard is
+    /// seeded through [`Self::set_count_check`] by `hir_analyses::alloc_routing`,
+    /// then both halves are concluded through
+    /// [`HirExprKind::set_array_count_proof`](crate::HirExprKind::set_array_count_proof)
+    /// by `hir_analyses::array_count_check_downgrade`.
     ///
-    /// Boxed: inline, its tag would make this the largest expression payload and
-    /// grow every `HirExpr` in the program.
+    /// Never serialised, so a body carried in the stdlib metadata arrives with
+    /// both guards and is re-stamped by the compile that consumes it. Boxed, as on
+    /// `ArrayRepeat`: inline, it would make this the largest expression payload
+    /// and grow every `HirExpr` in the program.
     #[serde(skip)]
-    pub count_ceiling: Box<CountCeiling>,
+    pub count_proof: Box<ArrayCountProof>,
     /// What the data region holds on return — see [`DataInit`]. Zeroed unless
     /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
     /// fully written before any read or teardown. The builder states the written

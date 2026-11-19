@@ -370,11 +370,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArrayCountCheck, BoundsCheckPolicy, DataInit, HirAllocStrategy,
-        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLenSource,
-        HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, IndexSignedness, LocalId, ParamId, PassId, Reason, ScalarSignedness,
-        Stamped,
+        AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, DataInit,
+        HirAllocStrategy, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
+        HirIndexExpr, HirLenSource, HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirType, HirVariableDecl, IndexSignedness, LocalId, ParamId, PassId, Reason,
+        ScalarSignedness, Stamped,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -471,8 +471,10 @@ mod tests {
                 elem: HirType::I32,
                 count: Box::new(literal(i128::from(BUFFER_ELEMENTS))),
                 strategy: HirAllocStrategy::LibcMalloc,
-                runtime_check: ArrayCountCheck::None,
-                count_ceiling: Default::default(),
+                count_proof: Box::new(ArrayCountProof {
+                    check: ArrayCountCheck::None,
+                    ..Default::default()
+                }),
                 data_init: DataInit::Unzeroed,
                 supersedes: None,
                 confinement: Default::default(),

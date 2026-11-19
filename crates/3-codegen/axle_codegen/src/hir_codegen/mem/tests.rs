@@ -7,11 +7,11 @@ use axle_common::abi::symbol;
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArrayElementCleanup, ArraySize, BoundsCheckPolicy,
-    DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit,
-    HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamAbiAttrs, ParamId,
-    PassId, Reason, ScalarSignedness, SlotClass, Stamped, Visibility,
+    AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, ArraySize,
+    BoundsCheckPolicy, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirField,
+    HirFieldInit, HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamAbiAttrs,
+    ParamId, PassId, Reason, ScalarSignedness, SlotClass, Stamped, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -231,8 +231,10 @@ fn new_array_lowers_to_heap_not_stack() {
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
             // The stamp `alloc_routing` would give a positive literal count.
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -282,8 +284,10 @@ fn frame_buffer_program(strategy: HirAllocStrategy, data_init: DataInit) -> HirP
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init,
             supersedes: None,
             confinement: Default::default(),
@@ -371,8 +375,10 @@ fn new_array_writes_capacity_length_header() {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -438,8 +444,10 @@ fn new_array_dynamic_count_emits_overflow_guard() {
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
             // A runtime count: sema stamps `RequireNonNegative`.
-            runtime_check: ArrayCountCheck::RequireNonNegative,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::RequireNonNegative,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -498,8 +506,10 @@ fn new_array_huge_strategy_uses_huge_allocator() {
             elem: HirType::I64,
             count: Box::new(int(300_000)),
             strategy: HirAllocStrategy::HugeAlloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -548,8 +558,10 @@ fn new_array_libc_strategy_uses_libc_malloc() {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -752,8 +764,10 @@ fn heap_ptr_load_is_cached_within_block() {
             elem: HirType::I32,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -966,8 +980,10 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -1113,8 +1129,10 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
             elem: HirType::String,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Zeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -1931,8 +1949,10 @@ fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
             elem: HirType::I32,
             count: Box::new(int(4)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),

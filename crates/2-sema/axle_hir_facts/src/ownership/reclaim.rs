@@ -379,9 +379,9 @@ pub fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArraySize, CallEffect, DataInit, FunctionId, HirAllocStrategy, HirBlock,
-        HirCallExpr, HirFunction, HirLValue, HirNewArray, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, TypeId,
+        ArrayCountCheck, ArrayCountProof, ArraySize, CallEffect, DataInit, FunctionId,
+        HirAllocStrategy, HirBlock, HirCallExpr, HirFunction, HirLValue, HirNewArray, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, TypeId,
     };
 
     use super::*;
@@ -395,8 +395,10 @@ mod tests {
             elem: HirType::I8,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

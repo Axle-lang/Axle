@@ -5,7 +5,7 @@
 //! Entry: the payload of one node. Exit: the value the memory lowerer yields;
 //! every field is copied off the node and nothing is derived.
 
-use axle_hir::{ArrayCountProof, HirArenaAllocation, HirIndexExpr, HirNewArray, HirType};
+use axle_hir::{HirArenaAllocation, HirIndexExpr, HirNewArray, HirType};
 
 use axle_codegen_kernel::ir::Value;
 
@@ -39,10 +39,7 @@ pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
         &node.elem,
         &node.count,
         node.strategy,
-        ArrayCountProof {
-            check: node.runtime_check,
-            ceiling: *node.count_ceiling,
-        },
+        *node.count_proof,
         node.data_init,
         node.supersedes.as_deref(),
     )

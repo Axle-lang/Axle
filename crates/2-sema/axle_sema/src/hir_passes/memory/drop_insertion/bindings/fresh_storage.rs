@@ -146,9 +146,9 @@ impl<'e> FreshStorage<'e> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, CallEffect, DataInit, FrameConfinement, FunctionId, HirAllocStrategy,
-        HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNewArray, HirNodeId,
-        HirType, LocalId, TypeId,
+        ArrayCountCheck, ArrayCountProof, CallEffect, DataInit, FrameConfinement, FunctionId,
+        HirAllocStrategy, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirNewArray, HirNodeId, HirType, LocalId, TypeId,
     };
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -167,8 +167,10 @@ mod tests {
             elem: HirType::I64,
             count: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::RequireNonNegative,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::RequireNonNegative,
+                ..Default::default()
+            }),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),

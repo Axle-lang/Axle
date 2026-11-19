@@ -163,3 +163,14 @@ pub struct ArrayCountProof {
     /// The ceiling that discharges the size-overflow trap.
     pub ceiling: CountCeiling,
 }
+
+impl ArrayCountProof {
+    /// What the allocation records once `proof` is known: the sign guard is only
+    /// ever discharged, never put back, and the ceiling is `proof`'s.
+    pub fn concluded_by(self, proof: Self) -> Self {
+        ArrayCountProof {
+            check: self.check.discharged_by(proof.check),
+            ceiling: proof.ceiling,
+        }
+    }
+}

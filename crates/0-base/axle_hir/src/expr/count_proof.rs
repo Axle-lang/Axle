@@ -34,32 +34,40 @@ impl HirExprKind {
     /// What the allocation currently records about its count, or `None` for an
     /// expression that is not a counted array allocation.
     pub fn array_count_proof(&self) -> Option<ArrayCountProof> {
-        if let HirExprKind::NewArray(array) = self {
-            return Some(ArrayCountProof {
-                check: array.runtime_check,
-                ceiling: *array.count_ceiling,
-            });
-        }
-        if let HirExprKind::ArrayRepeat { count_proof, .. } = self {
-            return Some(*count_proof);
-        }
-        None
+        self.count_proof_slot().copied()
     }
 
     /// Conclude what is known about the allocation's count (CONV-040). The sign
     /// guard only moves toward [`ArrayCountCheck::None`]: a proof that cannot
     /// discharge it leaves whatever the allocation already records. A kind that
     /// allocates from no count is left untouched.
+    ///
+    /// [`ArrayCountCheck::None`]: crate::ArrayCountCheck::None
     pub fn set_array_count_proof(&mut self, proof: ArrayCountProof) {
-        if let HirExprKind::NewArray(array) = self {
-            array.runtime_check = array.runtime_check.discharged_by(proof.check);
-            array.set_count_ceiling(proof.ceiling);
-        } else if let HirExprKind::ArrayRepeat { count_proof, .. } = self {
-            *count_proof = ArrayCountProof {
-                check: count_proof.check.discharged_by(proof.check),
-                ceiling: proof.ceiling,
-            };
+        if let Some(slot) = self.count_proof_slot_mut() {
+            *slot = slot.concluded_by(proof);
         }
+    }
+
+    /// The one proof both counted allocations hold.
+    fn count_proof_slot(&self) -> Option<&ArrayCountProof> {
+        if let HirExprKind::NewArray(array) = self {
+            return Some(&*array.count_proof);
+        }
+        if let HirExprKind::ArrayRepeat { count_proof, .. } = self {
+            return Some(&**count_proof);
+        }
+        None
+    }
+
+    fn count_proof_slot_mut(&mut self) -> Option<&mut ArrayCountProof> {
+        if let HirExprKind::NewArray(array) = self {
+            return Some(&mut *array.count_proof);
+        }
+        if let HirExprKind::ArrayRepeat { count_proof, .. } = self {
+            return Some(&mut **count_proof);
+        }
+        None
     }
 }
 

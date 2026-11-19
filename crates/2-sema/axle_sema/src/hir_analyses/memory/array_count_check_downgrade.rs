@@ -36,9 +36,7 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    ArrayCountCheck, ArrayCountProof, CountCeiling, HirExpr, HirExprKind, HirNodeId, HirProgram,
-};
+use axle_hir::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirExpr, HirNodeId, HirProgram};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -47,31 +45,23 @@ use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 /// Stamp every counted array allocation's [`ArrayCountProof`] from `range`'s
 /// intervals.
 ///
-/// The sign guard of a `new T[n]` is not downgraded on a stdlib build. A generic
-/// stdlib method's HIR is serialised into `stdlib_meta.bin` as its `generic_body`
-/// and reconstructed in every user program, so a `runtime_check` written here
-/// would be a guard decision *frozen* at stdlib-build time and shipped — and the
-/// compile that consumes it can no longer see the reasoning that produced it. The
-/// user compile re-runs this pass over its own program, which is the only place
-/// the whole program is in view. The ceiling and the headered repeat's proof are
-/// never serialised, so they are stamped on every build.
+/// The proof is never serialised: a generic stdlib body carried in
+/// `stdlib_meta.bin` arrives with both guards, and the compile that consumes it
+/// re-runs `alloc_routing` and this pass over its own program. So a stdlib build
+/// stamps its own bodies as any build does, and no decision it takes is shipped
+/// to a program it cannot see.
 pub(crate) fn run(program: &mut HirProgram) {
-    let drops_persisted_sign_guard = !program.is_stdlib_build;
     // Disjoint fields: the proven intervals are read while the bodies are
     // rewritten, so neither borrow needs a snapshot.
     let proven = &program.nonneg_values;
     for f in program.functions.iter_mut() {
-        let mut d = CountProofStamp {
-            proven,
-            drops_persisted_sign_guard,
-        };
+        let mut d = CountProofStamp { proven };
         d.visit_block(&mut f.body);
     }
 }
 
 struct CountProofStamp<'a> {
     proven: &'a HashMap<HirNodeId, Interval>,
-    drops_persisted_sign_guard: bool,
 }
 
 impl CountProofStamp<'_> {
@@ -108,16 +98,10 @@ impl CountProofStamp<'_> {
         }
     }
 
-    /// The proof for the allocation `kind`, given what it records now.
-    fn proof_for(
-        &self,
-        kind: &HirExprKind,
-        count: HirNodeId,
-        current: ArrayCountProof,
-    ) -> ArrayCountProof {
-        let sign_guard_is_persisted = matches!(kind, HirExprKind::NewArray(_));
-        let may_drop_sign_guard = self.drops_persisted_sign_guard || !sign_guard_is_persisted;
-        let check = if may_drop_sign_guard && self.proves_nonneg(count) {
+    /// The proof for the allocation whose count is `count`, given what it
+    /// records now.
+    fn proof_for(&self, count: HirNodeId, current: ArrayCountProof) -> ArrayCountProof {
+        let check = if self.proves_nonneg(count) {
             ArrayCountCheck::None
         } else {
             current.check
@@ -136,7 +120,7 @@ impl HirVisitMut for CountProofStamp<'_> {
         else {
             return;
         };
-        let proof = self.proof_for(&expr.kind, count.id, current);
+        let proof = self.proof_for(count.id, current);
         expr.kind.set_array_count_proof(proof);
     }
 }

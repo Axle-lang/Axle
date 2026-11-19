@@ -5,10 +5,10 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayCountCheck, ArraySize, CallEffect, DataInit, HirAllocStrategy, HirBlock, HirCallExpr,
-    HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLenSource,
-    HirLocal, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    HirVariableDecl, LocalId, SlotClass, VectorElem, VectorOp, VectorShape, Visibility,
+    ArrayCountCheck, ArrayCountProof, ArraySize, CallEffect, DataInit, HirAllocStrategy, HirBlock,
+    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
+    HirLenSource, HirLocal, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, HirVariableDecl, LocalId, SlotClass, VectorElem, VectorOp, VectorShape, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -47,8 +47,10 @@ fn lane_load_ir(buffer_len: HirLenSource) -> String {
             elem: HirType::I32,
             count: Box::new(int(BUFFER_ELEMENTS.into())),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),

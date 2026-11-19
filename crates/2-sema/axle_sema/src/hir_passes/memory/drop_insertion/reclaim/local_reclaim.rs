@@ -451,10 +451,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArraySize, DataInit, FunctionId, HirAllocStrategy, HirAllocation,
-        HirArraySegment, HirAssignExpr, HirBlock, HirCallTarget, HirForOfStmt, HirForPattern,
-        HirFunction, HirLocal, HirNewArray, HirNodeId, HirProgram, HirSpawn, HirType,
-        HirVariableDecl, ParamId, TypeId,
+        ArrayCountCheck, ArrayCountProof, ArraySize, DataInit, FunctionId, HirAllocStrategy,
+        HirAllocation, HirArraySegment, HirAssignExpr, HirBlock, HirCallTarget, HirForOfStmt,
+        HirForPattern, HirFunction, HirLocal, HirNewArray, HirNodeId, HirProgram, HirSpawn,
+        HirType, HirVariableDecl, ParamId, TypeId,
     };
 
     use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -489,8 +489,10 @@ mod tests {
                 elem: HirType::I8,
                 count: Box::new(expr(HirExprKind::IntLiteral(3_000_000), HirType::I64)),
                 strategy: HirAllocStrategy::LibcMalloc,
-                runtime_check: ArrayCountCheck::None,
-                count_ceiling: Default::default(),
+                count_proof: Box::new(ArrayCountProof {
+                    check: ArrayCountCheck::None,
+                    ..Default::default()
+                }),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),

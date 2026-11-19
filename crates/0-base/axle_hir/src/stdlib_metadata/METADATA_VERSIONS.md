@@ -1427,3 +1427,24 @@ Every carried index would read its neighbour's bytes as its provenance.
 **Snapshot:** `EXPECTED_ENCODED` `HirFunction` 75 → 74 (a bincode `bool` is one
 byte). Every `size_of` entry is unchanged: the bool sat in padding, and the
 `Stamped` provenance packs beside the one-byte policy.
+
+## 86 — the two counted array allocations hold one count proof
+
+**What changed:** `HirNewArray` loses `runtime_check: ArrayCountCheck`, between `strategy`
+and the skipped `count_ceiling`; both are replaced by `count_proof: Box<ArrayCountProof>`,
+not serialised, the shape `ArrayRepeat` now carries too (its `count_proof` is boxed, and
+stays skipped).
+
+**Why the bytes move:** every `new T[n]` in a carried body wrote its sign-guard variant
+index after its strategy; it writes nothing there now, so every later field of the node
+and every node after it reads one position up.
+
+**What the mis-decode would have cost:** read by the new compiler, a stale blob hands the
+old guard byte to `data_init`, so a carried `new T[n]` could be read as `Unzeroed` and an
+owning element's teardown would walk slots nobody cleared. A carried body now arrives with
+both guards, and the consuming compile's `alloc_routing` and
+`array_count_check_downgrade` re-stamp it, as they already did for the ceiling.
+
+**Snapshot:** every `size_of` entry is unchanged: one box replaces another and a one-byte
+field goes, so neither payload grows, and neither is the largest expression variant. Only
+the version moves.

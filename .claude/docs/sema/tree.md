@@ -381,7 +381,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43642  (308 fichiers)
+  hir_analyses/                            43626  (308 fichiers)
     mod.rs                                   146
     schedule.rs                              435
     schedule_bounds.rs                       126
@@ -627,9 +627,9 @@ src/
         mod.rs                                71
         scan.rs                              221
         stamp.rs                              97
-        tests.rs                             579  [test]
+        tests.rs                             578  [test]
       len_source/                              0  (1 fichiers)
-        tests.rs                             488  [test]
+        tests.rs                             487  [test]
     loops/                                  4389  (33 fichiers)
       loop_shape.rs                          106
       mod.rs                                  18
@@ -669,10 +669,10 @@ src/
           tests.rs                           320  [test]
       short_trip/                              0  (1 fichiers)
         tests.rs                             421  [test]
-    memory/                                 6430  (47 fichiers)
+    memory/                                 6414  (47 fichiers)
       abandoned_release.rs                    90
       address_taken.rs                       205
-      array_count_check_downgrade.rs         145
+      array_count_check_downgrade.rs         129
       ctor_init.rs                           201
       join_release.rs                         55
       launch_result.rs                        44
@@ -690,9 +690,9 @@ src/
         release_plan.rs                      195  [test]
         router.rs                            164
         strategy.rs                          295
-        tests.rs                             555  [test]
+        tests.rs                             550  [test]
       array_count_check_downgrade/             0  (1 fichiers)
-        tests.rs                             183  [test]
+        tests.rs                             200  [test]
       ffi_string_ownership/                 1484  (7 fichiers)
         candidates.rs                         95
         disqualify.rs                        384
@@ -709,14 +709,14 @@ src/
         tests.rs                             159  [test]
       loop_arena_scope/                     1010  (9 fichiers)
         checker.rs                           269
-        lending_tests.rs                     513  [test]
+        lending_tests.rs                     512  [test]
         mod.rs                                98
         origin.rs                            358
         run.rs                                52
         scopes.rs                            161
         tests.rs                             696  [test]
         verdict.rs                            72
-        verdict_tests.rs                     212  [test]
+        verdict_tests.rs                     211  [test]
       thread_locality/                       992  (6 fichiers)
         cause.rs                              88
         field_types.rs                       167
@@ -744,7 +744,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             52708  (308 fichiers)
+  hir_builder/                             52705  (308 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -779,7 +779,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  20037  (124 fichiers)
+    expr/                                  20034  (124 fichiers)
       layout_query.rs                        157
       mod.rs                                 390
       tests.rs                               324  [test]
@@ -901,10 +901,10 @@ src/
         mod.rs                                 8
         scoped_path.rs                       301
         self_expr.rs                          57
-      mem/                                  4587  (20 fichiers)
-        allocation.rs                        307
+      mem/                                  4584  (20 fichiers)
+        allocation.rs                        306
         allocation_tests.rs                  255
-        array_buf_binding.rs                 189
+        array_buf_binding.rs                 188
         array_concat.rs                      338
         array_repeat.rs                      274
         collections.rs                       355
@@ -914,8 +914,8 @@ src/
         ownership_verbs.rs                    67
         shared_array.rs                      107
         struct_literal.rs                    405
-        value_gestures/                     1362  (8 fichiers)
-          array_copy.rs                      283
+        value_gestures/                     1361  (8 fichiers)
+          array_copy.rs                      282
           contract.rs                        225
           copy_shape.rs                      203
           copy_source.rs                     146
@@ -1255,7 +1255,7 @@ src/
         mod.rs                               194
         places.rs                            419
         recognise.rs                         378
-        tests.rs                            1644  [test]
+        tests.rs                            1646  [test]
       upsert_idiom/                         1409  (7 fichiers)
         inert.rs                             155
         mod.rs                               318
@@ -1278,7 +1278,7 @@ src/
       gather_prefetch/                       669  (3 fichiers)
         mod.rs                               322
         recognise.rs                         347
-        tests.rs                            1023  [test]
+        tests.rs                            1022  [test]
       licm/                                  819  (3 fichiers)
         invariance.rs                        371
         load_hoist.rs                         48
@@ -1680,7 +1680,7 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      62
   test_support.rs                             40  [test]
-  call/                                     2458  (12 fichiers)
+  call/                                     2461  (12 fichiers)
     edge.rs                                  107
     from_hir.rs                              426
     mod.rs                                    27
@@ -1689,7 +1689,7 @@ src/
     sites.rs                                 119
     trait_rows.rs                            136
     writes.rs                                255
-    writes_tests.rs                          473
+    writes_tests.rs                          476
     suspending/                              427  (3 fichiers)
       derive.rs                              102
       mod.rs                                 262
@@ -1710,9 +1710,9 @@ src/
     cursor.rs                                259
     mod.rs                                    31
     tests.rs                                 313  [test]
-  ownership/                                4537  (25 fichiers)
+  ownership/                                4539  (25 fichiers)
     clean_move_ins.rs                        322
-    clean_move_ins_tests.rs                  118
+    clean_move_ins_tests.rs                  120
     escape.rs                                104
     index_only.rs                            196
     literal_block.rs                         100

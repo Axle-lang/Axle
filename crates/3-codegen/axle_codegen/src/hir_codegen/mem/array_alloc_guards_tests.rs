@@ -4,9 +4,9 @@ use axle_common::{abi, IntBits};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArrayCountCheck, CountCeiling, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    ParamId,
+    ArrayCountCheck, ArrayCountProof, CountCeiling, DataInit, HirAllocStrategy, HirBlock, HirExpr,
+    HirExprKind, HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, ParamId,
 };
 
 use axle_codegen_kernel::calls::FnParams;
@@ -113,8 +113,10 @@ fn new_array_ir_with_ceiling(
             elem: HirType::I32,
             count: Box::new(count),
             strategy,
-            runtime_check: check,
-            count_ceiling: Box::new(count_ceiling),
+            count_proof: Box::new(ArrayCountProof {
+                check,
+                ceiling: count_ceiling,
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),

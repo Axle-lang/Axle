@@ -190,12 +190,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArrayCountCheck, BoundsCheckPolicy, CallEffect, CmpOp, DataInit,
-        FunctionId, HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget,
-        HirCmpBinary, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr,
-        HirIndexExpr, HirLValue, HirLenSource, HirNewArray, HirNodeId, HirRangeBinary, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId,
-        ParamId, RangeSignedness, ScalarSignedness, Stamped,
+        AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, CmpOp, DataInit, FunctionId,
+        HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCmpBinary,
+        HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr,
+        HirLValue, HirLenSource, HirNewArray, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind,
+        HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId, ParamId,
+        RangeSignedness, ScalarSignedness, Stamped,
     };
 
     use super::*;
@@ -855,8 +855,7 @@ mod tests {
                 elem,
                 count: Box::new(count),
                 strategy: HirAllocStrategy::default(),
-                runtime_check: ArrayCountCheck::default(),
-                count_ceiling: Default::default(),
+                count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),

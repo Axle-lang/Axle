@@ -9,7 +9,7 @@
 //! the final shape.
 //!
 //! Post-condition : every reachable allocation site has a non-default
-//! `strategy` (and, for `NewArray`, a finalised `runtime_check`).
+//! `strategy` (and, for `NewArray`, a seeded sign guard in `count_proof`).
 
 mod fill_tier;
 #[cfg(test)]

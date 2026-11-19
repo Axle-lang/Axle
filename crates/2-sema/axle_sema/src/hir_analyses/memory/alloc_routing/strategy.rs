@@ -297,7 +297,7 @@ pub(super) fn decide_new_array(
 mod tests {
     use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
     use axle_diagnostics::Span;
-    use axle_hir::{DataInit, FrameConfinement, HirNodeId, HirType, LocalId};
+    use axle_hir::{ArrayCountProof, DataInit, FrameConfinement, HirNodeId, HirType, LocalId};
 
     use super::*;
     use crate::hir_analyses::alloc_routing::{
@@ -408,8 +408,10 @@ mod tests {
             elem: HirType::I64,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::RequireNonNegative,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::RequireNonNegative,
+                ..Default::default()
+            }),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),

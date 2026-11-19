@@ -381,14 +381,14 @@ src/
     splice.rs                                147
     type_id_rewrite.rs                       347
     type_id_rewrite/                           0  (1 fichiers)
-      tests.rs                              1164  [test]
-  decision/                                 1155  (5 fichiers)
+      tests.rs                              1163  [test]
+  decision/                                 1158  (5 fichiers)
     blocker.rs                               341
-    fields.rs                                320
+    fields.rs                                323
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     7235  (46 fichiers)
+  expr/                                     7240  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -398,15 +398,15 @@ src/
     call_effect.rs                           399
     call_target.rs                           295
     closure.rs                               178
-    count_proof.rs                            65
+    count_proof.rs                            73
     effect.rs                                148
     evaluation.rs                             82
     field_leaves.rs                           58
     field_write.rs                            68
     hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   607
-    new_array.rs                             140
+    mod.rs                                   609
+    new_array.rs                             134
     place_root.rs                             62
     predicates.rs                            306
     project.rs                               348
@@ -424,9 +424,9 @@ src/
     vector_op.rs                             359
     vector_shape.rs                          312
     writes.rs                                233
-    payloads/                               1317  (11 fichiers)
+    payloads/                               1318  (11 fichiers)
       access.rs                              132
-      alloc.rs                               318
+      alloc.rs                               319
       arena_finalizer.rs                      15
       call.rs                                 23
       concurrency.rs                         353
@@ -442,7 +442,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7508  (53 fichiers)
+  program/                                  7519  (53 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -462,8 +462,8 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3753  (25 fichiers)
-      alloc_strategy.rs                      165
+    model/                                  3764  (25 fichiers)
+      alloc_strategy.rs                      176
       analysis_doors.rs                      298
       annotation_value.rs                     92
       async_drop.rs                          207

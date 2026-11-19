@@ -48,7 +48,7 @@ impl HirVisitMut for AllocRouter {
                 m.settle_unzeroed_request();
                 let (strat, check) = strategy::decide_new_array(m, holder);
                 m.set_strategy(strat);
-                m.set_runtime_check(check);
+                m.set_count_check(check);
             }
             HirExprKind::ArrayRepeat {
                 value,

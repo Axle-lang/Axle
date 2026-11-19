@@ -1096,7 +1096,7 @@ fn compile_headered_fill_ir(count_proof: ArrayCountProof, fill: u8, data_init: D
             strategy: HirAllocStrategy::LibcMalloc,
             fill_byte,
             headered: true,
-            count_proof,
+            count_proof: Box::new(count_proof),
             data_init,
         },
     );

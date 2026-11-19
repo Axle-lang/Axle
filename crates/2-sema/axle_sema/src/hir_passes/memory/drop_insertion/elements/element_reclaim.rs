@@ -347,10 +347,10 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArrayCountCheck, ArraySize, DataInit, FrameConfinement, HirAllocStrategy,
-        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr,
-        HirFunction, HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirNodeId, HirProgram,
-        HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, TypeId, Visibility,
+        AccessBytes, ArraySize, DataInit, FrameConfinement, HirAllocStrategy, HirAllocation,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
+        HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType, HirTypeDef, LocalId, TypeId, Visibility,
     };
 
     use super::*;
@@ -612,8 +612,7 @@ mod tests {
                         elem: big(),
                         count: Box::new(int(8)),
                         strategy: HirAllocStrategy::default(),
-                        runtime_check: ArrayCountCheck::default(),
-                        count_ceiling: Default::default(),
+                        count_proof: Box::default(),
                         data_init: DataInit::Zeroed,
                         supersedes: None,
                         confinement: FrameConfinement::default(),

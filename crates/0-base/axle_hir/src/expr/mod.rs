@@ -315,9 +315,11 @@ pub enum HirExprKind {
         /// through [`HirExprKind::set_array_count_proof`] by
         /// `hir_analyses::array_count_check_downgrade` alone; never serialised, so
         /// a body carried in the stdlib metadata arrives with both guards and is
-        /// re-stamped by the compile that consumes it.
+        /// re-stamped by the compile that consumes it. Boxed, as on
+        /// [`HirNewArray`], so the two counted allocations hold one proof the
+        /// same way.
         #[serde(skip)]
-        count_proof: crate::ArrayCountProof,
+        count_proof: Box<crate::ArrayCountProof>,
         /// What the buffer holds when the allocator hands it back: `Zeroed` when
         /// the fill is the zero byte the allocation itself provides, `Unzeroed`
         /// when a later fill covers every slot or `unzeroed_alloc` elided it.

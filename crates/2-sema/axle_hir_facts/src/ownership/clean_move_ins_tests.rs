@@ -4,9 +4,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayCountCheck, DataInit, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirLValue, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, TypeId,
+    ArrayCountCheck, ArrayCountProof, DataInit, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr,
+    HirExprKind, HirFunction, HirLValue, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl, LocalId, TypeId,
 };
 
 use super::clean_move_in_locals;
@@ -27,8 +27,10 @@ fn fresh_payload() -> HirStmt {
         elem: HirType::I8,
         count: Box::new(expr(HirExprKind::IntLiteral(BUFFER_LENGTH))),
         strategy: HirAllocStrategy::LibcMalloc,
-        runtime_check: ArrayCountCheck::None,
-        count_ceiling: Default::default(),
+        count_proof: Box::new(ArrayCountProof {
+            check: ArrayCountCheck::None,
+            ..Default::default()
+        }),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: Default::default(),

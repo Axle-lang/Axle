@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              93
-  hir_codegen/                             48480  (328 fichiers)
+  hir_codegen/                             48482  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -462,7 +462,7 @@ src/
       mod.rs                                  16
       termination.rs                          38
       tests.rs                               145  [test]
-    expr/                                   4107  (28 fichiers)
+    expr/                                   4104  (28 fichiers)
       args.rs                                227
       args_tests.rs                          349
       calls.rs                               336
@@ -479,7 +479,7 @@ src/
       mod.rs                                  52
       narrow_guard.rs                        162
       numeric.rs                             141
-      payload_lowerers.rs                     58
+      payload_lowerers.rs                     55
       range_value.rs                         132
       rtti.rs                                133
       strings.rs                             108
@@ -520,9 +520,9 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4541  (25 fichiers)
+    mem/                                    4546  (25 fichiers)
       array_alloc_guards.rs                  180
-      array_alloc_guards_tests.rs            365
+      array_alloc_guards_tests.rs            367
       array_size.rs                          237
       field.rs                               220
       field_tests.rs                         502
@@ -534,8 +534,8 @@ src/
       realloc_guard.rs                        92
       reclaim_slot.rs                        117
       struct_init.rs                          36
-      tests.rs                              1993  [test]
-      index/                                1750  (9 fichiers)
+      tests.rs                              2013  [test]
+      index/                                1753  (9 fichiers)
         field_gep.rs                          59
         gep.rs                               367
         length.rs                            177
@@ -544,7 +544,7 @@ src/
         plan.rs                               64
         read.rs                               40
         receiver.rs                          225
-        receiver_tests.rs                    433
+        receiver_tests.rs                    436
       new_array/                             183  (2 fichiers)
         arena.rs                              71
         grow.rs                              112
@@ -672,7 +672,7 @@ src/
       lanewise.rs                            255
       mask.rs                                117
       memory.rs                              171
-      memory_tests.rs                        298  [test]
+      memory_tests.rs                        300  [test]
       mod.rs                                 153
       reduce.rs                              241
       runtime_kernel.rs                       50

@@ -197,12 +197,12 @@ impl HirNewArray {
         self.strategy = strategy;
     }
 
-    /// Stamp the sign guard the allocation starts with;
+    /// Seed the sign guard of [`Self::count_proof`];
     /// `hir_analyses::alloc_routing` concludes it from the count's shape, and
     /// [`HirExprKind::set_array_count_proof`] is the door for what a later
     /// analysis proves about it.
-    pub fn set_runtime_check(&mut self, runtime_check: ArrayCountCheck) {
-        self.runtime_check = runtime_check;
+    pub fn set_count_check(&mut self, check: ArrayCountCheck) {
+        self.count_proof.check = check;
     }
 }
 

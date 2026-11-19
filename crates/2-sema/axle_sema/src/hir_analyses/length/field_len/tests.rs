@@ -7,12 +7,12 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts,
-    DataInit, FunctionId, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr,
-    HirBitBinary, HirBlock, HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr,
-    HirFunction, HirFunctionKind, HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirNewArray,
-    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
-    ParamId, Stamped, TypeId, Visibility,
+    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, DataInit, FunctionId,
+    HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock,
+    HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
+    HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirNewArray, HirNodeId, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, ParamId, Stamped, TypeId,
+    Visibility,
 };
 
 use super::run;
@@ -53,8 +53,7 @@ fn new_array_expr(count: Box<HirExpr>) -> HirExpr {
             elem: HirType::I32,
             count,
             strategy: HirAllocStrategy::default(),
-            runtime_check: ArrayCountCheck::default(),
-            count_ceiling: Default::default(),
+            count_proof: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

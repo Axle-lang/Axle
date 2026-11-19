@@ -263,7 +263,7 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
 /// verdict alone is not enough, and neither is the shape.
 #[test]
 fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
-    use axle_hir::{ArrayCountCheck, DataInit, FrameConfinement, HirAllocStrategy, HirNewArray};
+    use axle_hir::{DataInit, FrameConfinement, HirAllocStrategy, HirNewArray};
 
     let declare = |local: u32, confinement: FrameConfinement, count: i128| {
         let init = HirExpr::new(
@@ -279,8 +279,7 @@ fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
                     HirExprKind::IntLiteral(count),
                 )),
                 strategy: HirAllocStrategy::default(),
-                runtime_check: ArrayCountCheck::default(),
-                count_ceiling: Default::default(),
+                count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement,

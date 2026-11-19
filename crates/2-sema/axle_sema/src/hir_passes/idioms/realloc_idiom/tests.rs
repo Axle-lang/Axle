@@ -7,13 +7,13 @@
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayBulkMode, ArrayCountCheck, ArrayElementCleanup, ArraySize,
-    BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, DataInit, FunctionId, HirAllocStrategy,
-    HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirBoundsPrecheck, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirExpr, HirFieldExpr, HirForOfStmt, HirForPattern, HirFunctionKind,
-    HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNewArray, HirNodeId, HirRangeBinary,
-    HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ParamId, PassId,
-    Reason, RefcountAtomicity, Stamped, TypeId,
+    AccessBytes, ArithOp, ArrayBulkMode, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup,
+    ArraySize, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, DataInit, FunctionId,
+    HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirBoundsPrecheck,
+    HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr, HirForOfStmt, HirForPattern,
+    HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNewArray, HirNodeId,
+    HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId,
+    ParamId, PassId, Reason, RefcountAtomicity, Stamped, TypeId,
 };
 
 use super::*;
@@ -86,8 +86,10 @@ fn new_array_expr(strategy: HirAllocStrategy, data_init: DataInit) -> HirExpr {
             elem: HirType::I64,
             count: Box::new(int(16)),
             strategy,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init,
             supersedes: None,
             confinement: Default::default(),

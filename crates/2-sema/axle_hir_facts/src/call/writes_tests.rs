@@ -7,10 +7,11 @@ use std::collections::HashMap;
 use axle_diagnostics::Span;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::{
-    AccessBytes, ArrayCountCheck, ArrayElementCleanup, ArraySize, CopyBounds, DataInit, FieldSlot,
-    FunctionId, HirAllocStrategy, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-    HirExprKind, HirFunction, HirLValue, HirNewArray, HirNodeId, HirParameter, HirProgram,
-    HirReallocSource, HirStmt, HirStmtKind, HirType, LocalId, ParamId, ParamPassing, Reach, TypeId,
+    AccessBytes, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, ArraySize, CopyBounds,
+    DataInit, FieldSlot, FunctionId, HirAllocStrategy, HirAssignExpr, HirBlock, HirCallExpr,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirNewArray, HirNodeId,
+    HirParameter, HirProgram, HirReallocSource, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+    ParamPassing, Reach, TypeId,
 };
 
 use super::*;
@@ -127,8 +128,10 @@ fn malloc(supersedes: Option<Box<HirReallocSource>>) -> HirStmt {
             elem: HirType::I32,
             count: Box::new(int()),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
-            count_ceiling: Default::default(),
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::default(),
             supersedes,
             confinement: Default::default(),
