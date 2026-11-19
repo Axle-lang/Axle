@@ -101,11 +101,12 @@ fn names_verifying_instcombine(spec: &str) -> bool {
 
 /// Run `pipeline` over `module`, aimed at `machine`.
 ///
+/// A spec naming an `instcombine` without `no-verify-fixpoint` is refused before
+/// LLVM sees it: that pass aborts the process instead of returning an error.
+///
 /// # Errors
 /// [`IrError::Shape`] carrying LLVM's own text when it refuses the spec or a
 /// pass fails. The caller renders it; nothing here decides what a user reads.
-/// A spec naming an `instcombine` without `no-verify-fixpoint` is refused before
-/// LLVM sees it: that pass aborts the process instead of returning an error.
 pub fn run_pipeline(
     module: &Module<'_>,
     machine: &Machine,

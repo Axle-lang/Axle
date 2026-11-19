@@ -202,8 +202,8 @@ impl CaptureChannel {
     /// Where an input that left through this channel is kept, in the
     /// ownership kernel's vocabulary.
     ///
-    /// A value stored away is read as kept in a field whatever it was stored
-    /// into; a channel the walk does not classify is kept somewhere it does not
+    /// A value stored away is [`KeptAt::Field`], the one keep for every store
+    /// that outlives the call; a channel the walk does not classify is kept somewhere it does not
     /// model, which is still a keep.
     pub fn kept_at(self) -> KeptAt {
         match self {

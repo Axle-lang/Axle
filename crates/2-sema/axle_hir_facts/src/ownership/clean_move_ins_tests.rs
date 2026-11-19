@@ -107,7 +107,7 @@ fn test_clean_move_ins_refuses_a_temp_read_after_an_enum_took_it() {
 }
 
 #[test]
-fn test_clean_move_ins_refuses_a_temp_an_enum_held_in_a_local_takes() {
+fn test_clean_move_ins_refuses_a_temp_an_enum_outside_a_slot_takes() {
     let constructor = expr(HirExprKind::EnumCtor {
         enum_ty: TypeId::new(HOLDER_TYPE),
         variant_index: 0,

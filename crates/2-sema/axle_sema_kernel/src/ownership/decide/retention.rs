@@ -16,12 +16,10 @@ use std::collections::BTreeMap;
 /// Where an input is kept when a function does not contain it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum KeptAt {
-    /// Stored into a field of an object that outlives the call.
+    /// Stored away into storage that outlives the call: a field, an element, a
+    /// global or a container slot. The walks do not tell these apart, and no
+    /// reader asks which.
     Field,
-    /// Stored as an element of a container.
-    Element,
-    /// Stored into a global.
-    Global,
     /// Captured by a closure.
     Closure,
     /// Handed to a launched task.
@@ -32,10 +30,6 @@ pub enum KeptAt {
     Thrown,
     /// Passed to a callee that keeps it.
     Callee,
-    /// Moved into a coroutine frame that outlives the call.
-    CoroutineFrame,
-    /// Moved into a container slot.
-    Container,
     /// Reached a position the caller's walk does not model, which it reads as
     /// keeping the input rather than guess that it does not.
     Unmodelled,

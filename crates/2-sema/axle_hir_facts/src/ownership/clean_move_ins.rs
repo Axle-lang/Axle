@@ -100,6 +100,15 @@ impl CleanMoveIns {
     }
 }
 
+/// The payload operands of `value` when it is, past any cast, an enum
+/// constructor; empty otherwise.
+fn enum_payload(value: &HirExpr) -> &[HirExpr] {
+    if let HirExprKind::EnumCtor { payload, .. } = &value.peel_casts().kind {
+        return payload;
+    }
+    &[]
+}
+
 /// Per-local bookkeeping for [`clean_move_in_locals`].
 struct CleanCollect<'a> {
     ownership: &'a OwnershipFacts,
@@ -122,6 +131,10 @@ struct CleanCollect<'a> {
     /// The payload operands of an enum constructor stored straight into a slot:
     /// the enum is built in the slot's own store, so each operand is moved
     /// there and not aliased by the constructor.
+    ///
+    /// Keyed by address, not by node id: a fixture or a synthesised node may
+    /// share an id, and the walk holds one shared borrow of the body for its
+    /// whole run, so no operand moves while it is filed.
     stored_payloads: HashSet<*const HirExpr>,
 }
 
@@ -162,10 +175,7 @@ impl CleanCollect<'_> {
     /// that constructor: the owner of the slot it is stored into is then their
     /// only holder.
     fn stored_payload_locals(&self, value: &HirExpr) -> Vec<u32> {
-        let HirExprKind::EnumCtor { payload, .. } = &value.peel_casts().kind else {
-            return Vec::new();
-        };
-        payload
+        enum_payload(value)
             .iter()
             .filter(|operand| self.stored_payloads.contains(&ptr::from_ref(*operand)))
             .filter_map(HirExpr::peel_to_local)
@@ -176,12 +186,8 @@ impl CleanCollect<'_> {
     /// File the payload operands of the enum constructor `a` stores into a
     /// slot, before they are visited as the operands of a constructor.
     fn file_stored_payloads(&mut self, a: &HirAssignExpr) {
-        let HirExprKind::EnumCtor { payload, .. } = &a.value.peel_casts().kind else {
-            return;
-        };
-        for operand in payload {
-            self.stored_payloads.insert(ptr::from_ref(operand));
-        }
+        let operands = enum_payload(&a.value).iter().map(ptr::from_ref);
+        self.stored_payloads.extend(operands);
     }
 
     /// The moves `expr` itself performs, recorded once its operands have been

@@ -89,7 +89,7 @@ pub fn summarise(
             let own = if !f.is_source_body() || f.uses_arena || unresolved {
                 CalleeWrites::Anything
             } else {
-                BodyWrites::of(f, rows)
+                BodyWrites::summary_of(f, rows)
             };
             (node as u32, own)
         })
@@ -126,7 +126,7 @@ struct BodyWrites<'a> {
 
 impl<'a> BodyWrites<'a> {
     /// The level `function`'s own body reaches.
-    fn of(function: &HirFunction, rows: Option<&'a TraitRows>) -> CalleeWrites {
+    fn summary_of(function: &HirFunction, rows: Option<&'a TraitRows>) -> CalleeWrites {
         let mut walk = BodyWrites {
             by_address: function
                 .params

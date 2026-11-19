@@ -2,7 +2,7 @@
 //! move an array or reach the caller's storage, one per seed the engine must
 //! not leave at its bottom, and the front-end bodies the summary exists for.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
@@ -469,10 +469,5 @@ fn test_summarise_front_end_loop_writing_only_locals_is_nothing_and_its_storing_
         summaries[node].clone()
     };
     assert_eq!(of("sumTo"), CalleeWrites::Nothing);
-    assert_eq!(
-        of("clearTo"),
-        CalleeWrites::ScalarStores {
-            slots: BTreeSet::new()
-        }
-    );
+    assert_eq!(of("clearTo"), CalleeWrites::scalar_element());
 }
