@@ -15,8 +15,14 @@
 //! [`local_storage`] unpacks the one shape a lowerer cannot address otherwise:
 //! the storage a `match` scrutinee names. Nothing is derived — the stamp that
 //! asked for it names the binder, not the place.
+//!
+//! [`receiver_form`] unpacks the place an indexed, measured or written receiver
+//! names, for the address resolution in `mem/index/receiver.rs`. The form is the
+//! variant itself, with its payload: what the address is built from given the
+//! form is the type's answer (`HirType::slot_holds_buffer_pointer`), asked by
+//! the lowerer that emits it.
 
-use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, LocalId, ParamId};
 
 use super::class;
 use crate::error::{internal_err, msg, CodegenError};
@@ -59,5 +65,100 @@ pub(in crate::hir_codegen) fn indexed_element(expr: &HirExpr) -> Option<&HirInde
     match &expr.kind {
         HirExprKind::Index(ix) => Some(ix),
         _ => None,
+    }
+}
+
+/// The place a receiver names, as far as addressing its storage is concerned.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) enum ReceiverForm<'e> {
+    /// A local binding: its slot is the storage, or holds its address.
+    Local(LocalId),
+    /// A parameter binding.
+    Param(ParamId),
+    /// `parent.field`: addressed inside the parent's own storage.
+    Field(&'e HirFieldExpr),
+    /// `parent[i]`: addressed through the shared index GEP, as a place.
+    Index(&'e HirIndexExpr),
+    /// `*p`: the pointer itself is the address.
+    Deref(&'e HirExpr),
+    /// Any other expression: it names no storage of its own, so its value is
+    /// the only thing to address.
+    Computed,
+}
+
+/// The form of `receiver`. Every `HirExprKind` is named and none is caught by a
+/// wildcard, so a variant added to the HIR breaks here until it is classified.
+pub(in crate::hir_codegen) fn receiver_form(receiver: &HirExpr) -> ReceiverForm<'_> {
+    match &receiver.kind {
+        HirExprKind::Local(id) => ReceiverForm::Local(*id),
+        HirExprKind::Param(id) => ReceiverForm::Param(*id),
+        HirExprKind::Field(field) => ReceiverForm::Field(field),
+        HirExprKind::Index(index) => ReceiverForm::Index(index),
+        HirExprKind::Deref(inner) => ReceiverForm::Deref(inner),
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Global(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::Call(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::NewArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => ReceiverForm::Computed,
     }
 }
