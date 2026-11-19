@@ -603,14 +603,6 @@ loop*). Gardes : les tests unitaires de `stable_callees` et `callee_stores`,
 `loop_hoist_method_call_writes_keeps_guard.axle` lue par
 `loop_hoist_method_call_ir.rs`.
 
-**Fait (appels par trait).** Un appel `TraitMethod` est stable quand chaque corps que sa
-case peut exécuter l'est (`TraitRows::bodies`, lignes de dispatch et boîtes) ; un ensemble
-incomplet garde le refus. L'analyse de terminaison étend de même un appel par trait à ses
-implémentations, sans quoi le tremplin `__trait_call$…` n'avait jamais `will_return`. Gardes :
-les tests unitaires de `stable_callees`, `scan` et `termination`, la paire
-`loop_hoist_trait_method_call.axle` / `loop_hoist_trait_method_call_writes_keeps_guard.axle` lue
-par `loop_hoist_method_call_ir.rs`.
-
 **Reste à faire.** (2) Un appelé qui contient une
 boucle n'a pas `will_return` ; il faut une preuve de terminaison de la boucle
 comptée. (3) Un stockage non scalaire (une structure, une chaîne) est refusé.

@@ -574,8 +574,8 @@ nothing.
 
 **What `drop` does not do.** It cannot release on one path only and let the
 other path's scope exit take over for every shape: a local dropped inside an
-`if` that falls through is refused (`E0506`). Drop it on every path, or not at
-all. A branch that drops and then leaves (`if (c) { drop buf; return 0; }`) is
+`if` that falls through is refused (`E0506`), unless the name is given a new
+value on that path before its scope ends. Drop it on every path, or not at all. A branch that drops and then leaves (`if (c) { drop buf; return 0; }`) is
 fine for a name, or a copy of it (`let b = a;`), never reassigned: the path that skipped
 the branch still releases the buffer at its scope exit. A `return` written
 *before* the `drop` is fine too: that exit still releases the buffer, and the

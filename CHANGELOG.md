@@ -27,6 +27,30 @@ under **Breaking**.
   every exit of its block, or write `defer f.close();` right after the declaration. A `defer`
   closes when its block ends, so keep it in the block that declares the resource.
 
+- **A read a `continue` reaches in a `for` update is checked.** In
+  `for (…; …; i = i + step) { if (c) { continue; } step = 1; }` the `continue` skips the assignment,
+  and the read of `step` in the update compiled to a read of an uninitialised value. It is refused
+  with `E0010`.
+
+  Migration: assign the variable before the loop or before the `continue`.
+
+- **A `while (true)` left by a `break` in a nested `for` update can end.** The `break` leaves the
+  `while (true)`, so a non-void function whose only exit is that loop ran past its end with no
+  `return`. It is refused with `E0009`.
+
+  Migration: add the `return` after the loop.
+
+- **A `break` in a `for` update leaves the loop around that `for`.** It skips what the outer body
+  does after the inner loop, including a `close()` there, and is refused with `E0511` when it
+  skips one.
+
+  Migration: close the resource before the inner loop, or move the `break` into the inner body.
+
+- **Rebinding a `Closeable` that is still open is `E0511`** (`p = open2();` while `p` holds an
+  unclosed resource).
+
+  Migration: `p.close();` before the new assignment.
+
 ### Changed
 
 - **An assignment before every `break` survives the loop.** A local assigned before each
@@ -107,20 +131,6 @@ under **Breaking**.
   `h = Holder { data : [1, 2, 3, 4] }`, the loop's guard was hoisted before the loop against the
   array `h.data` held at entry, so an iteration reading the replaced array was no longer checked.
   Each iteration is checked again.
-- **A `for` update reached by a `continue` is checked for unassigned reads.** In
-  `for (…; …; i = i + step) { if (c) { continue; } step = 1; }`, the `continue` skips the
-  assignment, yet the read of `step` in the update compiled and read an uninitialised value. It is
-  now refused with `E0010`.
-
-- **A `while (true)` left by a `break` in a nested `for` update can end.** The `break` leaves
-  the `while (true)`, yet the loop was taken for an endless one, so a non-void function whose
-  only exit it was compiled with no `return` and ran past its end. It is now refused with
-  `E0009`.
-
-- **A `break` in a `for` update owes the outer loop's `close()`.** A `break` written in a `for`
-  update leaves the loop around that `for`, and so skips what the outer body does after it; a
-  `Closeable` the outer body opened and closes there was accepted. It is now refused with `E0511`.
-
 - **A `drop` through a copy of a name, on one path only, no longer leaks on the other.**
   `let a = new Node(c); let b = a; if (c > 5) { drop b; return 1; } return 0;` left the object
   unreleased on the path that skipped the `drop`. The scope exit now releases it there, and
@@ -297,10 +307,6 @@ under **Breaking**.
   constructor built; one confined to the function is merged into its `let` site as before and
   keeps its stack and arena placement.
 - **A caught exception's message kept in a `string | null` local is released.**
-- **Rebinding a `Closeable` that is still open is `E0511`** (`p = open2();` while `p` holds an
-  unclosed resource).
-- **`--alloc-stats` counts the runtime's release of a block the program allocated** (a task's
-  result, an async frame's object, a join's buffer), so those programs no longer read as leaking.
 - **An object or buffer passed to an `own` parameter on one path only is released on the other.**
   `let a = new Node(1); if (c) { eat(a); }` leaked `a` when `c` was false, and a later
   `a = new Node(2);` overwrote it unreleased; the program now releases the value on whichever
@@ -330,8 +336,6 @@ under **Breaking**.
   - a scalar buffer a constructor only reads, when the new object is returned.
   - the array a field held before it was replaced, when some function reads that field through a
     local bound to an accessor (`let raw = buf.raw();`) and cannot itself rewrite it.
-- **`--alloc-stats` no longer reports cloned strings as leaked.** A string copied into a container
-  was counted out and never back; each string buffer is now counted at both ends or at neither.
 
 ## [0.22.0] - 2026-11-16
 
