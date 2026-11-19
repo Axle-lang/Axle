@@ -259,7 +259,7 @@ assume no aliasing and reorder illegally.
 `noalias` is unaffected by `may_throw`: an `undef` return value aliases
 nothing, so the malloc-style contract still holds on the unwind edge.
 
-### The `may_throw` exclusion on `nonnull` / `noundef`
+### The raise exclusion on `nonnull` / `noundef`
 
 The checked-polling exception model has no landingpad. A `may_throw` function's
 unwind edge terminates with `ret undef` for a frame without a failure slot
@@ -275,8 +275,10 @@ own body breaks:
    on it, including the caller's catch dispatch.
 3. A throwing constructor would then fault.
 
-So both `nonnull` and `noundef` are withheld whenever `may_throw` is true,
-regardless of the return type.
+So sema grants `return_pointer_claim == NonNull` only to a function that cannot
+raise (`!may_throw()`), and both `nonnull` and `noundef` are withheld unless that
+claim is stamped, whatever the return type. Codegen reads the claim; it does not
+ask `may_throw` itself.
 
 ## Why attach
 

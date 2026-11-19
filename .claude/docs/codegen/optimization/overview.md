@@ -34,7 +34,7 @@ module emits — function/parameter **attribute**, instruction
 optimization/
 ├── attrs/
 │   ├── inline_hint.rs       # alwaysinline / inlinehint, from the stamped InlineHint
-│   ├── call_conv.rs         # fastcc on internal non-address-taken fns (decl + call site)
+│   ├── call_conv.rs         # fastcc where sema's call_convention is Fast, on internal bodies (decl + call site)
 │   ├── return_attrs.rs      # return-slot nonnull / noundef / noalias
 │   ├── pointee.rs           # the dereferenceable(n) / align(n) both positions read
 │   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors) + mod.rs (entry) + hoist_tests.rs

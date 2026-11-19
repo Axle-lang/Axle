@@ -1,5 +1,6 @@
-//! LLVM calling-convention policy — `fastcc` on internal, non
-//! address-taken free functions.
+//! LLVM calling-convention policy — `fastcc` where sema's
+//! `HirFunction::call_convention` is [`CallConvention::Fast`], on a body of
+//! internal linkage.
 //!
 //! Entry: the callee's [`HirFunction`], plus the `CallSite` for a direct
 //! call. Exit: the declaration's convention as a plan value
