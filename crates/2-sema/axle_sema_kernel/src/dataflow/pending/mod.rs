@@ -144,13 +144,8 @@ struct NodeMasks {
 impl NodeMasks {
     fn of<N: ObligationEffect>(cfg: &BuiltCfg<N>) -> Result<Self, PendingRefusal> {
         let mask = |ids: &[ObligationId]| {
-            OpenObligations::of(ids).ok_or_else(|| PendingRefusal::TooManyObligations {
-                obligation: ids
-                    .iter()
-                    .copied()
-                    .find(|id| id.0 as usize >= MAX_OBLIGATIONS)
-                    .unwrap_or(ObligationId(u32::MAX)),
-            })
+            OpenObligations::fitting(ids)
+                .map_err(|obligation| PendingRefusal::TooManyObligations { obligation })
         };
         let mut opened = Vec::with_capacity(cfg.node_count());
         let mut settled = Vec::with_capacity(cfg.node_count());
@@ -210,9 +205,10 @@ impl Lattice for Pending {
 /// Settle, then open — the order the module header states.
 fn pass_through(masks: &NodeMasks, node: usize, entering: &Pending) -> Pending {
     let (Some(opened), Some(settled)) = (masks.opened.get(node), masks.settled.get(node)) else {
-        // Unreachable: the masks are index-aligned with the graph's nodes.
-        // Carrying the state through only loses precision.
-        return *entering;
+        // The masks are index-aligned with the graph's nodes. Were one missing,
+        // carrying the state through would drop what the node opens and let a
+        // leak reach an exit settled; everything open is the answer that cannot.
+        return Pending::top();
     };
     let after_settling = entering.open.without(settled);
     Pending {

@@ -36,9 +36,14 @@ pub struct OpenObligations {
 impl OpenObligations {
     /// The set naming exactly `ids`, or `None` when one does not fit the mask.
     pub fn of(ids: &[ObligationId]) -> Option<Self> {
-        ids.iter().try_fold(Self::default(), |set, id| {
-            let mask = id.mask()?;
-            Some(Self {
+        Self::fitting(ids).ok()
+    }
+
+    /// The set naming `ids`, or the first id that does not fit the mask.
+    pub fn fitting(ids: &[ObligationId]) -> Result<Self, ObligationId> {
+        ids.iter().try_fold(Self::default(), |set, &id| {
+            let mask = id.mask().ok_or(id)?;
+            Ok(Self {
                 bits: set.bits | mask,
             })
         })
