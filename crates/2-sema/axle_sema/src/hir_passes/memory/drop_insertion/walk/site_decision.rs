@@ -49,7 +49,7 @@ impl DisplacedStore {
 }
 
 /// The pass a broken-invariant diagnostic names.
-const PASS_NAME: &str = "drop_insertion";
+pub(in super::super) const PASS_NAME: &str = "drop_insertion";
 
 impl Walker<'_> {
     /// What the producers proved about the heap allocation `site` that

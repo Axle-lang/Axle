@@ -319,6 +319,10 @@ releases it, behind `b`'s own flag; the store then moves `b` onto `a`'s backing
 A target the declaration withheld (an arena object, for instance) is not an owner, so the pair is not
 a candidate and keeps leaking.
 
+The repoint passes no release to a name still on `b`'s old value: at the store `b` holds its flagged
+release, which the store withholds, or nothing. A successor there would be a release no scope
+registered, so the walk reports it as an internal error (`E0001`) rather than emitting nothing.
+
 A `for` header's `let` is a candidate like any other: the flag declaration the walk mints behind
 the binding is hoisted ahead of the loop statement, since the header has no block to hold it.
 

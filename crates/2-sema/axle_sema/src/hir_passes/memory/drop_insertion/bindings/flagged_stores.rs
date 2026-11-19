@@ -20,6 +20,12 @@
 //! same; where `a` did not end up flagged the store stays on the ordinary path,
 //! which leaves `b` releasing nothing over a value it does not own.
 //!
+//! A join passes no release on. A planned join's target is the owner of a flag
+//! candidate, and every candidate's declaration ends holding a flagged release
+//! or withheld: so at the store it holds the flagged release, which the store
+//! withholds, or nothing. The ledger moving a release to a name still on the
+//! old value would be a release no scope registered, and is an internal error.
+//!
 //! Entry: the store as a statement or a block's tail, after the walk has stamped
 //! its raising sites. Exit: the copy is in the statement list ahead of the
 //! store, and the release and the flag update wait in `store_epilogue` for
@@ -29,9 +35,10 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
 
 use super::drop_flags::FlagState;
+use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::decision::facts::displaced_released_site;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
-use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
+use crate::hir_passes::memory::drop_insertion::walk::site_decision::{DisplacedStore, PASS_NAME};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
@@ -109,9 +116,16 @@ impl Walker<'_> {
         // The target now names the source's value, so it reads that value's
         // flag. It left a backing withheld above, or one the declaration
         // withheld: no release passes to anybody.
-        let _ = self
+        let moved = self
             .releases
             .repoint(Backed::Local(target), Backed::Local(source));
+        if moved.successor.is_some() {
+            self.errors.push(SemanticError::lowering_invariant_broken(
+                PASS_NAME,
+                "a planned join passed the target's release to another name",
+                span,
+            ));
+        }
         true
     }
 
@@ -124,9 +138,15 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{naming, HirStmtKind};
+    use axle_hir::{naming, HirAssignExpr, HirNodeId, HirStmtKind, HirType};
+
+    use axle_sema_kernel::ownership::Origin;
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
+    use crate::hir_passes::memory::drop_insertion::test_support::{
+        local_operand, owned_buffer, with_walker,
+    };
     use crate::tests;
     use crate::tests::user_fn;
 
@@ -345,5 +365,134 @@ fn caller(n : i64) : i64 {
         );
         assert!(writes.values.is_empty());
         assert_eq!(writes.guarded_releases, 0);
+    }
+
+    /// The shapes that reach a planned join, from a front-end body: the target
+    /// joined right after its declaration, after a write through it and moved
+    /// on two branches, as an object, and in an `async` body. Each analyses
+    /// without the internal error a release passed on by the join raises.
+    #[test]
+    fn test_flagged_join_store_passes_no_release_on_in_any_planned_join_shape() {
+        let shapes = [
+            "fn sink(own xs : i64[]) : void {}
+fn caller(n : i64) : i64 {
+    let mut b : i64[] = new i64[4];
+    let a : i64[] = new i64[4];
+    b = a;
+    if (n > 0) { sink(b); }
+    return 0;
+}
+",
+            "fn sink(own xs : i64[]) : void {}
+fn caller(n : i64) : i64 {
+    let mut b : i64[] = new i64[4];
+    b[0] = 3;
+    let a : i64[] = new i64[4];
+    b = a;
+    if (n > 0) { sink(b); } else if (n < 0) { sink(b); }
+    return 0;
+}
+",
+            "class Node {
+    v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+fn sink(own n : Node) : void {}
+fn caller(n : i64) : i64 {
+    let mut b : Node = new Node(1);
+    let a : Node = new Node(2);
+    b = a;
+    if (n > 0) { sink(b); }
+    return 0;
+}
+",
+            "fn sink(own xs : i64[]) : void {}
+async fn caller(n : i64) : i64 {
+    let mut b : i64[] = new i64[4];
+    let a : i64[] = new i64[4];
+    await Async::sleep(1);
+    b = a;
+    if (n > 0) { sink(b); }
+    return 0;
+}
+",
+        ];
+        for source in shapes {
+            let (_, errors) = tests::analyze_code_recovering(source);
+            assert!(errors.is_empty(), "{source}\n{errors:?}");
+        }
+    }
+
+    /// The slots the forced-state cases name.
+    const TARGET: u32 = 0;
+    const SECOND: u32 = 1;
+    const SOURCE: u32 = 2;
+    const FLAG: u32 = 3;
+
+    /// `target = source;`, the store of a planned join.
+    fn join_store() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(200),
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(TARGET)),
+                value: Box::new(local_operand(SOURCE)),
+            }),
+        )
+    }
+
+    /// `source` holds a flagged release; `target` holds an unflagged one, which
+    /// `SECOND` still reaches when `target_holds` — the state no candidate's
+    /// declaration leaves.
+    fn join_with(target_holds: bool) -> Vec<SemanticError> {
+        with_walker(|w| {
+            w.exits.open().expect("a serial is available");
+            let (target, source) = (
+                Backed::Local(LocalId::new(TARGET)),
+                Backed::Local(LocalId::new(SOURCE)),
+            );
+            let value = w.releases.declare(source);
+            w.releases.originate(source, Origin::Acquired);
+            assert!(w.releases.claim(source, ReleasePlan::ByType).is_granted());
+            w.drop_flags.enrol(value, LocalId::new(FLAG));
+            w.releases.originate(target, Origin::Acquired);
+            if target_holds {
+                assert!(w.releases.claim(target, ReleasePlan::ByType).is_granted());
+            }
+            let displaced = w
+                .releases
+                .alias(Backed::Local(LocalId::new(SECOND)), target);
+            w.honour(displaced);
+            for slot in [TARGET, SECOND, SOURCE] {
+                w.local_tys.insert(LocalId::new(slot), owned_buffer());
+            }
+            let mut out = Vec::new();
+            let settled = w.flagged_join_store(
+                LocalId::new(TARGET),
+                LocalId::new(SOURCE),
+                &join_store(),
+                Span::new(0, 1),
+                &mut out,
+            );
+            assert!(settled, "a flagged source settles the join");
+        })
+    }
+
+    /// A target holding a release no flag guards, with a second name on its
+    /// value, would hand that name a release no scope registered: the join
+    /// reports it rather than emitting a release nothing runs.
+    #[test]
+    fn test_flagged_join_store_reports_a_release_passed_to_another_name() {
+        let errors = join_with(true);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].to_string().contains("planned join"), "{errors:?}");
+    }
+
+    /// Control: a target holding nothing passes nothing on.
+    #[test]
+    fn test_flagged_join_store_reports_nothing_for_a_target_holding_no_release() {
+        let errors = join_with(false);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 }
