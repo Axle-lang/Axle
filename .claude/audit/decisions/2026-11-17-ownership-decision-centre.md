@@ -26,7 +26,6 @@ In flight at this handoff (agent worktrees under `.claude/worktrees/`, each cut 
 
 | Branch | Takes |
 |---|---|
-| `storeFloorAndLeaks` | `§716`: first the doubt "a join whose target already has an alias" (`let c = b; … b = a;` may free what `c` reads — measure for a double free before anything else), the array-split form, then `§735`, `§736`, and G.5b the store floor |
 | `callWritesAndCodegenReaders` | `§718` row 5c (every "callee touches caller memory" answer reads `writes_when_called`) and the `§714` findings whose blocker is lifted |
 
 A full definition-of-done pass on `31ce2fa7f` was started through `guard` from the
@@ -61,7 +60,7 @@ Ledger state per lot:
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
 | `§715` | C — hir_passes single deciders | closed |
-| `§716` | D — the four remaining leaks (§0.G) | G1–G4 and G.5 merged; G.5b and §735/§736 on `storeFloorAndLeaks` |
+| `§716` | D — the four remaining leaks (§0.G) | G1–G4, G.5 and G.5b merged; G.5c (empty `DisplacedUnexamined`, then make the residual an error) open |
 | `§717` | B — checks and builder | closed: one `LoopJumps` engine in the kernel |
 | `§718` | E — analyses | all rows but 5c merged; 5c on `callWritesAndCodegenReaders` |
 
