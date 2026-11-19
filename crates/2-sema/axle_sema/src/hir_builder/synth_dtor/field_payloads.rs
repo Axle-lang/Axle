@@ -18,7 +18,7 @@ use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 
 use super::{owned_string_fields, shared_slots};
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
+use crate::hir_passes::memory::drop_insertion::ProgramCallees;
 
 /// Decide both facts over `program`.
 pub(crate) fn decide(program: &HirProgram, strings: &OwnedStringFacts) -> FieldPayloadOwnership {

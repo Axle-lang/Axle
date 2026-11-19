@@ -38,7 +38,7 @@ use axle_hir::{ContainerMove, HirExpr, HirExprKind, HirLValue, HirProgram, TypeI
 
 use axle_hir_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
 
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+use crate::hir_passes::memory::drop_insertion::CalleeReturns;
 
 /// A field key: the declaring type and the flattened field index — the
 /// `HirFieldExpr` coordinates.

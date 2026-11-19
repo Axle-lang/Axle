@@ -5,7 +5,9 @@
 //!
 //! Entry invariant: the field index is the flattened layout index; exit
 //! invariant: the emitted statements release exactly that field, and
-//! [`is_owned_heap_field`] stays in lockstep with [`owned_field_cleanup`].
+//! [`is_owned_heap_field`] answers as [`owned_field_cleanup`] does for every
+//! shape the type alone decides; the two registry-dependent shapes (a value
+//! with a teardown, an owning enum) are the exceptions its doc names.
 
 use std::collections::HashSet;
 

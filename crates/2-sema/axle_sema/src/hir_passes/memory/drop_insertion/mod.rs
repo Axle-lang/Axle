@@ -70,7 +70,7 @@ mod elements;
 mod fields;
 mod handles;
 mod ledger;
-pub(crate) mod program;
+pub(in crate::hir_passes) mod program;
 mod reclaim;
 mod unwind;
 mod walk;
@@ -88,3 +88,5 @@ mod tests;
 
 /// The pass entry point: insert every scope-exit cleanup this program owes.
 pub use driver::run;
+/// The callee verdicts the destructor synthesis reads before this pass runs.
+pub(crate) use program::callee_returns::{CalleeReturns, ProgramCallees};
