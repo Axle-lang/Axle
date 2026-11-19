@@ -18,8 +18,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
@@ -27,10 +25,6 @@ use axle_common::abi::runtime_env;
 
 use run::{run_under_watchdog_with_env, RunOutcome, RUN_TIMEOUT};
 use scratch::ScratchExe;
-
-/// Joined to the clock in a scratch name: two tests of one process can read the
-/// same nanosecond, and would then write and read each other's file.
-static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 // Shared with the corpus harness. Each of the two files carries items the other
 // harnesses use and this one does not.
@@ -72,12 +66,7 @@ fn sample(name: &str) -> (String, PathBuf) {
 fn scratch_path(stem: &str) -> PathBuf {
     let dir = env::temp_dir().join("axle_task_crew_spread");
     let _ = fs::create_dir_all(&dir);
-    let nanos = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let nonce = format!("{nanos}_{sequence}");
+    let nonce = scratch::unique_nonce();
     dir.join(format!("{stem}_{}_{}.exe", process::id(), nonce))
 }
 

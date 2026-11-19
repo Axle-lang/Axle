@@ -23,8 +23,6 @@
 
 use std::path::Path;
 use std::process;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
@@ -32,10 +30,6 @@ use axle_codegen::OptLevel;
 
 use super::run::{run_under_watchdog, RunOutcome, RUN_TIMEOUT};
 use super::support::workspace_root;
-
-/// Joined to the clock in a scratch name: two tests of one process can read the
-/// same nanosecond, and would then write and read each other's file.
-static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Samples (relative to `tests/samples/compile_pass/`) that exercise
 /// struct-field access — value-struct disjointness, class fields behind
@@ -69,12 +63,7 @@ fn build_o3_and_run(sample: &Path) -> Result<Option<i32>, String> {
         .unwrap_or("tbaa_o3");
     let out_dir = env::temp_dir().join("axle_tbaa_o3");
     let _ = fs::create_dir_all(&out_dir);
-    let nanos = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let nonce = format!("{nanos}_{sequence}");
+    let nonce = crate::scratch::unique_nonce();
     let exe_name = if cfg!(windows) {
         format!("{stem}_{}_{nonce}.exe", process::id())
     } else {

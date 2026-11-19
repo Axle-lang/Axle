@@ -31,8 +31,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{
@@ -42,10 +40,6 @@ use axle_codegen::OptLevel;
 use axle_common::abi::runtime_env;
 
 use scratch::ScratchExe;
-
-/// Joined to the clock in a scratch name: two tests of one process can read the
-/// same nanosecond, and would then write and read each other's file.
-static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[path = "integration/scratch.rs"]
 mod scratch;
@@ -80,12 +74,7 @@ fn sample(rel: &str) -> (String, PathBuf) {
 fn scratch_path(tag: &str, ext: &str) -> PathBuf {
     let dir = env::temp_dir().join("axle_gather_prefetch_opt");
     let _ = fs::create_dir_all(&dir);
-    let nanos = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let nonce = format!("{nanos}_{sequence}");
+    let nonce = scratch::unique_nonce();
     dir.join(format!("{}_{}_{}.{}", tag, process::id(), nonce, ext))
 }
 

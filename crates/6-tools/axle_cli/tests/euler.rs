@@ -16,18 +16,14 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{self, Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use axle_cli::pipeline::compile_to_binary;
 
 use scratch::ScratchExe;
-
-/// Joined to the clock in a scratch name: two tests of one process can read the
-/// same nanosecond, and would then write and read each other's file.
-static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[path = "integration/scratch.rs"]
 mod scratch;
@@ -175,12 +171,7 @@ fn build_and_run(key: &str) -> ProblemOutcome {
     // `<stem>.exe` locked, making lld-link fail the next build with
     // "permission denied"; the unique name means each run writes a fresh
     // file and never races a stale handle.
-    let nanos = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let nonce = format!("{nanos}_{sequence}");
+    let nonce = scratch::unique_nonce();
     let exe = ScratchExe::new(out_dir.join(format!("{}_{}_{}.exe", stem, process::id(), nonce)));
 
     let build_started = Instant::now();
