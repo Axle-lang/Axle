@@ -442,12 +442,12 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7317  (52 fichiers)
+  program/                                  7336  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
     fact_doors.rs                            213
-    fingerprint.rs                           425
+    fingerprint.rs                           428
     hir_program.rs                           425
     invariants.rs                            240
     mod.rs                                    70
@@ -462,7 +462,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3644  (24 fichiers)
+    model/                                  3660  (24 fichiers)
       alloc_strategy.rs                      154
       analysis_doors.rs                      284
       annotation_value.rs                     92
@@ -472,11 +472,11 @@ src/
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            424
+      function.rs                            433
       function_hints.rs                      128
       function_inline_gate.rs                 51
       function_kind.rs                        90
-      function_methods.rs                    390
+      function_methods.rs                    397
       lambda.rs                               20
       mod.rs                                  30
       owned_children.rs                       45

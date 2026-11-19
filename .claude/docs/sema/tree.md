@@ -140,42 +140,41 @@ module); the two shared-dispatch transforms gate on `!is_stdlib_module`.
 
 ### Stage 15 — analyses (61 rows)
 
-The table holds **64 rows**; the count in the heading above is kept only so the
+The table holds **71 rows**; the count in the heading above is kept only so the
 heading's anchor stays put.
 
 ```
 error_numbering · may_throw · tail_call · call_effects · purity · termination
-cold_fn · arena_usage · nofree · ctor_init · zero_init
-loop_shape · alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
-field_len · index_signedness · scalar_signedness · div_guard
-range · bounds_dom · bounds_redundancy · template_body · realloc_idiom
+cold_fn · arena_usage · nofree · ctor_init · zero_init · loop_shape
+alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
+field_len · index_signedness · scalar_signedness · div_guard · range
+bounds_dom · bounds_redundancy · template_body · realloc_idiom · callee_writes
 relational · accessor_shape · fault_lower · accessor_coalesce
 narrowing_roundtrip · may_throw_post_fault · tail_call_post_fault
-call_effects_post_fault · positive_range
-loop_invariant_divisor · main_signature · tail_expr · param_abi_attrs
-param_ref_attrs · load_abi_attrs · inline_decision · subclass_closure
-trait_dispatch_rows · thread_locality · trait_box_synth · trait_impl_closure
-rtti_layout · field_inline · field_layout · shared_weak_usage
+call_effects_post_fault · positive_range · loop_invariant_divisor
+main_signature · tail_expr · param_abi_attrs · param_ref_attrs
+load_abi_attrs · inline_decision · subclass_closure · trait_dispatch_rows
+thread_locality · trait_box_synth · trait_impl_closure · rtti_layout
+field_inline · field_layout · shared_weak_usage · callee_writes_final
 loop_bounds_hoist · intrinsic_lowering · atomic_lowering · join_release
 thread_result_release · abandoned_release · address_taken · call_convention
-nonneg_params · short_trip
-array_count_check_downgrade · assume_utility · access_bytes · monitor_exclusion
-hash_key_usage
+failure_record · nonneg_params · short_trip · unpredictable_branch
+array_count_check_downgrade · assume_utility · mersenne_modulo · access_bytes
+monitor_exclusion · hash_key_usage
 ```
 
-Four rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
-body lives in `hir_passes`), `fault_lower`, `accessor_coalesce`, and
-`trait_box_synth` — and are built from `RewritePass` so they declare what they
-destroy; all four answer `FactSet::NONE`, each for a reason written at its row.
-The other sixty are a `StampPass`, whose set is empty by construction and
-has nothing to declare.
+Seven rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
+body lives in `hir_passes`), `fault_lower`, `accessor_coalesce`,
+`narrowing_roundtrip`, `trait_box_synth`, `field_inline` and `mersenne_modulo` —
+and are built from `RewritePass` so they declare what they destroy, each for a
+reason written at its row. The other sixty-four are a `StampPass`, whose set is
+empty by construction and has nothing to declare.
 
-Twenty-one rows carry `optional(…)` and are skipped at `-O0`. Flipping an
-`AnalysesRun` bit is *not* what decides that: eight bitless rows are mandatory
-(`len_source`, `scalar_signedness`, `trait_box_synth`,
-`join_release`, `thread_result_release`, `abandoned_release`, `call_convention`,
-`access_bytes`), each for the reason
-its row comment states.
+Twenty-eight rows carry `optional(…)` and are skipped at `-O0`. Flipping an
+`AnalysesRun` bit is *not* what decides that: bitless rows such as `len_source`,
+`scalar_signedness`, `trait_box_synth`, `join_release`, `thread_result_release`,
+`abandoned_release`, `call_convention` and `access_bytes` are mandatory, each for
+the reason its row comment states.
 
 `relational` is one row and a whole directory of files, with its own internal
 sub-pass order held in code rather than in a table. It is the heaviest row of
@@ -243,8 +242,8 @@ one sequence — `hir_builder::pipeline::whole_order` concatenates the four tabl
 mean anything.
 
 The tier is claimed only by the twenty-one transforms (`Transform::tier`), where two
-differential guards hold it to its word. Of the 64 analyses rows, the 43 mandatory
-ones declare `Lower`; the 21 wrapped in `optional(…)` declare `Optimise` and are
+differential guards hold it to its word. Of the 71 analyses rows, the 43 mandatory
+ones declare `Lower`; the 28 wrapped in `optional(…)` declare `Optimise` and are
 held to that claim by the same two guards.
 
 ## Observability
@@ -301,14 +300,14 @@ rewrites, not only of LLVM.
 level: it names *individual* passes to drop. Its callers are the `axle_mcp`
 `axle_matrix` tool and the diagnostics differential.
 
-The analyses honour the floor too: 21 of the 64 rows carry `optional(…)` and are
+The analyses honour the floor too: 28 of the 71 rows carry `optional(…)` and are
 skipped at `-O0`, each because its own comment states the conservative default
 its absent stamp leaves behind. The rows it skips are the heavy ones, so the
 floor's run is shorter — which matters less for speed than for
 what the instrument can answer: a floor that still ran the bounds-elision
 analyses could not bisect a bug one of them caused.
 
-The 43 that stay mandatory include the eight whose "no `AnalysesRun` bit" reads
+The 43 that stay mandatory include bitless rows whose "no `AnalysesRun` bit" reads
 like optionality and is not — among them `trait_box_synth`, which materialises the
 dispatch rows a primitive coerced to a trait needs, `thread_result_release`,
 whose absence leaks every owned `Thread` result, and `len_source` (above).
@@ -382,10 +381,10 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43568  (304 fichiers)
+  hir_analyses/                            43500  (305 fichiers)
     mod.rs                                   145
-    schedule.rs                              406
-    schedule_bounds.rs                       118
+    schedule.rs                              420
+    schedule_bounds.rs                       127
     schedule_row.rs                           94
     abi/                                    1206  (7 fichiers)
       call_convention.rs                      57
@@ -419,7 +418,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                18892  (123 fichiers)
+    bounds/                                18895  (123 fichiers)
       bounds_dom.rs                          400
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -463,10 +462,10 @@ src/
           tests.rs                           790  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          13459  (86 fichiers)
+      relational/                          13462  (86 fichiers)
         methods.rs                            69
         mod.rs                               105
-        run.rs                               258
+        run.rs                               263
         test_support.rs                      308  [test]
         trace.rs                             303  [test]
         container/                          1539  (8 fichiers)
@@ -515,11 +514,11 @@ src/
             entry.rs                         130
             mod.rs                            43
             receiver.rs                       52
-        graph/                              2818  (15 fichiers)
+        graph/                              2816  (15 fichiers)
           cfg.rs                             408
           cfg_types.rs                       298
           extract.rs                         413
-          field_barrier.rs                   223
+          field_barrier.rs                   221
           mod.rs                              16
           record.rs                          177
           seed.rs                            131
@@ -574,17 +573,18 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2865  (20 fichiers)
+    effects/                                2881  (21 fichiers)
       arena_usage.rs                          47
       call_effects.rs                        448
+      callee_writes.rs                        48
       cold_fn.rs                             226
       error_numbering.rs                      33
       failure_record.rs                       63
       failure_record_tests.rs                132  [test]
       hash_key_usage.rs                       94
       may_throw.rs                           337
-      mod.rs                                  23
-      nofree.rs                              282
+      mod.rs                                  25
+      nofree.rs                              248
       purity.rs                              362
       tail_call.rs                           125
       tail_expr.rs                            72
@@ -624,25 +624,25 @@ src/
         tests.rs                             578  [test]
       len_source/                              0  (1 fichiers)
         tests.rs                             488  [test]
-    loops/                                  4636  (34 fichiers)
+    loops/                                  4526  (34 fichiers)
       loop_shape.rs                          106
       mod.rs                                  18
       short_trip.rs                          221
       trip_count.rs                          157
       unpredictable_branch.rs                 72
-      loop_bounds_hoist/                    2822  (16 fichiers)
+      loop_bounds_hoist/                    2712  (16 fichiers)
         base.rs                              190
         bound_invariance.rs                   86
-        callee_stores.rs                     135
+        callee_stores.rs                      64
         exactness.rs                          72
         groups.rs                            358
-        keys.rs                              172
+        keys.rs                              164
         mod.rs                                69
         nest.rs                              418
         run.rs                               203
-        scan.rs                              280
+        scan.rs                              250
         sites.rs                             243
-        stable_callees.rs                    193
+        stable_callees.rs                    192
         unconditional.rs                     222
         verdict.rs                            87
         writes.rs                             94
@@ -1566,7 +1566,7 @@ src/
       mod.rs                                 321
       ops.rs                                  45
       stmt.rs                                408
-  tests/                                   20084  (78 fichiers)  [test]
+  tests/                                   20185  (78 fichiers)  [test]
     accessor_coalesce.rs                     276
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1610,7 +1610,7 @@ src/
     reach_dependencies.rs                    205
     relational_class_invariant_stamp.rs      313
     relational_constructor_solves.rs         157
-    relational_consume.rs                    223
+    relational_consume.rs                    324
     relational_interproc.rs                  232
     relational_invariant.rs                  568
     relational_unsat_state.rs                 94
