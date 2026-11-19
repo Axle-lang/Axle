@@ -381,7 +381,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43437  (305 fichiers)
+  hir_analyses/                            43457  (305 fichiers)
     mod.rs                                   145
     schedule.rs                              422
     schedule_bounds.rs                       127
@@ -597,17 +597,17 @@ src/
         mod.rs                                53
         tests.rs                             849  [test]
         walker.rs                            275
-    layout/                                 1874  (12 fichiers)
+    layout/                                 1894  (12 fichiers)
       access_align.rs                        280
       access_bytes.rs                        225
       mod.rs                                  13
       rtti_layout.rs                         243
-      field_inline/                          799  (5 fichiers)
-        fold.rs                               69
+      field_inline/                          819  (5 fichiers)
+        fold.rs                               96
         gate.rs                              206
         mod.rs                                83
         run.rs                                54
-        scan.rs                              387
+        scan.rs                              380
       field_layout/                          314  (3 fichiers)
         mod.rs                                44
         rank.rs                              129

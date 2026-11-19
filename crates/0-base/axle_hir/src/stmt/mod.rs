@@ -27,6 +27,7 @@ mod loop_unroll;
 mod loops;
 mod once_evaluated;
 mod payloads;
+mod released_object;
 mod scope_state;
 mod select_diamond;
 mod side_effect;

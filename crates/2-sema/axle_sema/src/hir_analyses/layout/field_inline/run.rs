@@ -42,7 +42,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .or_default()
             .insert(index);
     }
-    super::fold::clear_folded_finalizers(program);
+    super::fold::fold_teardown(program);
 }
 
 /// Whether `program` decided to inline `index` of `parent`.

@@ -16,9 +16,10 @@
 //! the storage a `match` scrutinee names. Nothing is derived — the stamp that
 //! asked for it names the binder, not the place.
 
-use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirType, LocalId, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirType, LocalId};
 
 use super::class;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 
 /// The local a `match` scrutinee names, when it is a bare `Local` — the
@@ -34,20 +35,22 @@ pub(in crate::hir_codegen) fn local_storage(expr: &HirExpr) -> Option<LocalId> {
     }
 }
 
-/// The class stored **inside** its parent that `expr` names, or `None` when
-/// `expr` names something else — a field left behind a pointer, an array
-/// element, a local.
+/// Refuses a release operand that names a class stored **inside** its parent.
 ///
-/// The one caller is the release path: a sub-object has no allocation of its
-/// own, so a `free` of it must emit nothing. Handing `free` the GEP would pass
-/// an interior pointer to the allocator.
-pub(in crate::hir_codegen) fn inlined_field(
+/// A sub-object has no allocation of its own: `hir_analyses::field_inline`
+/// deletes every release statement over one, so reaching a lowerer with one is
+/// a fault upstream, and lowering it would hand the allocator an interior
+/// pointer.
+pub(in crate::hir_codegen) fn refuse_inlined_release(
     cg: &ProgramCodegen<'_, '_>,
-    expr: &HirExpr,
-) -> Option<TypeId> {
-    match &expr.kind {
-        HirExprKind::Field(f) => class::inlined_child(cg, f.origin, f.index),
-        _ => None,
+    operand: &HirExpr,
+) -> Result<(), CodegenError> {
+    let HirExprKind::Field(f) = &operand.kind else {
+        return Ok(());
+    };
+    match class::inlined_child(cg, f.origin, f.index) {
+        Some(child) => Err(internal_err(msg::release_of_inlined_field(child))),
+        None => Ok(()),
     }
 }
 

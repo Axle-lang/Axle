@@ -534,7 +534,7 @@ src/
       function_export.rs                     203
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     2465  (17 fichiers)
+  stmt/                                     2529  (18 fichiers)
     block.rs                                 115
     bounds_precheck.rs                       127
     bulk_array.rs                             85
@@ -542,8 +542,9 @@ src/
     inclusive_step.rs                         48
     loop_unroll.rs                            48
     loops.rs                                 122
-    mod.rs                                   440
+    mod.rs                                   441
     once_evaluated.rs                         56
+    released_object.rs                        63
     scope_state.rs                            53
     select_diamond.rs                        201
     side_effect.rs                           103

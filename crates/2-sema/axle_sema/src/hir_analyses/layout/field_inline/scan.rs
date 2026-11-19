@@ -15,7 +15,7 @@ use std::mem;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     visitor, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirLValue, HirProgram, HirStmtKind, HirTypeDef, TypeId,
+    HirLValue, HirProgram, HirTypeDef, TypeId,
 };
 
 use super::run::FieldRef;
@@ -348,14 +348,7 @@ impl HirVisit for UseScan<'_> {
         // Both shapes of that release are the same operation: a non-class pointee by
         // `Free`, a class-typed one by `DropOwnedObject` — the difference names the
         // allocator, not the release. Matching only the first refused most children.
-        let released = match &stmt.kind {
-            HirStmtKind::Free(expr) => Some(expr),
-            HirStmtKind::DropOwnedObject { ptr, .. } | HirStmtKind::DropTraitObject { ptr, .. } => {
-                Some(ptr)
-            }
-            _ => None,
-        };
-        if let Some(expr) = released {
+        if let Some(expr) = stmt.kind.released_object() {
             if self.is_own_field_release(expr) {
                 self.reach_through(expr);
                 return;

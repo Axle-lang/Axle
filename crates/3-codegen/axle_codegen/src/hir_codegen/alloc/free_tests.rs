@@ -297,14 +297,17 @@ fn test_lower_free_non_pointer_operand_is_refused_with_a_typed_error() {
     );
 }
 
-/// An inlined child goes away with its parent: handing the allocator the
-/// interior pointer would corrupt the heap.
+/// An inlined child goes away with its parent, and sema deletes every release
+/// over one: a release that still names it is refused rather than handed to the
+/// allocator as an interior pointer.
 #[test]
-fn test_lower_free_inlined_field_emits_no_release() {
-    let body = function_body(&module_ir(&inlined_child_program()), RELEASE);
+fn test_lower_free_inlined_field_is_refused_with_a_typed_error() {
+    let errors = compile_errors(&inlined_child_program());
     assert!(
-        !body.contains(&format!("@{}(", symbol::FREE)),
-        "an inlined child has no allocation of its own — body:\n{body}"
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("names an inlined field")),
+        "got: {errors:?}"
     );
 }
 

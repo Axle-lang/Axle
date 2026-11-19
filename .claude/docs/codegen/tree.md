@@ -291,9 +291,9 @@ src/
     parallel.rs                              152
     pipeline.rs                              380
     vector_kernels.rs                        144
-  error/                                    2248  (16 fichiers)
+  error/                                    2259  (16 fichiers)
     mod.rs                                   173
-    msg/                                    2075  (15 fichiers)
+    msg/                                    2086  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 43
       exception.rs                            94
@@ -302,15 +302,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             147
-      invariants/                           1107  (7 fichiers)
+      invariants/                           1118  (7 fichiers)
         concurrency.rs                       137
         control_flow.rs                      199
         hir_contract.rs                      183
         lowering_sites.rs                    218
         memory.rs                            247
         mod.rs                                41
-        types.rs                              82
-  hir_codegen/                             48513  (328 fichiers)
+        types.rs                              93
+  hir_codegen/                             48509  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1594  (16 fichiers)
       enum_ctor.rs                           100
@@ -330,7 +330,7 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            202
-    alloc/                                  5725  (26 fichiers)
+    alloc/                                  5718  (26 fichiers)
       abandoned.rs                            72
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
@@ -339,8 +339,8 @@ src/
       arena_ops.rs                           290
       array_free.rs                          360
       dtor.rs                                 98
-      free.rs                                171
-      free_tests.rs                          566
+      free.rs                                161
+      free_tests.rs                          569
       heap.rs                                350
       mod.rs                                  24
       shape_tests.rs                         523  [test]
@@ -610,14 +610,14 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2367  (18 fichiers)
+    read/                                   2370  (18 fichiers)
       function.rs                            315
       layout.rs                               40
       local.rs                                47
       memory.rs                               29
       mod.rs                                  36
       parameter.rs                            23
-      place.rs                                93
+      place.rs                                96
       program.rs                              98
       program_tests.rs                       217
       tests.rs                               322  [test]
