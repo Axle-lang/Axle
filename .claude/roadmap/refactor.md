@@ -2756,3 +2756,45 @@ marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
 
+## §751. La forme d'adressage du receveur d'un index est redérivée par le codegen 🟡
+
+`receiver_form(&HirExpr) -> ReceiverForm`
+(`crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs`) lit la forme du receveur
+d'un `HirIndexExpr` (place, déréférencement, valeur) pour choisir l'adressage : un fait de forme
+décidé en codegen (CONV-001), et la raison pour laquelle `receiver.rs` figure dans la liste blanche
+de `kind-match-outside-dispatcher`.
+
+**Repro** : `git grep -n "fn receiver_form" crates/3-codegen`.
+
+**Pistes** : un champ `receiver_addressing` estampillé sur `HirIndexExpr` par une analyse sema,
+comme `FieldReceiverStorage` sur `HirFieldExpr` ; le lowerer le lit ; `receiver.rs` sort de la
+liste blanche. Le champ n'est pas sérialisé (`serde(skip)`), sinon bump de
+`CURRENT_SCHEMA_VERSION`.
+
+**Garde** : `kind-match-outside-dispatcher` sans `mem/index/receiver.rs` dans sa liste blanche ;
+`codegen_emission_guards` et le corpus d'index verts.
+
+**Taille** : M.
+
+## §752. Les deux variantes de tableau compté portent leur preuve de compte sous deux formes 🟢
+
+`HirNewArray` porte `runtime_check` (sérialisé) et `count_ceiling: Box<CountCeiling>`
+(`serde(skip)`, en boîte pour ne pas grossir `HirExpr`), que
+`HirExprKind::array_count_proof` réassemble ; `ArrayRepeat` porte un `count_proof: ArrayCountProof`
+en ligne. Une preuve, deux stockages : chaque lecteur passe par la porte de `count_proof.rs`, mais
+un champ ajouté à la preuve doit l'être deux fois.
+
+**Bloqué par** : la forme du blob de métadonnées (`runtime_check` y est écrit par position, la
+fusion change l'encodage et demande un bump de `CURRENT_SCHEMA_VERSION`) et l'épingle de taille
+`stdlib_metadata_shape_is_pinned_to_schema_version`, qu'un `ArrayCountProof` en ligne sur
+`HirNewArray` ferait bouger.
+
+**Repro** : `git grep -n "runtime_check\|count_ceiling\|count_proof" crates/0-base/axle_hir/src/expr`.
+
+**Pistes** : un `count_proof: Box<ArrayCountProof>` sur les deux variantes, avec le bump de schéma
+et la ré-épingle dans le même commit.
+
+**Garde** : `stdlib_metadata_shape_is_pinned_to_schema_version` ré-épinglé une fois ;
+`array_count_check_downgrade_tests` et `test_discharged_by_never_puts_a_guard_back` verts.
+
+**Taille** : S.
