@@ -34,10 +34,11 @@ pub(in crate::hir_passes::memory::escape::arena) fn collect_frame_escape(
         direct,
         held_by_alloc,
         held_by_local,
-        escaped_local_slots,
+        mut escaped_local_slots,
         reassigns,
         ..
     } = walker;
+    escaped_local_slots.extend(slots_declared_from_an_escape(&direct, &local_origins));
     // Reconcile reassignment-laundered values into the seed set before the
     // container-edge fixpoint propagates from them. The rule and the fixpoint
     // are the stack stage's, shared verbatim — the two stages guard the same
@@ -49,6 +50,24 @@ pub(in crate::hir_passes::memory::escape::arena) fn collect_frame_escape(
         origins: &local_origins,
     });
     close_over_container_edges(seeds, &held_by_alloc, &held_by_local, &local_origins)
+}
+
+/// The locals whose declaration binds an allocation that escapes by its own
+/// position — an arm of a branching initialiser, a constructor that parks its
+/// object — rather than through a read of the local.
+///
+/// Such a slot is released by the frame as a heap value, so every value later
+/// reassigned into it must stay on the heap too: an arena value there would be
+/// handed to the frame's release, which frees a block the rewind owns.
+fn slots_declared_from_an_escape(
+    escaped_allocs: &HashSet<HirNodeId>,
+    origins: &OriginMap,
+) -> Vec<LocalId> {
+    origins
+        .iter_locals()
+        .filter(|(_, origin)| escaped_allocs.contains(origin))
+        .map(|(local, _)| local)
+        .collect()
 }
 
 /// The least set reachable from `seeds` through the container edges.

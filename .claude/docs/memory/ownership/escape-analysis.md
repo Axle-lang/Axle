@@ -169,6 +169,14 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   container, not the child, is what a stack promotion would free under the
   returned pointer. Conservative: a slot that does not escape leaves its
   reassigned value free to promote.
+
+  The arena walk also seeds a slot whose **declaration** value escapes by its
+  own position, not through a read of the local: an arm of a branching
+  initialiser, a constructor that parks its object
+  (`slots_declared_from_an_escape`, `arena/frame_escape/collect.rs`). The frame
+  releases such a slot as a heap value, so a reassigned value promoted to the
+  arena would be freed by that release and rewound by the reset
+  (`compile_pass/memory/branch_initialised_slot_reassigned_stays_on_the_heap.axle`).
 - **Stored from a loop into a slot declared outside it.** A fresh allocation
   assigned to a local from inside a loop the local outlives stays off the stack
   (one reused alloca would let the next iteration re-initialise the object the
