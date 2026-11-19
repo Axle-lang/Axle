@@ -368,9 +368,9 @@ impl CallEffect {
 
 /// A buffer's constant element count, held in four bytes.
 ///
-/// A lane access needs only "this many elements" or "unknown". A count of zero or
-/// one that does not fit in 32 bits reads as unknown, the direction that keeps the
-/// flat address and its guard.
+/// A lane access needs only "this many elements" or "unknown". A count of zero,
+/// or one that does not fit in 32 bits, reads as unknown: the direction that
+/// keeps the flat address and its guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LaneCount {
     count: Option<NonZeroU32>,

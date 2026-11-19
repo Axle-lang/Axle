@@ -56,9 +56,9 @@ impl HirLocal {
         self.payload_moved_out = moved;
     }
 
-    /// Stamp [`Self::role`] — the fact's one write door. The synthesiser that
-    /// mints a local for a purpose of its own (`hir_builder::synth_dtor`'s enum
-    /// field release) is the writer.
+    /// Stamp [`Self::role`] — the fact's one write door. A pass that mints a
+    /// local for a purpose of its own writes it as it mints
+    /// (`hir_passes::temp_local`'s `fresh_in_role`).
     pub fn set_role(&mut self, role: LocalRole) {
         self.role = role;
     }

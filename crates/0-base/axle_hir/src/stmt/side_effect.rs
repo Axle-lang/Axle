@@ -7,8 +7,8 @@
 //! precheck, a `nofree` proof, a callee's write summary) must rule out every
 //! statement that frees, runs hidden code or writes in bulk. The
 //! compiler-inserted teardown family has no `Call` node for an expression walk
-//! to find, so each of those passes used to spell the family out again; two
-//! spellings drift the day a release statement is added to one of them.
+//! to find, so each of those passes would otherwise spell the family out
+//! again; two spellings drift the day a release statement is added to one of them.
 //! [`HirStmtKind::side_effect`] states the classification once and matches
 //! exhaustively, so a new statement kind breaks this build until it is placed.
 //!

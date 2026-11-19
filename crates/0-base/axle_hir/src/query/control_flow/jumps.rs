@@ -45,8 +45,8 @@ impl HirBlock {
 
     /// `true` when this block contains a `break` **or** `continue` that targets the
     /// enclosing loop (a nested loop swallows the jumps of its body). When this
-    /// holds, a turn can end before the body's last statement, so what that
-    /// statement establishes is not established on every turn.
+    /// holds, an iteration can end before the body's last statement, so what
+    /// that statement establishes is not established on every iteration.
     pub fn can_break_or_continue(&self) -> bool {
         self.can_jump(LoopJump::BreakOrContinue)
     }

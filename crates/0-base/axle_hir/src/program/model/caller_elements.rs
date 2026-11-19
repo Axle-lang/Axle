@@ -1,3 +1,5 @@
+//! The caller-side verdict an `own` array parameter's teardown waits on.
+
 /// Whether every caller hands an `own` array parameter a buffer whose element
 /// objects nothing else reaches — the evidence the callee's teardown needs
 /// before it walks the slots and releases them.

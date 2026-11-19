@@ -1,3 +1,6 @@
+//! The program-wide ownership claims sema concludes once — sharing witnesses
+//! and field payload ownership — for the passes and lowerers that consult them.
+
 use std::collections::HashSet;
 
 use crate::ids::TypeId;

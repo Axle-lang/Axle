@@ -173,7 +173,7 @@ pub enum Reason {
     /// binding, which the body indexes and measures but never re-binds or hands
     /// on, so the frame holds it and no release is owed.
     ///
-    /// Appended for the reason `AccessorReadOpened` is.
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
     FrameConfinedBuffer,
 
     /// An alias of a `Shared<T>` binding declared earlier is read once, as a
@@ -181,18 +181,18 @@ pub enum Reason {
     /// position that hands its reference on: the source's count covers the
     /// alias's whole life, so the alias's own inc/dec pair cancels.
     ///
-    /// Appended for the reason `AccessorReadOpened` is.
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
     AliasHeldBySource,
 
     /// The author signed for the bound under `unsafe` (`getUnchecked` /
     /// `setUnchecked`, a raw pointer offset): no guard, and nothing proven.
     ///
-    /// Appended for the reason `AccessorReadOpened` is.
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
     AuthorWaived,
 
     /// The compiler built the access itself, over an index it chose inside the
     /// buffer it chose: a binding's own slot, a prefetch of a guarded access.
     ///
-    /// Appended for the reason `AccessorReadOpened` is.
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
     SynthesisedInBounds,
 }

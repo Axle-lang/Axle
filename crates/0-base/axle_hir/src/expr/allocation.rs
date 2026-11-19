@@ -1,3 +1,6 @@
+//! What an expression allocates where it is written, read off its shape by
+//! every pass that must tell a fresh buffer from one that already existed.
+
 use crate::expr::{HirExpr, HirExprKind, StorageOrigin};
 use crate::HirAllocStrategy;
 
