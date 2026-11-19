@@ -287,6 +287,7 @@ mod tests {
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: Default::default(),
+                receiver_storage: Default::default(),
             }),
         )
     }
@@ -312,6 +313,7 @@ mod tests {
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: Default::default(),
+                receiver_storage: Default::default(),
             }),
         );
         assert_eq!(projection_origin(safe), Some(HirNodeId::new(10)));

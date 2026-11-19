@@ -218,6 +218,7 @@ mod tests {
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         );
         let read = ex(
@@ -529,6 +530,7 @@ mod tests {
                     origin: TypeId::new(1),
                     load_attrs: Default::default(),
                     bytes: AccessBytes::default(),
+                    receiver_storage: Default::default(),
                 }),
             );
             let store = ex(

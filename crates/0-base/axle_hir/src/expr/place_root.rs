@@ -90,6 +90,7 @@ mod tests {
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
             HirType::I32,
         )

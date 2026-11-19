@@ -32,7 +32,6 @@ What remains after those (all in `.claude/roadmap/`):
 
 | Entry | What |
 |---|---|
-| `§714` | findings 11 (field-place stamp on `HirFieldExpr`, size-pinned) and 13 (a per-call "moves no buffer" fact beside `preserves_caller_locals`) |
 | `§716` | the two §696 forms still withheld: a store into an alias set under a branch or twice, a hand-dropped set that receives a store (`hand_release` re-arms by name, not by backing) |
 | `§696`, `§482` | a call result that may alias (withheld by design; only a `ReturnedStorage::Param { index }` verdict would prove part of it); a `drop` in a `defer` / `finally` |
 | — | deciders still outside the decision table after G.5b: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` / `object_sharing`, `string_reclaim`, the destructor by type |
@@ -55,7 +54,7 @@ Ledger state per lot:
 
 | Entry | Lot | State |
 |---|---|---|
-| `§714` | A — codegen stops deciding | merged (items 1–6, findings 8, 9, 10, 14); 11 and 13 open |
+| `§714` | A — codegen stops deciding | closed (findings 11 and 13 on `codegenReadersRest`) |
 | `§715` | C — hir_passes single deciders | closed |
 | `§716` | D — the four remaining leaks (§0.G) | G1–G4, G.5, G.5b and G.5c merged (a store with no verdict is an internal error); the deciders still outside the centre open |
 | `§717` | B — checks and builder | closed: one `LoopJumps` engine in the kernel |

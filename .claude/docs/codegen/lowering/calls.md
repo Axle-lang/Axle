@@ -83,6 +83,7 @@ slot 0 is the current instance.
 | Stamp | Read for |
 |---|---|
 | `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared after the call, once its arguments are lowered (a load recorded while lowering them must not survive the callee) |
+| `CallEffect::caller_buffers()` | on that clear, `Stay` keeps the cached buffer pointers and drops only the values (`invalidate_loads_through_buffer`); `MayMove` drops every cache |
 | `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
 | `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail` only when the callee takes no failure record (`fail == FailShape::None` in `lower_llvm_call`) and cannot throw: a tail call ends this frame, and both the record pointer and the post-call exception poll name it |
 | `CallEffect::never_returns()` | the block is capped with `unreachable` right after the call (`exit`, `panicMsg`), so a value `match` arm or `catch` tail that ends this way stores nothing into the result slot and branches nowhere; an assignment whose value ended the block skips its store |

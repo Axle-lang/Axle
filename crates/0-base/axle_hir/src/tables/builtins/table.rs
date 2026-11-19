@@ -61,7 +61,7 @@ pub struct BuiltinEffect {
     /// reallocate an array through an alias, or mutate a caller-visible
     /// buffer. `false` for a pure-compute or stdout-only builtin (writing
     /// to `stdout` touches neither a cached caller local nor an array
-    /// backing store). Read by `call_effects::preserves_caller_locals`
+    /// backing store). Read by `call_effects::caches::preserves_caller_locals`
     /// (a writing builtin cannot keep the load cache alive across it) and
     /// `loop_bounds_hoist::scan::runs_user_code` (a writing builtin could
     /// reallocate a hoisted array).

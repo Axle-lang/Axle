@@ -272,7 +272,8 @@ the seeding in the tests fills exactly what the registration carries.
   slot when a store on a loop path re-binds it, and the block's reads are
   emitted before that store is. A `let mut buf = new i8[64]` grown by
   `buf = bigger` inside its loop read the first buffer's header, freed by the
-  growth, from every later iteration.
+  growth, from every later iteration. Inside a block the entry goes on a store
+  to the binding, on `&x`, and on a call sema stamped `CallerBuffers::MayMove`.
 - `load_cache_block: Option<Block<'ctx>>` — current-BB marker for
   invalidation. Not a cache, which is why it carries no scope wrapper.
 - `llc_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,

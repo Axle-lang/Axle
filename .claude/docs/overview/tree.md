@@ -369,7 +369,7 @@ src/
 src/
   analysis.rs                                120
   ids.rs                                     441
-  lib.rs                                     192
+  lib.rs                                     193
   naming.rs                                   58
   ops.rs                                     224
   pattern.rs                                 182
@@ -381,21 +381,21 @@ src/
     splice.rs                                147
     type_id_rewrite.rs                       347
     type_id_rewrite/                           0  (1 fichiers)
-      tests.rs                              1163  [test]
-  decision/                                 1150  (5 fichiers)
+      tests.rs                              1164  [test]
+  decision/                                 1155  (5 fichiers)
     blocker.rs                               341
-    fields.rs                                315
+    fields.rs                                320
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     7144  (46 fichiers)
+  expr/                                     7218  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
     arena_placement.rs                        27
     arg_mem.rs                               155
     branching.rs                              40
-    call_effect.rs                           352
+    call_effect.rs                           398
     call_target.rs                           295
     closure.rs                               178
     count_proof.rs                            54
@@ -405,7 +405,7 @@ src/
     field_write.rs                            68
     hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   606
+    mod.rs                                   607
     new_array.rs                             140
     place_root.rs                             62
     predicates.rs                            306
@@ -424,8 +424,8 @@ src/
     vector_op.rs                             359
     vector_shape.rs                          312
     writes.rs                                233
-    payloads/                               1288  (11 fichiers)
-      access.rs                              105
+    payloads/                               1315  (11 fichiers)
+      access.rs                              132
       alloc.rs                               317
       arena_finalizer.rs                      15
       call.rs                                 23

@@ -476,6 +476,7 @@ mod tests {
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         );
         let (root, inner) = FieldChain::of(&inner_receiver, TypeId::new(2), 5)

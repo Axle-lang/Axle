@@ -207,6 +207,7 @@ mod tests {
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }));
         assert!(matches!(
             field.peel_transparent().kind,

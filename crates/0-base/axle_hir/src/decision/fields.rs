@@ -115,6 +115,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             // attached to, and both read bytes an alias tag describes.
             f(Field::bare("load", format!("{:?}", x.load_attrs)));
             f(Field::bare("bytes", format!("{:?}", x.bytes)));
+            f(Field::bare("receiver", format!("{:?}", x.receiver_storage)));
         }
 
         // The presence of the node *is* the decision; it carries no field a
@@ -149,6 +150,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare(
                 "preserves_caller_locals",
                 format!("{}", c.effect.preserves_caller_locals),
+            ));
+            f(Field::bare(
+                "caller_buffers",
+                format!("{:?}", c.effect.caller_buffers()),
             ));
             f(Field::bare(
                 "buffer_bytes",
@@ -441,11 +446,17 @@ mod tests {
     /// The bare call facts come in a fixed order and carry no provenance: none
     /// of them is a stamp a pass made under a named rule.
     #[test]
-    fn test_for_each_default_call_reports_its_four_bare_facts_in_order() {
+    fn test_for_each_default_call_reports_its_five_bare_facts_in_order() {
         let fields = fields_of(&call_expr(CallEffect::default()));
         assert_eq!(
             names_of(&fields),
-            ["tail", "preserves_caller_locals", "buffer_bytes", "returns"]
+            [
+                "tail",
+                "preserves_caller_locals",
+                "caller_buffers",
+                "buffer_bytes",
+                "returns"
+            ]
         );
         assert!(fields.iter().all(|field| field.provenance.is_none()));
     }
@@ -542,10 +553,11 @@ mod tests {
     }
 
     #[test]
-    fn test_for_each_field_read_reports_its_load_and_its_bytes() {
+    fn test_for_each_field_read_reports_its_load_its_bytes_and_its_receiver() {
         let field = HirFieldExpr::new(Box::new(int_expr()), 0, TypeId::new(1));
         let fields = fields_of(&node(HirExprKind::Field(field)));
-        assert_eq!(names_of(&fields), ["load", "bytes"]);
+        assert_eq!(names_of(&fields), ["load", "bytes", "receiver"]);
+        assert_eq!(value_of(&fields, "receiver"), Some("Value"));
     }
 
     /// The write side of `arr[i] = v` carries its own decisions, proved against

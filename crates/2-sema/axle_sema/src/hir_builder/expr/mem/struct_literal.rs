@@ -361,6 +361,7 @@ fn fill_from_spread(
                 origin: ty_id,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         );
         written[index as usize] = true;

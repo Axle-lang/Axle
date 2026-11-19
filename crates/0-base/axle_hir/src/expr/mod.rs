@@ -67,7 +67,7 @@ mod writes;
 pub use access_bytes::{AccessBytes, ProvenAlign};
 pub use aggregate_flow::AggregateFlow;
 pub use allocation::AllocationShape;
-pub use call_effect::{CallEffect, CallReturn, LaneCount, TailPosition};
+pub use call_effect::{CallEffect, CallReturn, CallerBuffers, LaneCount, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
@@ -76,13 +76,14 @@ pub use effect::NodeEffect;
 pub use field_write::FieldWrite;
 pub use int_extremum::IntExtremum;
 pub use payloads::{
-    ArgHandover, CompoundOp, CountSource, HandedRelease, HirAllocation, HirArenaAllocation,
-    HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
-    HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate,
-    HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm,
-    HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
-    HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
+    ArgHandover, CompoundOp, CountSource, FieldReceiverStorage, HandedRelease, HirAllocation,
+    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
+    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr,
+    HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
+    HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType,
+    HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn,
+    HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult,
+    SpawnRuntime,
 };
 pub use place_root::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};

@@ -40,6 +40,7 @@ fn field_read(index: u32) -> HirExpr {
             origin: CLASS,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     )
 }

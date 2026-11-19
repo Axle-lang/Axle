@@ -25,6 +25,13 @@ pub struct HirFieldExpr {
     /// `axle_sema::hir_analyses::access_bytes`.
     #[serde(default)]
     pub bytes: AccessBytes,
+    /// Where the receiver's storage is, written through
+    /// [`Self::set_receiver_storage`] by `axle_sema::hir_analyses::field_receiver`.
+    ///
+    /// Not persisted: the default is the answer that loads the receiver whole,
+    /// correct for every receiver, and every build re-stamps the bodies it emits.
+    #[serde(skip)]
+    pub receiver_storage: FieldReceiverStorage,
 }
 
 impl HirFieldExpr {
@@ -38,8 +45,28 @@ impl HirFieldExpr {
             origin,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: FieldReceiverStorage::default(),
         }
     }
+
+    /// Stamp [`Self::receiver_storage`].
+    pub fn set_receiver_storage(&mut self, storage: FieldReceiverStorage) {
+        self.receiver_storage = storage;
+    }
+}
+
+/// How a field read reaches its receiver's storage.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FieldReceiverStorage {
+    /// The receiver is lowered as a value, and spilled when it is an
+    /// aggregate. Always correct; the only answer for a class receiver, whose
+    /// value is the pointer the field is addressed through.
+    #[default]
+    Value,
+    /// The receiver is a struct stored inline in an array element — `arr[i]`,
+    /// or a struct field chain rooted at one. The field is addressed in the
+    /// array's own storage rather than through a copy of the whole element.
+    InlineArrayElement,
 }
 
 /// LLVM attribute summary for a memory load that materialises a

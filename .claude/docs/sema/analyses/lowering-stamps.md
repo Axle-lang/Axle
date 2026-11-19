@@ -103,7 +103,7 @@ dereference for an answer it discards.
   back with `readonly` / `writeonly` / `nocapture` changed, and the source
   `@noalias` enters through `HirParameter::with_noalias`. A call node's
   `CallEffect` stamps (`tail_position`, `preserves_caller_locals`,
-  `buffer_bytes`) and an index lvalue's `idx_signedness` / `len_source`
+  `caller_buffers`, `buffer_bytes`) and an index lvalue's `idx_signedness` / `len_source`
   (`HirLValue::set_index_idx_signedness`, `set_index_len_source`) have the same
   doors the expression forms have, so one fact is not written through two shapes.
 - **Reading is always bare.** `f.uses_arena`, never `f.uses_arena()`. A read
@@ -137,7 +137,8 @@ dereference for an answer it discards.
 | `param_ref_attrs` | [abi](lowering-stamps/abi.md) | `hir_analyses::param_ref_attrs` | codegen `functions::declare`, `expr::calls` | no attributes (conservative) |
 | `load_abi_attrs` | [abi](lowering-stamps/abi.md) | `hir_analyses::load_abi_attrs` | codegen `optimization::metadata::nonnull_md` | no attributes (conservative) |
 | `access_bytes` | [abi](lowering-stamps/abi.md) | `hir_analyses::access_bytes` | codegen `optimization::metadata::tbaa::AliasTag`, `mem::field`, `mem::index::read`, `assignment`, `vector_builtins::memory` | `Reinterpreted` (no tag, byte alignment) |
-| `call_effects` | [abi](lowering-stamps/abi.md) | `hir_analyses::call_effects` | codegen `expr::calls` | not-tail, clears caches (conservative) |
+| `field_receiver` | [abi](lowering-stamps/abi.md#field_receiver) | `hir_analyses::field_receiver` | codegen `mem::field` | `Value` (the receiver is loaded whole) |
+| `call_effects` | [abi](lowering-stamps/abi.md) | `hir_analyses::call_effects` | codegen `expr::calls` | not-tail, clears every cache (conservative) |
 | `loop_unroll` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::loop_unroll` | codegen `loops::vectorize_hint_from_directive` | `Inherit` (no directive) |
 | `unpredictable_branch` | [loops-and-calls](lowering-stamps/loops-and-calls.md#unpredictable_branch) | `hir_analyses::loops::unpredictable_branch`, through `HirProgram::set_unpredictable_branches` | codegen `stmt::if_stmt` (via `read::program::branch_predictability`) | `Unknown` (no `!unpredictable`) |
 | `short_trip` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::short_trip` (refines `unroll_directive` after `loop_unroll`, through `HirLoopMeta::refine_inherited_to_no_vectorize`) | codegen `loops::vectorize_hint_from_directive` | the directive `loop_unroll` chose (`Inherit`) |

@@ -158,6 +158,7 @@ impl RefRewriter<'_> {
                 origin,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     }

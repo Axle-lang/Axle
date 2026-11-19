@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              93
-  hir_codegen/                             48520  (328 fichiers)
+  hir_codegen/                             48515  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -365,7 +365,7 @@ src/
       lvalue.rs                              155
       mod.rs                                 221
       store_shape.rs                          52
-      tests.rs                              1852  [test]
+      tests.rs                              1855  [test]
     builtins/                               2609  (15 fichiers)
       bits.rs                                244
       cmp3.rs                                253
@@ -416,7 +416,7 @@ src/
       tests.rs                               542  [test]
       thunk.rs                               435
       thunk_cache.rs                          86
-    ctx/                                    3238  (23 fichiers)
+    ctx/                                    3239  (23 fichiers)
       cleanup_chain.rs                       178
       emit_fn_ctx.rs                          63
       emit_state.rs                          146
@@ -431,10 +431,10 @@ src/
       runtime_decl.rs                        113
       scope_stacks.rs                        358
       synth_state.rs                          31
-      cache/                                 664  (6 fichiers)
+      cache/                                 665  (6 fichiers)
         block_cache_state.rs                 154
         block_caches.rs                       53
-        cache_api.rs                         176
+        cache_api.rs                         177
         cache_api_addresses.rs               146
         cache_keys.rs                        110
         mod.rs                                25
@@ -462,10 +462,10 @@ src/
       mod.rs                                  16
       termination.rs                          38
       tests.rs                               145  [test]
-    expr/                                   4108  (28 fichiers)
+    expr/                                   4113  (28 fichiers)
       args.rs                                233
       args_tests.rs                          349
-      calls.rs                               331
+      calls.rs                               336
       casts.rs                               313
       control.rs                             202
       dispatcher.rs                          220
@@ -520,12 +520,12 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4630  (25 fichiers)
+    mem/                                    4640  (25 fichiers)
       array_alloc_guards.rs                  180
       array_alloc_guards_tests.rs            365
       array_size.rs                          237
-      field.rs                               214
-      field_tests.rs                         504
+      field.rs                               220
+      field_tests.rs                         506
       frame_buffer.rs                         80
       mod.rs                                  47
       new_array.rs                           364
@@ -534,8 +534,8 @@ src/
       realloc_guard.rs                        92
       reclaim_slot.rs                        117
       struct_init.rs                          36
-      tests.rs                              2005  [test]
-      index/                                1843  (9 fichiers)
+      tests.rs                              2009  [test]
+      index/                                1845  (9 fichiers)
         field_gep.rs                          59
         gep.rs                               371
         length.rs                            177
@@ -543,8 +543,8 @@ src/
         mod.rs                                27
         plan.rs                               64
         read.rs                               40
-        receiver.rs                          315
-        receiver_tests.rs                    432
+        receiver.rs                          316
+        receiver_tests.rs                    433
       new_array/                             183  (2 fichiers)
         arena.rs                              71
         grow.rs                              112
@@ -610,14 +610,14 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2377  (18 fichiers)
+    read/                                   2356  (18 fichiers)
       function.rs                            322
       layout.rs                               40
       local.rs                                47
       memory.rs                               29
       mod.rs                                  36
       parameter.rs                            23
-      place.rs                                96
+      place.rs                                75
       program.rs                              98
       program_tests.rs                       217
       tests.rs                               322  [test]

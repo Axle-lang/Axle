@@ -410,6 +410,7 @@ fn test_place_base_ptr_pointer_field_receiver_is_read_and_stored_through() {
             origin: outer,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     push_function(

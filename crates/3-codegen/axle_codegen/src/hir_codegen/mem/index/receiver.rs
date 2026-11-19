@@ -263,8 +263,9 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
 /// For heap-pointer wrappers (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`,
 /// `ArenaRef<T>`) the alloca at `slot_ptr` holds the pointer to the buffer, so
 /// GEPing into the alloca would index the stack slot. The `load` is emitted once
-/// per block: no aliased store reaches the alloca except through `addr_of` or a
-/// call, both of which trip [`ProgramCodegen::clear_local_load_cache`].
+/// per block: the entry goes on a store to the binding, on `addr_of`, and on a
+/// call sema stamped `CallerBuffers::MayMove` — a call that moves no buffer
+/// leaves the pointer where the slot still holds it.
 ///
 /// Inline arrays and scalars keep the alloca pointer unchanged.
 fn cached_heap_pointer_payload<'ctx, 'hir>(
@@ -295,7 +296,7 @@ fn direct_slot_ptr<'ctx>(
 }
 
 /// Loads the heap-buffer pointer held in `slot_ptr` once per block, cached under
-/// `cache_key`; `addr_of` and calls clear the cache.
+/// `cache_key`; see [`cached_heap_pointer_payload`] for what drops the entry.
 fn load_cached_heap_pointer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     slot_ptr: Pointer<'ctx>,

@@ -268,6 +268,7 @@ fn test_value_block_owning_binding_gets_one_dec() {
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let value_block = HirExpr::new(
@@ -1435,6 +1436,7 @@ fn shared_projection_of(local: u32) -> HirExpr {
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     )
 }

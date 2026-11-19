@@ -38,6 +38,22 @@ pub enum TailPosition {
     Tail,
 }
 
+/// Whether a call may move a buffer its caller holds — free it, reallocate
+/// it, or store another buffer's address where the caller keeps one.
+///
+/// Default [`CallerBuffers::MayMove`]: an unstamped call is read as one that
+/// can, which costs a reload of each buffer pointer and never reads a stale
+/// one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CallerBuffers {
+    /// The call may move any buffer whose address reached it.
+    #[default]
+    MayMove,
+    /// The call stores at most scalars into fields and elements, and frees and
+    /// reallocates nothing: every buffer its caller holds stays where it was.
+    Stay,
+}
+
 /// Whether control comes back from a call.
 ///
 /// Stamped when the call is lowered, from the callee's catalogue row
@@ -194,6 +210,14 @@ pub struct CallSiteFacts {
     /// knows `a.min(b)` picks one of its two arguments. The interval
     /// interpreter and the relational graph bound the result by the operands.
     pub int_extremum: Option<IntExtremum>,
+    /// Whether a call that does not preserve the caller's locals may move a
+    /// buffer the caller holds; read through [`CallEffect::caller_buffers`],
+    /// written through [`CallEffect::set_caller_buffers`].
+    ///
+    /// Stamped by `axle_sema::hir_analyses::call_effects` on such calls alone,
+    /// and only a `Stay` allocates the group: an absent group answers `MayMove`,
+    /// which drops every cached buffer pointer.
+    pub caller_buffers: CallerBuffers,
 }
 
 impl CallEffect {
@@ -223,6 +247,28 @@ impl CallEffect {
     /// alone concludes it.
     pub fn set_preserves_caller_locals(&mut self, preserves_caller_locals: bool) {
         self.preserves_caller_locals = preserves_caller_locals;
+    }
+
+    /// Stamp [`CallSiteFacts::caller_buffers`]; `hir_analyses::call_effects`
+    /// alone concludes it. A `MayMove` allocates nothing: it is what an absent
+    /// group already answers.
+    pub fn set_caller_buffers(&mut self, caller_buffers: CallerBuffers) {
+        match caller_buffers {
+            CallerBuffers::Stay => self.site_mut().caller_buffers = CallerBuffers::Stay,
+            CallerBuffers::MayMove => {
+                if let Some(site) = self.site.as_mut() {
+                    site.caller_buffers = CallerBuffers::MayMove;
+                }
+            }
+        }
+    }
+
+    /// Whether this call may move a buffer its caller holds; `MayMove` when
+    /// nothing was stamped.
+    pub fn caller_buffers(&self) -> CallerBuffers {
+        self.site
+            .as_ref()
+            .map_or(CallerBuffers::MayMove, |site| site.caller_buffers)
     }
 
     /// Stamp [`Self::buffer_bytes`]; `hir_analyses::access_bytes` alone
@@ -365,8 +411,22 @@ mod tests {
         assert_eq!(e.tail_position, TailPosition::No);
         assert!(!e.preserves_caller_locals);
         assert!(e.site.is_none(), "an unstamped call allocates nothing");
+        assert_eq!(e.caller_buffers(), CallerBuffers::MayMove);
         assert!(!e.never_returns(), "an unstamped call is assumed to return");
         assert!(e.unwind_cleanups().is_empty());
+    }
+
+    /// Only a `Stay` allocates the group; a `MayMove` over a stamped `Stay`
+    /// takes it back.
+    #[test]
+    fn test_set_caller_buffers_allocates_only_for_stay() {
+        let mut e = CallEffect::default();
+        e.set_caller_buffers(CallerBuffers::MayMove);
+        assert!(e.site.is_none(), "MayMove is what an absent group answers");
+        e.set_caller_buffers(CallerBuffers::Stay);
+        assert_eq!(e.caller_buffers(), CallerBuffers::Stay);
+        e.set_caller_buffers(CallerBuffers::MayMove);
+        assert_eq!(e.caller_buffers(), CallerBuffers::MayMove);
     }
 
     #[test]

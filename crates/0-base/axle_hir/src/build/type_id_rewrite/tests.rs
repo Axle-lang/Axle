@@ -114,6 +114,7 @@ fn test_rewrite_retargets_field_origin_and_reallocs_ids() {
             origin: tid(3),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     )));
     let mut ids = NodeIdAllocator::new(100);

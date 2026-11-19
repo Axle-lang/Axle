@@ -16,7 +16,7 @@
 //! the storage a `match` scrutinee names. Nothing is derived — the stamp that
 //! asked for it names the binder, not the place.
 
-use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirType, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, LocalId};
 
 use super::class;
 use crate::error::{internal_err, msg, CodegenError};
@@ -72,25 +72,4 @@ pub(in crate::hir_codegen) fn is_borrowed_param(
         HirExprKind::Param(id) => cg.param_is_borrows(*id),
         _ => false,
     }
-}
-
-/// Whether `expr` names a struct **stored inline in an array element**:
-/// `arr[i]` itself, or a struct-typed field chain rooted at one.
-///
-/// A field read takes the place path only for such a receiver — addressing the
-/// element in the array's own storage rather than loading it whole and
-/// spilling a copy to read one member. Every level above the index must answer
-/// `struct` from the type table: a class there is a pointer, and the value path
-/// is the one that loads a pointer before addressing through it.
-pub(in crate::hir_codegen) fn is_inline_struct_element(
-    cg: &ProgramCodegen<'_, '_>,
-    expr: &HirExpr,
-) -> bool {
-    let is_struct = matches!(&expr.ty, HirType::User(id) if cg.hir.is_struct_type(*id));
-    is_struct
-        && match &expr.kind {
-            HirExprKind::Index(_) => true,
-            HirExprKind::Field(f) => is_inline_struct_element(cg, &f.receiver),
-            _ => false,
-        }
 }

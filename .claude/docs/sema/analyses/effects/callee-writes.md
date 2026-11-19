@@ -87,11 +87,13 @@ not prove, one `ScalarStores`).
 | relational field barrier (`WriteFacts::proves_no_write`) | the barrier lifts | kept: a scalar store may be the field the relation reads | kept |
 | loop-bounds hoist (`StableCallees::of`), on a callee that returns and lets nothing out | admitted, no slot | admitted, the slots filed with the region's writes | refused |
 | `preserves_caller_locals` (`CallEffectPass`), on a callee whose mask lets nothing out | a `Function` or resolved `Method` keeps the caches, pointer arguments included | a `Function` keeps them only when every argument is a by-value scalar | same as `ScalarStores`; a `Method` is refused |
+| `caller_buffers` (`CallEffectPass`), on a callee whose mask lets nothing out | `Stay` | `Stay`: no buffer moves, so codegen keeps the cached buffer pointers | `MayMove` |
 
 Each reader lifts a snapshot of the field before it walks bodies mutably: the
 relational pass and `call_effects` a `HashSet<FunctionId>` of the functions
 summarised `Nothing` (`RelationalInputs::writes_nothing`,
-`CallEffectPass::writes_nothing`), the hoist a `StableCallees` table of the
+`CallEffectPass::writes_nothing`, and `CallEffectPass::moves_no_buffer` for the
+ones at most `ScalarStores`), the hoist a `StableCallees` table of the
 slots (`loop_bounds_hoist`, which requires `callee_writes_final`).
 
 ## What it does not answer

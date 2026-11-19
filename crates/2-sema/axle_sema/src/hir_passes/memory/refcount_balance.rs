@@ -626,6 +626,7 @@ mod tests {
                 origin: TypeId::new(2),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         );
         let prog = run_on(

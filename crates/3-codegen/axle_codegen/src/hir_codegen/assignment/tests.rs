@@ -462,6 +462,7 @@ fn field_write_through_value_struct_local_persists() {
                     origin: point_id,
                     load_attrs: Default::default(),
                     bytes: AccessBytes::default(),
+                    receiver_storage: Default::default(),
                 }),
             ))),
             Span::dummy(),
@@ -1301,6 +1302,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                 origin: s,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     };
@@ -1433,6 +1435,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
                 origin: s,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     };

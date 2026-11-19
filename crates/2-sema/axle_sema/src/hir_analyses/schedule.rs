@@ -401,6 +401,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             access_bytes::run,
             requires = &["alloc_routing"]
         ),
+        // Whether a field read addresses its receiver where it sits — read by
+        // codegen's field read; a missed node keeps `Value`, which loads the
+        // receiver whole and is correct for any receiver. Late, beside
+        // `access_bytes`, so it sees the final field chains.
+        analysis!("field_receiver", field_receiver::run),
         // A `synchronized` block whose monitor nothing can contend for — read by
         // codegen's `synchronized` lowering, which then emits no lock at all.
         // Unrun keeps every lock, which is the conservative direction and why
@@ -506,6 +511,7 @@ mod tests {
         "assume_utility",
         "mersenne_modulo",
         "access_bytes",
+        "field_receiver",
         "monitor_exclusion",
         "hash_key_usage",
     ];

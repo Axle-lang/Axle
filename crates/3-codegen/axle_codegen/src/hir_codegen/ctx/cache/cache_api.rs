@@ -91,15 +91,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.caches.local_load_cache.remove(&id);
     }
 
-    /// Drop every cached load, after a call (the callee may write through an
-    /// alias) and on `&local`. Heap-pointer entries go too: a callee that saw
-    /// `&arr` could `realloc` the buffer.
+    /// Drop every cached load, after a call that may move a buffer (the callee
+    /// may write through an alias) and on `&local`. Heap-pointer entries go
+    /// too: a callee that saw `&arr` could `realloc` the buffer.
     pub(in crate::hir_codegen) fn clear_local_load_cache(&mut self) {
         block_caches::BlockCacheRegistry::new(&mut self.state).clear_for_alias_leaking_call();
     }
 
     /// Narrower [`Self::clear_local_load_cache`] for a write through a known
-    /// buffer (memset / memcpy idioms): the buffer pointer's identity is
+    /// buffer (memset / memcpy idioms) and for a call sema stamped
+    /// `CallerBuffers::Stay`: the buffer pointer's identity is
     /// unchanged, only its contents, so the value caches go and the pointer
     /// cache (`heap_ptr_cache`) stays. Otherwise a zero-fill loop would wipe
     /// the pointer entry `var_decl` primed and force a reload of the slot at

@@ -360,6 +360,7 @@ mod tests {
             origin: crate::TypeId::new(1),
             load_attrs: crate::LoadAbiAttrs::default(),
             bytes: crate::AccessBytes::default(),
+            receiver_storage: Default::default(),
         }));
         let write = ExprWrite::AddrOf(&field);
         assert_eq!(write.binding(WriteReach::Rebinding), None);

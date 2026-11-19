@@ -372,6 +372,7 @@ mod tests {
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }))),
             idx: Box::new(ex(HirExprKind::IntLiteral(0))),
             idx_signedness: Default::default(),
@@ -417,6 +418,7 @@ mod tests {
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }))
     }
 

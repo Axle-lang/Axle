@@ -745,6 +745,7 @@ fn program_reassigning_a_projection(field_ty: HirType) -> HirProgram {
             origin: ty,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let assign = HirExpr::new(
@@ -1679,6 +1680,7 @@ fn test_escape_returned_safe_field_keeps_its_container_heap() {
             origin: ty,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let prog = program_returning(projection);

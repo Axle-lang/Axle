@@ -87,6 +87,7 @@ fn struct_init_and_field_access_compile() {
             origin: point_id,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -1299,6 +1300,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
             origin: point_id,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -1367,6 +1369,7 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -1463,6 +1466,7 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {

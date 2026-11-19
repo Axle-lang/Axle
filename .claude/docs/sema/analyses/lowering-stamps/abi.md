@@ -27,7 +27,9 @@ sema pass  ──writes──▶  HIR field  ──read by──▶  codegen fun
 | `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
 | `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
 | `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::call_effects` (projects `program.tail_call_sites`) | `expr/calls.rs` (LLVM `tail`) | the call may carry the LLVM `tail` qualifier |
-| `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear before the call) | the call cannot disturb the caller's cached loads |
+| `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear after the call) | the call cannot disturb the caller's cached loads |
+| `CallEffect::caller_buffers()` (on `CallSiteFacts`) | `CallerBuffers` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (which caches the clear takes) | a call that disturbs the caller's loads still moves no buffer; not persisted |
+| `HirFieldExpr.receiver_storage` | `FieldReceiverStorage` | `hir_analyses::layout::field_receiver` | `mem/field.rs::field_read_base_ptr` | the receiver is a struct held inline in an array element, addressed where it sits; not persisted |
 
 The parameter stamps are the only ones that name a whole group of bits:
 `ParamAbiAttrs` is the single ABI-attribute surface a parameter carries, and
@@ -218,9 +220,31 @@ Writer: `hir_analyses::layout::access_bytes`. The row runs after every
 transform and analysis that builds an access. For the miscompile this rule
 prevents, see [`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md).
 
+## `field_receiver`
+
+Stamps a `FieldReceiverStorage` verdict on every `Field` read: how the read
+reaches its receiver's storage.
+
+| Verdict | When | Codegen consequence |
+|---|---|---|
+| `InlineArrayElement` | the receiver is a `struct` and is `arr[i]`, or a field read stamped `InlineArrayElement` | the field is addressed off the element GEP (`place_base_ptr`) |
+| `Value` (default) | every other receiver | the receiver is lowered, then spilled if it is an aggregate |
+
+**Why.** Lowering `arr[i]` as a value loads the whole element and spills it
+to read one member. A class element is a pointer, which the value path loads
+before addressing through it, so every level above the index must be a struct.
+
+**Default.** `Value` is correct for any receiver, so a node built after the
+pass costs a copy and never a wrong address. The field is `#[serde(skip)]`
+for the same reason: every build re-stamps the bodies it emits.
+
+Writer: `hir_analyses::layout::field_receiver`, post-order, so a field chain
+is answered one level at a time. The row runs beside `access_bytes`, after
+every transform that builds a field read.
+
 ## `call_effects`
 
-Stamps two per-call-site facts on `HirCallExpr.effect`.
+Stamps three per-call-site facts on `HirCallExpr.effect`.
 
 **`tail_position`.** A projection of `program.tail_call_sites` (computed by
 `tail_call`, and again by `tail_call_post_fault`) onto the owning call node:
@@ -246,13 +270,34 @@ heap pointers in `heap_ptr_cache`. It is `true` for:
 It is `false` for trait methods, constructors, throwing calls and calls with a
 pointer argument to a callee the summary does not prove to write nothing.
 Codegen clears the caches exactly when it is `false`
-(`expr/calls.rs`).
+(`expr/calls.rs`), and `caller_buffers` says which.
+
+**`caller_buffers`.** Whether a call may free, reallocate or re-point a buffer
+the caller holds.
+
+| Verdict | When | Codegen consequence |
+|---|---|---|
+| `Stay` | a non-preserving, non-throwing `Function` or resolved `Method` whose write summary is at most `ScalarStores` | the value caches go and the cached buffer pointers stay (`invalidate_loads_through_buffer`) |
+| `MayMove` (default) | every other non-preserving call | every cache goes (`clear_local_load_cache`) |
+
+A preserving call is given nothing: codegen keeps every cache across it and
+never reads this verdict. The verdict rides the boxed `CallSiteFacts`, and only
+a `Stay` allocates it: an inline byte would widen `CallEffect`, and with it
+every `HirExpr`, past its pinned size.
+
+The summary is the whole proof. A store into a by-address parameter, a store
+through a pointer, a non-scalar stored anywhere, a release, a task launched,
+an arena reset and a call the graph cannot follow (a closure, an open trait
+slot) each raise it to `Anything`. A task launched over a borrowed buffer is
+refused outright (E0509). At the optimisation floor the `callee_writes` row
+does not run, so every callee reads `Anything` and every call `MayMove`.
 
 This is a per-call fact, because it depends on *this* call's arguments. So it
 lives on the node, not on the callee. Sema stamps it so codegen reads the
 field instead of re-deriving the alias safety (CONV-001). The pass must run
-after `tail_call` and `may_throw`, and writes both stamps through their doors,
-`CallEffect::set_tail_position` and `CallEffect::set_preserves_caller_locals`.
+after `tail_call` and `may_throw`, and writes the stamps through their doors,
+`CallEffect::set_tail_position`, `CallEffect::set_preserves_caller_locals` and
+`CallEffect::set_caller_buffers`.
 The first run precedes the `callee_writes` row, so every callee reads
 `Anything` and only the scalar-argument rule holds; `call_effects_post_fault`
 reads the summary.

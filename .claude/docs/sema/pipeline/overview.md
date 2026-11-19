@@ -243,7 +243,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    short_trip · unpredictable_branch                       │
 │    array_count_check_downgrade · assume_utility                 │
 │    mersenne_modulo                                         │
-│    access_bytes                                            │
+│    access_bytes · field_receiver                           │
 │    monitor_exclusion                                       │
 │    hash_key_usage                                          │
 ├────────────────────────────────────────────────────────────┤

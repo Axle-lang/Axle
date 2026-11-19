@@ -386,6 +386,7 @@ mod tests {
                 origin: frame_ty,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     }
@@ -875,6 +876,7 @@ mod tests {
                 origin: frame_ty,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         );
         let handed = handed_on_fields(&body_of(expr_stmt(projection)), FrameSlots::of(frame_ty));

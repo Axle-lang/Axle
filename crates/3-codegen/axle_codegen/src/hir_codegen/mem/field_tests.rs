@@ -2,10 +2,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArraySize, BoundsCheckPolicy, HirBlock, HirExpr, HirExprKind, HirField,
-    HirFieldExpr, HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamId, PassId,
-    Reason, Stamped, TypeId, Visibility,
+    AccessBytes, ArraySize, BoundsCheckPolicy, FieldReceiverStorage, HirBlock, HirExpr,
+    HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirLenSource, HirNodeId,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, IndexSignedness,
+    LoadAbiAttrs, ParamId, PassId, Reason, Stamped, TypeId, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -165,6 +165,7 @@ impl FieldAccess {
                 dereferenceable,
             },
             bytes: self.bytes,
+            receiver_storage: Default::default(),
         };
         let access = match self.projection {
             Projection::Eager => expr(self.field_ty.clone(), HirExprKind::Field(payload)),
@@ -254,6 +255,7 @@ fn inline_element_program() -> HirProgram {
             origin: point,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: FieldReceiverStorage::InlineArrayElement,
         }),
     );
     let param = HirParameter {

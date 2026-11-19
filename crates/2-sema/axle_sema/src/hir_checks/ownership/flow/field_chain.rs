@@ -112,6 +112,7 @@ mod tests {
             origin: TypeId::new(origin),
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }))
     }
 
