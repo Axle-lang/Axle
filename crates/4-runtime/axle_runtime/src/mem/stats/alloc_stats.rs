@@ -30,7 +30,7 @@
 //! is counted only for a buffer a counting shim handed out, so the two ends of
 //! one block are always counted by the same mechanism or not at all.
 //!
-//! One limit remains: a counted string released by a runtime path that bypasses
+//! The tally can misreport one case: a counted string released by a runtime path that bypasses
 //! the counted string door (the exception free and payload release, thread
 //! teardown, `printf`, the marshalling helpers) leaves its base in the
 //! membership set. If the recycler then reissues that base to a string the
@@ -42,7 +42,7 @@
 //!
 //! A block the *module* allocated but the runtime releases (a task's result, an
 //! owned frame slot, a join's buffer) is the exception: those releases go through
-//! [`crate::module_release`], whose hook this file installs on the first counted
+//! [`crate::module_release`], whose hook this file installs on every counted
 //! allocation, so both ends of such a block are counted.
 //!
 //! [`report`] needs no flag of its own: only a measured build reaches it, and
@@ -55,9 +55,8 @@
 //! wall-clock belongs to a build with the flag off. Reading a stats run's
 //! duration as the program's duration is the one misuse this module invites.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use std::os::raw::c_char;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use libc::c_void;
 
@@ -125,9 +124,9 @@ pub(crate) static HISTOGRAM: SizeHistogram = SizeHistogram::new();
 
 /// Record one allocation of `size` bytes.
 ///
-/// Also installs the recorder the runtime's own releases of module-allocated
-/// blocks report to: a block can only be counted out through here, so this is
-/// the first moment a release of one can need counting.
+/// Also installs, on every allocation (the install is idempotent), the recorder
+/// the runtime's own releases of module-allocated blocks report to: a block can
+/// only be counted out through here, so no release can need counting earlier.
 fn note_alloc(size: u64) {
     MODULE_RELEASES.install(record_module_release);
     ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -418,7 +417,7 @@ mod tests {
 
     /// The release tests read deltas of the process-wide counters, so they run
     /// one at a time.
-    static COUNTER_READERS: Mutex<()> = Mutex::new(());
+    static SERIAL_COUNTER_TESTS: Mutex<()> = Mutex::new(());
 
     /// The banding, at the two edges that decide every other bucket: a size is
     /// counted under the power of two it reaches, not the one it fits in.
@@ -446,7 +445,7 @@ mod tests {
     #[test]
     fn test_module_release_of_a_counted_block_counts_once() {
         const FAKE_ADDRESS: usize = 0xA11C_0003_0000;
-        let _serial = COUNTER_READERS
+        let _serial = SERIAL_COUNTER_TESTS
             .lock()
             .expect("a failed test poisons only itself");
         let block = FAKE_ADDRESS as *mut c_void;
@@ -465,7 +464,7 @@ mod tests {
     #[test]
     fn test_module_release_of_an_uncounted_block_counts_nothing() {
         const FAKE_ADDRESS: usize = 0xA11C_0004_0000;
-        let _serial = COUNTER_READERS
+        let _serial = SERIAL_COUNTER_TESTS
             .lock()
             .expect("a failed test poisons only itself");
         let before = FREE_CALLS.load(Ordering::Relaxed);
@@ -482,7 +481,7 @@ mod tests {
     fn test_module_release_of_a_counted_sized_block_adds_its_bytes() {
         const FAKE_ADDRESS: usize = 0xA11C_0005_0000;
         const BLOCK_BYTES: usize = 40;
-        let _serial = COUNTER_READERS
+        let _serial = SERIAL_COUNTER_TESTS
             .lock()
             .expect("a failed test poisons only itself");
         let block = FAKE_ADDRESS as *mut c_void;
