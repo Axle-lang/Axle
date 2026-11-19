@@ -31,8 +31,7 @@ pub(super) fn bounds_rows() -> Vec<Row> {
             requires = &["range", "len_source"]
         )),
         // Elides `arr[v + kA]` under a dominating `arr[v + kD]`, `kD >= kA`.
-        // Reads `range`'s `check` stamps and `index_signedness`'s
-        // `nonneg_locals`.
+        // Reads `range`'s `check` stamps and the body's non-negative witness.
         optional(analysis!(
             "bounds_redundancy",
             bounds_redundancy::run,

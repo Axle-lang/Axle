@@ -31,7 +31,7 @@
 //!      Neither is safe to inherit, so neither is.
 //!   4. **`D` covers `A`'s upper bound.** `kD >= kA`, so `v + kA <= v + kD`.
 //!   5. **`A`'s lower bound holds independently.** `kA >= 0` and `v` is proven `>= 0`
-//!      (stamped by `index_signedness`), so `v + kA >= 0`.
+//!      (`relational::proven_nonneg_locals`), so `v + kA >= 0`.
 //!   6. **`v` holds the same value at both.** The index variable is never reassigned
 //!      or address-taken, so the `v` `D`'s guard validated is the `v` `A` indexes with.
 //!
@@ -40,11 +40,9 @@
 //! covered keeps the conservative `Checked`. Rule 6 is what makes
 //! `a[v + 2]; v = 100000; a[v];` fail, checked where the access is recorded.
 //!
-//! **Rule 6 is redundant, deliberately.** Rule 5 already rejects that shape:
-//! `nonneg_locals` drops any local the body writes, so removing rule 6 changes no
-//! emitted guard. What it buys is that the coverage argument no longer *depends* on
-//! that coincidence: a future refinement admitting a written-but-provably-positive
-//! local would silently un-guard an overrun here.
+//! **Rule 6 is not implied by rule 5.** The relational half of the witness may
+//! prove a written local non-negative, and non-negative is not unchanged: rule 6
+//! is what keeps a re-assigned `v` from inheriting the guard of its old value.
 //! `bounds_redundancy_rebound_index.axle` pins the behaviour; `access`'s
 //! `test_affine_of_rejects_a_reassigned_index_variable` pins the line.
 //!
