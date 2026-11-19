@@ -29,16 +29,14 @@
 //! body that left something open when the audit is on, and nothing otherwise.
 
 use std::env;
-use std::mem;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use axle_hir::HirFunction;
-use axle_sema_kernel::ownership::{Closed, ReleaseLedger};
+use axle_sema_kernel::ownership::Closed;
 
 use super::release::Backed;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
-use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// The switch. `AXLE_OWNERSHIP_AUDIT` (any value) turns the report on.
 const AUDIT_ENV: &str = "AXLE_OWNERSHIP_AUDIT";
@@ -55,18 +53,6 @@ pub(in super::super) fn enabled() -> bool {
             STATE.store(on as u8, Ordering::Relaxed);
             on
         }
-    }
-}
-
-impl Walker<'_> {
-    /// The ledger's closing answer, in the names this pass files — see
-    /// [`ReleaseLedger::close`].
-    ///
-    /// The ledger is taken rather than borrowed: the answer is the walk's last
-    /// word, so the report and the ledger it came from cannot come to disagree
-    /// afterwards.
-    pub(in super::super) fn close_releases(&mut self) -> Closed<Backed> {
-        mem::replace(&mut self.releases, ReleaseLedger::new()).close()
     }
 }
 

@@ -2,9 +2,14 @@
 //! asked by the emit sites after the filing door has decided it.
 //!
 //! Entry: the walker's ledger as the filing door left it. Exit: nothing is
-//! filed or revoked here; every answer is a projection of one filed plan.
+//! filed or revoked here; every answer is a projection of one filed plan, and
+//! [`Walker::close_releases`] hands the ledger's closing answer to the audit.
+
+use std::mem;
 
 use axle_hir::{LocalId, TypeId};
+
+use axle_sema_kernel::ownership::{Closed, ReleaseLedger};
 
 use super::{Backed, ReleasePlan, Withheld};
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
@@ -12,6 +17,18 @@ use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvD
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
+    /// The ledger's closing answer, in the names this pass files — see
+    /// [`ReleaseLedger::close`].
+    ///
+    /// The ledger is taken rather than borrowed: the answer is the walk's last
+    /// word, so the report and the ledger it came from cannot come to disagree
+    /// afterwards.
+    pub(in crate::hir_passes::memory::drop_insertion) fn close_releases(
+        &mut self,
+    ) -> Closed<Backed> {
+        mem::replace(&mut self.releases, ReleaseLedger::new()).close()
+    }
+
     /// `true` when this storage is released outside this scope's cleanup — a
     /// move into a callee, a user's own `free`, an `own ↔ Shared` transition.
     pub(in crate::hir_passes::memory::drop_insertion) fn released_elsewhere(
