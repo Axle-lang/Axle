@@ -5,7 +5,7 @@ use axle_hir::{
     ErrorMask, FailureRecord, FunctionId, HirFunction, HirFunctionKind, HirProgram, ParamId, TypeId,
 };
 
-use super::failure_record::run;
+use super::run;
 
 const CLASS: u32 = 1;
 const SELF_PARAM: u32 = 0;

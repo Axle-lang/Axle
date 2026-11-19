@@ -21,6 +21,3 @@ pub(crate) mod purity;
 pub(crate) mod tail_call;
 pub(crate) mod tail_expr;
 pub(crate) mod termination;
-
-#[cfg(test)]
-mod failure_record_tests;

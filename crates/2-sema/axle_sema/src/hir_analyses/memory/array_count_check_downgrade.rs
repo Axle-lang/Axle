@@ -140,3 +140,6 @@ impl HirVisitMut for CountProofStamp<'_> {
         expr.kind.set_array_count_proof(proof);
     }
 }
+
+#[cfg(test)]
+mod tests;

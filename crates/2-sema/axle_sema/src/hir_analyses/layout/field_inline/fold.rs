@@ -418,6 +418,10 @@ fn main() : i32 {
         for function in program.functions.iter() {
             walk_hir_block(&mut releases, &function.body);
         }
+        assert!(
+            !releases.operands.is_empty(),
+            "the walk reaches the program's releases, so the check below is not vacuous"
+        );
         for operand in &releases.operands {
             if let HirExprKind::Field(field) = &operand.kind {
                 assert!(

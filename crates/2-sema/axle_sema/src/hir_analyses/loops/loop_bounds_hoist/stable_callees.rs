@@ -20,8 +20,8 @@
 //!   * is proven by [`axle_hir::analysis::PurityInfo`] to write nothing and free
 //!     nothing: that stamp holds for a native with a pin, which has no
 //!     termination entry; or
-//!   * returns normally or traps (`termination.will_return`, which no recursion
-//!     and no loop can hold) and lets no exception out (`may_throw()` is false;
+//!   * returns normally or traps (`termination.will_return`, never held by a
+//!     callee that recurses or loops) and lets no exception out (`may_throw()` is false;
 //!     an exception leaves the loop early, so the accesses after the call would
 //!     not run and the precheck would trap for an iteration the program never
 //!     reached).

@@ -60,3 +60,6 @@ fn verdict(f: &HirFunction, address_taken: bool) -> FailureRecord {
         FailureRecord::Barred
     }
 }
+
+#[cfg(test)]
+mod tests;

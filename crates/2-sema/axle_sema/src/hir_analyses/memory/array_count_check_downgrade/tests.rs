@@ -11,7 +11,7 @@ use axle_hir::{
 
 use axle_sema_kernel::interval::Interval;
 
-use super::array_count_check_downgrade::run;
+use super::run;
 
 /// The node id of the count expression the fixtures allocate with.
 const COUNT_NODE: u32 = 7;

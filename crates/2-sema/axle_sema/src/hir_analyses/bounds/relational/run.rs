@@ -70,12 +70,7 @@ impl RelationalInputs {
         // Owned copy: the units must not borrow `program` (they are re-solved while
         // `program` is stamped mutably), exactly as `effects` and `table` are lifted
         // rather than borrowed.
-        let writes_nothing = program
-            .functions
-            .iter()
-            .filter(|f| f.writes_when_called.is_nothing())
-            .map(|f| f.id)
-            .collect();
+        let writes_nothing = program.functions_writing_nothing();
         Self {
             helpers,
             table,

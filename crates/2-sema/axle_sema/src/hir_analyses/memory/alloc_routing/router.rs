@@ -68,7 +68,8 @@ impl HirVisitMut for AllocRouter {
                     strategy::byte_replicable_fill_byte(value)
                 };
                 // The allocation provides the zero fill itself when the fill is the
-                // zero byte; any other fill, or none, writes every slot after it.
+                // zero byte; any other fill writes every slot after it, and no fill
+                // (`uninit_ok`) leaves the slots to the program.
                 let data_init = match fill {
                     Some(0) => DataInit::Zeroed,
                     Some(_) | None => DataInit::Unzeroed,

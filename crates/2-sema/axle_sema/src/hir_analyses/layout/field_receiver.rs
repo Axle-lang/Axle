@@ -72,27 +72,31 @@ mod tests {
 
     use super::*;
 
-    /// Every field read's verdict in `main`, outermost-last, keyed by the
+    /// Every field read's verdict in `pick`, outermost-last, keyed by the
     /// field index it reads.
     fn verdicts(src: &str) -> Vec<(u32, FieldReceiverStorage)> {
-        struct Collect(Vec<(u32, FieldReceiverStorage)>);
+        struct Collect {
+            verdicts: Vec<(u32, FieldReceiverStorage)>,
+        }
         impl HirVisit for Collect {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 walk_hir_expr(self, expr);
                 if let HirExprKind::Field(f) = &expr.kind {
-                    self.0.push((f.index, f.receiver_storage));
+                    self.verdicts.push((f.index, f.receiver_storage));
                 }
             }
         }
         let program = analyze_code(src).expect("the fixture analyses");
-        let main = program
+        let pick = program
             .functions
             .iter()
             .find(|f| f.name == "pick")
             .expect("the fixture defines `pick`");
-        let mut collect = Collect(Vec::new());
-        collect.visit_block(&main.body);
-        collect.0
+        let mut collect = Collect {
+            verdicts: Vec::new(),
+        };
+        collect.visit_block(&pick.body);
+        collect.verdicts
     }
 
     const NESTED: &str = r#"

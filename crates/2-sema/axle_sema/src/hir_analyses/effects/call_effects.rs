@@ -45,6 +45,8 @@ use axle_hir::{
 
 use super::call_effects_tables::{catch_ranks, handle_ctors, inherited_ctors};
 
+mod caches;
+
 /// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on every
 /// call, and `rethrow` on every `try`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -58,12 +60,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let catch_ranks = catch_ranks(program);
     let handle_ctors = handle_ctors(program);
     let errors = program.errors.clone();
-    let writes_nothing: HashSet<FunctionId> = program
-        .functions
-        .iter()
-        .filter(|f| f.writes_when_called.is_nothing())
-        .map(|f| f.id)
-        .collect();
+    let writes_nothing = program.functions_writing_nothing();
     let moves_no_buffer: HashSet<FunctionId> = program
         .functions
         .iter()
@@ -389,9 +386,6 @@ impl HirVisitMut for CallEffectPass<'_> {
         walk_hir_expr_mut(self, expr);
     }
 }
-
-#[path = "call_effects_caches.rs"]
-mod caches;
 
 #[cfg(test)]
 mod tests {

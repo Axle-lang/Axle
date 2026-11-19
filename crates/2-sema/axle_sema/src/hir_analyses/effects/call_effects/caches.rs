@@ -4,7 +4,7 @@
 //!
 //! A child of `call_effects`, so it reads the pass's tables directly.
 
-use axle_hir::{builtins, CallerBuffers, HirCallTarget, HirExpr};
+use axle_hir::{builtins, CallerBuffers, FunctionId, HirCallTarget, HirExpr};
 
 use super::CallEffectPass;
 
@@ -25,23 +25,24 @@ impl CallEffectPass<'_> {
     /// merely writes a global cannot reach it.
     pub(super) fn preserves_caller_locals(&self, target: &HirCallTarget, args: &[HirExpr]) -> bool {
         match target {
-            HirCallTarget::Function(id) => {
-                self.escapes_of(*id).is_empty()
-                    && (self.writes_nothing.contains(id)
-                        || args.iter().all(|a| a.ty.is_by_value_scalar()))
-            }
-            HirCallTarget::Method { class, method } => match self.methods.get(&(*class, *method)) {
-                Some(id) => self.escapes_of(*id).is_empty() && self.writes_nothing.contains(id),
-                None => false,
-            },
             // The per-builtin effect comes from the SSOT table: a builtin that
             // writes caller memory must not be classed as preserving it.
             HirCallTarget::Builtin(id) => !builtins::builtin_writes_caller_memory(*id),
             HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
-            HirCallTarget::TraitMethod { .. }
+            HirCallTarget::Function(_)
+            | HirCallTarget::Method { .. }
+            | HirCallTarget::TraitMethod { .. }
             | HirCallTarget::Constructor(_)
             | HirCallTarget::Import(_)
-            | HirCallTarget::Indirect(_) => false,
+            | HirCallTarget::Indirect(_) => {
+                let Some(id) = self.resolved_callee(target) else {
+                    return false;
+                };
+                let carries_no_alias = matches!(target, HirCallTarget::Function(_))
+                    && args.iter().all(|a| a.ty.is_by_value_scalar());
+                self.escapes_of(id).is_empty()
+                    && (self.writes_nothing.contains(&id) || carries_no_alias)
+            }
         }
     }
 
@@ -54,7 +55,18 @@ impl CallEffectPass<'_> {
     /// cannot follow (a closure, a trait slot) each raise it to `Anything`.
     /// Every other target is read as moving one.
     pub(super) fn caller_buffers(&self, target: &HirCallTarget) -> CallerBuffers {
-        let callee = match target {
+        match self.resolved_callee(target) {
+            Some(id) if self.escapes_of(id).is_empty() && self.moves_no_buffer.contains(&id) => {
+                CallerBuffers::Stay
+            }
+            Some(_) | None => CallerBuffers::MayMove,
+        }
+    }
+
+    /// The function a call runs when the target names one statically: a
+    /// `Function`, or a `Method` the table resolves.
+    fn resolved_callee(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        match target {
             HirCallTarget::Function(id) => Some(*id),
             HirCallTarget::Method { class, method } => {
                 self.methods.get(&(*class, *method)).copied()
@@ -65,12 +77,6 @@ impl CallEffectPass<'_> {
             | HirCallTarget::Constructor(_)
             | HirCallTarget::Import(_)
             | HirCallTarget::Indirect(_) => None,
-        };
-        match callee {
-            Some(id) if self.escapes_of(id).is_empty() && self.moves_no_buffer.contains(&id) => {
-                CallerBuffers::Stay
-            }
-            Some(_) | None => CallerBuffers::MayMove,
         }
     }
 }

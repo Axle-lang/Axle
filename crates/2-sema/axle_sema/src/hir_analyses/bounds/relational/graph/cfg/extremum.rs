@@ -61,24 +61,40 @@ impl Cfg<'_> {
         ) else {
             return;
         };
+        self.bound_by_operand(kind, tk, ak, ao);
+        self.bound_by_operand(kind, tk, bk, bo);
+        self.record_bare_selection(kind, tk, (ak, ao), (bk, bo));
+    }
+
+    /// The edge one operand gives the selection's result: a minimum is at most
+    /// the operand, a maximum at least. An offset whose negation overflows
+    /// gives nothing.
+    fn bound_by_operand(&mut self, kind: Selection, target: u32, operand: u32, offset: i128) {
         match kind {
-            Selection::Min => {
-                self.assume_edge(DiffKey::new(tk, ak), ao);
-                self.assume_edge(DiffKey::new(tk, bk), bo);
-                // The floor is `>= 0` only for a bare pair: an offset would make
-                // it `>= min(ao, bo)`, a different (and unneeded) fact.
-                if ao == 0 && bo == 0 {
-                    self.cur.selections.push(SelectionRec {
-                        target: tk,
-                        then_arm: ak,
-                        else_arm: bk,
-                    });
+            Selection::Min => self.assume_edge(DiffKey::new(target, operand), offset),
+            Selection::Max => {
+                if let Some(floor) = offset.checked_neg() {
+                    self.assume_edge(DiffKey::new(operand, target), floor);
                 }
             }
-            Selection::Max => {
-                self.assume_edge(DiffKey::new(ak, tk), -ao);
-                self.assume_edge(DiffKey::new(bk, tk), -bo);
-            }
+        }
+    }
+
+    /// Record a minimum over a bare pair for the `>= 0` floor. An offset would
+    /// make the floor `>= min(ao, bo)`, a different (and unneeded) fact.
+    fn record_bare_selection(
+        &mut self,
+        kind: Selection,
+        target: u32,
+        then_arm: (u32, i128),
+        else_arm: (u32, i128),
+    ) {
+        if let (Selection::Min, (then_arm, 0), (else_arm, 0)) = (kind, then_arm, else_arm) {
+            self.cur.selections.push(SelectionRec {
+                target,
+                then_arm,
+                else_arm,
+            });
         }
     }
 
@@ -97,21 +113,10 @@ impl Cfg<'_> {
             .operands()
             .map(|operand| self.affine_key_other_than(target, operand));
         for (key, offset) in [lhs, rhs].into_iter().flatten() {
-            match call.kind {
-                Selection::Min => self.assume_edge(DiffKey::new(target_key, key), offset),
-                Selection::Max => {
-                    if let Some(floor) = offset.checked_neg() {
-                        self.assume_edge(DiffKey::new(key, target_key), floor);
-                    }
-                }
-            }
+            self.bound_by_operand(call.kind, target_key, key, offset);
         }
-        if let (Selection::Min, Some((lhs_key, 0)), Some((rhs_key, 0))) = (call.kind, lhs, rhs) {
-            self.cur.selections.push(SelectionRec {
-                target: target_key,
-                then_arm: lhs_key,
-                else_arm: rhs_key,
-            });
+        if let (Some(lhs), Some(rhs)) = (lhs, rhs) {
+            self.record_bare_selection(call.kind, target_key, lhs, rhs);
         }
         self.record_clamps(target_key, target, call);
     }

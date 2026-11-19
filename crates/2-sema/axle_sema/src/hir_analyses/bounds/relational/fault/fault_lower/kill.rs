@@ -174,9 +174,8 @@ impl GuardKillWalk<'_> {
     /// launch, a suspension or a scheduler registration — on the one list
     /// [`HirExprKind::hands_off_to_another_task`] holds, shared with the
     /// field-barrier scan so the two cannot disagree about which kinds hand off
-    /// control. A guard a
-    /// missed hand-off fails to kill is an out-of-bounds access; an extra one
-    /// only keeps a checked call.
+    /// control. A guard a missed hand-off fails to kill is an out-of-bounds
+    /// access; an extra one only keeps a checked call.
     ///
     /// Not a kill: `HandleIsDone` and `HandleIsAlive` are non-driving peeks that
     /// run nothing and suspend nothing. Their operand is a child the walk visits.

@@ -56,13 +56,8 @@ mod tests {
 
     use super::*;
 
-    /// A native `(float) -> float` binding of `link`, in the width the symbol
-    /// computes in (`…f` symbols are single precision).
-    fn native_with_link(link: &str) -> HirFunction {
-        let float = match link.ends_with('f') {
-            true => HirType::F32,
-            false => HirType::F64,
-        };
+    /// A native `(float) -> float` binding of `link`, in the width `float`.
+    fn native_with_link(link: &str, float: HirType) -> HirFunction {
         native_with_signature(link, float.clone(), float)
     }
 
@@ -103,7 +98,7 @@ mod tests {
     #[test]
     fn test_run_faithful_symbol_with_wrong_arity_stays_none() {
         let mut p = HirProgram::new();
-        let mut f = native_with_link("sqrt");
+        let mut f = native_with_link("sqrt", HirType::F64);
         f.params.clear();
         p.push_function(f);
         run(&mut p);
@@ -113,7 +108,7 @@ mod tests {
     #[test]
     fn test_run_sqrt_native_stamps_sqrt_intrinsic() {
         let mut p = HirProgram::new();
-        p.push_function(native_with_link("sqrt"));
+        p.push_function(native_with_link("sqrt", HirType::F64));
         run(&mut p);
         assert_eq!(p.functions[0].intrinsic, Some(IntrinsicLowering::Sqrt));
     }
@@ -122,7 +117,7 @@ mod tests {
     fn test_run_faithful_set_each_stamps_its_kind() {
         let mut p = HirProgram::new();
         for s in ["sqrt", "fabs", "floor", "ceil", "trunc"] {
-            p.push_function(native_with_link(s));
+            p.push_function(native_with_link(s, HirType::F64));
         }
         run(&mut p);
         let kinds: Vec<_> = p.functions.iter().map(|f| f.intrinsic).collect();
@@ -142,7 +137,7 @@ mod tests {
     fn test_run_single_precision_rounding_stamps_its_f32_kind() {
         let mut p = HirProgram::new();
         for s in ["floorf", "ceilf"] {
-            p.push_function(native_with_link(s));
+            p.push_function(native_with_link(s, HirType::F32));
         }
         run(&mut p);
         assert_eq!(p.functions[0].intrinsic, Some(IntrinsicLowering::FloorF32));
@@ -154,8 +149,8 @@ mod tests {
         // `sin` / `pow` are NOT faithful 1:1 identities — their libm
         // call path must be preserved (errno / precision contract).
         let mut p = HirProgram::new();
-        p.push_function(native_with_link("sin"));
-        p.push_function(native_with_link("pow"));
+        p.push_function(native_with_link("sin", HirType::F64));
+        p.push_function(native_with_link("pow", HirType::F64));
         run(&mut p);
         assert_eq!(p.functions[0].intrinsic, None);
         assert_eq!(p.functions[1].intrinsic, None);

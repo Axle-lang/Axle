@@ -354,7 +354,14 @@ impl HirVisitMut for GuardFlipper<'_> {
     }
 
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
-        let covered = matches!(lvalue, HirLValue::Index { idx, .. } if self.covered.contains(&access_id(idx)));
+        let covered = match lvalue {
+            HirLValue::Index { idx, .. } => self.covered.contains(&access_id(idx)),
+            HirLValue::Local(_)
+            | HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => false,
+        };
         if covered {
             lvalue.set_index_check(HOISTED);
             if let HirLValue::Index { idx, .. } = lvalue {

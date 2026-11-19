@@ -381,10 +381,10 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43652  (308 fichiers)
+  hir_analyses/                            43659  (308 fichiers)
     mod.rs                                   146
     schedule.rs                              435
-    schedule_bounds.rs                       127
+    schedule_bounds.rs                       126
     schedule_row.rs                           94
     abi/                                    1239  (8 fichiers)
       call_convention.rs                      56
@@ -419,7 +419,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                18949  (123 fichiers)
+    bounds/                                18946  (123 fichiers)
       bounds_dom.rs                          406
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -429,10 +429,10 @@ src/
         shape.rs                             136
       bounds_dom/                            359  (1 fichiers)
         sig.rs                               359
-      bounds_redundancy/                     963  (7 fichiers)
+      bounds_redundancy/                     961  (7 fichiers)
         access.rs                            114
         miss.rs                              129
-        mod.rs                                70
+        mod.rs                                68
         run.rs                               152
         scan.rs                              368
         spine.rs                             130
@@ -463,10 +463,10 @@ src/
           tests.rs                           793  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          13476  (86 fichiers)
+      relational/                          13475  (86 fichiers)
         methods.rs                            69
         mod.rs                               105
-        run.rs                               263
+        run.rs                               258
         test_support.rs                      308  [test]
         trace.rs                             303  [test]
         container/                          1539  (8 fichiers)
@@ -496,12 +496,12 @@ src/
             conditions.rs                    130
             extremum.rs                       54
             operands.rs                      359
-        fault/                              1864  (16 fichiers)
+        fault/                              1863  (16 fichiers)
           fault_summary.rs                   148
           mod.rs                              12
-          fault_lower/                      1321  (10 fichiers)
+          fault_lower/                      1320  (10 fichiers)
             guard.rs                         146
-            kill.rs                          272
+            kill.rs                          271
             lower.rs                         253
             mod.rs                            57
             recognise.rs                     270
@@ -515,7 +515,7 @@ src/
             entry.rs                         130
             mod.rs                            43
             receiver.rs                       52
-        graph/                              2830  (15 fichiers)
+        graph/                              2835  (15 fichiers)
           cfg.rs                             408
           cfg_types.rs                       298
           extract.rs                         413
@@ -523,10 +523,10 @@ src/
           mod.rs                              16
           record.rs                          177
           seed.rs                            131
-          cfg/                              1166  (8 fichiers)
+          cfg/                              1171  (8 fichiers)
             access_fact.rs                    55
             expr.rs                          281
-            extremum.rs                      162
+            extremum.rs                      167
             queries.rs                       133
             shape.rs                         113
             stmt.rs                          422
@@ -574,23 +574,25 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2968  (23 fichiers)
+    effects/                                2971  (23 fichiers)
       arena_usage.rs                          47
-      call_effects.rs                        395
-      call_effects_caches.rs                  76
+      call_effects.rs                        389
       call_effects_tables.rs                  69
-      callee_writes.rs                        48
+      callee_writes.rs                        51
       cold_fn.rs                             226
       error_numbering.rs                      33
-      failure_record.rs                       62
-      failure_record_tests.rs                132  [test]
+      failure_record.rs                       65
       hash_key_usage.rs                       94
       may_throw.rs                           332
-      mod.rs                                  26
+      mod.rs                                  23
       nofree.rs                              248
       purity.rs                              362
       tail_call.rs                           125
       tail_expr.rs                            72
+      call_effects/                           82  (1 fichiers)
+        caches.rs                             82
+      failure_record/                          0  (1 fichiers)
+        tests.rs                             132  [test]
       termination/                           753  (7 fichiers)
         call_edges.rs                         61
         compute.rs                           144
@@ -628,17 +630,17 @@ src/
         tests.rs                             579  [test]
       len_source/                              0  (1 fichiers)
         tests.rs                             488  [test]
-    loops/                                  4382  (33 fichiers)
+    loops/                                  4389  (33 fichiers)
       loop_shape.rs                          106
       mod.rs                                  18
       short_trip.rs                          221
       trip_count.rs                          157
       unpredictable_branch.rs                 72
-      loop_bounds_hoist/                    2568  (15 fichiers)
+      loop_bounds_hoist/                    2575  (15 fichiers)
         base.rs                              190
         bound_invariance.rs                   86
         exactness.rs                          72
-        groups.rs                            366
+        groups.rs                            373
         keys.rs                              164
         mod.rs                                68
         nest.rs                              418
@@ -667,29 +669,30 @@ src/
           tests.rs                           320  [test]
       short_trip/                              0  (1 fichiers)
         tests.rs                             421  [test]
-    memory/                                 6429  (47 fichiers)
+    memory/                                 6430  (47 fichiers)
       abandoned_release.rs                    90
       address_taken.rs                       205
-      array_count_check_downgrade.rs         142
-      array_count_check_downgrade_tests.rs   183  [test]
+      array_count_check_downgrade.rs         145
       ctor_init.rs                           201
       join_release.rs                         55
       launch_result.rs                        44
-      mod.rs                                  28
+      mod.rs                                  25
       monitor_exclusion.rs                   130
       returns_owned_string.rs                266
       shared_weak_usage.rs                    92
       string_accumulator.rs                  244
       thread_result_release.rs               119
       zero_init.rs                           100
-      alloc_routing/                         511  (7 fichiers)
+      alloc_routing/                         512  (7 fichiers)
         fill_tier.rs                          26
         frontend_tests.rs                    249  [test]
         mod.rs                                27
         release_plan.rs                      195  [test]
-        router.rs                            163
+        router.rs                            164
         strategy.rs                          295
         tests.rs                             555  [test]
+      array_count_check_downgrade/             0  (1 fichiers)
+        tests.rs                             183  [test]
       ffi_string_ownership/                 1484  (7 fichiers)
         candidates.rs                         95
         disqualify.rs                        384

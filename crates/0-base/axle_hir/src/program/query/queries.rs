@@ -2,6 +2,8 @@
 //! / string lookup, exception query, class-base / method-lookup helpers.
 //! Node-id minting lives in the sibling [`crate::program::mint::node_id_alloc`].
 
+use std::collections::HashSet;
+
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 
@@ -43,6 +45,16 @@ impl HirProgram {
         self.try_function(id)
             .filter(|f| f.id == id)
             .is_some_and(HirFunction::may_throw)
+    }
+
+    /// The functions whose write summary is `Nothing`: a call to one leaves every
+    /// caller-visible fact standing.
+    pub fn functions_writing_nothing(&self) -> HashSet<FunctionId> {
+        self.functions
+            .iter()
+            .filter(|f| f.writes_when_called.is_nothing())
+            .map(|f| f.id)
+            .collect()
     }
 
     /// `expected` plus every class id whose `base` chain transitively

@@ -166,8 +166,8 @@ pub(crate) struct SelectionRec {
 /// operand `B`, as [`Payload::clamps`] carries them.
 ///
 /// The inner call alone bounds `target` on one side only where `B` does not
-/// get in the way: `max(min(v, X), B)` is `X` exactly when `X >= B`, and `B`
-/// otherwise. So the bound waits for the solved state to order the two.
+/// get in the way: `max(min(v, X), B)` is at most `X` when `X >= B`, and is `B`
+/// when `X < B`. So the bound waits for the solved state to order the two.
 #[derive(Clone, Copy)]
 pub(crate) struct ClampRec {
     /// The key of the clamp's result.
