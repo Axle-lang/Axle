@@ -193,8 +193,8 @@ impl Walker<'_> {
     /// a binding — the snapshot of what a reassignment displaces — registered in
     /// the declaring block `scope` and run only at the exits `paths` names.
     ///
-    /// Reached through `rearm::Walker::rearm` alone, which holds the guard on
-    /// `scope`.
+    /// Reached through the re-arm door, `Walker::rearm`, alone: it holds the
+    /// guard on `scope`.
     pub(super) fn file_release_acquired_in(
         &mut self,
         local: LocalId,
