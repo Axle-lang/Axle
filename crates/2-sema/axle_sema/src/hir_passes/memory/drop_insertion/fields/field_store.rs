@@ -34,7 +34,6 @@ use super::snapshot::FieldPlace;
 use crate::hir_builder::synth_dtor::field_cleanup::OwnedField;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site,
-    nothing_displaced_site,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
@@ -190,7 +189,8 @@ impl Walker<'_> {
     fn file_displaced_field_leak(&mut self, store: &HirExpr, why: Decline) {
         let facts = match why.leak_reason() {
             Some(reason) => displaced_leaked_site(reason),
-            None => nothing_displaced_site(),
+            // A slot never written displaces nothing, so its release frees nothing.
+            None => displaced_released_site(),
         };
         self.file_displaced_store(DisplacedStore::of(store), &facts);
     }

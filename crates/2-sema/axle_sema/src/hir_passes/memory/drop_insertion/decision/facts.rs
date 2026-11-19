@@ -62,13 +62,6 @@ pub(in super::super) fn displaced_released_site() -> SiteFacts {
         departures: Departures::None,
     }
 }
-
-/// A store into a slot nothing wrote before it: it displaces no value, so the
-/// store settles the displaced half by releasing nothing.
-pub(in super::super) fn nothing_displaced_site() -> SiteFacts {
-    displaced_released_site()
-}
-
 /// A store that hands the value it displaces to a holder the proof names
 /// elsewhere (a local that still reads it), whose release it then is.
 pub(in super::super) fn displaced_handed_on_site() -> SiteFacts {

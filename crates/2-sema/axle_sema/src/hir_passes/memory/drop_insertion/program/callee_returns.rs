@@ -108,7 +108,7 @@ impl<'a> ProgramCallees<'a> {
     }
 
     /// The view every reader asks through.
-    pub(crate) fn callees(&self) -> CalleeReturns<'_> {
+    pub(crate) fn returns(&self) -> CalleeReturns<'_> {
         CalleeReturns {
             facts: self.facts,
             proven: &self.proven,

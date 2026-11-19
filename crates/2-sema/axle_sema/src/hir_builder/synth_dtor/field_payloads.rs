@@ -26,7 +26,7 @@ pub(crate) fn decide(program: &HirProgram, strings: &OwnedStringFacts) -> FieldP
     let clean_move_ins = CleanMoveIns::of(program, strings.ownership());
     let program_callees = ProgramCallees::of(program, strings.ownership());
     let shared_slots =
-        shared_slots::fields_with_shared_slots(program, &clean_move_ins, program_callees.callees());
+        shared_slots::fields_with_shared_slots(program, &clean_move_ins, program_callees.returns());
     FieldPayloadOwnership {
         owned_strings,
         shared_slots,

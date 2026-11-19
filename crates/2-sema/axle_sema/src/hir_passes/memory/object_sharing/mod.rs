@@ -46,6 +46,6 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramC
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
     let callees = ProgramCallees::of(program, &ownership);
-    let sharing = walk::file_stores(program, callees.callees());
+    let sharing = walk::file_stores(program, callees.returns());
     stamp::stamp(program, &sharing);
 }
