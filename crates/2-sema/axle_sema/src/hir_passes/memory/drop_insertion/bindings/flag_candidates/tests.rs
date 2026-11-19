@@ -2,21 +2,11 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{naming, LocalId, TypeIndices};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_hir::{naming, LocalId};
 
 use super::{flag_candidates, Departures};
-use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
-use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
-    collect_moved_out, TeardownFacts,
-};
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
-    CalleeReturns, TraitDispatch,
-};
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
+use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;
 use crate::tests;
 
 /// The callee every case hands its argument to.
@@ -28,49 +18,25 @@ const SINK: &str = "fn sink(own xs : i64[]) : void {}
 /// minted (the snapshot a split store declares) is no binding of the author's.
 fn candidate_names(source: &str) -> Vec<String> {
     let program = tests::analyze_code_uninlined(source);
-    let facts = OwnershipFacts::build(&program);
     let f = program
         .functions
         .iter()
         .find(|f| f.name == "caller")
         .expect("the fixture declares `caller`");
-    let destructors: HashSet<_> = TypeIndices::compute(&program)
-        .destructors
-        .keys()
-        .copied()
-        .collect();
     let rebound_locals = axle_hir::collect_binding_writes(&f.body).locals;
-    let strings = OwnedStringProducers::build(&program);
-    let callees = CalleeVerdicts::new(&program, HashSet::new());
-    let calls = CallMoves {
-        facts: &facts,
-        results: ResultProofs {
-            ownership: &facts,
-            strings: &strings,
-            callees: &callees,
-        },
-        handle_classes: &program.stdlib_handle_teardowns,
-    };
-    let moved = collect_moved_out(
-        &f.body,
-        calls,
-        TeardownFacts {
-            destructors: &destructors,
-            rebound_locals: &rebound_locals,
-        },
-    );
-    let dispatch = TraitDispatch::of(&program);
-    let returns_owned_fresh = returns_fresh::compute(&program, &facts, &dispatch);
-    let results = CalleeReturns {
-        facts: &facts,
-        proven: &returns_owned_fresh,
-        dispatch: &dispatch,
-    };
-    let departures = Departures {
-        all: &moved.all,
-        flaggable: &moved.flaggable,
-    };
-    let found = flag_candidates(&f.body, calls, results, departures);
+    let found = with_program_tables(&program, |tables| {
+        let moved = tables.moved_locals(f, &rebound_locals);
+        let departures = Departures {
+            all: &moved.all,
+            flaggable: &moved.flaggable,
+        };
+        flag_candidates(
+            &f.body,
+            tables.call_moves(),
+            tables.callee_returns(),
+            departures,
+        )
+    });
     let members: HashSet<LocalId> = found.iter().flat_map(OwnerSet::members).collect();
     f.locals
         .iter()

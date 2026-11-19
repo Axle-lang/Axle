@@ -30,16 +30,13 @@ use super::walker::{BlockPosition, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
-use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departing::{
     DepartingInputs, DepartingLocals, DepartureWatch,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::{DropFlags, FlagInputs};
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Departures;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
-use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
-    collect_moved_out, MovedLocals, TeardownFacts,
-};
+use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
@@ -57,7 +54,6 @@ use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_ali
 use crate::hir_passes::memory::drop_insertion::ledger::withheld::{
     withheld_by_name, withheld_ledger,
 };
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::local_reclaim::ReclaimInputs;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{
@@ -100,30 +96,14 @@ impl<'a> Walker<'a> {
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
         let rebound_locals = collect_binding_writes(&f.body).locals;
-        let call_moves = CallMoves {
-            facts: retention.facts,
-            results: tables.results,
-            handle_classes: tables.handle_teardowns,
-        };
+        let call_moves = tables.call_moves();
         let MovedLocals {
             all: mut moved_out,
             rebindable: rebindable_moves,
             flaggable: flaggable_moves,
             kinds: departure_kinds,
-        } = collect_moved_out(
-            &f.body,
-            call_moves,
-            TeardownFacts {
-                destructors: tables.destructors,
-                rebound_locals: &rebound_locals,
-            },
-        );
-        let callee_results = CalleeReturns {
-            facts: retention.facts,
-            proven: tables.returns_owned_fresh,
-            dispatch: tables.trait_dispatch,
-        };
-        let taken_along = withheld_through_results(&f.body, callee_results, &moved_out);
+        } = tables.moved_locals(f, &rebound_locals);
+        let taken_along = withheld_through_results(&f.body, tables.callee_returns(), &moved_out);
         moved_out.extend(taken_along);
         let reclaim = ReclaimInputs {
             facts: retention.facts,
@@ -145,11 +125,7 @@ impl<'a> Walker<'a> {
             f,
             FlagInputs {
                 calls: call_moves,
-                results: CalleeReturns {
-                    facts: retention.facts,
-                    proven: tables.returns_owned_fresh,
-                    dispatch: tables.trait_dispatch,
-                },
+                results: tables.callee_returns(),
                 departures: Departures {
                     all: &moved_out,
                     flaggable: &flaggable_moves,
@@ -164,11 +140,7 @@ impl<'a> Walker<'a> {
                 rebound: &rebound_locals,
                 flags: &drop_flags,
                 dropped: &dropped_by_hand,
-                results: CalleeReturns {
-                    facts: retention.facts,
-                    proven: tables.returns_owned_fresh,
-                    dispatch: tables.trait_dispatch,
-                },
+                results: tables.callee_returns(),
                 facts: retention.facts,
             },
         );

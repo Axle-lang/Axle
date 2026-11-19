@@ -420,60 +420,26 @@ impl HirVisit for MovedOutCollector<'_> {
 
 #[cfg(test)]
 mod support {
-    use axle_hir::{HirFunction, HirProgram, TypeIndices};
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use axle_hir_facts::ownership::strings::OwnedStringProducers;
+    use axle_hir::{HirFunction, HirProgram};
 
     use super::*;
-    use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+    use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;
 
-    /// `collect_moved_out` over one function, with the teardown facts resolved
-    /// from the program exactly as `run` resolves them.
-    pub(super) fn moved_locals_of(
-        program: &HirProgram,
-        f: &HirFunction,
-        facts: &OwnershipFacts,
-    ) -> MovedLocals {
-        let destructors: HashSet<TypeId> = TypeIndices::compute(program)
-            .destructors
-            .keys()
-            .copied()
-            .collect();
+    /// `collect_moved_out` over one function, under the tables the pass
+    /// computes for `program`.
+    pub(super) fn moved_locals_of(program: &HirProgram, f: &HirFunction) -> MovedLocals {
         let rebound_locals = axle_hir::collect_binding_writes(&f.body).locals;
-        let strings = OwnedStringProducers::build(program);
-        let callees = CalleeVerdicts::new(program, HashSet::new());
-        collect_moved_out(
-            &f.body,
-            CallMoves {
-                facts,
-                results: ResultProofs {
-                    ownership: facts,
-                    strings: &strings,
-                    callees: &callees,
-                },
-                handle_classes: &program.stdlib_handle_teardowns,
-            },
-            TeardownFacts {
-                destructors: &destructors,
-                rebound_locals: &rebound_locals,
-            },
-        )
+        with_program_tables(program, |tables| tables.moved_locals(f, &rebound_locals))
     }
 
     /// The locals the body moves out, whichever way.
-    pub(super) fn moved_out_of(
-        program: &HirProgram,
-        f: &HirFunction,
-        facts: &OwnershipFacts,
-    ) -> HashSet<LocalId> {
-        moved_locals_of(program, f, facts).all
+    pub(super) fn moved_out_of(program: &HirProgram, f: &HirFunction) -> HashSet<LocalId> {
+        moved_locals_of(program, f).all
     }
 }
 
 #[cfg(test)]
 mod ctor_arg_tests {
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-
     use super::support::moved_out_of;
     use super::*;
     use crate::tests;
@@ -577,7 +543,6 @@ fn main() : i32 {
     fn test_collect_moved_out_moves_a_buffer_parked_by_a_constructor() {
         let hir =
             tests::analyze_code(PARKED_IN_A_CTOR_FIELD).expect("the guard program must compile");
-        let facts = OwnershipFacts::build(&hir);
         let main = hir
             .functions
             .iter()
@@ -587,7 +552,7 @@ fn main() : i32 {
         binding.visit_block(&main.body);
         let buf = binding.local.expect("`a` is bound to a `new i64[4]`");
         assert!(
-            moved_out_of(&hir, main, &facts).contains(&buf),
+            moved_out_of(&hir, main).contains(&buf),
             "the constructor parks `a` in `self.data`, so `a` is moved out"
         );
     }
@@ -625,14 +590,13 @@ fn main() : i32 {
 }
 ";
         let hir = tests::analyze_code(src).expect("the guard program must compile");
-        let facts = OwnershipFacts::build(&hir);
         let main = hir
             .functions
             .iter()
             .find(|f| f.name == "main")
             .expect("the guard program declares `main`");
         assert!(
-            moved_out_of(&hir, main, &facts).is_empty(),
+            moved_out_of(&hir, main).is_empty(),
             "no teardown runs for a rebound object, so neither buffer is moved"
         );
     }
@@ -641,7 +605,6 @@ fn main() : i32 {
 #[cfg(test)]
 mod call_site_tests {
     use axle_hir::HirNodeId;
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
     use axle_sema_kernel::ownership::decide::DepartureKind;
 
     use super::support::{moved_locals_of, moved_out_of};
@@ -651,13 +614,12 @@ mod call_site_tests {
     /// gives away, in the function's own local order.
     fn moved_out_names(source: &str, function: &str) -> Vec<String> {
         let program = tests::analyze_code_uninlined(source);
-        let facts = OwnershipFacts::build(&program);
         let f = program
             .functions
             .iter()
             .find(|f| f.name == function)
             .expect("the fixture declares the function");
-        let moved = moved_out_of(&program, f, &facts);
+        let moved = moved_out_of(&program, f);
         f.locals
             .iter()
             .filter(|local| moved.contains(&local.id))
@@ -669,13 +631,12 @@ mod call_site_tests {
     /// argument of a call on a statement's spine, in the function's own order.
     fn rebindable_names(source: &str, function: &str) -> Vec<String> {
         let program = tests::analyze_code_uninlined(source);
-        let facts = OwnershipFacts::build(&program);
         let f = program
             .functions
             .iter()
             .find(|f| f.name == function)
             .expect("the fixture declares the function");
-        let moved = moved_locals_of(&program, f, &facts);
+        let moved = moved_locals_of(&program, f);
         f.locals
             .iter()
             .filter(|local| moved.rebindable.contains(&local.id))
@@ -889,7 +850,6 @@ fn readPeeker() : i64 {
     /// leaves the frame, when it leaves one way.
     fn departure_of(source: &str, function: &str, name: &str) -> Option<DepartureKind<HirNodeId>> {
         let program = tests::analyze_code_uninlined(source);
-        let facts = OwnershipFacts::build(&program);
         let f = program
             .functions
             .iter()
@@ -900,7 +860,7 @@ fn readPeeker() : i64 {
             .iter()
             .find(|local| local.name == name)
             .expect("the fixture declares the local");
-        moved_locals_of(&program, f, &facts).kinds.sole(local.id)
+        moved_locals_of(&program, f).kinds.sole(local.id)
     }
 
     #[test]

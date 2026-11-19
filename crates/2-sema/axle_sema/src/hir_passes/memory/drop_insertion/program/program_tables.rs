@@ -6,17 +6,26 @@
 //! them once under a shared borrow of the program and hands each body a
 //! [`ProgramTables`] of references.
 //!
+//! The readings built from several tables at once — how a call's arguments
+//! leave, what a callee's result hands over, which locals a body moves out —
+//! are methods here, so the walker and the unit tests that read them build each
+//! one the same way.
+//!
 //! Entry: every table is frozen before the first body is rewritten. Exit: a
 //! `Copy` bundle of borrows, so building one walker per function costs no clone.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirTypeDef, TypeId};
+use axle_hir::{FunctionId, HirFunction, HirTypeDef, LocalId, TypeId};
 
-use super::callee_returns::TraitDispatch;
+use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::closure_env::ClosureEnvDrop;
 use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
+use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
+use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
+    collect_moved_out, MovedLocals, TeardownFacts,
+};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
@@ -81,4 +90,38 @@ pub(in super::super) struct ProgramTables<'a> {
     /// What decides whether an awaited value is the awaiter's — see
     /// `walk::walker::Walker::awaited`.
     pub(in super::super) results: ResultProofs<'a>,
+}
+
+impl<'a> ProgramTables<'a> {
+    /// Which arguments of a call leave the caller, under these tables.
+    pub(in super::super) fn call_moves(&self) -> CallMoves<'a> {
+        CallMoves {
+            facts: self.exit_retention.facts,
+            results: self.results,
+            handle_classes: self.handle_teardowns,
+        }
+    }
+
+    /// What a callee's result hands its caller, under these tables.
+    pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'a> {
+        CalleeReturns {
+            facts: self.exit_retention.facts,
+            proven: self.returns_owned_fresh,
+            dispatch: self.trait_dispatch,
+        }
+    }
+
+    /// The locals `f` moves out of their scope, `rebound_locals` being the ones
+    /// its body writes after their declaration.
+    pub(in super::super) fn moved_locals(
+        &self,
+        f: &HirFunction,
+        rebound_locals: &HashSet<LocalId>,
+    ) -> MovedLocals {
+        let teardown = TeardownFacts {
+            destructors: self.destructors,
+            rebound_locals,
+        };
+        collect_moved_out(&f.body, self.call_moves(), teardown)
+    }
 }

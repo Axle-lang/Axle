@@ -5,6 +5,9 @@
 //! the pass builds its walker from one through [`Walker::for_function`] — the
 //! construction the pass itself uses. A second copy of it would be a second
 //! model of the pass's state, and it drifts the way any duplicated fact does.
+//!
+//! A test over a real front-end program reads the tables the pass computes for
+//! it, through [`with_program_tables`], rather than assembling them by hand.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,6 +25,7 @@ use super::elements::owned_array_producers::OwnedArrayProducers;
 use super::fields::field_plan::FieldPlan;
 use super::program::callee_returns::TraitDispatch;
 use super::program::closure_env::ClosureEnvDrop;
+use super::program::program_facts::ProgramFacts;
 use super::program::program_tables::ProgramTables;
 use super::program::returns_fresh::ReturnedStorage;
 use super::unwind::unwind_reach::Raised;
@@ -150,6 +154,16 @@ impl Fixture {
             },
         )
     }
+}
+
+/// Lend `body` the [`ProgramTables`] the pass computes for `program`, built by
+/// [`ProgramFacts::of`] as the driver builds them.
+pub(super) fn with_program_tables<R>(
+    program: &HirProgram,
+    body: impl FnOnce(ProgramTables<'_>) -> R,
+) -> R {
+    let facts = ProgramFacts::of(program);
+    body(facts.tables(&program.types, &program.stdlib_handle_teardowns))
 }
 
 /// Hand `body` a bare walker and return the diagnostics it recorded.

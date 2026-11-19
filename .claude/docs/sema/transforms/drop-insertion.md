@@ -84,7 +84,11 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   decision `synth_dtor` wrote the destructors from (`crates/2-sema/axle_sema/src/hir_builder/synth_dtor/field_payloads.rs`).
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
 - `walk/walker.rs` holds the per-function state the pass threads; `walk/for_function.rs`
-  builds it.
+  builds it. The readings it assembles from several program tables — which arguments a
+  call moves, what a callee's result hands over, which locals a body moves out — are
+  methods of `ProgramTables`, and a unit test over a real program reads them from the
+  tables the pass computes (`test_support::with_program_tables`), never from tables it
+  rebuilt.
 - The frames of the open blocks, the loop bodies and the `try` bodies live in the
   kernel's `ExitFrames` (`Walker::exits`). The walk opens and closes a frame per block
   and enters a region per loop and per `try`; every exit asks the frames for its list,
