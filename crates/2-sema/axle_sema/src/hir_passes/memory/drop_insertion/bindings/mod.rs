@@ -30,3 +30,4 @@ pub(super) mod sole_use_temps;
 pub(super) mod split_store;
 pub(super) mod surrendered_scrutinees;
 pub(super) mod transferred;
+pub(super) mod value_positions;

@@ -25,7 +25,7 @@ const ALL_KEPT_AT: [KeptAt; 7] = [
     KeptAt::Unmodelled,
 ];
 
-const ALL_LEAKS: [LeakReason; 10] = [
+const ALL_LEAKS: [LeakReason; 12] = [
     LeakReason::ReceiverParked,
     LeakReason::ReceiverUnread,
     LeakReason::OpenTraitSlot,
@@ -36,6 +36,8 @@ const ALL_LEAKS: [LeakReason; 10] = [
     LeakReason::DisplacedStoreUnplaced,
     LeakReason::FieldWrittenOffSpine,
     LeakReason::DisplacedOwnerUnproven,
+    LeakReason::StoredOffTheDeclaringBlock,
+    LeakReason::UnnamedTemporary,
 ];
 
 /// Breaks the build when `LeakReason` gains a variant [`ALL_LEAKS`] does not
@@ -52,6 +54,8 @@ fn all_leaks_is_exhaustive(reason: LeakReason) {
         | LeakReason::DisplacedValueShared
         | LeakReason::DisplacedStoreUnplaced
         | LeakReason::FieldWrittenOffSpine
-        | LeakReason::DisplacedOwnerUnproven => {}
+        | LeakReason::DisplacedOwnerUnproven
+        | LeakReason::StoredOffTheDeclaringBlock
+        | LeakReason::UnnamedTemporary => {}
     }
 }

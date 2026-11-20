@@ -26,6 +26,8 @@ pub enum ReleaseOwner<L, T> {
     Field,
     /// A holder the departure proves without naming.
     HandedOn,
+    /// The `drop` the program writes, where it is written.
+    Dropped,
     /// The last drop of a counted object.
     Counted,
     /// The store that displaces the value: it releases what it ended, once the
@@ -125,6 +127,14 @@ pub enum LeakReason {
     /// be that value, or the reclaim has no release for its kind. Leaving it
     /// costs a leak where a guess could cost a double free.
     DisplacedOwnerUnproven,
+    /// The value is written into a name under a branch or a loop, where a
+    /// release at the name's exit would also run on the paths that skipped
+    /// the store, over a value the name does not own there.
+    StoredOffTheDeclaringBlock,
+    /// An array buffer built where it is read — lent to a call that does not
+    /// keep it, or read for one value — that no name holds: there is nothing
+    /// to file its release against.
+    UnnamedTemporary,
 }
 
 /// Why a site is refused rather than answered.

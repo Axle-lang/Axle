@@ -77,6 +77,9 @@ pub enum DepartureKind<T> {
     /// receives a returned value, a handler that receives a thrown one, a place
     /// the frame does not reclaim.
     HandedOn,
+    /// Released by a `drop` the program writes, where it is written rather
+    /// than at the frame's exit.
+    Dropped,
     /// Shared under a count: the last drop releases.
     Counted,
     /// Returned by a join, the frame releasing after it.

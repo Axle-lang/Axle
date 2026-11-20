@@ -63,21 +63,18 @@ impl SiteDecisions {
         }
     }
 
-    /// The sites whose decision is a refusal.
-    pub(in super::super) fn unproven(&self) -> Vec<HirNodeId> {
+    /// The sites whose decision is a refusal or a declared leak, with that
+    /// verdict.
+    pub(in super::super) fn unanswered(&self) -> Vec<(HirNodeId, &SiteOwner)> {
         self.table
             .iter()
-            .filter(|(_, decision)| decision.is_unproven())
-            .map(|(site, _)| *site)
-            .collect()
-    }
-
-    /// The sites declared to be left unreleased.
-    pub(in super::super) fn leaked(&self) -> Vec<HirNodeId> {
-        self.table
-            .iter()
-            .filter(|(_, decision)| matches!(decision.normal, ReleaseOwner::Leaked { .. }))
-            .map(|(site, _)| *site)
+            .filter(|(_, decision)| {
+                matches!(
+                    decision.normal,
+                    ReleaseOwner::Leaked { .. } | ReleaseOwner::Unproven { .. }
+                )
+            })
+            .map(|(site, decision)| (*site, &decision.normal))
             .collect()
     }
 
@@ -105,6 +102,7 @@ pub(in super::super) fn exits_owed_by(owner: &SiteOwner) -> Option<ExitPaths> {
         | ReleaseOwner::Field
         | ReleaseOwner::StoreReclaims
         | ReleaseOwner::HandedOn
+        | ReleaseOwner::Dropped
         | ReleaseOwner::Counted
         | ReleaseOwner::TierReclaims { .. }
         | ReleaseOwner::Leaked { .. }
@@ -183,7 +181,12 @@ mod tests {
         let mut decisions = SiteDecisions::default();
         let _ = decisions.file(LEAKED, decide(&leaking()));
         let _ = decisions.file(FILED, decide(&tier_site(ReclaimingTier::ArenaRewind)));
-        assert_eq!(decisions.leaked(), vec![LEAKED]);
+        let unanswered: Vec<HirNodeId> = decisions
+            .unanswered()
+            .into_iter()
+            .map(|(site, _)| site)
+            .collect();
+        assert_eq!(unanswered, vec![LEAKED]);
         let closed = decisions.close([LEAKED, FILED]);
         assert!(closed.missing.is_empty());
         assert!(closed.refused.is_empty());

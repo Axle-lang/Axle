@@ -203,7 +203,7 @@ bare `let c = b` matching no provenance would miss the ledger and double-release
 | Entry binding of a solely-owned `own` parameter | `ByType` | the provenance is the convention: `own` transferred the object and `sole_owned_params` proved this body hands it on to no one |
 | `let o = await f;` | `ByType` | when `f`'s launch is proven to hand its value over, the proof a `let o = target(args)` is released under; a target that may return an alias leaves `o` to its real owner |
 | `let m = make()` | `ByType` | when `make` provably returns a fresh owned object (`returns_owned_fresh`); a returned alias (`return this`) is excluded here and skipped at the `Return` site |
-| Bare `new T()` still on the heap | `ByType`, only when the escape stamp says confined | a confined allocation is a `HeapAlloc` too, so reading the shape leaks confined ones and double-frees escaping ones; an unproven stamp is an internal error |
+| Bare `new T()` still on the heap | `ByType` at the exits the site's decision names (`SiteDecisions::exits_owed`): every exit for a confined or outliving object, the normal exits only for an escape to joined tasks, none for one that leaves | the decision, not the shape, says who releases it: a confined allocation is a `HeapAlloc` too, so reading the shape leaks confined ones and double-frees escaping ones; an unproven stamp is an internal error |
 
 ## How a release statement is shaped
 
@@ -301,25 +301,39 @@ the table which exits release the binding (`SiteDecisions::exits_owed`).
 |---|---|---|
 | escape verdict `Confined`, `OutlivesItsSlot` | no departure: the frame keeps it | `Frame`, every exit |
 | escape verdict `EscapesToJoinedTasks` | `Join` | `FrameAfterJoin`, normal exits only |
-| escape verdict `Escapes`, nothing finer | `HandedOn`, every path | `HandedOn`: nothing here releases |
-| `bindings/moved_out` (`DepartureKinds`) | `OwnParam`, `Launch`, `Field`, `Container` | `Callee`, `Task`, `Field`, `Container` |
-| `bindings/drop_flags` | the same kind, `Conditional { flag }` | `FrameFlagged`: the flag settles it |
-| `bindings/departing` | the same kind, `FromStatement` | `Frame` until the statement |
+| escape verdict `Escapes`, a door `bindings/departure_kinds` records | that kind | its owner, below |
+| escape verdict `Escapes`, no door recorded | no departure | `Unproven { NoRuleClaimed }`: an internal error at the allocation |
+| a call or constructor that keeps an argument, a launch, a store into a field, a slot or through a pointer, an aggregate literal | `OwnParam`, `Launch`, `Field`, `Container` | `Callee`, `Task`, `Field`, `Container` |
+| a `return`, a body's value, a `throw`, a constructor that may park its receiver | `HandedOn` | `HandedOn`: the caller, the handler or the parking place releases |
+| a `drop` | `Dropped` | `Dropped`: the `drop` releases, where it is written |
+| `share x` | `Counted` | `Counted` |
+| several of these on one binding | `HandedOn` | `HandedOn`: each door hands it to a holder, and no single kind names which |
+| `bindings/drop_flags` | the same kind, `Conditional { flag }`; `HandedOn` when no door is recorded, the flag proving one | `FrameFlagged`: the flag settles it |
+| `bindings/departing` | the same kind, `FromStatement`; `HandedOn` when no door is recorded, the statement proving one | `Frame` until the statement |
 | escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
 | a `share new` initialiser | `Counted` | `Counted` |
 | a stack object with a destructor, a branch of confined objects | none | `Frame` |
 | a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |
 | a heap array buffer a `let` binds | confined, or `Escapes` when the body moves the binding out | as an object |
-| a heap object or buffer read in place (an argument, a returned value, a branch arm) | the escape verdict; a buffer: `HandedOn` | `Frame` for a confined object, else `HandedOn` or `Leaked` |
+| a heap object read in place (an argument, a returned or stored value, a branch arm) | the escape verdict, and the door its position records (`bindings/value_positions`), or the departures of the name it is written into | as a bound object |
+| a heap object or buffer written into a parameter's name | none: the entry binding that name is given holds it; a store under a branch or a loop files `Leaks { StoredOffTheDeclaringBlock }` itself (`bindings/caller_owned_params`) | `Frame`, or `Leaked` |
+| a heap buffer read in place | written into a name that stays: none; with no position: `Leaks { UnnamedTemporary }`; else the door its position records | `Frame`, `Leaked`, or that door's owner |
 
 The flag key is the owning binding, not the flag local: the flag is a local the walk mints
 after the declaration, so a decision taken at the declaration cannot name it, and
 `bindings::drop_flags` still files and declares the flag. The flag local itself belongs to the
 value: `DropFlags` keys it by the backing it was minted for, and every name reaching that
 backing reads it (`Walker::flag_of`, through `ReleaseLedger::resolve` for a key filed before a
-merge). A binding that leaves by two
-different ways states a hand-over it does not name (`HandedOn`), because the pre-walk does
-not tell the paths apart.
+merge).
+
+Where a value goes is read once, off the position it is written in
+(`bindings::value_positions`): a door out of the frame, or a local it is written into, through
+casts, branch arms, block tails, `??`, `*&` and the arguments a call's result may be.
+`bindings::departure_kinds` gives each local the doors its reads reach, and every door of a
+local its value is written into, to a fixpoint. A local that leaves by no recorded door states
+none; it is never read as handed on, and an escaping site that states none is the kernel's
+refusal. `AXLE_OWNERSHIP_AUDIT=1` lists every refused and every declared-leak site, one line
+each, with its span and reason.
 
 A site is decided once; a second filing is an internal error with the allocation's span.
 

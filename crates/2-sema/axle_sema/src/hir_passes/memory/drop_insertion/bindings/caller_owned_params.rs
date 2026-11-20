@@ -17,7 +17,8 @@
 //! handed-over result. A store under a branch or a loop leaves the binding on
 //! the caller's backing — a release at the exit would free the caller's value
 //! on the path that skipped the store — so its value leaks, which is the side
-//! to be wrong on.
+//! to be wrong on, and an allocation stored there is filed as that declared
+//! leak.
 //!
 //! A parameter the body hands on in any form (returns it, parks it, passes it
 //! to a retaining callee, drops it) gets no entry binding: the receiver of that
@@ -32,11 +33,13 @@ use axle_hir::{
     collect_binding_writes, naming, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
     HirStmtKind, HirVariableDecl, LocalId, NodeBuilder,
 };
+use axle_sema_kernel::ownership::decide::LeakReason;
 
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::{
     captured_by_body, EntryBindings, MatchOverParam, RetargetedParam,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
+use crate::hir_passes::memory::drop_insertion::decision::facts::leaked_site;
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -140,6 +143,8 @@ impl Walker<'_> {
             return;
         }
         let Some(site) = self.rearm_site(local, StoreReach::DeclaringBlock) else {
+            let left = leaked_site(LeakReason::StoredOffTheDeclaringBlock);
+            self.file_stored_allocation(value, &left);
             return;
         };
         let name = RearmedName::StoredName {

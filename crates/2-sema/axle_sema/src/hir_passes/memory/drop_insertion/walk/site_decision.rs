@@ -13,7 +13,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     AllocEscape, HirExpr, HirExprKind, HirFunction, HirNodeId, HirVariableDecl, LocalId,
 };
-use axle_sema_kernel::ownership::decide::{decide, DepartureKind, Filed, LeakReason};
+use axle_sema_kernel::ownership::decide::{decide, Filed, LeakReason};
 
 use super::walker::Walker;
 use crate::error::SemanticError;
@@ -65,10 +65,7 @@ impl Walker<'_> {
             site,
             escape,
             handover: self.handover_of(binding, flag),
-            kind: self
-                .departure_kinds
-                .sole(binding)
-                .unwrap_or(DepartureKind::HandedOn),
+            departures: self.departures.of_binding(binding),
         }
     }
 
@@ -137,6 +134,18 @@ impl Walker<'_> {
         self.file_displaced_store(DisplacedStore::of(store), &facts);
     }
 
+    /// File `facts` for the allocation `value` stores, when it is a heap
+    /// allocation: the store that settles where it goes is its decision.
+    pub(in super::super) fn file_stored_allocation(&mut self, value: &HirExpr, facts: &SiteFacts) {
+        let allocation = value.peel_casts();
+        match SiteTier::of(allocation) {
+            Some(SiteTier::HeapObject { .. } | SiteTier::HeapBuffer) => {
+                self.file_site_decision(allocation.id, facts, allocation.span);
+            }
+            Some(SiteTier::Frame | SiteTier::Arena | SiteTier::Counted) | None => {}
+        }
+    }
+
     /// File the decision of a value the frame owns: a stack object, or what a
     /// branch of confined objects yields. `init` is the declaration's
     /// initialiser, seen through the widening casts that name the same storage.
@@ -175,18 +184,23 @@ impl Walker<'_> {
             if self.decisions.get(site.id).is_some() {
                 continue;
             }
-            if let Some(facts) = site.residual() {
+            if let Some(facts) = site.residual(&self.departures.in_place(site.id)) {
                 self.file_site_decision(site.id, &facts, site.span);
             }
         }
-        release_audit::report_decisions(f, &self.decisions);
         let store_spans: HashMap<HirNodeId, Span> = stores
             .iter()
             .map(|store| (store.node, store.span))
             .collect();
+        let spans = sites.spans();
+        let every_span: HashMap<HirNodeId, Span> = spans
+            .iter()
+            .chain(&store_spans)
+            .map(|(id, span)| (*id, *span))
+            .collect();
+        release_audit::report_decisions(f, &self.decisions, &every_span);
         let closed = mem::take(&mut self.decisions)
             .close(sites.ids().into_iter().chain(store_spans.keys().copied()));
-        let spans = sites.spans();
         for id in closed.missing {
             if let Some(span) = spans.get(&id) {
                 self.errors

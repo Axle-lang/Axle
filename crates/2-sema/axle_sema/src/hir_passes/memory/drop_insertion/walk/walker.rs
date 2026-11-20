@@ -36,7 +36,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departing::{
     DepartingLocals, DepartureWatch,
 };
-use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::DepartureKinds;
+use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::BodyDepartures;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::DropFlags;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
@@ -216,9 +216,9 @@ pub(in super::super) struct Walker<'a> {
     /// carries once its declaration is walked (`bindings::drop_flags`). A local
     /// with a flag is answered there, never by `rebindable_moves`.
     pub(in super::super) drop_flags: DropFlags,
-    /// How each local leaves the frame, as the pre-walk proved it
-    /// (`bindings::moved_out`), read when a site states where its value goes.
-    pub(in super::super) departure_kinds: DepartureKinds,
+    /// Where each value of the untouched body goes (`bindings::departure_kinds`),
+    /// read when a site states its departure.
+    pub(in super::super) departures: BodyDepartures,
     /// The decision of each allocation site the walk has reached, filed where
     /// the site's binding is declared.
     pub(in super::super) decisions: SiteDecisions,

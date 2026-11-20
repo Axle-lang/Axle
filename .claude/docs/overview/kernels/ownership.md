@@ -474,9 +474,15 @@ departs the frame — and `decide` answers one owner for the normal path and, wh
 the constructor may raise, one for the raising path.
 
 `DepartureKind::HandedOn` is a departure proved without naming the holder: a returned
-value, a thrown one, a place the frame does not reclaim. `DepartureReach::FromStatement`
+value, a thrown one, a place the frame does not reclaim. It is stated only by a producer
+that proved it; a value nobody records a door for states no departure, and an escaping one
+is refused. `DepartureKind::Dropped` is a `drop` the program writes, which releases the value
+where it is written (`ReleaseOwner::Dropped`). `DepartureReach::FromStatement`
 is a departure at a statement of the frame's own block, the frame owning the value until
-it. `LeakReason::EscapeUnproven` is the declared leak of a site no escape verdict reached.
+it. `LeakReason::EscapeUnproven` is the declared leak of a site no escape verdict reached;
+`StoredOffTheDeclaringBlock` the value written into a name under a branch or a loop, where
+the name's exit release would also run on the paths that skipped the store; `UnnamedTemporary`
+an array buffer built where it is read that no name holds.
 
 `ReleaseOwner::TierReclaims { tier: ReclaimingTier }` is the owner of storage whose tier
 hands the bytes back whole: `FrameSlot` (popped with the frame) and `ArenaRewind`. It is
@@ -493,7 +499,7 @@ sequence are two rules for one value.
 | a value a store displaces (`Escape::Displaced`), `None` | `StoreReclaims`; a departure or a declared leak answers as for an allocation |
 | `None`, confined or outlives its slot | `Frame` |
 | `None`, escapes | `Unproven { NoRuleClaimed }` |
-| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it |
+| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`, `Dropped`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it |
 | `Exclusive { flag, arms }` | each arm decided as a conditional departure; the shared owner when every arm agrees (transfers all leave `FrameFlagged`), else `Unproven { MixedArms }` |
 | `Stacked`, two or more on one path | `Unproven { TwoRulesClaimed }` |
 

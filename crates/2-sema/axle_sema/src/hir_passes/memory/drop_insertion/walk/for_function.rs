@@ -33,6 +33,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::departing::{
     DepartingInputs, DepartingLocals, DepartureWatch,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::BodyDepartures;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::{DropFlags, FlagInputs};
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Departures;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
@@ -101,7 +102,6 @@ impl<'a> Walker<'a> {
             all: mut moved_out,
             rebindable: rebindable_moves,
             flaggable: flaggable_moves,
-            kinds: departure_kinds,
         } = tables.moved_locals(f, &rebound_locals);
         let taken_along = withheld_through_results(&f.body, tables.callee_returns(), &moved_out);
         moved_out.extend(taken_along);
@@ -230,7 +230,7 @@ impl<'a> Walker<'a> {
             call_moves,
             rebindable_moves,
             drop_flags,
-            departure_kinds,
+            departures: BodyDepartures::of(f, tables.position_facts()),
             decisions: SiteDecisions::default(),
             departing,
             departure_watch: DepartureWatch::default(),

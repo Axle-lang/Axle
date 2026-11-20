@@ -25,6 +25,8 @@ use axle_hir::{
     LocalId, ParamId, PassId, Reason, Stamped, TypeId, UnaryOp, UnwindCleanups,
 };
 
+use axle_sema_kernel::ownership::decide::Refusal;
+
 use super::driver::run;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use crate::error::SemanticError;
@@ -1263,13 +1265,23 @@ fn test_async_fn_confined_heap_alloc_registers_scope_exit_cleanup() {
 }
 
 /// A **stamped-escaping** allocation is not registered: some other owner
-/// frees it, and registering it too would double-free.
+/// frees it, and registering it too would double-free. Here nothing in the
+/// body says which owner — the stamp was written by hand onto a binding that
+/// goes nowhere — so the site is refused at the allocation rather than read as
+/// handed on.
 #[test]
 fn test_sync_fn_escaping_heap_alloc_is_not_registered() {
     let mut prog = bare_heap_alloc_program(AllocEscape::Escapes);
     let mut errors = Vec::new();
     run_analysed(&mut prog, &mut errors);
-    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    assert_eq!(
+        errors.len(),
+        1,
+        "the unaccounted escape is refused: {errors:?}"
+    );
+    let refused =
+        SemanticError::allocation_release_refused(Refusal::NoRuleClaimed.describe(), sp());
+    assert_eq!(errors[0].message, refused.message);
     assert!(
         !has_drop_owned_object(&prog),
         "an escaping allocation is released by whoever it escaped to: {:?}",

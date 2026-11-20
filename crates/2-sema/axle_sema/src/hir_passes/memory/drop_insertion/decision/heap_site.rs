@@ -1,10 +1,17 @@
 //! The facts of an allocation on the heap, from the producers that prove them.
 //!
 //! The escape stamp says whether the value leaves its frame. For a value that
-//! does, `bindings::moved_out` says where it goes, `bindings::drop_flags`
+//! does, `bindings::departure_kinds` says where it goes, `bindings::drop_flags`
 //! whether it goes on some paths only and `bindings::departing` whether it goes
 //! at a statement of its own block. A value that stays states no departure: the
 //! frame owns it, whatever else the body does with its name.
+//!
+//! A value that leaves with no recorded departure states none either, and the
+//! kernel refuses it: "nobody says where it goes" is never read as "someone
+//! else releases it". The two producers that prove a departure happens without
+//! naming its door — a flag minted for some paths, a statement the value leaves
+//! through — state it handed on, and so do several recorded doors, which no
+//! single kind names.
 
 use axle_hir::{AllocEscape, HirNodeId, LocalId};
 use axle_sema_kernel::ownership::decide::{
@@ -14,6 +21,7 @@ use axle_sema_kernel::ownership::decide::{
 
 use super::table::exits_owed_by;
 use super::{SiteDecision, SiteFacts};
+use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::RecordedDepartures;
 
 /// On which paths a value that leaves its frame goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,19 +46,24 @@ pub(in super::super) struct HeapSite {
     pub(in super::super) escape: AllocEscape,
     /// On which paths the value leaves, when it does.
     pub(in super::super) handover: Handover,
-    /// Where the value goes, when it does.
-    pub(in super::super) kind: DepartureKind<HirNodeId>,
+    /// What the producers recorded of where the value goes.
+    pub(in super::super) departures: RecordedDepartures,
 }
 
 impl HeapSite {
-    /// An allocation read in place, with no binding to guard: a branch arm,
-    /// whose value leaves on every path when it leaves at all.
-    pub(in super::super) fn arm(site: HirNodeId, escape: AllocEscape) -> Self {
+    /// An allocation read in place, with no binding to guard — an argument, a
+    /// returned or stored value, a branch arm — whose value leaves on every
+    /// path when it leaves at all, by what its position recorded.
+    pub(in super::super) fn in_place(
+        site: HirNodeId,
+        escape: AllocEscape,
+        departures: RecordedDepartures,
+    ) -> Self {
         Self {
             site,
             escape,
             handover: Handover::Always,
-            kind: DepartureKind::HandedOn,
+            departures,
         }
     }
 
@@ -66,7 +79,7 @@ impl HeapSite {
                     reach: DepartureReach::Always,
                 }),
             ),
-            AllocEscape::Escapes => (Escape::Escapes, Departures::One(self.departure())),
+            AllocEscape::Escapes => (Escape::Escapes, self.escaping_departures()),
             AllocEscape::Unproven => (Escape::Escapes, self.unproven_departures()),
         };
         SiteFacts {
@@ -87,41 +100,63 @@ impl HeapSite {
         exits_owed_by(&self.decision().normal).is_some()
     }
 
-    fn departure(&self) -> Departure<LocalId, HirNodeId> {
-        let reach = match self.handover {
-            Handover::Conditional { flag } => DepartureReach::Conditional { flag },
-            Handover::LaterInBlock => DepartureReach::FromStatement,
-            Handover::Always => DepartureReach::Always,
-        };
-        Departure {
-            kind: self.kind.clone(),
-            reach,
+    /// The departure the producers proved, or none: the kernel answers an
+    /// escaping value that departs nowhere with its refusal.
+    fn escaping_departures(&self) -> Departures<LocalId, HirNodeId> {
+        match self.departure() {
+            Some(departure) => Departures::One(departure),
+            None => Departures::None,
         }
     }
 
     /// A site no escape verdict reached has no proof of where it goes, so it is
     /// a declared leak; a refinement the producers did prove still stands.
     fn unproven_departures(&self) -> Departures<LocalId, HirNodeId> {
+        let declared_leak = Departure {
+            kind: DepartureKind::Leaks {
+                reason: LeakReason::EscapeUnproven,
+            },
+            reach: DepartureReach::Always,
+        };
         match self.handover {
             Handover::Conditional { .. } | Handover::LaterInBlock => {
-                Departures::One(self.departure())
+                Departures::One(self.departure().unwrap_or(declared_leak))
             }
-            Handover::Always => Departures::One(Departure {
-                kind: DepartureKind::Leaks {
-                    reason: LeakReason::EscapeUnproven,
-                },
-                reach: DepartureReach::Always,
-            }),
+            Handover::Always => Departures::One(declared_leak),
+        }
+    }
+
+    fn departure(&self) -> Option<Departure<LocalId, HirNodeId>> {
+        let reach = match self.handover {
+            Handover::Conditional { flag } => DepartureReach::Conditional { flag },
+            Handover::LaterInBlock => DepartureReach::FromStatement,
+            Handover::Always => DepartureReach::Always,
+        };
+        Some(Departure {
+            kind: self.stated_kind()?,
+            reach,
+        })
+    }
+
+    /// The door the value leaves by, as far as a producer proved one.
+    fn stated_kind(&self) -> Option<DepartureKind<HirNodeId>> {
+        match (&self.departures, self.handover) {
+            (RecordedDepartures::One(kind), _) => Some(kind.clone()),
+            (RecordedDepartures::Several, _)
+            | (
+                RecordedDepartures::Unrecorded,
+                Handover::Conditional { .. } | Handover::LaterInBlock,
+            ) => Some(DepartureKind::HandedOn),
+            (RecordedDepartures::Unrecorded, Handover::Always) => None,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_sema_kernel::ownership::decide::ReleaseOwner;
+    use axle_sema_kernel::ownership::decide::{Refusal, ReleaseOwner};
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::decision::table::exits_owed_by;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
     const SITE: HirNodeId = HirNodeId::new(7);
@@ -132,7 +167,7 @@ mod tests {
             site: SITE,
             escape,
             handover,
-            kind: DepartureKind::OwnParam,
+            departures: RecordedDepartures::One(DepartureKind::OwnParam),
         }
     }
 
@@ -193,26 +228,59 @@ mod tests {
     #[test]
     fn test_heap_site_a_launch_departure_names_the_task() {
         let mut launched = site(AllocEscape::Escapes, Handover::Always);
-        launched.kind = DepartureKind::Launch;
+        launched.departures = RecordedDepartures::One(DepartureKind::Launch);
         assert_eq!(launched.decision().normal, ReleaseOwner::Task);
     }
 
+    /// An escape nobody records a door for is the kernel's refusal, never a
+    /// hand-over to a holder nobody named.
     #[test]
-    fn test_heap_site_an_escape_nobody_names_is_handed_on_not_the_frames() {
-        let escaped = HeapSite::arm(SITE, AllocEscape::Escapes);
-        let decision = escaped.decision();
+    fn test_heap_site_an_escape_with_no_recorded_departure_is_refused() {
+        let escaped =
+            HeapSite::in_place(SITE, AllocEscape::Escapes, RecordedDepartures::Unrecorded);
+        assert_eq!(escaped.facts().departures, Departures::None);
+        assert_eq!(
+            escaped.decision().normal,
+            ReleaseOwner::Unproven {
+                reason: Refusal::NoRuleClaimed
+            }
+        );
+    }
+
+    #[test]
+    fn test_heap_site_several_recorded_doors_hand_the_value_on() {
+        let mut several = site(AllocEscape::Escapes, Handover::Always);
+        several.departures = RecordedDepartures::Several;
+        let decision = several.decision();
         assert_eq!(decision.normal, ReleaseOwner::HandedOn);
         assert_eq!(exits_owed_by(&decision.normal), None);
     }
 
+    /// The statement a departing binding leaves through proves a departure
+    /// without naming its door: the frame owns the value until it.
+    #[test]
+    fn test_heap_site_a_departure_at_a_statement_with_no_recorded_door_is_the_frames_until_it() {
+        let mut departing = site(AllocEscape::Escapes, Handover::LaterInBlock);
+        departing.departures = RecordedDepartures::Unrecorded;
+        assert_eq!(departing.decision().normal, ReleaseOwner::Frame);
+    }
+
     #[test]
     fn test_heap_site_without_an_escape_verdict_is_a_declared_leak() {
-        let unproven = HeapSite::arm(SITE, AllocEscape::Unproven);
+        let declared = ReleaseOwner::Leaked {
+            reason: LeakReason::EscapeUnproven,
+        };
+        let unproven =
+            HeapSite::in_place(SITE, AllocEscape::Unproven, RecordedDepartures::Unrecorded);
+        assert_eq!(unproven.decision().normal, declared);
+        let mut flagged = site(
+            AllocEscape::Unproven,
+            Handover::Conditional { flag: BINDING },
+        );
+        flagged.departures = RecordedDepartures::Unrecorded;
         assert_eq!(
-            unproven.decision().normal,
-            ReleaseOwner::Leaked {
-                reason: LeakReason::EscapeUnproven
-            }
+            flagged.decision().normal,
+            ReleaseOwner::FrameFlagged { flag: BINDING }
         );
     }
 }

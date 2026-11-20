@@ -55,9 +55,21 @@ impl CallMoves<'_> {
         c.args
             .iter()
             .enumerate()
-            .filter(|(index, arg)| self.call_keeps_arg(call, &c.target, *index, &arg.ty))
+            .filter(|(index, _)| self.keeps_argument(call, *index))
             .filter_map(|(index, arg)| arg.peel_to_local().map(|local| (index, local)))
             .collect()
+    }
+
+    /// `true` when `call` keeps its argument at `index` past the call, whatever
+    /// that argument is; `false` when `call` is not a call or has no such
+    /// argument.
+    pub(in super::super) fn keeps_argument(&self, call: &HirExpr, index: usize) -> bool {
+        let HirExprKind::Call(c) = &call.kind else {
+            return false;
+        };
+        c.args
+            .get(index)
+            .is_some_and(|arg| self.call_keeps_arg(call, &c.target, index, &arg.ty))
     }
 
     /// The call nodes on the spine of `expr` ([`Self::spine_moves`]).

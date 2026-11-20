@@ -243,6 +243,22 @@ fn test_decide_handed_on_names_its_reach() {
     assert_eq!(conditionally.normal, Owner::FrameFlagged { flag: FLAG });
 }
 
+/// A `drop` the program writes is the release on the paths it runs on; on the
+/// others the frame still owes it, behind the flag that says which ran.
+#[test]
+fn test_decide_dropped_names_the_drop_or_the_flag() {
+    let always_dropped = decide(&site(Escape::Escapes, vec![always(DepartureKind::Dropped)]));
+    assert_eq!(always_dropped.normal, Owner::Dropped);
+    let dropped_on_some_paths = decide(&site(
+        Escape::Escapes,
+        vec![conditional(DepartureKind::Dropped)],
+    ));
+    assert_eq!(
+        dropped_on_some_paths.normal,
+        Owner::FrameFlagged { flag: FLAG }
+    );
+}
+
 #[test]
 fn test_decide_join_counted_and_declared_leak_answer_by_kind() {
     let join = decide(&site(
@@ -276,6 +292,7 @@ fn departure_kinds() -> Vec<DepartureKind<&'static str>> {
         DepartureKind::Container,
         DepartureKind::Field,
         DepartureKind::HandedOn,
+        DepartureKind::Dropped,
         DepartureKind::Counted,
         DepartureKind::Join { join: JOIN },
     ];
@@ -305,7 +322,8 @@ fn arm_key(kind: &DepartureKind<&'static str>) -> String {
         | DepartureKind::OwnParam
         | DepartureKind::Container
         | DepartureKind::Field
-        | DepartureKind::HandedOn => "flagged".to_string(),
+        | DepartureKind::HandedOn
+        | DepartureKind::Dropped => "flagged".to_string(),
         other => format!("{other:?}"),
     }
 }

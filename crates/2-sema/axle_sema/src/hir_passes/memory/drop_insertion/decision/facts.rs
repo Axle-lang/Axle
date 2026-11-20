@@ -49,14 +49,13 @@ pub(in super::super) fn tier_site(tier: ReclaimingTier) -> SiteFacts {
     }
 }
 
-/// A buffer read in place that leaves its frame: whatever receives it owns its
-/// release, and nothing here names which.
-pub(in super::super) fn handed_on_site() -> SiteFacts {
+/// An allocation left unreleased, for `reason`.
+pub(in super::super) fn leaked_site(reason: LeakReason) -> SiteFacts {
     SiteFacts {
         escape: Escape::Escapes,
         constructor: ConstructorRaising::CannotRaise,
         departures: Departures::One(Departure {
-            kind: DepartureKind::HandedOn,
+            kind: DepartureKind::Leaks { reason },
             reach: DepartureReach::Always,
         }),
     }

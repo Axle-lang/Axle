@@ -26,6 +26,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
     collect_moved_out, MovedLocals, TeardownFacts,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
@@ -99,6 +100,14 @@ impl<'a> ProgramTables<'a> {
             facts: self.exit_retention.facts,
             results: self.results,
             handle_classes: self.handle_teardowns,
+        }
+    }
+
+    /// What a value's position is read against, under these tables.
+    pub(in super::super) fn position_facts(&self) -> PositionFacts<'a> {
+        PositionFacts {
+            calls: self.call_moves(),
+            results: self.callee_returns(),
         }
     }
 

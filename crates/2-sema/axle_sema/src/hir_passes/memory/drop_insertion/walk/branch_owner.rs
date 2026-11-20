@@ -101,7 +101,12 @@ impl Walker<'_> {
             HirExprKind::NullLiteral => ArmStorage::Nothing,
             HirExprKind::StackAlloc(alloc) => ArmStorage::Stack(alloc.ty),
             HirExprKind::HeapAlloc(alloc)
-                if HeapSite::arm(arm.id, alloc.escape).frame_releases() =>
+                if HeapSite::in_place(
+                    arm.id,
+                    alloc.escape,
+                    self.departures.in_place(arm.id).departures(),
+                )
+                .frame_releases() =>
             {
                 ArmStorage::Heap
             }

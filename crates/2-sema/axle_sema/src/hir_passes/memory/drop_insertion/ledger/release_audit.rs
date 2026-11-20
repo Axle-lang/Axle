@@ -28,10 +28,12 @@
 //! for a body that acquired storage nobody decided about; one stderr line per
 //! body that left something open when the audit is on, and nothing otherwise.
 
+use std::collections::HashMap;
 use std::env;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use axle_hir::HirFunction;
+use axle_diagnostics::Span;
+use axle_hir::{HirFunction, HirNodeId};
 use axle_sema_kernel::ownership::Closed;
 
 use super::release::Backed;
@@ -93,25 +95,26 @@ pub(in super::super) fn report(f: &HirFunction, closed: Closed<Backed>) {
     );
 }
 
-/// Report the sites of one body whose decision is a refusal or a declared leak,
-/// when the audit is on.
-pub(in super::super) fn report_decisions(f: &HirFunction, decisions: &SiteDecisions) {
+/// Report each site of one body whose decision is a refusal or a declared
+/// leak, with the verdict and where the site is, when the audit is on.
+///
+/// One line per site, so the list of declared leaks is the list a reader of a
+/// whole program counts and sorts by reason.
+pub(in super::super) fn report_decisions(
+    f: &HirFunction,
+    decisions: &SiteDecisions,
+    spans: &HashMap<HirNodeId, Span>,
+) {
     if !enabled() {
         return;
     }
-    let unproven = decisions.unproven();
-    let leaked = decisions.leaked();
-    if unproven.is_empty() && leaked.is_empty() {
-        return;
+    for (site, owner) in decisions.unanswered() {
+        let at = spans.get(&site).map_or_else(
+            || format!("{site:?}"),
+            |span| format!("{span} in {:?}", span.source()),
+        );
+        eprintln!("[own] `{}` leaves the site at {at}: {owner:?}", f.name);
     }
-    eprintln!(
-        "[own] `{}` decides {} sites unproven, {} leaked; unproven={:?} leaked={:?}",
-        f.name,
-        unproven.len(),
-        leaked.len(),
-        unproven,
-        leaked,
-    );
 }
 
 /// Report a field the plan proves sole-held and releases by its type, on a

@@ -15,9 +15,10 @@
 //! Entry: the body as `drop_insertion` receives it. Exit: each site with the
 //! tier it was routed to and whether a `let` binds it. A site whose tier
 //! reclaims it, a counted site, and a heap site read in place (an argument, a
-//! returned value, a branch arm) are decided by [`AllocationSite::residual`];
-//! a heap site a `let` binds is decided by the walk's declaration handling, and
-//! stays open when that handling files nothing for it.
+//! returned value, a branch arm) are decided by [`AllocationSite::residual`],
+//! the last from what its position recorded of where it goes; a heap site a
+//! `let` binds is decided by the walk's declaration handling, and stays open
+//! when that handling files nothing for it.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -26,12 +27,15 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     AllocEscape, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind,
 };
-use axle_sema_kernel::ownership::decide::ReclaimingTier;
+use axle_sema_kernel::ownership::decide::{LeakReason, ReclaimingTier};
 
-use super::facts::{counted_site, handed_on_site, tier_site};
+use super::facts::{counted_site, leaked_site, tier_site};
 use super::heap_site::HeapSite;
 use super::SiteFacts;
 use crate::hir_analyses::alloc_routing::array_buffer_strategy;
+use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::{
+    InPlace, RecordedDepartures,
+};
 
 /// Where an allocation lives, as far as its release is concerned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,15 +80,37 @@ pub(in super::super) struct AllocationSite {
 impl AllocationSite {
     /// The facts of a site whose verdict the tier or the position fixes, or
     /// `None` when a producer owes the proof: a heap site a `let` binds.
-    pub(in super::super) fn residual(&self) -> Option<SiteFacts> {
+    ///
+    /// `in_place` is what the site's position recorded of where its value
+    /// goes. A value written into a parameter's name is the frame's through the
+    /// entry binding that name is given, whatever the stamp says of the slot; a
+    /// store that binding cannot release files its own verdict first. A buffer
+    /// carries no stamp: written into a name that stays, it is the frame's as a
+    /// bound buffer is; with no position at all no name holds it, a declared
+    /// leak; anywhere else it leaves by what its position recorded.
+    pub(in super::super) fn residual(&self, in_place: &InPlace) -> Option<SiteFacts> {
+        let in_frame = || HeapSite::in_place(self.id, AllocEscape::Confined, in_place.departures());
         match (self.tier, self.position) {
             (SiteTier::Frame, _) => Some(tier_site(ReclaimingTier::FrameSlot)),
             (SiteTier::Arena, _) => Some(tier_site(ReclaimingTier::ArenaRewind)),
             (SiteTier::Counted, _) => Some(counted_site()),
-            (SiteTier::HeapObject { escape }, SitePosition::InPlace) => {
-                Some(HeapSite::arm(self.id, escape).facts())
+            (SiteTier::HeapObject { .. } | SiteTier::HeapBuffer, SitePosition::InPlace)
+                if *in_place == InPlace::WrittenIntoParameter =>
+            {
+                Some(in_frame().facts())
             }
-            (SiteTier::HeapBuffer, SitePosition::InPlace) => Some(handed_on_site()),
+            (SiteTier::HeapObject { escape }, SitePosition::InPlace) => {
+                Some(HeapSite::in_place(self.id, escape, in_place.departures()).facts())
+            }
+            (SiteTier::HeapBuffer, SitePosition::InPlace) => match in_place {
+                InPlace::Unplaced => Some(leaked_site(LeakReason::UnnamedTemporary)),
+                InPlace::WrittenInto(RecordedDepartures::Unrecorded) => Some(in_frame().facts()),
+                InPlace::Departs(_) | InPlace::WrittenInto(_) | InPlace::WrittenIntoParameter => {
+                    let leaving =
+                        HeapSite::in_place(self.id, AllocEscape::Escapes, in_place.departures());
+                    Some(leaving.facts())
+                }
+            },
             (SiteTier::HeapObject { .. } | SiteTier::HeapBuffer, SitePosition::Bound) => None,
         }
     }
@@ -242,10 +268,15 @@ fn take(own n : Node) : i32 { return n.v; }
         let heap = SiteTier::HeapObject {
             escape: AllocEscape::Escapes,
         };
-        assert!(site(heap, SitePosition::Bound).residual().is_none());
-        assert!(site(heap, SitePosition::InPlace).residual().is_some());
+        let unplaced = InPlace::Unplaced;
+        assert!(site(heap, SitePosition::Bound)
+            .residual(&unplaced)
+            .is_none());
+        assert!(site(heap, SitePosition::InPlace)
+            .residual(&unplaced)
+            .is_some());
         assert!(site(SiteTier::HeapBuffer, SitePosition::Bound)
-            .residual()
+            .residual(&unplaced)
             .is_none());
     }
 
@@ -253,7 +284,7 @@ fn take(own n : Node) : i32 { return n.v; }
     fn test_sites_each_tier_that_reclaims_states_its_own_owner() {
         let owner = |tier| {
             let facts = site(tier, SitePosition::InPlace)
-                .residual()
+                .residual(&InPlace::Unplaced)
                 .expect("a tier decides its own site");
             decide(&facts).normal
         };

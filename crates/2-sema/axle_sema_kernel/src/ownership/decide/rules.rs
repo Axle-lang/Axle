@@ -98,6 +98,7 @@ fn departure_owner<L: Clone, T: Clone>(departure: &Departure<L, T>) -> ReleaseOw
         DepartureKind::Container => on_reach(&departure.reach, ReleaseOwner::Container),
         DepartureKind::Field => on_reach(&departure.reach, ReleaseOwner::Field),
         DepartureKind::HandedOn => on_reach(&departure.reach, ReleaseOwner::HandedOn),
+        DepartureKind::Dropped => on_reach(&departure.reach, ReleaseOwner::Dropped),
     }
 }
 
