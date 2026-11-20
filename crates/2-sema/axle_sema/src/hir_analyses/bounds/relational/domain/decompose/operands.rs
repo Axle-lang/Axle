@@ -8,6 +8,8 @@
 
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, ParamId};
 
+use axle_sema_kernel::relational::Extremum;
+
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
 /// Map a comparison / assignment operand to an affine `term + off` — the shape
@@ -96,15 +98,6 @@ pub(crate) fn quotient_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Te
     }
 }
 
-/// Which extremum a selection computes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Selection {
-    /// Below both operands.
-    Min,
-    /// Above both operands.
-    Max,
-}
-
 /// A ternary that selects an extremum **of its own comparison's operands**,
 /// as `(then_arm, else_arm, which)`.
 ///
@@ -126,7 +119,7 @@ pub(crate) enum Selection {
 pub(crate) fn selection_operands(
     e: &HirExpr,
     recv: Option<ParamId>,
-) -> Option<(&HirExpr, &HirExpr, Selection)> {
+) -> Option<(&HirExpr, &HirExpr, Extremum)> {
     let HirExprKind::Ternary(c) = &e.kind else {
         return None;
     };
@@ -141,10 +134,10 @@ pub(crate) fn selection_operands(
     // other one. Anything else (an unrelated condition, a mismatched pair, an
     // equality test) names no extremum.
     let kind = match (cmp.op, then_is_lhs, then_is_rhs) {
-        (CmpOp::Less | CmpOp::LessEq, true, _) => Selection::Min,
-        (CmpOp::Less | CmpOp::LessEq, _, true) => Selection::Max,
-        (CmpOp::Greater | CmpOp::GreaterEq, true, _) => Selection::Max,
-        (CmpOp::Greater | CmpOp::GreaterEq, _, true) => Selection::Min,
+        (CmpOp::Less | CmpOp::LessEq, true, _) => Extremum::Min,
+        (CmpOp::Less | CmpOp::LessEq, _, true) => Extremum::Max,
+        (CmpOp::Greater | CmpOp::GreaterEq, true, _) => Extremum::Max,
+        (CmpOp::Greater | CmpOp::GreaterEq, _, true) => Extremum::Min,
         _ => return None,
     };
     Some((&c.then_expr, &c.else_expr, kind))

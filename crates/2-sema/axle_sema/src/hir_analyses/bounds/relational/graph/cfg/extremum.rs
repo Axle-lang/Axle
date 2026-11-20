@@ -12,14 +12,14 @@
 
 use axle_hir::HirExpr;
 
-use axle_sema_kernel::relational::DiffKey;
+use axle_sema_kernel::relational::{Clamp, DiffKey, Extremum};
 
 use super::Cfg;
 use crate::hir_analyses::relational::domain::decompose::{
-    operand_affine, selection_operands, ExtremumCall, Selection,
+    operand_affine, selection_operands, ExtremumCall,
 };
 use crate::hir_analyses::relational::domain::terms::Term;
-use crate::hir_analyses::relational::graph::cfg_types::{ClampRec, SelectionRec};
+use crate::hir_analyses::relational::graph::cfg_types::SelectionRec;
 
 impl Cfg<'_> {
     /// Seed what `target = rhs` proves when `rhs` is a minimum or a maximum
@@ -45,7 +45,7 @@ impl Cfg<'_> {
         &mut self,
         target: Term,
         (then_arm, else_arm): (&HirExpr, &HirExpr),
-        kind: Selection,
+        kind: Extremum,
     ) {
         let pair = (
             operand_affine(then_arm, self.receiver),
@@ -69,10 +69,10 @@ impl Cfg<'_> {
     /// The edge one operand gives the selection's result: a minimum is at most
     /// the operand, a maximum at least. An offset whose negation overflows
     /// gives nothing.
-    fn bound_by_operand(&mut self, kind: Selection, target: u32, operand: u32, offset: i128) {
+    fn bound_by_operand(&mut self, kind: Extremum, target: u32, operand: u32, offset: i128) {
         match kind {
-            Selection::Min => self.assume_edge(DiffKey::new(target, operand), offset),
-            Selection::Max => {
+            Extremum::Min => self.assume_edge(DiffKey::new(target, operand), offset),
+            Extremum::Max => {
                 if let Some(floor) = offset.checked_neg() {
                     self.assume_edge(DiffKey::new(operand, target), floor);
                 }
@@ -84,12 +84,12 @@ impl Cfg<'_> {
     /// make the floor `>= min(ao, bo)`, a different (and unneeded) fact.
     fn record_bare_selection(
         &mut self,
-        kind: Selection,
+        kind: Extremum,
         target: u32,
         then_arm: (u32, i128),
         else_arm: (u32, i128),
     ) {
-        if let (Selection::Min, (then_arm, 0), (else_arm, 0)) = (kind, then_arm, else_arm) {
+        if let (Extremum::Min, (then_arm, 0), (else_arm, 0)) = (kind, then_arm, else_arm) {
             self.cur.selections.push(SelectionRec {
                 target,
                 then_arm,
@@ -141,7 +141,7 @@ impl Cfg<'_> {
                 if let Some((operand_key, operand_offset)) =
                     self.affine_key_other_than(target, operand)
                 {
-                    self.cur.clamps.push(ClampRec {
+                    self.cur.clamps.push(Clamp {
                         target: target_key,
                         operand: operand_key,
                         operand_offset,
@@ -309,7 +309,7 @@ mod tests {
                     && c.operand_offset == -1
                     && c.bound == 0
                     && c.bound_offset == 0
-                    && c.outer == Selection::Max
+                    && c.outer == Extremum::Max
             });
         assert!(recorded);
         assert!(

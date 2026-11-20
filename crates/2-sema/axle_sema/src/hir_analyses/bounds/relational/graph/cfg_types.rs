@@ -8,11 +8,10 @@
 use axle_common::IntKind;
 use axle_hir::HirNodeId;
 
-use axle_sema_kernel::relational::{DiffKey, MaxBound};
+use axle_sema_kernel::relational::{Clamp, DiffKey, MaxBound};
 
 use super::record::PendingRec;
 use crate::hir_analyses::relational::container::grow::GrowRec;
-use crate::hir_analyses::relational::domain::decompose::Selection;
 use crate::hir_analyses::relational::domain::terms::Term;
 
 /// What one argument of a resolved call contributes to the entry-fact query and
@@ -161,31 +160,6 @@ pub(crate) struct SelectionRec {
     pub(crate) else_arm: u32,
 }
 
-/// A recognised clamp `target = max(min(.., X), B)` or `target = min(max(.., X), B)`
-/// — one candidate operand `X` of the inner call and the outer call's other
-/// operand `B`, as [`Payload::clamps`] carries them.
-///
-/// The inner call alone bounds `target` on one side only where `B` does not
-/// get in the way: `max(min(v, X), B)` is at most `X` when `X >= B`, and is `B`
-/// when `X < B`. So the bound waits for the solved state to order the two.
-#[derive(Clone, Copy)]
-pub(crate) struct ClampRec {
-    /// The key of the clamp's result.
-    pub(crate) target: u32,
-    /// The key of `X`'s term; `X` is `operand + operand_offset`.
-    pub(crate) operand: u32,
-    /// The constant offset of `X`.
-    pub(crate) operand_offset: i128,
-    /// The key of `B`'s term; `B` is `bound + bound_offset`.
-    pub(crate) bound: u32,
-    /// The constant offset of `B`.
-    pub(crate) bound_offset: i128,
-    /// The extremum the **outer** call takes: [`Selection::Max`] concludes
-    /// `target <= X` once `B <= X`, [`Selection::Min`] concludes `target >= X`
-    /// once `X <= B`.
-    pub(crate) outer: Selection,
-}
-
 /// The caller-local keys for one field of a call's receiver.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FieldKeys {
@@ -270,8 +244,9 @@ pub(crate) struct Payload {
     /// Recognised clamps (`min` / `max` nested in each other): the solver adds
     /// the bound of each **iff** it proves the clamp's operand and its other
     /// bound ordered the way the bound needs. The unconditional half is seeded
-    /// directly, as for [`Self::selections`].
-    pub(crate) clamps: Vec<ClampRec>,
+    /// directly, as for [`Self::selections`]. `max(min(v, X), B)` is at most `X`
+    /// only when `X >= B`, so the bound waits for the solved state to order them.
+    pub(crate) clamps: Vec<Clamp>,
 }
 
 impl Payload {

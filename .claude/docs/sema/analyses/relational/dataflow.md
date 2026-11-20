@@ -216,7 +216,12 @@ seam may not hold.
 | `close_products` | `target = base * k + c`, `k >= 1`, `c >= 0` | `target >= base + c >= 0` | `base >= 0`, **and** a constant ceiling on `base` |
 
 `close_masks`, `close_selections`, `close_clamps`, `close_quotients` and
-`close_products` live in `invariant/consume.rs`. The upper half of a minimum
+`close_products` live in `invariant/consume.rs`, and each only wires one record
+kind to a kernel engine: `bound_mask`, `floor_extremum`, `bound_clamp`,
+`bound_quotient` and `scale_bound` (`axle_sema_kernel::relational`). The engine
+checks the premise and stores the edges, or refuses and stores nothing; its
+verdict is traced under `AXLE_REL_TRACE`. The capacity grow is the same kind of
+transfer, `grown_edges`, wired by `container::grow`. The upper half of a minimum
 comes from the CFG builder's own recognition (see `close_selections` below).
 
 ### `close_fields`

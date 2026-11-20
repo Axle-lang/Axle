@@ -381,7 +381,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43890  (309 fichiers)
+  hir_analyses/                            43801  (309 fichiers)
     mod.rs                                   146
     schedule.rs                              443
     schedule_bounds.rs                       132
@@ -419,7 +419,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                19205  (124 fichiers)
+    bounds/                                19116  (124 fichiers)
       bounds_dom.rs                          406
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -463,16 +463,16 @@ src/
           tests.rs                           793  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          13734  (87 fichiers)
+      relational/                          13645  (87 fichiers)
         methods.rs                            69
         mod.rs                               107
         run.rs                               258
         test_support.rs                      308  [test]
-        trace.rs                             303  [test]
-        container/                          1539  (8 fichiers)
+        trace.rs                             319  [test]
+        container/                          1525  (8 fichiers)
           bare_term.rs                        26
           field_write.rs                     104
-          grow.rs                            313
+          grow.rs                            299
           grow_precondition.rs               358
           mod.rs                              23
           positivity.rs                      264
@@ -487,15 +487,15 @@ src/
           read_solved.rs                     327
           units.rs                           229
           width_stamp.rs                     124
-        domain/                              878  (7 fichiers)
-          decompose.rs                        28
+        domain/                              870  (7 fichiers)
+          decompose.rs                        27
           mod.rs                              12
           terms.rs                           242
           ty_facts.rs                         53
-          decompose/                         543  (3 fichiers)
+          decompose/                         536  (3 fichiers)
             conditions.rs                    130
             extremum.rs                       54
-            operands.rs                      359
+            operands.rs                      352
         fault/                              1863  (16 fichiers)
           fault_summary.rs                   148
           mod.rs                              12
@@ -515,9 +515,9 @@ src/
             entry.rs                         130
             mod.rs                            43
             receiver.rs                       52
-        graph/                              2960  (16 fichiers)
+        graph/                              2935  (16 fichiers)
           cfg.rs                             411
-          cfg_types.rs                       298
+          cfg_types.rs                       273
           extract.rs                         413
           field_barrier.rs                   221
           mod.rs                              16
@@ -548,10 +548,10 @@ src/
             keys.rs                          131
             propose.rs                       249
             sites.rs                         138
-        invariant/                          1773  (15 fichiers)
+        invariant/                          1731  (15 fichiers)
           class_derivation.rs                167
           class_invariant.rs                  74
-          consume.rs                         193
+          consume.rs                         151
           edge_fields.rs                      60
           external_write.rs                  110
           field_mutation.rs                  102

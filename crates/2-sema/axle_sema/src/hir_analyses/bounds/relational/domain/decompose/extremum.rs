@@ -10,7 +10,7 @@
 
 use axle_hir::{HirExpr, HirExprKind, IntExtremum};
 
-use super::operands::Selection;
+use axle_sema_kernel::relational::Extremum;
 
 /// A `min` / `max` call whose two operands are free of writes.
 pub(crate) struct ExtremumCall<'a> {
@@ -19,7 +19,7 @@ pub(crate) struct ExtremumCall<'a> {
     /// The second argument.
     pub(crate) rhs: &'a HirExpr,
     /// Whether the call picks the smaller or the larger operand.
-    pub(crate) kind: Selection,
+    pub(crate) kind: Extremum,
 }
 
 impl<'a> ExtremumCall<'a> {
@@ -31,8 +31,8 @@ impl<'a> ExtremumCall<'a> {
             return None;
         };
         let kind = match call.effect.int_extremum()? {
-            IntExtremum::Min => Selection::Min,
-            IntExtremum::Max => Selection::Max,
+            IntExtremum::Min => Extremum::Min,
+            IntExtremum::Max => Extremum::Max,
         };
         let [lhs, rhs] = call.args.as_slice() else {
             return None;
@@ -86,11 +86,11 @@ mod tests {
         let max = call(Some(IntExtremum::Max), vec![local(0), local(1)]);
         assert!(matches!(
             ExtremumCall::of(&min).map(|c| c.kind),
-            Some(Selection::Min)
+            Some(Extremum::Min)
         ));
         assert!(matches!(
             ExtremumCall::of(&max).map(|c| c.kind),
-            Some(Selection::Max)
+            Some(Extremum::Max)
         ));
     }
 

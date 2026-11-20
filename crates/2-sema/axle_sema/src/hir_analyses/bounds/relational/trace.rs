@@ -50,7 +50,7 @@ pub(super) use rel_trace;
 use axle_hir::HirNodeId;
 
 use axle_sema_kernel::bounds::{Obligation, Verdict};
-use axle_sema_kernel::relational::ScaleOutcome;
+use axle_sema_kernel::relational::{Gate, ScaleOutcome};
 
 use crate::hir_analyses::relational::invariant::{InvEdge, Refusal};
 
@@ -214,6 +214,22 @@ impl Premise {
 /// apart.
 pub(super) fn product_gate(target: u32, base: u32, k: i128, c: i128, outcome: ScaleOutcome) {
     rel_trace!("product k{target} = k{base}*{k}+{c} => {outcome:?}");
+}
+
+/// The recognised shape a gated transfer bounds, named in its trace line.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum GatedShape {
+    Mask,
+    Quotient,
+    Extremum,
+    Clamp,
+}
+
+/// Trace one gated transfer's verdict. A refused premise stores nothing and
+/// leaves the access checked, which reads exactly like a shape never
+/// recognised; the verdict is what tells them apart.
+pub(super) fn gated(shape: GatedShape, target: u32, gate: Gate) {
+    rel_trace!("{shape:?} k{target} => {gate:?}");
 }
 
 /// Trace how many whole-program candidates were proposed — loop invariants whose

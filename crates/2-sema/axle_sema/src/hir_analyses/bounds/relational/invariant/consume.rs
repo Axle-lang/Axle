@@ -12,27 +12,31 @@
 //!
 //! # Soundness
 //! Every edge produced here is a fact the invariant / a proven-nonneg local /
-//! two's-complement AND genuinely establishes. [`close_masks`] is the one
-//! conditional step: it adds the AND bound *only* when the current state proves
-//! the mask field non-negative, so an unbounded `while(true)` probe with no
-//! capacity guard (where `mask ≥ 0` is not provable) contributes nothing and the
-//! access keeps its check. Adding only true lower/upper bounds can never turn a
-//! genuinely out-of-bounds access into an elided one.
+//! a recognised shape genuinely establishes. The shapes (masks, quotients,
+//! extrema, clamps, products) are the kernel's premise-gated transfers: each
+//! adds its bound *only* when the current state proves its premise, so an
+//! unbounded `while(true)` probe with no capacity guard (where `mask ≥ 0` is not
+//! provable) contributes nothing and the access keeps its check. This module
+//! decides which records reach them and traces each verdict. Adding only true
+//! lower/upper bounds can never turn a genuinely out-of-bounds access into an
+//! elided one.
 
 use std::collections::HashSet;
 
 use axle_common::limits;
 use axle_hir::LocalId;
 
-use axle_sema_kernel::relational::{query_diff, scale_bound, tighten, Dbc, DiffKey, MaxBound};
+use axle_sema_kernel::relational::{
+    bound_clamp, bound_mask, bound_quotient, floor_extremum, scale_bound, Clamp, Dbc, DiffKey,
+    MaxBound,
+};
 
 use super::InvEdge;
-use crate::hir_analyses::relational::domain::decompose::Selection;
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Term};
 use crate::hir_analyses::relational::graph::cfg_types::{
-    ClampRec, MaskRec, ProductRec, QuotientRec, SelectionRec,
+    MaskRec, ProductRec, QuotientRec, SelectionRec,
 };
-use crate::hir_analyses::relational::trace;
+use crate::hir_analyses::relational::trace::{self, GatedShape};
 
 /// The class invariant as keyed difference edges over a method's keymap. Only an
 /// edge whose *both* terms the method already interned is kept — an invariant
@@ -70,98 +74,52 @@ pub(crate) fn nonneg_edges(keys: &KeyMap, nonneg: &HashSet<LocalId>) -> Vec<(Dif
         .collect()
 }
 
-/// Materialise the bound a masked index proves — `slot = X & M` gives
-/// `0 ≤ slot ≤ M` — but **only** when the current state proves `M ≥ 0`
-/// (`0 − M ≤ 0`). If it cannot (an unbounded probe with no capacity guard),
-/// nothing is added and the access keeps its check. The difference-domain
-/// analogue of the `range` pass's `m >= 0` literal-mask guard.
+/// Bound each masked index `slot = X & M` into `[0, M]` where the state proves
+/// `M >= 0` ([`bound_mask`]). An unbounded probe with no capacity guard proves
+/// nothing, and the access keeps its check.
 ///
 /// `M` is either operand of the AND, and it need not be the field itself: a mask
 /// copied into a local (`let m = self.mask`) carries `m >= 0` through the copy's
 /// equality edge, and that edge dies with a rebind of the field, so a stale alias
-/// severs the chain rather than outliving it. This is the one conditional step in
-/// the module — it adds nothing unless the premise holds.
+/// severs the chain rather than outliving it.
 pub(crate) fn close_masks(d: &mut Dbc, masks: &[MaskRec]) {
     for m in masks {
-        if query_diff(d, 0, m.mask, limits::REL_MAX_HOPS) <= 0 {
-            tighten(d, DiffKey::new(m.slot, m.mask), 0); // slot − mask ≤ 0
-            tighten(d, DiffKey::new(0, m.slot), 0); // 0 − slot ≤ 0  (slot ≥ 0)
-        }
+        let gate = bound_mask(d, m.slot, m.mask, limits::REL_MAX_HOPS);
+        trace::gated(GatedShape::Mask, m.slot, gate);
     }
 }
 
-/// Materialise the bound a quotient proves — `target = (base + off) / k` (`k ≥ 1`)
-/// gives `0 ≤ target ≤ base + off` — but **only** when the current state proves
-/// the dividend non-negative (`base + off ≥ 0`, i.e. `0 − base ≤ off`). Integer
-/// division truncates toward zero, so for a negative dividend `q / k ≥ q` and the
-/// `target ≤ base + off` upper bound is false; withholding it there keeps the
-/// access checked. Mirrors [`close_masks`] — the sift-up `parent = (i − 1) / 2`
-/// under a loop guard `i ≥ 1` gets `parent ≤ i − 1 < i` and `parent ≥ 0`.
+/// Bound each quotient `target = (base + off) / k` into `[0, base + off]` where
+/// the state proves the dividend non-negative ([`bound_quotient`]): the sift-up
+/// `parent = (i - 1) / 2` under a loop guard `i >= 1` gets `parent < i`.
 pub(crate) fn close_quotients(d: &mut Dbc, quotients: &[QuotientRec]) {
     for q in quotients {
-        // dividend `base + offset ≥ 0`  ⟺  `0 − base ≤ offset`.
-        if query_diff(d, 0, q.base, limits::REL_MAX_HOPS) <= q.offset {
-            tighten(d, DiffKey::new(q.target, q.base), q.offset); // target − base ≤ offset
-            tighten(d, DiffKey::new(0, q.target), 0); // 0 − target ≤ 0  (target ≥ 0)
-        }
+        let gate = bound_quotient(d, q.target, q.base, q.offset, limits::REL_MAX_HOPS);
+        trace::gated(GatedShape::Quotient, q.target, gate);
     }
 }
 
-/// Materialise the floor a minimum proves — `target = a < b ? a : b` is `>= 0`
-/// when **both** operands are — but only where the current state proves both.
-/// One non-negative operand is not enough: the minimum is the *other* one
-/// whenever that one is smaller, so a single floor would be a claim about a
-/// value the selection may never take. Mirrors [`close_masks`] and
-/// [`close_quotients`] — it adds nothing unless the premise holds.
+/// Floor each recognised minimum or maximum at zero where the state proves both
+/// arms non-negative ([`floor_extremum`]).
 ///
 /// The matching upper edges are unconditional, so the CFG builder pushes them
 /// straight onto the node's assume set from the same recognition
 /// (`decompose::selection_operands`); this is the half that needs the solved
-/// state, which is why the rule is split across the two modules.
+/// state.
 pub(crate) fn close_selections(d: &mut Dbc, selections: &[SelectionRec]) {
     for s in selections {
-        if query_diff(d, 0, s.then_arm, limits::REL_MAX_HOPS) <= 0
-            && query_diff(d, 0, s.else_arm, limits::REL_MAX_HOPS) <= 0
-        {
-            tighten(d, DiffKey::new(0, s.target), 0); // 0 − target ≤ 0  (target ≥ 0)
-        }
+        let gate = floor_extremum(d, s.target, s.then_arm, s.else_arm, limits::REL_MAX_HOPS);
+        trace::gated(GatedShape::Extremum, s.target, gate);
     }
 }
 
-/// Materialise the bound a clamp proves — `max(min(v, X), B)` is `X` when
-/// `B <= X` and `B` otherwise, so `target <= X` holds only where the state
-/// orders them; `min(max(v, X), B)` mirrors it with `target >= X` once
-/// `X <= B`. Each half is the one the outer call does *not* already give
-/// unconditionally, which the CFG builder seeds straight onto the node.
-///
-/// The ordering is read off the solved state, so a clamp whose bounds the state
-/// cannot compare adds nothing and the access keeps its check. An offset
-/// difference that overflows leaves the premise unproven.
-pub(crate) fn close_clamps(d: &mut Dbc, clamps: &[ClampRec]) {
-    for c in clamps {
-        match c.outer {
-            Selection::Max => {
-                // `B <= X`  ⟺  `bound − operand <= operand_offset − bound_offset`.
-                let Some(gap) = c.operand_offset.checked_sub(c.bound_offset) else {
-                    continue;
-                };
-                if query_diff(d, c.bound, c.operand, limits::REL_MAX_HOPS) <= gap {
-                    tighten(d, DiffKey::new(c.target, c.operand), c.operand_offset);
-                }
-            }
-            Selection::Min => {
-                // `X <= B`  ⟺  `operand − bound <= bound_offset − operand_offset`.
-                let (Some(gap), Some(floor)) = (
-                    c.bound_offset.checked_sub(c.operand_offset),
-                    c.operand_offset.checked_neg(),
-                ) else {
-                    continue;
-                };
-                if query_diff(d, c.operand, c.bound, limits::REL_MAX_HOPS) <= gap {
-                    tighten(d, DiffKey::new(c.operand, c.target), floor);
-                }
-            }
-        }
+/// Add each clamp's conditional half where the state orders its two bounds
+/// ([`bound_clamp`]). The half the outer call gives unconditionally is seeded by
+/// the CFG builder.
+pub(crate) fn close_clamps(d: &mut Dbc, clamps: &[Clamp]) {
+    for &clamp in clamps {
+        let gate = bound_clamp(d, clamp, limits::REL_MAX_HOPS);
+        trace::gated(GatedShape::Clamp, clamp.target, gate);
     }
 }
 

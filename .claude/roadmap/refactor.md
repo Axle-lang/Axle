@@ -2777,34 +2777,3 @@ Les rapports de la revue ne sont pas versionnés ; ce tableau est la liste de tr
 **Garde** : `axle_internal_lint`, `check_release_filed_through_one_door.sh`, et la passe complète.
 
 **Taille** : M.
-
-### §758 — Cinq transferts du domaine relationnel vivent dans sema au lieu du noyau 🟡
-
-Cinq fonctions de `hir_analyses::bounds::relational` sont de l'algèbre pure sur des clés `u32` :
-elles ne lisent ni le HIR ni un `Term`, seulement un `Dbc` et des enregistrements de clés. Leur
-voisine `close_products` délègue déjà à `axle_sema_kernel::relational::scale_bound`, qui porte la
-prémisse et l'arithmétique ; ces cinq-là sont restées de l'autre côté.
-
-| Fonction | Où | Transfert |
-|---|---|---|
-| `close_masks` | `invariant/consume.rs` | `m ≥ 0` ⟹ `slot = x & m` vérifie `0 ≤ slot ≤ m` |
-| `close_quotients` | `invariant/consume.rs` | `base + off ≥ 0` ⟹ `0 ≤ (base + off) / k ≤ base + off` |
-| `close_selections` | `invariant/consume.rs` | les deux bras `≥ 0` ⟹ le min / max `≥ 0` |
-| `close_clamps` | `invariant/consume.rs` | bornes ordonnées ⟹ `clamp(v, X, B) ≤ X` (ou `≥ X`) |
-| `grow_edges` | `container/grow.rs` | `cap ≥ 1` et `cap' = cap · k` ⟹ tout `t ≤ cap` devient `t < cap'` |
-
-**Piste.** Un moteur `#[must_use]` par transfert dans `axle_sema_kernel::relational`, qui refuse
-sans rien modifier quand sa prémisse n'est pas prouvée, avec ses tests unitaires ; sema garde la
-reconnaissance (`MaskRec`, `QuotientRec`, `SelectionRec`, `ClampRec`, `GrowFact`) et la trace. Les
-enregistrements ne contiennent que des clés et des constantes ; `Selection` est un min / max que le
-noyau peut porter tel quel.
-
-**Vu et laissé en place.** `meet_states_closing` et `widen_states` délèguent déjà au noyau
-(`meet_pinned`, `widen_pinned`) ; les `query_diff` de `read_solved`, `fault_lower/guard` et
-`whole_program/{propose,sites,fixpoint}` sont des lectures de politique ; le point fixe à la main
-de `effects/purity.rs` est voulu (mise à jour en place, documentée).
-
-**Garde** : IR brut identique sur les benchs et `compile_pass` ; `bench_ir_floor` ; les tests
-`relational_*_ir` existants ; les tests unitaires de chaque moteur.
-
-**Taille** : M.
