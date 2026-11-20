@@ -2438,7 +2438,13 @@ non par archive : `axle_stdlib` embarque `polling`, `ring`, `rustls` et `axle_re
 dont les arêtes vers `std` ne sont pas les siennes. Rien ne bouge avant la dernière
 arête : un correctif qui en retire quelques-unes se mesure sur la liste, pas sur la taille.
 
-État par objet : `axle_runtime` a zéro arête vers `std`, `axle_stdlib` aussi.
+État par objet, **périmé au 20 novembre 2026** : il disait « `axle_runtime` a zéro arête vers
+`std`, `axle_stdlib` aussi ». Le relevé `nm -u` des archives de `target/release` en trouve
+(`std::thread::local::panic_access_error`, `std::panicking::panic_count`, et plus de cent arêtes
+vers `core::panicking` / `alloc::raw_vec`). Et le plancher des archives ordinaires a une racine
+qui n'est pas une arête de notre code : les `.eh_frame` de `std` / `core` / `alloc` gardent
+`rust_eh_personality`, qui ramène le rapporteur de panique. Mesures, bissection et plan :
+`runtime-conversion.md` §757.
 `axle_reactor`, `polling`, `axle_tls` / `rustls` portent les arêtes restantes. Le cliquet
 `std-in-runtime-leaf` tient le runtime, sans allowlist ; il viendra sur la stdlib quand
 la liste tombera.

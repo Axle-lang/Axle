@@ -397,6 +397,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§608` | Ce qui doit rester en Rust : assembleur, signaux, `futex`, threads | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§609` | Ce qui se coupe plutôt que de se convertir | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§610` | Le réacteur d'E/S en Axle : un port par OS, symboles inchangés | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§757` | Les archives livrées sans `std` : `no_std` sur la toolchain stable, parité Windows | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§611` | `copy` ne duplique ni une valeur de fonction, ni un `Weak<T>`, ni un struct nullable | [`features.md`](features.md) |
 | `§482` | Un `drop` imbriqué dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas | [`bugs.md`](bugs.md) |
 | `§470` | Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` | [`perf.md`](perf.md) |
