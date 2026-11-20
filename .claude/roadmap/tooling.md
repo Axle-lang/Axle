@@ -3135,3 +3135,18 @@ lecteurs d'IR remplacées par ceux de `test_support` ; un montage de programme p
 **Garde** : chaque test rougit sous une mutation d'une ligne du code testé.
 
 **Taille** : L.
+
+### §771 — Le test réseau du port fermé échoue quand un autre test reprend le port 🟢
+
+`native::net::sys::tests::test_connect_to_a_closed_port_is_an_error`
+(`crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs`) ouvre une écoute sur le port 0, lit le port
+attribué, ferme l'écoute, puis attend qu'une connexion à ce port échoue. Entre la fermeture et la
+connexion, un autre test du même binaire peut recevoir ce port : la connexion réussit et le test
+échoue (« a closed port must refuse the connection »). Vu une fois dans `cargo test --workspace` ;
+5 exécutions seules, 5 vertes.
+
+**Pistes** : garder l'écoute ouverte avec un arriéré nul n'est pas portable ; plutôt viser une
+adresse sans écoute garantie (port réservé par le test, ou `127.0.0.1` d'un autre préfixe de
+boucle sous Linux), ou sérialiser les tests réseau du binaire.
+
+**Garde** : le test vert 50 fois de suite sous `cargo test -p axle_stdlib --lib` en parallèle.

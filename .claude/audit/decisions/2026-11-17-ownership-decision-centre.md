@@ -11,35 +11,36 @@ decider, and two deciders diverge.
 
 ## 0. Where the work stands
 
-**Resume here (handoff 2026-11-20, evening).** Branch `fix/ledger-sweep`, tip `0d62a08c6`,
-local only. Read this section, then the ledger entries it names; each lists its items with
-`file:line`, the single decider wanted and the guard.
+**Resume here (handoff 2026-11-21).** Branch `fix/ledger-sweep`, tip `40791b939`, local only.
+Read this section, then the ledger entries it names.
 
-Closed since the morning handoff (`10e0b6fca`):
+Closed since the previous handoff (`45ce1c028`):
 
 | What | Commits |
 |---|---|
-| `§751` the index receiver's place is unpacked in the reading surface | `d236ca56b` |
-| `§752` one boxed count proof on `new T[n]` and `T[n](v)`; every write only discharges or tightens | `a60d0d7ec`, `1ec496ede` |
-| `§716` G3d and the two `§696` forms held back: an alias-set member stored under a branch, in a loop or twice parts from the value; a value dropped or moved through one name re-arms a store into another | `06d5c6390`, `e4efb98c1` |
-| `§753` most rows: one re-arm door, one refusal-to-leak mapping, `binding_state` typed ids, the spine docs aligned, the `Repointed` verdict read, one way to read the call/result/move tables | `db93ad6c6`, `df37158e8`, `7a1a2c263`, `56c5aa0e8`, `9486c46ed`, `4e9c0469b` |
-| drop_insertion soundness pass: a flagged name handed a value it does not own, a second move after a jump, an escaping allocation with no destination, an unconverged retention solve, one door for which arguments a result names | `b2105fc11`, `760e9e309`, `9d3a51414`, `520299328`, `8bc28c042` |
-| `§754` a copy between two async frame fields hands both on, so the teardown descriptor files neither; `Suspension::AcrossAwaits` removed | `c44b25c47` |
-| `§753` the A/B frontier: refusal prose to sema, `MatchOverParam`, `locals_bound_within` | `6f94bdd87` |
-| `§758` the relational closures (masks, quotients, extrema, clamps, grows) are premise-gated kernel transfers; type windows bound each term | `125b3352d`, `d862b654d`, `2478bcb85` |
-| bounds: a counter's step margin counts from its starts; the append store is proven | `fcb904f52`, `6c6e662be` |
+| `§755` a `?:` of objects lent to an awaited task is released after the join (and its E0001 refusal is gone) | `cb9e1d08c` |
+| the cancel leak the `§754` rule left: departure / drop flags are local roles, a departure hoist nulls the slot where the value leaves, the descriptor keeps what the body releases | `f75f19dc9` |
+| `b = a.me()` joins the two names' sets like `b = a` (`CalleeReturns::local_that_is`) | `39f4ef72f` |
+| `§750` every string release is counted at the recycler's door; 8 exception-path samples balance, ceiling 61 → 53 | `38a59b4c3`, `40791b939` |
+| `§753` rows: `FieldSlot` keys; kernel `FieldDecisions` (field leaks filed, `HolderWithoutDestructor`); one door for the early call-verdict table with its error direction and an in-pass refinement check | `6eda4b3d1`, `852580d65`, `47477dff5` |
+| `§716`: the last direct scope registrations go through release doors; the gate refuses a new `register_cleanup(` | `04fb7a73b` |
+
+Full pass on `9427fa85b`: green except the alloc sweep (the 8 markers above, fixed) and one net
+test flake (`§771`). Sweep re-run green on `40791b939`.
 
 What remains (all in `.claude/roadmap/`), in order:
 
 | Entry | What |
 |---|---|
-| `§755` | an object built in a `?:` arm then launched to a joined task leaks (the joined-task survey promotes only a `let` initialiser) |
-| `§753` | design items, not clean-up: one returns table (needs drop_insertion's array verdicts, a behaviour change: arch first); a kernel key for constructor-field leaks in the decision table; `(TypeId, u32)` → `FieldSlot` (~40 sites, maybe a schema bump) |
-| `§716` | deciders still outside the decision table: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` count sites, the destructor by type |
-| `§696`, `§482` | forms still withheld (a result naming one of several arguments, a member parted inside an `async fn`, a `drop` nested in a branch of a deferred body) |
-| `§750`, `§757` | tooling: an `--alloc-stats` miscount; the shipped archives without `std` |
+| `§770` | a cancelled `async fn` leaks a copied name given a new value after the suspension (its flag is declared set) |
+| `§696`, `§482` | a `share` under a condition (leaks on the skipping path; count `ShareOwned(local)` as a flaggable move); a `drop` in a `defer` of a reassigned name; `AnyInput` results (deferred: needs a runtime identity) |
+| `§716` | `FieldReleases` computed once (two programs: before vs after the transforms — design first); a `CountVerdict` per refcount count site (needs an inc → binding pairing); the `(spawn, argument)` key for `ArgHandover`; one launch-result table |
+| `§753` | `CleanMoveIns` computed early and late |
+| — | a `ResultAlias::PartOf` verdict for the three `-O0` ownership leaks: unsafe as planned (a stack holder could hand back a field into a dead frame): `@arch` / `@memory` decision first |
+| `§757`, `§771` | archives without `std` (own campaign); the net test flake |
 
-Full definition-of-done pass green on `0d62a08c6` (16643 workspace tests, 1114 corpus, the sweeps, watchdogs). A cancelled task may now leak a value a copy links to two frame fields (the §754 rule leans to the leak).
+Plans with `file:line` for every item above: the session scratchpad `plans/*.md` (not versioned;
+the ledger entries carry the essentials).
 
 Working rules learnt this session (the ones that cost time when broken):
 
@@ -53,7 +54,8 @@ Working rules learnt this session (the ones that cost time when broken):
   `CHANGELOG.md` and this record line by line (three-way: keep what either side added,
   drop what either side removed).
 - No `Co-Authored-By` trailer; commit with `rtk proxy git commit -F <file>`.
-- New ledger ids: the highest used is `§758`. Check the README table before writing one.
+- New ledger ids: the highest used is `§771`. Check the README table before writing one.
+- Writer agents run no test suite (an `AXLE_SAMPLE_FILTER` integration run is the whole corpus): build, their own samples, their own unit tests by name.
 
 Ledger state per lot:
 
