@@ -228,6 +228,21 @@ impl HirExprKind {
         }
     }
 
+    /// The strategy an array allocation was routed to — a `new T[n]`'s, or the
+    /// one an array form carries inline — or `None` for any other expression.
+    pub fn array_strategy(&self) -> Option<HirAllocStrategy> {
+        if let Self::NewArray(array) = self {
+            return Some(array.strategy);
+        }
+        if let Self::ArrayRepeat { strategy, .. }
+        | Self::HeapArrayInit { strategy, .. }
+        | Self::ArrayConcat { strategy, .. } = self
+        {
+            return Some(*strategy);
+        }
+        None
+    }
+
     /// Stamp the byte an `ArrayRepeat` fills with; a no-op for every other
     /// expression. `hir_analyses::alloc_routing` alone concludes it.
     pub fn set_array_repeat_fill_byte(&mut self, found: Option<u8>) {

@@ -1929,6 +1929,39 @@ fn test_own_unreleased_filter_is_empty_when_every_release_is_stamped_or_emitted(
     );
 }
 
+/// A constant element count says nothing about where the buffer lives: one too
+/// large for a frame slot is the heap's, and the view says it owns storage. A
+/// small plain-scalar buffer routed to a frame slot owns none.
+const OWN_BUFFERS: &str = "\
+fn main() : i32 {\n\
+    let mut big : i32[] = new i32[100000];\n\
+    let mut small : i32[] = new i32[4];\n\
+    big[0] = 1;\n\
+    small[0] = 2;\n\
+    return big[0] + small[0];\n\
+}\n";
+
+#[test]
+fn test_own_a_constant_count_buffer_owns_storage_unless_routed_to_the_frame() {
+    let r = axle_mcp::call_tool("axle_own", &json!({ "inline": OWN_BUFFERS, "fn": "main" }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let locals = r
+        .pointer("/data/functions/0/locals")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let owns = |name: &str| {
+        locals
+            .iter()
+            .find(|l| l.get("name").and_then(Value::as_str) == Some(name))
+            .unwrap_or_else(|| panic!("no binding `{name}`: {r}"))
+            .get("owns_storage")
+            .and_then(Value::as_bool)
+    };
+    assert_eq!(owns("big"), Some(true), "a heap buffer owns storage: {r}");
+    assert_eq!(owns("small"), Some(false), "a frame slot owns none: {r}");
+}
+
 #[test]
 fn test_own_unknown_function_reports_empty_not_failure() {
     let r = axle_mcp::call_tool("axle_own", &json!({ "inline": OWN, "fn": "nosuchfn" }));

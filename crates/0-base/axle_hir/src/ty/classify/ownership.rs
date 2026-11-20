@@ -381,9 +381,8 @@ impl HirType {
     /// share is balanced rather than released once, so its discipline is
     /// refcounting and not a release; a static `T[N]` and every scalar are
     /// the frame's. Whether a *particular binding's* dynamic array was
-    /// promoted to inline storage is a stamp on the binding, not a property
-    /// of the type — [`crate::HirLocal::owns_heap_storage`] is the answer
-    /// that folds the two.
+    /// routed to the frame is a stamp on the allocation that initialises it
+    /// ([`crate::HirExprKind::array_strategy`]), not a property of the type.
     pub fn names_heap_storage(&self) -> bool {
         match self {
             HirType::Nullable(inner) => inner.names_heap_storage(),

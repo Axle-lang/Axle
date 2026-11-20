@@ -40,7 +40,8 @@ use serde_json::{json, Value};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    visitor, HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, LocalId,
+    visitor, HirAllocStrategy, HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind,
+    LocalId,
 };
 
 use axle_sema::pretty::pretty_type;
@@ -81,21 +82,22 @@ struct Life {
     handed_to: Vec<String>,
     /// Release statements targeting it, with the statement kind.
     released_by: Vec<Release>,
-    /// Initialised from a `StackAlloc`: the object lives in the frame, so the
-    /// binding's `HeapOwned` type names no heap storage to release.
+    /// Initialised from a `StackAlloc`, or from an array allocation routed to a
+    /// frame slot: the storage lives in the frame, so the binding's type names
+    /// no heap storage to release.
     frame_backed: bool,
 }
 
 /// Whether a binding owns storage a release would have to reclaim.
 ///
-/// [`HirLocal::owns_heap_storage`] answers for the binding's type and its
-/// inline-promotion stamp; the walk adds the one fact only the body holds —
-/// an object the escape analysis placed on the stack (`StackAlloc`) is the
-/// frame's, whatever its type says. Listing frame storage as unreleased
+/// [`HirType::names_heap_storage`] answers for the binding's type; the walk
+/// adds the one fact only the body holds — an object the escape analysis placed
+/// on the stack (`StackAlloc`), or an array buffer routed to a frame slot, is
+/// the frame's, whatever its type says. Listing frame storage as unreleased
 /// would be crying wolf. A binding this answers `true` for with no release
 /// is what the `unreleased` list is made of.
 fn owns_storage(l: &HirLocal, life: &Life) -> bool {
-    !life.frame_backed && l.owns_heap_storage()
+    !life.frame_backed && l.ty.names_heap_storage()
 }
 
 /// The binding an expression ultimately names, peeling the shapes that do not
@@ -154,7 +156,9 @@ impl HirVisit for LifeWalk {
                         self.life(d.local.0).aliases.insert(src.0);
                         self.life(src.0).aliased_by.insert(d.local.0);
                     }
-                    if matches!(init.kind, HirExprKind::StackAlloc(_)) {
+                    let frame_slot =
+                        init.kind.array_strategy() == Some(HirAllocStrategy::StackAlloca);
+                    if matches!(init.kind, HirExprKind::StackAlloc(_)) || frame_slot {
                         self.life(d.local.0).frame_backed = true;
                     }
                 }
