@@ -4,6 +4,7 @@
 use super::*;
 
 mod claims;
+mod field_table;
 mod retention;
 mod rules;
 mod table;
@@ -25,7 +26,7 @@ const ALL_KEPT_AT: [KeptAt; 7] = [
     KeptAt::Unmodelled,
 ];
 
-const ALL_LEAKS: [LeakReason; 12] = [
+const ALL_LEAKS: [LeakReason; 13] = [
     LeakReason::ReceiverParked,
     LeakReason::ReceiverUnread,
     LeakReason::OpenTraitSlot,
@@ -38,6 +39,7 @@ const ALL_LEAKS: [LeakReason; 12] = [
     LeakReason::DisplacedOwnerUnproven,
     LeakReason::StoredOffTheDeclaringBlock,
     LeakReason::UnnamedTemporary,
+    LeakReason::HolderWithoutDestructor,
 ];
 
 /// Breaks the build when `LeakReason` gains a variant [`ALL_LEAKS`] does not
@@ -56,6 +58,7 @@ fn all_leaks_is_exhaustive(reason: LeakReason) {
         | LeakReason::FieldWrittenOffSpine
         | LeakReason::DisplacedOwnerUnproven
         | LeakReason::StoredOffTheDeclaringBlock
-        | LeakReason::UnnamedTemporary => {}
+        | LeakReason::UnnamedTemporary
+        | LeakReason::HolderWithoutDestructor => {}
     }
 }

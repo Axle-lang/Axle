@@ -13,26 +13,27 @@
 //! The release is the destructor's per-field statement (`synth_dtor`), built
 //! over the store's own `self`. Which fields owe it is
 //! `HirFunction::unwind_owner`, decided by the kernel from the field plan; this
-//! module files what that verdict names and checks, after the walk, that the
-//! two agree.
+//! module files what that verdict names in a field decision table and
+//! checks, after the walk, that the two agree.
 //!
 //! Entry: the walker at a statement of a constructor body that stores into a
 //! field of `self`. Exit: at most one entry per field on the body's frame; a
 //! store nested in a branch, a loop or a `try` files nothing, which leaks the
 //! field and never releases a value no raise is known to follow.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::{
     refresh_subtree_ids, FunctionId, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmtKind,
     TypeId, UnwindOwner,
 };
-use axle_sema_kernel::ownership::decide::{FieldClaims, LeakReason};
+use axle_sema_kernel::ownership::decide::{FieldClaims, FieldOwner, FieldScope, Filed, LeakReason};
 
 use crate::error::SemanticError;
 use crate::hir_builder::synth_dtor::field_cleanup::{
     field_cleanup_stmts_with_receiver, OwnedField,
 };
+use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -42,12 +43,14 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 pub(in super::super) struct WrittenFields {
     /// The class the constructor builds; `None` outside a constructor.
     class: Option<TypeId>,
+    /// The constructor itself.
+    ctor: FunctionId,
     /// The fields `unwind_owner` names, in declaration order.
     owed: Vec<u32>,
     /// The fields the body stores into as statements of its own list.
     spine: HashSet<u32>,
-    /// The fields an entry has been filed for.
-    filed: BTreeSet<u32>,
+    /// The verdict filed for each field the constructor owes.
+    decisions: FieldDecisions,
 }
 
 impl WrittenFields {
@@ -60,23 +63,40 @@ impl WrittenFields {
         };
         WrittenFields {
             class: f.kind.class().filter(|_| f.is_constructor()),
+            ctor: f.id,
             owed,
             spine: spine_stored_fields(f),
-            filed: BTreeSet::new(),
+            decisions: FieldDecisions::new(),
+        }
+    }
+
+    /// The site of field `index` of `class`, owed by this constructor.
+    fn site(&self, class: TypeId, index: u32) -> FieldSite {
+        FieldSite {
+            holder: class,
+            field: index,
+            scope: FieldScope::Constructor(self.ctor),
         }
     }
 
     /// `true` when a store into field `index` of `origin` is one this
     /// constructor owes a release for and has not yet filed.
     fn awaits(&self, origin: TypeId, index: u32) -> bool {
-        self.class == Some(origin) && self.owed.contains(&index) && !self.filed.contains(&index)
+        self.class == Some(origin)
+            && self.owed.contains(&index)
+            && self.decisions.get(&self.site(origin, index)).is_none()
     }
 
     /// The entries the walk filed, as claims of constructor `ctor`.
     fn claims_filed(&self, ctor: FunctionId) -> FieldClaims<FunctionId, u32> {
         let mut claims = FieldClaims::new();
-        for index in &self.filed {
-            claims.claim_field(ctor, *index);
+        let Some(class) = self.class else {
+            return claims;
+        };
+        for index in &self.owed {
+            if self.decisions.get(&self.site(class, *index)) == Some(FieldOwner::Released) {
+                claims.claim_field(ctor, *index);
+            }
         }
         claims
     }
@@ -91,12 +111,37 @@ impl WrittenFields {
         claims
     }
 
-    /// The fields the verdict names that the body never stores on its own list.
-    fn written_off_spine(&self) -> impl Iterator<Item = u32> + '_ {
-        self.owed
+    /// The verdict filed for field `index` of the class under construction.
+    #[cfg(test)]
+    pub(super) fn verdict(&self, index: u32) -> Option<FieldOwner> {
+        let class = self.class?;
+        self.decisions.get(&self.site(class, index))
+    }
+
+    /// File the declared leak of every field the verdict names that the body
+    /// never stores on its own list, then close against the ones it does store
+    /// there: each is owed an entry, and the ones left unfiled are returned.
+    pub(super) fn close(&mut self) -> Vec<FieldSite> {
+        let Some(class) = self.class else {
+            return Vec::new();
+        };
+        let off_spine = FieldOwner::Leaked {
+            reason: LeakReason::FieldWrittenOffSpine,
+        };
+        for index in self.owed.clone() {
+            if self.spine.contains(&index) {
+                continue;
+            }
+            // A release already filed here is refused by the claim check, which
+            // runs first; the leak is then not filed over it.
+            let _first_verdict = self.decisions.file(self.site(class, index), off_spine);
+        }
+        let owed = self
+            .owed
             .iter()
-            .copied()
-            .filter(|index| !self.spine.contains(index))
+            .filter(|index| self.spine.contains(index))
+            .map(|index| self.site(class, *index));
+        self.decisions.close(owed).acquired().to_vec()
     }
 }
 
@@ -175,14 +220,22 @@ impl Walker<'_> {
             store.span,
             &field,
         );
-        match self
+        if self
             .exits
             .register(CleanupEntry::ReleaseWrittenField(release))
+            .is_err()
         {
-            Ok(()) => {
-                self.written_fields.filed.insert(*index);
-            }
-            Err(_) => self.report_drift(),
+            self.report_drift();
+            return;
+        }
+        let site = self.written_fields.site(*origin, *index);
+        if self
+            .written_fields
+            .decisions
+            .file(site, FieldOwner::Released)
+            == Filed::Held
+        {
+            self.report_drift();
         }
     }
 
@@ -193,8 +246,8 @@ impl Walker<'_> {
     /// itself, would release a value no proof covers: an internal error. A
     /// field the verdict names, the body stores on its own list and the walk
     /// never filed is a leak, as is a named field the body writes only
-    /// elsewhere ([`LeakReason::FieldWrittenOffSpine`]); both are memory safe
-    /// and are traced under the ownership audit.
+    /// elsewhere, filed as [`LeakReason::FieldWrittenOffSpine`]; both are
+    /// memory safe and are reported under the ownership audit.
     pub(in super::super) fn check_written_fields(&mut self, f: &HirFunction) {
         let claimed = self.written_fields.claims_filed(f.id);
         let proven = self.written_fields.claims_proven(f.id);
@@ -207,22 +260,12 @@ impl Walker<'_> {
                     f.span,
                 ));
         }
-        if !release_audit::enabled() {
-            return;
-        }
-        for claim in &check.sole_not_torn_down {
-            eprintln!(
-                "[own] `{}` names field #{} for release on a raise, but filed none",
-                f.name, claim.field
-            );
-        }
-        for index in self.written_fields.written_off_spine() {
-            eprintln!(
-                "[own] `{}` names field #{}, written off its own statement list: {:?}",
-                f.name,
-                index,
-                LeakReason::FieldWrittenOffSpine
-            );
-        }
+        let unfiled = self.written_fields.close();
+        release_audit::report_field_decisions(
+            &f.name,
+            &self.written_fields.decisions,
+            &unfiled,
+            self.types,
+        );
     }
 }

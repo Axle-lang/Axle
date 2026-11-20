@@ -135,6 +135,10 @@ pub enum LeakReason {
     /// keep it, or read for one value — that no name holds: there is nothing
     /// to file its release against.
     UnnamedTemporary,
+    /// The field is proven solely held and released by its type, but its
+    /// holder has no destructor to run that release: the value it holds last
+    /// is never freed.
+    HolderWithoutDestructor,
 }
 
 /// Why a site is refused rather than answered.

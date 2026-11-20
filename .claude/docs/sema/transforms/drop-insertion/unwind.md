@@ -80,9 +80,13 @@ kernel's `decide_unwind` over the field plan's sole-held fields of the class, so
 handed on, aliased out or moved in from something else is not named. It is stamped in the
 prologue, right after the plan is solved, and read by the walk to file the entries. A
 `try` inside the constructor withholds the entry like any scope entry below its floor: it runs
-only if the exception leaves the frame. `check_written_fields` closes the pass against the
-verdict, both ways: an entry the verdict does not name is an internal error, and a named
-field no entry covers is traced under `AXLE_OWNERSHIP_AUDIT`.
+only if the exception leaves the frame. Each entry is filed `Released` in the
+constructor's `FieldDecisions` table (`FieldScope::Constructor`), and a named field the
+body writes only off its own statement list is filed `Leaked { FieldWrittenOffSpine }`.
+`check_written_fields` closes the pass against the verdict, both ways: an entry the
+verdict does not name is an internal error, and a named field on the list that no entry
+covers is left unfiled by the close. Both the declared leaks and the unfiled fields are
+listed under `AXLE_OWNERSHIP_AUDIT`, by `release_audit` alone.
 
 A site is stamped with the bindings live when it is reached. An exit evaluates its
 value either ahead of its chain or after it, and the stamp follows: a value run first

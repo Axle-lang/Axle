@@ -17,7 +17,7 @@ release and drops the answer may still emit it.
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 | `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
-| `ownership::decide` | **who owes** — one verdict per allocation site from property facts: `Retention` and the greatest-fixpoint `RetentionTable` (the caller supplies the body walk as `CaptureWalk`), `ReleaseOwner` and `UnwindOwner`, `SiteFacts` and the pure total `decide` (its raising half `decide_unwind`), `DecisionTable` (a second filing is `Filed::Held`; `close` returns a `Closed`), `FieldClaims::verify` (both directions) |
+| `ownership::decide` | **who owes** — one verdict per allocation site from property facts: `Retention` and the greatest-fixpoint `RetentionTable` (the caller supplies the body walk as `CaptureWalk`), `ReleaseOwner` and `UnwindOwner`, `SiteFacts` and the pure total `decide` (its raising half `decide_unwind`), `DecisionTable` (a second filing is `Filed::Held`; `close` returns a `Closed`), `FieldClaims::verify` (both directions), `FieldDecisions` (one `FieldOwner` per `FieldSite`, a holder's field in a constructor or at teardown) |
 
 The ledger answers *whether* a storage is released and *with what plan*; it
 holds no order. Where a release runs is the exit frames' answer, kept apart
@@ -547,3 +547,10 @@ a position the walk does not classify is `KeptAt::Unmodelled`, still a keep.
 `FieldClaims::verify` compares a destructor's claims against the final solve in
 both directions: a claim not proven sole would free storage another holder keeps,
 and a proven release no destructor tears down has no owner.
+
+`FieldDecisions` is the table for the payloads no allocation or store site names: a
+`FieldSite` is a holder, a field and a `FieldScope` (`Constructor(F)` for a raising
+constructor's written fields, `Teardown` for the value the field holds last). Its verdict
+is `Released` or `Leaked { reason }`; a second filing is `Filed::Held`, and `close(owed)`
+lists the owed sites nothing filed. `LeakReason::HolderWithoutDestructor` is the declared
+leak of a sole-held field whose holder has no destructor to release it.

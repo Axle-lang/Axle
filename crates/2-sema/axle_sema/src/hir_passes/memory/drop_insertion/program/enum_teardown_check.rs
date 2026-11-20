@@ -8,17 +8,21 @@
 //!
 //! The non-enum releases are decided by the field's type, so the plan cannot
 //! refute them; what it can show is a sole-held field whose holder has no
-//! destructor, a leak at teardown, and that is traced under the ownership audit
-//! rather than refused.
+//! destructor, a leak at teardown. That one is filed as a declared leak
+//! ([`LeakReason::HolderWithoutDestructor`]) and reported under the ownership
+//! audit rather than refused.
 
 use axle_diagnostics::Span;
 use axle_hir::{FieldSlot, HirProgram, TypeId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_sema_kernel::ownership::decide::{FieldClaim, FieldClaimCheck};
+use axle_sema_kernel::ownership::decide::{
+    FieldClaim, FieldClaimCheck, FieldOwner, FieldScope, LeakReason,
+};
 
 use crate::error::SemanticError;
 use crate::hir_builder::synth_dtor::enum_teardown::{proven_teardowns, prune, TeardownClaims};
+use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 
@@ -37,7 +41,8 @@ pub(in super::super) fn settle(
     prune(program, &proven);
     let check = TeardownClaims::of(program, ownership, &proven).verify(&proven);
     report(program, &check, errors);
-    trace_untorn_fields(program, plan);
+    let teardowns = untorn_fields(program, plan);
+    release_audit::report_field_decisions("teardown", &teardowns, &[], &program.types);
 }
 
 /// One internal error per finding of `check`, ordered as the check orders them.
@@ -93,26 +98,25 @@ impl<'a> FieldDescription<'a> {
     }
 }
 
-/// Under the ownership audit, name each field the plan proves sole-held and
-/// releases by its type whose holder has no destructor: its final value leaks.
-fn trace_untorn_fields(program: &HirProgram, plan: &FieldPlan) {
-    if !release_audit::enabled() {
-        return;
-    }
+/// The declared leak of each field the plan proves sole-held and releases by
+/// its type whose holder has no destructor: its final value is never freed.
+fn untorn_fields(program: &HirProgram, plan: &FieldPlan) -> FieldDecisions {
     let destructors = program.destructor_classes();
-    for FieldSlot {
-        origin: holder,
-        index,
-    } in plan.type_released_fields()
-    {
-        if destructors.contains(&holder) {
+    let leaked = FieldOwner::Leaked {
+        reason: LeakReason::HolderWithoutDestructor,
+    };
+    let mut decisions = FieldDecisions::new();
+    for FieldSlot { origin, index } in plan.type_released_fields() {
+        if destructors.contains(&origin) {
             continue;
         }
-        let def = program.type_def(holder);
-        let field = def
-            .declared_fields()
-            .get(index as usize)
-            .map_or(UNNAMED_FIELD, |field| field.name.as_str());
-        release_audit::report_untorn_field(def.name(), field);
+        let site = FieldSite {
+            holder: origin,
+            field: index,
+            scope: FieldScope::Teardown,
+        };
+        // The plan lists each field once, so no filing is ever held.
+        let _first_verdict = decisions.file(site, leaked);
     }
+    decisions
 }

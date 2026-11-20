@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                239
     subject.rs                               124
-  expr/                                     7350  (46 fichiers)
+  expr/                                     7370  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -401,8 +401,8 @@ src/
     count_proof.rs                            75
     effect.rs                                148
     evaluation.rs                             82
-    field_leaves.rs                           58
-    field_write.rs                            68
+    field_leaves.rs                           67
+    field_write.rs                            79
     hand_off.rs                               99
     int_extremum.rs                           42
     mod.rs                                   609
@@ -699,7 +699,7 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                1071  [test]
     transfers.rs                             324
-  ownership/                                3121  (30 fichiers)
+  ownership/                                3236  (32 fichiers)
     backing.rs                               319
     close.rs                                  96
     handover.rs                              185
@@ -707,18 +707,20 @@ src/
     reach.rs                                 118
     resource.rs                              247
     sharing.rs                               244
-    decide/                                  970  (13 fichiers)
+    decide/                                 1085  (15 fichiers)
       claims.rs                               79
       facts.rs                               139
-      mod.rs                                  54
-      release.rs                             170
+      field_table.rs                         107
+      mod.rs                                  58
+      release.rs                             174
       result_alias.rs                        153
       retention.rs                           159
       rules.rs                               142
       table.rs                                74
-      tests/                                 789  (5 fichiers)  [test]
+      tests/                                 853  (6 fichiers)  [test]
         claims.rs                             47
-        mod.rs                                61
+        field_table.rs                        61
+        mod.rs                                64
         retention.rs                         119
         rules.rs                             530
         table.rs                              32

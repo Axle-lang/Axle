@@ -30,15 +30,17 @@
 
 use std::collections::HashMap;
 use std::env;
+use std::fmt;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirNodeId};
+use axle_hir::{HirFunction, HirNodeId, HirTypeDef, TypeId};
 use axle_sema_kernel::ownership::Closed;
 
 use super::release::Backed;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
+use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 
 /// The switch. `AXLE_OWNERSHIP_AUDIT` (any value) turns the report on.
 const AUDIT_ENV: &str = "AXLE_OWNERSHIP_AUDIT";
@@ -117,13 +119,65 @@ pub(in super::super) fn report_decisions(
     }
 }
 
-/// Report a field the plan proves sole-held and releases by its type, on a
-/// holder with no destructor: its final value leaks.
-pub(in super::super) fn report_untorn_field(holder: &str, field: &str) {
-    eprintln!(
-        "[own] `{holder}.{field}` is sole-held and released by its type, but `{holder}` has no destructor"
-    );
+/// Report the field verdicts of `scope` that are declared leaks, and the
+/// fields owed a release that got no verdict, when the audit is on.
+///
+/// An owed field with no verdict is memory safe — the field leaks — but it is
+/// a release the walk was owed and did not file, so it is printed apart.
+pub(in super::super) fn report_field_decisions(
+    scope: &str,
+    decisions: &FieldDecisions,
+    unfiled: &[FieldSite],
+    types: &[(TypeId, HirTypeDef)],
+) {
+    if !enabled() {
+        return;
+    }
+    for (site, owner) in decisions.unanswered() {
+        let field = FieldName::of(types, site);
+        eprintln!("[own] `{scope}` leaves `{field}`: {owner:?}");
+    }
+    for site in unfiled {
+        let field = FieldName::of(types, site);
+        eprintln!("[own] `{scope}` owes `{field}` a release and filed none");
+    }
 }
+
+/// What the audit calls a field: its holder's name and its own.
+struct FieldName<'a> {
+    holder: &'a str,
+    field: &'a str,
+}
+
+impl<'a> FieldName<'a> {
+    /// The names `types` declares for `site`, or a placeholder for an index
+    /// the holder does not declare.
+    fn of(types: &'a [(TypeId, HirTypeDef)], site: &FieldSite) -> Self {
+        let Some((_, def)) = types.get(site.holder.0 as usize) else {
+            return FieldName {
+                holder: UNNAMED,
+                field: UNNAMED,
+            };
+        };
+        let field = def
+            .declared_fields()
+            .get(site.field as usize)
+            .map_or(UNNAMED, |field| field.name.as_str());
+        FieldName {
+            holder: def.name(),
+            field,
+        }
+    }
+}
+
+impl fmt::Display for FieldName<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.holder, self.field)
+    }
+}
+
+/// What the audit prints for a name the program does not declare.
+const UNNAMED: &str = "<undeclared>";
 
 #[cfg(test)]
 mod tests {

@@ -2767,9 +2767,7 @@ présent à `ceee8feca` :
 |---|---|---|
 | `synth_dtor` | `ProgramCallees` / `CleanMoveIns` calculés avant et après les inliners | une estampille lue, ou une vérification d'accord sur le corpus |
 | `program/callee_returns.rs` | `ProgramCallees::of` refait `returns_fresh::compute` sans le raffinement `TakenElementOwners` que `ProgramFacts::of` applique : `result_alias`, `object_sharing` et `synth_dtor/field_payloads` lisent une table plus grossière que `drop_insertion`, sans que le sens sûr de l'écart soit écrit ; et `hir_builder` comme `result_alias` importent un module interne de `drop_insertion` | une résolution des verdicts d'appel posée hors de `drop_insertion` (`hir_analyses`), lue par les quatre ; `result_alias` est hors du périmètre de cette relecture |
-| fuites déclarées hors de la table | `fields/written_fields.rs` (champ écrit hors de la liste d'instructions, `FieldWrittenOffSpine`) et `program/enum_teardown_check.rs` (champ tenu seul sans destructeur) ne passent par aucune décision : la table des sites n'a pas de clé pour un champ du constructeur, et l'audit les imprime comme il imprime les `Leaked` de la table | un verdict de champ que la clôture lit (`FieldClaims`), listé par `report_decisions` |
 | `bindings/` | tests unitaires absents pour `departing.rs`, `caller_owned_params.rs`, `flag_in_place.rs`, `result_names.rs`, `owner_set.rs`, `flag_statements.rs` ; `departing.rs` et `flag_candidates/scan.rs` près du plafond | un test par fichier vu rouge, `BeyondUse` et `verdict` dans leurs fichiers |
-| frontière A/B | clés `(TypeId, u32)` au lieu de `FieldSlot` (`HirProgram`, `OwnershipProofs`, `synth_dtor`, `fields/`) | porter la clé sur son propriétaire |
 | divers | les S3 restants de `report1`/`report3` (vocabulaire « departure », en-têtes `//!` de 30+ lignes, noms) | au fil des passages |
 
 Les rapports de la revue ne sont pas versionnés ; ce tableau est la liste de travail.

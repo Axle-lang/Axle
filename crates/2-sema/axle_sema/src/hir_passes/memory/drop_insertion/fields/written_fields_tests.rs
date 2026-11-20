@@ -10,6 +10,9 @@
 use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, UnwindOwner};
+use axle_sema_kernel::ownership::decide::{FieldOwner, LeakReason};
+
+use super::written_fields::WrittenFields;
 
 use crate::tests::analyze_code_uninlined;
 
@@ -144,6 +147,42 @@ class Holder {
 }",
     );
     assert_eq!(field_releases_in(&program, "Holder"), Vec::<u32>::new());
+}
+
+/// A field the verdict names but the body writes only inside a branch is a
+/// declared leak in the constructor's field table, and is owed nothing more.
+#[test]
+fn test_written_field_only_in_a_branch_is_filed_as_written_off_spine() {
+    let program = program_with(
+        "
+class Holder {
+    pub a : Node;
+    constructor(fail : bool) ! Boom {
+        if (fail) {
+            self.a = new Node(1);
+        } else {
+            self.a = new Node(2);
+        }
+        raise_if(fail);
+    }
+}",
+    );
+    let ctor = constructor(&program, "Holder");
+    let owed = match &ctor.unwind_owner {
+        Some(UnwindOwner::Allocation { fields }) => fields.clone(),
+        other => panic!("the constructor releases its block: {other:?}"),
+    };
+    assert!(!owed.is_empty(), "the field is proven sole-held");
+    let mut written = WrittenFields::of(ctor);
+    assert_eq!(written.close(), Vec::new(), "nothing on the list is owed");
+    for index in owed {
+        assert_eq!(
+            written.verdict(index),
+            Some(FieldOwner::Leaked {
+                reason: LeakReason::FieldWrittenOffSpine
+            })
+        );
+    }
 }
 
 /// A constructor that parks `self` leaves the block, and so every field,

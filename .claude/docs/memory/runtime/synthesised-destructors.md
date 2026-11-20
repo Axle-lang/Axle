@@ -212,8 +212,9 @@ stored twice, or moved under a loop it is declared outside of keeps the payload 
 A field an author's `drop()` keeps counts as torn down: its fate is the author's. A field
 the plan merely never saw stored is not accused: the destructor frees what a constructor
 stored, and no copy exists to read it. The non-enum releases are decided by the type, so the
-plan cannot refute them; a sole-held one whose holder has no destructor is traced under
-`AXLE_OWNERSHIP_AUDIT`.
+plan cannot refute them; a sole-held one whose holder has no destructor is filed as a
+declared leak, `Leaked { HolderWithoutDestructor }` in the kernel's `FieldDecisions`
+table under `FieldScope::Teardown`, and listed under `AXLE_OWNERSHIP_AUDIT`.
 
 ### The `!nonnull` load
 

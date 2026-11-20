@@ -59,6 +59,7 @@ DOOR="drop_insertion/ledger/release.rs"  # the one door
 ORIGIN_ALSO="drop_insertion/bindings/own_params.rs"
 CLAIM_ALSO="drop_insertion/fields/field_store.rs"
 CLAIM_ALSO_PASSED="drop_insertion/reclaim/store_generation.rs"
+AUDIT="drop_insertion/ledger/release_audit.rs"  # the one place an ownership trace is printed
 
 if [[ ! -d "$TARGET_DIR" ]]; then
     echo "OK: nothing to scan."
@@ -81,6 +82,17 @@ offenders=$(printf '%s\n' "$claims" | grep -v "${DOOR}" | grep -v "${CLAIM_ALSO}
 if [[ -n "${offenders//[[:space:]]/}" ]]; then
     echo "A release is claimed outside the release door:"
     printf '%s\n' "$offenders" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
+    fail=1
+fi
+
+# Matched on the literal, not the macro: rustfmt moves a long format string
+# onto the line after `eprintln!(`.
+traces=$(scan_production_hits '"\[own\]' "${TARGET_DIR}" || true)
+offenders=$(printf '%s\n' "$traces" | grep -v "${AUDIT}" || true)
+if [[ -n "${offenders//[[:space:]]/}" ]]; then
+    echo "An ownership trace is printed outside release_audit:"
+    printf '%s\n' "$offenders" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
+    echo "File the verdict in a decision table and let release_audit report it."
     fail=1
 fi
 

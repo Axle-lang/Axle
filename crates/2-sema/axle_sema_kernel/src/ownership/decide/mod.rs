@@ -23,6 +23,8 @@
 //!   [`Decision`] ([`decide`]).
 //! * [`table`] — one decision per site, a second filing refused
 //!   ([`DecisionTable`]), and the floor as a [`Closed`](super::Closed) value.
+//! * [`field_table`] — one verdict per field a holder owes a release of
+//!   ([`FieldDecisions`]), for the payloads no allocation or store site names.
 //! * [`claims`] — the field-teardown claims of two solves, compared in both
 //!   directions ([`FieldClaims`]).
 //!
@@ -35,6 +37,7 @@
 
 pub mod claims;
 pub mod facts;
+pub mod field_table;
 pub mod release;
 pub mod result_alias;
 pub mod retention;
@@ -47,6 +50,7 @@ pub use claims::{FieldClaim, FieldClaimCheck, FieldClaims};
 pub use facts::{
     ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
 };
+pub use field_table::{FieldDecisions, FieldOwner, FieldScope, FieldSite};
 pub use release::{Decision, LeakReason, ReclaimingTier, Refusal, ReleaseOwner, UnwindOwner};
 pub use result_alias::{ResultAlias, ResultAliasTable, ReturnShape, ReturnSource};
 pub use retention::{CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged};
