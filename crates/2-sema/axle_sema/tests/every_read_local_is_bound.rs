@@ -48,7 +48,7 @@ fn test_corpus_every_local_a_body_reads_is_bound_by_the_body() {
         let program = support::parsed_pass_sample(&name, &path);
         let (hir, _errors) = analyze_recovering(&program, AnalyzeOptions::with_stdlib(&meta));
         for f in hir.functions.iter().filter(|f| f.holds_a_body()) {
-            let bound: HashSet<LocalId> = f.body.bound_locals();
+            let bound: HashSet<LocalId> = f.body.locals_bound_within();
             let mut found = Reads::default();
             found.visit_block(&f.body);
             reads += found.locals.len();

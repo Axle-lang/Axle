@@ -1279,8 +1279,7 @@ fn test_sync_fn_escaping_heap_alloc_is_not_registered() {
         1,
         "the unaccounted escape is refused: {errors:?}"
     );
-    let refused =
-        SemanticError::allocation_release_refused(Refusal::NoRuleClaimed.describe(), sp());
+    let refused = SemanticError::allocation_release_refused(Refusal::NoRuleClaimed, sp());
     assert_eq!(errors[0].message, refused.message);
     assert!(
         !has_drop_owned_object(&prog),

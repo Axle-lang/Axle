@@ -12,7 +12,7 @@ use axle_hir::{
     CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
 };
 
-use super::{place_root, CaptureChannel, CapturePolicy, PassedArgument};
+use super::{place_root, CaptureChannel, CapturePolicy, MatchOverParam, PassedArgument};
 
 /// One body walk collecting the parameter ids whose reference escapes — the
 /// sole copy of the capture / escape enumeration the two consumer passes read.
@@ -248,7 +248,8 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::Assign(_) => self.descend_as(CaptureChannel::StoredAway, expr),
             K::Spawn(spawn) => self.visit_launch(spawn),
             K::Match(m)
-                if self.policy.match_scrutinee_is_read && self.is_bare_param(&m.scrutinee) =>
+                if self.policy.match_over_param == MatchOverParam::ReadsTheTag
+                    && self.is_bare_param(&m.scrutinee) =>
             {
                 for arm in &m.arms {
                     self.visit_match_arm(arm);

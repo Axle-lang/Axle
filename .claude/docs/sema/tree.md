@@ -353,12 +353,12 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4601  (26 fichiers)
+  error/                                    4619  (26 fichiers)
     code.rs                                  421
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    3927  (22 fichiers)
+    msg/                                    3945  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
       arith.rs                               130
@@ -368,7 +368,7 @@ src/
       exception.rs                           128
       flow.rs                                410
       globals.rs                              37
-      internal.rs                            259
+      internal.rs                            277
       layout.rs                              159
       memory.rs                               85
       mod.rs                                  27
@@ -1199,7 +1199,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              54133  (323 fichiers)
+  hir_passes/                              54121  (323 fichiers)
     mod.rs                                    59
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1294,7 +1294,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                33803  (212 fichiers)
+    memory/                                33791  (212 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           123
       exception_message.rs                   323
@@ -1307,18 +1307,18 @@ src/
       refcount_balance.rs                    443
       result_alias.rs                        128
       retention.rs                            40
-      drop_insertion/                      23430  (142 fichiers)
+      drop_insertion/                      23418  (142 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            141
         exit_paths_tests.rs                  864  [test]
         exit_scene.rs                        293  [test]
         mod.rs                                92
         test_support.rs                      199  [test]
-        tests.rs                            2046  [test]
-        bindings/                           5984  (31 fichiers)
+        tests.rs                            2045  [test]
+        bindings/                           5974  (31 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      255
-          caller_owned_params.rs             156
+          caller_owned_params.rs             157
           classify.rs                        154
           departing.rs                       427
           departure_kinds.rs                 186
@@ -1332,7 +1332,7 @@ src/
           mod.rs                              33
           moved_out.rs                       403
           net_zero_alias.rs                   69
-          own_params.rs                      416
+          own_params.rs                      405
           owner_set.rs                        59
           parked_locals.rs                   243
           reclaimable_ty.rs                  103
@@ -1444,7 +1444,7 @@ src/
           unwind_reach.rs                    185
           unwind_stamp.rs                     46
           unwind_withheld.rs                  95
-        walk/                               4319  (19 fichiers)
+        walk/                               4317  (19 fichiers)
           block_tail.rs                      377
           branch_owner.rs                    121
           decl.rs                            433
@@ -1458,7 +1458,7 @@ src/
           mod.rs                              24
           return_exit.rs                     110
           rewrite.rs                         178
-          site_decision.rs                   244
+          site_decision.rs                   242
           stmt.rs                            317
           terminates.rs                       32
           throw_exit.rs                       73
@@ -1715,7 +1715,7 @@ src/
     cursor.rs                                259
     mod.rs                                    31
     tests.rs                                 313  [test]
-  ownership/                                4659  (26 fichiers)
+  ownership/                                4671  (26 fichiers)
     clean_move_ins.rs                        322
     clean_move_ins_tests.rs                  120
     escape.rs                                104
@@ -1727,14 +1727,14 @@ src/
     released_elsewhere.rs                    226
     retention.rs                             389
     strings.rs                               114
-    param/                                  1766  (10 fichiers)
+    param/                                  1778  (10 fichiers)
       keep.rs                                207
       mod.rs                                  26
       receiver.rs                            134
       store_away.rs                          439
-      capture/                               724  (2 fichiers)
-        mod.rs                               346
-        walk.rs                              378
+      capture/                               736  (2 fichiers)
+        mod.rs                               357
+        walk.rs                              379
       store_away/                            236  (4 fichiers)
         forward.rs                            78
         launch.rs                             50

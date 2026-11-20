@@ -43,7 +43,7 @@ pub(super) struct LoopDeps {
 pub(super) fn collect(body: &HirBlock) -> LoopDeps {
     let mut c = Collector {
         deps: LoopDeps {
-            body_decls: body.bound_locals(),
+            body_decls: body.locals_bound_within(),
             ..LoopDeps::default()
         },
     };

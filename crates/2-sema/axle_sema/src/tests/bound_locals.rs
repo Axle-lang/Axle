@@ -12,7 +12,7 @@ fn bound_names(program: &HirProgram, function: &str) -> Vec<String> {
         .iter()
         .find(|f| f.name == function)
         .expect("the fixture declares the function");
-    let bound = f.body.bound_locals();
+    let bound = f.body.locals_bound_within();
     let mut names: Vec<String> = f
         .locals
         .iter()

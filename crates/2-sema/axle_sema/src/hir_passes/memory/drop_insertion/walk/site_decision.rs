@@ -213,10 +213,8 @@ impl Walker<'_> {
         for (id, reason) in closed.refused {
             let span = spans.get(&id).or_else(|| store_spans.get(&id));
             if let Some(span) = span {
-                self.errors.push(SemanticError::allocation_release_refused(
-                    reason.describe(),
-                    *span,
-                ));
+                self.errors
+                    .push(SemanticError::allocation_release_refused(reason, *span));
             }
         }
     }

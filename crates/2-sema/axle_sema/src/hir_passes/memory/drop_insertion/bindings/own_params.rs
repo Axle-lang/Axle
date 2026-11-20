@@ -40,7 +40,7 @@ use axle_hir::{
     HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
 };
 
-use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
+use axle_hir_facts::ownership::param::capture::{self, CapturePolicy, MatchOverParam};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::Origin;
 
@@ -159,24 +159,13 @@ pub(super) fn captured_by_body(
         CapturePolicy {
             arg_is_read_through: &|arg| !facts.retains_arg(arg.target, arg.slot),
             decl_rebind_is_alias: true,
-            match_scrutinee_is_read: matches == MatchOverParam::ReadsTheTag,
+            match_over_param: matches,
             ..CapturePolicy::default()
         },
     )
     .into_iter()
     .map(ParamId::new)
     .collect()
-}
-
-/// What a `match` over a bare parameter does to it, for [`captured_by_body`].
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum MatchOverParam {
-    /// The match may hand the parameter on.
-    HandsItOn,
-    /// The match reads the tag. True of an owning-enum parameter only: the
-    /// arms' payload binders copy slots out of the inline value, and a binder
-    /// that handed one on is refused by the ownership check.
-    ReadsTheTag,
 }
 
 /// How the body names a parameter this scope releases.

@@ -8,8 +8,12 @@
 //! `wrong_argument_count` (E0006) lives in `error/msg/access.rs` next
 //! to the other call-site diagnostics.
 
+use axle_ast::Span;
+
+use axle_sema_kernel::ownership::decide::Refusal;
+
 use crate::error::diag::def_error;
-use crate::error::SemanticError;
+use crate::error::{ErrorCode, SemanticError};
 
 impl SemanticError {
     def_error!(
@@ -170,11 +174,25 @@ impl SemanticError {
          handles its shape files none. This is a compiler bug — please report it"
     );
 
-    def_error!(
-        allocation_release_refused(reason: &str) = E0001,
-        "internal: `drop_insertion` could not decide who releases this \
-         allocation ({reason}). This is a compiler bug — please report it"
-    );
+    /// The decision centre refused the site: the refusal's prose lives here,
+    /// with the other diagnostic text, not on the kernel's verdict.
+    pub fn allocation_release_refused(refusal: Refusal, span: Span) -> Self {
+        let reason = match refusal {
+            Refusal::NoRuleClaimed => {
+                "the value outlives its frame and no departure accounts for it"
+            }
+            Refusal::TwoRulesClaimed => "two departures on one path each claim the release",
+            Refusal::MixedArms => "exclusive branches answer with different kinds of owner",
+        };
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "internal: `drop_insertion` could not decide who releases this \
+                 allocation ({reason}). This is a compiler bug — please report it"
+            ),
+            span,
+        )
+    }
 
     def_error!(
         handle_store_not_cleared(handle: &str) = E0001,

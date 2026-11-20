@@ -140,15 +140,26 @@ pub struct CapturePolicy<'a> {
     /// the node names — a resolved `base_ctor` whose own receiver is proven
     /// uncaptured, never a node with no resolved target.
     pub super_call_is_read_through: SuperCallIsReadThrough<'a>,
-    /// Whether a `match` over the bare parameter reads it: the tag is tested and
-    /// a payload binder copies a slot out, which leaves the parameter's pointer
-    /// where it was. Defaults to "no", the over-approximation `nocapture` rests on.
+    /// What a `match` over the bare parameter does to it: reading the tag and
+    /// copying payload slots out leaves the parameter's pointer where it was.
+    /// Defaults to handing it on, the over-approximation `nocapture` rests on.
     ///
-    /// A consumer that answers "yes" owns the proof about the binders: one that
+    /// A consumer that answers `ReadsTheTag` owns the proof about the binders: one that
     /// hands its payload on would be a second holder, so the consumer must hold a
     /// check that refuses it (E0502 does, for a parameter the pass does not take
     /// over).
-    pub match_scrutinee_is_read: bool,
+    pub match_over_param: MatchOverParam,
+}
+
+/// What a `match` over a bare parameter does to it, for [`CapturePolicy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchOverParam {
+    /// The match may hand the parameter on.
+    HandsItOn,
+    /// The match reads the tag. True of an owning-enum parameter only: the
+    /// arms' payload binders copy slots out of the inline value, and a binder
+    /// that handed one on is refused by the ownership check.
+    ReadsTheTag,
 }
 
 /// The verdict a [`CapturePolicy`] holds on a `super(…)` statement's implicit
@@ -162,7 +173,7 @@ impl Default for CapturePolicy<'_> {
             lent_place_address_is_read: false,
             decl_rebind_is_alias: false,
             super_call_is_read_through: &|_| false,
-            match_scrutinee_is_read: false,
+            match_over_param: MatchOverParam::HandsItOn,
         }
     }
 }

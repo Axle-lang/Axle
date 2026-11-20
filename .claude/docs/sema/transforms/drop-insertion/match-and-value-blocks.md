@@ -140,7 +140,7 @@ and its twin in `crates/2-sema/axle_sema/src/tests/param_alias_release.rs`.
 An `own` parameter whose enum has an owning payload is the callee's to release,
 through the same entry binding an `own` object or array gets
 (`own_params::owned_param_verdicts`). A `match` over the bare parameter is a
-read there (`CapturePolicy::match_scrutinee_is_read`): it tests the tag and a
+read there (`MatchOverParam::ReadsTheTag` on `CapturePolicy`): it tests the tag and a
 binder copies a slot out. A binder that handed its payload on is refused by the
 ownership check (E0502), which is what keeps the entry binding the only
 releaser. Returning, parking or passing the parameter on is a hand-off as for

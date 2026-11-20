@@ -150,19 +150,6 @@ pub enum Refusal {
     MixedArms,
 }
 
-impl Refusal {
-    /// What the refusal says, for the diagnostic that reports it.
-    pub fn describe(self) -> &'static str {
-        match self {
-            Refusal::NoRuleClaimed => {
-                "the value outlives its frame and no departure accounts for it"
-            }
-            Refusal::TwoRulesClaimed => "two departures on one path each claim the release",
-            Refusal::MixedArms => "exclusive branches answer with different kinds of owner",
-        }
-    }
-}
-
 /// The verdict for one site: the owner on the normal path and, when the
 /// constructor may raise, the owner on the raising path.
 #[must_use]

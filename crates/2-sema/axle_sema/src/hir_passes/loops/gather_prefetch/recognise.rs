@@ -70,7 +70,7 @@ pub(super) fn find(body: &HirBlock, induction: LocalId) -> Result<Gather, Blocke
         // The hint is prepended to `body`, and the search walks all of `body`
         // — nested blocks included. A receiver declared *within* it is
         // therefore not in scope at the position the hint takes.
-        body_locals: body.bound_locals(),
+        body_locals: body.locals_bound_within(),
         found: None,
         refused: None,
     };

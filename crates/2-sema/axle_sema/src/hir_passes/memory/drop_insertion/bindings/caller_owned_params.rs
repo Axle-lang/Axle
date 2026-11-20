@@ -33,10 +33,11 @@ use axle_hir::{
     collect_binding_writes, naming, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
     HirStmtKind, HirVariableDecl, LocalId, NodeBuilder,
 };
+use axle_hir_facts::ownership::param::capture::MatchOverParam;
 use axle_sema_kernel::ownership::decide::LeakReason;
 
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::{
-    captured_by_body, EntryBindings, MatchOverParam, RetargetedParam,
+    captured_by_body, EntryBindings, RetargetedParam,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
 use crate::hir_passes::memory::drop_insertion::decision::facts::leaked_site;

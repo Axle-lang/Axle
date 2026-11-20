@@ -21,7 +21,7 @@ use crate::{HirBlock, HirCatchClause, HirForPattern, HirMatchArm, HirStmt, HirSt
 
 impl HirBlock {
     /// Every local this block binds, at any depth.
-    pub fn bound_locals(&self) -> HashSet<LocalId> {
+    pub fn locals_bound_within(&self) -> HashSet<LocalId> {
         let mut binders = Binders {
             locals: HashSet::new(),
         };
