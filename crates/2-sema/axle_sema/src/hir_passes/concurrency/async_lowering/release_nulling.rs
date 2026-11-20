@@ -94,6 +94,13 @@ pub(super) fn run(
 /// release a value its new owner still holds. Which way it errs: towards a leak
 /// on cancel. A projection (`p.a`, `p[i]`) reads through the payload and hands
 /// nothing on, so it does not count.
+///
+/// A copy `q = p` between two frame fields puts one payload in both, and both
+/// stay off. Drop flags guard the body's releases of an alias set, so a path
+/// can release the payload through one slot while another keeps the pointer:
+/// the slot of a name the value moved away through (`let b = a; … eat(b)`
+/// leaves it in `a`'s split-store snapshot), or a snapshot whose flag says the
+/// name holds no value of its own yet.
 pub(super) fn handed_on_fields(body: &HirBlock, slots: FrameSlots) -> HashSet<u32> {
     let mut walk = HandedOn {
         slots,
@@ -153,6 +160,36 @@ struct HandedOn {
     fields: HashSet<u32>,
 }
 
+/// `frame.target = frame.source`: after it, both slots hold one payload.
+#[derive(Clone, Copy)]
+struct FieldCopy {
+    source: u32,
+    target: u32,
+}
+
+impl HandedOn {
+    /// The copy `expr` performs, when it stores one frame field into another.
+    fn field_copy(&self, expr: &HirExpr) -> Option<FieldCopy> {
+        let HirExprKind::Assign(assign) = &expr.kind else {
+            return None;
+        };
+        let HirLValue::Field {
+            receiver, index, ..
+        } = &assign.target
+        else {
+            return None;
+        };
+        if !self.slots.is_frame(receiver) {
+            return None;
+        }
+        let source = self.slots.field_of(&assign.value)?;
+        Some(FieldCopy {
+            source,
+            target: *index,
+        })
+    }
+}
+
 impl HirVisit for HandedOn {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // A release's operand is the release, not a hand-off.
@@ -162,6 +199,10 @@ impl HirVisit for HandedOn {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        if let Some(copy) = self.field_copy(expr) {
+            self.fields.extend([copy.source, copy.target]);
+            return;
+        }
         if let Some(field) = self.slots.field_of(expr) {
             self.fields.insert(field);
             return;
@@ -909,6 +950,35 @@ mod tests {
 
     /// A store into a projection of a frame field writes through the payload and
     /// hands nothing on.
+    /// A copy between two frame fields keeps both off the descriptor, even
+    /// with no release or hand-on of either: a drop flag can skip the release
+    /// of one while the payload leaves through the other.
+    #[test]
+    fn test_handed_on_fields_a_copy_between_frame_fields_hands_both_on() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let frame = frame_field_read(STRING_FIELD, frame_ty);
+        let HirExprKind::Field(read) = &frame.kind else {
+            panic!("a frame field read is a field expression");
+        };
+        let copy = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: read.receiver.clone(),
+                    index: READ_FIELD,
+                    origin: frame_ty,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(frame.clone()),
+            }),
+        );
+        let handed = handed_on_fields(&body_of(expr_stmt(copy)), FrameSlots::of(frame_ty));
+        assert!(handed.contains(&STRING_FIELD), "{handed:?}");
+        assert!(handed.contains(&READ_FIELD), "{handed:?}");
+    }
+
     #[test]
     fn test_handed_on_fields_a_store_into_a_field_projection_hands_nothing_on() {
         let frame_ty = TypeId::new(SCRATCH_FRAME);

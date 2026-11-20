@@ -79,6 +79,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **An `async fn` that reassigns a moved or aliased local after an `await` no longer crashes.**
+  A local copied into another name (`let b = a;`) or moved on one path only, then given a new
+  value after a suspension, was freed a second time when the coroutine finished, and the program
+  aborted. Each value is now released once. The same function also releases the values it used
+  to leak: a dropped local stored into, a name of a shared value stored into under a branch or
+  twice. A coroutine cancelled while it holds such a local leaks it.
+
 - **A counter started near its type's maximum keeps the lower-bound check of its index.** At
   `-O1` and above, a 64-bit local stepped by a constant (`i = i + 1001;`) was taken never to go
   negative, whatever value it began from. Started close enough to the maximum, it wrapped on the

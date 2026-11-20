@@ -14,7 +14,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
-| `§754` | Un store drapeauté d'une `async fn` placé après une suspension fait planter le programme | 🔴 | sema · drop_insertion × async_lowering |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
@@ -47,52 +46,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 
 ## Fuites et libérations de mémoire
-
-### §754 — Un store drapeauté d'une `async fn` placé après une suspension fait planter le programme 🔴
-
-```axle
-async fn t1(c : i32) : i32 {
-    let mut a = new Node(c);
-    let b = a;
-    await Async::sleep(1);
-    a = new Node(2);                       // coupe la valeur (`bindings::split_store`)
-    let r = a.n;
-    if (c > 5) { return r + eat(b); }      // déplacé sur un chemin seulement
-    return r;
-}
-
-async fn t3(c : i32) : i32 {
-    let mut a = new Node(c);
-    if (c > 7) { eat(a); }                 // nom seul drapeauté
-    await Async::sleep(1);
-    a = new Node(2);
-    a = new Node(3);
-    return a.n;
-}
-```
-
-**Repro** : `await t1(9)` ou `await t3(9)` depuis `main`, `-O 0` comme `-O 2` : le programme
-sort en 127 sans imprimer le compteur d'allocations. Le même corps sans `async` est équilibré, et
-`await t3(1)` (le chemin qui ne déplace pas) aussi. Le HIR de `t1` après `async_lowering` paraît
-juste : chaque libération est gardée par son drapeau et remet le champ du cadre à `null`.
-
-**Cause** : non établie. Les drapeaux et l'instantané d'une coupe sont des champs du cadre de la
-coroutine ; ce qui libère le cadre à la fin, ou un champ que le descripteur de démontage tient
-encore (le nom déplacé, l'instantané), est le suspect. Le chemin qui ne déplace rien ne plante pas.
-
-**Contournement dans `flag_candidates`** : une `async fn` ne reçoit aucune des formes qui donnent
-une deuxième valeur à un ensemble partagé ou lâché (`Suspension::AcrossAwaits`) — elles fuient au
-lieu de planter. Les deux formes ci-dessus, plus anciennes, restent servies et plantent.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/split_store.rs`,
-`.../bindings/flagged_stores.rs`, `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/`.
-
-**Docs** : `.claude/docs/memory/runtime/explicit-drop.md` (« Drop flags »).
-
-**Garde** : un échantillon `tests/samples/compile_pass/memory/` portant `t1` et `t3`, équilibré à
-`-O 0` et `-O 2` ; puis lever `Suspension::AcrossAwaits`.
-
-**Sévérité** : 🔴 (le programme plante).
 
 ### §696 — Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin 🟡
 
@@ -138,7 +91,6 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 | résultat d'appel pouvant rendre l'un de plusieurs arguments, ou stocké par une affectation | `ResultAlias::AnyInput`, ou aucune déclaration où joindre | un enregistrement par chemin de l'argument que le résultat était ; reste retenu (fuite, jamais double libération) |
 | membre d'un ensemble d'alias stocké sous une branche ou dans une boucle qui part, qu'une valeur de sortie nomme, ou copié après le store | `Scan::parts_from_the_value` | après la jonction des chemins, le nom tient l'une ou l'autre valeur : un départ ou une sortie qui le lit devrait choisir le drapeau selon le chemin ; reste retenu (fuite, jamais double libération) |
 | ensemble d'alias d'un tableau dont les cases possèdent un stockage, stocké et dont un nom part | `Scan::a_store_parts_the_names` (`slot_owning`) | l'instantané qui reçoit la libération de la valeur partagée n'est pas le propriétaire prouvé des cases : il libérerait le tampon sans elles |
-| dans une `async fn` : un ensemble lâché qui reçoit un store, un membre qui se sépare, un second store, un store dans un ensemble dont tous les départs sont inconditionnels | `Suspension::AcrossAwaits` | §754 d'abord : un store drapeauté placé après une suspension fait planter le programme |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
@@ -148,6 +100,7 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 `.../drop_in_alias_set_releases_on_the_other_path.axle`,
 `.../dropped_value_then_stored_releases_each_value.axle`,
 `.../alias_set_stored_on_some_paths_releases_each_value.axle`,
+`.../async_alias_set_stores_release_each_value.axle`,
 `.../call_result_naming_its_receiver_releases_once.axle`, les cas
 `test_call_result_*` de `drop_aliases_and_deferred.rs`, et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de

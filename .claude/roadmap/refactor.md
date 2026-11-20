@@ -2735,7 +2735,7 @@ celui qui n'en porte aucun est une erreur interne (`store_without_release_verdic
 
 Restent retenus par §696 : un membre d'un ensemble d'alias stocké sous une branche ou dans une
 boucle qui part lui-même, qu'une valeur de sortie nomme ou qu'une copie postérieure nomme, un
-tableau dont les cases possèdent un stockage, et ces formes dans une `async fn` (§754).
+tableau dont les cases possèdent un stockage.
 
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.

@@ -302,6 +302,14 @@ the descriptor: a leak on cancel, never a double free. For a `T[]` field the
 projections are `buf[i]` and `buf.length`; a `for … of buf` or passing `buf` on
 reads it whole.
 
+**A copy between two frame fields keeps both off.** `q = p` puts one payload
+in two slots. Drop flags guard the body's releases of an alias set, so one
+path can release the payload through one slot while a flag skips the other,
+which keeps the pointer: the slot a value moved away through (`let b = a; …
+eat(b)` leaves it in `a`'s split-store snapshot), or a snapshot whose flag says
+the name holds no value of its own yet. Neither slot is filed: a leak on
+cancel, never a double free.
+
 **An owned `T[]` field is released by a function codegen emits for it.** The
 runtime has no primitive for an array (the element walk and the buffer's
 header and allocator tier are the compiler's), so the entry is

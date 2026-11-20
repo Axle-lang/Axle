@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirExpr, HirType, LocalId};
 
-use super::scan::{Departures, Scan, Suspension};
+use super::scan::{Departures, Scan};
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 
 /// What the scan notes, in visit order, for the members that may part.
@@ -133,9 +133,6 @@ impl Scan<'_> {
         if !set.parted.is_empty() {
             return true;
         }
-        if self.suspension == Suspension::AcrossAwaits {
-            return false;
-        }
         let stored = set
             .members()
             .any(|member| self.stores.contains_key(&member));
@@ -151,8 +148,7 @@ impl Scan<'_> {
         let Some(owner_depth) = self.declared_at.get(&set.owner).copied() else {
             return set;
         };
-        let suspends = self.suspension == Suspension::AcrossAwaits;
-        if suspends || !set.has_aliases() || self.parting.slot_owning.contains(&set.owner) {
+        if !set.has_aliases() || self.parting.slot_owning.contains(&set.owner) {
             return set;
         }
         set.parted = set

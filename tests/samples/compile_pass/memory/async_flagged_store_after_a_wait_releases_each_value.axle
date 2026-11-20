@@ -1,0 +1,61 @@
+// A store an `async fn` makes after a suspension into a name whose value a drop
+// flag guards: the body releases each value once, on every path, and the frame
+// teardown does not free again a value the body moved through another name.
+// EXPECTED_EXIT: 0
+
+class Node {
+    pub n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+// The store splits the value `b` still names; `b` leaves on one path only.
+async fn split_then_moved_on_one_path(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(1);
+    a = new Node(2);
+    let r = a.n;
+    if (c > 5) {
+        return r + eat(b);
+    }
+    return r;
+}
+
+// A lone name moved on one path, then stored into twice.
+async fn moved_on_one_path_then_stored_twice(c : i32) : i32 {
+    let mut a = new Node(c);
+    if (c > 7) {
+        eat(a);
+    }
+    await Async::sleep(1);
+    a = new Node(2);
+    a = new Node(3);
+    return a.n;
+}
+
+fn main() : i32 {
+    let mut round : i32 = 0;
+    while (round < 20) {
+        if ((await split_then_moved_on_one_path(9)) != 11) {
+            return 1;
+        }
+        if ((await split_then_moved_on_one_path(1)) != 2) {
+            return 2;
+        }
+        if ((await moved_on_one_path_then_stored_twice(9)) != 3) {
+            return 3;
+        }
+        if ((await moved_on_one_path_then_stored_twice(1)) != 3) {
+            return 4;
+        }
+        round = round + 1;
+    }
+    return 0;
+}

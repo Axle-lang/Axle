@@ -283,7 +283,7 @@ every departure of every member is a statement-spine call and every store into a
 the walk can order: statements of the owner's own block (a split, below), or the stores of a
 member that parts from the value (further below). A chain `let c = b;` is the same set.
 
-Outside an `async fn`, a store into a member makes the set a candidate even when every departure is unconditional:
+A store into a member makes the set a candidate even when every departure is unconditional:
 `let b = a; a = new T(); eat(b);` gives the two names two values, and only the flags keep them
 apart. A set nothing departs from and no member parts from is left to the reclaim of the
 displaced value, which hands it to the name that still reaches it (`reclaim/alias_handoff.rs`),
@@ -312,8 +312,7 @@ if (!__moved$a)  { release(old); }               // the old value, under its own
 
 The first store must be a statement of the owner's own block, so it runs on every path that
 reaches the exits after it. A later statement of that block stores into a name that holds its
-value alone, an ordinary flagged store behind the flag the split gave it; an `async fn` admits
-one store only. A block's tail and a
+value alone, an ordinary flagged store behind the flag the split gave it. A block's tail and a
 member stored as the source of a copy keep the set unflagged; a store anywhere else is a member
 that parts from the value, or keeps the set unflagged.
 
@@ -352,7 +351,6 @@ The member parts only when nothing it does depends on which value it holds:
 | every alias is a `let` of the owner's block written before the first store | a copy made after it, or made again by a loop, could name either value |
 | every store delivers storage this body owns, and the set has no join | the own flag states only "a value of its own", which a foreign value or a join is not |
 | the type is not an array whose slots own storage | `held` is not the proven owner of the slots |
-| the function is not an `async fn` | the coroutine frame's teardown is not ordered by the flags of a name given a second value |
 
 A member that fails one keeps the set unflagged, and its stores leak.
 
@@ -394,9 +392,7 @@ of its own when the store splits a shared value. The re-armed release (above) an
 flag serves, so the two never answer for one value. A set a join touches is not served when dropped:
 the join hands one name another set's value, whose flag the `drop` would have to follow across the
 store. The reclaim of a reassigned local stands aside for a flagged name, whose store only the flag
-can order. An `async fn` keeps a dropped set that is stored into unflagged: the coroutine frame's
-teardown is not ordered by the flags of a name given a second value, so the store there is re-armed
-by `hand_release` alone, and the value the `drop` skipped leaks. A `drop` written directly in
+can order. A `drop` written directly in
 a `defer` or a `finally` sets the flag where its body registers (above); any other `drop` inside one
 still withholds the name.
 
@@ -428,8 +424,10 @@ What still leaks, never frees twice:
 A binding of an `async fn` is planned like any other. The flag is a body local, so the
 frame rewrite (`async_lowering`) gives it a field beside the binding: it survives a suspension, and
 every guard that reads it, in the statement stream or on an unwind edge, addresses that field. A
-frame field a body hands on whole (the moved name) stays off the teardown descriptor, so a cancelled
-coroutine leaks it and never releases it twice.
+frame field a body hands on whole (the moved name), and every field a copy links to another (the
+alias, the split's snapshot, `held`), stays off the teardown descriptor: on a path where a flag skips
+one of their releases the slot keeps a pointer another name released. A cancelled coroutine leaks
+them and never releases them twice.
 
 ## See also
 

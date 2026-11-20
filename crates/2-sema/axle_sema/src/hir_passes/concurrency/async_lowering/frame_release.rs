@@ -153,6 +153,11 @@ impl FrameSlots {
             .map(|_| f.index)
     }
 
+    /// `true` when `expr` is the frame pointer itself.
+    pub(super) fn is_frame(self, expr: &HirExpr) -> bool {
+        expr.reads_param().is_some_and(|param| param == self.param)
+    }
+
     /// `true` when `expr` is a direct read of a frame field.
     pub(super) fn is_field(self, expr: &HirExpr) -> bool {
         self.field_of(expr).is_some()

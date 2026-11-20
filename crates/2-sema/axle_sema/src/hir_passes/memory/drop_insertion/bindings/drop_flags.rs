@@ -632,11 +632,11 @@ fn caller(n : i64) : i64 {
         }
     }
 
-    /// An `async fn` keeps a dropped set that is stored into unflagged: the
-    /// coroutine frame's teardown is not ordered by the flags a store gives a
-    /// name a second value through.
+    /// An `async fn` flags a dropped set that is stored into after a wait like
+    /// any other body: the frame fields a store links stay off the teardown,
+    /// so the flags alone order the releases.
     #[test]
-    fn test_drop_flag_is_not_minted_for_a_dropped_set_stored_into_in_an_async_fn() {
+    fn test_drop_flag_is_minted_for_a_dropped_set_stored_into_in_an_async_fn() {
         let program = tests::analyze_code_uninlined(
             "async fn caller(n : i64) : i64 {
     let mut a : i64[] = new i64[4];
@@ -649,7 +649,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        assert!(flags_of(user_fn(&program, "caller")).is_empty());
+        assert!(!flags_of(user_fn(&program, "caller")).is_empty());
     }
 
     /// The callee the parting cases below hand their value to.
@@ -738,11 +738,11 @@ fn caller(n : i64) : i64 {
         assert!(flagged.is_empty(), "flagged: {flagged:?}");
     }
 
-    /// An `async fn` gives a name of a shared value no second value under a
-    /// flag: a member stored under a branch, or stored twice while the other
-    /// name leaves, keeps the set unflagged.
+    /// An `async fn` gives a name of a shared value a second value under a
+    /// flag across a wait: a member stored under a branch, or stored twice
+    /// while the other name leaves.
     #[test]
-    fn test_drop_flag_is_not_minted_for_a_second_value_in_an_async_fn() {
+    fn test_drop_flag_is_minted_for_a_second_value_in_an_async_fn() {
         let cases = [
             (
                 "stored under a branch",
@@ -756,7 +756,7 @@ fn caller(n : i64) : i64 {
     sink(b);",
             ),
         ];
-        let flagged: Vec<&str> = cases
+        let unflagged: Vec<&str> = cases
             .iter()
             .filter(|(_, stores)| {
                 let program = tests::analyze_code_uninlined(&format!(
@@ -770,11 +770,11 @@ fn caller(n : i64) : i64 {
 }}
 "
                 ));
-                !flags_of(user_fn(&program, "caller")).is_empty()
+                flags_of(user_fn(&program, "caller")).is_empty()
             })
             .map(|(shape, _)| *shape)
             .collect();
-        assert!(flagged.is_empty(), "flagged: {flagged:?}");
+        assert!(unflagged.is_empty(), "unflagged: {unflagged:?}");
     }
 
     /// A store after a `drop` in a branch is ordered by the flag the `drop`
