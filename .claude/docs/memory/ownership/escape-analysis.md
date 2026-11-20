@@ -200,8 +200,9 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
 - **The store is another local.** `prev = cur` hands the slot the allocation
   `cur` was declared with, and that counts like a fresh `new` for both rules
   above: `keep_declaration_with_stores` keeps `prev`'s declaration off the stack
-  when the alias's origins are allocations (`source_holds_allocation`). An alias
-  of a value no allocation of the body leads to (a call result, a parameter)
+  when the alias's origins are allocations (`source_holds_allocation`). A call result
+  that may name one of its arguments (`OwnershipFacts::arguments_named_by_result`)
+  is an alias of that argument. A parameter, or a call result that names none,
   carries nothing to follow and leaves the declaration promotable.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`

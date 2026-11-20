@@ -29,6 +29,17 @@
 //! bodiless native is taken to return a fresh value unless the stdlib declares
 //! it returns a borrowed field.
 //!
+//! # Who reads it
+//!
+//! The checks that refuse a program by following a binding through a call
+//! (`hir_checks::ownership`, the closeable check), which need how the result
+//! sits in the argument ([`Containment`]) and where a wrong answer is a
+//! refusal more or less, not a release. What the
+//! release side decides from a call result (a release withheld, a temporary
+//! named, an allocation kept off the frame) reads
+//! [`OwnershipFacts::arguments_named_by_result`](crate::ownership::retention::OwnershipFacts::arguments_named_by_result)
+//! instead, whose unknowns all answer on the leak side.
+//!
 //! Entry invariant: the HIR is built. Exit invariant: none (a pure fact, no
 //! stamp, no diagnostic).
 

@@ -13,13 +13,23 @@
 //! own, answers [`ResultAlias::NoInput`] from the returns-fresh verdict the
 //! release side already reads, so the two cannot disagree on a fresh result.
 //!
+//! A native's body is compiled elsewhere, so its verdict is the stdlib's
+//! declaration: [`ResultAlias::AnyInput`] for one the build that compiled it
+//! flagged as handing back a field of its receiver
+//! (`HirProgram::stdlib_opaque_returns`), [`ResultAlias::NoInput`] for any other,
+//! whose result the stdlib contract makes fresh. Left `Unread`, a reader would
+//! take every native as naming its arguments, and withhold the release of every
+//! handle and object a native mints.
+//!
 //! Its own pre-check row, right after `retention` (whose constructor verdicts
 //! the returns-fresh proof reads) and before any inliner rewrites a body, so
 //! every reader reads one verdict taken over the body as the author wrote it.
 //!
 //! Entry: the lowered program, receiver retention stamped. Exit: every function
-//! with a body carries its verdict, [`ResultAlias::AnyInput`] where the solve
-//! cannot narrow it; a native keeps [`ResultAlias::Unread`].
+//! with a body and every native carries its verdict, [`ResultAlias::AnyInput`]
+//! where the solve cannot narrow it; an `async` machine, a carried template and
+//! an unreached body keep [`ResultAlias::Unread`], which a reader takes as
+//! [`ResultAlias::AnyInput`].
 
 use std::collections::BTreeMap;
 
@@ -38,16 +48,30 @@ pub(crate) fn run(program: &mut HirProgram) {
     let shapes: BTreeMap<FunctionId, ReturnShape<FunctionId>> = program
         .functions
         .iter()
-        .filter(|f| f.is_rewritable_body())
+        .filter(|f| f.is_rewritable_body() || f.is_native)
         .map(|f| {
-            let hands_over = callees.function_hands_over(f.id);
-            (f.id, return_shape(f, &facts, hands_over))
+            let shape = match f.is_native {
+                true => native_shape(program, f),
+                false => return_shape(f, &facts, callees.function_hands_over(f.id)),
+            };
+            (f.id, shape)
         })
         .collect();
     let table = ResultAliasTable::solve(&shapes);
     for f in program.functions.iter_mut() {
         let verdict = table.get(&f.id);
         f.set_result_alias(verdict);
+    }
+}
+
+/// What a native states to the solve, from the stdlib's declaration: a result
+/// the build that compiled its body flagged as a field of its receiver is a
+/// path the walk can say nothing about; any other is fresh, the contract
+/// `ResultSources` and the string passes read too.
+fn native_shape(program: &HirProgram, native: &HirFunction) -> ReturnShape<FunctionId> {
+    match program.stdlib_opaque_returns.contains(&native.id) {
+        true => ReturnShape::Paths(vec![ReturnSource::Unread]),
+        false => ReturnShape::Owned,
     }
 }
 
@@ -161,5 +185,39 @@ fn main() : i32 {
     fn test_result_alias_two_arguments_on_two_paths_any_input() {
         let program = analyze_code(SOURCE).expect("the fixture compiles");
         assert_eq!(alias_of(&program, "either"), ResultAlias::AnyInput);
+    }
+
+    /// The verdict `run` leaves on a native returning an owned object, the
+    /// stdlib declaring it as handing back a field of its receiver or not.
+    fn native_verdict(declared_borrowed: bool) -> ResultAlias {
+        use axle_hir::{HirType, TypeId};
+
+        let mut program = HirProgram::new();
+        let native = program.push_function(HirFunction {
+            name: "native".into(),
+            return_type: HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
+            is_native: true,
+            ..Default::default()
+        });
+        if declared_borrowed {
+            program.stdlib_opaque_returns.insert(native);
+        }
+        run(&mut program);
+        program.functions[native.0 as usize].result_alias
+    }
+
+    /// A native the stdlib declares as handing back a field of its receiver
+    /// may name its arguments: read as naming none, the caller would release
+    /// the field the object still owns.
+    #[test]
+    fn test_result_alias_native_declared_borrowed_any_input() {
+        assert_eq!(native_verdict(true), ResultAlias::AnyInput);
+    }
+
+    /// The control: any other native result is fresh by the stdlib contract,
+    /// so the handle or object it mints is its caller's to release.
+    #[test]
+    fn test_result_alias_native_undeclared_no_input() {
+        assert_eq!(native_verdict(false), ResultAlias::NoInput);
     }
 }

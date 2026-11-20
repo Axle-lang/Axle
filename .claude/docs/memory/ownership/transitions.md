@@ -216,8 +216,11 @@ teardown releases it.
   resolved constructor: `allocation_ctor_args(..).retains()` names the argument
   the object keeps, and an `own` parameter counts as kept.
 - A call result that is a **view of one of the call's arguments** (an accessor
-  returning a field) is not named: `ResultSources` says its storage is the
-  argument's, which already has an owner. A strong `Shared` result is the
+  returning a field) is not named: `OwnershipFacts::result_names_an_argument`,
+  the result-alias door the release side reads, says its storage may be the
+  argument's, which already has an owner. A callee no stamp narrowed (a native
+  declared as returning a receiver field, a function value) answers that it
+  may: a leak at worst. A strong `Shared` result is the
   exception, since a getter hands back a count of its own.
 - A strong-counted argument is **co-owned, not moved**. The field store raises a
   `RefcountInc`, and the source keeps its own scope-exit decrement, balanced

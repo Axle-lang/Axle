@@ -2,10 +2,11 @@
 //! names, read off the callee's stamp.
 //!
 //! Entry: a call target and the per-function table the facts were built with.
-//! Exit: one [`ResultAlias`]; a target the table does not reach answers
-//! [`ResultAlias::Unread`].
+//! Exit: one [`ResultAlias`]; a target whose body the stamp did not reach
+//! answers [`ResultAlias::Unread`], which every reader here takes as naming
+//! every argument it could.
 
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirType};
+use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 
 use axle_sema_kernel::ownership::decide::ResultAlias;
 
@@ -16,7 +17,10 @@ impl OwnershipFacts {
     ///
     /// A call through a trait slot runs one of the slot's bodies, chosen at run
     /// time, so its answer is the join over all of them: a precise verdict only
-    /// when every implementer agrees.
+    /// when every implementer agrees. A function value may be any function of
+    /// the program. A constructor, a builtin and an extern run no body that
+    /// could hand back a view of an argument: they allocate, compute, or return
+    /// a raw address.
     pub fn result_alias(&self, target: &HirCallTarget) -> ResultAlias {
         if let Some(bodies) = self.slot_bodies(target) {
             let mut verdicts = bodies.into_iter().map(|body| self.stamped_alias(body));
@@ -25,6 +29,16 @@ impl OwnershipFacts {
             };
             return verdicts.fold(first, ResultAlias::join);
         }
+        match target {
+            HirCallTarget::Indirect(_) => return ResultAlias::AnyInput,
+            HirCallTarget::Constructor(_)
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Import(_) => return ResultAlias::NoInput,
+            HirCallTarget::Function(_)
+            | HirCallTarget::Method { .. }
+            | HirCallTarget::TraitMethod { .. } => {}
+        }
         match self.resolve(target) {
             Some(fid) => self.stamped_alias(FunctionId::new(fid)),
             None => ResultAlias::Unread,
@@ -32,20 +46,20 @@ impl OwnershipFacts {
     }
 
     /// The arguments of `call` whose storage its result, typed `result_ty`,
-    /// may name: the one argument a precise verdict names, every argument a
-    /// read body could not narrow, none otherwise. An argument holding no
-    /// pointer is never one.
+    /// may name: the one argument a precise verdict names, none for a result
+    /// proven to name no argument, and every argument otherwise: a body read
+    /// and not narrowed, and a body no stamp reached (a function synthesised
+    /// after the stamp, a slot with no body). An argument holding no pointer is
+    /// never one.
     ///
-    /// The one answer the escape walk and the release side read, so a result
-    /// one of them follows back to an argument the other cannot read as
-    /// unrelated. Listing too many costs a tier (an argument kept off the
-    /// stack) or a leak (an argument withheld); listing too few frees one value
-    /// twice.
+    /// The one answer the escape walk, the release side and the naming of
+    /// owned argument temporaries read, so a result one of them follows back to
+    /// an argument the others cannot read as unrelated. Listing too many costs
+    /// a tier (an argument kept off the stack) or a leak (an argument withheld,
+    /// a temporary left unnamed); listing too few frees one value twice.
     ///
-    /// Two results are left to the decisions made without this answer: a
-    /// `string`, whose copies the string-ownership passes decide, and the
-    /// result of a callee no walk read ([`ResultAlias::Unread`]: a native, a
-    /// builtin, a constructor), whose readers keep their own rule for it.
+    /// A `string` result is left to the string-ownership passes, which decide
+    /// its copies, and a strong-refcounted one carries a count of its own.
     pub fn arguments_named_by_result<'e>(
         &self,
         call: &'e HirCallExpr,
@@ -57,17 +71,27 @@ impl OwnershipFacts {
             return Vec::new();
         }
         let named: Vec<&HirExpr> = match self.result_alias(&call.target) {
-            ResultAlias::NoInput | ResultAlias::Unread => Vec::new(),
+            ResultAlias::NoInput => Vec::new(),
             ResultAlias::Input { index } => match call.args.get(index) {
                 Some(arg) => vec![arg],
                 None => call.args.iter().collect(),
             },
-            ResultAlias::AnyInput => call.args.iter().collect(),
+            ResultAlias::AnyInput | ResultAlias::Unread => call.args.iter().collect(),
         };
         named
             .into_iter()
             .filter(|arg| !arg.ty.holds_no_pointer())
             .collect()
+    }
+
+    /// `true` when `value` is a call whose result may name storage one of its
+    /// arguments holds: a view the argument's owner keeps, which owes the
+    /// caller no release.
+    pub fn result_names_an_argument(&self, value: &HirExpr) -> bool {
+        let HirExprKind::Call(call) = &value.kind else {
+            return false;
+        };
+        !self.arguments_named_by_result(call, &value.ty).is_empty()
     }
 
     fn stamped_alias(&self, function: FunctionId) -> ResultAlias {
@@ -77,3 +101,6 @@ impl OwnershipFacts {
             .unwrap_or(ResultAlias::Unread)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -6,8 +6,7 @@
 //! argument. Exit: a yes or no per argument — the pass decides nothing about
 //! ownership itself, only whether a value without a name needs one.
 
-use axle_hir::{ArraySize, CastKind, HirExpr, HirExprKind, HirProgram, HirType};
-use axle_hir_facts::place::result_sources::ResultSources;
+use axle_hir::{ArraySize, CastKind, HirExpr, HirExprKind, HirType};
 
 /// What receives the arguments an expression carries, which decides whether an
 /// owning rvalue handed there still owes its caller a release.
@@ -86,34 +85,6 @@ impl ArgsOwner {
             return false;
         }
         self != ArgsOwner::Constructor || strong
-    }
-}
-
-/// Answers whether a call's result is a view of one of its arguments, which
-/// the callee's owner keeps and so owes nothing to the caller.
-///
-/// A strong `Shared` result is never a view here: a getter hands back a count
-/// the caller must give back, whatever storage the handle came from.
-pub(super) struct ViewOracle<'a> {
-    pub(super) program: &'a HirProgram,
-    pub(super) sources: &'a ResultSources,
-}
-
-impl ViewOracle<'_> {
-    /// `true` when `e` is a call whose result may be (inside) one of its
-    /// arguments. An unresolved callee answers `true` for every argument that
-    /// can hold storage: a leak at worst, never a double release.
-    pub(super) fn is_view_of_an_argument(&self, e: &HirExpr) -> bool {
-        if e.ty.is_strong_refcounted() {
-            return false;
-        }
-        let HirExprKind::Call(call) = &e.kind else {
-            return false;
-        };
-        !self
-            .sources
-            .named_arguments(self.program, call, &e.ty)
-            .is_empty()
     }
 }
 

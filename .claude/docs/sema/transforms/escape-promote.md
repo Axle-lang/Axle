@@ -293,8 +293,9 @@ allocation sits in an escape position:
 - a slot's declaration, when the slot is reassigned from a loop it outlives or
   from an object with a destructor and the value stored is an allocation, fresh
   or held by another local (`prev = cur`). A reassigned slot keeps every value it
-  holds in one tier, because the release differs per tier. An alias of a value no
-  allocation of the body leads to (a call result) does not count.
+  holds in one tier, because the release differs per tier. A call result that may
+  name one of its arguments (`OwnershipFacts::arguments_named_by_result`) counts as
+  an alias of that argument; any other call result carries nothing to follow.
 
 A borrowed or `mut` parameter does not cause an escape. The exception is a
 callee whose body parks the parameter somewhere that outlives the call. That

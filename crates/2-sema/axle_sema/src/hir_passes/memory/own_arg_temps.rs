@@ -90,20 +90,17 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
-use axle_hir_facts::place::result_sources::ResultSources;
 
-use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument, ViewOracle};
+use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument};
 use crate::hir_passes::LocalMinter;
 
 /// Bind every owned rvalue argument of a root-position call.
 ///
-/// Each body is lifted out of its function for the walk: the view question reads
-/// the whole program for the callee, which a live `&mut` into one of its
-/// functions would forbid. A callee's answer comes from the summaries, never
-/// from the body held out.
+/// Each body is lifted out of its function for the walk, so the rewrite holds
+/// no `&mut` into the program while it mints locals and node ids. A callee's
+/// answer comes from its stamps, read once into the facts before the walk.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
-    let sources = ResultSources::of_program(program);
     let mut ids = program.take_node_id_allocator();
     let bodies: Vec<usize> = program
         .functions
@@ -124,10 +121,6 @@ pub(crate) fn run(program: &mut HirProgram) {
             ids: &mut ids,
             facts: &facts,
             address_taken: &address_taken,
-            views: ViewOracle {
-                program: &*program,
-                sources: &sources,
-            },
         };
         binder.rewrite_block(&mut body);
         if let Some(f) = program.functions.get_mut(index) {
@@ -146,15 +139,17 @@ struct Binder<'a> {
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
     address_taken: &'a AddressTaken,
-    views: ViewOracle<'a>,
 }
 
 impl Binder<'_> {
     /// Whether `arg`, handed to `owner`, owns something nobody else names: the
-    /// type test of [`ArgsOwner::owes_release_for`], minus a call result that is
-    /// a view of one of its own arguments — its storage has an owner already.
+    /// type test of [`ArgsOwner::owes_release_for`], minus a call result that
+    /// may name one of its own arguments
+    /// ([`OwnershipFacts::result_names_an_argument`]) — its storage has an owner
+    /// already. A callee no stamp narrowed answers that it may: a temporary left
+    /// unnamed leaks at worst, a view named twice is released twice.
     fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        owner.owes_release_for(arg) && !self.views.is_view_of_an_argument(arg)
+        owner.owes_release_for(arg) && !self.facts.result_names_an_argument(arg)
     }
 
     /// The arguments of the root expression, with what owns them.
@@ -557,16 +552,11 @@ mod tests {
         let mut ids = NodeIdAllocator::new(100);
         let program = HirProgram::new();
         let facts = OwnershipFacts::build(&program);
-        let sources = ResultSources::of_program(&program);
         Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
             address_taken,
-            views: ViewOracle {
-                program: &program,
-                sources: &sources,
-            },
         }
         .bind_args(call)
     }

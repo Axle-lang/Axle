@@ -40,7 +40,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 | `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
-| `HirFunction.result_alias` | `ResultAlias` | `result_alias` (pre-check, after `retention`), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`) | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput`; `Unread` for a native |
+| `HirFunction.result_alias` | `ResultAlias` | `result_alias` (pre-check, after `retention`), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`), `own_arg_temps` | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput` (a native the stdlib declares as returning a receiver field included); `Unread`, read as `AnyInput`, for a body no stamp reached |
 | `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
 | the block release of an allocation's `UnwindEdge`, read as `UnwindReplay::abandoned` | `AbandonedBlockRelease` | `abandoned_release` (analyses), through `UnwindEdge::set_abandoned_block_release`; never serialised | `alloc/heap.rs::lower_alloc` (through `AbandonedBlock::owed`) and the `spawn new` thunk (`ConstructorLaunch::abandoned`) | what the raised constructor edge releases of the block: `HeapFree`, `SharedRelease`, or `Withheld` (the default, a leak) |
 
@@ -376,15 +376,24 @@ result that escapes escapes the receiver.
 
 | Verdict | When | What a caller reads |
 |---|---|---|
-| `NoInput` | the returns-fresh proof says the caller owns the result alone, or the result carries no storage | no argument |
+| `NoInput` | the returns-fresh proof says the caller owns the result alone, or the result carries no storage; any other native, whose result the stdlib contract makes fresh | no argument |
 | `Input { index }` | every return path is the receiver or one borrowed parameter, whole, or a call whose verdict maps to it | that argument: the binding is its second name |
-| `AnyInput` | a body the solve read and could not narrow (a returned field, two parameters on two paths) | every argument holding a pointer |
-| `Unread` | a native, a builtin, a function synthesised after the stamp | nothing: the reader keeps its own rule for an unknown call |
+| `AnyInput` | a body the solve read and could not narrow (a returned field, two parameters on two paths); a native the stdlib declares as returning a field of its receiver (`stdlib_opaque_returns`) | every argument holding a pointer |
+| `Unread` | a body no stamp reached: an `async` machine, a function synthesised after the stamp | every argument holding a pointer, as `AnyInput` |
 
 The walk (`hir_passes::memory::result_alias`) states each body's return sources; the
 ownership kernel's `ResultAliasTable` solves them over the call graph, from `AnyInput`
 down, so every round is a sound answer. A `string` result is left to the
 string-ownership passes, and a strong-refcounted one carries its own count.
+
+`OwnershipFacts::result_alias` answers per call target, so every reader gets the same
+verdict for one call. A function value (`Indirect`) is `AnyInput`, since it may be any
+function. A constructor, a builtin and an extern (`Import`) are `NoInput`: they
+allocate, compute or return a raw address, and run no body that hands back a view.
+Naming too many arguments costs a tier or a leak, and naming too few frees one value
+twice, so every unknown answers on the leak side. Guarded by the door's tests
+(`axle_hir_facts` `ownership/retention/aliases/tests.rs`) and by
+`test_result_alias_native_declared_borrowed_any_input`.
 
 | Reader | Behaviour |
 |---|---|
@@ -392,6 +401,7 @@ string-ownership passes, and a strong-refcounted one carries its own count.
 | `drop_insertion` `join_backing` and the flag candidates | a result naming one argument joins that argument's backing at the declaration, exactly as `let b = a;` does: moving `b` withholds `a`, and a flag serves a move on one path |
 | `drop_insertion` `bindings::result_names` | a result naming several arguments, or stored by an assignment, withholds every named argument when the name moves: a leak, never a second release |
 | `returns_fresh` | a callee handing back the argument it was given returns what that argument is in the caller: a fresh local through `me()` stays `SoleOwner` |
+| `own_arg_temps` (`OwnershipFacts::result_names_an_argument`) | a call result that may name one of its arguments is a view with an owner already, so no temporary is named for it: a leak at worst, never a second release |
 
 ## See also
 
