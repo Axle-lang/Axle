@@ -80,6 +80,33 @@ quitte pas, et les valeurs propres du membre par un drapeau à lui. Un nom dépl
 par l'instruction même qui lui assigne (`b = grow(b)`) est servi quand la valeur stockée est un
 stockage que ce corps possède seul.
 
+La forme qui coûte le plus dans `games/blockland` (`GenFiles.read`, environ 3 MiB tenus à la sortie
+de `--frame`) est la deuxième ligne du tableau ci-dessous : un tampon agrandi dans une boucle puis
+cédé à un constructeur `own`.
+
+```axle
+fn read(n : i32) : Bytes {
+    let mut buf : i8[] = new i8[4];
+    let mut used : i32 = 0;
+    for (k of 0..n) {
+        if (used + 1 > buf.length as i32) {
+            let mut bigger : i8[] = new i8[((used + 1) * 2) as i64];
+            for (i of 0..used) { bigger[i] = buf[i]; }
+            buf = bigger;                     // l'ancien tampon : DisplacedOwnerUnproven
+        }
+        buf[used] = k as i8;
+        used = used + 1;
+    }
+    return new Bytes(buf, used);              // `constructor(own data : i8[], size : i32)`
+}
+```
+
+Dix appels avec `n = 40` → `allocs=50 frees=20` en `-O 0` comme en `-O 3`. Lever le filtre
+`moved_out` de `reclaim::local_reclaim::flow_extra_sites` (et celui des transferts dans
+`Scan::hand_overs`) ne change rien. Hypothèse non vérifiée : `buf` porte un drapeau (il part dans
+`new Bytes`), donc le store passe par `bindings::flagged_stores` et jamais par la récupération par
+flot ; la première chose à établir est le chemin qui dépose `DisplacedOwnerUnproven` sur ce store.
+
 **Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
 aucun drapeau ne le sert ; rien ne dit alors à la sortie quel chemin a déplacé la valeur.
 
