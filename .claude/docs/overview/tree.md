@@ -699,7 +699,7 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                1071  [test]
     transfers.rs                             324
-  ownership/                                3130  (30 fichiers)
+  ownership/                                3134  (30 fichiers)
     backing.rs                               319
     close.rs                                  96
     handover.rs                              185
@@ -707,19 +707,19 @@ src/
     reach.rs                                 118
     resource.rs                              247
     sharing.rs                               244
-    decide/                                  979  (13 fichiers)
+    decide/                                  983  (13 fichiers)
       claims.rs                               79
       facts.rs                               139
       mod.rs                                  54
       release.rs                             183
       result_alias.rs                        153
-      retention.rs                           155
+      retention.rs                           159
       rules.rs                               142
       table.rs                                74
-      tests/                                 749  (5 fichiers)  [test]
+      tests/                                 789  (5 fichiers)  [test]
         claims.rs                             47
         mod.rs                                61
-        retention.rs                          79
+        retention.rs                         119
         rules.rs                             530
         table.rs                              32
     exits/                                   508  (5 fichiers)
