@@ -77,6 +77,10 @@ pub(in super::super) struct ProgramFacts {
     /// freshness verdict and by every element proof.
     trait_dispatch: TraitDispatch,
     returns_owned_fresh: Vec<ReturnedStorage>,
+    /// The functions whose call verdict the solve without the taken elements
+    /// proves and the refined one does not: none, unless the refinement broke
+    /// the order every early reader relies on.
+    lost_by_refinement: Vec<FunctionId>,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     /// The callees whose returned array's live slots they proved the caller
     /// owns — what `elem_ownership` accepts a call-initialised buffer under,
@@ -169,10 +173,20 @@ impl ProgramFacts {
             &owned_array_inputs,
             owned_arrays.verdicts(),
         );
+        let early = returns_owned_fresh;
         let returns_owned_fresh = match taken.is_empty() {
-            true => returns_owned_fresh,
+            true => early.clone(),
             false => returns_fresh::compute_taking(program, ownership, &trait_dispatch, &taken),
         };
+        let lost_by_refinement = program
+            .functions
+            .iter()
+            .zip(early.iter().zip(&returns_owned_fresh))
+            .filter(|(_, (early, refined))| {
+                early.caller_solely_owns() && !refined.caller_solely_owns()
+            })
+            .map(|(f, _)| f.id)
+            .collect();
 
         // Before any body is rewritten: whether a field is single-owner, and
         // whether its element slots can be released at an overwrite, are asked
@@ -223,7 +237,24 @@ impl ProgramFacts {
                 .map(|f| Raised::from_declared(&f.throws))
                 .collect(),
             returns_owned_fresh,
+            lost_by_refinement,
             string_facts,
+        }
+    }
+
+    /// Refuse the program where the refined call verdicts lost one the early
+    /// table proved: the early readers would have counted on a hand-over the
+    /// walk does not honour.
+    pub(in super::super) fn check_refinement(
+        &self,
+        program: &HirProgram,
+        errors: &mut Vec<SemanticError>,
+    ) {
+        for id in &self.lost_by_refinement {
+            let f = program.function(*id);
+            errors.push(SemanticError::callee_returns_refinement_lost(
+                &f.name, f.span,
+            ));
         }
     }
 

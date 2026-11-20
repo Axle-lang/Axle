@@ -12,6 +12,7 @@ use axle_hir::{
 
 use super::ProgramFacts;
 use crate::error::SemanticError;
+use crate::hir_analyses::memory::ProgramCallees;
 use crate::hir_builder::synth_dtor::enum_teardown::tests::{
     destructor_binding_the_field, holder_of_an_owning_enum,
 };
@@ -227,4 +228,30 @@ fn test_program_facts_value_teardowns_name_only_the_torn_down_structs() {
     assert!(teardowns.contains(&torn_down));
     assert!(!teardowns.contains(&plain));
     assert!(!teardowns.contains(&class));
+}
+
+/// `pick` returns an element of the `own` array its teardown walks. The early
+/// table cannot see that the element is taken out of the array and proves no
+/// hand-over, where the walk's refined solve does (the sample balances its
+/// allocations on that proof). The analysis passing is the refinement check
+/// finding nothing the early table proved and the refined one lost.
+#[test]
+fn test_program_facts_early_table_proves_no_hand_over_of_a_taken_element() {
+    let source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tests/samples/compile_pass/memory/own_array_param_returns_one_element.axle"
+    ));
+    let program = crate::tests::analyze_code(source).expect("the sample analyses");
+    let pick = program
+        .functions
+        .iter()
+        .find(|f| f.name == "pick")
+        .expect("the sample declares `pick`")
+        .id;
+    let facts = ProgramFacts::of(&program);
+    let early = ProgramCallees::before_teardown_walks(&program, facts.string_facts.ownership());
+    assert!(
+        !early.function_hands_over(pick),
+        "the early table proves less"
+    );
 }

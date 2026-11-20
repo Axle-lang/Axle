@@ -15,6 +15,19 @@
 //! Which way it errs: a target that names no body, a trait with no row, or a row
 //! missing its slot answers `Unproven`. That withholds a release — a leak —
 //! where guessing would release storage somebody else still owns.
+//!
+//! # Which way the early table errs
+//!
+//! [`ProgramCallees::before_teardown_walks`] is solved before `drop_insertion`
+//! knows which `own` arrays each body tears down, so it cannot see that a
+//! `return arr[i]` out of one hands its element over (`TakenElementOwners`).
+//! `drop_insertion` re-solves with that refinement; the early table is the
+//! same solve without it, and so proves less, never more. Its three readers —
+//! `synth_dtor`'s field payloads and shared slots, `object_sharing`, and
+//! `result_alias` — therefore read a call as handing over no more often than
+//! the walk does: a leak or a count where the walk would release, never a
+//! release the walk would refuse. `drop_insertion` refuses a program where the
+//! refined solve loses a verdict the early one had.
 
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, LocalId};
 
@@ -88,8 +101,9 @@ pub(crate) struct ProgramCallees<'a> {
 }
 
 impl<'a> ProgramCallees<'a> {
-    /// Solve the call verdicts of `program` over `facts`.
-    pub(crate) fn of(program: &HirProgram, facts: &'a OwnershipFacts) -> Self {
+    /// Solve the call verdicts of `program` over `facts`, as a pass that runs
+    /// before the teardown walks reads them.
+    pub(crate) fn before_teardown_walks(program: &HirProgram, facts: &'a OwnershipFacts) -> Self {
         let dispatch = TraitDispatch::of(program);
         let proven = returns_fresh::compute(program, facts, &dispatch);
         Self {

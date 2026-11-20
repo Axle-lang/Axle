@@ -48,6 +48,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     }
     let ids = program.take_node_id_allocator();
     let facts = ProgramFacts::of(program);
+    facts.check_refinement(program, errors);
     facts.settle_enum_teardowns(program, errors);
     facts.stamp_return_freshness(&mut program.functions);
     facts.stamp_unwind_owners(&mut program.functions);

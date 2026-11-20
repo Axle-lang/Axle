@@ -38,7 +38,7 @@ use axle_hir::{ContainerMove, FieldSlot, HirExpr, HirExprKind, HirLValue, HirPro
 
 use axle_hir_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
 
-use crate::hir_passes::memory::drop_insertion::CalleeReturns;
+use crate::hir_analyses::memory::CalleeReturns;
 
 /// What one element store put into a slot.
 #[derive(Clone, Copy, PartialEq, Eq)]

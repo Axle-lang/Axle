@@ -39,12 +39,12 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
 
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
+use crate::hir_analyses::memory::ProgramCallees;
 
 /// Stamp every function's result alias.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
-    let callees = ProgramCallees::of(program, &facts);
+    let callees = ProgramCallees::before_teardown_walks(program, &facts);
     let shapes: BTreeMap<FunctionId, ReturnShape<FunctionId>> = program
         .functions
         .iter()

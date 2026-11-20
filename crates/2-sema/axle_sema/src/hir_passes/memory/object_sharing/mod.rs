@@ -40,12 +40,12 @@ mod walk;
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
+use crate::hir_analyses::memory::ProgramCallees;
 
 /// Compute and stamp the sharing verdict of every class.
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
-    let callees = ProgramCallees::of(program, &ownership);
+    let callees = ProgramCallees::before_teardown_walks(program, &ownership);
     let sharing = walk::file_stores(program, callees.returns());
     stamp::stamp(program, &sharing);
 }

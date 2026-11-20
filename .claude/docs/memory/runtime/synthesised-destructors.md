@@ -231,10 +231,13 @@ object. `synth_dtor/shared_slots.rs` lists the fields that some element store fi
 with a value that is not a unique owner: an allocation, a `null`, a clean temporary,
 a call whose callee hands its result over, or an `own` parameter read once. The call
 verdict is `ProgramCallees::returns().hands_over`, solved over the program as
-`synth_dtor` sees it (`synth_dtor/field_payloads.rs`). It is a second solve: it omits the
-taken-element refinement `drop_insertion` applies, which only adds verdicts that hand a
-result over, so this list can name a field the store-time reclaim would treat as owned and
-leak its objects, never the reverse.
+`synth_dtor` sees it by `ProgramCallees::before_teardown_walks` (`synth_dtor/field_payloads.rs`),
+reached through `hir_analyses::memory`. It is a second solve: it omits the taken-element
+refinement `drop_insertion` applies, which only adds verdicts that hand a result over, so
+this list can name a field the store-time reclaim would treat as owned and leak its
+objects, never the reverse. `drop_insertion` refuses, as an internal error
+(`callee_returns_refinement_lost`), a program where the refined solve drops a verdict the
+early one proved.
 Example: `self.b[0] = self.a[0]` lists `b`; `self.items[i] = make(v)` with a `make`
 that returns a fresh object does not. Its
 destructor frees the buffer and abandons the objects, so `a` alone releases the shared

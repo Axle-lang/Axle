@@ -10,7 +10,7 @@ use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, is_fresh_owned_al
 use axle_sema_kernel::ownership::Source;
 
 use super::places::OwningPlace;
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+use crate::hir_analyses::memory::CalleeReturns;
 
 /// What is known about the values one function stores.
 pub(super) struct StoredValues<'a> {

@@ -18,13 +18,13 @@ use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 
 use super::{owned_string_fields, shared_slots};
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-use crate::hir_passes::memory::drop_insertion::ProgramCallees;
+use crate::hir_analyses::memory::ProgramCallees;
 
 /// Decide both facts over `program`.
 pub(crate) fn decide(program: &HirProgram, strings: &OwnedStringFacts) -> FieldPayloadOwnership {
     let owned_strings = owned_string_fields::owned_string_fields(program, strings);
     let clean_move_ins = CleanMoveIns::of(program, strings.ownership());
-    let program_callees = ProgramCallees::of(program, strings.ownership());
+    let program_callees = ProgramCallees::before_teardown_walks(program, strings.ownership());
     let shared_slots =
         shared_slots::fields_with_shared_slots(program, &clean_move_ins, program_callees.returns());
     FieldPayloadOwnership {

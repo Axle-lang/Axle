@@ -2740,22 +2740,20 @@ tableau dont les cases possèdent un stockage.
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.
 
-Décideurs encore hors du centre : transfert côté tâche (`ArgHandover`),
-jointure et résultat de thread, et :
+Décideurs encore hors du centre : transfert côté tâche (`ArgHandover` : le verdict par
+argument de `spawn` vit sur `HirSpawn` ; `departure_kinds`, `moved_out`, `value_positions` et
+`payload_binder_move` le relisent par `frame_gives_up` au lieu d'une ligne clé
+`(nœud spawn, index d'argument)`), jointure et résultat de thread (aucune table n'a d'écrivain
+unique pour la libération du résultat de thread), et :
 
 | Décideur | Ce qui reste |
 |---|---|
-| `refcount_balance` / `object_sharing` | l'équilibre des comptes (`SharingLedger`, les `RefcountInc` d'alias) n'est pas déposé dans la `DecisionTable` : seul `Counted` l'est. L'élision `Borrows` n'a plus qu'un décideur (sema), tenu par `axle_sema/tests/refcount_borrows_agreement.rs` |
-| accumulateur `string` | son stockage est décidé par `reclaim_reassigned_local` ; la libération de sa valeur finale s'enregistre par `register_cleanup`, hors des portes `file_release*`, comme les 26 autres appels de `register_cleanup` |
-| destructeur par type | `owned_strings` / `shared_slots` sont une seule décision (`synth_dtor/field_payloads.rs`) lue par le destructeur et par `FieldPlan` ; la forme de la libération d'un champ reste choisie par son type (`owned_field_cleanup`) et n'est pas déposée par site |
+| `refcount_balance` / `object_sharing` | l'équilibre des comptes (`SharingLedger`, les `RefcountInc` d'alias) n'est pas déposé dans la `DecisionTable` : seul `Counted` l'est. Le dec de sortie d'une liaison `Shared<T>` forte (`walk/decl.rs`, le lieur de `match` dans `walk/stmt.rs`) est décidé sur place, sans verdict `CountVerdict` déposé ni clôture contre les `RefcountInc` posés par `refcount_balance` (l'appariement inc → liaison est positionnel, à construire). L'élision `Borrows` n'a plus qu'un décideur (sema), tenu par `axle_sema/tests/refcount_borrows_agreement.rs` |
+| `register_cleanup` | les seuls enregistrements sans claim qui restent sont ces deux sites forts et les deux lecteurs de `field_store` ; `check_release_filed_through_one_door.sh` refuse tout autre |
+| destructeur par type | `owned_strings` / `shared_slots` sont une seule décision (`synth_dtor/field_payloads.rs`) lue par le destructeur et par `FieldPlan` ; la forme de la libération d'un champ reste choisie par son type (`owned_field_cleanup`), recalculée par `synth_dtor/plan.rs` et par `fields/field_plan.rs` : un `FieldReleases` calculé une fois attend d'abord une vérification d'accord des deux sur le corpus |
 
 **Garde** : corpus vert à chaque étape, échantillons `-O 0 --alloc-stats` et `-O 2`,
 marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
-
-
-
-| # | Constat | Décideur unique visé | Risque |
-|---|---|---|---|
 
 ## §753. Le nettoyage de la revue du diff de `fix/ledger-sweep` n'est pas fini 🟡
 
@@ -2765,8 +2763,7 @@ présent à `ceee8feca` :
 
 | Zone | Constat | Correctif visé |
 |---|---|---|
-| `synth_dtor` | `ProgramCallees` / `CleanMoveIns` calculés avant et après les inliners | une estampille lue, ou une vérification d'accord sur le corpus |
-| `program/callee_returns.rs` | `ProgramCallees::of` refait `returns_fresh::compute` sans le raffinement `TakenElementOwners` que `ProgramFacts::of` applique : `result_alias`, `object_sharing` et `synth_dtor/field_payloads` lisent une table plus grossière que `drop_insertion`, sans que le sens sûr de l'écart soit écrit ; et `hir_builder` comme `result_alias` importent un module interne de `drop_insertion` | une résolution des verdicts d'appel posée hors de `drop_insertion` (`hir_analyses`), lue par les quatre ; `result_alias` est hors du périmètre de cette relecture |
+| `synth_dtor` | `CleanMoveIns` calculé avant et après les inliners (les verdicts d'appel, eux, passent par `ProgramCallees::before_teardown_walks` et `drop_insertion` refuse un raffinement qui en perd un) | une estampille lue, ou une vérification d'accord sur le corpus |
 | `bindings/` | tests unitaires absents pour `departing.rs`, `caller_owned_params.rs`, `flag_in_place.rs`, `result_names.rs`, `owner_set.rs`, `flag_statements.rs` ; `departing.rs` et `flag_candidates/scan.rs` près du plafond | un test par fichier vu rouge, `BeyondUse` et `verdict` dans leurs fichiers |
 | divers | les S3 restants de `report1`/`report3` (vocabulaire « departure », en-têtes `//!` de 30+ lignes, noms) | au fil des passages |
 

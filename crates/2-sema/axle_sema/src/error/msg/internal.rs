@@ -50,6 +50,14 @@ impl SemanticError {
     );
 
     def_error!(
+        callee_returns_refinement_lost(function: &str) = E0001,
+        "internal: the call verdict of `{function}` is proven before the \
+         teardown walks and lost once they are known; the refined solve must \
+         prove at least what the early one did. This is a compiler bug — \
+         please report it"
+    );
+
+    def_error!(
         stdlib_metadata_id_drift(what: &str, id: u32) = E0001,
         "internal: stdlib metadata carried a {what} id ({id}) with no \
          user-program mapping — the compiled `stdlib_meta.bin` id tables \

@@ -32,6 +32,7 @@ These are *not* user-programming errors. The factories live in the sema crate,
 | `pre_pass_missing` | a declaration a pre-registration pass should have registered is absent |
 | `cleanup_local_type_missing` | a type or local table fell out of sync with a later pass |
 | `drop_insertion_scope_imbalance` / `drop_insertion_without_escape_verdict` / `pass_schedule_invalid` | per-block push/pop discipline, or pass-order discipline (drop insertion ran before escape analysis, or a schedule failed its `requires` validation), drifted |
+| `callee_returns_refinement_lost` | the call verdict `drop_insertion` re-solves with the taken-element refinement lost a hand-over the early table (read by `synth_dtor`, `object_sharing`, `result_alias`) proved |
 | `drop_insertion_unreleased_storage` | a body acquires storage that no exit releases and no producer handed to another owner; `AXLE_OWNERSHIP_AUDIT` names the allocations |
 | `handle_store_not_cleared` | a store of a launch handle was not followed by the statement clearing it, so the exit cancel would abandon a task its new holder still awaits |
 | `suspension_graph_unbuildable` | the call graph the frame-suspension fact is derived from could not be built, so no `async fn` call can be checked (see [E0767](concurrency.md#e0767--the-async-reach)) |
