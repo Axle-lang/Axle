@@ -35,7 +35,6 @@ use axle_hir::{
     NodeBuilder,
 };
 
-use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
@@ -109,7 +108,7 @@ impl Walker<'_> {
     fn marked_argument(&mut self, flag: LocalId, arg: HirExpr) -> HirExpr {
         let span = arg.span;
         let ty = arg.ty.clone();
-        let mark = self.flag_assignment(flag, FlagState::Set, span);
+        let mark = self.departure_mark(flag, span);
         let block = HirBlock::with_result(vec![mark], arg, span);
         self.build_expr(span, ty, HirExprKind::Block(Box::new(block)))
     }

@@ -302,13 +302,36 @@ the descriptor: a leak on cancel, never a double free. For a `T[]` field the
 projections are `buf[i]` and `buf.length`; a `for … of buf` or passing `buf` on
 reads it whole.
 
-**A copy between two frame fields keeps both off.** `q = p` puts one payload
-in two slots. Drop flags guard the body's releases of an alias set, so one
-path can release the payload through one slot while a flag skips the other,
-which keeps the pointer: the slot a value moved away through (`let b = a; …
-eat(b)` leaves it in `a`'s split-store snapshot), or a snapshot whose flag says
-the name holds no value of its own yet. Neither slot is filed: a leak on
-cancel, never a double free.
+**A copy between two frame fields widens the payload's component.** `q = p`
+puts one payload in two slots; a store of one frame field into another is not a
+hand-on, it links the two (`flag_classes::CopyComponents`, closed over chains,
+flow-insensitive). The descriptor then holds at most one entry per payload:
+
+| The component | What is filed |
+|---|---|
+| a member is read whole outside a placed departure | nothing of the component |
+| two released members share a guard (both unguarded, or one flag) | nothing of the component |
+| one released member, or several under distinct flags | each released member; the others (a moved-in parameter the binding copied) stay off |
+
+A flag belongs to one value at a time, so releases under two distinct flags free
+two values.
+
+**A departure clears the slots where the value leaves.** A flagged release
+(`if (!flag) { release frame.x }`) is filed only if each path that skips it also
+empties the slot. A flag `drop_insertion` stamped `LocalRole::DepartureFlag` is
+set right before the statement the value leaves at, so `departure_hoist` clears
+there: each slot of the value's component the statement reads is lifted into a
+temporary, every released slot the flag guards is nulled, and the statement
+runs on the temporaries, so a raise inside it finds the slots clear.
+
+| The flag | What is filed |
+|---|---|
+| a departure flag guarding one slot, its set followed by a statement reading the value whole | the release it guards |
+| a departure flag guarding several slots (a split store moved the value) | nothing it guards |
+| a departure set followed by no read of the value (an `await` normalised in between) | nothing it guards |
+| a `LocalRole::DropFlag` (a set leaves a value the name does not own) | nothing it guards |
+
+Every refusal is a leak on cancel, never a double free.
 
 **An owned `T[]` field is released by a function codegen emits for it.** The
 runtime has no primitive for an array (the element walk and the buffer's

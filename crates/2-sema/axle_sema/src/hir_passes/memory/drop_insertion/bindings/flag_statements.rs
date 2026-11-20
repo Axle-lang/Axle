@@ -11,7 +11,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
-    HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, NodeBuilder, UnaryOp,
+    HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, LocalRole, NodeBuilder, UnaryOp,
 };
 
 use super::drop_flags::FlagState;
@@ -20,6 +20,9 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 impl Walker<'_> {
     /// Mint a flag named for `local`, in `state`, and push its declaration to
     /// `out`. No value answers to it until the caller enrols one.
+    ///
+    /// A flag starts as a [`LocalRole::DepartureFlag`]; one declared set, or
+    /// later set by [`Self::flag_assignment`], is a [`LocalRole::DropFlag`].
     pub(in super::super) fn declare_flag(
         &mut self,
         local: LocalId,
@@ -27,9 +30,16 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> LocalId {
-        let flag = self
-            .minter
-            .fresh(|_| naming::moved_flag_temp(local), HirType::Bool, span);
+        let role = match state {
+            FlagState::Clear => LocalRole::DepartureFlag,
+            FlagState::Set => LocalRole::DropFlag,
+        };
+        let flag = self.minter.fresh_in_role(
+            |_| naming::moved_flag_temp(local),
+            HirType::Bool,
+            span,
+            role,
+        );
         self.local_tys.insert(flag, HirType::Bool);
         let initial = self.flag_value(state, span);
         let declaration = HirVariableDecl {
@@ -49,13 +59,28 @@ impl Walker<'_> {
         self.build_expr(span, HirType::Bool, HirExprKind::BoolLiteral(value))
     }
 
-    /// `flag = <state>;`
+    /// `flag = <state>;`, for a set that does not mark the value leaving at the
+    /// next statement: the flag stops being a [`LocalRole::DepartureFlag`].
     pub(in super::super) fn flag_assignment(
         &mut self,
         flag: LocalId,
         state: FlagState,
         span: Span,
     ) -> HirStmt {
+        if state == FlagState::Set {
+            self.minter.restamp_role(flag, LocalRole::DropFlag);
+        }
+        self.flag_store(flag, state, span)
+    }
+
+    /// `flag = true;` written right before the statement the guarded value
+    /// leaves its names at — a move into a callee, a `drop`. The async teardown
+    /// clears the value's frame slots there (`async_lowering::departure_hoist`).
+    pub(in super::super) fn departure_mark(&mut self, flag: LocalId, span: Span) -> HirStmt {
+        self.flag_store(flag, FlagState::Set, span)
+    }
+
+    fn flag_store(&mut self, flag: LocalId, state: FlagState, span: Span) -> HirStmt {
         let value = self.flag_value(state, span);
         let store = self.build_expr(
             span,

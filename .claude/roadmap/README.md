@@ -62,6 +62,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | id | Sujet | Fichier |
 |---|---|---|
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : un résultat écarté fuit | [`bugs.md`](bugs.md) |
+| `§770` | Une `async fn` annulée fuit la valeur dont un membre se sépare par une affectation après la suspension | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
 | `§716` | Les décideurs de stockage encore hors du centre (reste du lot D) | [`refactor.md`](refactor.md) |

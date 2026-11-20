@@ -15,6 +15,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
+| `§770` | Une `async fn` annulée fuit la valeur dont un membre se sépare par une affectation après la suspension | 🟢 | sema · async_lowering × drop_insertion |
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | 🟢 | sema · hir_checks/ownership |
@@ -385,6 +386,39 @@ et les cas `test_drop_in_a_*` de `drop_aliases_and_deferred.rs` tiennent la form
 échantillon `compile_pass` équilibré par forme restante.
 
 **Sévérité** : 🟡 (fuite sur une branche, jamais un double free).
+
+### §770 — Une `async fn` annulée fuit la valeur dont un membre se sépare par une affectation après la suspension 🟢
+
+`let mut a = new Node(c); let b = a; await Async::sleep(n); a = new Node(2); if (c > 5) { eat(b); }`
+annulée à la suspension ne libère pas `Node(c)`. La séparation (`bindings/split_store`) recopie la
+valeur dans un instantané et garde `a` sous un drapeau déclaré levé (« pas encore de valeur à
+soi ») : ce drapeau est un `LocalRole::DropFlag`, donc le champ de `a` reste hors du descripteur
+du teardown, et l'instantané est encore vide au moment de l'annulation.
+
+La complétion est juste sur les deux chemins ; seule l'annulation fuit.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/flag_classes.rs`
+(`foreign_guarded`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/split_store.rs`
+(le drapeau `own` déclaré levé).
+
+**Docs** : `.claude/docs/concurrency/async-world.md` (« A departure clears the slots where the
+value leaves »).
+
+**Repro** : `stored_after` de
+`tests/samples/compile_pass/concurrency/async_cancel_releases_a_copied_or_flagged_frame_value.axle`,
+appelée 64 fois avec `timeout(1)` sur `Async::sleep(60000)` : 64 allocations, 0 libération.
+
+**Ce qui bloque** : avant l'affectation, la valeur de l'ensemble est dans le champ de `a`, que
+garde le drapeau `own` ; après, elle est dans l'instantané. Le descripteur est statique : il faut
+soit qu'il porte la garde du drapeau (une entrée libérée seulement drapeau baissé, donc un
+changement d'ABI du descripteur), soit prouver que le champ de `a` ne tient une valeur étrangère
+à aucune suspension.
+
+**Garde** : remettre `stored_after` dans la boucle d'annulation de l'échantillon ci-dessus.
+
+**Sévérité** : 🟢 (fuite à l'annulation, jamais une double libération).
+
+**Dépendances** : aucune.
 
 ### §280 — Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie 🟡
 

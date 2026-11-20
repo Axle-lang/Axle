@@ -436,13 +436,13 @@ src/
       operators.rs                           206
       tests.rs                               150  [test]
       type_ops.rs                            121  [test]
-  naming/                                    734  (5 fichiers)
+  naming/                                    741  (5 fichiers)
     handles.rs                               133
     iteration.rs                              63
     lang_names.rs                             97
     member_keys.rs                           242
-    temporaries.rs                           199
-  program/                                  7691  (54 fichiers)
+    temporaries.rs                           206
+  program/                                  7698  (54 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -462,12 +462,12 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3948  (26 fichiers)
+    model/                                  3955  (26 fichiers)
       alloc_strategy.rs                      191
       analysis_doors.rs                      321
       annotation_value.rs                     92
       async_drop.rs                          207
-      binding.rs                             416
+      binding.rs                             423
       binding_doors.rs                       121
       body_keep.rs                            31
       caller_elements.rs                      21

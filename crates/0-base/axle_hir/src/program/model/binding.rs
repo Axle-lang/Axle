@@ -376,6 +376,13 @@ pub enum LocalRole {
     /// the tag-keyed payload release has a local to read. That copy is the
     /// field's release, not a second holder of the payload.
     FieldReleaseCopy,
+    /// A drop flag every set of which marks the guarded value leaving its names
+    /// at the statement that follows: a move into a callee, a `drop`. A cleared
+    /// flag means the names still hold the value; a set one, that none does.
+    DepartureFlag,
+    /// Any other drop flag: some set says a name holds a value it does not own,
+    /// or is written ahead of the statement the value leaves at.
+    DropFlag,
 }
 
 /// Offset that marks a span as carrying no source position; `Span`'s display

@@ -67,7 +67,7 @@ impl Walker<'_> {
         // From here on the backing a hand-written `drop local` released is spoken
         // for, unless a drop flag answers which path ran it.
         match ptr_local.and_then(|local| self.flag_of(local)) {
-            Some(flag) => out.push(self.flag_assignment(flag, FlagState::Set, span)),
+            Some(flag) => out.push(self.departure_mark(flag, span)),
             None => {
                 if let Some(local) = ptr_local {
                     self.withdraw_release(local, Withheld::ReleasedByHand);

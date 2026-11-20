@@ -423,11 +423,13 @@ What still leaks, never frees twice:
 
 A binding of an `async fn` is planned like any other. The flag is a body local, so the
 frame rewrite (`async_lowering`) gives it a field beside the binding: it survives a suspension, and
-every guard that reads it, in the statement stream or on an unwind edge, addresses that field. A
-frame field a body hands on whole (the moved name), and every field a copy links to another (the
-alias, the split's snapshot, `held`), stays off the teardown descriptor: on a path where a flag skips
-one of their releases the slot keeps a pointer another name released. A cancelled coroutine leaks
-them and never releases them twice.
+every guard that reads it, in the statement stream or on an unwind edge, addresses that field.
+
+A flag every set of which is written right before the statement the value leaves at (a move into a
+callee, a `drop`) is stamped `LocalRole::DepartureFlag`; any other set (a name given a value it does
+not own, a `finally` drop settled ahead of the `try`) stamps it `LocalRole::DropFlag`. The coroutine
+teardown clears a departure flag's slots where it is set, so the release it guards stays on the
+descriptor; the rules are in [`../../concurrency/async-world.md`](../../concurrency/async-world.md).
 
 ## See also
 

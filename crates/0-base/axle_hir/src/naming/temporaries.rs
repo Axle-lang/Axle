@@ -114,6 +114,13 @@ pub fn async_throw_temp_name(id: u32) -> String {
     format!("__thw_{}", id)
 }
 
+/// Temporary minted by async lowering to hold a frame field a departing value
+/// leaves (`let __dep_N = __frame.field; __frame.field = null; eat(__dep_N);`),
+/// so the slot is clear before the move and the teardown cannot free it again.
+pub fn async_departure_temp_name(id: u32) -> String {
+    format!("__dep_{}", id)
+}
+
 /// Temporary minted by the materialize-temps pass to hoist an owned
 /// string subexpression into its own local (`let __strtmpN = …;`).
 pub fn string_temp_name(id: u32) -> String {

@@ -79,6 +79,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **A cancelled `async fn` releases an object it moved on one path or copied into a second name.**
+  `let b = a; await …` or `if (c) { eat(a); } await …` left the object behind when the task was
+  cancelled at the suspension; the frame now clears the slot where the value leaves and releases
+  what it still holds on cancel. One form still leaks on cancel: a copied name given a new value
+  after the suspension.
+
 - **An object picked by `?:` and lent to an awaited task no longer crashes the compiler.**
   `let c = first ? new Cell(4) : new Cell(9); let f = spawn read(c); await f;` stopped with an
   internal error when `c` was read after the `await`, and leaked otherwise. The object is now

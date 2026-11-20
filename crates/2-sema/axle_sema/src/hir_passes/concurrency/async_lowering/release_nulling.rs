@@ -41,6 +41,8 @@ use axle_hir::{
 
 use axle_hir_facts::cfg::unwind;
 
+use super::departure_hoist::PlacedDepartures;
+use super::flag_classes::{CopyComponents, FieldCopy, FlagClasses};
 use super::frame_release::{FrameSlots, ReleasedSlot};
 use crate::hir_passes::LocalMinter;
 
@@ -86,28 +88,47 @@ pub(super) fn run(
     walk.released
 }
 
-/// The frame fields `body` reads as a whole value outside their own releases —
-/// a `return p`, a `q = p`, an argument.
+/// The frame fields `body` hands on: read as a whole value outside their own
+/// releases and outside the departures [`super::departure_hoist`] placed — a
+/// `return p`, an argument, a store into anything but a frame field — with
+/// every field one payload may share with them.
 ///
 /// Any of them may hand the payload on along a path that runs no release, and
 /// that path leaves the pointer in the slot: an entry would have the teardown
 /// release a value its new owner still holds. Which way it errs: towards a leak
 /// on cancel. A projection (`p.a`, `p[i]`) reads through the payload and hands
-/// nothing on, so it does not count.
+/// nothing on, so it does not count; neither does a copy `q = p` between two
+/// frame fields, which only widens the payload's component.
 ///
-/// A copy `q = p` between two frame fields puts one payload in both, and both
-/// stay off. Drop flags guard the body's releases of an alias set, so a path
-/// can release the payload through one slot while another keeps the pointer:
-/// the slot of a name the value moved away through (`let b = a; … eat(b)`
-/// leaves it in `a`'s split-store snapshot), or a snapshot whose flag says the
-/// name holds no value of its own yet.
-pub(super) fn handed_on_fields(body: &HirBlock, slots: FrameSlots) -> HashSet<u32> {
-    let mut walk = HandedOn {
-        slots,
-        fields: HashSet::new(),
-    };
-    walk.visit_block(body);
-    walk.fields
+/// Beside the hand-ons, a component two of whose fields are released under one
+/// guard stays off whole (one payload, two entries), the unreleased members of a
+/// component the body releases stay off (a moved-in parameter copied into a
+/// binding would file the payload a second time), and so does a field a flag
+/// guards whose sets do not all mark a departure: a set may leave a value the
+/// name does not own in the slot.
+pub(super) fn handed_on_fields(
+    body: &HirBlock,
+    slots: FrameSlots,
+    flags: &FlagClasses,
+    copies: &CopyComponents,
+    departures: &PlacedDepartures,
+) -> HashSet<u32> {
+    let mut handed: HashSet<u32> = departures.unplaced.clone();
+    for field in WholeReads::of_block(body, slots, &departures.temps) {
+        handed.extend(copies.component_of(field));
+    }
+    for component in copies.linked() {
+        if flags.share_a_guard(component) {
+            handed.extend(component.iter().copied());
+        }
+        // The released member is the payload's entry; a moved-in parameter
+        // the payload was copied from must not file a second one.
+        if component.iter().any(|field| flags.is_released(*field)) {
+            handed.extend(component.iter().filter(|field| !flags.is_released(**field)));
+        }
+    }
+    handed.extend(flags.foreign_guarded().iter().copied());
+    handed
 }
 
 struct Nuller<'a> {
@@ -155,52 +176,71 @@ impl HirVisitMut for Nuller<'_> {
     }
 }
 
-struct HandedOn {
+/// The frame fields a statement, an expression or a block reads as a whole
+/// value; releases, copies between frame fields and the declarations of the
+/// `departed` temporaries excepted.
+pub(super) struct WholeReads<'a> {
     slots: FrameSlots,
+    departed: &'a HashSet<LocalId>,
     fields: HashSet<u32>,
 }
 
-/// `frame.target = frame.source`: after it, both slots hold one payload.
-#[derive(Clone, Copy)]
-struct FieldCopy {
-    source: u32,
-    target: u32,
-}
-
-impl HandedOn {
-    /// The copy `expr` performs, when it stores one frame field into another.
-    fn field_copy(&self, expr: &HirExpr) -> Option<FieldCopy> {
-        let HirExprKind::Assign(assign) = &expr.kind else {
-            return None;
-        };
-        let HirLValue::Field {
-            receiver, index, ..
-        } = &assign.target
-        else {
-            return None;
-        };
-        if !self.slots.is_frame(receiver) {
-            return None;
+impl<'a> WholeReads<'a> {
+    fn new(slots: FrameSlots, departed: &'a HashSet<LocalId>) -> Self {
+        Self {
+            slots,
+            departed,
+            fields: HashSet::new(),
         }
-        let source = self.slots.field_of(&assign.value)?;
-        Some(FieldCopy {
-            source,
-            target: *index,
-        })
+    }
+
+    pub(super) fn of_block(
+        body: &HirBlock,
+        slots: FrameSlots,
+        departed: &'a HashSet<LocalId>,
+    ) -> HashSet<u32> {
+        let mut walk = Self::new(slots, departed);
+        walk.visit_block(body);
+        walk.fields
+    }
+
+    pub(super) fn of_stmt(
+        stmt: &HirStmt,
+        slots: FrameSlots,
+        departed: &'a HashSet<LocalId>,
+    ) -> HashSet<u32> {
+        let mut walk = Self::new(slots, departed);
+        walk.visit_stmt(stmt);
+        walk.fields
+    }
+
+    pub(super) fn of_expr(
+        expr: &HirExpr,
+        slots: FrameSlots,
+        departed: &'a HashSet<LocalId>,
+    ) -> HashSet<u32> {
+        let mut walk = Self::new(slots, departed);
+        walk.visit_expr(expr);
+        walk.fields
+    }
+
+    /// `true` for the declaration of a temporary a departure lifted a slot
+    /// read into.
+    fn declares_a_departure(&self, stmt: &HirStmt) -> bool {
+        matches!(&stmt.kind, HirStmtKind::VariableDecl(decl) if self.departed.contains(&decl.local))
     }
 }
 
-impl HirVisit for HandedOn {
+impl HirVisit for WholeReads<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // A release's operand is the release, not a hand-off.
-        if self.slots.released_slot(stmt).is_none() {
+        if self.slots.released_slot(stmt).is_none() && !self.declares_a_departure(stmt) {
             visitor::walk_hir_stmt(self, stmt);
         }
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(copy) = self.field_copy(expr) {
-            self.fields.extend([copy.source, copy.target]);
+        if FieldCopy::of(expr, self.slots).is_some() {
             return;
         }
         if let Some(field) = self.slots.field_of(expr) {
@@ -387,7 +427,7 @@ impl ThrowHoist<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
     use axle_hir::{
         AccessBytes, ArrayRelease, AsyncDropKind, FunctionId, HirAssignExpr, HirAwait, HirCallExpr,
@@ -407,6 +447,13 @@ mod tests {
 
     fn sp() -> Span {
         Span::new(0, 1)
+    }
+
+    /// [`handed_on_fields`] of a body with no drop flag and no departure.
+    fn handed_on(body: &HirBlock, slots: FrameSlots) -> HashSet<u32> {
+        let flags = FlagClasses::of(body, slots, &[], &HashMap::new());
+        let copies = CopyComponents::of(body, slots);
+        handed_on_fields(body, slots, &flags, &copies, &PlacedDepartures::default())
     }
 
     /// `frame.<index>` — the operand a release names when it frees a frame
@@ -622,13 +669,13 @@ mod tests {
         );
         let len_only = body_of(HirStmt::new(HirStmtKind::Expression(length), sp()));
         let slots = FrameSlots::of(frame_ty);
-        assert!(handed_on_fields(&len_only, slots).is_empty());
+        assert!(handed_on(&len_only, slots).is_empty());
 
         let whole = body_of(HirStmt::new(
             HirStmtKind::Expression(array_field_read(BUFFER_FIELD, frame_ty)),
             sp(),
         ));
-        assert!(handed_on_fields(&whole, slots).contains(&BUFFER_FIELD));
+        assert!(handed_on(&whole, slots).contains(&BUFFER_FIELD));
     }
 
     fn bool_lit() -> HirExpr {
@@ -887,7 +934,7 @@ mod tests {
             HirStmtKind::StringFree(frame_field_read(STRING_FIELD, frame_ty)),
             sp(),
         ));
-        assert!(handed_on_fields(&body, FrameSlots::of(frame_ty)).is_empty());
+        assert!(handed_on(&body, FrameSlots::of(frame_ty)).is_empty());
     }
 
     /// `return p` hands the whole payload to the caller, so the frame must not
@@ -899,7 +946,7 @@ mod tests {
             HirStmtKind::Return(Some(frame_field_read(STRING_FIELD, frame_ty))),
             sp(),
         ));
-        assert!(handed_on_fields(&body, FrameSlots::of(frame_ty)).contains(&STRING_FIELD));
+        assert!(handed_on(&body, FrameSlots::of(frame_ty)).contains(&STRING_FIELD));
     }
 
     /// A read of one member of a field reads through the payload and hands
@@ -920,7 +967,7 @@ mod tests {
                 receiver_storage: Default::default(),
             }),
         );
-        let handed = handed_on_fields(&body_of(expr_stmt(projection)), FrameSlots::of(frame_ty));
+        let handed = handed_on(&body_of(expr_stmt(projection)), FrameSlots::of(frame_ty));
         assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
     }
 
@@ -943,42 +990,84 @@ mod tests {
                 bytes: Default::default(),
             }),
         );
-        let handed = handed_on_fields(&body_of(expr_stmt(indexed)), FrameSlots::of(frame_ty));
+        let handed = handed_on(&body_of(expr_stmt(indexed)), FrameSlots::of(frame_ty));
         assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
         assert!(handed.contains(&READ_FIELD), "{handed:?}");
     }
 
-    /// A store into a projection of a frame field writes through the payload and
-    /// hands nothing on.
-    /// A copy between two frame fields keeps both off the descriptor, even
-    /// with no release or hand-on of either: a drop flag can skip the release
-    /// of one while the payload leaves through the other.
-    #[test]
-    fn test_handed_on_fields_a_copy_between_frame_fields_hands_both_on() {
-        let frame_ty = TypeId::new(SCRATCH_FRAME);
-        let frame = frame_field_read(STRING_FIELD, frame_ty);
+    /// `frame.<target> = frame.<source>`.
+    fn field_copy_stmt(source: u32, target: u32, frame_ty: TypeId) -> HirStmt {
+        let frame = frame_field_read(source, frame_ty);
         let HirExprKind::Field(read) = &frame.kind else {
             panic!("a frame field read is a field expression");
         };
-        let copy = HirExpr::new(
+        expr_stmt(HirExpr::new(
             HirNodeId::new(1),
             sp(),
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: read.receiver.clone(),
-                    index: READ_FIELD,
+                    index: target,
                     origin: frame_ty,
                     bytes: AccessBytes::default(),
                 },
                 value: Box::new(frame.clone()),
             }),
+        ))
+    }
+
+    /// A copy between two frame fields hands nothing on by itself: the payload
+    /// sits in both slots, and only a whole read of one hands it on.
+    #[test]
+    fn test_handed_on_fields_a_bare_copy_between_frame_fields_hands_nothing_on() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let body = body_of(field_copy_stmt(STRING_FIELD, READ_FIELD, frame_ty));
+        let handed = handed_on(&body, FrameSlots::of(frame_ty));
+        assert!(handed.is_empty(), "{handed:?}");
+    }
+
+    /// When the body releases the copy's source, the source stays on the
+    /// descriptor and the copy it was stored into is kept off: one payload,
+    /// one entry.
+    #[test]
+    fn test_handed_on_fields_a_released_copy_source_stays_and_its_copy_is_kept_off() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let body = HirBlock::new(
+            vec![
+                field_copy_stmt(STRING_FIELD, READ_FIELD, frame_ty),
+                release_stmt(STRING_FIELD, frame_ty),
+            ],
+            sp(),
         );
-        let handed = handed_on_fields(&body_of(expr_stmt(copy)), FrameSlots::of(frame_ty));
+        let handed = handed_on(&body, FrameSlots::of(frame_ty));
+        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
+        assert!(handed.contains(&READ_FIELD), "{handed:?}");
+    }
+
+    /// A whole read of the copy hands on the payload, and with it every slot
+    /// of the payload's component, the released source included.
+    #[test]
+    fn test_handed_on_fields_a_whole_read_of_a_copy_hands_on_its_source() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let body = HirBlock::new(
+            vec![
+                field_copy_stmt(STRING_FIELD, READ_FIELD, frame_ty),
+                release_stmt(STRING_FIELD, frame_ty),
+                HirStmt::new(
+                    HirStmtKind::Return(Some(frame_field_read(READ_FIELD, frame_ty))),
+                    sp(),
+                ),
+            ],
+            sp(),
+        );
+        let handed = handed_on(&body, FrameSlots::of(frame_ty));
         assert!(handed.contains(&STRING_FIELD), "{handed:?}");
         assert!(handed.contains(&READ_FIELD), "{handed:?}");
     }
 
+    /// A store into a projection of a frame field writes through the payload and
+    /// hands nothing on.
     #[test]
     fn test_handed_on_fields_a_store_into_a_field_projection_hands_nothing_on() {
         let frame_ty = TypeId::new(SCRATCH_FRAME);
@@ -996,7 +1085,7 @@ mod tests {
                 value: Box::new(int_lit(1)),
             }),
         );
-        let handed = handed_on_fields(&body_of(expr_stmt(store)), FrameSlots::of(frame_ty));
+        let handed = handed_on(&body_of(expr_stmt(store)), FrameSlots::of(frame_ty));
         assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
     }
 

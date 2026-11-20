@@ -359,7 +359,7 @@ impl Walker<'_> {
         }
         flags
             .into_iter()
-            .map(|flag| self.flag_assignment(flag, FlagState::Set, span))
+            .map(|flag| self.departure_mark(flag, span))
             .collect()
     }
 

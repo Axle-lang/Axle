@@ -108,6 +108,15 @@ impl LocalMinter {
         id
     }
 
+    /// Re-stamp the role of a local this minter minted, when a later fact of
+    /// the walk changes what the local is for. A local it did not mint is left
+    /// as it is.
+    pub(crate) fn restamp_role(&mut self, local: LocalId, role: LocalRole) {
+        if let Some(minted) = self.minted.iter_mut().find(|minted| minted.id == local) {
+            minted.set_role(role);
+        }
+    }
+
     /// Append the minted locals onto `f` and raise its id counter, so the
     /// next pass to mint into `f` starts past everything this one used.
     pub(crate) fn commit_to(self, f: &mut HirFunction) {
