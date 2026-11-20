@@ -369,12 +369,17 @@ et libère sur le chemin qui saute le `drop`, qu'un store suive ou non. Un `drop
 (`Walker::lower_deferred_drops`, `Walker::settle_finally_drops`). Restent deux formes qui fuient
 en silence :
 
-- un `drop` imbriqué dans une branche d'un corps `defer` / `finally`, d'un local déclaré hors du
-  bloc qui le porte, ou d'un nom réassigné : le binding reste retenu partout
-  (`ReleasedElsewhere::freed_by_deferred_body`) ;
+- un `drop` dans un `defer` d'un nom réassigné avant le `defer` : le binding reste retenu
+  partout et la valeur que la réaffectation déplace fuit (`ReleasedElsewhere::freed_by_deferred_body`).
+  Piste : `released_elsewhere.rs` accepte les stores antérieurs au `defer` quand ils sont des
+  instructions de la liste du bloc déclarant. (Un `drop` dans une *branche* d'un corps
+  `defer` / `finally` est désormais refusé par E0506 : il ne fuit plus en silence.)
 - `share local` et le passage à un consommateur `own` sous condition quand aucun drapeau ne
   sert le nom (`collect_moved_out`, `ReleasedElsewhere::consumed_by_transition` retiennent le
-  backing quel que soit le chemin).
+  backing quel que soit le chemin) : fuit sur le chemin qui saute le `share`. Piste : compter
+  `ShareOwned(local)` comme un départ drapeautable (`call_moves.rs`, `moved_out.rs`,
+  `drop_flags`) ; un drapeau oublié là est une double libération, donc un échantillon par
+  chemin, `-O 0` et `-O 2`.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/explicit_free.rs`
 (`free_stmt`), `.../drop_insertion/program/collectors.rs`,
@@ -1147,3 +1152,21 @@ fn main() : i32 {
 `crates/2-sema/axle_sema/src/hir_builder/expr/mem/` (le verbe `share`).
 **Taille** : S pour le refus, M pour l'implémentation. **Sévérité** : 🟡.
 **Dépendances** : §507.
+
+### §772 — Un accesseur qui rend un champ de son receveur fait fuir le receveur en `-O 0` 🟢
+
+Depuis le verdict d'alias du résultat (`HirFunction::result_alias`), un appel qui rend un champ
+pointeur de son receveur vaut `AnyInput` : l'escape suit le résultat jusqu'au receveur, le met
+sur le tas, et personne ne le libère. Trois échantillons fuient un objet de plus en `-O 0`
+seulement (`-O 2` inchangé) : `ownership/returned_field_of_a_borrowed_arg_outlives_the_call`
+(2/0 → 4/0), `getter_result_relayed_through_a_local` (800/400 → 1200/400),
+`buffer_parked_in_receiver_then_returned_outlives_the_call` (3/1 → 4/1).
+
+**Piste écartée telle quelle** : un verdict noyau `ResultAlias::PartOf { index }` que les
+lecteurs d'escape (`escape/origin.rs`, `escape/collector/mod.rs`) ignorent. Dangereux : le
+porteur peut alors aller sur la pile, la promotion de graphe possédé y met aussi ses enfants, et
+le champ rendu pointe dans un cadre mort. Il faut décider d'abord (`@arch` / `@memory`) si
+`PartOf` garde le porteur sur le tas, ou si l'enfant rendu doit être exclu de la promotion.
+
+**Garde** : les trois échantillons équilibrés en `-O 0` comme en `-O 2`, plus un échantillon où le
+porteur serait candidat à la pile et le champ rendu lu après le retour (ASan ou compteur).

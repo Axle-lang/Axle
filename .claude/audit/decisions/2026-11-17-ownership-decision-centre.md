@@ -34,9 +34,9 @@ What remains (all in `.claude/roadmap/`), in order:
 |---|---|
 | `§770` | a cancelled `async fn` leaks a copied name given a new value after the suspension (its flag is declared set) |
 | `§696`, `§482` | a `share` under a condition (leaks on the skipping path; count `ShareOwned(local)` as a flaggable move); a `drop` in a `defer` of a reassigned name; `AnyInput` results (deferred: needs a runtime identity) |
-| `§716` | `FieldReleases` computed once (two programs: before vs after the transforms — design first); a `CountVerdict` per refcount count site (needs an inc → binding pairing); the `(spawn, argument)` key for `ArgHandover`; one launch-result table |
+| `§716` | (blockers written in the entry) `FieldReleases` computed once (two programs: before vs after the transforms — design first); a `CountVerdict` per refcount count site (needs an inc → binding pairing); the `(spawn, argument)` key for `ArgHandover`; one launch-result table |
 | `§753` | `CleanMoveIns` computed early and late |
-| — | a `ResultAlias::PartOf` verdict for the three `-O0` ownership leaks: unsafe as planned (a stack holder could hand back a field into a dead frame): `@arch` / `@memory` decision first |
+| `§772` | a getter returning a field of its receiver leaks the receiver at `-O0` (three samples); a `ResultAlias::PartOf` verdict is unsafe as planned (a stack holder could hand back a field into a dead frame): `@arch` / `@memory` decision first |
 | `§757`, `§771` | archives without `std` (own campaign); the net test flake |
 
 Plans with `file:line` for every item above: the session scratchpad `plans/*.md` (not versioned;

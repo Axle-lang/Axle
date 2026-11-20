@@ -2752,6 +2752,17 @@ unique pour la libération du résultat de thread), et :
 | `register_cleanup` | les seuls enregistrements sans claim qui restent sont ces deux sites forts et les deux lecteurs de `field_store` ; `check_release_filed_through_one_door.sh` refuse tout autre |
 | destructeur par type | `owned_strings` / `shared_slots` sont une seule décision (`synth_dtor/field_payloads.rs`) lue par le destructeur et par `FieldPlan` ; la forme de la libération d'un champ reste choisie par son type (`owned_field_cleanup`), recalculée par `synth_dtor/plan.rs` et par `fields/field_plan.rs` : un `FieldReleases` calculé une fois attend d'abord une vérification d'accord des deux sur le corpus |
 
+**Blocages connus** (relevés en traitant ce lot) :
+
+- destructeur par type calculé une fois (`FieldReleases`) : `synth_dtor/plan.rs` et
+  `fields/field_plan.rs` tournent sur deux programmes (avant et après les transformations) ; une
+  vérification d'accord sur le corpus d'abord, puis une conception de la table ;
+- `CountVerdict` par site de comptage : fermer contre les `RefcountInc` demande d'apparier chaque
+  incrément à son binding, or les incréments sont des instructions préfixées repérées par
+  position ; une fermeture naïve produirait de fausses erreurs internes ;
+- clé `(nœud spawn, index d'argument)` et table unique du résultat de thread : à faire ensemble,
+  dans `escape/handover/{stamp,last_use}.rs` et `hir_analyses/memory/thread_result_release.rs`.
+
 **Garde** : corpus vert à chaque étape, échantillons `-O 0 --alloc-stats` et `-O 2`,
 marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
 
