@@ -1199,7 +1199,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              55260  (327 fichiers)
+  hir_passes/                              55287  (327 fichiers)
     mod.rs                                    59
     pipeline.rs                              275
     temp_local.rs                            137
@@ -1296,7 +1296,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                34228  (214 fichiers)
+    memory/                                34255  (214 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           123
       exception_message.rs                   323
@@ -1309,7 +1309,7 @@ src/
       refcount_balance.rs                    443
       result_alias.rs                        128
       retention.rs                            40
-      drop_insertion/                      23786  (143 fichiers)
+      drop_insertion/                      23813  (143 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            142
         exit_paths_tests.rs                  864  [test]
@@ -1427,18 +1427,18 @@ src/
           program_tables.rs                  142
           returns_fresh.rs                   449
           unwind_owners.rs                    38
-        reclaim/                            2620  (14 fichiers)
+        reclaim/                            2647  (14 fichiers)
           alias_handoff.rs                    94
-          aliasing.rs                        126
+          aliasing.rs                        133
           flow_escapes.rs                    127
           joined_displaced.rs                 75
           local_cfg.rs                       371
           local_flow.rs                      248
-          local_reclaim.rs                   448
+          local_reclaim.rs                   447
           mod.rs                              22
           reassign.rs                        163
           shared_reclaim.rs                  158
-          store_generation.rs                405
+          store_generation.rs                426
           store_transfer.rs                  167
           string_reclaim.rs                  185
           value_reads.rs                      31

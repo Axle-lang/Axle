@@ -38,7 +38,7 @@ use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
     DisplacedLocal,
 };
-use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -235,10 +235,31 @@ impl Walker<'_> {
     /// `true` when `local` is the sole owner of the value a store displaces and
     /// nothing else releases it: the floor, or a flow site, on a binding that
     /// is not an alias of somebody else's release.
+    ///
+    /// A flow site also clears a name withheld only because its value moves
+    /// out later: the site proves the displaced value reached no escape, the
+    /// move among them, so it is still this name's alone.
     fn displaced_value_is_released_here(&self, local: LocalId, store: HirNodeId) -> bool {
-        let proven =
-            self.reclaim_locals.contains(&local) || self.reclaim_flow_sites.contains(&store);
-        proven && self.holds_its_value_alone(local)
+        if self.reclaim_locals.contains(&local) {
+            return self.holds_its_value_alone(local);
+        }
+        self.reclaim_flow_sites.contains(&store)
+            && (self.holds_its_value_alone(local) || self.withheld_only_for_its_departure(local))
+    }
+
+    /// `true` when the one reason no release is filed for `local` is that its
+    /// value moves out later, and no other name holds that value.
+    fn withheld_only_for_its_departure(&self, local: LocalId) -> bool {
+        let name = Backed::Local(local);
+        let moves_out = matches!(
+            self.releases.withheld_reason(&name),
+            Some(Withheld::MovedOut)
+        );
+        let unshared = self
+            .releases
+            .holder(&name)
+            .is_none_or(|holder| *holder == name);
+        moves_out && unshared && !self.string_accumulators.contains(local)
     }
 
     /// `true` when no other release reaches the value `local` holds: it is not

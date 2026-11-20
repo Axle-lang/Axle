@@ -80,35 +80,23 @@ quitte pas, et les valeurs propres du membre par un drapeau à lui. Un nom dépl
 par l'instruction même qui lui assigne (`b = grow(b)`) est servi quand la valeur stockée est un
 stockage que ce corps possède seul.
 
-La forme qui coûte le plus dans `games/blockland` (`GenFiles.read`, environ 3 MiB tenus à la sortie
-de `--frame`) est la deuxième ligne du tableau ci-dessous : un tampon agrandi dans une boucle puis
-cédé à un constructeur `own`.
+Une forme sans branche le montre aussi : un nom déplacé à chaque tour d'une boucle puis réaffecté
+garde sa dernière valeur, jamais déplacée, et personne ne la libère à la sortie.
 
 ```axle
-fn read(n : i32) : Bytes {
+fn refill(n : i32) : i32 {
     let mut buf : i8[] = new i8[4];
-    let mut used : i32 = 0;
     for (k of 0..n) {
-        if (used + 1 > buf.length as i32) {
-            let mut bigger : i8[] = new i8[((used + 1) * 2) as i64];
-            for (i of 0..used) { bigger[i] = buf[i]; }
-            buf = bigger;                     // l'ancien tampon : DisplacedOwnerUnproven
-        }
-        buf[used] = k as i8;
-        used = used + 1;
+        let held : Bytes = new Bytes(buf, k);     // `constructor(own data : i8[], size : i32)`
+        buf = new i8[8];
     }
-    return new Bytes(buf, used);              // `constructor(own data : i8[], size : i32)`
+    return buf.length as i32;                     // la dernière valeur : personne
 }
 ```
 
-Dix appels avec `n = 40` → `allocs=50 frees=20` en `-O 0` comme en `-O 3`. Mesuré avec une sonde
-sur la forme réduite (la boucle et le `buf = bigger` seuls) : `buf` ne porte pas de drapeau, le store
-passe par `reclaim::store_generation::reclaim_reassigned_local`, et les trois preuves y manquent : le
-plancher (`reclaim_locals`), le site par flot (`reclaim_flow_sites`, dont `flow_extra_sites` écarte
-tout local de `moved_out`) et `holds_its_value_alone` (le registre ne range plus la valeur de `buf`
-sous `buf`, retenue par nom parce qu'elle part dans `new Bytes`). Lever les deux filtres `moved_out`
-de `local_reclaim` seuls ne suffit pas. La valeur déplacée par le store est pourtant celle d'avant
-tout départ : c'est la cause commune ci-dessous, vue depuis un store.
+`-O 0 --alloc-stats` → une allocation de plus que de libérations par appel. Les stores, eux,
+libèrent ce qu'ils remplacent quand la valeur n'est pas encore partie (`Withheld::MovedOut` levé
+sur un site par flot, `reclaim.md`) ; c'est la sortie qui reste muette.
 
 **Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
 aucun drapeau ne le sert ; rien ne dit alors à la sortie quel chemin a déplacé la valeur.

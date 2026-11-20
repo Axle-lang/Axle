@@ -289,10 +289,12 @@ when all of these hold:
   payload operand is: a `Shared<T>` operand always is, its count being balanced by
   `refcount_balance`; a read of a borrowed object or string is not);
 - it is reassigned at least once;
-- no move or alias takes its value out — a store, a moved argument, an aggregate
-  operand (struct, array, tuple, enum payload, concat slot) or a retaining
-  constructor argument, stated once in `reclaim/aliasing.rs` and read by both
-  stages;
+- no move or alias takes its value out — a store, an argument any party keeps
+  past the call (the callee, a container it fills, the coroutine frame of an
+  `async` callee: `OwnershipFacts::holders_of` whole, the widest answer the move
+  collector gives), an aggregate operand (struct, array, tuple, enum payload,
+  concat slot), a retaining constructor argument or the operand a `share`
+  consumes, stated once in `reclaim/aliasing.rs` and read by both stages;
 - every assigned value is a direct fresh allocation of a tier the free matches.
 
 The move predicates are shared with `field_plan` through
@@ -336,10 +338,20 @@ never removes one that the floor found.
   of one of its `if` statements when the arm mentions `c` no more and never falls
   through (`if (..) { buf = bigger; break; }`). After a transfer `s` owns what `c`
   owned, so the next store of a loop may release it.
+- **Moved out later:** a local whose value moves out (an `own` argument, a
+  retaining constructor) is a candidate like any other. Its move is an escape the
+  analysis places, so a store ahead of it displaces a value only `s` holds and one
+  after it does not; the move collector's set is not consulted, for the candidate
+  or for a transfer's source (the collector counts the transfer itself as a move
+  out of the source's block). `buf = bigger` in a growth loop before
+  `return new Bytes(buf, used)` releases each buffer it outgrows
+  (`tests/samples/compile_pass/memory/grown_buffer_handed_to_an_owner_releases_each_superseded_buffer.axle`).
 - **Guard:** the walker releases at a flow site only when `s` holds the release of its
-  backing. A transfer the walker declined (plans or types differ, the source lives
-  in a block that outlives the target) leaves the source holding it, and the next
-  store of `s` releases nothing.
+  backing, or holds none only because its value moves out later
+  (`Withheld::MovedOut`, no other name on it): the site proves the displaced value
+  reached no escape, so it is still `s`'s alone. A transfer the walker declined
+  (plans or types differ, the source lives in a block that outlives the target)
+  leaves the source holding it, and the next store of `s` releases nothing.
 
 Candidates are the locals with a reclaimable type and a fresh initialiser whose
 assigned values never cross the huge-tier boundary, aliased ones included. The

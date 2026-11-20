@@ -200,7 +200,9 @@ impl<'a> ReclaimInputs<'a> {
     ///
     /// Candidates are the value-gated locals (reclaimable type, fresh
     /// initialiser, every assigned value a non-huge fresh allocation) —
-    /// *including* aliased ones, which the flow analysis refines per store.
+    /// *including* aliased ones, which the flow analysis refines per store,
+    /// and ones moved out later: a move is an escape the analysis places, so a
+    /// store it calls a site displaces a value that has not reached it yet.
     pub(in super::super) fn flow_extra_sites(self, f: &HirFunction) -> HashSet<HirNodeId> {
         let (reclaimable, scan) = self.scan(f, &[], HashSet::new());
         // `non_fresh_def` is **not** consulted here, unlike the floor: it
@@ -212,13 +214,9 @@ impl<'a> ReclaimInputs<'a> {
         // would use the wrong allocator.
         let candidates: HashSet<LocalId> = reclaimable
             .into_iter()
-            .filter(|id| {
-                !self.moved_out.contains(id)
-                    && scan.fresh_init.contains(id)
-                    && !scan.wrong_tier_def.contains(id)
-            })
+            .filter(|id| scan.fresh_init.contains(id) && !scan.wrong_tier_def.contains(id))
             .collect();
-        let hand_overs = scan.hand_overs(self.moved_out);
+        let hand_overs = scan.hand_overs();
         local_flow::flow_sensitive_sites(f, self.facts, &candidates, &hand_overs)
             .unwrap_or_default()
     }
@@ -345,18 +343,19 @@ impl Scan<'_> {
     /// ([`TransferCandidate::escapes_only_into_transfers`]), and the owning calls: what the
     /// flow analysis needs to call a slot freshly defined by something other
     /// than an allocation expression.
-    fn hand_overs(&self, moved_out: &HashSet<LocalId>) -> HandOvers {
+    ///
+    /// The source's escapes are the scan's own sites, the positions
+    /// [`aliased_operands`] names: the move collector counts the transfer
+    /// itself as a move out of the source's block, so asking it would refuse
+    /// every transfer into a longer-lived local.
+    fn hand_overs(&self) -> HandOvers {
         HandOvers {
             fresh_values: self.fresh_values.clone(),
             transfers: self
                 .transfer_candidates
                 .iter()
                 .filter(|c| {
-                    !moved_out.contains(&c.source)
-                        && c.escapes_only_into_transfers(
-                            &self.escape_sites,
-                            &self.transfer_candidates,
-                        )
+                    c.escapes_only_into_transfers(&self.escape_sites, &self.transfer_candidates)
                 })
                 .map(|c| c.store)
                 .collect(),
@@ -600,7 +599,7 @@ mod tests {
     }
 
     /// A callee that *borrows* its single array parameter, so
-    /// `arg_is_moved` answers `false` for it — an unresolved or `own`
+    /// no party keeps its argument (`holders_of` is empty) — an unresolved or `own`
     /// callee would disqualify the local for a different reason and the
     /// spawn tests would pass without the fix.
     fn borrowing_callee() -> HirFunction {
@@ -882,7 +881,7 @@ mod tests {
     /// `let s = fresh(); spawn work(s); s = fresh();` — the thread holds
     /// `s`'s buffer past the store, so reclaiming the superseded value is a
     /// cross-thread use-after-free. The `Call` arm alone would clear it:
-    /// a borrowing callee reports `arg_is_moved == false`.
+    /// a borrowing callee has no holder for its argument.
     #[test]
     fn test_eligible_locals_moved_into_spawn_is_not_reclaimed() {
         let f = func(
@@ -1099,26 +1098,70 @@ mod tests {
         );
     }
 
-    /// A local the move collector gave away is never a flow site, whatever its
-    /// stores: its new holder owns the buffer, so a reclaim here frees storage
-    /// that holder still reads.
+    /// A callee taking its single array parameter by `kind`, `is_async` when
+    /// it is a coroutine.
+    fn keeping_callee(kind: OwnershipKind, is_async: bool) -> HirFunction {
+        HirFunction {
+            params: vec![axle_hir::HirParameter {
+                id: ParamId::new(0),
+                name: "b".to_string(),
+                ty: arr_ty(),
+                ownership: kind,
+                span: sp(),
+                ..Default::default()
+            }],
+            is_async,
+            ..Default::default()
+        }
+    }
+
+    /// `callee(local(0));` as a statement, the callee being function 1.
+    fn hand_to_callee() -> HirStmt {
+        let call = expr(
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![local(0)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+            HirType::Unit,
+        );
+        HirStmt::new(HirStmtKind::Expression(call), sp())
+    }
+
+    /// A local that moves out is a flow site up to its move and not after it,
+    /// whichever party keeps the argument: the store before the move displaces
+    /// a value only the local holds, the store after it one the new holder
+    /// reads. The move collector's set is not consulted: the move is an escape
+    /// the analysis places.
     #[test]
-    fn test_flow_sites_exclude_a_local_the_move_collector_gave_away() {
+    fn test_flow_sites_a_local_moved_out_is_a_site_before_its_move_only() {
         let build = || {
             func(
                 &[(0, arr_ty())],
-                vec![decl(0, fresh()), reassign_at(10, 0, fresh())],
+                vec![
+                    decl(0, fresh()),
+                    reassign_at(10, 0, fresh()),
+                    hand_to_callee(),
+                    reassign_at(20, 0, fresh()),
+                ],
             )
         };
-        assert!(
-            flow_sites_of(build(), vec![], &HashSet::new()).contains(&HirNodeId::new(10)),
-            "control: the unmoved local's store is a site"
-        );
-        assert!(
-            !flow_sites_of(build(), vec![], &HashSet::from([LocalId::new(0)]))
-                .contains(&HirNodeId::new(10)),
-            "a local handed to a new owner must not be reclaimed at any store"
-        );
+        let moved = HashSet::from([LocalId::new(0)]);
+        for (keeper, is_async) in [
+            (OwnershipKind::Owned, false),
+            (OwnershipKind::Borrowed, true),
+        ] {
+            let sites = flow_sites_of(build(), vec![keeping_callee(keeper, is_async)], &moved);
+            assert!(
+                sites.contains(&HirNodeId::new(10)),
+                "{keeper:?} async={is_async}: the store ahead of the move is a site"
+            );
+            assert!(
+                !sites.contains(&HirNodeId::new(20)),
+                "{keeper:?} async={is_async}: the store after the move is not"
+            );
+        }
     }
 
     /// A store into the huge tier disqualifies its whole local, so the flow

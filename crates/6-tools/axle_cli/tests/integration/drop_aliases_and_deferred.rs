@@ -111,13 +111,15 @@ fn scenario(log : Shared<Log>) : void {
 }
 
 /// The store has no declaration to join the result to its receiver, so the
-/// receiver is withheld with every argument of the call, and the value the
-/// store displaces is withheld with the name: one destructor, the callee's.
+/// receiver is withheld with every argument of the call. The value the store
+/// displaces reached no escape before it, so the store releases it: two
+/// destructors, one per object, the displaced one at the store and `a` in the
+/// callee.
 #[test]
 fn test_call_result_stored_into_a_name_then_moved_never_releases_twice() {
     assert_drop_count_withheld(
         "call_result_stored_into_a_name_then_moved",
-        1,
+        2,
         &with_link(
             r#"
 fn scenario(log : Shared<Log>) : void {
