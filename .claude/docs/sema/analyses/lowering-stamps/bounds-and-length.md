@@ -84,14 +84,14 @@ is never re-bound, so `.length` on it is stamped `Const(k)`:
 
 - **Why not a header load.** A load of a slot shared by every iteration of an
   enclosing loop may be hoisted above the store that writes it.
-- **Same guard as element access.** `FixedLengths` reads the `rebound` set too: a
-  local the body writes keeps its lowering `Header` stamp, because the count
-  belongs to the first buffer.
+- **Same guard as element access.** `FixedLengths` reads the `BufferCounts` door
+  too: a local the body re-binds answers `BufferCount::Rebound` and keeps its
+  lowering `Header` stamp, because the count belongs to the first buffer.
 - **Premise check.** `run` in
   [`len_source.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs)
-  asserts in debug builds that the frame count table and the re-bound set are
-  disjoint, so a broken premise fails loudly instead of stamping the first
-  buffer's size on the second.
+  asserts in debug builds that no frame-resident buffer reads as
+  `BufferCount::Rebound`, so a broken premise fails loudly instead of stamping
+  the first buffer's size on the second.
 
 ### Array literals
 

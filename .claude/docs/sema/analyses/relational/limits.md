@@ -66,9 +66,11 @@ preheader precheck. Its scan refuses a loop that contains a call to user code:
 [`loops/loop_bounds_hoist/scan.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/scan.rs)
 returns `true` for a `Function` target. A call is exempt when the function it
 names — a free function, a method resolved to its body (class dispatch is
-static), or every implementer of a trait slot — carries a write-free, `no_free`
-purity stamp, or is a **stable callee**: a body that frees nothing, re-points no
-array, stores through no pointer, stores only scalars and always returns
+static), or every implementer of a trait slot — is a **stable callee**: its write
+summary (`HirFunction::writes_when_called`) is not `Anything`, so it frees
+nothing, re-points no array, stores through no pointer and stores only scalars,
+and it either always returns and raises nothing, or carries a write-free,
+`no_free` purity stamp (a pinned native, which has no termination entry)
 ([`../effects.md`](../effects.md), *Stable callees of a hoisted loop*).
 
 In the dijkstra relax loop, that call is `heap_push`. `heap_push` may

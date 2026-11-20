@@ -69,7 +69,7 @@ pub(super) fn base_of(e: &HirExpr, wl: &HashSet<LocalId>, wp: &HashSet<ParamId>)
 /// accesses' offsets against a *shared* `v`, so a `v` that can change between
 /// them makes `kD >= kA` say nothing. `a[v + 2]; v = 100000; a[v];` is the
 /// shape it rejects — see the module doc's rule 6 for why this is checked here
-/// rather than left to fall out of `nonneg_locals`.
+/// rather than left to the non-negative witness.
 pub(super) fn affine_of(e: &HirExpr, wl: &HashSet<LocalId>) -> Option<(Option<LocalId>, i128)> {
     let (var, off) = match &e.kind {
         HirExprKind::IntLiteral(n) => (None, *n),

@@ -67,7 +67,7 @@ len_source ─► field_len ─► index_signedness ─► scalar_signedness
 | `field_len` (optional) | — | runs right after `len_source`; turns a class field's header-read length into the constant its allocator gave it (see [lowering-stamps/bounds-and-length.md](lowering-stamps/bounds-and-length.md)), which lets `bounds_dom` key a guard on the constant rather than on the base |
 | `range` | `len_source` | reads the length source stamped on each access |
 | `bounds_dom` | `range`, `len_source` | reads `range`'s stamps and the stamped length source |
-| `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and `index_signedness`'s `nonneg_locals` |
+| `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and the lower-bound witness `relational::proven_nonneg_locals` |
 | `positive_range` | `div_guard`, `range` | `div_guard` runs before `range` because `range` is what fills the intervals `positive_range` (`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/positive_range.rs`) reads to recover the variable divisors `div_guard` refused |
 | `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault`, `trait_dispatch_rows` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof; a trait call is admitted on the bodies of its dispatch rows |
 
