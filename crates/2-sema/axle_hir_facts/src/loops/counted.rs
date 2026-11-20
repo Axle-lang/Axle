@@ -7,10 +7,11 @@
 //! ([`of_for_either_way`]); that answer is a [`CountedFor`], never a bare
 //! [`CountedShape`], so a consumer that reasons about a rising induction cannot
 //! be handed a falling one. The answer is the **shape**, never a verdict:
-//! whether the induction can wrap before it reaches its limit, whether the limit
-//! moves, whether the loop may leave early — those are the consumer's to judge,
-//! and this module hands them the types they need to (the induction's, the
-//! limit's, the width the header compares in).
+//! whether the limit moves, whether the loop may leave early — those are the
+//! consumer's to judge, and this module hands them what they need to. The one
+//! question every consumer asks of the shape alone, whether the induction
+//! reaches its limit before it can wrap, is answered once, by
+//! [`CountedShape::reaches_limit_before_wrapping`].
 //!
 //! # Which way it errs
 //!
@@ -59,6 +60,19 @@ pub struct CountedShape<'h> {
     /// Iteration-to-iteration distance, a positive literal: added for a rising
     /// count, subtracted for a [`CountDirection::Down`] one.
     pub step: u32,
+}
+
+impl CountedShape<'_> {
+    /// Whether the induction reaches its limit before it can wrap: a unit step,
+    /// and a header compared in the induction's own type.
+    ///
+    /// With the strict test the shape guarantees, the value one step past the
+    /// last iteration is the limit itself, which that type holds. A larger step
+    /// can jump past the type's maximum, and a comparison in a wider type can
+    /// name a limit the induction never reaches.
+    pub fn reaches_limit_before_wrapping(&self) -> bool {
+        self.step == 1 && self.compare_ty == self.induction_ty
+    }
 }
 
 /// Which way a counted loop's induction moves toward its limit.

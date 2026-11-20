@@ -8,9 +8,10 @@
 //! leave the window, whatever that width is.
 //!
 //! Entry: a function body. Exit: the node ids of the step expressions proven this
-//! way. The shape itself is [`axle_hir_facts::loops::counted`]'s answer; this
-//! module adds only the two conditions the shape leaves to its consumer — a unit
-//! step and a header compared in the counter's own type.
+//! way. The shape and its wrap question
+//! ([`CountedShape::reaches_limit_before_wrapping`]) are
+//! [`axle_hir_facts::loops::counted`]'s answers; this module only records the
+//! steps that answer yes.
 
 use std::collections::HashSet;
 
@@ -49,15 +50,11 @@ struct Scan {
 
 impl Scan {
     /// Records `step` when `shape` makes it wrap-free.
-    ///
-    /// A step of more than one needs the limit to sit a whole step below the
-    /// window's top, which the header does not say; a header compared in a wider
-    /// type than the counter says nothing about the counter's own maximum.
     fn note(&mut self, shape: Option<CountedShape<'_>>, step: Option<&HirExpr>) {
         let (Some(shape), Some(step)) = (shape, step) else {
             return;
         };
-        if shape.step == 1 && shape.compare_ty == shape.induction_ty {
+        if shape.reaches_limit_before_wrapping() {
             self.sites.insert(step.id);
         }
     }

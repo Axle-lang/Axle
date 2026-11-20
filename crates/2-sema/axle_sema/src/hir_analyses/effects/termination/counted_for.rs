@@ -13,12 +13,9 @@
 //!
 //!   * the induction is **loop-owned** — declared in `init` — so no enclosing
 //!     binding is reused as a counter;
-//!   * the step is exactly **one**, and the header compares in the
-//!     **induction's own type**. With a strict test, the value one step past
-//!     the last iteration is the limit itself, which that type holds, so the
-//!     induction reaches the limit before it can wrap. A step of two can jump
-//!     past the type's maximum, and a comparison in a wider type can name a
-//!     limit the induction never reaches;
+//!   * the induction **reaches its limit before it can wrap**: a unit step and
+//!     a header compared in its own type
+//!     ([`counted::CountedShape::reaches_limit_before_wrapping`]);
 //!   * the **limit is invariant**: a literal, or a scalar binding that is
 //!     neither address-taken nor rebound in the body.
 //!
@@ -43,8 +40,7 @@ pub(super) fn is_bounded_counted_for(fl: &HirForLoopStmt, addr_taken: &AddressTa
         return false;
     };
     is_loop_owned(fl, shape.induction)
-        && shape.step == 1
-        && shape.compare_ty == shape.induction_ty
+        && shape.reaches_limit_before_wrapping()
         && limit_is_invariant(shape.limit, addr_taken, &collect_written_roots(&fl.body))
 }
 
