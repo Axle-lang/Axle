@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use axle_hir::{ArgHandover, HirFunction, HirLValue, HirNodeId, LocalId};
 use axle_sema_kernel::ownership::decide::{DepartureKind, LeakReason};
 
+use super::sole_use_temps::SoleUseTemps;
 use super::value_positions::{PositionFacts, ValuePosition, ValuePositions};
 
 /// Where each value of one body goes: the positions read over the untouched
@@ -26,9 +27,14 @@ pub(in super::super) struct BodyDepartures {
 }
 
 impl BodyDepartures {
-    /// The departures of `f`'s body, under `facts`.
-    pub(in super::super) fn of(f: &HirFunction, facts: PositionFacts<'_>) -> Self {
-        let positions = ValuePositions::of(f, facts);
+    /// The departures of `f`'s body, under `facts`, `temps` being the temps a
+    /// struct literal of the body may take a value over from.
+    pub(in super::super) fn of(
+        f: &HirFunction,
+        facts: PositionFacts<'_>,
+        temps: &SoleUseTemps<'_>,
+    ) -> Self {
+        let positions = ValuePositions::of(f, facts, temps);
         let kinds = DepartureKinds::of(&positions);
         Self { positions, kinds }
     }
@@ -211,7 +217,8 @@ mod tests {
             .find(|l| l.name == name)
             .expect("the fixture declares the local");
         with_program_tables(&program, |tables| {
-            let positions = ValuePositions::of(f, tables.position_facts());
+            let temps = tables.sole_use_temps(f);
+            let positions = ValuePositions::of(f, tables.position_facts(), &temps);
             DepartureKinds::of(&positions).recorded(local.id)
         })
     }
@@ -283,6 +290,46 @@ fn park(mut s : Keeper) : i64 {
         );
     }
 
+    const NODE_PAIR: &str = "class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+struct Pair {
+    a : Node;
+    k : i32 = 0;
+}
+";
+
+    #[test]
+    fn test_departure_kinds_a_name_a_local_literal_carries_departs_nowhere() {
+        let source = format!(
+            "{NODE_PAIR}fn named(n : i32) : i32 {{
+    let node : Node = new Node(n);
+    let p : Pair = Pair {{ a: node, k: 1 }};
+    return p.k;
+}}"
+        );
+        assert_eq!(
+            recorded_of(&source, "named", "node"),
+            RecordedDepartures::Unrecorded
+        );
+    }
+
+    #[test]
+    fn test_departure_kinds_a_name_a_returned_literal_carries_leaves_with_it() {
+        let source = format!(
+            "{NODE_PAIR}fn give(n : i32) : Pair {{
+    let node : Node = new Node(n);
+    let p : Pair = Pair {{ a: node, k: 1 }};
+    return p;
+}}"
+        );
+        assert_eq!(
+            recorded_of(&source, "give", "node"),
+            RecordedDepartures::One(DepartureKind::HandedOn)
+        );
+    }
+
     #[test]
     fn test_departure_kinds_a_local_launched_with_is_a_launch() {
         let source = "fn sum(a : i32[]) : i32 {
@@ -345,7 +392,8 @@ fn fail() : void ! Bad {
             ..Default::default()
         };
         let recorded = with_program_tables(&program, |tables| {
-            let positions = ValuePositions::of(&f, tables.position_facts());
+            let temps = tables.sole_use_temps(&f);
+            let positions = ValuePositions::of(&f, tables.position_facts(), &temps);
             DepartureKinds::of(&positions).recorded(LOCAL)
         });
         assert_eq!(recorded, RecordedDepartures::One(DepartureKind::Dropped));

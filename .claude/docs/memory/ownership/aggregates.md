@@ -105,6 +105,20 @@ and one of those, or a value that owns nothing (an enum without a payload, a str
 `axle_hir_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin, and the release is
 refused rather than made twice.
 
+A field the literal does not take over is a value it only carries, and one answer
+(`reclaim::field_value_is_fresh`) settles which is which for all three readers:
+
+| Reader | A field taken over | A field carried (`Pair { a: node }`) |
+|---|---|---|
+| the release of the binding (`ledger::acquisition`) | released by the struct's destructor | the literal releases nothing |
+| where the value goes (`bindings::value_positions`) | leaves by the field door | goes where the literal goes |
+| the escape walk (`escape::collector`) | stays on the heap | escapes only when the literal does |
+
+So `node` stays with its own name while the struct stays in the frame, and leaves with the struct when the struct is
+returned, stored or kept by a callee (`tests/samples/compile_pass/memory/struct_literal_named_field_released_by_its_owner.axle`).
+A literal that takes one field over and carries another owns neither: the field it took over has no releaser and
+leaks.
+
 ### An array of structs
 
 A slot of a `Buf[]` is the struct itself, not a pointer to one. Its teardown is therefore the struct's destructor on

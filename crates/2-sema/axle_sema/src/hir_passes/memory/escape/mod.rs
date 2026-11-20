@@ -60,6 +60,8 @@ mod promoter;
 mod seal;
 mod stamp;
 #[cfg(test)]
+mod struct_literal_tests;
+#[cfg(test)]
 mod tests;
 
 use axle_hir::{HirExprKind, HirProgram, HirVisitMut};

@@ -286,7 +286,15 @@ fn branch_yields_fresh_objects(branch: &HirExpr, temps: &dyn FreshTemps) -> bool
 /// it, so it says nothing about the literal's other fields. The destructor
 /// leaves such a field alone, since a `string` field is released only when
 /// every store into it writes an owned producer.
-fn field_value_is_fresh(value: &HirExpr, temps: &dyn FreshTemps) -> bool {
+///
+/// The one answer to "does the literal take this field over". A field it does
+/// not take over is a value it only carries: it goes where the literal goes,
+/// and its own owner keeps releasing it. The release side
+/// (`drop_insertion::bindings::value_positions`) asks it with the body's
+/// temps, the escape walk with [`NoTemps`]; since temps only turn answers to
+/// `true`, every field the escape walk pins to the heap is one the release
+/// side hands to the literal.
+pub fn field_value_is_fresh(value: &HirExpr, temps: &dyn FreshTemps) -> bool {
     let peeled = value.peel_casts();
     match peeled.storage_origin() {
         StorageOrigin::Call(call) => temps.call_hands_over(&call.target),

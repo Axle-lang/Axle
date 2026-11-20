@@ -26,6 +26,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
     collect_moved_out, MovedLocals, TeardownFacts,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
@@ -109,6 +110,11 @@ impl<'a> ProgramTables<'a> {
             calls: self.call_moves(),
             results: self.callee_returns(),
         }
+    }
+
+    /// The temps of `f` a struct literal may take a value over from.
+    pub(in super::super) fn sole_use_temps(&self, f: &HirFunction) -> SoleUseTemps<'a> {
+        SoleUseTemps::of(f, self.exit_retention.facts, self.exit_retention.strings)
     }
 
     /// What a callee's result hands its caller, under these tables.

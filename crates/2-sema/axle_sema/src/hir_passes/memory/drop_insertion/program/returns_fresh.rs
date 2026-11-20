@@ -36,18 +36,20 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
 use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirMatch, HirPattern, HirProgram, HirType, LocalId, ResultAlias,
+    collect_binding_writes, visitor, ArraySize, HirCallExpr, HirExpr, HirExprKind, HirFunction,
+    HirMatch, HirPattern, HirProgram, HirType, LocalId, ResultAlias,
 };
 
-use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
+use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
-use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
+use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
+    LiteralSources, SoleUseTemps,
+};
 use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElementOwners;
 
@@ -319,17 +321,14 @@ pub(super) struct PathCtx<'a> {
     pub(super) fresh_locals: HashMap<LocalId, ReturnedStorage>,
 }
 
-impl FreshTemps for PathCtx<'_> {
-    fn is_sole_use_fresh(&self, local: u32) -> bool {
-        self.temps.is_sole_use_fresh(local)
-    }
-
-    fn owns_nothing(&self, ty: &HirType) -> bool {
-        self.temps.owns_nothing(ty)
-    }
-
-    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
-        self.callees.hands_over(target)
+impl PathCtx<'_> {
+    /// What this body knows when it asks whether a returned struct literal
+    /// takes a value over.
+    fn literal_sources(&self) -> LiteralSources<'_> {
+        LiteralSources {
+            temps: self.temps,
+            callees: self.callees,
+        }
     }
 }
 
@@ -351,7 +350,7 @@ impl FreshTemps for PathCtx<'_> {
 /// exception.
 pub(super) fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = e.peel_transparent();
-    if is_fresh_owned_alloc_with(leaf, ctx) {
+    if is_fresh_owned_alloc_with(leaf, &ctx.literal_sources()) {
         return ReturnedStorage::FreshAlloc;
     }
     match &leaf.kind {

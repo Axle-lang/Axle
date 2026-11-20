@@ -41,7 +41,6 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
-use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
@@ -198,6 +197,8 @@ impl<'a> Walker<'a> {
         abandoned_futures.extend(handle_stores.handles());
         let binder_owns_payload = f.locals_stamped(|l| l.binder_owns_payload);
         let borrow_aliases = borrow_alias::of_pattern_binders(&f.body, &binder_owns_payload);
+        let sole_use_temps = tables.sole_use_temps(f);
+        let departures = BodyDepartures::of(f, tables.position_facts(), &sole_use_temps);
         Walker {
             ids,
             exits: ExitFrames::new(),
@@ -231,7 +232,7 @@ impl<'a> Walker<'a> {
             call_moves,
             rebindable_moves,
             drop_flags,
-            departures: BodyDepartures::of(f, tables.position_facts()),
+            departures,
             decisions: SiteDecisions::default(),
             departing,
             departure_watch: DepartureWatch::default(),
@@ -251,7 +252,7 @@ impl<'a> Walker<'a> {
             rebound_locals,
             owning_enums: tables.owning_enums,
             struct_values: tables.struct_values,
-            sole_use_temps: sole_use_temps::SoleUseTemps::of(f, retention.facts, retention.strings),
+            sole_use_temps,
 
             // Seeded past every existing id so a hoisted return temp (the
             // `Return` arm of `walk::stmt`) cannot collide with a binding the

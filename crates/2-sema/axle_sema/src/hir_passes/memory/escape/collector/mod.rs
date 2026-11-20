@@ -123,6 +123,12 @@ impl<'a> EscapeCollector<'a> {
                 self.escaped_locals.insert(*id);
             }
             HirExprKind::AddrOf(inner) => self.mark_reaching_allocs(inner),
+            // A literal that leaves takes every value it carries with it.
+            HirExprKind::StructInit(literal) => {
+                for field in &literal.fields {
+                    self.mark_if_heap(&field.value);
+                }
+            }
             _ => {}
         }
     }

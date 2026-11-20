@@ -186,6 +186,15 @@ impl<'f> OriginMap<'f> {
                     self.collect_reached(tail, found);
                 }
             }
+            // A struct value holds what its fields hold: a binding of a literal
+            // escapes, with it, every allocation a field carries.
+            HirExprKind::StructInit(literal) => {
+                for field in &literal.fields {
+                    if !field.value.is_counted_projection() {
+                        self.collect_reached(&field.value, found);
+                    }
+                }
+            }
             // The binding holds whichever arm ran: escaping it escapes every
             // arm, so each contributes. Naming one arm would leave the others
             // stack-promoted while the binding is returned or stored.

@@ -15,7 +15,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
-| `§773` | Un objet nommé rangé dans un littéral de struct n'est libéré par personne | 🟡 | sema · drop_insertion × escape |
+| `§773` | Un littéral de struct qui prend un champ et en porte un autre ne libère pas le premier | 🟡 | sema · drop_insertion |
 | `§770` | Une `async fn` annulée fuit la valeur dont un membre se sépare par une affectation après la suspension | 🟢 | sema · async_lowering × drop_insertion |
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
@@ -1154,65 +1154,44 @@ fn main() : i32 {
 **Taille** : S pour le refus, M pour l'implémentation. **Sévérité** : 🟡.
 **Dépendances** : §507.
 
-### §773 — Un objet nommé rangé dans un littéral de struct n'est libéré par personne 🟡
+### §773 — Un littéral de struct qui prend un champ et en porte un autre ne libère pas le premier 🟡
 
 ```axle
-class Rule {
+class Node {
     pub n : i32;
-    vals  : f64[];
-    constructor(n : i32) { self.n = n; self.vals = new f64[n as i64]; }
+    constructor(n : i32) { self.n = n; }
 }
-struct Lobe {
-    rule : Rule;
-    k    : i32 = 0;
+struct Two {
+    a : Node;
+    b : Node;
 }
-fn weigh(lobe : Lobe) : i32 { let rule : Rule = lobe.rule; return rule.n + lobe.k; }
-fn integrate(n : i32) : i32 {
-    let rule : Rule = new Rule(n);
-    let mut s : i32 = 0;
-    for (seg of 0..2) {
-        let lobe : Lobe = Lobe { rule: rule, k: seg };
-        s = s + weigh(lobe);
-    }
-    return s;
+fn mixed(n : i32) : i32 {
+    let named : Node = new Node(n);
+    let two : Two = Two { a: new Node(n), b: named };
+    return two.a.n + two.b.n;
 }
 fn main() : i32 {
     let mut t : i32 = 0;
-    for (r of 0..100) { t = t + integrate(4); }
-    return t - 900;
+    for (r of 0..100) { t = t + mixed(2); }
+    return t - 400;
 }
 ```
 
-**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire → `allocs=200 frees=0`
-(l'objet et son tableau, à chaque appel). La forme `let p = Pair { a: new Node(n) };` est libérée
-(le littéral possède son champ, `StackDtor` de la struct) ; la forme
-`let node = new Node(n); let p = Pair { a: node };` ne l'est pas.
+**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire → `allocs=100 frees=0`
+(le `new Node(n)` du champ `a`, à chaque appel ; `named` est libéré par son nom).
 
-**Cause** : trois décideurs répondent à « ce littéral possède-t-il ce champ » de trois façons.
+**Cause** : `reclaim::field_value_is_fresh` répond champ par champ : `a` est pris par le littéral
+(il part par la porte du champ, reste sur le tas), `b` est seulement porté (il suit le littéral). Mais
+la libération du littéral est tout ou rien (`is_fresh_owned_alloc_with` sur la `StructLiteral`) : un
+champ porté suffit pour que la struct ne libère rien, donc `a` n'a aucun libérateur.
 
-| Décideur | Réponse pour un champ nommé |
-|---|---|
-| `drop_insertion/ledger/acquisition.rs` (`is_fresh_owned_alloc_with`, la règle de `memory/ownership/aggregates.md`) | le littéral ne possède pas : pas de destructeur de struct |
-| `drop_insertion/bindings/value_positions.rs` (`StructInit` → `Departs(Field)`) | la valeur part dans le champ : le frame ne libère pas `node` |
-| `escape/collector/walk.rs` (`StructInit` → `mark_if_heap` sur chaque champ) | `node` s'échappe : il quitte la pile |
+**Piste** : soit un destructeur partiel (la struct ne libère que les champs qu'elle a pris, ce que
+`StackDtor` ne sait pas dire), soit une liaison synthétisée pour chaque champ pris d'un littéral
+mixte, qui le libère comme un nom.
 
-Chacun suppose que l'autre libère. C'est la fuite de `LightGauss` dans ludax
-(`src/render/light/light_dfg.axle`, `LightDfgTable::integrate`, `LdfgLobe { rule: rule, … }`) : la
-première source des blocs encore tenus à la sortie de `games/blockland --frame`.
+**Garde** : la forme ci-dessus en échantillon `compile_pass/memory/`, tenue par `alloc_balanced`.
 
-**Piste** : une seule réponse, celle d'`acquisition` (le littéral possède un champ frais, emprunte un
-champ nommé). Un littéral qui emprunte n'est pas une destination : la valeur d'un champ nommé prend
-la position du littéral lui-même (comme un cast), donc `node` reste au frame tant que la struct
-reste au frame, et part avec elle si la struct part (rendue, stockée, gardée par un appelé). Côté
-escape, les origines d'un littéral qui emprunte sont celles de ses champs : une struct échappée
-échappe ses champs, une struct locale les laisse sur la pile. Un littéral mixte (un champ frais, un
-champ nommé) reste à décider : le champ frais n'a alors aucun libérateur.
-
-**Garde** : un échantillon `compile_pass/memory/` des deux formes (nommé, et nommé partagé par deux
-littéraux dans une boucle), tenu par le balayage `alloc_balanced` ; un test qui montre qu'une struct
-rendue avec un champ nommé ne libère pas ce champ deux fois.
-
-**Sévérité** : 🟡 (fuite, jamais une double libération ; la correction doit garder ce sens).
+**Sévérité** : 🟡 (fuite, jamais une double libération).
 
 ### §772 — Un accesseur qui rend un champ de son receveur fait fuir le receveur en `-O 0` 🟢
 

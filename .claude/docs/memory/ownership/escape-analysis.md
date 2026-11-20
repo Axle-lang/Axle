@@ -98,7 +98,14 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   list either, but its table row declares whether it keeps an argument
   (`BuiltinEffect::arguments`, an explicit `ArgumentUse::Lends` or `Keeps`
   on every row, never a default by omission), and that row is the answer
-- Stored in a struct field (assignment or `StructInit`)
+- Stored in a struct field by an assignment, or taken over by a `StructInit`.
+  A literal takes a field over when the value was obtained at the literal
+  (`field_value_is_fresh`, asked with `NoTemps`): it releases that field with
+  itself. A field it only carries (a name, a read, a call result naming an
+  argument) goes where the literal goes: the origin map records it as an
+  origin of the literal's binding, and a literal that escapes in place
+  escapes what it carries (`mark_reaching_allocs`). A struct confined to its
+  frame leaves a carried object confined, so its own name releases it
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
   `DropEnumPayload` teardown)
 - Placed in a collection (`ArrayInit`, `TupleInit`, `ArrayRepeat` value)

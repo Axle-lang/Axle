@@ -9,6 +9,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirArraySegment, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType,
 };
+use axle_hir_facts::ownership::reclaim::{field_value_is_fresh, NoTemps};
 
 use super::{EscapeCollector, LaunchArguments};
 
@@ -143,9 +144,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             HirExprKind::ArenaAlloc(_) => {
                 self.mark_retained_ctor_args(expr);
             }
+            // A field the literal takes over is released with it, so it must
+            // stay on the heap. A field it only carries goes where the literal
+            // goes: the origin map and `mark_reaching_allocs` follow it there.
             HirExprKind::StructInit(s) => {
                 for f in &s.fields {
-                    self.mark_if_heap(&f.value);
+                    if field_value_is_fresh(&f.value, &NoTemps) {
+                        self.mark_if_heap(&f.value);
+                    }
                 }
             }
             // A payload moved into an enum is owned by the enum value and

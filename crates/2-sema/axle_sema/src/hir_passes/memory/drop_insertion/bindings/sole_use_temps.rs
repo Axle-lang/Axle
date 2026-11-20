@@ -29,11 +29,13 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType};
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, FreshTemps};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
+
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// The `string` locals of one function that a literal may take the value of.
 pub(in crate::hir_passes) struct SoleUseTemps<'a> {
@@ -91,6 +93,35 @@ impl FreshTemps for SoleUseTemps<'_> {
 
     fn owns_nothing(&self, ty: &HirType) -> bool {
         self.types.store_holds_nothing(ty)
+    }
+}
+
+/// What one body knows when it asks whether a struct literal takes a value
+/// over: the temps lowering parked producers in, and what each callee hands
+/// back.
+///
+/// The one [`FreshTemps`] the walker, the positions and the return paths ask a
+/// literal with, so a field the release of a `let` credits to the literal is
+/// the field its position sends into it.
+#[derive(Clone, Copy)]
+pub(in crate::hir_passes) struct LiteralSources<'a> {
+    /// The `string` temps a literal may take a buffer over from.
+    pub(in crate::hir_passes) temps: &'a SoleUseTemps<'a>,
+    /// What a call sitting in a field hands its caller.
+    pub(in crate::hir_passes) callees: CalleeReturns<'a>,
+}
+
+impl FreshTemps for LiteralSources<'_> {
+    fn is_sole_use_fresh(&self, local: u32) -> bool {
+        self.temps.is_sole_use_fresh(local)
+    }
+
+    fn owns_nothing(&self, ty: &HirType) -> bool {
+        self.temps.owns_nothing(ty)
+    }
+
+    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
+        self.callees.hands_over(target)
     }
 }
 

@@ -10,8 +10,9 @@
 //!
 //! A position forwards through what only carries a value: a cast, the arms of a
 //! branch, the tail of a block, either side of a `??`, the place a `*&` names,
-//! and the arguments a call's result may be. Every other expression gives its
-//! operands no position, and an operand with none states no departure.
+//! the arguments a call's result may be, and the fields a struct literal does
+//! not take over. Every other expression gives its operands no position, and an
+//! operand with none states no departure.
 //!
 //! Entry: the untouched body. Exit: the position of every node one was read
 //! for, and the position of every local read at one.
@@ -22,12 +23,14 @@ use std::ptr;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirArraySegment, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind,
-    LocalId,
+    HirStructInit, LocalId,
 };
+use axle_hir_facts::ownership::reclaim::field_value_is_fresh;
 use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::call_moves::CallMoves;
 use super::departure_kinds::{handed_over_kind, stored_into_kind};
+use super::sole_use_temps::{LiteralSources, SoleUseTemps};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// Where the value at one position goes.
@@ -61,10 +64,19 @@ pub(in super::super) struct ValuePositions {
 }
 
 impl ValuePositions {
-    /// The positions of `f`'s body, under `facts`.
-    pub(in super::super) fn of(f: &HirFunction, facts: PositionFacts<'_>) -> Self {
+    /// The positions of `f`'s body, under `facts`, `temps` being the temps a
+    /// struct literal of the body may take a value over from.
+    pub(in super::super) fn of(
+        f: &HirFunction,
+        facts: PositionFacts<'_>,
+        temps: &SoleUseTemps<'_>,
+    ) -> Self {
         let mut scan = PositionScan {
             facts,
+            literals: LiteralSources {
+                temps,
+                callees: facts.results,
+            },
             positions: Self::default(),
             launched_calls: HashSet::new(),
         };
@@ -93,6 +105,8 @@ impl ValuePositions {
 /// The walk that reads each position, parents before their operands.
 struct PositionScan<'a> {
     facts: PositionFacts<'a>,
+    /// What decides which fields a struct literal takes over.
+    literals: LiteralSources<'a>,
     positions: ValuePositions,
     /// The calls a launch makes: their arguments go where the launch's
     /// handover says, never where the call alone would send them.
@@ -185,6 +199,22 @@ impl PositionScan<'_> {
             }
             None => self.place(alloc, parked),
             Some(ValuePosition::Departs(_) | ValuePosition::Param) => {}
+        }
+    }
+
+    /// A field the literal takes over leaves by the field door; one it only
+    /// carries goes where the literal goes, and its owner keeps releasing it.
+    ///
+    /// The release of a `let` asks the same question of the whole literal
+    /// (`ledger::acquisition`): one that takes every field over owns them and
+    /// releases them with itself; one that does not releases none. Sending a
+    /// carried value into the field would leave it with no releaser at all.
+    fn place_literal_fields(&mut self, init: &HirStructInit, here: Option<&ValuePosition>) {
+        for field in &init.fields {
+            match field_value_is_fresh(&field.value, &self.literals) {
+                true => self.place(&field.value, ValuePosition::Departs(DepartureKind::Field)),
+                false => self.forward(&field.value, here),
+            }
         }
     }
 
@@ -288,11 +318,7 @@ impl HirVisit for PositionScan<'_> {
                     self.place(&assign.value, position);
                 }
             }
-            HirExprKind::StructInit(init) => {
-                for field in &init.fields {
-                    self.place(&field.value, ValuePosition::Departs(DepartureKind::Field));
-                }
-            }
+            HirExprKind::StructInit(init) => self.place_literal_fields(init, here),
             HirExprKind::TupleInit(values) => self.place_all(values, DepartureKind::Field),
             HirExprKind::EnumCtor { payload, .. } => self.place_all(payload, DepartureKind::Field),
             HirExprKind::ArrayInit(values)
@@ -433,7 +459,8 @@ mod tests {
         let mut allocations = Allocations::default();
         allocations.visit_block(&f.body);
         with_program_tables(&program, |tables| {
-            let positions = ValuePositions::of(f, tables.position_facts());
+            let temps = tables.sole_use_temps(f);
+            let positions = ValuePositions::of(f, tables.position_facts(), &temps);
             allocations
                 .found
                 .iter()

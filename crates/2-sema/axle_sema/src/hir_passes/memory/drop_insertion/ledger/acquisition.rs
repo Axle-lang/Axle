@@ -28,11 +28,10 @@
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, LocalId};
 
 use axle_hir_facts::ownership::literal_block::block_tail_binding_init;
-use axle_hir_facts::ownership::reclaim::{
-    is_fresh_owned_alloc, is_fresh_owned_alloc_with, FreshTemps,
-};
+use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
 use axle_sema_kernel::ownership::Origin;
 
+use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::program::collectors::peel_to_backed;
 use crate::hir_passes::memory::drop_insertion::walk::branch_owner::BranchOwnership;
@@ -64,26 +63,20 @@ impl Acquisition {
     }
 }
 
-impl FreshTemps for Walker<'_> {
-    fn is_sole_use_fresh(&self, local: u32) -> bool {
-        self.sole_use_temps.is_sole_use_fresh(local)
-    }
-
-    fn owns_nothing(&self, ty: &HirType) -> bool {
-        self.sole_use_temps.owns_nothing(ty)
-    }
-
-    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
-        CalleeReturns {
-            facts: self.exit_retention.facts,
-            proven: self.returns_owned_fresh,
-            dispatch: self.trait_dispatch,
-        }
-        .hands_over(target)
-    }
-}
-
 impl Walker<'_> {
+    /// What this body knows when it asks whether a struct literal takes a
+    /// value over.
+    pub(in super::super) fn literal_sources(&self) -> LiteralSources<'_> {
+        LiteralSources {
+            temps: &self.sole_use_temps,
+            callees: CalleeReturns {
+                facts: self.exit_retention.facts,
+                proven: self.returns_owned_fresh,
+                dispatch: self.trait_dispatch,
+            },
+        }
+    }
+
     /// How this body obtained what `local` is initialised with, or `None` when
     /// it did not — a borrowed parameter, a global, a call nothing proves.
     pub(super) fn acquisition_of(
@@ -189,7 +182,8 @@ impl Walker<'_> {
                 // producer in one before a literal takes it over, so the field
                 // reads a local and the expression alone cannot say the buffer
                 // was fresh.
-                is_fresh_owned_alloc_with(leaf, self).then_some(Acquisition::Allocated)
+                is_fresh_owned_alloc_with(leaf, &self.literal_sources())
+                    .then_some(Acquisition::Allocated)
             }
             _ => None,
         }
@@ -205,7 +199,7 @@ impl Walker<'_> {
     /// `own` wrapper: `srv.accept() : Socket` reaches here as `own Socket`
     /// while the local binding it is declared `Socket`, so the question is
     /// which class a single holder owns and not how the type is spelled.
-    fn native_mints_handle(&self, target: &axle_hir::HirCallTarget, ty: &HirType) -> bool {
+    fn native_mints_handle(&self, target: &HirCallTarget, ty: &HirType) -> bool {
         let Some(id) = ty.sole_owned_class_id() else {
             return false;
         };
