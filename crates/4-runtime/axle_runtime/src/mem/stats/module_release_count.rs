@@ -8,7 +8,6 @@ use std::sync::atomic::Ordering;
 
 use super::{note_free, note_string_release, FREED_BYTES};
 use crate::alloc_track::take_live;
-use crate::marshal::PoolBlock;
 use crate::module_release::ModuleRelease;
 
 /// Count a release the runtime makes of a block the module allocated, for the
@@ -31,12 +30,6 @@ pub(super) fn record_module_release(release: ModuleRelease) {
                 FREED_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
             }
         }
-        ModuleRelease::String(ptr) => {
-            // SAFETY: the door's contract — null or an owned-string data
-            // pointer, still unreleased.
-            if let Some(block) = unsafe { PoolBlock::behind(ptr) } {
-                note_string_release(block.base, block.total);
-            }
-        }
+        ModuleRelease::StringBlock { base, total } => note_string_release(base, total),
     }
 }

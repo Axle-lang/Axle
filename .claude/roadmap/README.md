@@ -441,7 +441,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§632` | La stratégie d'une comparaison est choisie par le codegen d'après la forme des types et de la valeur abaissée | [`refactor.md`](refactor.md) |
 | `§633` | La hiérarchie des classes et la recherche des archives sont chacune dérivées deux fois | [`refactor.md`](refactor.md) |
 | `§634` | Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts | [`tooling.md`](tooling.md) |
-| `§750` | `--alloc-stats` peut compter une libération de chaîne de trop après un recyclage | [`tooling.md`](tooling.md) |
 | `§635` | Le démontage d'un `T[N]` de structs émet une instruction par case, sans plafond | [`refactor.md`](refactor.md) |
 | `§636` | « L'appel prête le tableau entier » est décidé deux fois dans `drop_insertion` | [`refactor.md`](refactor.md) |
 | `§638` | Les noyaux vectoriels `sinf` / `cosf` sont proposés sans regarder l'architecture de la cible | [`refactor.md`](refactor.md) |

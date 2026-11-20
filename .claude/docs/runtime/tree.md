@@ -363,7 +363,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6662  (29 fichiers)
+  mem/                                      6648  (29 fichiers)
     arena/                                  3714  (14 fichiers)
       bump.rs                                194
       chunk.rs                               123
@@ -386,19 +386,19 @@ src/
       mapping_move.rs                         90
       memory.rs                              306
       mmap_registry.rs                        97
-    recycle/                                 575  (3 fichiers)
+    recycle/                                 579  (3 fichiers)
       block_cache.rs                         307
       shared_cache.rs                        145
-      string_cache.rs                        123
+      string_cache.rs                        127
     shared/                                  539  (2 fichiers)
       refcount.rs                            191
       shared_obj.rs                          348
-    stats/                                  1091  (5 fichiers)
+    stats/                                  1073  (5 fichiers)
       alloc_report.rs                        143
-      alloc_stats.rs                         380
+      alloc_stats.rs                         376
       alloc_track.rs                         387
-      module_release.rs                      139
-      module_release_count.rs                 42
+      module_release.rs                      132
+      module_release_count.rs                 35
   profile/                                   974  (8 fichiers)
     dump.rs                                  265
     hooks.rs                                 153

@@ -114,9 +114,9 @@ pub(crate) static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
 /// address out again, and a tombstone kept for it would read the next
 /// legitimate release as a double one.
 ///
-/// An entry leaves only through [`take_counted_string`]. A release the runtime
-/// makes without passing through the counted string door leaves its entry
-/// behind; see the stale-entry limit in `alloc_stats`'s module doc.
+/// An entry leaves only through [`take_counted_string`], which the recycler's
+/// release door reaches on every string release, whichever runtime path made
+/// it.
 static COUNTED_STRINGS: Mutex<HashSet<usize, FxBuildHasher>> =
     Mutex::new(HashSet::with_hasher(FxBuildHasher::new()));
 

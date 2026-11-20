@@ -103,7 +103,6 @@
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | 🟠 | CLI, projet et chaîne de build |
 | `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | 🟡 | Tests, fuzzing et CI |
 | `§634` | Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts | 🟢 | Tests, fuzzing et CI |
-| `§750` | `--alloc-stats` peut compter une libération de chaîne de trop après un recyclage | 🟢 | Tests, fuzzing et CI |
 
 ---
 
@@ -3136,25 +3135,3 @@ lecteurs d'IR remplacées par ceux de `test_support` ; un montage de programme p
 **Garde** : chaque test rougit sous une mutation d'une ligne du code testé.
 
 **Taille** : L.
-
-### §750 — `--alloc-stats` peut compter une libération de chaîne de trop après un recyclage 🟢
-
-Une chaîne comptée que le runtime libère par un chemin qui contourne la porte comptée (libération
-d'exception et de sa charge, fin de thread, `printf`, les assistants de marshalling) laisse sa base
-dans l'ensemble `COUNTED_STRINGS`. Si le recycleur ressert cette base à une chaîne que le runtime
-construit lui-même, la libération comptée de cette dernière est lue comme un `free` sans
-allocation : le décompte peut afficher une libération de trop.
-
-**Repro** : un programme `-O 0 --alloc-stats` qui lève dans une boucle une exception portant un
-message construit (`ArithmeticException("x" + i)`), l'attrape, puis construit côté runtime une
-chaîne de même classe de taille ; comparer `allocs` et `frees`.
-
-**Où** : `crates/4-runtime/axle_runtime/src/mem/stats/alloc_stats.rs`,
-`crates/4-runtime/axle_runtime/src/mem/stats/alloc_track.rs`.
-
-**Pistes** : faire passer chaque libération runtime d'une chaîne par la porte comptée, ou retirer
-l'entrée au recyclage.
-
-**Garde** : le repro ci-dessus avec `allocs == frees`, dans le corpus `alloc_balanced`.
-
-**Taille** : S.

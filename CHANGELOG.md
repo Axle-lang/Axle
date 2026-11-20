@@ -79,6 +79,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **`--alloc-stats` no longer counts one string release too many.** A counted string released
+  inside the runtime (an exception's message, thread teardown, `printf`) left its address
+  behind, and a runtime-built string later handed the same buffer was counted as a release with
+  no allocation. Every string release is now counted by the recycler itself.
+
 - **`b = a.me()` followed by a move of `b` on one path no longer leaks `a` on the other.** When
   `me` returns its receiver, the store makes `b` another name for `a`'s object; the object is now
   released once on the path that keeps it, with the value the store replaced.

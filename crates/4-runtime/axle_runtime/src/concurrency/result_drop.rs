@@ -12,7 +12,7 @@ use std::os::raw;
 use axle_common::abi;
 
 use crate::task::tcb::ResultRelease;
-use crate::{module_release, refcount};
+use crate::{marshal, module_release, refcount};
 
 /// How to release a *value* sema stamped a kind for, on a teardown path no
 /// in-body release reaches: a resolved `Future<T>` result `axle_coro_cancel`
@@ -90,7 +90,7 @@ impl ResultDrop {
                 // SAFETY: `result` is the owned `AxleString` pointer a
                 // `Future<string>` resume fn returned; the release is
                 // null-safe and header-aware.
-                unsafe { module_release::release_module_string(result as *const raw::c_char) };
+                unsafe { marshal::axle_string_free(result as *const raw::c_char) };
             }
             ResultDrop::Shared(dtor) => {
                 let ptr = result as *mut u8;

@@ -34,7 +34,7 @@ placement.**
 | `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | twelve `__axle_stats_*` shims |
 | `mem/stats/alloc_track.rs` | the address tracker behind the shims: double-free abort, per-call-path charge, counted-string membership | `track_alloc`, `track_free`, `take_live`, `note_counted_string` / `take_counted_string` |
 | `mem/stats/alloc_report.rs` | the tally a measured process prints on exit | `report` |
-| `mem/stats/module_release.rs` | the door the runtime frees module-allocated blocks through | `release_module_block`, `release_module_array`, `release_module_string` |
+| `mem/stats/module_release.rs` | the door the runtime frees module-allocated blocks through, and the hook the string recycler reports every release to | `release_module_block`, `release_module_array`, `ModuleRelease::StringBlock` |
 | `mem/stats/module_release_count.rs` | the counting side of that door, installed by the shims as its hook | `record_module_release` |
 
 ## `mem/arena/` — bump allocator, one per execution context
@@ -202,20 +202,20 @@ codegen emission of `axle_spawn_args_free` found is the composite-result unbox.
   is counted at neither end, so the two ends of one block always share a mechanism;
 - a release the runtime makes itself of a block the module allocated is counted
   through `mem/stats/module_release.rs`: `release_module_block` (a task's owned
-  result, an owned frame slot), `release_module_array` (a join's children buffer)
-  and `release_module_string` (a string result). Each performs the release it
+  result, an owned frame slot) and `release_module_array` (a join's children
+  buffer). Each performs the release it
   always did, preceded by one relaxed load of a hook the shims install on their
   first allocation; with none installed that is all it costs. The hook counts the
   release only when the tracker knows the block as handed out by a shim, so a
   block the module never counted adds nothing on return. The test and the
   tombstone are one critical section (`take_live`), so two threads releasing one
   block cannot both count it;
-- a counted string released by a runtime path that bypasses the counted string
-  door (the exception free and payload release, thread teardown, `printf`, the
-  marshalling helpers) leaves its base in the membership set. If the recycler
-  then reissues that base to a string the runtime builds, that string's release
-  is counted with no allocation behind it, so the tally can read one release
-  too many;
+- every string release reaches `string_cache::axle_string_pool_free`, which
+  records `ModuleRelease::StringBlock` through the same hook before the block
+  goes back: the counting stand-ins, the exception free and payload release,
+  thread teardown, `printf` and the marshalling helpers are counted by one door,
+  so a counted base leaves the membership set on its first release and a base
+  the recycler reissues to a runtime-built string is never counted back;
 - feeding five atomic counters plus a 32-band power-of-two histogram of
   requested sizes;
 - printed at exit as two fixed-shape lines. `report` always answers in a

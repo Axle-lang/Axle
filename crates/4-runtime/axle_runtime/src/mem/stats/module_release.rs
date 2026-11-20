@@ -1,10 +1,11 @@
 //! The door the runtime returns a module-allocated block through.
 //!
 //! Entry: a block the compiled module allocated (a task's owned result, an owned
-//! frame slot, a join's children buffer, an owned string result) that Rust code
-//! inside the staticlib releases, where the `--alloc-stats` redirect of the
-//! module's call sites cannot reach. Exit: the very release the site made before,
-//! preceded, in a measured build only, by one record of it.
+//! frame slot, a join's children buffer) that Rust code inside the staticlib
+//! releases, where the `--alloc-stats` redirect of the module's call sites cannot
+//! reach, and every string buffer the recycler takes back
+//! (`string_cache::axle_string_pool_free` records it). Exit: the very release the
+//! site made before, preceded, in a measured build only, by one record of it.
 //!
 //! The record goes through a hook the counting shims install on their first
 //! allocation. An ordinary build installs none, so this door costs it one relaxed
@@ -19,9 +20,8 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::{mem, ptr};
-use std::os::raw::c_char;
 
-use crate::{marshal, memory};
+use crate::memory;
 
 /// One release of a block the module allocated, as the measured build is told of
 /// it.
@@ -37,9 +37,15 @@ pub(crate) enum ModuleRelease {
         /// The byte count the allocation requested.
         bytes: usize,
     },
-    /// An owned `string` data pointer, returned to the recycler by
-    /// `axle_string_free`.
-    String(*const c_char),
+    /// A string buffer returned to the recycler, whoever released it: the
+    /// recycler's own release door reports it, so no runtime path that frees a
+    /// string can skip the count.
+    StringBlock {
+        /// First byte of the buffer, its length header.
+        base: *mut u8,
+        /// The total the allocation requested.
+        total: usize,
+    },
 }
 
 /// What a measured build installs to hear of a [`ModuleRelease`].
@@ -122,19 +128,6 @@ pub(crate) unsafe fn release_module_array(base: *mut c_void, bytes: usize) {
     MODULE_RELEASES.record(ModuleRelease::SizedBlock { base, bytes });
     // SAFETY: the caller's contract, passed through unchanged.
     unsafe { memory::__axle_runtime_huge_free(base, bytes) };
-}
-
-/// `axle_string_free` of an owned string the module allocated, recorded first in
-/// a measured build. The record reads the length header, so it must run before
-/// the buffer goes back.
-///
-/// # Safety
-/// As `axle_string_free`: `ptr` is null or an owned-string data pointer, released
-/// exactly once.
-pub(crate) unsafe fn release_module_string(ptr: *const c_char) {
-    MODULE_RELEASES.record(ModuleRelease::String(ptr));
-    // SAFETY: the caller's contract, passed through unchanged.
-    unsafe { marshal::axle_string_free(ptr) };
 }
 
 #[cfg(test)]

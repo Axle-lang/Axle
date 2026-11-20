@@ -30,15 +30,11 @@
 //! is counted only for a buffer a counting shim handed out, so the two ends of
 //! one block are always counted by the same mechanism or not at all.
 //!
-//! The tally can misreport one case: a counted string released by a runtime path that bypasses
-//! the counted string door (the exception free and payload release, thread
-//! teardown, `printf`, the marshalling helpers) leaves its base in the
-//! membership set. If the recycler then reissues that base to a string the
-//! runtime builds itself, that string's later counted release is counted as a
-//! free with no allocation behind it. The tally can read one release too many
-//! for such a program; the door itself ([`__axle_stats_string_free`],
-//! [`__axle_stats_string_pool_free`] and the module-release hook) always
-//! removes the entry it counts.
+//! Every string release reaches the recycler's own release door, which reports
+//! it to the module-release hook: the counting stand-ins, the exception free,
+//! thread teardown, `printf` and the marshalling helpers alike. A counted base
+//! therefore leaves the membership set on its first release, and a base the
+//! recycler reissues to a string the runtime builds is never counted back.
 //!
 //! A block the *module* allocated but the runtime releases (a task's result, an
 //! owned frame slot, a join's buffer) is the exception: those releases go through
@@ -340,17 +336,17 @@ pub unsafe extern "C" fn __axle_stats_string_free(ptr: *const c_char) {
     }
 }
 
-/// Return a string buffer to the recycler, counting the release when the
-/// allocation was counted. The one door both string releases pass through.
+/// Return a string buffer to the recycler, whose release door counts it when
+/// the allocation was counted.
 fn release_string_block(base: *mut u8, total: usize) {
-    note_string_release(base, total);
     // SAFETY: the caller's obligation is the pool's own — `base` is a live
     // buffer of class `total` or null.
     unsafe { string_cache::axle_string_pool_free(base, total) }
 }
 
 /// Count the release of the string buffer at `base`, when a counting shim
-/// handed it out.
+/// handed it out. Reached through the module-release hook the recycler's
+/// release door reports to.
 fn note_string_release(base: *mut u8, total: usize) {
     if take_counted_string(base) {
         note_free();
@@ -382,9 +378,15 @@ pub unsafe extern "C" fn __axle_stats_exception_free(ptr: *mut u8) {
 mod tests {
     use std::sync::Mutex;
 
+    use axle_common::limits;
+
     use super::*;
     use crate::alloc_track::FOREIGN_FREES;
+    use crate::marshal;
     use crate::module_release::ModuleRelease;
+
+    /// The length word ahead of a string's bytes.
+    const HEADER: usize = limits::STRING_HEADER_SIZE as usize;
 
     /// The release tests read deltas of the process-wide counters, so they run
     /// one at a time.
@@ -445,6 +447,75 @@ mod tests {
 
         assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before);
         assert_eq!(FOREIGN_FREES.load(Ordering::Relaxed), foreign_before);
+    }
+
+    /// The byte length of the string the release tests build.
+    const STRING_LEN: usize = 3;
+
+    /// A counted string buffer holding [`STRING_LEN`] bytes, as its data pointer.
+    fn counted_string() -> *const c_char {
+        let total = HEADER + STRING_LEN + 1;
+        // SAFETY: a fresh pool block of `total` bytes, written through its own
+        // length header and NUL before anything reads it.
+        unsafe {
+            let base = __axle_stats_string_pool_alloc(total) as *mut u8;
+            assert!(!base.is_null());
+            *(base as *mut i64) = STRING_LEN as i64;
+            *base.add(HEADER + STRING_LEN) = 0;
+            base.add(HEADER) as *const c_char
+        }
+    }
+
+    /// A counted string the runtime releases through the plain string free,
+    /// not through a counting stand-in, is still counted once: the recycler's
+    /// own release door reports it.
+    #[test]
+    fn test_counted_string_released_by_the_runtime_free_counts_once() {
+        let _serial = SERIAL_COUNTER_TESTS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let string = counted_string();
+        let before = FREE_CALLS.load(Ordering::Relaxed);
+
+        // SAFETY: an owned string the test built, released once.
+        unsafe { marshal::axle_string_free(string) };
+
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+    }
+
+    /// The counting stand-in and the recycler door do not both count one
+    /// release.
+    #[test]
+    fn test_counted_string_released_by_the_stand_in_counts_once() {
+        let _serial = SERIAL_COUNTER_TESTS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let string = counted_string();
+        let before = FREE_CALLS.load(Ordering::Relaxed);
+
+        // SAFETY: an owned string the test built, released once.
+        unsafe { __axle_stats_string_free(string) };
+
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+    }
+
+    /// A buffer no shim counted out adds nothing on its way back.
+    #[test]
+    fn test_uncounted_string_release_counts_nothing() {
+        let _serial = SERIAL_COUNTER_TESTS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let total = HEADER + STRING_LEN + 1;
+        let before = FREE_CALLS.load(Ordering::Relaxed);
+
+        // SAFETY: a fresh pool block taken and returned with one total.
+        unsafe {
+            let base = string_cache::axle_string_pool_alloc(total);
+            assert!(!base.is_null());
+            string_cache::axle_string_pool_free(base, total);
+        }
+
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before);
     }
 
     /// A sized release counts once and adds the bytes that came back.
