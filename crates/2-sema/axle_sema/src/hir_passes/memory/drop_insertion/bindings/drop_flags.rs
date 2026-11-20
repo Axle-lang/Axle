@@ -306,7 +306,9 @@ impl Walker<'_> {
 
     /// Mint a flag, clear, for the value `local` reaches now and push its
     /// declaration to `out`. `None`, with nothing declared, when `local`
-    /// reaches no backing.
+    /// reaches no backing: the caller then withholds the release the flag
+    /// would have guarded, or that release runs unguarded.
+    #[must_use = "a release with no flag minted must be withheld"]
     pub(in super::super) fn declare_flag_of(
         &mut self,
         local: LocalId,

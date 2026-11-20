@@ -11,7 +11,8 @@
 //! # Entry / exit invariants
 //!
 //! Entry: any [`HirStmtKind`]. Exit: the operand of the three single-object
-//! releases, `None` for every other kind.
+//! releases, or of the one a program writes by hand, `None` for every other
+//! kind.
 
 use super::HirStmtKind;
 use crate::expr::HirExpr;
@@ -34,6 +35,50 @@ impl HirStmtKind {
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => None,
+        }
+    }
+
+    /// The operand of a `drop` the program writes: a `Free`, and never a
+    /// release a pass inserted.
+    ///
+    /// Enumerated with no wildcard, so a new statement kind must say whether
+    /// it is a hand-written `drop` before the build accepts it.
+    pub fn dropped_by_hand(&self) -> Option<&HirExpr> {
+        match self {
+            HirStmtKind::Free(operand) => Some(operand),
+            HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }

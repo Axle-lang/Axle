@@ -131,10 +131,8 @@ impl Walker<'_> {
         let dropped = finally_block
             .stmts
             .iter()
-            .filter_map(|stmt| match &stmt.kind {
-                HirStmtKind::Free(operand) => operand.peel_to_local(),
-                _ => None,
-            });
+            .filter_map(|stmt| stmt.kind.dropped_by_hand())
+            .filter_map(HirExpr::peel_to_local);
         let unsettled: Vec<LocalId> = dropped
             .filter(|local| !self.releases.is_withheld(&Backed::Local(*local)))
             .collect();

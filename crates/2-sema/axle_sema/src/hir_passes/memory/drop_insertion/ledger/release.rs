@@ -321,17 +321,16 @@ impl Walker<'_> {
     }
 
     /// File the release of the value a store into `field` displaces, answering
-    /// whether it was granted.
+    /// with the ledger's verdict.
     ///
     /// The container placed that value — every store into a field the plan
     /// admits moves a unique owner in — so its origin is held. The claim is
-    /// refused only when this registry already speaks for the backing, and the
-    /// release is then left out rather than emitted twice.
-    pub(in super::super) fn file_displaced_field_value(&mut self, field: Backed) -> bool {
+    /// refused when this registry already speaks for the backing, and the
+    /// release is then left out rather than emitted twice; the caller reads
+    /// which refusal it was.
+    pub(in super::super) fn file_displaced_field_value(&mut self, field: Backed) -> Claim {
         self.releases.originate(field, Origin::Held);
-        self.releases
-            .claim(field, ReleasePlan::BeforeFieldStore)
-            .is_granted()
+        self.releases.claim(field, ReleasePlan::BeforeFieldStore)
     }
 
     /// Take the emission consequence of a ledger operation that revoked a
@@ -537,8 +536,12 @@ mod tests {
     fn test_displaced_field_value_is_released_once_per_backing() {
         let mut fx = Fixture::new();
         let mut w = fx.walker();
-        assert!(w.file_displaced_field_value(Backed::Local(LocalId::new(0))));
-        assert!(!w.file_displaced_field_value(Backed::Local(LocalId::new(0))));
+        let field = Backed::Local(LocalId::new(0));
+        assert!(w.file_displaced_field_value(field).is_granted());
+        assert!(matches!(
+            w.file_displaced_field_value(field),
+            Claim::Held(_)
+        ));
     }
 
     /// `let b = a; let c = b;` names one buffer three ways, and exactly one of the

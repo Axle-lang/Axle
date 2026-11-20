@@ -30,7 +30,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
 
 use super::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
@@ -64,7 +64,7 @@ impl DroppedLocals {
 
 impl HirVisit for DroppedLocals {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::Free(operand) = &stmt.kind {
+        if let Some(operand) = stmt.kind.dropped_by_hand() {
             self.locals.extend(operand.peel_to_local());
         }
         walk_hir_stmt(self, stmt);

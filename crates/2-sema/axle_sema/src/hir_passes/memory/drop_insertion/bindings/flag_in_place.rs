@@ -47,7 +47,42 @@ impl Walker<'_> {
         }
         let spine = match &stmt.kind {
             HirStmtKind::Expression(expr) => self.call_moves.spine_calls(expr),
-            _ => HashSet::new(),
+            // Nothing marks ahead of these: a `let` initialiser, a returned or
+            // thrown value, a condition, a loop header and every nested
+            // statement are marked in place, call by call.
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::Error => HashSet::new(),
         };
         let mut marker = InPlaceMarker {
             walker: self,

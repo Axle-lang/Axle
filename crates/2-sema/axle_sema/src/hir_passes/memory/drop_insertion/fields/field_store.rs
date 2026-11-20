@@ -28,12 +28,14 @@
 //! to splice after the store, and the place rebound to what the store places.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+use axle_sema_kernel::ownership::decide::LeakReason;
+use axle_sema_kernel::ownership::Claim;
 
 use super::decline::Decline;
 use super::snapshot::FieldPlace;
 use crate::hir_builder::synth_dtor::field_cleanup::OwnedField;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
-    displaced_handed_on_site, displaced_released_site, DisplacedLeft,
+    displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
@@ -159,16 +161,22 @@ impl Walker<'_> {
         if readers.locals.is_empty() {
             match verdict {
                 Verdict::Release(owned) => match self.file_displaced_field_value(field) {
-                    true => {
+                    Claim::Granted(_) => {
                         self.file_displaced_store(
                             DisplacedStore::of(store),
                             &displaced_released_site(),
                         );
                         release = Some(self.snapshot_displaced_field(place, span, &owned, out));
                     }
-                    false => self.file_displaced_store(
+                    // Another name already speaks for the value: its release
+                    // is that name's.
+                    Claim::Held(_) | Claim::Withheld(_) => self.file_displaced_store(
                         DisplacedStore::of(store),
                         &displaced_handed_on_site(),
+                    ),
+                    Claim::Unproven(_) => self.file_displaced_store(
+                        DisplacedStore::of(store),
+                        &displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
                     ),
                 },
                 Verdict::Leave(why) => {
