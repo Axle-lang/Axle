@@ -44,6 +44,7 @@ mod keys;
 mod rows;
 mod step;
 mod summary;
+mod windows;
 mod zone;
 pub use access_fact::checked_access_edges;
 pub use graph::{Graph, Row};
@@ -54,6 +55,7 @@ pub use step::shifted_wrapping_edges;
 pub use summary::{
     close_over, instantiate_into, intersect, rename, summarize, tighten_into, KeyClosure,
 };
+pub use windows::TypeWindows;
 pub use zone::{
     eliminate_key, forget_keys, lower_edges, meet_pinned, pin_pairs, scale_bound, shifted_edges,
     tighten, tighten_all, widen_pinned, ScaleOutcome,

@@ -162,6 +162,14 @@ zone through `tighten_into`. Together they compose zones across call boundaries.
 deterministic iteration. A term minted past the cap is refused as `None`, and the
 caller leaves that term unrelated, so its checks stay in.
 
+`TypeWindows` — the constant range each term's machine type confines it to. The
+caller notes one window per term (two notes meet), and the table answers the
+window edges `t − κ0 ≤ hi` / `κ0 − t ≤ −lo` to re-assert at every node, plus
+`implies(hi, lo, c)` for a relation the windows alone prove (`#[must_use]`; a
+missing, infinite or contradicted window refuses). The ceilings are what let
+`shifted_wrapping_edges` keep a self-step's floor, since the relations alone
+never bound a term by a constant.
+
 ## `bounds` — access obligation, discharged from both stores
 
 An indexed access poses one question — **is `0 ≤ index < bound`?** — and it is
