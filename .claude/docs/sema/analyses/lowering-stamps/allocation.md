@@ -363,7 +363,7 @@ walk over every `compile_pass` sample's final program and holds that direction.
 | Reader | Behaviour |
 |---|---|
 | `hir_analyses::abandoned_release` | only `unwind_owner == Some(Allocation { .. })` lets the tier's release onto the edge, whatever fields it names: a declared leak or an unstamped constructor leaves the block on the throwing path |
-| `OwnershipFacts::allocation_may_park_receiver` (escape `collector::mark_retained_ctor_args`, arena `frame_escape`) | a `Kept` constructor escapes its own allocation: never `stack`, never arena, released by the holder; an `Unread` one is left where it was, a native constructor building a handle the runtime owns |
+| `OwnershipFacts::allocation_may_park_receiver` (escape `collector::mark_retained_ctor_args`, arena `frame_escape`) | a `Kept` constructor escapes its own allocation: never `stack`, never arena, released by the holder; an `Unread` one is left where it was: it is a stdlib constructor compiled into `stdlib.bc`, and the stdlib build refuses one its own solve did not find `Contained` (`crates/5-stdlib/axle_stdlib/build_modules/constructor_retention.rs`, guarded by `crates/5-stdlib/axle_stdlib/tests/bodiless_constructor_retention.rs`). Read as parking, every stdlib object would be released by nobody |
 
 ### The result alias
 

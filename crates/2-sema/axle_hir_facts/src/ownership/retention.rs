@@ -188,8 +188,12 @@ impl OwnershipFacts {
     ///
     /// A site that names no constructor runs none (`site_constructor` settles
     /// every class whose chain declares one), so nothing can park the receiver.
-    /// A constructor whose body the proof cannot read (native, `async`) is left
-    /// to the handle machinery that owns such objects. The one verdict the
+    /// A constructor whose body this compilation cannot read
+    /// ([`Retention::Unread`]) is a stdlib one compiled into `stdlib.bc`, and the
+    /// stdlib build refuses any such constructor its own solve did not find
+    /// contained (`build_modules/constructor_retention.rs`), so it parks
+    /// nothing. Read as parking, every stdlib object would be handed to a
+    /// holder that does not exist and never be released. The one verdict the
     /// allocation lowering frees a raising constructor's block on, so a block
     /// one reader keeps off the stack is a block the other does not free.
     pub fn allocation_may_park_receiver(&self, alloc: &HirExpr) -> bool {
