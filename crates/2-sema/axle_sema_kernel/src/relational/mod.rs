@@ -38,6 +38,7 @@ use crate::MapLattice;
 
 mod access_fact;
 mod feasibility;
+mod gated;
 mod graph;
 mod guarantee;
 mod keys;
@@ -47,6 +48,9 @@ mod summary;
 mod windows;
 mod zone;
 pub use access_fact::checked_access_edges;
+pub use gated::{
+    bound_clamp, bound_mask, bound_quotient, floor_extremum, grown_edges, Clamp, Extremum, Gate,
+};
 pub use graph::{Graph, Row};
 pub use guarantee::loosest_guarantee;
 pub use keys::{KeyIntern, SENTINEL_KEY};

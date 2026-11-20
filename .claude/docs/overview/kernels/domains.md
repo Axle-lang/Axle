@@ -170,6 +170,21 @@ missing, infinite or contradicted window refuses). The ceilings are what let
 `shifted_wrapping_edges` keep a self-step's floor, since the relations alone
 never bound a term by a constant.
 
+**Premise-gated transfers** — the bound a recognised shape proves only once the
+state proves its premise. Each stores its edges or refuses and stores nothing,
+answering a `#[must_use]` `Gate` (`Applied`, `PremiseUnproven`, `OffsetOverflow`):
+
+| Engine | Shape | Edge | Premise |
+|---|---|---|---|
+| `bound_mask` | `slot = x & m` | `0 ≤ slot ≤ m` | `m ≥ 0` |
+| `bound_quotient` | `t = (b + o) / k` | `0 ≤ t ≤ b + o` | `b + o ≥ 0` |
+| `floor_extremum` | `t = min/max(a, b)` | `t ≥ 0` | both arms `≥ 0` |
+| `bound_clamp` | `max(min(v, X), B)` / mirror (`Clamp`, `Extremum`) | `t ≤ X` / `t ≥ X` | `B ≤ X` / `X ≤ B` |
+| `scale_bound` | `t = b · k + c` | `t ≥ b + c ≥ 0` | `b ≥ 0` and a constant ceiling on `b` (`ScaleOutcome`) |
+| `grown_edges` (read-only) | `cap' = cap · k`, `k ≥ 2` | every `t ≤ cap` becomes `t < cap'` | `cap ≥ 1`; `None` otherwise |
+
+Which assignment is which shape is the caller's recognition.
+
 ## `bounds` — access obligation, discharged from both stores
 
 An indexed access poses one question — **is `0 ≤ index < bound`?** — and it is

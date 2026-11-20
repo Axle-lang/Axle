@@ -738,13 +738,14 @@ src/
     contract.rs                              242
     order.rs                                 291
     pipeline.rs                              232
-  relational/                               1819  (16 fichiers)
+  relational/                               1999  (17 fichiers)
     access_fact.rs                            47
     feasibility.rs                            34
+    gated.rs                                 176
     graph.rs                                 186
     guarantee.rs                              29
     keys.rs                                  134
-    mod.rs                                   319
+    mod.rs                                   323
     rows.rs                                   45
     step.rs                                   91
     summary.rs                               189
