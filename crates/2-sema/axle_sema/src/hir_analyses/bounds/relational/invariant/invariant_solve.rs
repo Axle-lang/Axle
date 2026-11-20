@@ -14,14 +14,14 @@ use axle_hir::{FunctionId, HirFunction};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
-use axle_sema_kernel::relational::{Dbc, DiffKey, MaxBound, StoreRows};
+use axle_sema_kernel::relational::{Dbc, DiffKey, MaxBound, StoreRows, TypeWindows};
 
 use super::InvEdge;
 use crate::hir_analyses::relational::container::grow::{node_grow_keys, GrowHelper};
 use crate::hir_analyses::relational::dataflow::flow::{
     meet_states, node_kills, run_dataflow, NodeFacts, SolveEdges,
 };
-use crate::hir_analyses::relational::domain::terms::KeyMap;
+use crate::hir_analyses::relational::domain::terms::{KeyMap, Term};
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -85,7 +85,7 @@ impl SolvedBody {
     /// The field relations holding at every exit: none when no exit is reached.
     pub(crate) fn field_relations(&self) -> Vec<InvEdge> {
         exit_state(&self.scan, &self.out)
-            .map(|exit| field_edges(&self.scan.keys, &exit))
+            .map(|exit| field_edges(&self.scan.keys, &exit, self.scan.windows()))
             .unwrap_or_default()
     }
 }
@@ -202,8 +202,10 @@ fn exit_state(scan: &Cfg, out: &[NodeFacts]) -> Option<Dbc> {
 /// (not read off stored edges) so a *transitive* field-to-field relation —
 /// `mask == cap - 1` via the constructor argument `n` — is captured too.
 ///
-/// Only finite bounds are kept; verification then gates each.
-fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
+/// Only finite bounds are kept, and only those the type `windows` do not
+/// already imply: a relation that holds at every node whatever the body does is
+/// no invariant of the class. Verification then gates each.
+fn field_edges(keys: &KeyMap, d: &Dbc, windows: &TypeWindows<Term>) -> Vec<InvEdge> {
     let terms = keys.field_terms();
     let mut rows = StoreRows::of(d, limits::REL_MAX_HOPS);
     let mut edges = Vec::new();
@@ -216,7 +218,7 @@ fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
                 continue;
             };
             let c = rows.diff(hk, lk);
-            if c != interval::POS_INF {
+            if c != interval::POS_INF && !windows.implies(hi, lo, c) {
                 edges.push((hi, lo, c));
                 // Widening candidate `hi <= lo` (c = 0): the *tight* `hi <= lo + c`
                 // (c < 0) is a strict slack the constructor proves between two fields

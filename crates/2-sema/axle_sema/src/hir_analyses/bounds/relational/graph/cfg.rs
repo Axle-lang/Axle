@@ -47,6 +47,7 @@ pub(crate) mod shape;
 pub(crate) mod stmt;
 #[cfg(test)]
 mod tests;
+mod window_scan;
 mod wire;
 
 use std::collections::{HashMap, HashSet};
@@ -56,7 +57,7 @@ use axle_common::IntKind;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, ParamId};
 
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
-use axle_sema_kernel::relational::{DiffKey, MaxBound};
+use axle_sema_kernel::relational::{DiffKey, MaxBound, TypeWindows};
 
 use super::cfg_types::{CallSiteRec, MaskRec, Payload, ProductRec, QuotientRec, Shift};
 use super::extract::{len_of_target, lvalue_term, self_alias_locals};
@@ -98,15 +99,16 @@ pub(crate) struct Cfg<'a> {
     /// The resolved call sites, lifted off the node payloads once the graph is
     /// finished — the interprocedural entry-fact query sites.
     call_sites: Vec<CallSiteRec>,
-    /// `(container_size_key, ceiling)` — the largest value a container's logical
-    /// size can take, read off the *return width* of its recognised `.size()`
-    /// accessor: a size returned as `i32` cannot exceed `i32::MAX`. A type-level
-    /// fact, so like the `κ0 − cs ≤ 0` floor it holds at every node.
+    /// The machine window of each term the build met: the integer type of an
+    /// expression that reads or writes it, or the return width of a container's
+    /// recognised `.size()` accessor (a size returned as `i32` cannot exceed
+    /// `i32::MAX`). Type facts, so like the `κ0 − cs ≤ 0` floor they hold at
+    /// every node.
     ///
-    /// It is what turns an index bound by a container into a bound by a
-    /// **constant**, which is the only thing that discharges the no-overflow side
-    /// of the product transfer (`consume::close_products`).
-    cs_caps: HashMap<u32, i128>,
+    /// They are what turn an index bound by a container into a bound by a
+    /// **constant** (the no-overflow side of `consume::close_products`), and what
+    /// lets a self-step `x = x + c` keep its floor (the no-wrap side of the shift).
+    windows: TypeWindows<Term>,
     /// The recorded index accesses, in sequence order, lifted off the node
     /// payloads once the graph is finished.
     accesses: Vec<Rec>,
@@ -142,7 +144,7 @@ impl<'a> Cfg<'a> {
             size_ctx,
             invariants: None,
             call_sites: Vec::new(),
-            cs_caps: HashMap::new(),
+            windows: TypeWindows::new(Term::Zero),
             accesses: Vec::new(),
             access_ix: 0,
             bailed: false,
@@ -176,6 +178,7 @@ impl<'a> Cfg<'a> {
         if self.mode.is_build() {
             self.self_aliases = self_alias_locals(body, self.receiver);
         }
+        self.note_windows(body);
         let tail = self.build_block(body, Frontier::entry(), None);
         if self.mode.is_build() {
             if let Some(b) = self.builder.as_mut() {

@@ -119,6 +119,11 @@ impl KeyMap {
         self.keys.keys().collect()
     }
 
+    /// The interning table itself, for a kernel engine that reads every term.
+    pub(crate) fn table(&self) -> &KeyIntern<Term> {
+        &self.keys
+    }
+
     /// The keys of every bare-binding term (`Local` / `Param`) — the index /
     /// counter side of a `size ≤ recv.size()` relation.
     pub(crate) fn binding_keys(&self) -> Vec<u32> {

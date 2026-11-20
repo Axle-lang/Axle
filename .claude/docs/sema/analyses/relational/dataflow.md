@@ -139,7 +139,7 @@ The result is trusted **only on convergence**. A solve that does not converge
 returns no state, and nothing is elided.
 
 The per-node transfer is `Transfer::apply`. `StandingFacts` holds the floors and
-the ceiling of step 6, derived once per solve. The order the code applies:
+the windows of step 6, derived once per solve. The order the code applies:
 
 1. **Snapshot** the grow, shift and container-size edges from the *pre-kill*
    state, to re-assert after the kill.
@@ -151,9 +151,9 @@ the ceiling of step 6, derived once per solve. The order the code applies:
    could not have changed.
 5. Add the **assume** edges. A guard that contradicts the state describes no
    execution, so the node becomes unreached.
-6. Inject the **container-size floor**, its **ceiling** (the width its accessor
-   reports the size at) and the **length floor** (`cs ≥ 0`, `cs ≤ cap`,
-   `len ≥ 0`).
+6. Inject the **container-size floor** and the **length floor** (`cs ≥ 0`,
+   `len ≥ 0`), then every term's **machine window** (`lo ≤ t ≤ hi`, see
+   [Machine windows](#machine-windows)).
 7. **`close_fields`**: close the field subgraph over κ0 to direct edges.
 8. Inject **nonneg** locals as κ0 edges.
 9. **`close_masks`**, then **`close_quotients`**, **`close_products`**,
@@ -164,6 +164,42 @@ the ceiling of step 6, derived once per solve. The order the code applies:
 Steps 3, 4, 5 and 7 are the load-bearing ones: a missing kill is a false fact, a
 missing reinjection is a lost fact, and a missing close is a relation that the
 sparse merge cannot see.
+
+## Machine windows
+
+Every value of an integer type lies in that type's range, so every term has a
+constant ceiling and floor whatever the program does. The difference domain
+cannot derive them from the relations, and two transfers need them:
+
+- **The self-step shift.** `x = x + c` keeps `x`'s floor only when the sum
+  cannot wrap, and `crates/2-sema/axle_sema_kernel/src/relational/step.rs` proves that from a ceiling of `x`
+  against κ0. `len < cap ≤ data.length` gives one only once `data.length` is
+  bounded.
+- **The product gate.** An index bounded by a container's size escapes overflow
+  only through a constant ceiling (see [the product gate](#the-closure-steps)).
+
+The kernel engine `axle_sema_kernel::relational::TypeWindows` (`crates/2-sema/axle_sema_kernel/src/relational/windows.rs`) holds them, and the flow re-injects them at step 6. Sema supplies only the policy of which term has which window:
+
+| Term | Window | Source |
+|---|---|---|
+| a binding, a field | the integer type of an expression that reads or writes it | the window scan |
+| `Len`, `FieldLen`, `PlaceFieldLen` | `limits::ARRAY_HEADER_KIND` | an expression of array type whose length it is, in the window scan |
+| `ContainerSize` | the accessor's return width, or `STDLIB_CONTAINER_SIZE_MAX` | `size_ceiling`, at the call |
+
+The window scan is `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/graph/cfg/window_scan.rs`,
+a full walk of the body rather than the spine: a term read only behind a
+barrier is typed all the same. A length takes its window from an array-typed
+expression, never from its shape, because a `FieldLen` key can name a scalar
+field. Two notes for one term meet, since each is true.
+
+The windows hold at every node, so a relation they already imply is no class
+invariant: the inference drops it (`TypeWindows::implies`), which keeps the
+candidate set to what a body actually proves.
+
+This is what elides the append store `self.data[self.len] = v`. Its lower half is
+`len ≥ 0`, which the invariant tier re-proves across `self.len = self.len + 1`
+only once the window of `data.length` lets the shift keep the floor. Guarded by
+the IR test `relational_append_store_elides_once_the_length_fits_its_header`.
 
 ## The closure steps
 

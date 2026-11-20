@@ -16,6 +16,8 @@ use axle_hir::{
     BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource, PassId, Reason, Stamped,
 };
 
+use axle_sema_kernel::interval::{Interval, NEG_INF};
+
 use super::shape::{CallEffectScan, Mode};
 use super::Cfg;
 use crate::hir_analyses::relational::container::grow::scan_grow_calls;
@@ -266,13 +268,10 @@ impl Cfg<'_> {
             if any {
                 self.cur.cs_barrier = true;
                 self.cur.size_effects.extend(effs);
-                // A ceiling is a property of the *term*, not of this node — the
-                // flow re-injects it everywhere, exactly like the `cs ≥ 0` floor.
-                // Keep the tightest seen, so two accessors of differing width on
-                // the same place cannot loosen it.
-                for (k, cap) in caps {
-                    let slot = self.cs_caps.entry(k).or_insert(cap);
-                    *slot = (*slot).min(cap);
+                // A ceiling is a property of the *term*, not of this node: the
+                // flow re-injects it everywhere, like the `cs ≥ 0` floor.
+                for (size, cap) in caps {
+                    self.windows.note(size, Interval::range(NEG_INF, cap));
                 }
                 self.cur.calls.extend(calls);
             }

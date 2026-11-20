@@ -28,7 +28,7 @@
 use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
 
-use super::support::{emit_ir, emit_ir_raw, workspace_root};
+use super::support::{emit_ir, emit_ir_raw, function_body, workspace_root};
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/relational_transitive_covered.axle";
 const UNCOVERED: &str = "tests/samples/compile_pass/optimize/relational_transitive_uncovered.axle";
@@ -527,6 +527,34 @@ fn relational_grow_precondition_discharges_only_for_a_private_helper() {
          covered mentions = {}, uncovered mentions = {}\ncovered IR:\n{c}\nuncovered IR:\n{u}",
         oob_mentions(&c),
         oob_mentions(&u),
+    );
+}
+
+/// The append store `self.data[self.len] = v` needs both halves of its index.
+/// The upper one is the class invariant `len <= cap == data.length` after the
+/// grow. The lower one is `len >= 0`, which `self.len = self.len + 1` keeps only
+/// if the step cannot wrap: `len < cap <= data.length`, and an array length fits
+/// its `i64` header, so `len + 1` cannot pass the type's maximum. Without that
+/// ceiling the engine drops the floor at the increment, the invariant `len >= 0`
+/// is never re-proven, and the store keeps its trap. The public-helper control
+/// loses the upper half, so its `add` keeps the trap whatever the floor does.
+#[test]
+fn relational_append_store_elides_once_the_length_fits_its_header() {
+    let covered = workspace_root().join(GROW_PRECOND_COVERED);
+    let uncovered = workspace_root().join(GROW_PRECOND_UNCOVERED);
+    let c = emit_ir_raw(&covered, OptLevel::O1).expect("O1 emit grow-precondition private");
+    let u = emit_ir_raw(&uncovered, OptLevel::O1).expect("O1 emit grow-precondition public");
+    let covered_add = function_body(&c, "Vec.add");
+    let uncovered_add = function_body(&u, "Vec.add");
+
+    assert!(
+        oob_mentions(uncovered_add) > 0,
+        "the control's `add` must keep its trap, or this test proves nothing:\n{uncovered_add}"
+    );
+    assert_eq!(
+        oob_mentions(covered_add),
+        0,
+        "the append store must be proven in range on both sides:\n{covered_add}"
     );
 }
 

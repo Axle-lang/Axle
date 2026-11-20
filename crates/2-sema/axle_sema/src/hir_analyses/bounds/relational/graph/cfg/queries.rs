@@ -8,8 +8,10 @@
 use std::collections::HashMap;
 
 use axle_sema_kernel::dataflow::propagate;
+use axle_sema_kernel::relational::TypeWindows;
 
 use super::Cfg;
+use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::graph::cfg_types::{CallSiteRec, Payload};
 use crate::hir_analyses::relational::graph::record::Rec;
 
@@ -28,11 +30,10 @@ impl Cfg<'_> {
         &self.call_sites
     }
 
-    /// `(container_size_key, ceiling)` for every container whose `.size()`
-    /// accessor's return width caps it — the type-level upper bound the flow
-    /// re-injects at every node beside the `cs ≥ 0` floor.
-    pub(crate) fn cs_caps(&self) -> &HashMap<u32, i128> {
-        &self.cs_caps
+    /// The machine window of every term the build met, which the flow
+    /// re-injects at every node beside the standing floors.
+    pub(crate) fn windows(&self) -> &TypeWindows<Term> {
+        &self.windows
     }
 
     pub(crate) fn bailed(&self) -> bool {

@@ -53,6 +53,13 @@ under **Breaking**.
 
 ### Changed
 
+- **Appending to a growable buffer no longer checks its index.** The store
+  `self.data[self.len] = v` behind `ArrayList.add`, and the same shape in a user class with a
+  doubling grow helper, is proven in range on both sides and runs without a bounds check. The
+  compiler now knows every integer stays inside its type and every array length fits its
+  header, so `len = len + 1` under `len < cap` keeps `len ≥ 0`. Five shipped benchmarks lose
+  one or two bounds checks each.
+
 - **An assignment before every `break` survives the loop.** A local assigned before each
   `break` of a `while (true)` or `for (;;)`, or in a `do … while` body before its test and its
   `break`, was refused with `E0010` when read after the loop, and a constructor field assigned the

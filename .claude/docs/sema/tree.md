@@ -381,7 +381,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43735  (308 fichiers)
+  hir_analyses/                            43890  (309 fichiers)
     mod.rs                                   146
     schedule.rs                              443
     schedule_bounds.rs                       132
@@ -419,7 +419,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                19050  (123 fichiers)
+    bounds/                                19205  (124 fichiers)
       bounds_dom.rs                          406
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -463,7 +463,7 @@ src/
           tests.rs                           793  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          13579  (86 fichiers)
+      relational/                          13734  (87 fichiers)
         methods.rs                            69
         mod.rs                               107
         run.rs                               258
@@ -478,8 +478,8 @@ src/
           positivity.rs                      264
           positivity_discharge.rs            256
           positivity_local.rs                195
-        dataflow/                           1694  (8 fichiers)
-          flow.rs                            448
+        dataflow/                           1691  (8 fichiers)
+          flow.rs                            445
           guarded_steps.rs                    75
           merge.rs                            65
           mod.rs                              18
@@ -487,10 +487,10 @@ src/
           read_solved.rs                     327
           units.rs                           229
           width_stamp.rs                     124
-        domain/                              873  (7 fichiers)
+        domain/                              878  (7 fichiers)
           decompose.rs                        28
           mod.rs                              12
-          terms.rs                           237
+          terms.rs                           242
           ty_facts.rs                         53
           decompose/                         543  (3 fichiers)
             conditions.rs                    130
@@ -515,23 +515,24 @@ src/
             entry.rs                         130
             mod.rs                            43
             receiver.rs                       52
-        graph/                              2835  (15 fichiers)
-          cfg.rs                             408
+        graph/                              2960  (16 fichiers)
+          cfg.rs                             411
           cfg_types.rs                       298
           extract.rs                         413
           field_barrier.rs                   221
           mod.rs                              16
           record.rs                          177
           seed.rs                            131
-          cfg/                              1171  (8 fichiers)
+          cfg/                              1293  (9 fichiers)
             access_fact.rs                    55
-            expr.rs                          281
+            expr.rs                          280
             extremum.rs                      167
-            queries.rs                       133
-            shape.rs                         113
+            queries.rs                       134
+            shape.rs                         114
             stmt.rs                          422
             tests.rs                         540  [test]
-            wire.rs                          121  [test]
+            window_scan.rs                    82  [test]
+            wire.rs                          121
         interproc/                          2596  (12 fichiers)
           accessor_stamp.rs                  102
           interface.rs                       145
@@ -547,7 +548,7 @@ src/
             keys.rs                          131
             propose.rs                       249
             sites.rs                         138
-        invariant/                          1745  (15 fichiers)
+        invariant/                          1773  (15 fichiers)
           class_derivation.rs                167
           class_invariant.rs                  74
           consume.rs                         193
@@ -555,8 +556,8 @@ src/
           external_write.rs                  110
           field_mutation.rs                  102
           invariant.rs                       165
-          invariant_solve.rs                 264
-          invariant_solve_tests.rs            33
+          invariant_solve.rs                 266
+          invariant_solve_tests.rs            59
           literal_writes.rs                  194
           mod.rs                              38
           place_inv.rs                        28
@@ -1592,7 +1593,7 @@ src/
       mod.rs                                 321
       ops.rs                                  45
       stmt.rs                                408
-  tests/                                   20327  (79 fichiers)  [test]
+  tests/                                   20330  (79 fichiers)  [test]
     accessor_coalesce.rs                     276
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1635,7 +1636,7 @@ src/
     reach.rs                                 267
     reach_dependencies.rs                    205
     relational_class_invariant_stamp.rs      313
-    relational_constructor_solves.rs         157
+    relational_constructor_solves.rs         160
     relational_consume.rs                    324
     relational_interproc.rs                  232
     relational_invariant.rs                  568

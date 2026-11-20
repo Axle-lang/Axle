@@ -29,7 +29,7 @@ pub(super) struct CallEffectScan<'a> {
     /// `(container_size_key, ceiling)` for every container argument whose class
     /// exposes a width-capped `.size()`. A type-level fact about the term, not
     /// about this node, so the builder merges it into the function-wide table.
-    pub(super) caps: &'a mut Vec<(u32, i128)>,
+    pub(super) caps: &'a mut Vec<(Term, i128)>,
     /// The enclosing function's receiver — a `self.<f>` receiver is the
     /// self-rooted `Field` spelling only for it.
     pub(super) recv: Option<ParamId>,
@@ -46,8 +46,9 @@ impl HirVisit for CallEffectScan<'_> {
                 else {
                     continue;
                 };
-                if let Some(k) = self.keys.intern(Term::ContainerSize(place)) {
-                    self.caps.push((k, cap));
+                let size = Term::ContainerSize(place);
+                if self.keys.intern(size).is_some() {
+                    self.caps.push((size, cap));
                 }
             }
             if let Some((callee, args, recv_fields)) = self.ctx.call_record(c, self.keys, self.recv)

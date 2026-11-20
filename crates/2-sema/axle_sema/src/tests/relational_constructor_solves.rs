@@ -127,9 +127,12 @@ fn test_constructor_field_relations_name_only_declared_fields() {
     let program = analyze_code(RING).expect("the ring compiles");
     let relations = constructor_field_relations(&program, "Ring");
     let endpoints = [CAP, MASK, Term::Zero];
-    assert!(relations
-        .iter()
-        .all(|(hi, lo, _)| endpoints.contains(hi) && endpoints.contains(lo)));
+    assert!(
+        relations
+            .iter()
+            .all(|(hi, lo, _)| endpoints.contains(hi) && endpoints.contains(lo)),
+        "{relations:?}"
+    );
 }
 
 #[test]
