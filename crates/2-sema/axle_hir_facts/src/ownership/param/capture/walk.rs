@@ -79,6 +79,19 @@ impl ParamCaptureWalk<'_> {
         }
     }
 
+    /// `arg` is lent to a call the policy reads through. Under
+    /// [`CapturePolicy::lent_place_address_is_read`] an address inside what a
+    /// parameter points at is lent as the parameter is: the place is read for
+    /// its operands, so an index that leaks is still seen.
+    fn lent_use(&mut self, arg: &HirExpr) {
+        if let HirExprKind::AddrOf(place) = &arg.kind {
+            if self.policy.lent_place_address_is_read && !self.is_bare_param(place) {
+                return self.read_use(place);
+            }
+        }
+        self.read_use(arg)
+    }
+
     /// `e` is used in a load-through / comparison position: dereferencing or
     /// comparing the pointer does not leak it. A bare (or cast) parameter
     /// receiver is absorbed; any other shape descends so a nested leak in a
@@ -194,7 +207,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
                         call_value: &expr.ty,
                     };
                     if (self.policy.arg_is_read_through)(passed) {
-                        self.read_use(arg);
+                        self.lent_use(arg);
                     } else {
                         let outer =
                             std::mem::replace(&mut self.position, CaptureChannel::PassedToCall);

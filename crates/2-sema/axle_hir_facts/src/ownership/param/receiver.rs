@@ -27,11 +27,19 @@
 //!   The verdict is a greatest fixpoint over the base chain: the kernel starts
 //!   every constructor contained and moves one to kept whenever its walk finds
 //!   the receiver leaving.
-//! - a call that only lends the receiver ([`OwnershipFacts::lends_arg`]): no
-//!   party holds the argument once the call returns, and the call's value
-//!   cannot name it. `self.fill(i)` in a constructor is that call; counted as a
-//!   copy, it would keep every object whose constructor calls one of its own
-//!   methods off the stack, with no holder left to release it.
+//! - a call that only lends the receiver ([`OwnershipFacts::lends_address`]):
+//!   no party holds the argument once the call returns, and the call's value
+//!   cannot carry an object address. `self.fill(i)` in a constructor is that
+//!   call; counted as a copy, it would keep every object whose constructor
+//!   calls one of its own methods off the stack, with no holder left to
+//!   release it. The address of a place inside the receiver is lent the same
+//!   way, which is how `self.install.root()` reaches a struct method: the
+//!   callee's `self` is a pointer into the object either way.
+//!
+//! The value half asks about the object's address, not about the storage its
+//! fields own: a `string` read back from a field is a buffer of its own, never
+//! a pointer into the object, so a getter returning one lends its receiver. A
+//! value that can carry an address (a class, a pointer, a closure) keeps it.
 //!
 //! A constructor the walk cannot read — native, body-less, `async` — is outside
 //! the solve and answers [`Retention::Unread`]: the release reader refuses it
@@ -99,10 +107,13 @@ impl CaptureWalk<FunctionId> for ReceiverWalk<'_> {
             call.base_ctor
                 .is_some_and(|base| current.get(&base) == Retention::Contained)
         };
-        let call_lends =
-            |arg: PassedArgument<'_>| self.facts.lends_arg(arg.target, arg.slot, arg.call_value);
+        let call_lends = |arg: PassedArgument<'_>| {
+            let result = self.program.object_address_in(arg.call_value);
+            self.facts.lends_address(arg.target, arg.slot, result)
+        };
         let policy = CapturePolicy {
             arg_is_read_through: &call_lends,
+            lent_place_address_is_read: true,
             super_call_is_read_through: &base_keeps_nothing,
             ..CapturePolicy::default()
         };

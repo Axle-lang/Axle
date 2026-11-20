@@ -21,6 +21,7 @@ mod function_inline_gate;
 pub mod function_kind;
 mod function_methods;
 pub mod lambda;
+pub mod object_address;
 pub mod owned_children;
 pub mod param_passing;
 mod param_rc_convention;

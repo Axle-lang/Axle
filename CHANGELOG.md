@@ -78,6 +78,14 @@ under **Breaking**.
   nobody, with every buffer it owned. A call that only lends `self` no longer counts as a copy;
   a callee that keeps its argument, or returns it, still does.
 
+- **An object whose constructor calls a method of a struct field is released.** A
+  constructor such as `constructor(o : Options) { self.install = Install { … }; let root =
+  self.install.root(); … }` was read as keeping the object in the struct method it called, so the
+  object was allocated on the heap and released by nobody, with everything it owned. A struct
+  method that keeps nothing and returns a `string`, a number or a struct of those now only
+  borrows the field; one that stores its receiver or returns a pointer into it still keeps the
+  object.
+
 - **A struct method is read for what it does with its arguments.** A call to a method of a
   `struct` was treated as one whose callee could not be found, so every argument handed to it
   was assumed kept: a value passed to `spot.measure(buffer)` was never released by its caller.

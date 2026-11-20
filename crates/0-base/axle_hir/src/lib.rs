@@ -132,8 +132,8 @@ pub use program::{
     HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
     HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter,
     HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, OwnedChild,
-    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
+    IntrinsicLowering, LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress,
+    OwnedChild, ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
     TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;

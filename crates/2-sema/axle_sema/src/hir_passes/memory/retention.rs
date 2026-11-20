@@ -193,6 +193,101 @@ fn main() : i32 { let n = new Node(); return n.tag - 2; }
         );
     }
 
+    const FIELD_METHOD_RETURNS_A_STRING: &str = "\
+struct Spot {
+    pub dir : string = \"\";
+    pub fn root(self) : string {
+        if (self.dir.byteLength > 0) { return self.dir; }
+        return \"fallback\";
+    }
+}
+class Boot {
+    pub spot : Spot;
+    pub problem : string = \"\";
+    constructor(dir : string) {
+        self.spot = Spot { dir: dir };
+        let r : string = self.spot.root();
+        self.problem = r;
+    }
+}
+fn main() : i32 { let b = new Boot(\"x\"); return b.problem.byteLength as i32 - 1; }
+";
+
+    /// A struct method called on a field of the receiver is handed an address
+    /// inside the object; one that keeps nothing and returns a `string` hands
+    /// back a buffer, never that address, so the call lends the receiver.
+    #[test]
+    fn test_retention_ctor_calling_a_field_method_returning_a_string_contained() {
+        let program = analyze_code(FIELD_METHOD_RETURNS_A_STRING).expect("the fixture compiles");
+        assert_eq!(retention_of(&program, "Boot"), Retention::Contained);
+    }
+
+    const FIELD_METHOD_RETURNS_AN_ADDRESS: &str = "\
+struct Spot {
+    pub n : i32 = 0;
+    pub fn at(mut self) : ptr<i32> {
+        unsafe { return (&self.n) as ptr<i32>; }
+    }
+}
+class Boot {
+    pub spot : Spot;
+    constructor() {
+        self.spot = Spot { n: 1 };
+        let p : ptr<i32> = self.spot.at();
+    }
+}
+fn main() : i32 { let b = new Boot(); return b.spot.n - 1; }
+";
+
+    /// The same call whose value is a pointer into the struct carries the
+    /// receiver's address out of the constructor.
+    #[test]
+    fn test_retention_ctor_calling_a_field_method_returning_a_pointer_into_it_kept() {
+        let program = analyze_code(FIELD_METHOD_RETURNS_AN_ADDRESS).expect("the fixture compiles");
+        assert!(matches!(
+            retention_of(&program, "Boot"),
+            Retention::Kept { .. }
+        ));
+    }
+
+    const FIELD_METHOD_STORES_ITS_RECEIVER: &str = "\
+struct Spot {
+    pub dir : string = \"\";
+    pub fn park(self, mut reg : Registry) : string {
+        reg.last = self;
+        return \"parked\";
+    }
+}
+class Registry {
+    pub last : Spot;
+    constructor() { self.last = Spot { dir: \"\" }; }
+}
+class Boot {
+    pub spot : Spot;
+    pub problem : string = \"\";
+    constructor(mut reg : Registry) {
+        self.spot = Spot { dir: \"x\" };
+        let r : string = self.spot.park(reg);
+        self.problem = r;
+    }
+}
+fn main() : i32 { return 0; }
+";
+
+    /// A struct method that stores its receiver is a holder: a `string` value
+    /// does not make that call a lending.
+    ///
+    /// The copy stored is a struct value and carries no address of the object;
+    /// the verdict stays kept because the holders half is not weakened for it.
+    #[test]
+    fn test_retention_ctor_calling_a_field_method_that_stores_its_receiver_kept() {
+        let program = analyze_code(FIELD_METHOD_STORES_ITS_RECEIVER).expect("the fixture compiles");
+        assert!(matches!(
+            retention_of(&program, "Boot"),
+            Retention::Kept { .. }
+        ));
+    }
+
     const STORED_IN_AN_ARGUMENT: &str = "\
 class Registry {
     pub last : Node;

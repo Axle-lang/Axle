@@ -4,9 +4,10 @@
 //! Entry: a call target and an argument position. Exit: an
 //! [`ArgumentHolders`], the set of parties that may still hold the value once
 //! the call returns. [`OwnershipFacts::retains_arg`],
-//! [`OwnershipFacts::retains_arg_async`], [`OwnershipFacts::moves_into_container`]
-//! and [`OwnershipFacts::lends_arg`] are projections of it, so no reader can ask
-//! a narrower question than the one a sibling answers.
+//! [`OwnershipFacts::retains_arg_async`], [`OwnershipFacts::moves_into_container`],
+//! [`OwnershipFacts::lends_arg`] and [`OwnershipFacts::lends_address`] are
+//! projections of it, so no reader can ask a narrower question than the one a
+//! sibling answers.
 //!
 //! A call through a trait slot names no body, so the answer is the **join** over
 //! every body the slot can run, on all three axes at once. Joining one axis and
@@ -20,7 +21,7 @@
 //! which costs a heap tier or a leak and never a freed-while-held value.
 
 use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{ContainerMove, HirCallTarget, HirProgram, HirType};
+use axle_hir::{ContainerMove, HirCallTarget, HirProgram, HirType, ObjectAddress};
 
 use super::OwnershipFacts;
 
@@ -197,8 +198,34 @@ impl OwnershipFacts {
     /// ([`ImplementerSet::Open`]).
     pub fn lends_arg(&self, target: &HirCallTarget, i: usize, result: &HirType) -> bool {
         (result.names_no_storage() || matches!(target, HirCallTarget::VectorBuiltin { .. }))
-            && !self.is_open_trait_slot(target)
-            && !self.holders_of(target, i).any()
+            && self.nobody_keeps(target, i)
+    }
+
+    /// Whether argument `i` of a call to `target` is lent as an **address**:
+    /// nobody keeps it once the call returns, and `result`, what
+    /// [`HirProgram::object_address_in`](axle_hir::HirProgram::object_address_in)
+    /// answers for the call's type, cannot carry it back. The question a
+    /// constructor asks of a call it hands its receiver to: can the object's
+    /// address leave through it.
+    ///
+    /// It asks less of the value than [`Self::lends_arg`]: a `string` a getter
+    /// returns may be the buffer a field of the argument owns, which is
+    /// storage, and is never the argument's address. The holders half is the
+    /// same, so a callee that stores its argument, or a slot that can run such
+    /// a body, still keeps it.
+    ///
+    /// Which way it errs: a wrong `true` lets the object be released, or held
+    /// in a frame slot, while the callee or the call's value still points into
+    /// it; a wrong `false` keeps it with no holder left to release it.
+    pub fn lends_address(&self, target: &HirCallTarget, i: usize, result: ObjectAddress) -> bool {
+        (result == ObjectAddress::Absent || matches!(target, HirCallTarget::VectorBuiltin { .. }))
+            && self.nobody_keeps(target, i)
+    }
+
+    /// The holders half both loans share: no party holds argument `i`, and
+    /// the callee is one this program knows whole.
+    fn nobody_keeps(&self, target: &HirCallTarget, i: usize) -> bool {
+        !self.is_open_trait_slot(target) && !self.holders_of(target, i).any()
     }
 
     /// A trait slot whose implementers this program does not hold whole.
@@ -357,6 +384,29 @@ fn main() : i32 { return 0; }
         let (program, facts) = facts_of(SLOT);
         let object = HirType::User(TypeId::new(0));
         assert!(!facts.lends_arg(&function_target(&program, "read"), 0, &object));
+    }
+
+    /// A reading callee whose value carries no object address lends the
+    /// argument's address; the same callee with a value that may carry one
+    /// does not, and neither does a callee that keeps the argument.
+    #[test]
+    fn test_lends_address_needs_nobody_keeping_and_no_address_in_the_value() {
+        let (program, facts) = facts_of(SLOT);
+        let read = function_target(&program, "read");
+        let take = function_target(&program, "take");
+        assert!(facts.lends_address(&read, 0, ObjectAddress::Absent));
+        assert!(!facts.lends_address(&read, 0, ObjectAddress::Possible));
+        assert!(!facts.lends_address(&take, 0, ObjectAddress::Absent));
+    }
+
+    /// The loan asks the trait-slot question `lends_arg` asks: a stdlib build
+    /// does not hold every implementer.
+    #[test]
+    fn test_lends_address_refuses_a_trait_slot_of_a_stdlib_build() {
+        let mut program = analyze_code(SLOT).expect("the slot fixture compiles");
+        program.is_stdlib_build = true;
+        let facts = OwnershipFacts::build(&program);
+        assert!(!facts.lends_address(&tap_slot(&program), 1, ObjectAddress::Absent));
     }
 
     /// A lane load reads the elements behind the buffer and yields lanes: it

@@ -107,6 +107,35 @@ fn test_escape_constructor_calling_its_own_method_is_stack_promoted() {
     assert_eq!(adopt_tiers(CALLS_ITS_OWN_METHOD), vec![STACK]);
 }
 
+const CALLS_A_FIELD_METHOD: &str = "\
+struct Spot {
+    pub dir : string = \"\";
+    pub fn root(self) : string {
+        if (self.dir.byteLength > 0) { return self.dir; }
+        return \"fallback\";
+    }
+}
+class Boot {
+    pub spot : Spot;
+    pub problem : string = \"\";
+    constructor(dir : string) {
+        self.spot = Spot { dir: dir };
+        let r : string = self.spot.root();
+        self.problem = r;
+    }
+}
+fn adopt(dir : string) : i32 { let b = new Boot(dir); return b.problem.byteLength as i32; }
+fn main() : i32 { return adopt(\"x\") - 1; }
+";
+
+/// A constructor that calls a struct method on one of its fields lends the
+/// object an address inside it, and a `string` result carries no address back:
+/// the allocation stays where its frame releases it.
+#[test]
+fn test_escape_constructor_calling_a_field_method_is_stack_promoted() {
+    assert_eq!(adopt_tiers(CALLS_A_FIELD_METHOD), vec![STACK]);
+}
+
 const HANDS_ITSELF_TO_A_KEEPER: &str = "\
 class Registry {
     pub last : Pinned | null;

@@ -57,6 +57,7 @@ pub use model::function_hints::{
 };
 pub use model::function_kind::HirFunctionKind;
 pub use model::lambda::HirLambda;
+pub use model::object_address::ObjectAddress;
 pub use model::owned_children::OwnedChild;
 pub use model::param_passing::ParamPassing;
 pub use model::reach::Reach;

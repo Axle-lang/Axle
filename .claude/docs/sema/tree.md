@@ -1473,7 +1473,7 @@ src/
         owned_graph.rs                       269
         owned_stack.rs                       124
         owned_util.rs                         92
-        parked_receiver_tests.rs             133  [test]
+        parked_receiver_tests.rs             162  [test]
         promoter.rs                          162  [test]
         seal.rs                              166
         stamp.rs                              65
@@ -1713,7 +1713,7 @@ src/
     cursor.rs                                259
     mod.rs                                    31
     tests.rs                                 313  [test]
-  ownership/                                4565  (25 fichiers)
+  ownership/                                4631  (25 fichiers)
     clean_move_ins.rs                        322
     clean_move_ins_tests.rs                  120
     escape.rs                                104
@@ -1725,22 +1725,22 @@ src/
     released_elsewhere.rs                    226
     retention.rs                             385
     strings.rs                               114
-    param/                                  1729  (10 fichiers)
+    param/                                  1768  (10 fichiers)
       keep.rs                                207
       mod.rs                                  26
-      receiver.rs                            123
+      receiver.rs                            134
       store_away.rs                          439
-      capture/                               698  (2 fichiers)
-        mod.rs                               333
-        walk.rs                              365
+      capture/                               726  (2 fichiers)
+        mod.rs                               346
+        walk.rs                              380
       store_away/                            236  (4 fichiers)
         forward.rs                            78
         launch.rs                             50
         payload_transfer.rs                   40
         target.rs                             68
-    retention/                               426  (4 fichiers)
+    retention/                               453  (4 fichiers)
       aliases.rs                              79
-      kept.rs                                210
+      kept.rs                                237
       stored_types.rs                         73
       testing.rs                              64
   place/                                    1316  (10 fichiers)

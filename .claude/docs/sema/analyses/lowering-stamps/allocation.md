@@ -313,12 +313,32 @@ The walk is the capture walk `nocapture` already reads
 | Position | Cleared when |
 |---|---|
 | `super(…)` | the base constructor the node names is itself contained |
-| a call argument | the call only lends it (`OwnershipFacts::lends_arg`): no party holds it once the call returns, and the call's value cannot name it |
+| a call argument, `self` or `&self.f` | the call only lends it (`OwnershipFacts::lends_address`): no party holds it once the call returns, and the call's value cannot carry an object address (`HirProgram::object_address_in`) |
 
 The second is what keeps `self.fill(i)` in a constructor from counting as a copy. Read
 as one, it kept every object whose constructor calls one of its own methods off the
 stack and the arena, and the escape analysis then left that object with no holder to
-release it. `ReceiverWalk` (`axle_hir_facts::ownership::param::receiver`) is the walk;
+release it.
+
+The address of a place inside the receiver is lent the same way: `self.spot.root()`
+on a struct field hands the method `&self.spot`, a pointer into the object, exactly
+as `self.fill(i)` hands it `self`. Only this walk clears that address; `nocapture`
+and the `drop_insertion` hand-off set still count it as taken
+(`CapturePolicy::lent_place_address_is_read`).
+
+The value half asks about the object's address, not about storage its fields own,
+which is why it is not `lends_arg`'s question:
+
+| Call's value | Verdict |
+|---|---|
+| a number, `void`, a `string`, a struct, tuple or array of those | `Absent`: a `string` addresses a literal or a buffer of its own, never the inside of an object |
+| a class, `Shared<T>`, a raw `ptr`, a closure, a future, a type parameter | `Possible`: the call keeps the receiver |
+
+A wrong `Absent` frees, or parks in a frame slot, an object the callee's result
+still points into; a wrong `Possible` is a leak. Every type the walk cannot see
+through answers `Possible`.
+
+`ReceiverWalk` (`axle_hir_facts::ownership::param::receiver`) is the walk;
 the ownership kernel's `RetentionTable` solves the greatest fixpoint over the base
 chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
 the walk's capture channel) or `Unread` (native, body-less, `async`: outside the

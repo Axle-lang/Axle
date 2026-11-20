@@ -492,14 +492,15 @@ unresolved target, a builtin row that keeps), the coroutine frame of an `async`
 callee, and the owned container of a move-in slot. For a trait slot the three are
 **joined over every body together**, so one `async` or container-moving
 implementer is seen whichever axis the reader asks. `retains_arg`,
-`retains_arg_async`, `moves_into_container` and `lends_arg` are projections of
-it; no reader derives a narrower answer of its own.
+`retains_arg_async`, `moves_into_container`, `lends_arg` and `lends_address` are
+projections of it; no reader derives a narrower answer of its own.
 
 A method target resolves through the type's method slots
 (`HirTypeDef::method_slots`), the table `HirProgram::resolve_call_fid` reads, so a
 struct or enum method names its body here as a class method does. A type left out
 of that table would answer every argument of its method calls as kept by an
-unresolved callee: no release after the call.
+unresolved callee: no release after the call, and a struct method called on a
+constructor's field would keep the object off the stack.
 
 **A loan is refused on an open slot.** `lends_arg` (the callee holds nothing and
 the call's value `names_no_storage`) is what a frame-confined buffer and a
