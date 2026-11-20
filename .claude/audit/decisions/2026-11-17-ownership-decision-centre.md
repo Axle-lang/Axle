@@ -11,7 +11,7 @@ decider, and two deciders diverge.
 
 ## 0. Where the work stands
 
-**Resume here (handoff 2026-11-20, evening).** Branch `fix/ledger-sweep`, tip `d862b654d`,
+**Resume here (handoff 2026-11-20, evening).** Branch `fix/ledger-sweep`, tip `0d62a08c6`,
 local only. Read this section, then the ledger entries it names; each lists its items with
 `file:line`, the single decider wanted and the guard.
 
@@ -24,6 +24,8 @@ Closed since the morning handoff (`10e0b6fca`):
 | `§716` G3d and the two `§696` forms held back: an alias-set member stored under a branch, in a loop or twice parts from the value; a value dropped or moved through one name re-arms a store into another | `06d5c6390`, `e4efb98c1` |
 | `§753` most rows: one re-arm door, one refusal-to-leak mapping, `binding_state` typed ids, the spine docs aligned, the `Repointed` verdict read, one way to read the call/result/move tables | `db93ad6c6`, `df37158e8`, `7a1a2c263`, `56c5aa0e8`, `9486c46ed`, `4e9c0469b` |
 | drop_insertion soundness pass: a flagged name handed a value it does not own, a second move after a jump, an escaping allocation with no destination, an unconverged retention solve, one door for which arguments a result names | `b2105fc11`, `760e9e309`, `9d3a51414`, `520299328`, `8bc28c042` |
+| `§754` a copy between two async frame fields hands both on, so the teardown descriptor files neither; `Suspension::AcrossAwaits` removed | `c44b25c47` |
+| `§753` the A/B frontier: refusal prose to sema, `MatchOverParam`, `locals_bound_within` | `6f94bdd87` |
 | `§758` the relational closures (masks, quotients, extrema, clamps, grows) are premise-gated kernel transfers; type windows bound each term | `125b3352d`, `d862b654d`, `2478bcb85` |
 | bounds: a counter's step margin counts from its starts; the append store is proven | `fcb904f52`, `6c6e662be` |
 
@@ -31,14 +33,13 @@ What remains (all in `.claude/roadmap/`), in order:
 
 | Entry | What |
 |---|---|
-| `§754` 🔴 | a flagged store in an `async fn` after a suspension crashes (exit 127); cause not established; `Suspension::AcrossAwaits` keeps the newer forms out, the two older forms still crash |
 | `§755` | an object built in a `?:` arm then launched to a joined task leaks (the joined-task survey promotes only a `let` initialiser) |
-| `§753` | rest of the review clean-up: `ProgramCallees` recomputed without `TakenElementOwners`; two leaks declared outside the decision table; two definitions of the unconditional spine; the A/B frontier items |
+| `§753` | design items, not clean-up: one returns table (needs drop_insertion's array verdicts, a behaviour change: arch first); a kernel key for constructor-field leaks in the decision table; `(TypeId, u32)` → `FieldSlot` (~40 sites, maybe a schema bump) |
 | `§716` | deciders still outside the decision table: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` count sites, the destructor by type |
 | `§696`, `§482` | forms still withheld (a result naming one of several arguments, a member parted inside an `async fn`, a `drop` nested in a branch of a deferred body) |
 | `§750`, `§757` | tooling: an `--alloc-stats` miscount; the shipped archives without `std` |
 
-No full definition-of-done pass is recorded on `d862b654d`: run one through `guard` first.
+Full definition-of-done pass green on `0d62a08c6` (16643 workspace tests, 1114 corpus, the sweeps, watchdogs). A cancelled task may now leak a value a copy links to two frame fields (the §754 rule leans to the leak).
 
 Working rules learnt this session (the ones that cost time when broken):
 
