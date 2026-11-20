@@ -380,7 +380,7 @@ impl HirVisit for Scan<'_> {
                 *self.stores.entry(*target).or_default() += 1;
                 let owned = self.delivers_owned_storage(&assign.value);
                 self.parting.note_store(*target, owned);
-                if let Some(source) = assign.value.peel_to_local() {
+                if let Some(source) = self.results.local_that_is(&assign.value) {
                     self.copy_stores.push(CopyStore {
                         target: *target,
                         source,

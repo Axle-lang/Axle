@@ -101,10 +101,11 @@ impl<'a> Walker<'a> {
         let MovedLocals {
             all: mut moved_out,
             rebindable: rebindable_moves,
-            flaggable: flaggable_moves,
+            flaggable: mut flaggable_moves,
         } = tables.moved_locals(f, &rebound_locals);
         let taken_along = withheld_through_results(&f.body, tables.callee_returns(), &moved_out);
-        moved_out.extend(taken_along);
+        moved_out.extend(taken_along.withheld);
+        flaggable_moves.extend(taken_along.joinable);
         let reclaim = ReclaimInputs {
             facts: retention.facts,
             returns_owned_fresh: tables.returns_owned_fresh,

@@ -34,6 +34,8 @@ use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, Loca
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+use axle_sema_kernel::ownership::decide::ResultAlias;
+
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
 
 /// The bodies a call through a trait-typed receiver may run ([`TraitRows`]).
@@ -190,6 +192,29 @@ impl CalleeReturns<'_> {
             return Some(local);
         }
         match self.arguments_named_by(init).as_slice() {
+            [argument] => argument.peel_to_local(),
+            _ => None,
+        }
+    }
+
+    /// The local `value` is: the local itself, or the one argument a call
+    /// returns exactly ([`ResultAlias::Input`]). A store of it gives the target
+    /// that local's value, so the two names join one set.
+    ///
+    /// A result that may name one argument or another is not the argument:
+    /// joining it would free the argument through the target.
+    pub(in crate::hir_passes) fn local_that_is(&self, value: &HirExpr) -> Option<LocalId> {
+        if let Some(local) = value.peel_to_local() {
+            return Some(local);
+        }
+        let HirExprKind::Call(call) = &value.peel_transparent().kind else {
+            return None;
+        };
+        match self.facts.result_alias(&call.target) {
+            ResultAlias::Input { .. } => {}
+            ResultAlias::NoInput | ResultAlias::AnyInput | ResultAlias::Unread => return None,
+        }
+        match self.arguments_named_by(value).as_slice() {
             [argument] => argument.peel_to_local(),
             _ => None,
         }

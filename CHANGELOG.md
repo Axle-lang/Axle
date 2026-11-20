@@ -79,6 +79,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **`b = a.me()` followed by a move of `b` on one path no longer leaks `a` on the other.** When
+  `me` returns its receiver, the store makes `b` another name for `a`'s object; the object is now
+  released once on the path that keeps it, with the value the store replaced.
+
 - **A cancelled `async fn` releases an object it moved on one path or copied into a second name.**
   `let b = a; await …` or `if (c) { eat(a); } await …` left the object behind when the task was
   cancelled at the suspension; the frame now clears the slot where the value leaves and releases

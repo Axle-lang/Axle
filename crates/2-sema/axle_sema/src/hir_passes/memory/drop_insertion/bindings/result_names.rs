@@ -8,11 +8,15 @@
 //! `b = a.me()` the declaration never saw, has no such name: moving `b` may
 //! move any of them, and each is withheld here instead.
 //!
+//! A store whose result is exactly one argument (`ResultAlias::Input`) gives
+//! the target that argument's value: a drop flag can serve the move, the store
+//! joining the two names' sets, so such an argument is also reported joinable.
+//!
 //! Entry: the untouched body, the callee verdicts and the locals the body
 //! moves. Exit: the locals those moves may take along, closed over chains of
-//! such bindings. Which way it errs: a withheld argument the result did not
-//! name leaks; one left out would be released by its scope and by the new
-//! owner of the result.
+//! such bindings, and those of them only exact stores reach. Which way it errs:
+//! a withheld argument the result did not name leaks; one left out would be
+//! released by its scope and by the new owner of the result.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,15 +25,26 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, 
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
+/// The locals a move takes along through the results its binding was given.
+pub(in super::super) struct TakenAlong {
+    /// Every local a move may take along.
+    pub(in super::super) withheld: HashSet<LocalId>,
+    /// The withheld locals only stores of exactly that local reach: a move a
+    /// drop flag can serve once the store joins the two sets.
+    pub(in super::super) joinable: HashSet<LocalId>,
+}
+
 /// The locals `moved` may take along through the results they were given.
 pub(in super::super) fn withheld_through_results(
     body: &HirBlock,
     results: CalleeReturns<'_>,
     moved: &HashSet<LocalId>,
-) -> HashSet<LocalId> {
+) -> TakenAlong {
     let mut names = ResultNames {
         results,
         named: HashMap::new(),
+        exact: HashSet::new(),
+        inexact: HashSet::new(),
     };
     names.visit_block(body);
     let mut withheld = HashSet::new();
@@ -41,7 +56,12 @@ pub(in super::super) fn withheld_through_results(
             }
         }
     }
-    withheld
+    let joinable = withheld
+        .iter()
+        .filter(|local| names.exact.contains(local) && !names.inexact.contains(local))
+        .copied()
+        .collect();
+    TakenAlong { withheld, joinable }
 }
 
 /// Per binding, the argument locals a call result it was given may name, for
@@ -49,6 +69,10 @@ pub(in super::super) fn withheld_through_results(
 struct ResultNames<'a> {
     results: CalleeReturns<'a>,
     named: HashMap<LocalId, Vec<LocalId>>,
+    /// The arguments a store of exactly them names.
+    exact: HashSet<LocalId>,
+    /// The arguments any other result names.
+    inexact: HashSet<LocalId>,
 }
 
 impl ResultNames<'_> {
@@ -57,7 +81,16 @@ impl ResultNames<'_> {
         if joined_at_declaration && arguments.len() == 1 {
             return;
         }
-        let locals = arguments.iter().filter_map(|arg| arg.peel_to_local());
+        let locals: Vec<LocalId> = arguments
+            .iter()
+            .filter_map(|arg| arg.peel_to_local())
+            .collect();
+        match self.results.local_that_is(value) {
+            Some(argument) => {
+                self.exact.insert(argument);
+            }
+            None => self.inexact.extend(locals.iter().copied()),
+        }
         self.named.entry(local).or_default().extend(locals);
     }
 }

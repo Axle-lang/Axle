@@ -364,7 +364,13 @@ A statement `b = a;` between two names of one block joins the same way **from th
 (`OwnerSet::joined`, `bindings::flagged_stores`). `b` owns a value of its own until the store
 releases it, behind `b`'s own flag; the store then moves `b` onto `a`'s backing
 (`ReleaseLedger::repoint`), so from then on `b` owes no release and a move of `b` sets the flag of
-`a`'s value, which guards the one release of the shared value. It is sound only when:
+`a`'s value, which guards the one release of the shared value.
+
+The store's value is read through one door, `CalleeReturns::local_that_is`: the name itself, or a
+call whose result is exactly one argument (`ResultAlias::Input`, as `b = a.me()` when `me` returns
+`self`). A result that may name one argument or another is no join. `bindings::result_names`
+withholds the argument a moved `b` takes along, and reports it a move a flag can serve when only
+such exact stores reach it. It is sound only when:
 
 | Condition | Why |
 |---|---|

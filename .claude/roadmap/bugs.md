@@ -62,7 +62,8 @@ nue (`new T(..)`, `new T[n]`) ou d'un appel dont le callee rend son résultat en
 (`CalleeReturns::hands_over`), dans une `async fn` comme ailleurs, et un `drop` dans une branche,
 qu'un store le suive ou non. Un appel dont le résultat est un de ses arguments (`HirFunction::result_alias` vaut
 `Input`, `return self`) joint le support de cet argument à la déclaration, comme `let b = a;`, et
-le drapeau le sert. Restent retenus par nom : un local initialisé par un appel qui peut rendre
+le drapeau le sert ; affecté par un store (`b = a.me()`), il joint les deux ensembles comme
+`b = a;` (`CalleeReturns::local_that_is`). Restent retenus par nom : un local initialisé par un appel qui peut rendre
 l'un de plusieurs arguments (`AnyInput`) ou affecté depuis un tel appel (tous les arguments sont
 retenus, `bindings::result_names`), ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
 vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
@@ -88,12 +89,13 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 
 | Forme retenue | Clause qui la retient | Ce que lever demande |
 |---|---|---|
-| résultat d'appel pouvant rendre l'un de plusieurs arguments, ou stocké par une affectation | `ResultAlias::AnyInput`, ou aucune déclaration où joindre | un enregistrement par chemin de l'argument que le résultat était ; reste retenu (fuite, jamais double libération) |
+| résultat d'appel pouvant rendre l'un de plusieurs arguments, déclaré ou stocké par une affectation | `ResultAlias::AnyInput` | un enregistrement par chemin de l'argument que le résultat était ; reste retenu (fuite, jamais double libération) |
 | membre d'un ensemble d'alias stocké sous une branche ou dans une boucle qui part, qu'une valeur de sortie nomme, ou copié après le store | `Scan::parts_from_the_value` | après la jonction des chemins, le nom tient l'une ou l'autre valeur : un départ ou une sortie qui le lit devrait choisir le drapeau selon le chemin ; reste retenu (fuite, jamais double libération) |
 | ensemble d'alias d'un tableau dont les cases possèdent un stockage, stocké et dont un nom part | `Scan::a_store_parts_the_names` (`slot_owning`) | l'instantané qui reçoit la libération de la valeur partagée n'est pas le propriétaire prouvé des cases : il libérerait le tampon sans elles |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
+`.../call_result_stored_into_a_name_releases_on_the_other_path.axle`,
 `.../drop_in_a_branch_releases_on_the_other_path.axle`,
 `.../async_binding_moved_on_one_path_releases_on_the_other.axle`,
 `.../alias_set_with_a_store_releases_both_values.axle`,

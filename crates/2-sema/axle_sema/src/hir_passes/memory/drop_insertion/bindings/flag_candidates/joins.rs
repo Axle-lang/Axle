@@ -81,7 +81,7 @@ impl Scan<'_> {
         let HirLValue::Local(target) = &assign.target else {
             return;
         };
-        let Some(source) = assign.value.peel_to_local() else {
+        let Some(source) = self.results.local_that_is(&assign.value) else {
             return;
         };
         let target_moves_before = self
