@@ -22,6 +22,7 @@ use axle_sema_kernel::ownership::decide::{
 use super::table::exits_owed_by;
 use super::{SiteDecision, SiteFacts};
 use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::RecordedDepartures;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
 /// On which paths a value that leaves its frame goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,10 +95,10 @@ impl HeapSite {
         decide(&self.facts())
     }
 
-    /// `true` when the frame releases this site's object on some exit path —
-    /// the one rule a branch arm and a binding both read.
-    pub(in super::super) fn frame_releases(&self) -> bool {
-        exits_owed_by(&self.decision().normal).is_some()
+    /// The exits the frame releases this site's object on, `None` when it
+    /// releases it on none — the one rule a branch arm and a binding both read.
+    pub(in super::super) fn exits_owed(&self) -> Option<ExitPaths> {
+        exits_owed_by(&self.decision().normal)
     }
 
     /// The departure the producers proved, or none: the kernel answers an

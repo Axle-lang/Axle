@@ -92,9 +92,9 @@ fn joined_launches(
         allocations: HashSet::new(),
         locals: HashSet::new(),
     };
-    let survey = Survey::of(body, cx);
-    let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
     let rebound = collect_binding_writes(body).locals;
+    let survey = Survey::of(body, cx, &rebound);
+    let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
     let allocations = allocation_candidates(&survey, &origins, beyond);
     let locals = reassigned_candidates(&survey, &rebound);
     if allocations.is_empty() && locals.is_empty() {
@@ -122,7 +122,7 @@ fn joined_launches(
         return none();
     };
     JoinedLaunches {
-        allocations: settled(&flow, allocations).into_iter().collect(),
+        allocations: settled(&flow, allocations).into_iter().flatten().collect(),
         locals: settled(&flow, locals).into_iter().collect(),
     }
 }
@@ -142,15 +142,22 @@ fn settled<Subject>(flow: &PendingFlow, candidates: Vec<Candidate<Subject>>) -> 
         .collect()
 }
 
-/// The allocations that pass every check but the flow one.
+/// The locals' allocations that pass every check but the flow one.
+///
+/// A local is a candidate with all its allocations or not at all: one release
+/// serves whichever arm ran, so an arm left escaping beside a promoted one would
+/// give the binding two owners.
 fn allocation_candidates(
     survey: &Survey,
     origins: &OriginMap<'_>,
     beyond: &HashSet<HirNodeId>,
-) -> Vec<Candidate<HirNodeId>> {
+) -> Vec<Candidate<Vec<HirNodeId>>> {
     let mut found = Vec::new();
-    for (local, allocation) in &survey.allocations {
-        if beyond.contains(allocation) {
+    for (local, allocations) in &survey.allocations {
+        if allocations
+            .iter()
+            .any(|allocation| beyond.contains(allocation))
+        {
             continue;
         }
         let Some(launches) = survey.joinable_obligations_on(*local) else {
@@ -158,14 +165,17 @@ fn allocation_candidates(
         };
         let alias_is_launched = survey.launches.iter().any(|launch| {
             launch.named.iter().any(|named| {
-                named != local && origins.origins_of_local(*named).contains(allocation)
+                named != local
+                    && allocations
+                        .iter()
+                        .any(|allocation| origins.origins_of_local(*named).contains(allocation))
             })
         });
         if alias_is_launched {
             continue;
         }
         found.push(Candidate {
-            subject: *allocation,
+            subject: allocations.clone(),
             launches,
         });
     }

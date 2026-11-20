@@ -142,7 +142,9 @@ impl Walker<'_> {
         // release serves.
         if leaf.is_branching_value() {
             return match self.branch_ownership(leaf) {
-                BranchOwnership::Heap | BranchOwnership::Stack(_) => Some(Acquisition::Allocated),
+                BranchOwnership::Heap { .. } | BranchOwnership::Stack(_) => {
+                    Some(Acquisition::Allocated)
+                }
                 BranchOwnership::Unowned => None,
             };
         }

@@ -40,6 +40,58 @@ fn verdict_of_probe(body: &str) -> AllocEscape {
     first.verdict.expect("probe allocates an object")
 }
 
+/// The verdict of every heap allocation `probe` makes, in source order.
+fn verdicts_of_probe(body: &str) -> Vec<AllocEscape> {
+    struct Every {
+        verdicts: Vec<AllocEscape>,
+    }
+    impl HirVisit for Every {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::HeapAlloc(alloc) = &expr.kind {
+                self.verdicts.push(alloc.escape);
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let source = format!("{PRELUDE}{body}");
+    let hir = tests::analyze_code(&source).expect("the fixture compiles");
+    let mut every = Every {
+        verdicts: Vec::new(),
+    };
+    every.visit_block(&tests::user_fn(&hir, "probe").body);
+    every.verdicts
+}
+
+/// A `?:` of two fresh objects launched on and awaited is the frame's to
+/// release, both arms together.
+#[test]
+fn test_joined_launch_a_ternary_of_objects_awaited_is_the_frames() {
+    let verdicts = verdicts_of_probe(
+        "fn probe(first : bool) : i32 {
+    let c : Cell = first ? new Cell() : new Cell();
+    let f : Future<i32> = spawn read(c);
+    let r : i32 = await f;
+    return r + c.n;
+}",
+    );
+    assert_eq!(verdicts, vec![AllocEscape::EscapesToJoinedTasks; 2]);
+}
+
+/// A ternary returned after the join escapes beyond the launch: neither arm is
+/// the frame's, because one release cannot serve an arm somebody else takes.
+#[test]
+fn test_joined_launch_a_ternary_also_returned_leaves_both_escaping() {
+    let verdicts = verdicts_of_probe(
+        "fn probe(first : bool) : Cell {
+    let c : Cell = first ? new Cell() : new Cell();
+    let f : Future<i32> = spawn read(c);
+    let r : i32 = await f;
+    return c;
+}",
+    );
+    assert!(!verdicts.contains(&AllocEscape::EscapesToJoinedTasks));
+}
+
 /// An object launched on once and awaited before the body ends is the frame's
 /// to release, whatever the frame reads of it in between.
 #[test]

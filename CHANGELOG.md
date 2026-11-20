@@ -79,6 +79,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object picked by `?:` and lent to an awaited task no longer crashes the compiler.**
+  `let c = first ? new Cell(4) : new Cell(9); let f = spawn read(c); await f;` stopped with an
+  internal error when `c` was read after the `await`, and leaked otherwise. The object is now
+  released once after the join, whichever arm ran.
+
 - **An `async fn` that reassigns a moved or aliased local after an `await` no longer crashes.**
   A local copied into another name (`let b = a;`) or moved on one path only, then given a new
   value after a suspension, was freed a second time when the coroutine finished, and the program

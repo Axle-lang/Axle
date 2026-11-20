@@ -226,7 +226,9 @@ refined to `AllocEscape::EscapesToJoinedTasks` by `escape/handover/joined_tasks`
 once the launches' handovers are written: the frame owes its release after the
 awaits, at its normal exits only. The collector is asked a second time with the
 launch arguments read as borrows, so an allocation that also escapes for another
-reason never reaches the refinement. See
+reason never reaches the refinement. The allocation is the whole initialiser of a
+`let`, or every object arm of a `?:` / `match` / `??` initialiser of a never-rebound
+`let` (the other arms `null`); the arms are promoted together or not at all. See
 [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-frame-releases-after-it-awaits).
 
 ### 2. `StackPromoter`

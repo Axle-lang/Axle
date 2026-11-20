@@ -10,8 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirNodeId, HirSpawn, HirStmt, HirStmtKind, LocalId,
-    SpawnRuntime,
+    AllocEscape, HirBlock, HirExpr, HirExprKind, HirNodeId, HirSpawn, HirStmt, HirStmtKind,
+    LocalId, SpawnRuntime,
 };
 
 use axle_sema_kernel::dataflow::pending::ObligationId;
@@ -71,9 +71,10 @@ impl Launch {
 /// The launches of a body, in source order, and its escaping allocations.
 pub(super) struct Survey {
     pub(super) launches: Vec<Launch>,
-    /// Each local bound by a bare escaping allocation, with the allocation's
-    /// node, in declaration order.
-    pub(super) allocations: Vec<(LocalId, HirNodeId)>,
+    /// Each local bound by an escaping allocation, with the node of every
+    /// allocation it may hold, in declaration order: one for a bare `new`, one
+    /// per object arm for a branch.
+    pub(super) allocations: Vec<(LocalId, Vec<HirNodeId>)>,
 }
 
 impl Survey {
@@ -99,10 +100,12 @@ impl Survey {
     }
 
     /// Describe every launch in `body` and pair the locals of
-    /// [`FunctionFacts::escaped_allocs`] with their allocations.
-    pub(super) fn of(body: &HirBlock, cx: &FunctionFacts<'_>) -> Self {
+    /// [`FunctionFacts::escaped_allocs`], and the never-rebound locals a branch
+    /// of escaping objects initialises, with their allocations.
+    pub(super) fn of(body: &HirBlock, cx: &FunctionFacts<'_>, rebound: &HashSet<LocalId>) -> Self {
         let mut walk = SurveyWalk {
             cx,
+            rebound,
             futures: HashMap::new(),
             survey: Survey {
                 launches: Vec::new(),
@@ -116,6 +119,7 @@ impl Survey {
 
 struct SurveyWalk<'a, 'b> {
     cx: &'a FunctionFacts<'b>,
+    rebound: &'a HashSet<LocalId>,
     /// The `spawn` expressions that are a `let`'s whole initialiser, by node,
     /// with the local that takes the future.
     futures: HashMap<HirNodeId, LocalId>,
@@ -146,6 +150,36 @@ impl SurveyWalk<'_, '_> {
         }
     }
 
+    /// The escaping allocations `local` may hold when `init` binds it: a bare
+    /// escaping `new`, or a branch whose every arm is `null` or an escaping
+    /// heap `new` and one at least is a `new`. A rebound local may hold
+    /// something else by the time a task reads it, so it has none.
+    fn escaping_allocations_bound(&self, local: LocalId, init: &HirExpr) -> Option<Vec<HirNodeId>> {
+        if matches!(init.kind, HirExprKind::HeapAlloc(_)) {
+            return self
+                .cx
+                .escaped_allocs
+                .contains(&local)
+                .then(|| vec![init.id]);
+        }
+        let branch = init.peel_casts();
+        if !branch.is_branching_value() || self.rebound.contains(&local) {
+            return None;
+        }
+        let mut allocations = Vec::new();
+        for arm in branch.value_leaves() {
+            let arm = arm.peel_casts();
+            match &arm.kind {
+                HirExprKind::NullLiteral => {}
+                HirExprKind::HeapAlloc(alloc) if alloc.escape == AllocEscape::Escapes => {
+                    allocations.push(arm.id);
+                }
+                _ => return None,
+            }
+        }
+        (!allocations.is_empty()).then_some(allocations)
+    }
+
     /// The task borrows argument `index` when the frame keeps its release and
     /// no callee keeps it: the two ways a value outlives the frame's hold on it
     /// through a launch. What the task does with one argument does not depend on
@@ -163,9 +197,8 @@ impl HirVisit for SurveyWalk<'_, '_> {
                 if matches!(init.peel_casts().kind, HirExprKind::Spawn(_)) {
                     self.futures.insert(init.peel_casts().id, decl.local);
                 }
-                let escaping = self.cx.escaped_allocs.contains(&decl.local);
-                if escaping && matches!(init.kind, HirExprKind::HeapAlloc(_)) {
-                    self.survey.allocations.push((decl.local, init.id));
+                if let Some(allocations) = self.escaping_allocations_bound(decl.local, init) {
+                    self.survey.allocations.push((decl.local, allocations));
                 }
             }
         }

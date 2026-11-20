@@ -184,8 +184,13 @@ registers, so a throwing call in it unwinds them on the synthesized post-call ed
 
 A `?:`, `match`, `match type` or `??` initialiser is judged by every value it can
 yield (`walk/branch_owner.rs`). It is a fresh owner when each arm is `null` or an
-object this body made, and the objects share a tier: all confined heap objects
-file `ByType`, all stack objects of one class file `StackDtor`. A borrowed arm
+object this body made, and the objects share a tier: all heap objects the frame
+releases file `ByType`, all stack objects of one class file `StackDtor`.
+
+The `ByType` release runs at the exits the arms' decisions owe (`HeapSite::exits_owed`),
+met over the arms. Arms promoted together to `EscapesToJoinedTasks` owe the normal exits
+only, so a raise before the join leaks instead of freeing under a running task; a
+confined arm beside such an arm takes the narrower set. A borrowed arm
 (a name, a field, a `??` over a place), an escaping or arena arm, or a mix of
 stack and heap refuses the whole value and the binding leaks, never a second
 release. The facts-side rule is `is_fresh_owned_alloc_with`, which also covers
@@ -314,7 +319,7 @@ the table which exits release the binding (`SiteDecisions::exits_owed`).
 | `bindings/departing` | the same kind, `FromStatement`; `HandedOn` when no door is recorded, the statement proving one | `Frame` until the statement |
 | escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
 | a `share new` initialiser | `Counted` | `Counted` |
-| a stack object with a destructor, a branch of confined objects | none | `Frame` |
+| a stack object with a destructor, a branch of objects the frame releases | none | `Frame` (the arms keep their own decision, `FrameAfterJoin` for a joined arm) |
 | a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |
 | a heap array buffer a `let` binds | confined, or `Escapes` when the body moves the binding out | as an object |
 | a heap object read in place (an argument, a returned or stored value, a branch arm) | the escape verdict, and the door its position records (`bindings/value_positions`), or the departures of the name it is written into | as a bound object |

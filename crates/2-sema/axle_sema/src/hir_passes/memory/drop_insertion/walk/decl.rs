@@ -166,9 +166,9 @@ impl Walker<'_> {
         // `let a = c ? new A() : new B()`: one release, filed against whichever
         // arm ran. An initialiser no single release serves falls through to the
         // shapes below, which file nothing for it.
-        if let Some(plan) = self.branch_release_plan(&decl) {
+        if let Some((plan, exits)) = self.branch_release_plan(&decl) {
             self.file_frame_site(decl.init.as_ref(), span);
-            self.file_release(decl.local, decl.init.as_ref(), plan);
+            self.file_release_on(decl.local, decl.init.as_ref(), plan, exits);
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }

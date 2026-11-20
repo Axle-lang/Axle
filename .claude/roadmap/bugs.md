@@ -28,7 +28,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§755` | Un objet construit dans un bras de `?:` puis lancé vers une tâche attendue fuit | 🟢 | sema · escape/handover × drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -758,37 +757,6 @@ la forme (E0513, changement cassant, à annoncer), ou transférer le champ (le r
 si la classe n'a pas de destructeur qui lit ce champ.
 
 **Garde** : un échantillon de la forme `grab`, `compile_fail` ou équilibré selon l'issue.
-
-**Sévérité** : 🟢 (fuite, jamais une libération fautive).
-
-**Dépendances** : aucune.
-
-### §755 — Un objet construit dans un bras de `?:` puis lancé vers une tâche attendue fuit 🟢
-
-`let c : Cell = first ? new Cell(4) : new Cell(9); let f = spawn read(c); let r = await f;`
-ne libère jamais `c`. La même forme écrite `let c = new Cell(4);` est libérée après la
-jonction. L'analyse des tâches jointes ne promeut que le `HeapAlloc` qui est lui-même
-l'initialiseur d'un `let` (`escape/handover/joined_tasks/launches.rs`, `SurveyWalk`) ; un
-bras reste `Escapes`, sa décision ne doit rien au frame, et rien ne le libère.
-
-La frontière que la revue craignait (un bras `EscapesToJoinedTasks` libéré sur les sorties
-levantes par `walk/branch_owner.rs`) n'est pas atteignable aujourd'hui pour la même raison.
-Le jour où l'analyse promeut les bras, `branch_owner` doit porter les sorties de la décision
-du bras (`exits_owed`), pas `ExitPaths::EveryExit`.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/joined_tasks/launches.rs`,
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/branch_owner.rs`.
-
-**Docs** : `.claude/docs/sema/transforms/drop-insertion/ledger.md` (la table des décisions).
-
-**Repro** : `picked(first, stop)` ci-dessus, appelée trois fois sans levée, sous
-`axle build -O 0 --alloc-stats` : quatre allocations, une libération (l'exception).
-
-**Ce qui bloque** : promouvoir un bras demande que la preuve de jonction couvre chaque bras
-et que la libération du `let` porte les sorties normales seulement.
-
-**Garde** : l'échantillon ci-dessus avec une levée entre le lancement et l'attente, tenu
-équilibré par le compteur d'allocations, et sans libération sur le chemin levant.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
