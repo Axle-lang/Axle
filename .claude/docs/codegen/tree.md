@@ -250,7 +250,7 @@ src/
   abi_resolver.rs                             84
   attribution.rs                             149
   bitcode_link.rs                            120
-  config.rs                                  273
+  config.rs                                  275
   lib.rs                                      89
   post_link.rs                               202
   target.rs                                  104
@@ -281,7 +281,7 @@ src/
       mod.rs                                  26
       required.rs                             76
       sysroot.rs                              89
-  compiler/                                 1780  (9 fichiers)
+  compiler/                                 1782  (9 fichiers)
     alloc_stats.rs                            63
     codegen_options.rs                        54
     emit.rs                                  391
@@ -290,7 +290,7 @@ src/
     mod.rs                                   368
     parallel.rs                              152
     pipeline.rs                              380
-    vector_kernels.rs                        144
+    vector_kernels.rs                        146
   error/                                    2263  (16 fichiers)
     mod.rs                                   173
     msg/                                    2090  (15 fichiers)
@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              93
-  hir_codegen/                             48482  (328 fichiers)
+  hir_codegen/                             48484  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -330,8 +330,8 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            201
-    alloc/                                  5711  (26 fichiers)
-      abandoned.rs                            72
+    alloc/                                  5712  (26 fichiers)
+      abandoned.rs                            74
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
       arena_finalizer.rs                      90
@@ -341,7 +341,7 @@ src/
       dtor.rs                                 98
       free.rs                                161
       free_tests.rs                          571
-      heap.rs                                350
+      heap.rs                                349
       mod.rs                                  24
       shape_tests.rs                         523  [test]
       site.rs                                 77
@@ -567,10 +567,10 @@ src/
       cmp/                                   313  (2 fichiers)
         nullable.rs                          128
         strings.rs                           185
-    optimization/                           3459  (36 fichiers)
+    optimization/                           3460  (36 fichiers)
       mod.rs                                  31
-      attrs/                                1782  (16 fichiers)
-        call_conv.rs                          77
+      attrs/                                1783  (16 fichiers)
+        call_conv.rs                          78
         inline_hint.rs                        61
         memory_effect.rs                      66
         mod.rs                                41
