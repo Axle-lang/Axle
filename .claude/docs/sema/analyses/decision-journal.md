@@ -191,6 +191,14 @@ over. The pass records the first cause per class while seeding
 escaping set, so the cause is bookkeeping beside the verdict and the sentences are
 worded only while a recorder is live.
 
+### A refused whole-program summary
+
+A summary built over the call graph falls back to every function's conservative
+answer when the graph refuses an edge. The fallback is the same value an unrun
+pass leaves, so it is filed: `callee_writes` and `callee_writes_final` record one
+`CalleeWrites` line, declined `CallGraphNotBuilt`, with the graph's refusal as
+its `detail`.
+
 ### What the fingerprint does and does not claim
 
 `axle_hir::program::hash_program` is the whole of it, and it lives in `axle_hir`

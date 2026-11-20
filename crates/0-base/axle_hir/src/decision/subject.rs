@@ -58,6 +58,8 @@ pub enum Subject {
     /// Whether a `Shared<T>` alias binding keeps its own inc/dec pair, or rides
     /// on the count of the binding it was read from.
     AliasRefcountPair,
+    /// What a call to a function may write of its caller's memory.
+    CalleeWrites,
     /// Did this pass change anything a later stage reads.
     ///
     /// Filed for every scheduled pass by the schedule-level observer, whether
@@ -89,12 +91,13 @@ impl Subject {
             Subject::ObjectSharing => "object sharing",
             Subject::ParameterRefcountConvention => "parameter refcount convention",
             Subject::AliasRefcountPair => "alias refcount pair",
+            Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 20] = [
+    pub const ALL: [Subject; 21] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -114,6 +117,7 @@ impl Subject {
         Subject::ObjectSharing,
         Subject::ParameterRefcountConvention,
         Subject::AliasRefcountPair,
+        Subject::CalleeWrites,
         Subject::PassEffect,
     ];
 }
@@ -137,7 +141,7 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 20);
+        assert_eq!(Subject::ALL.len(), 21);
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }

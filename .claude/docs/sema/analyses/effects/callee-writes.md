@@ -73,7 +73,8 @@ function reads `Anything`, which is every reader's conservative answer. The
 rows sit after `call_effects`, not before it: the pin needs `purity`, which runs
 after `call_effects`, so the first `call_effects` run sees every function at
 `Anything`. A call graph that cannot be built leaves every function at
-`Anything`.
+`Anything` and files the refusal in the decision journal (`CalleeWrites`,
+declined `CallGraphNotBuilt`), so the fallback is not read as an unrun row.
 
 Guard beside the unit tests: `crates/2-sema/axle_sema/tests/callee_writes_agreement.rs`
 holds the purity floor over the corpus — a function purity proves to write and

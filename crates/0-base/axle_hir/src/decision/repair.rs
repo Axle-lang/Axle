@@ -94,6 +94,9 @@ impl Blocker {
             Blocker::CallerNotRecorded => {
                 "make every caller a body the solve records — no lambda, no unmodelled control flow"
             }
+            Blocker::CallGraphNotBuilt => {
+                "nothing — the call graph refused an edge it was handed; report it"
+            }
             Blocker::BodyTooLarge => "shrink the body, or mark the function `inline` to ask anyway",
             Blocker::CalleeIsNotAFactory => {
                 "reduce the body to a single `return new T(...)` over pure arguments"

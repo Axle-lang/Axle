@@ -123,6 +123,9 @@ pub enum Blocker {
     /// body — so its calls are missing from the list an entry fact rests on.
     CallerNotRecorded,
 
+    /// The program's call graph could not be built, so no call edge is trusted
+    /// and every function keeps the answer an unanalysed one carries.
+    CallGraphNotBuilt,
     // ── the inlining family ───────────────────────────────────────────────
     /// The body, once every unconditionally-inlined callee is folded in,
     /// exceeds the threshold.
