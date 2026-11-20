@@ -263,7 +263,7 @@ pub(in super::super) struct Walker<'a> {
     /// the one that frees twice. Computed by
     /// `handles::abandoned::abandoned_future_handles` before the walk
     /// rewrites the body.
-    pub(super) abandoned_futures: HashSet<LocalId>,
+    pub(in super::super) abandoned_futures: HashSet<LocalId>,
     /// Whether the body is an `async fn`'s. Its locals become coroutine-frame
     /// fields after this pass, which rewrites the lists a raising site carries;
     /// a list built here for the scopes below a `try` floor would name storage

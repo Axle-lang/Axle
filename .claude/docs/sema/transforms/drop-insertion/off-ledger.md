@@ -55,9 +55,9 @@ them. Two producers are off the ledger: `HeapShared<T>` (balanced, not once) and
 A cancel that the scope exit emits is also on the unwind edge of a raising site
 inside its scope. The path, read from the code:
 
-1. `walk/decl.rs` registers an abandoned handle with `register_cleanup`, the same
-   call every other owned local uses, so the handle is an ordinary release entry
-   of its frame.
+1. `walk/decl.rs` registers an abandoned handle through
+   `Walker::file_abandoned_handle_release`, which files the same entry every other
+   owned local gets, so the handle is an ordinary release entry of its frame.
 2. `emit_dec` (`walk/emit_dec.rs`) builds the entry's statement. For a
    `Future<T>` local that is `CancelFutureHandle`, with no filter on the handle
    kind.

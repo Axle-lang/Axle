@@ -60,6 +60,18 @@ ORIGIN_ALSO="drop_insertion/bindings/own_params.rs"
 CLAIM_ALSO="drop_insertion/fields/field_store.rs"
 CLAIM_ALSO_PASSED="drop_insertion/reclaim/store_generation.rs"
 AUDIT="drop_insertion/ledger/release_audit.rs"  # the one place an ownership trace is printed
+# A scope entry registered with no claim. The release door, the definitions, the two doors that
+# file one without a claim of their own, the two field-store readers above, and
+# the strong `Shared<T>` binding and match binder, whose count is balanced per
+# alias rather than released once, are the whole list.
+REGISTER_ALSO=(
+    "${DOOR}"
+    "drop_insertion/walk/stmt.rs"
+    "drop_insertion/ledger/release/inherited.rs"
+    "drop_insertion/walk/decl.rs"
+    "${CLAIM_ALSO}"
+    "${CLAIM_ALSO_PASSED}"
+)
 
 if [[ ! -d "$TARGET_DIR" ]]; then
     echo "OK: nothing to scan."
@@ -81,6 +93,17 @@ claims=$(scan_production_hits '\.claim\(' "${TARGET_DIR}" || true)
 offenders=$(printf '%s\n' "$claims" | grep -v "${DOOR}" | grep -v "${CLAIM_ALSO}" | grep -v "${CLAIM_ALSO_PASSED}" || true)
 if [[ -n "${offenders//[[:space:]]/}" ]]; then
     echo "A release is claimed outside the release door:"
+    printf '%s\n' "$offenders" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
+    fail=1
+fi
+
+registrations=$(scan_production_hits 'register_cleanup(_in)?\(' "${TARGET_DIR}" || true)
+offenders="$registrations"
+for allowed in "${REGISTER_ALSO[@]}"; do
+    offenders=$(printf '%s\n' "$offenders" | grep -v "${allowed}" || true)
+done
+if [[ -n "${offenders//[[:space:]]/}" ]]; then
+    echo "A scope entry is registered without a claim, outside the doors:"
     printf '%s\n' "$offenders" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     fail=1
 fi

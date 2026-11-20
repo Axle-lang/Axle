@@ -92,8 +92,10 @@ backing keeps reaching it. For example, `b` still holds that buffer's address in
 machine terms.
 
 - The release does not travel with the name. It passes to a name that still reaches
-  the old backing, and it is registered in *that* name's declaring block. If no
-  such name exists, the backing is abandoned and leaks.
+  the old backing, and it is registered in *that* name's declaring block, through
+  `Walker::file_inherited_release` (`ledger/release/inherited.rs`), which refuses a name
+  the ledger does not show holding the filing. If no such name exists, the backing is
+  abandoned and leaks.
 - A release also passes **to the moved name** when it outlives its source (`buf = bigger;`
   with `bigger` declared in a block that closes first) and the two are filed alike; the
   rules are in [`reclaim.md`](reclaim.md#local-reclaim).
@@ -165,7 +167,7 @@ registers, so a throwing call in it unwinds them on the synthesized post-call ed
 | Shape | What is filed | Why, and what goes wrong without it |
 |---|---|---|
 | Value-less owning buffer | the declaration starts at null; the first store files the release | the store may sit in a branch, so a path that exits before it must still release the slot, and null releases nothing |
-| Abandoned `Future<T>` | registered directly with `register_cleanup`; a tracked handle is made `Mutable` | a handle is a scalar index, not a backing the ledger collapses; a store hands it over and clears the local, so the local is written after its declaration |
+| Abandoned `Future<T>` | registered by `Walker::file_abandoned_handle_release` (`ledger/release/inherited.rs`), no claim; a tracked handle is made `Mutable` | a handle is a scalar index, not a backing the ledger collapses; a store hands it over and clears the local, so the local is written after its declaration |
 | Stack class with a destructor | `StackDtor`, through the ledger | two names on one stack object (`let b = a`, `a = c`) would each run the destructor and free its owned fields twice |
 | Same, promoted off the heap by the escape passes | nothing | its synthesized dtor would `libc::free` each stack child and corrupt the frame; the frame reclaims the children |
 | Struct value whose fields own storage | `StackDtor` over the fields' buffers only | the frame reclaims the value; a copy of another struct comes back `Held` rather than freed twice |

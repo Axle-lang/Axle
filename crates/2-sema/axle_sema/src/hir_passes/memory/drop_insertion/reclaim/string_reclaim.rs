@@ -11,8 +11,9 @@
 //! once, for this pass and for `returns_owned_string`. What a store displaces
 //! is released where every local store is decided,
 //! `Walker::reclaim_reassigned_local`, which reads this set as its proof of
-//! sole ownership and files the store's verdict. The final value
-//! is released at scope exit like any owning binding, and a `return` of the
+//! sole ownership and files the store's verdict. The final value is filed
+//! through the release door as this body's acquisition and released at scope
+//! exit like any owning binding, and a `return` of the
 //! local skips it, as for any binding the exit value reads — the caller
 //! releases it, `returns_owned_string` having counted the returned
 //! accumulator as an owning producer. A literal is tagged static and its free
@@ -41,6 +42,7 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use crate::hir_analyses::memory::string_accumulator::{
     accumulator_locals, call_only_reads, StringCallees,
 };
+use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -137,7 +139,9 @@ impl Walker<'_> {
     /// the bytes, so a value computed from it reaches none of them.
     fn after_declaration(&mut self, local: LocalId) {
         if self.string_accumulators.contains(local) {
-            self.register_cleanup(local);
+            // Every value the accumulator holds is its own, the predicate's
+            // proof, so its final one is this body's acquisition.
+            self.file_release_acquired(local, ReleasePlan::ByType);
             return;
         }
         let accumulators = &self.string_accumulators;

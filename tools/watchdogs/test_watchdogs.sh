@@ -137,6 +137,9 @@ expect_gate fail check_release_filed_through_one_door.sh \
     "${FIXTURES}/release_filed_through_one_door/bad_originate" \
     "an origin stated outside the door is rejected"
 expect_gate fail check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/bad_register" \
+    "a scope entry registered with no claim outside the doors is rejected"
+expect_gate fail check_release_filed_through_one_door.sh \
     "${FIXTURES}/release_filed_through_one_door/bad_audit_trace" \
     "an ownership trace printed outside release_audit is rejected"
 expect_gate pass check_release_filed_through_one_door.sh \

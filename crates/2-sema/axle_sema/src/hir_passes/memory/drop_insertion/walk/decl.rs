@@ -77,11 +77,8 @@ impl Walker<'_> {
             let null = self.build_expr(span, decl.ty.clone(), HirExprKind::NullLiteral);
             decl.init = Some(null);
         }
-        // An abandoned `Future<T>` handle (see `handles::abandoned`): registered
-        // directly, like a `Shared` dec, since a handle is a scalar index and
-        // not a backing the ledger collapses.
-        if self.abandoned_futures.contains(&decl.local) {
-            self.register_cleanup(decl.local);
+        // An abandoned `Future<T>` handle (see `handles::abandoned`).
+        if self.file_abandoned_handle_release(decl.local) {
             let mut decl = decl;
 
             // A tracked handle is handed over by a store, which clears the local

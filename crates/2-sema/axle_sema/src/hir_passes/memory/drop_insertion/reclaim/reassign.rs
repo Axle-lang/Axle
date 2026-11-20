@@ -157,8 +157,7 @@ impl Walker<'_> {
         if !self.scope_is_open(serial) {
             return false;
         }
-        self.register_cleanup_in(next, serial);
-        true
+        self.file_inherited_release(next, serial)
     }
 }
 

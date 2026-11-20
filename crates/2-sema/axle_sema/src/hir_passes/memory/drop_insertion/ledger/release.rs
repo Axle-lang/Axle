@@ -28,6 +28,7 @@
 //! ledger granting one release per backing would drop a dec an alias owes. It
 //! registers directly and the ledger never sees it.
 
+mod inherited;
 mod lookup;
 mod plan;
 mod vocab;

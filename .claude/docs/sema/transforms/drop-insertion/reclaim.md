@@ -380,7 +380,9 @@ A string accumulator is reclaimed by the same store decision as any owned local,
 `reclaim_reassigned_local`. The accumulator set is its proof of sole ownership in
 place of the floor and the flow sites, and the store files `StoreReclaims` like
 any other released store. `reclaim/string_reclaim.rs` owns the set, the
-scope-exit registration of the final value and the returned copy.
+scope-exit release of the final value — filed through the one door as this body's
+acquisition, `file_release_acquired(.., ByType)`, so a hand release of the
+accumulator withholds it like any other — and the returned copy.
 
 - **Qualifies:** a **string accumulator**. The predicate
   `hir_analyses::memory::string_accumulator` states the rule once
