@@ -101,11 +101,14 @@ fn read(n : i32) : Bytes {
 }
 ```
 
-Dix appels avec `n = 40` → `allocs=50 frees=20` en `-O 0` comme en `-O 3`. Lever le filtre
-`moved_out` de `reclaim::local_reclaim::flow_extra_sites` (et celui des transferts dans
-`Scan::hand_overs`) ne change rien. Hypothèse non vérifiée : `buf` porte un drapeau (il part dans
-`new Bytes`), donc le store passe par `bindings::flagged_stores` et jamais par la récupération par
-flot ; la première chose à établir est le chemin qui dépose `DisplacedOwnerUnproven` sur ce store.
+Dix appels avec `n = 40` → `allocs=50 frees=20` en `-O 0` comme en `-O 3`. Mesuré avec une sonde
+sur la forme réduite (la boucle et le `buf = bigger` seuls) : `buf` ne porte pas de drapeau, le store
+passe par `reclaim::store_generation::reclaim_reassigned_local`, et les trois preuves y manquent : le
+plancher (`reclaim_locals`), le site par flot (`reclaim_flow_sites`, dont `flow_extra_sites` écarte
+tout local de `moved_out`) et `holds_its_value_alone` (le registre ne range plus la valeur de `buf`
+sous `buf`, retenue par nom parce qu'elle part dans `new Bytes`). Lever les deux filtres `moved_out`
+de `local_reclaim` seuls ne suffit pas. La valeur déplacée par le store est pourtant celle d'avant
+tout départ : c'est la cause commune ci-dessous, vue depuis un store.
 
 **Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
 aucun drapeau ne le sert ; rien ne dit alors à la sortie quel chemin a déplacé la valeur.
