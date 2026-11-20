@@ -110,10 +110,25 @@ impl Walker<'_> {
     /// moved out, released in a deferred body, or dropped before — has a
     /// releaser this pass cannot see the end of, so a store after it must not
     /// file a second one.
+    ///
+    /// A record a jump already marked stays marked: the path that jumped past
+    /// the earlier departure still reaches the code after its block with the
+    /// departed value in the name, whatever a later departure does.
     pub(in super::super) fn note_hand_release(&mut self, local: LocalId) {
+        let paths = match self.hand_released.get(&local) {
+            Some(HandRelease {
+                paths: PathsAfterDrop::Jumped,
+                ..
+            }) => PathsAfterDrop::Jumped,
+            Some(HandRelease {
+                paths: PathsAfterDrop::Straight,
+                ..
+            })
+            | None => PathsAfterDrop::Straight,
+        };
         let record = HandRelease {
             block: self.current_scope(),
-            paths: PathsAfterDrop::Straight,
+            paths,
         };
         self.hand_released.insert(local, record);
     }
@@ -411,6 +426,31 @@ mod tests {
             let jumped = w.hand_released[&LocalId::new(TARGET)];
             assert_eq!(
                 w.rearm_site(LocalId::new(TARGET), jumped.reach())
+                    .map(RearmSite::scope),
+                None
+            );
+        });
+    }
+
+    /// A second departure after a jump keeps the jump: the path that left the
+    /// block after the first departure still reaches the code after it with
+    /// that value in the name, so a store in the second departure's block
+    /// re-arms nothing.
+    #[test]
+    fn test_note_hand_release_a_second_departure_keeps_an_earlier_jump() {
+        with_walker(|w| {
+            let outer = w.exits.open().expect("a serial is available");
+            w.decl_scope.insert(LocalId::new(TARGET), outer);
+            let _first = w.exits.open().expect("a serial is available");
+            w.note_hand_release(LocalId::new(TARGET));
+            w.mark_hand_releases_jumped();
+            let _closed = w.exits.close().expect("the first block is open");
+            let _second = w.exits.open().expect("a serial is available");
+            w.note_hand_release(LocalId::new(TARGET));
+            let record = w.hand_released[&LocalId::new(TARGET)];
+            assert_eq!(record.paths, PathsAfterDrop::Jumped);
+            assert_eq!(
+                w.rearm_site(LocalId::new(TARGET), record.reach())
                     .map(RearmSite::scope),
                 None
             );
