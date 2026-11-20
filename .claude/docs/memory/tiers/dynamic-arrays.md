@@ -373,7 +373,7 @@ Where each caller's answer comes from:
 | Caller | `strings` | `objects` |
 |---|---|---|
 | `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding |
-| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless `synth_dtor/shared_slots.rs` lists the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak |
+| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless the decision `synth_dtor/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_dtor/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak |
 | `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in |
 | `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn |
 
