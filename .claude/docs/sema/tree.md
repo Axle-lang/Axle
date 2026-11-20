@@ -1199,7 +1199,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              54121  (323 fichiers)
+  hir_passes/                              54130  (323 fichiers)
     mod.rs                                    59
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1211,15 +1211,15 @@ src/
       pass.rs                                 58
       region.rs                              397
       tests.rs                               553  [test]
-    concurrency/                            2295  (10 fichiers)
+    concurrency/                            2341  (10 fichiers)
       mod.rs                                   4
-      async_lowering/                       2291  (9 fichiers)
+      async_lowering/                       2337  (9 fichiers)
         extract.rs                           100
         frame.rs                             194
-        frame_release.rs                     302
+        frame_release.rs                     307
         mod.rs                               363
         normalize.rs                         271
-        release_nulling.rs                   346
+        release_nulling.rs                   387
         rewrite.rs                           233
         segments/                            482  (2 fichiers)
           dispatch.rs                         94
@@ -1294,7 +1294,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                33791  (212 fichiers)
+    memory/                                33754  (212 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           123
       exception_message.rs                   323
@@ -1307,7 +1307,7 @@ src/
       refcount_balance.rs                    443
       result_alias.rs                        128
       retention.rs                            40
-      drop_insertion/                      23418  (142 fichiers)
+      drop_insertion/                      23381  (142 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            141
         exit_paths_tests.rs                  864  [test]
@@ -1315,7 +1315,7 @@ src/
         mod.rs                                92
         test_support.rs                      199  [test]
         tests.rs                            2045  [test]
-        bindings/                           5974  (31 fichiers)
+        bindings/                           5937  (31 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      255
           caller_owned_params.rs             157
@@ -1342,11 +1342,11 @@ src/
           surrendered_scrutinees.rs           66
           transferred.rs                      90
           value_positions.rs                 394
-          flag_candidates/                   749  (5 fichiers)
+          flag_candidates/                   712  (5 fichiers)
             joins.rs                         101
             mod.rs                            56
-            parted.rs                        166
-            scan.rs                          426
+            parted.rs                        162
+            scan.rs                          393
             tests.rs                         321  [test]
         decision/                            766  (6 fichiers)
           facts.rs                           155
