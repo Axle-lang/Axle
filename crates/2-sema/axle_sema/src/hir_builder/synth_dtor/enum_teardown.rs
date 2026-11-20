@@ -28,7 +28,7 @@ use std::collections::HashSet;
 
 use axle_hir::{
     HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    LocalId, LocalRole, ParamId, TypeId,
+    HirVariableDecl, LocalId, LocalRole, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -74,7 +74,67 @@ struct Candidate {
     index: u32,
 }
 
-/// The candidates among `destructor`'s statements, in order.
+/// The part of a candidate a destructor statement can be: the `let` that binds
+/// the copy, or the teardown of the copy.
+enum CandidatePart<'a> {
+    Copy(&'a HirVariableDecl),
+    Teardown(LocalId),
+}
+
+impl<'a> CandidatePart<'a> {
+    /// The part `stmt` can be, before its local is matched against the
+    /// candidates. Enumerated with no wildcard: a new statement kind has to say
+    /// whether it can carry a candidate.
+    fn of(stmt: &'a HirStmt) -> Option<Self> {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) => Some(CandidatePart::Copy(decl)),
+            HirStmtKind::DropEnumPayload { local, .. } => Some(CandidatePart::Teardown(*local)),
+            HirStmtKind::Free(_)
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => None,
+        }
+    }
+
+    /// The local the part binds or tears down.
+    fn local(&self) -> LocalId {
+        match self {
+            CandidatePart::Copy(decl) => decl.local,
+            CandidatePart::Teardown(local) => *local,
+        }
+    }
+}
+
+/// The candidates among `destructor`'s statements, in order: a copy bound to a
+/// [`LocalRole::FieldReleaseCopy`] whose initialiser reads a field.
 fn candidates(destructor: &HirFunction) -> Vec<Candidate> {
     let copies = destructor.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy);
     if copies.is_empty() {
@@ -84,30 +144,28 @@ fn candidates(destructor: &HirFunction) -> Vec<Candidate> {
         .body
         .stmts
         .iter()
-        .filter_map(|stmt| match &stmt.kind {
-            HirStmtKind::VariableDecl(decl) if copies.contains(&decl.local) => {
-                let init = decl.init.as_ref()?;
-                match &init.peel_casts().kind {
-                    HirExprKind::Field(field) => Some(Candidate {
-                        local: decl.local,
-                        holder: field.origin,
-                        index: field.index,
-                    }),
-                    _ => None,
-                }
+        .filter_map(|stmt| {
+            let CandidatePart::Copy(decl) = CandidatePart::of(stmt)? else {
+                return None;
+            };
+            if !copies.contains(&decl.local) {
+                return None;
             }
-            _ => None,
+            let HirExprKind::Field(field) = &decl.init.as_ref()?.peel_casts().kind else {
+                return None;
+            };
+            Some(Candidate {
+                local: decl.local,
+                holder: field.origin,
+                index: field.index,
+            })
         })
         .collect()
 }
 
 /// `true` for the two statements of a candidate over one of `locals`.
 fn is_candidate_statement(stmt: &HirStmt, locals: &HashSet<LocalId>) -> bool {
-    match &stmt.kind {
-        HirStmtKind::VariableDecl(decl) => locals.contains(&decl.local),
-        HirStmtKind::DropEnumPayload { local, .. } => locals.contains(local),
-        _ => false,
-    }
+    CandidatePart::of(stmt).is_some_and(|part| locals.contains(&part.local()))
 }
 
 /// `true` for a destructor whose candidates this compilation settles. A body
