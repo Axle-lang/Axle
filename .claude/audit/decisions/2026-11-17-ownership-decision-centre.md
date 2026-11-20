@@ -11,37 +11,34 @@ decider, and two deciders diverge.
 
 ## 0. Where the work stands
 
-**Resume here (handoff 2026-11-19).** Branch `fix/ledger-sweep`, tip `31ce2fa7f`
-(schema 85: the raise verdict is the error mask alone, and every bounds verdict
-names its prover). Read this section, then the ledger entries it names; each entry
-lists its items with `file:line`, the single decider wanted and the guard.
+**Resume here (handoff 2026-11-20, evening).** Branch `fix/ledger-sweep`, tip `d862b654d`,
+local only. Read this section, then the ledger entries it names; each lists its items with
+`file:line`, the single decider wanted and the guard.
 
-Closed since the previous handoff: `§713`, `§715`, `§709`; `§716` G3 (the drop flag
-belongs to the value: `DropFlags` keyed by `BackingId`, the store split, the drop
-through any name); `§717` rows 1, 2, 4–6; `§718` rows 3, 5a, 5b, 5d, 7; `§714` the
-abandoned-block release and `fastcc` as single stamps.
+Closed since the morning handoff (`10e0b6fca`):
 
-In flight at this handoff (agent worktrees under `.claude/worktrees/`, each cut from
-`31ce2fa7f`; cherry-pick their commits, then remove the worktree and the branch):
+| What | Commits |
+|---|---|
+| `§751` the index receiver's place is unpacked in the reading surface | `d236ca56b` |
+| `§752` one boxed count proof on `new T[n]` and `T[n](v)`; every write only discharges or tightens | `a60d0d7ec`, `1ec496ede` |
+| `§716` G3d and the two `§696` forms held back: an alias-set member stored under a branch, in a loop or twice parts from the value; a value dropped or moved through one name re-arms a store into another | `06d5c6390`, `e4efb98c1` |
+| `§753` most rows: one re-arm door, one refusal-to-leak mapping, `binding_state` typed ids, the spine docs aligned, the `Repointed` verdict read, one way to read the call/result/move tables | `db93ad6c6`, `df37158e8`, `7a1a2c263`, `56c5aa0e8`, `9486c46ed`, `4e9c0469b` |
+| drop_insertion soundness pass: a flagged name handed a value it does not own, a second move after a jump, an escaping allocation with no destination, an unconverged retention solve, one door for which arguments a result names | `b2105fc11`, `760e9e309`, `9d3a51414`, `520299328`, `8bc28c042` |
+| `§758` the relational closures (masks, quotients, extrema, clamps, grows) are premise-gated kernel transfers; type windows bound each term | `125b3352d`, `d862b654d`, `2478bcb85` |
+| bounds: a counter's step margin counts from its starts; the append store is proven | `fcb904f52`, `6c6e662be` |
 
-No branch is in flight (handoff 2026-11-20, tip `ceee8feca`). Merged since the last handoff:
-`§735`, `§737`, `§738`, `§714` closed; `§716` G.5c and three deciders (string accumulator,
-Borrows refcount, field payloads) merged; `§696`/`§482` main forms merged (a call result naming
-its receiver, a deferred drop). Then an 8-lot review of `main..fix/ledger-sweep` and two fixers:
-every S1 settled (one heap corruption found and fixed: a branch-initialised slot reassigned into
-the arena), most S2/S3 fixed; the rest is `§753`. Deferred: `§751`, `§752`, `§750`.
-A full definition-of-done pass on `ceee8feca` was started through `guard`; its verdict was not
-read before the session ended: run it again first. Known: three ownership samples leak one more
-object at `-O0` only since the result-alias lot (a getter returning a field of its receiver is
-`AnyInput`); `euler.rs` is Windows-only and was edited without a Windows build.
-
-What remains after those (all in `.claude/roadmap/`):
+What remains (all in `.claude/roadmap/`), in order:
 
 | Entry | What |
 |---|---|
-| `§716` | the two §696 forms still withheld: a store into an alias set under a branch or twice, a hand-dropped set that receives a store (`hand_release` re-arms by name, not by backing) |
-| `§696`, `§482` | a call result that may name one of several arguments, or stored by an assignment (withheld; `HirFunction::result_alias` serves the one-argument form); a `drop` nested in a branch of a `defer` / `finally` body (the direct form is served) |
-| — | deciders still outside the decision table after G.5b: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` / `object_sharing`, `string_reclaim`, the destructor by type |
+| `§754` 🔴 | a flagged store in an `async fn` after a suspension crashes (exit 127); cause not established; `Suspension::AcrossAwaits` keeps the newer forms out, the two older forms still crash |
+| `§755` | an object built in a `?:` arm then launched to a joined task leaks (the joined-task survey promotes only a `let` initialiser) |
+| `§753` | rest of the review clean-up: `ProgramCallees` recomputed without `TakenElementOwners`; two leaks declared outside the decision table; two definitions of the unconditional spine; the A/B frontier items |
+| `§716` | deciders still outside the decision table: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` count sites, the destructor by type |
+| `§696`, `§482` | forms still withheld (a result naming one of several arguments, a member parted inside an `async fn`, a `drop` nested in a branch of a deferred body) |
+| `§750`, `§757` | tooling: an `--alloc-stats` miscount; the shipped archives without `std` |
+
+No full definition-of-done pass is recorded on `d862b654d`: run one through `guard` first.
 
 Working rules learnt this session (the ones that cost time when broken):
 
@@ -55,7 +52,7 @@ Working rules learnt this session (the ones that cost time when broken):
   `CHANGELOG.md` and this record line by line (three-way: keep what either side added,
   drop what either side removed).
 - No `Co-Authored-By` trailer; commit with `rtk proxy git commit -F <file>`.
-- New ledger ids: the highest in the README table is `§736`; the agents of this handoff were given §737+, §745+ and §753+. Check the table before writing an id.
+- New ledger ids: the highest used is `§758`. Check the README table before writing one.
 
 Ledger state per lot:
 
