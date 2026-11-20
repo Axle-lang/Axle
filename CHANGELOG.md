@@ -72,6 +72,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **A counter started near its type's maximum keeps the lower-bound check of its index.** At
+  `-O1` and above, a 64-bit local stepped by a constant (`i = i + 1001;`) was taken never to go
+  negative, whatever value it began from. Started close enough to the maximum, it wrapped on the
+  first step, passed an `i < a.length` guard, and read below the array without a diagnostic. The
+  step is now admitted only when the counter's starting values leave room for it; a counter that
+  begins from another variable or an array length keeps its check.
+
 - **A name moved on one path, then handed a borrowed value, frees what it held.** After
   `let mut a = new i64[4]; if (c) { sink(a); }` with `sink` taking `own`, a store `a = other;`
   of a value the function does not own leaked the first buffer on the path that did not move it.

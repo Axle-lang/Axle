@@ -68,7 +68,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§753` | Le nettoyage de la revue du diff de `fix/ledger-sweep` n'est pas fini | [`refactor.md`](refactor.md) |
 | `§754` | Un store drapeauté d'une `async fn` placé après une suspension fait planter le programme | [`bugs.md`](bugs.md) |
 | `§755` | Un objet construit dans un bras de `?:` puis lancé vers une tâche attendue fuit | [`bugs.md`](bugs.md) |
-| `§756` | Un compteur parti près du maximum de son type perd la borne basse de son accès | [`bugs.md`](bugs.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |

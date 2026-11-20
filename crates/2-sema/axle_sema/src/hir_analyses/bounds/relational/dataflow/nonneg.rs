@@ -41,8 +41,11 @@
 //! *bounded execution*, not the value's range. It is consumer policy, so the
 //! consumer asks for it by name ([`NonnegPremise::BoundedExecution`]), and it is
 //! the only place this module answers a sign question without the kernel.
-//! [`NonnegPremise::step_cannot_wrap`] holds the whole condition: a narrow type
-//! or a large step wraps within a run, and the local answers ⊤. A consumer whose
+//! [`NonnegPremise::step_cannot_wrap`] holds the whole condition: a narrow type,
+//! a large step, or a start too close to the type's maximum wraps within a run,
+//! and the local answers ⊤. The margin is measured from the counter's **starts**
+//! — its definitions that do not read it ([`Induction::start_ceiling`]) — because
+//! the run's step count is bounded, not the value it began from. A consumer whose
 //! wrong answer changes what the program computes rather than which check it
 //! keeps asks for [`NonnegPremise::ValuesOnly`], where the rule does not exist.
 //!
@@ -125,28 +128,75 @@ pub(crate) fn proven_nonneg_locals(body: &HirBlock, premise: NonnegPremise) -> H
 /// run and is refused; an `i64` stepping by a small constant is admitted.
 const INDUCTION_STEPS_NEVER_REACHED: i128 = 1 << 40;
 
+/// The local a fixpoint round classifies, assumed non-negative for its own
+/// inductive definition, and how high its starts can set it.
+#[derive(Debug, Clone, Copy)]
+struct Induction {
+    local: LocalId,
+    /// The highest value a definition that does not read the local can give it,
+    /// or `None` when one of those starts is unbounded above. A self-step's
+    /// margin to the type's maximum is measured from here: a counter that began
+    /// near the top wraps on its first step, however wide its type.
+    start_ceiling: Option<i128>,
+}
+
 impl NonnegPremise {
-    /// Whether repeating `+ step` on a value of `ty` is taken never to wrap
-    /// negative, from a non-negative start. Under [`Self::ValuesOnly`] no
-    /// repetition is: the answer would rest on how long the program runs.
-    fn step_cannot_wrap(self, ty: &axle_hir::HirType, step: i128) -> bool {
+    /// Whether repeating `+ step` on a value of `ty` that began at most at
+    /// `start_ceiling` is taken never to wrap negative. Under
+    /// [`Self::ValuesOnly`] no repetition is: the answer would rest on how long
+    /// the program runs. An unbounded start leaves no margin to count steps in.
+    fn step_cannot_wrap(
+        self,
+        ty: &axle_hir::HirType,
+        step: i128,
+        start_ceiling: Option<i128>,
+    ) -> bool {
         if self == NonnegPremise::ValuesOnly {
             return false;
         }
+        let Some(start) = start_ceiling else {
+            return false;
+        };
         let Some(Interval::Range { hi, .. }) = int_type_range(ty) else {
             return false;
         };
         // A zero step is the identity: it cannot wrap, and a division by it is not asked.
         let step = step.max(1);
-        hi / step >= INDUCTION_STEPS_NEVER_REACHED
+        (hi - start) / step >= INDUCTION_STEPS_NEVER_REACHED
+    }
+
+    /// The highest value the starts among `defs` — the definitions of `local`
+    /// that do not read it — can give it, under the proven `set`. `None` when a
+    /// start is unbounded above, or when every definition reads the local.
+    fn start_ceiling(self, defs: &[HirExpr], set: &HashSet<u32>, local: LocalId) -> Option<i128> {
+        // A start does not read the local, so the hypothesis on it is never consulted.
+        let unconstrained = Induction {
+            local,
+            start_ceiling: None,
+        };
+        let starts = defs
+            .iter()
+            .filter(|def| !def.locals_mentioned().contains(&local));
+
+        let mut ceiling = None;
+        for start in starts {
+            let Interval::Range { hi, .. } = self.interval_of(start, set, unconstrained) else {
+                return None;
+            };
+            if hi == POS_INF {
+                return None;
+            }
+            ceiling = Some(ceiling.map_or(hi, |highest: i128| highest.max(hi)));
+        }
+        ceiling
     }
 
     /// The locals proven `≥ 0` under this premise (see the module doc). Sound
     /// to union with `compute_nonneg_locals` for a lower-bound check.
     pub(crate) fn nonneg_locals(self, body: &HirBlock) -> HashSet<LocalId> {
         let mut defs = DefScan {
-            premise: self,
             defs: HashMap::new(),
+            steps: HashMap::new(),
             excluded: HashSet::new(),
             types: HashMap::new(),
             guarded: GuardedSteps::of(body),
@@ -177,7 +227,12 @@ impl NonnegPremise {
             // candidates come from `defs.defs`' own keys, so `None` is spelled out, not defaulted.
             match defs.defs.get(&local) {
                 Some(exprs) if !exprs.is_empty() && !defs.excluded.contains(&local) => {
-                    exprs.iter().all(|e| self.is_nonneg(e, set, local))
+                    let induction = Induction {
+                        local,
+                        start_ceiling: self.start_ceiling(exprs, set, local),
+                    };
+                    defs.steps_cannot_wrap(self, induction)
+                        && exprs.iter().all(|e| self.is_nonneg(e, set, induction))
                 }
                 _ => false,
             }
@@ -188,12 +243,15 @@ impl NonnegPremise {
     }
 }
 
-/// Per-local defining expressions and the exclusion set (a write that cannot
-/// preserve non-negativity — an address-of, a decrement, a non-`+=` compound).
+/// Per-local defining expressions, the in-place steps, and the exclusion set (a
+/// write that cannot preserve non-negativity — an address-of, a decrement, a
+/// non-`+=` compound).
 struct DefScan {
-    /// What a preserving step may rest on.
-    premise: NonnegPremise,
     defs: HashMap<LocalId, Vec<HirExpr>>,
+    /// The largest non-negative literal each local is stepped by in place
+    /// (`+= c`, `++`). Whether the step can wrap depends on the local's starts,
+    /// which the fixpoint knows and the scan does not.
+    steps: HashMap<LocalId, i128>,
     excluded: HashSet<LocalId>,
     /// The declared type of each local the scan met a declaration for: the width
     /// that decides whether an increment can wrap. A local without one (a
@@ -205,11 +263,21 @@ struct DefScan {
 }
 
 impl DefScan {
-    /// Whether `local += step` keeps `local ≥ 0` for a type of the declared width.
-    fn step_keeps_nonneg(&self, local: LocalId, step: i128) -> bool {
+    /// Whether the in-place steps of `induction`'s local keep it `≥ 0`: none,
+    /// or a declared width with room for its largest step above its starts.
+    fn steps_cannot_wrap(&self, premise: NonnegPremise, induction: Induction) -> bool {
+        let Some(&step) = self.steps.get(&induction.local) else {
+            return true;
+        };
         self.types
-            .get(&local)
-            .is_some_and(|ty| self.premise.step_cannot_wrap(ty, step))
+            .get(&induction.local)
+            .is_some_and(|ty| premise.step_cannot_wrap(ty, step, induction.start_ceiling))
+    }
+
+    /// Records `local += step`, keeping the largest step seen.
+    fn note_step(&mut self, local: LocalId, step: i128) {
+        let largest = self.steps.entry(local).or_insert(step);
+        *largest = (*largest).max(step);
     }
 }
 
@@ -241,22 +309,27 @@ impl HirVisit for DefScan {
             }
             HirExprKind::Compound(c) => {
                 if let HirLValue::Local(l) = &c.target {
-                    // `l += k` (k a non-negative literal) preserves `l ≥ 0` while
-                    // the type's width keeps it from wrapping; every other
-                    // compound may cross zero.
-                    let preserving = matches!(c.op, CompoundOp::Arith(ArithOp::Add))
-                        && literal_proves_nonneg(&c.value)
-                            .is_some_and(|step| self.step_keeps_nonneg(*l, step));
-                    if !preserving {
-                        self.excluded.insert(*l);
+                    // `l += k` (k a non-negative literal) is a step the fixpoint
+                    // judges against `l`'s starts; every other compound may cross zero.
+                    let step = match c.op {
+                        CompoundOp::Arith(ArithOp::Add) => literal_proves_nonneg(&c.value),
+                        _ => None,
+                    };
+                    match step {
+                        Some(step) => self.note_step(*l, step),
+                        None => {
+                            self.excluded.insert(*l);
+                        }
                     }
                 }
             }
             HirExprKind::IncDec(d) => {
                 if let HirLValue::Local(l) = &d.target {
-                    let is_inc = matches!(d.op, IncDecOp::PreInc | IncDecOp::PostInc);
-                    if !is_inc || !self.step_keeps_nonneg(*l, 1) {
-                        self.excluded.insert(*l);
+                    match d.op {
+                        IncDecOp::PreInc | IncDecOp::PostInc => self.note_step(*l, 1),
+                        IncDecOp::PreDec | IncDecOp::PostDec => {
+                            self.excluded.insert(*l);
+                        }
                     }
                 }
             }
@@ -273,36 +346,38 @@ impl HirVisit for DefScan {
 
 impl NonnegPremise {
     /// `true` when `base op step` is the self-induction step `slf + c` (`base ==
-    /// slf`, `step` a non-negative literal) of a type that cannot wrap within a
-    /// run — a loop counter / accumulator increment. The one sign fact this module
-    /// asserts without the interval domain: it rests on bounded execution
-    /// ([`Self::step_cannot_wrap`]), which is a statement about how long the program runs
-    /// and not about the value's range, so no transfer function can produce it.
-    fn is_induction_step(self, base: &HirExpr, step: &HirExpr, slf: LocalId) -> bool {
-        matches!(&base.kind, HirExprKind::Local(id) if *id == slf)
-            && literal_proves_nonneg(step).is_some_and(|c| self.step_cannot_wrap(&base.ty, c))
+    /// slf`, `step` a non-negative literal) of a counter whose type keeps room
+    /// for its steps above its starts — a loop counter / accumulator increment.
+    /// The one sign fact this module asserts without the interval domain: it
+    /// rests on bounded execution ([`Self::step_cannot_wrap`]), which is a
+    /// statement about how long the program runs and not about the value's
+    /// range, so no transfer function can produce it.
+    fn is_induction_step(self, base: &HirExpr, step: &HirExpr, slf: Induction) -> bool {
+        matches!(&base.kind, HirExprKind::Local(id) if *id == slf.local)
+            && literal_proves_nonneg(step)
+                .is_some_and(|c| self.step_cannot_wrap(&base.ty, c, slf.start_ceiling))
     }
 
     /// `true` when `e` is provably `≥ 0` given the proven-non-negative `set` (local
-    /// ids as `u32`, the fixpoint engine's numbering) and the self-hypothesis `slf`
-    /// (the local being classified, assumed non-negative for its own inductive
-    /// definition).
+    /// ids as `u32`, the fixpoint engine's numbering) and the self-hypothesis `slf`.
     ///
     /// The verdict is the one reader's, over an interval the shared operator table
     /// computed — `false` is "not proven", never "negative".
-    fn is_nonneg(self, e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> bool {
+    fn is_nonneg(self, e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> bool {
         interval_proves_nonneg(self.interval_of(e, set, slf), SRC_RELATIONAL)
     }
 
     /// The interval of `e` under the proven set and the self-hypothesis. Every
     /// operator arm hands its operands to [`transfers`]; nothing
     /// here computes an endpoint.
-    fn interval_of(self, e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
+    fn interval_of(self, e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> Interval {
         match &e.kind {
             HirExprKind::IntLiteral(k) => Interval::constant(*k),
             // A length is a count of elements.
             HirExprKind::ArrayLen(_) => nonneg_window(&e.ty),
-            HirExprKind::Local(id) if *id == slf || set.contains(&id.0) => nonneg_window(&e.ty),
+            HirExprKind::Local(id) if *id == slf.local || set.contains(&id.0) => {
+                nonneg_window(&e.ty)
+            }
             HirExprKind::ArithBinary(b) => {
                 // The one consumer-owned exception (see the module doc), tested
                 // before the table so the table is never asked a question whose ⊤
@@ -382,6 +457,14 @@ mod tests {
         HashSet::new()
     }
 
+    /// The hypothesis of a counter every start of which is zero.
+    fn from_zero(id: u32) -> Induction {
+        Induction {
+            local: LocalId::new(id),
+            start_ceiling: Some(0),
+        }
+    }
+
     #[test]
     fn test_nonneg_modulo_follows_the_dividends_sign() {
         // `i % len` ≥ 0 when the dividend `i` (self) AND the divisor are — sound
@@ -395,7 +478,7 @@ mod tests {
             })),
         );
         assert!(
-            BOUNDED.is_nonneg(&by_len, &empty(), LocalId::new(0)),
+            BOUNDED.is_nonneg(&by_len, &empty(), from_zero(0)),
             "self % a.length"
         );
         // `i % k` with an unknown-sign divisor `k` IS proven: Axle's `%` lowers
@@ -404,14 +487,14 @@ mod tests {
         // refused this, hedging against a floored `%` Axle does not have.
         let by_unknown = arith(ArithOp::Mod, local(0), local(9));
         assert!(
-            BOUNDED.is_nonneg(&by_unknown, &empty(), LocalId::new(0)),
+            BOUNDED.is_nonneg(&by_unknown, &empty(), from_zero(0)),
             "a truncated remainder of a non-negative dividend is non-negative"
         );
         // A negative dividend is still unproven — the sign it carries is the
         // one the rule hands to the result.
         let neg_dividend = arith(ArithOp::Mod, lit(-3), local(0));
         assert!(
-            !BOUNDED.is_nonneg(&neg_dividend, &empty(), LocalId::new(0)),
+            !BOUNDED.is_nonneg(&neg_dividend, &empty(), from_zero(0)),
             "-3 % self carries the dividend's sign"
         );
     }
@@ -420,12 +503,12 @@ mod tests {
     fn test_nonneg_div_and_mul_need_both_operands() {
         let both = arith(ArithOp::Div, lit(10), local(0));
         assert!(
-            BOUNDED.is_nonneg(&both, &empty(), LocalId::new(0)),
+            BOUNDED.is_nonneg(&both, &empty(), from_zero(0)),
             "10 / self"
         );
         let neg_lit = arith(ArithOp::Mul, lit(-1), local(0));
         assert!(
-            !BOUNDED.is_nonneg(&neg_lit, &empty(), LocalId::new(0)),
+            !BOUNDED.is_nonneg(&neg_lit, &empty(), from_zero(0)),
             "-1 * self"
         );
     }
@@ -436,7 +519,7 @@ mod tests {
         // below zero and the table answers ⊤.
         let e = arith(ArithOp::Sub, local(0), lit(1));
         assert!(
-            !BOUNDED.is_nonneg(&e, &empty(), LocalId::new(0)),
+            !BOUNDED.is_nonneg(&e, &empty(), from_zero(0)),
             "self - 1 may be -1"
         );
     }
@@ -446,7 +529,7 @@ mod tests {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1); // local#1 assumed non-negative
         set.insert(2);
-        let slf = LocalId::new(9);
+        let slf = from_zero(9);
         // `a * b` of two non-negatives: NOT proven ≥0 (i64 overflow wraps negative).
         assert!(!BOUNDED.is_nonneg(&arith(ArithOp::Mul, local(1), local(2)), &set, slf));
         // `a + b` of two non-negatives: NOT proven (same wrap risk).
@@ -470,7 +553,7 @@ mod tests {
     fn test_is_nonneg_bitand_keeps_the_either_operand_rule() {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1);
-        let slf = LocalId::new(9);
+        let slf = from_zero(9);
         assert!(BOUNDED.is_nonneg(&bitop(BitOp::And, local(1), local(7)), &set, slf));
         assert!(BOUNDED.is_nonneg(&bitop(BitOp::And, local(7), local(1)), &set, slf));
         assert!(!BOUNDED.is_nonneg(&bitop(BitOp::And, local(7), local(8)), &set, slf));
@@ -490,7 +573,7 @@ mod tests {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1);
         set.insert(2);
-        let slf = LocalId::new(9);
+        let slf = from_zero(9);
         for op in [ArithOp::Add, ArithOp::Sub, ArithOp::Mul] {
             assert!(
                 !BOUNDED.is_nonneg(&arith(op, local(1), local(2)), &set, slf),
@@ -514,7 +597,7 @@ mod tests {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1);
         set.insert(2);
-        let slf = LocalId::new(9);
+        let slf = from_zero(9);
         let n1 = || local(1);
         let unknown = || local(7);
         let corpus: Vec<HirExpr> = vec![
@@ -591,7 +674,7 @@ mod tests {
     ///
     /// Anything else proving where the reference refuses is a regression, not a
     /// gain, and the differential test above says so.
-    fn widening_is_licensed(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> bool {
+    fn widening_is_licensed(e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> bool {
         let both_nonneg = |l: &HirExpr, r: &HirExpr| {
             reference_is_nonneg(l, set, slf) && reference_is_nonneg(r, set, slf)
         };
@@ -631,11 +714,11 @@ mod tests {
     /// else. It lives in the test module and must stay there: its value is that
     /// it is independent of [`interval_of`], so a defect they shared would still
     /// show up as a disagreement.
-    fn reference_is_nonneg(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> bool {
+    fn reference_is_nonneg(e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> bool {
         match &e.kind {
             HirExprKind::IntLiteral(k) => *k >= 0,
             HirExprKind::ArrayLen(_) => true,
-            HirExprKind::Local(id) => *id == slf || set.contains(&id.0),
+            HirExprKind::Local(id) => *id == slf.local || set.contains(&id.0),
             HirExprKind::ArithBinary(b) => match b.op {
                 ArithOp::Div | ArithOp::Mod => {
                     reference_is_nonneg(&b.lhs, set, slf) && reference_is_nonneg(&b.rhs, set, slf)
@@ -762,12 +845,16 @@ mod tests {
     const LARGE_STEP: i128 = 1 << 30;
 
     fn counter_decl(ty: HirType) -> HirStmt {
+        counter_decl_from(ty, lit(0))
+    }
+
+    fn counter_decl_from(ty: HirType, start: HirExpr) -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(COUNTER),
                 name: "counter".into(),
                 ty,
-                init: Some(lit(0)),
+                init: Some(start),
                 mutability: Mutability::Mutable,
             }),
             Span::dummy(),
@@ -868,11 +955,57 @@ mod tests {
         }
     }
 
+    /// A start close to the type's maximum wraps on the first step, however wide
+    /// the type and small the step: the margin is counted from where the counter
+    /// began, not from zero.
+    #[test]
+    fn test_nonneg_locals_refuses_a_counter_started_near_its_maximum() {
+        let near_max = i128::from(i64::MAX) - 999;
+        for (step, by) in [(1001, "`+= 1001`"), (1, "`+= 1`")] {
+            let by_compound = body_of(vec![
+                counter_decl_from(HirType::I64, lit(near_max)),
+                counter_compound(step),
+            ]);
+            let by_assign = body_of(vec![
+                counter_decl_from(HirType::I64, lit(near_max)),
+                counter_assign(HirType::I64, step),
+            ]);
+            assert!(!is_proven_nonneg(&by_compound, COUNTER), "{by}");
+            assert!(!is_proven_nonneg(&by_assign, COUNTER), "`= self + {step}`");
+        }
+        let by_increment = body_of(vec![
+            counter_decl_from(HirType::I64, lit(i128::from(i64::MAX))),
+            counter_increment(),
+        ]);
+        assert!(!is_proven_nonneg(&by_increment, COUNTER), "`++`");
+    }
+
+    /// A start no literal bounds leaves no margin to count steps in: a counter
+    /// that began from another proven local, whose ceiling is the type's maximum,
+    /// is refused, while a start far below the maximum keeps its step.
+    #[test]
+    fn test_nonneg_locals_measures_the_step_margin_from_the_starts() {
+        const START: u32 = 1;
+        const MODERATE_START: i128 = 1000;
+        let from_a_local = body_of(vec![
+            let_decl(START, Some(lit(0))),
+            counter_decl_from(HirType::I64, local(START)),
+            counter_compound(1),
+        ]);
+        let from_a_moderate_literal = body_of(vec![
+            counter_decl_from(HirType::I64, lit(MODERATE_START)),
+            counter_compound(1),
+        ]);
+        assert!(is_proven_nonneg(&from_a_local, START));
+        assert!(!is_proven_nonneg(&from_a_local, COUNTER));
+        assert!(is_proven_nonneg(&from_a_moderate_literal, COUNTER));
+    }
+
     #[test]
     fn test_is_nonneg_division_by_an_unknown_sign_divisor_is_not_proven() {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1);
-        let slf = LocalId::new(9);
+        let slf = from_zero(9);
         assert!(
             !BOUNDED.is_nonneg(&arith(ArithOp::Div, local(1), local(7)), &set, slf),
             "a divisor of unknown sign can flip the quotient negative"
@@ -888,7 +1021,7 @@ mod tests {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1);
         assert!(
-            !BOUNDED.is_nonneg(&bitop(BitOp::Or, local(1), local(7)), &set, LocalId::new(9)),
+            !BOUNDED.is_nonneg(&bitop(BitOp::Or, local(1), local(7)), &set, from_zero(9)),
             "an unknown operand can set the sign bit through `|`"
         );
     }
@@ -897,7 +1030,7 @@ mod tests {
     fn test_is_nonneg_shift_right_of_a_negative_value_is_not_proven() {
         let set: HashSet<u32> = HashSet::new();
         assert!(
-            !BOUNDED.is_nonneg(&bitop(BitOp::Shr, lit(-8), local(1)), &set, LocalId::new(9)),
+            !BOUNDED.is_nonneg(&bitop(BitOp::Shr, lit(-8), local(1)), &set, from_zero(9)),
             "an arithmetic shift keeps the sign of a negative operand"
         );
     }

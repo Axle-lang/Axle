@@ -15,7 +15,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§754` | Un store drapeauté d'une `async fn` placé après une suspension fait planter le programme | 🔴 | sema · drop_insertion × async_lowering |
-| `§756` | Un compteur parti près du maximum de son type perd la borne basse de son accès | 🔴 | sema · relational (non-négativité) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
@@ -48,45 +47,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 
 ## Fuites et libérations de mémoire
-
-### §756 — Un compteur parti près du maximum de son type perd la borne basse de son accès 🔴
-
-```axle
-fn read(steps : i32, a : i32[]) : i32 {
-    let mut i : i64 = 9223372036854775000;
-    let mut k : i32 = 0;
-    while (k < steps) { i = i + 1001; k = k + 1; }   // déborde au premier pas
-    if (i < a.length) { return a[i]; }               // i négatif passe la garde haute
-    return -1;
-}
-```
-
-**Repro** : `read(1, [1, 2, 3, 4])` depuis `main`. À `-O 0` le programme s'arrête sur
-« index -9223372036854775615 out of bounds » ; à `-O 2` il lit hors du tableau et sort en 0.
-
-**Cause** : la non-négativité relationnelle admet le pas libre d'un compteur (`i = i + c`,
-`i += c`, `i++`) sous la prémisse `NonnegPremise::BoundedExecution` : « aucune exécution ne fait
-`INDUCTION_STEPS_NEVER_REACHED` pas ». `step_cannot_wrap` ne juge que la largeur du type et le
-pas, comme si le compteur partait de zéro ; un départ proche du maximum déborde au premier pas.
-Les élisions de borne basse (`fault_lower`, `accessor_coalesce`, `bounds_redundancy`, le
-`relational` lui-même) lisent cette prémisse. `strength_reduce` et les marques `nsw` / `nuw` de
-`loop_bounds_hoist` lisent `ValuesOnly` et ne sont plus touchés.
-
-**Correction attendue** : n'admettre le pas libre que si toutes les autres définitions du
-compteur (ses départs) ont un intervalle plafonné à `max(type) − INDUCTION_STEPS_NEVER_REACHED ·
-pas` ; même règle pour `+=` et `++` dans `DefScan`. Mesurer ce que coûte un départ de
-`ArrayLen` (`[0, max]`), aujourd'hui admis.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/dataflow/nonneg.rs`
-(`NonnegPremise::step_cannot_wrap`, `DefScan::step_keeps_nonneg`).
-
-**Docs** : `.claude/docs/sema/analyses/relational/invariants.md` (la table des pas admis).
-
-**Garde** : un échantillon `tests/samples/compile_pass/bounds/` portant `read`, qui s'arrête sur
-le diagnostic d'index (`EXPECTED_EXIT: 1`) à `-O 0` comme à `-O 2` ; un test de `nonneg.rs` : départ
-`i64::MAX − 999`, pas `1001`, refusé.
-
-**Sévérité** : 🔴 (lecture hors bornes sans diagnostic).
 
 ### §754 — Un store drapeauté d'une `async fn` placé après une suspension fait planter le programme 🔴
 

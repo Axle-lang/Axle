@@ -478,13 +478,21 @@ and both rest on how the program runs, not on the value's range:
 
 | Step | Admitted when | Why it cannot wrap |
 |---|---|---|
-| `i += c`, `i = i + c`, `i++` | the counter is a 64-bit type and `c` is small enough that its repetitions to the window's top exceed any run | no run makes that many steps |
+| `i += c`, `i = i + c`, `i++` | the counter is a 64-bit type, its **starts** (the definitions that do not read it) are bounded above, and `c` is small enough that its repetitions from the highest start to the window's top exceed any run | no run makes that many steps |
 | the step of a counted `while` / `for` (`axle_hir_facts::loops::counted`), `c == 1`, header compared in the counter's own type | the loop header found `i < limit` just before, and nothing else in the loop writes `i` | `i` was at most the maximum minus one |
 
 A narrow counter (`i8`, `i16`, `i32`) stepping outside such a loop wraps within a
 run and answers ⊤, as does a step of two or more, a second write in the loop, or a
 header read in a wider type than the counter. `hir_analyses::bounds::relational::dataflow::guarded_steps`
 holds the second row and `nonneg::NonnegPremise::step_cannot_wrap` the first.
+
+The margin of the first row is counted from where the counter began, not from
+zero. A start close to the maximum wraps on its first step, so the step is
+admitted only when every start's interval has a ceiling at least
+`INDUCTION_STEPS_NEVER_REACHED · c` below the type's maximum. A start with no
+finite ceiling — another proven local, an array length, both `[0, max]` — leaves
+no margin and the counter answers ⊤. Guarded by
+`tests/samples/compile_pass/bounds/counter_started_near_its_maximum_still_traps.axle`.
 
 **One door, two premises.** The literal seeds of `index_signedness` and this proof
 meet in one place, `proven_nonneg_locals(body, premise)`, and every consumer of

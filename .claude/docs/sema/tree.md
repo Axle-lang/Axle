@@ -381,7 +381,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43660  (308 fichiers)
+  hir_analyses/                            43735  (308 fichiers)
     mod.rs                                   146
     schedule.rs                              443
     schedule_bounds.rs                       132
@@ -419,7 +419,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                18975  (123 fichiers)
+    bounds/                                19050  (123 fichiers)
       bounds_dom.rs                          406
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -463,7 +463,7 @@ src/
           tests.rs                           793  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          13504  (86 fichiers)
+      relational/                          13579  (86 fichiers)
         methods.rs                            69
         mod.rs                               107
         run.rs                               258
@@ -478,12 +478,12 @@ src/
           positivity.rs                      264
           positivity_discharge.rs            256
           positivity_local.rs                195
-        dataflow/                           1619  (8 fichiers)
+        dataflow/                           1694  (8 fichiers)
           flow.rs                            448
           guarded_steps.rs                    75
           merge.rs                            65
           mod.rs                              18
-          nonneg.rs                          333
+          nonneg.rs                          408
           read_solved.rs                     327
           units.rs                           229
           width_stamp.rs                     124
