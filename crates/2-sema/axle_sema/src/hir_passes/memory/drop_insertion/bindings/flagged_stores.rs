@@ -4,9 +4,11 @@
 //! `a = V;` ends one value of `a` and starts the next. When the flag of `a` is
 //! clear the old value is still this scope's, so the store releases it; when the
 //! flag is set the callee that took it releases it, and the store must not.
-//! Either way the name afterwards holds a value of its own, so the flag is
-//! cleared — unless `V` is storage this body does not own, where the exit must
-//! not release it and the flag is set instead.
+//! That holds whoever owns `V`. Afterwards the name holds a value of its own, so
+//! the flag is cleared — unless `V` is storage this body does not own, where the
+//! exit must not release it and the flag is set instead. A `V` that may be the
+//! old value itself (it reads `a`) leaves the old value unreleased, since the
+//! release would free what the name now holds.
 //!
 //! The old value is copied into a temp before the store and released from the
 //! copy after it, so a `V` that reads `a` sees the value it displaces and a `V`
@@ -33,10 +35,13 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
+use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::drop_flags::FlagState;
 use crate::error::SemanticError;
-use crate::hir_passes::memory::drop_insertion::decision::facts::displaced_released_site;
+use crate::hir_passes::memory::drop_insertion::decision::facts::{
+    displaced_leaked_site, displaced_released_site,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::{DisplacedStore, PASS_NAME};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -80,17 +85,35 @@ impl Walker<'_> {
             return;
         }
         if !self.stored_value_is_owned(&assign.value) {
-            self.file_displaced_left_by(store, *local);
+            if self.new_value_survives_the_release(&assign.value, *local) {
+                self.release_displaced_behind_the_flag(*local, store, span, out);
+            } else {
+                let shared = displaced_leaked_site(LeakReason::DisplacedValueShared);
+                self.file_displaced_store(DisplacedStore::of(store), &shared);
+            }
             let foreign = self.flag_assignment(flag, FlagState::Set, span);
             self.store_epilogue.push(foreign);
             return;
         }
-        self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
-        let release = self.release_over_snapshot(*local, span, out);
-        let release = self.guarded_by_drop_flag(*local, release, span);
+        self.release_displaced_behind_the_flag(*local, store, span, out);
         let clear = self.flag_assignment(flag, FlagState::Clear, span);
-        self.store_epilogue.push(release);
         self.store_epilogue.push(clear);
+    }
+
+    /// File `store` as releasing the value `local` held, and owe that release
+    /// right after the store, from a copy taken ahead of it and behind the flag
+    /// that says whether the value was still this scope's.
+    fn release_displaced_behind_the_flag(
+        &mut self,
+        local: LocalId,
+        store: &HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
+        let release = self.release_over_snapshot(local, span, out);
+        let release = self.guarded_by_drop_flag(local, release, span);
+        self.store_epilogue.push(release);
     }
 }
 
@@ -109,10 +132,7 @@ impl Walker<'_> {
             return false;
         }
         if self.holds_flagged_release(target) {
-            self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
-            let release = self.release_over_snapshot(target, span, out);
-            let release = self.guarded_by_drop_flag(target, release, span);
-            self.store_epilogue.push(release);
+            self.release_displaced_behind_the_flag(target, store, span, out);
             self.withhold_moved(target);
         } else {
             self.file_displaced_left_by(store, target);

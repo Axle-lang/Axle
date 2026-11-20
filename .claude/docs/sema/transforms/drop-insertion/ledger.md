@@ -336,7 +336,7 @@ each file the verdict they conclude through `Walker::file_displaced_store`:
 | a name that still reads it, another name holding its release, a release behind the awaits of a launch, or the snapshot a split store hands a shared value to, holds it | `HandedOn` | `HandedOn` |
 | the field is not proven sole-held, the element place is not proven owned, or the local's new value may be the displaced one (`x ??= v`, `x = f(x)`) | `Leaks { DisplacedValueShared }` | `Leaked` |
 | the place cannot be read twice, the store is a block's value, whether an earlier store ran is unknown (a branch store, or a base field `super(..)` may have written), or a store into an alias set outside the name's block | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
-| `local_reclaim` did not prove the local the sole owner, the target is a parameter left on the caller's name or a place behind a pointer, a split store's snapshot was refused, a flagged store places a value the body does not own, or the element kind has no per-slot release | `Leaks { DisplacedOwnerUnproven }` | `Leaked` |
+| `local_reclaim` did not prove the local the sole owner, the target is a parameter left on the caller's name or a place behind a pointer, a split store's snapshot was refused, or the element kind has no per-slot release | `Leaks { DisplacedOwnerUnproven }` | `Leaked` |
 
 The field reclaim's refusal (`Decline`) and what the local reclaim read before its name moved
 are read as a row of this table in one place, `decision::facts::DisplacedLeft`, so the two

@@ -72,6 +72,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **A name moved on one path, then handed a borrowed value, frees what it held.** After
+  `let mut a = new i64[4]; if (c) { sink(a); }` with `sink` taking `own`, a store `a = other;`
+  of a value the function does not own leaked the first buffer on the path that did not move it.
+  The store now frees it there, and the end of the scope still leaves `other` to its owner. A
+  stored value that reads `a` itself (`a = pick(a, other)`) keeps the leak.
+
 - **An object whose constructor calls one of its own methods is released again.** A
   constructor such as `constructor(n : i32) { ...; self.fill(i); }` was read as keeping a copy of
   `self` in the method it called, so the object was moved off the stack and then released by

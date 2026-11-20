@@ -259,7 +259,11 @@ impl Walker<'_> {
     /// after the store, so it must be one the release leaves alone. Only an
     /// allocation or a call handing its result over qualifies: a call that may
     /// return its argument would be released as the value it just produced.
-    fn new_value_survives_the_release(&self, value: &HirExpr, local: LocalId) -> bool {
+    pub(in super::super) fn new_value_survives_the_release(
+        &self,
+        value: &HirExpr,
+        local: LocalId,
+    ) -> bool {
         !value_reads_local(value, local)
             || is_fresh_owned_alloc(value)
             || self.call_returns_fresh_owned(Some(value))
