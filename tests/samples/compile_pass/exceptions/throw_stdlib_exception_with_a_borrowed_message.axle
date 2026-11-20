@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A stdlib exception takes its message through a constructor the compiler
 // synthesises, which forwards to the stdlib base. The exception frees what it
 // holds, so a borrowed source must reach it as a copy: the caller still owns

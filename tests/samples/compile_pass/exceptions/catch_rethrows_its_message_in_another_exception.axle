@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // `catch e { throw Other(e.message) }` re-wraps a failure. The handler's own
 // exception is released as the handler is left, and the new exception releases
 // its message with itself, so the two cannot name one buffer: the new message

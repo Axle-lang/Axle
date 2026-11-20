@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // An async fn throws a message built from a borrowed parameter. Two ends are
 // exercised: the frame that runs to its throw, whose exception must own a copy
 // of the borrowed source, and the frame cancelled by an expiring `timeout` before
