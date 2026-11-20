@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use crate::ids::TypeId;
+use crate::FieldSlot;
 
 /// The ownership claims sema concludes once and several passes and lowerers
 /// consult, kept together on [`crate::HirProgram::ownership_proofs`].
@@ -28,20 +28,20 @@ pub struct OwnershipProofs {
 }
 
 /// The two payload facts a field's teardown reads beyond its type, keyed by
-/// `(class, flattened field index)`.
+/// the field's [`FieldSlot`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldPayloadOwnership {
     /// Every `string` field whose value is an allocation the object owns.
-    pub owned_strings: HashSet<(TypeId, u32)>,
+    pub owned_strings: HashSet<FieldSlot>,
     /// Every array field some store fills with an element that is not a unique
     /// owner, so the field's slots may sit in another owner too.
-    pub shared_slots: HashSet<(TypeId, u32)>,
+    pub shared_slots: HashSet<FieldSlot>,
 }
 
 impl OwnershipProofs {
     /// `true` when the `string` field `key` owns its buffer. Before the
     /// decision ran the answer is `false`: a leak, never a free of a literal.
-    pub fn owns_string_field(&self, key: (TypeId, u32)) -> bool {
+    pub fn owns_string_field(&self, key: FieldSlot) -> bool {
         self.field_payloads
             .as_ref()
             .is_some_and(|payloads| payloads.owned_strings.contains(&key))
@@ -50,7 +50,7 @@ impl OwnershipProofs {
     /// `true` when a slot of the array field `key` may also sit in another
     /// owner. Before the decision ran the answer is `true`: the walk is
     /// withheld and the elements leak, never a second release.
-    pub fn slots_may_be_shared(&self, key: (TypeId, u32)) -> bool {
+    pub fn slots_may_be_shared(&self, key: FieldSlot) -> bool {
         self.field_payloads
             .as_ref()
             .is_none_or(|payloads| payloads.shared_slots.contains(&key))
@@ -60,8 +60,12 @@ impl OwnershipProofs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TypeId;
 
-    const FIELD: (TypeId, u32) = (TypeId::new(1), 0);
+    const FIELD: FieldSlot = FieldSlot {
+        origin: TypeId::new(1),
+        index: 0,
+    };
 
     /// Before the decision ran, each door answers in its safe direction.
     #[test]

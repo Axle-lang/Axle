@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
 
-use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{FieldSlot, HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::chain::walk_chain;
@@ -51,7 +51,7 @@ pub(super) struct TeardownSet {
 
 impl TeardownSet {
     /// The set for `program`, given the `string` fields that own their buffer.
-    pub(super) fn of(program: &HirProgram, owned_strings: &HashSet<(TypeId, u32)>) -> Self {
+    pub(super) fn of(program: &HirProgram, owned_strings: &HashSet<FieldSlot>) -> Self {
         let explicit: HashSet<TypeId> = program
             .functions
             .iter()
@@ -68,7 +68,10 @@ impl TeardownSet {
             field_counts.insert(*tid, fields.len());
             let owns_a_field = fields.iter().enumerate().any(|(index, field)| {
                 is_owned_heap_field(&field.ty)
-                    || owned_strings.contains(&(*tid, index as u32))
+                    || owned_strings.contains(&FieldSlot {
+                        origin: *tid,
+                        index: index as u32,
+                    })
                     || is_owning_enum_value(&program.types, &field.ty)
             });
             if owns_a_field {

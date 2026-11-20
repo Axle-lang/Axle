@@ -2,8 +2,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirBlock, HirExpr, HirExprKind,
-    HirField, HirFieldExpr, HirFunctionKind, HirNodeId, HirStmt, HirStmtKind, Visibility,
+    ArrayElementCleanup, ArraySize, DtorOrigin, FieldSlot, Finalization, HirBlock, HirExpr,
+    HirExprKind, HirField, HirFieldExpr, HirFunctionKind, HirNodeId, HirStmt, HirStmtKind,
+    Visibility,
 };
 
 use super::*;
@@ -258,7 +259,10 @@ fn stamped_string_array_field_uses_free_string() {
         class_with_fields("PlainKeys", vec![("keys", dyn_arr(HirType::String))]),
     ));
     // Only the first class's field is stamped element-owning.
-    p.owned_string_array_fields.insert((owned, 0));
+    p.owned_string_array_fields.insert(FieldSlot {
+        origin: owned,
+        index: 0,
+    });
     run(&mut p);
 
     let owned_dtor = p

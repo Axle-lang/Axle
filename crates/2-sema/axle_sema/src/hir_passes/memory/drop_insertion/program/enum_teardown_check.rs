@@ -12,7 +12,7 @@
 //! rather than refused.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirProgram, TypeId};
+use axle_hir::{FieldSlot, HirProgram, TypeId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::decide::{FieldClaim, FieldClaimCheck};
@@ -100,7 +100,11 @@ fn trace_untorn_fields(program: &HirProgram, plan: &FieldPlan) {
         return;
     }
     let destructors = program.destructor_classes();
-    for (holder, index) in plan.type_released_fields() {
+    for FieldSlot {
+        origin: holder,
+        index,
+    } in plan.type_released_fields()
+    {
         if destructors.contains(&holder) {
             continue;
         }

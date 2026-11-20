@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirProgram, HirType,
-    HirTypeDef, ParamId, TypeId, Visibility,
+    ArraySize, FieldSlot, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirProgram,
+    HirType, HirTypeDef, ParamId, TypeId, Visibility,
 };
 
 use super::TeardownSet;
@@ -142,7 +142,10 @@ fn test_teardown_set_string_field_counts_only_when_proven_owned() {
         vec![scalar(), field("name", HirType::String)],
     );
     assert!(!teardowns(&program).all().contains(&class));
-    let owned = HashSet::from([(class, 1)]);
+    let owned = HashSet::from([FieldSlot {
+        origin: class,
+        index: 1,
+    }]);
     let set = TeardownSet::of(&program, &owned);
     assert!(set.all().contains(&class));
 }
@@ -198,7 +201,10 @@ fn test_teardown_set_owned_string_of_another_field_index_does_not_count() {
     let mut program = HirProgram::new();
     let class = push_class(&mut program, "Named", None, vec![scalar()]);
     let other = push_class(&mut program, "Other", None, vec![scalar()]);
-    let owned = HashSet::from([(other, 0)]);
+    let owned = HashSet::from([FieldSlot {
+        origin: other,
+        index: 0,
+    }]);
     let set = TeardownSet::of(&program, &owned);
     assert!(!set.all().contains(&class));
     assert!(set.all().contains(&other));

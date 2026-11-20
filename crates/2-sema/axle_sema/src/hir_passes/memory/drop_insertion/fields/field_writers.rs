@@ -25,19 +25,18 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId,
+    FieldSlot, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    TypeId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::dataflow::propagate_bounded;
 
-use super::accessor_views::FieldKey;
-
 /// What the walked bodies say about which functions store into which fields.
 #[derive(Default)]
 pub(super) struct FieldWriters {
     /// The fields each function stores into itself, by function id.
-    stores: HashMap<FunctionId, HashSet<FieldKey>>,
+    stores: HashMap<FunctionId, HashSet<FieldSlot>>,
     /// The functions that may store into any field: they run code the walk
     /// cannot follow.
     unbounded: HashSet<FunctionId>,
@@ -51,7 +50,7 @@ pub(super) struct FieldWriters {
     /// The fields a constructor stores into on the object it is building. The
     /// object is new, so no view of it exists outside the constructor and a
     /// function that merely builds one rebinds nothing it could be viewing.
-    fresh_stores: HashMap<FunctionId, HashSet<FieldKey>>,
+    fresh_stores: HashMap<FunctionId, HashSet<FieldSlot>>,
     /// The constructors that overwrite a pointer-carrying field of the object
     /// they are building.
     fresh_releasers: HashSet<FunctionId>,
@@ -103,10 +102,7 @@ impl FieldWriters {
                 true => &mut self.fresh_stores,
                 false => &mut self.stores,
             };
-            stores
-                .entry(function)
-                .or_default()
-                .insert((write.origin, write.index));
+            stores.entry(function).or_default().insert(write.slot());
         }
         if runs_code_the_walk_cannot_follow(&expr.kind) {
             self.unbounded.insert(function);
@@ -230,8 +226,8 @@ impl FieldWriters {
     ///
     /// A callee with no body in this build is a writer of everything, unless it
     /// is a native shim, which cannot reach an Axle field.
-    pub(super) fn may_rebind(&self, program: &HirProgram, key: FieldKey) -> Vec<bool> {
-        let storing = |stores: &HashMap<FunctionId, HashSet<FieldKey>>| -> Vec<FunctionId> {
+    pub(super) fn may_rebind(&self, program: &HirProgram, key: FieldSlot) -> Vec<bool> {
+        let storing = |stores: &HashMap<FunctionId, HashSet<FieldSlot>>| -> Vec<FunctionId> {
             stores
                 .iter()
                 .filter(|(_, fields)| fields.contains(&key))
@@ -340,8 +336,14 @@ fn runs_code_the_walk_cannot_follow(kind: &HirExprKind) -> bool {
 mod tests {
     use super::*;
 
-    const KEY: FieldKey = (TypeId::new(1), 0);
-    const OTHER_KEY: FieldKey = (TypeId::new(1), 1);
+    const KEY: FieldSlot = FieldSlot {
+        origin: TypeId::new(1),
+        index: 0,
+    };
+    const OTHER_KEY: FieldSlot = FieldSlot {
+        origin: TypeId::new(1),
+        index: 1,
+    };
 
     /// A program of `count` functions, each with a body.
     fn program_of(count: usize) -> HirProgram {

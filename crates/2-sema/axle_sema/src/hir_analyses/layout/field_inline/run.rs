@@ -1,10 +1,7 @@
 //! The pass body: candidate fields, the scan that qualifies them, and the
 //! cycle filter, written to `HirProgram::inline_fields`.
 
-use axle_hir::{HirProgram, TypeId};
-
-/// One field of one class, named the way both the analysis and codegen name it.
-pub(super) type FieldRef = (TypeId, u32);
+use axle_hir::{FieldSlot, HirProgram, TypeId};
 
 /// Fill [`HirProgram::inline_fields`] with every field whose child can live
 /// inside its parent. Idempotent over an unchanged program.
@@ -24,7 +21,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Both halves are required, and neither implies the other: a field nothing
     // ever writes has no fresh child to inline, and a field written freshly
     // once may still be handed out somewhere else.
-    let mut chosen: Vec<FieldRef> = candidates
+    let mut chosen: Vec<FieldSlot> = candidates
         .keys()
         .copied()
         .filter(|f| observed.initialised.contains(f) && !observed.disqualified.contains(f))
@@ -35,7 +32,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     chosen.sort_unstable();
     super::gate::drop_cycles(&mut chosen, &candidates);
 
-    for (parent, index) in chosen {
+    for FieldSlot {
+        origin: parent,
+        index,
+    } in chosen
+    {
         program
             .inline_fields
             .entry(parent)

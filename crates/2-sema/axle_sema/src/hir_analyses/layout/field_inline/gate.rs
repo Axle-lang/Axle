@@ -10,16 +10,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, RttiLayout, TypeId};
+use axle_hir::{FieldSlot, HirProgram, HirType, HirTypeDef, RttiLayout, TypeId};
 
 use axle_sema_kernel::dataflow;
-
-use super::run::FieldRef;
 
 /// Every `(class, field)` whose *shape* admits inlining, mapped to the child
 /// class it would inline. Shape only — whether the program observes the field
 /// apart from its parent is the scan's question.
-pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldRef, TypeId> {
+pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldSlot, TypeId> {
     let with_destructor = program.destructor_classes();
     // Collected once, not re-scanned per type: `functions` is the largest
     // table in the program and the answer does not depend on which type is
@@ -41,7 +39,13 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldRef, TypeId> {
         for (index, field) in fields.iter().enumerate() {
             if let Some(child) = owned_class(&field.ty) {
                 if child_admits(program, child, &with_destructor, &frames, &hierarchical) {
-                    out.insert((*id, index as u32), child);
+                    out.insert(
+                        FieldSlot {
+                            origin: *id,
+                            index: index as u32,
+                        },
+                        child,
+                    );
                 }
             }
         }
@@ -170,21 +174,21 @@ fn owned_class(ty: &HirType) -> Option<TypeId> {
 /// `chosen` is walked to a fixpoint rather than filtered once: dropping an edge
 /// can break a cycle that made another edge look cyclic, and keeping an edge
 /// that is only *part* of a cycle is exactly as unbounded as keeping all of it.
-pub(super) fn drop_cycles(chosen: &mut Vec<FieldRef>, candidates: &HashMap<FieldRef, TypeId>) {
+pub(super) fn drop_cycles(chosen: &mut Vec<FieldSlot>, candidates: &HashMap<FieldSlot, TypeId>) {
     loop {
         // Keyed on the bare id the kernel's worklist speaks: it holds no type
         // table, so the caller owns the universe and hands it plain ids (R-09).
         let edges: HashMap<u32, Vec<u32>> = chosen.iter().fold(HashMap::new(), |mut acc, f| {
             if let Some(child) = candidates.get(f) {
-                acc.entry(f.0 .0).or_default().push(child.0);
+                acc.entry(f.origin.0).or_default().push(child.0);
             }
             acc
         });
-        let Some(cyclic) = chosen
-            .iter()
-            .copied()
-            .find(|f| candidates.get(f).is_some_and(|c| reaches(&edges, *c, f.0)))
-        else {
+        let Some(cyclic) = chosen.iter().copied().find(|f| {
+            candidates
+                .get(f)
+                .is_some_and(|c| reaches(&edges, *c, f.origin))
+        }) else {
             return;
         };
         chosen.retain(|f| *f != cyclic);
@@ -210,17 +214,28 @@ mod tests {
 
     use axle_hir::TypeId;
 
-    use super::{drop_cycles, FieldRef};
+    use super::{drop_cycles, FieldSlot};
 
     /// `(class, field) -> child` for a hand-built edge list.
-    fn graph(edges: &[(u32, u32, u32)]) -> (Vec<FieldRef>, HashMap<FieldRef, TypeId>) {
-        let chosen: Vec<FieldRef> = edges
+    fn graph(edges: &[(u32, u32, u32)]) -> (Vec<FieldSlot>, HashMap<FieldSlot, TypeId>) {
+        let chosen: Vec<FieldSlot> = edges
             .iter()
-            .map(|(host, index, _)| (TypeId::new(*host), *index))
+            .map(|(host, index, _)| FieldSlot {
+                origin: TypeId::new(*host),
+                index: *index,
+            })
             .collect();
         let candidates = edges
             .iter()
-            .map(|(host, index, child)| ((TypeId::new(*host), *index), TypeId::new(*child)))
+            .map(|(host, index, child)| {
+                (
+                    FieldSlot {
+                        origin: TypeId::new(*host),
+                        index: *index,
+                    },
+                    TypeId::new(*child),
+                )
+            })
             .collect();
         (chosen, candidates)
     }
@@ -231,7 +246,19 @@ mod tests {
     fn test_drop_cycles_acyclic_chain_keeps_every_edge() {
         let (mut chosen, candidates) = graph(&[(1, 0, 2), (2, 0, 3)]);
         drop_cycles(&mut chosen, &candidates);
-        assert_eq!(chosen, vec![(TypeId::new(1), 0), (TypeId::new(2), 0)]);
+        assert_eq!(
+            chosen,
+            vec![
+                FieldSlot {
+                    origin: TypeId::new(1),
+                    index: 0
+                },
+                FieldSlot {
+                    origin: TypeId::new(2),
+                    index: 0
+                }
+            ]
+        );
     }
 
     /// `class C { c : C; }` — the inclusive arm of the reachability test: the
@@ -254,7 +281,10 @@ mod tests {
         drop_cycles(&mut chosen, &candidates);
         assert_eq!(
             chosen,
-            vec![(TypeId::new(2), 0)],
+            vec![FieldSlot {
+                origin: TypeId::new(2),
+                index: 0
+            }],
             "exactly the first cyclic edge in `chosen` order is removed"
         );
     }
@@ -274,9 +304,18 @@ mod tests {
         assert_eq!(
             chosen,
             vec![
-                (TypeId::new(2), 0),
-                (TypeId::new(4), 0),
-                (TypeId::new(2), 1)
+                FieldSlot {
+                    origin: TypeId::new(2),
+                    index: 0
+                },
+                FieldSlot {
+                    origin: TypeId::new(4),
+                    index: 0
+                },
+                FieldSlot {
+                    origin: TypeId::new(2),
+                    index: 1
+                }
             ],
             "the bridging edge 2 → 3 lies on no cycle and must survive"
         );

@@ -14,24 +14,22 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    visitor, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirLValue, HirProgram, HirTypeDef, TypeId,
+    visitor, FieldSlot, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirFunctionKind, HirLValue, HirProgram, HirTypeDef, TypeId,
 };
-
-use super::run::FieldRef;
 
 /// What the walk concluded: the fields given a fresh child, and the fields
 /// handed to somebody. Returned together because the decision needs both and
 /// neither half means anything alone.
 pub(super) struct Observed {
-    pub(super) initialised: HashSet<FieldRef>,
-    pub(super) disqualified: HashSet<FieldRef>,
+    pub(super) initialised: HashSet<FieldSlot>,
+    pub(super) disqualified: HashSet<FieldSlot>,
 }
 
 /// Walk every function body once, judging each candidate field.
 pub(super) fn observe(
     program: &axle_hir::HirProgram,
-    candidates: &HashMap<FieldRef, TypeId>,
+    candidates: &HashMap<FieldSlot, TypeId>,
 ) -> Observed {
     let mut scan = UseScan {
         program,
@@ -56,7 +54,7 @@ struct UseScan<'a> {
     /// Read for the two callee facts an argument's admissibility rests on —
     /// `nocapture` on the parameter and `no_free` on the function.
     program: &'a HirProgram,
-    candidates: &'a HashMap<FieldRef, TypeId>,
+    candidates: &'a HashMap<FieldSlot, TypeId>,
     /// Whether the expression being visited sits in the receiver position of a
     /// field access — the one place a candidate field may be read, because
     /// reaching *through* a child never hands its address to anyone.
@@ -66,8 +64,8 @@ struct UseScan<'a> {
     /// materialisation of a child that inlining does not have to fear — it is
     /// the teardown the inlining *removes*.
     dtor_of: Option<TypeId>,
-    initialised: HashSet<FieldRef>,
-    disqualified: HashSet<FieldRef>,
+    initialised: HashSet<FieldSlot>,
+    disqualified: HashSet<FieldSlot>,
 }
 
 impl UseScan<'_> {
@@ -174,7 +172,7 @@ impl UseScan<'_> {
     }
 
     /// Refuse a field, whatever else the program does with it.
-    fn refuse(&mut self, field: FieldRef) {
+    fn refuse(&mut self, field: FieldSlot) {
         if self.candidates.contains_key(&field) {
             self.disqualified.insert(field);
         }
@@ -189,7 +187,7 @@ impl UseScan<'_> {
     /// in the function that built the parent. Requiring the constructor refused
     /// the exact shape the feature targets — which is how this clause was found.
     fn note_write(&mut self, origin: TypeId, index: u32, value: &HirExpr) {
-        let field = (origin, index);
+        let field = FieldSlot { origin, index };
         let fresh = matches!(
             value.kind,
             HirExprKind::HeapAlloc(_) | HirExprKind::StackAlloc(_) | HirExprKind::ArenaAlloc(_)
@@ -208,7 +206,7 @@ impl HirVisit for UseScan<'_> {
             HirExprKind::Field(f) => {
                 if !self.in_receiver {
                     // Materialised as a value: somebody may keep this address.
-                    self.refuse((f.origin, f.index));
+                    self.refuse(f.slot());
                 }
                 // The receiver of a field access is only ever reached
                 // *through*, so descending with the flag set is what admits
@@ -219,7 +217,7 @@ impl HirVisit for UseScan<'_> {
             // receiver: the null-guarded read loads the field into a slot and hands the
             // value back, so the child is materialised even when only reached through.
             HirExprKind::SafeField(f) => {
-                self.refuse((f.origin, f.index));
+                self.refuse(f.slot());
                 self.reach_through(&f.receiver);
             }
             // A literal `T { a: … }` writes its fields outside any `Assign`, so the write
@@ -369,7 +367,10 @@ impl HirVisit for UseScan<'_> {
             // compound assignment, an increment, a nested target. Each writes
             // the field through a path this analysis has not proved is the
             // single initialising one, so the field is refused.
-            self.refuse((*origin, *index));
+            self.refuse(FieldSlot {
+                origin: *origin,
+                index: *index,
+            });
             self.reach_through(receiver);
             return;
         }

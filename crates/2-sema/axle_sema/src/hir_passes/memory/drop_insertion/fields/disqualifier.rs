@@ -19,7 +19,7 @@ use std::ptr;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ExprWrite, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt,
+    ExprWrite, FieldSlot, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt,
     HirStmtKind, HirType, LocalId, TypeId,
 };
 
@@ -29,7 +29,7 @@ use axle_hir_facts::ownership::reclaim::{
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
-use super::accessor_views::{AccessorViews, FieldKey};
+use super::accessor_views::AccessorViews;
 use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
 use super::whole_values::WholeValues;
@@ -68,8 +68,8 @@ pub(super) struct FieldDisqualifier<'a> {
     /// The locals of this function a destructor synthesiser minted as the copy
     /// of an enum field's value ([`LocalRole::FieldReleaseCopy`]).
     pub(super) release_copies: HashSet<LocalId>,
-    pub(super) disqualified: &'a mut HashSet<(TypeId, u32)>,
-    pub(super) stored: &'a mut HashSet<(TypeId, u32)>,
+    pub(super) disqualified: &'a mut HashSet<FieldSlot>,
+    pub(super) stored: &'a mut HashSet<FieldSlot>,
     pub(super) views: &'a mut AccessorViews,
     /// What each function can store into, read by the same solve.
     pub(super) writers: &'a mut FieldWriters,
@@ -183,7 +183,7 @@ impl FieldDisqualifier<'_> {
     /// The holder must be a name the function does not own the release of
     /// (`h.slot`, not `make().slot`, whose temporary is released at the end of
     /// the statement under the view).
-    fn enum_field_views(&self, init: &HirExpr) -> Vec<FieldKey> {
+    fn enum_field_views(&self, init: &HirExpr) -> Vec<FieldSlot> {
         init.value_leaves_through_casts()
             .into_iter()
             .filter(|leaf| matches!(&leaf.ty, HirType::User(id) if self.enum_types.contains(id)))
@@ -284,7 +284,10 @@ impl HirVisit for FieldDisqualifier<'_> {
         self.note_local_reads(expr);
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Field { origin, index, .. } = &a.target {
-                let key = (*origin, *index);
+                let key = FieldSlot {
+                    origin: *origin,
+                    index: *index,
+                };
                 self.stored.insert(key);
                 // A store whose value is not a unique fresh owner disqualifies
                 // it. A value that reads the field itself does not: the old

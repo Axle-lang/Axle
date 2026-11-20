@@ -34,14 +34,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, LocalId, TypeId};
+use axle_hir::{FieldSlot, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, LocalId};
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::field_writers::FieldWriters;
-
-/// A field as the HIR addresses it: `(origin class, flattened index)`.
-pub(super) type FieldKey = (TypeId, u32);
 
 /// Where a kept view comes from.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -51,7 +48,7 @@ enum ViewSource {
     /// The result of a call no body can be named for.
     Unnamed,
     /// A whole field read out of a place that outlives the statement.
-    Field(FieldKey),
+    Field(FieldSlot),
 }
 
 impl ViewSource {
@@ -96,7 +93,7 @@ struct HeldViews {
 #[derive(Default)]
 pub(super) struct AccessorViews {
     /// The fields each function returns bare, by function id.
-    returned_by: HashMap<FunctionId, HashSet<FieldKey>>,
+    returned_by: HashMap<FunctionId, HashSet<FieldSlot>>,
     /// The sources some holder keeps past its function.
     kept: HashSet<ViewSource>,
     /// The locals that hold a view, by `(function, local)`.
@@ -107,7 +104,7 @@ pub(super) struct AccessorViews {
 
 impl AccessorViews {
     /// `function` returns field `key` as a view of its receiver.
-    pub(super) fn record_return(&mut self, function: FunctionId, key: FieldKey) {
+    pub(super) fn record_return(&mut self, function: FunctionId, key: FieldSlot) {
         self.returned_by.entry(function).or_default().insert(key);
     }
 
@@ -146,7 +143,7 @@ impl AccessorViews {
         &mut self,
         function: FunctionId,
         local: LocalId,
-        key: FieldKey,
+        key: FieldSlot,
     ) {
         self.held_by(function, local)
             .sources
@@ -208,13 +205,13 @@ impl AccessorViews {
     }
 
     /// Every field some function returns bare.
-    pub(super) fn viewed(&self) -> HashSet<FieldKey> {
+    pub(super) fn viewed(&self) -> HashSet<FieldSlot> {
         self.returned_by.values().flatten().copied().collect()
     }
 
     /// The fields `source` may name: what a named callee returns, or every
     /// viewed field when the callee is unnamed.
-    fn keys_of(&self, source: ViewSource) -> HashSet<FieldKey> {
+    fn keys_of(&self, source: ViewSource) -> HashSet<FieldSlot> {
         match source {
             ViewSource::Callee(callee) => self
                 .returned_by
@@ -235,8 +232,8 @@ impl AccessorViews {
         &self,
         writers: &FieldWriters,
         program: &HirProgram,
-    ) -> HashSet<FieldKey> {
-        let mut keys: HashSet<FieldKey> = self
+    ) -> HashSet<FieldSlot> {
+        let mut keys: HashSet<FieldSlot> = self
             .kept
             .iter()
             .flat_map(|source| self.keys_of(*source))
@@ -251,7 +248,7 @@ impl AccessorViews {
             .iterated
             .iter()
             .map(|(function, source)| (*function, *source, false));
-        let mut rebinders: HashMap<FieldKey, Vec<bool>> = HashMap::new();
+        let mut rebinders: HashMap<FieldSlot, Vec<bool>> = HashMap::new();
         let releasers = writers.may_release_a_holder(program);
         for (function, source, escapes) in held.chain(iterated) {
             for key in self.keys_of(source) {

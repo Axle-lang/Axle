@@ -27,8 +27,8 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    HirVariableDecl, LocalId, LocalRole, ParamId, TypeId,
+    FieldSlot, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt, HirStmtKind,
+    HirTypeDef, HirVariableDecl, LocalId, LocalRole, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -42,10 +42,14 @@ use super::explicit_tail::FieldsKeptByBody;
 /// teardown to agree with.
 pub(crate) fn proven_teardowns(
     program: &HirProgram,
-    fields: impl IntoIterator<Item = (TypeId, u32)>,
+    fields: impl IntoIterator<Item = FieldSlot>,
 ) -> FieldClaims<TypeId, u32> {
     let mut proven = FieldClaims::new();
-    for (holder, index) in fields {
+    for FieldSlot {
+        origin: holder,
+        index,
+    } in fields
+    {
         if holder_can_be_a_value(program, holder) {
             proven.claim_field(holder, index);
         }

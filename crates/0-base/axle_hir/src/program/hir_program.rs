@@ -395,14 +395,14 @@ pub struct HirProgram {
     /// without the bitmask a program reaching codegen with an analysis missing
     /// would silently consume the conservative-but-wrong default.
     pub analyses_run: AnalysesRun,
-    /// `(class TypeId, field index)` of every generic-collection instance whose
+    /// The [`crate::FieldSlot`] of every generic-collection instance whose
     /// backing array holds **owned** `string` elements — a template field `T[]`
     /// monomorphised to `string[]` (`HashMap<string, _>.keys`). Stamped by
     /// `stdlib_class::instantiate`; `synth_dtor` classifies the field as
     /// [`crate::ArrayElementCleanup::FreeString`] so the instance destructor
     /// frees each live slot. A plain user `string[]` field is never stamped, so
     /// its possibly aliased elements are left alone.
-    pub owned_string_array_fields: HashSet<(TypeId, u32)>,
+    pub owned_string_array_fields: HashSet<crate::FieldSlot>,
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** never to cross a
     /// `spawn` boundary: never captured into a `spawn` argument or retained
     /// parameter/return, never handed to a body-less `extern "C"` function, and

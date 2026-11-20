@@ -59,14 +59,11 @@ use axle_common::OwnershipKind;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
+    FieldSlot, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirTypeDef,
 };
 
 use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};
-
-/// A field key: the type that declares it, and its index in that type's own
-/// field list (the layout index is this plus the base chain's field count).
-type FieldKey = (TypeId, u32);
 
 /// What one store wrote into a `string` field.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,16 +86,16 @@ enum Wrote {
 pub(crate) fn owned_string_fields(
     program: &HirProgram,
     facts: &OwnedStringFacts,
-) -> HashSet<FieldKey> {
+) -> HashSet<FieldSlot> {
     let declared = string_typed_fields(program);
     if declared.is_empty() {
         return HashSet::new();
     }
-    let mut disqualified: HashSet<FieldKey> = HashSet::new();
+    let mut disqualified: HashSet<FieldSlot> = HashSet::new();
 
     // Accumulated across every function: a field is owned only when *all* of
     // them agree, and one that no function writes is never confirmed at all.
-    let mut confirmed: HashMap<FieldKey, bool> = HashMap::new();
+    let mut confirmed: HashMap<FieldSlot, bool> = HashMap::new();
 
     // Per function, because a local id means nothing outside the one that
     // declared it.
@@ -159,7 +156,7 @@ pub(crate) fn owned_string_fields(
 /// Only the root declares the slot: a derived exception's own field 0 is a
 /// different layout position, and it reaches `message` through the destructor
 /// chain.
-fn exception_message_fields(program: &HirProgram) -> HashSet<FieldKey> {
+fn exception_message_fields(program: &HirProgram) -> HashSet<FieldSlot> {
     program
         .types
         .iter()
@@ -170,19 +167,22 @@ fn exception_message_fields(program: &HirProgram) -> HashSet<FieldKey> {
                 .get(EXCEPTION_MESSAGE_FIELD_INDEX as usize)
                 .is_some_and(|f| matches!(f.ty, HirType::String)) =>
             {
-                Some((*tid, EXCEPTION_MESSAGE_FIELD_INDEX))
+                Some(FieldSlot {
+                    origin: *tid,
+                    index: EXCEPTION_MESSAGE_FIELD_INDEX,
+                })
             }
             _ => None,
         })
         .collect()
 }
 
-/// Every `(type, field index)` whose declared type is `string`.
+/// Every field slot whose declared type is `string`.
 ///
 /// Read off the definitions rather than off the stores, so a field nobody
 /// writes is a key that is simply never confirmed — not one that silently
 /// never existed.
-fn string_typed_fields(program: &HirProgram) -> HashSet<FieldKey> {
+fn string_typed_fields(program: &HirProgram) -> HashSet<FieldSlot> {
     let mut out = HashSet::new();
     for (tid, def) in program.types.iter() {
         let fields = match def {
@@ -195,7 +195,10 @@ fn string_typed_fields(program: &HirProgram) -> HashSet<FieldKey> {
         };
         for (i, f) in fields.iter().enumerate() {
             if matches!(f.ty, HirType::String) {
-                out.insert((*tid, i as u32));
+                out.insert(FieldSlot {
+                    origin: *tid,
+                    index: i as u32,
+                });
             }
         }
     }
@@ -211,11 +214,11 @@ struct Scan<'a> {
     /// declaration, not the call sites: the caller's transfer is what the
     /// keyword records, and it holds however the caller spelled the argument.
     own_params: HashSet<u32>,
-    stores: Vec<(FieldKey, Wrote)>,
+    stores: Vec<(FieldSlot, Wrote)>,
     fresh_locals: HashSet<u32>,
     local_reads: HashMap<u32, usize>,
     param_reads: HashMap<u32, usize>,
-    escaped: HashSet<FieldKey>,
+    escaped: HashSet<FieldSlot>,
 }
 
 impl Scan<'_> {
@@ -233,7 +236,7 @@ impl Scan<'_> {
         }
     }
 
-    fn note_store(&mut self, key: FieldKey, value: &HirExpr) {
+    fn note_store(&mut self, key: FieldSlot, value: &HirExpr) {
         let wrote = self.classify(value);
         self.stores.push((key, wrote));
     }
@@ -243,7 +246,7 @@ impl Scan<'_> {
     fn note_escape(&mut self, expr: &HirExpr) {
         if let HirExprKind::Field(f) = &expr.kind {
             if matches!(expr.ty, HirType::String) {
-                self.escaped.insert((f.origin, f.index));
+                self.escaped.insert(f.slot());
             }
         }
     }
@@ -291,7 +294,13 @@ impl HirVisit for Scan<'_> {
             HirExprKind::Assign(a) => match &a.target {
                 HirLValue::Field { origin, index, .. } => {
                     if matches!(a.value.ty, HirType::String) {
-                        self.note_store((*origin, *index), &a.value);
+                        self.note_store(
+                            FieldSlot {
+                                origin: *origin,
+                                index: *index,
+                            },
+                            &a.value,
+                        );
                     }
                 }
 
@@ -311,7 +320,13 @@ impl HirVisit for Scan<'_> {
             HirExprKind::StructInit(literal) => {
                 for f in &literal.fields {
                     if matches!(f.value.ty, HirType::String) {
-                        self.note_store((literal.ty, f.index), &f.value);
+                        self.note_store(
+                            FieldSlot {
+                                origin: literal.ty,
+                                index: f.index,
+                            },
+                            &f.value,
+                        );
                     }
                 }
             }
@@ -466,7 +481,7 @@ mod tests {
         field_count: usize,
         ownership: OwnershipKind,
         stores: Vec<(u32, HirExpr)>,
-    ) -> (TypeId, HashSet<FieldKey>) {
+    ) -> (TypeId, HashSet<FieldSlot>) {
         let mut program = HirProgram::new();
         let class = program.push_type(class_def(field_count));
         let body = stores
@@ -485,7 +500,10 @@ mod tests {
     fn test_owned_string_fields_plain_param_store_leaves_the_field_borrowed() {
         let (class, owned) = owned_fields(1, OwnershipKind::Borrowed, vec![(0, param_value())]);
         assert!(
-            !owned.contains(&(class, 0)),
+            !owned.contains(&FieldSlot {
+                origin: class,
+                index: 0
+            }),
             "a borrowed parameter is still the caller's buffer — the field must not free it"
         );
     }
@@ -497,7 +515,7 @@ mod tests {
     fn test_owned_string_fields_own_param_store_makes_the_field_owned() {
         let (class, owned) = owned_fields(1, OwnershipKind::Owned, vec![(0, param_value())]);
         assert!(
-            owned.contains(&(class, 0)),
+            owned.contains(&FieldSlot { origin: class, index: 0 }),
             "an `own` parameter gives the buffer up, so the field holds it alone and owes a release"
         );
     }
@@ -508,7 +526,10 @@ mod tests {
     fn test_owned_string_fields_ctor_built_value_leaves_the_field_owned() {
         let (class, owned) = owned_fields(1, OwnershipKind::Borrowed, vec![(0, concat_value())]);
         assert!(
-            owned.contains(&(class, 0)),
+            owned.contains(&FieldSlot {
+                origin: class,
+                index: 0
+            }),
             "a value the constructor builds itself is a fresh buffer the field owns"
         );
     }
@@ -521,7 +542,13 @@ mod tests {
         let stores = vec![(0, param_value()), (1, param_value())];
         let (class, owned) = owned_fields(2, OwnershipKind::Owned, stores);
         assert!(
-            !owned.contains(&(class, 0)) && !owned.contains(&(class, 1)),
+            !owned.contains(&FieldSlot {
+                origin: class,
+                index: 0
+            }) && !owned.contains(&FieldSlot {
+                origin: class,
+                index: 1
+            }),
             "an `own` parameter read twice is not a sole-use producer"
         );
     }
@@ -552,8 +579,12 @@ fn main() : i32 {
             .map(|(id, _)| id)
             .expect("the analyzed program declares the exception root");
         assert!(
-            owned_string_fields(&program, &OwnedStringFacts::build(&program))
-                .contains(&(*root, EXCEPTION_MESSAGE_FIELD_INDEX)),
+            owned_string_fields(&program, &OwnedStringFacts::build(&program)).contains(
+                &FieldSlot {
+                    origin: *root,
+                    index: EXCEPTION_MESSAGE_FIELD_INDEX
+                }
+            ),
             "the message slot is the object's, whatever store wrote it"
         );
     }

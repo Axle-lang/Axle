@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirField, HirType, HirTypeDef, TypeId};
+use axle_hir::{FieldSlot, FunctionId, HirField, HirType, HirTypeDef, TypeId};
 
 use super::method_clone::{clone_method_for_instance, Instantiation};
 use super::mint::{self, TemplateShape};
@@ -347,9 +347,10 @@ impl Cut<'_> {
     fn register(&self, ctx: &mut LowerCtx, instance_id: TypeId, cloned: &ClonedMethods) {
         // Read by `synth_dtor` to free each live slot of an owning `string[]`.
         for &idx in &self.owned_string_fields {
-            ctx.program
-                .owned_string_array_fields
-                .insert((instance_id, idx));
+            ctx.program.owned_string_array_fields.insert(FieldSlot {
+                origin: instance_id,
+                index: idx,
+            });
         }
         if ctx
             .program

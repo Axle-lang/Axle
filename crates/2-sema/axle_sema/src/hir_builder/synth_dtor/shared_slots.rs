@@ -34,15 +34,11 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir::{ContainerMove, HirExpr, HirExprKind, HirLValue, HirProgram, TypeId};
+use axle_hir::{ContainerMove, FieldSlot, HirExpr, HirExprKind, HirLValue, HirProgram};
 
 use axle_hir_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
 
 use crate::hir_passes::memory::drop_insertion::CalleeReturns;
-
-/// A field key: the declaring type and the flattened field index — the
-/// `HirFieldExpr` coordinates.
-type FieldKey = (TypeId, u32);
 
 /// What one element store put into a slot.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -64,7 +60,7 @@ pub(crate) fn fields_with_shared_slots(
     program: &HirProgram,
     clean_move_ins: &CleanMoveIns,
     callees: CalleeReturns<'_>,
-) -> HashSet<FieldKey> {
+) -> HashSet<FieldSlot> {
     let mut shared = HashSet::new();
     for f in program.iter_user_functions() {
         // A collection's instantiated mutator stores its element parameter by
@@ -110,7 +106,7 @@ struct Scan<'a> {
     callees: CalleeReturns<'a>,
     own_params: HashSet<u32>,
     param_reads: HashMap<u32, usize>,
-    stores: Vec<(FieldKey, Wrote)>,
+    stores: Vec<(FieldSlot, Wrote)>,
 }
 
 impl Scan<'_> {
@@ -135,7 +131,7 @@ impl HirVisit for Scan<'_> {
                 if let HirLValue::Index { receiver, .. } = &assign.target {
                     if let HirExprKind::Field(field) = &receiver.peel_transparent().kind {
                         let wrote = self.classify(&assign.value);
-                        self.stores.push(((field.origin, field.index), wrote));
+                        self.stores.push((field.slot(), wrote));
                     }
                 }
             }

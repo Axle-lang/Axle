@@ -54,8 +54,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, FunctionId, HirFunctionKind, HirProgram, HirType,
-    HirTypeDef, LocalRole, SlotOwnership, TypeId,
+    ArrayElementCleanup, ElementOwnership, FieldSlot, FunctionId, HirFunctionKind, HirProgram,
+    HirType, HirTypeDef, LocalRole, SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
@@ -71,7 +71,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
-use super::accessor_views::{AccessorViews, FieldKey};
+use super::accessor_views::AccessorViews;
 use super::disqualifier::FieldDisqualifier;
 use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
@@ -113,22 +113,22 @@ impl<'a> FieldPlanInputs<'a> {
 /// [`HirLValue::Field`] / `HirFieldExpr` coordinates.
 #[derive(Default)]
 pub(in super::super) struct FieldPlan {
-    eligible: HashMap<(TypeId, u32), FieldRelease>,
+    eligible: HashMap<FieldSlot, FieldRelease>,
     /// The fields some function returns bare, eligible or not.
-    viewed: HashSet<FieldKey>,
+    viewed: HashSet<FieldSlot>,
 }
 
 impl FieldPlan {
     /// `true` when some function returns the field, so a call may hand a view
     /// of its buffer.
     pub(super) fn is_viewed(&self, origin: TypeId, index: u32) -> bool {
-        self.viewed.contains(&(origin, index))
+        self.viewed.contains(&FieldSlot { origin, index })
     }
 
     /// The release for a store into `(origin, index)`, or `None` when the field
     /// is not eligible.
     pub(super) fn lookup(&self, origin: TypeId, index: u32) -> Option<&FieldRelease> {
-        self.eligible.get(&(origin, index))
+        self.eligible.get(&FieldSlot { origin, index })
     }
 
     /// The eligible fields of `class`, by flattened index: the ones a
@@ -137,15 +137,15 @@ impl FieldPlan {
         let mut fields: Vec<u32> = self
             .eligible
             .keys()
-            .filter(|(holder, _)| *holder == class)
-            .map(|(_, index)| *index)
+            .filter(|slot| slot.origin == class)
+            .map(|slot| slot.index)
             .collect();
         fields.sort_unstable();
         fields
     }
 
     /// The eligible fields whose release is the enum payload teardown.
-    pub(in super::super) fn enum_payload_fields(&self) -> HashSet<FieldKey> {
+    pub(in super::super) fn enum_payload_fields(&self) -> HashSet<FieldSlot> {
         self.eligible
             .iter()
             .filter(|(_, release)| release.cleanup.is_enum_payload())
@@ -155,14 +155,14 @@ impl FieldPlan {
 
     /// The eligible fields whose release is decided by the field's type and not
     /// by a proof about the program: the object, array and string releases.
-    pub(in super::super) fn type_released_fields(&self) -> Vec<FieldKey> {
-        let mut fields: Vec<FieldKey> = self
+    pub(in super::super) fn type_released_fields(&self) -> Vec<FieldSlot> {
+        let mut fields: Vec<FieldSlot> = self
             .eligible
             .iter()
             .filter(|(_, release)| !release.cleanup.is_enum_payload())
             .map(|(key, _)| *key)
             .collect();
-        fields.sort_by_key(|(holder, index)| (holder.0, *index));
+        fields.sort_unstable();
         fields
     }
 
@@ -203,8 +203,8 @@ impl FieldPlan {
 
         // Whole-program accumulation: a field disqualified in ANY function
         // stays disqualified; a field stored in ANY function is a candidate.
-        let mut disqualified: HashSet<(TypeId, u32)> = HashSet::new();
-        let mut stored: HashSet<(TypeId, u32)> = HashSet::new();
+        let mut disqualified: HashSet<FieldSlot> = HashSet::new();
+        let mut stored: HashSet<FieldSlot> = HashSet::new();
 
         // One family per struct type: a struct some value of which has a second
         // holder carries its fields' handles to that holder.
@@ -252,9 +252,10 @@ impl FieldPlan {
         let mut eligible = HashMap::new();
 
         // The eligible fields whose release would walk their element slots.
-        let mut owned_element_fields: HashSet<(TypeId, u32)> = HashSet::new();
+        let mut owned_element_fields: HashSet<FieldSlot> = HashSet::new();
         let holders = holders.close();
-        for key @ (origin, index) in stored {
+        for key in stored {
+            let FieldSlot { origin, index } = key;
             if disqualified.contains(&key) {
                 continue;
             }
@@ -323,14 +324,14 @@ impl FieldPlan {
     fn free_bare_where_elements_moved(
         &mut self,
         inputs: FieldPlanInputs,
-        fields: &HashSet<(TypeId, u32)>,
+        fields: &HashSet<FieldSlot>,
     ) {
         let never_read = FieldElementOwners::never_read(inputs.element_proof(), fields);
-        for (origin, index) in fields {
-            if !self.is_viewed(*origin, *index) && never_read.owns_field(*origin, *index) {
+        for &FieldSlot { origin, index } in fields {
+            if !self.is_viewed(origin, index) && never_read.owns_field(origin, index) {
                 continue;
             }
-            if let Some(release) = self.eligible.get_mut(&(*origin, *index)) {
+            if let Some(release) = self.eligible.get_mut(&FieldSlot { origin, index }) {
                 release.cleanup = FieldCleanup::FreeArray(ArrayElementCleanup::None);
             }
         }
@@ -339,7 +340,7 @@ impl FieldPlan {
     /// `self` with `(origin, index)` also returned bare by some function.
     #[cfg(test)]
     pub(super) fn with_accessor_of(mut self, origin: TypeId, index: u32) -> Self {
-        self.viewed.insert((origin, index));
+        self.viewed.insert(FieldSlot { origin, index });
         self
     }
 
@@ -348,7 +349,7 @@ impl FieldPlan {
     #[cfg(test)]
     pub(super) fn admitting(origin: TypeId, index: u32, release: FieldRelease) -> Self {
         FieldPlan {
-            eligible: HashMap::from([((origin, index), release)]),
+            eligible: HashMap::from([(FieldSlot { origin, index }, release)]),
             ..Default::default()
         }
     }
@@ -382,7 +383,10 @@ fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
 
 /// Whether a `string[]` field owns its elements (stamped at instantiation).
 fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> SlotOwnership {
-    if program.owned_string_array_fields.contains(&(origin, index)) {
+    if program
+        .owned_string_array_fields
+        .contains(&FieldSlot { origin, index })
+    {
         SlotOwnership::Owned
     } else {
         SlotOwnership::Borrowed
@@ -1333,7 +1337,10 @@ mod tests {
             span: sp(),
             facts: Default::default(),
         });
-        p.owned_string_array_fields.insert((class, 0));
+        p.owned_string_array_fields.insert(FieldSlot {
+            origin: class,
+            index: 0,
+        });
         class
     }
 
@@ -1684,7 +1691,10 @@ mod tests {
     fn test_field_plan_string_field_reads_the_stamped_payload_decision() {
         let (mut p, label) = label_storing_a_concat();
         p.set_field_payloads(FieldPayloadOwnership {
-            owned_strings: HashSet::from([(label, 0)]),
+            owned_strings: HashSet::from([FieldSlot {
+                origin: label,
+                index: 0,
+            }]),
             shared_slots: HashSet::new(),
         });
         assert!(

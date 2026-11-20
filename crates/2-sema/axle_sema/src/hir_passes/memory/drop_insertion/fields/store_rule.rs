@@ -9,8 +9,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{
-    CtorDisposition, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirStmt,
-    HirStmtKind, LocalId, TypeId,
+    CtorDisposition, FieldSlot, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirStmt, HirStmtKind, LocalId, TypeId,
 };
 
 use super::decline::Decline;
@@ -40,9 +40,9 @@ pub(in super::super) enum FieldStoreRule {
         /// a base field `super(..)` may already have written.
         class: TypeId,
         /// Fields the body's top-level list has already stored.
-        stored: HashSet<(TypeId, u32)>,
+        stored: HashSet<FieldSlot>,
         /// Fields any store of `self` has reached, in whatever position.
-        reached: HashSet<(TypeId, u32)>,
+        reached: HashSet<FieldSlot>,
     },
 }
 
@@ -98,9 +98,9 @@ impl FieldStoreRule {
                     // `stored` tracks this object's `zero_init` fields; another
                     // object's store must not count (see `NotSelfReceiver`).
                     Err(Decline::NotSelfReceiver)
-                } else if stored.contains(&(origin, index)) {
+                } else if stored.contains(&FieldSlot { origin, index }) {
                     Ok(())
-                } else if origin != *class || reached.contains(&(origin, index)) {
+                } else if origin != *class || reached.contains(&FieldSlot { origin, index }) {
                     Err(Decline::EarlierWriteUnplaced)
                 } else {
                     Err(Decline::FirstStore)
@@ -135,9 +135,9 @@ impl FieldStoreRule {
                 if !matches!(receiver.kind, HirExprKind::SelfExpr) {
                     return;
                 }
-                reached.insert((origin, index));
+                reached.insert(FieldSlot { origin, index });
                 if straight_line {
-                    stored.insert((origin, index));
+                    stored.insert(FieldSlot { origin, index });
                 }
             }
         }

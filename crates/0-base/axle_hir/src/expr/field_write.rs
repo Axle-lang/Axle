@@ -8,6 +8,7 @@
 
 use crate::expr::{ExprWrite, HirExpr, HirLValue, MutationRef};
 use crate::ids::TypeId;
+use crate::FieldSlot;
 
 /// One write to a field of an object, as the node spells it.
 #[derive(Debug, Clone, Copy)]
@@ -23,6 +24,16 @@ pub struct FieldWrite<'a> {
     /// new content is not an operand — a compound update, a `++`, or an address
     /// taken, after which anything may be written through it.
     pub stored: Option<&'a HirExpr>,
+}
+
+impl FieldWrite<'_> {
+    /// The storage this write fills.
+    pub fn slot(&self) -> FieldSlot {
+        FieldSlot {
+            origin: self.origin,
+            index: self.index,
+        }
+    }
 }
 
 impl HirExpr {

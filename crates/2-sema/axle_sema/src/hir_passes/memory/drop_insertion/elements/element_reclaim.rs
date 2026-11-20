@@ -34,8 +34,8 @@ use axle_common::OwnershipKind;
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, ElementOwnership, HirFunction, HirFunctionKind, HirProgram,
-    HirType, HirTypeDef, LocalId, TypeId,
+    ArrayElementCleanup, ArraySize, ElementOwnership, FieldSlot, HirFunction, HirFunctionKind,
+    HirProgram, HirType, HirTypeDef, LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
@@ -67,7 +67,7 @@ pub(in super::super) struct ElementProofInputs<'a> {
 /// The `T[]` fields of the program whose element slots are written, never read.
 #[derive(Default)]
 pub(in super::super) struct FieldElementOwners {
-    owners: HashSet<(TypeId, u32)>,
+    owners: HashSet<FieldSlot>,
 }
 
 impl FieldElementOwners {
@@ -90,14 +90,14 @@ impl FieldElementOwners {
     /// moved out, and only that field may keep its element walk.
     pub(in super::super) fn never_read(
         inputs: ElementProofInputs,
-        fields: &HashSet<(TypeId, u32)>,
+        fields: &HashSet<FieldSlot>,
     ) -> Self {
         Self::prove(inputs, fields, ReadPolicy::Strict)
     }
 
     fn prove(
         inputs: ElementProofInputs,
-        fields: &HashSet<(TypeId, u32)>,
+        fields: &HashSet<FieldSlot>,
         read_policy: ReadPolicy,
     ) -> Self {
         let ElementProofInputs {
@@ -114,9 +114,9 @@ impl FieldElementOwners {
         let inert = inert_value_types(program);
         let candidates: HashSet<Place> = fields
             .iter()
-            .map(|(origin, index)| Place::Field {
-                origin: *origin,
-                index: *index,
+            .map(|slot| Place::Field {
+                origin: slot.origin,
+                index: slot.index,
             })
             .collect();
         let mut rejected: HashSet<Place> = HashSet::new();
@@ -180,7 +180,7 @@ impl FieldElementOwners {
                 .into_iter()
                 .filter(|place| !rejected.contains(place))
                 .filter_map(|place| match place {
-                    Place::Field { origin, index } => Some((origin, index)),
+                    Place::Field { origin, index } => Some(FieldSlot { origin, index }),
                     Place::Local(_) => None,
                 })
                 .collect(),
@@ -190,7 +190,7 @@ impl FieldElementOwners {
     /// `true` when a store into `origin`'s field `index` may release the object
     /// it displaces.
     pub(in super::super) fn owns_field(&self, origin: TypeId, index: u32) -> bool {
-        self.owners.contains(&(origin, index))
+        self.owners.contains(&FieldSlot { origin, index })
     }
 }
 
@@ -282,7 +282,7 @@ impl LocalElementOwners {
 /// A class that merely **has** a base is a different case: its own fields (past
 /// the inherited prefix) are reached only through it or its subclasses, and
 /// there are none, so the key is unique. Its inherited prefix stays out.
-fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<(TypeId, u32)> {
+fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<FieldSlot> {
     let bases: HashSet<TypeId> = program
         .types
         .iter()
@@ -334,7 +334,10 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
                 cleanup,
                 ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
             ) {
-                out.insert((*tid, index as u32));
+                out.insert(FieldSlot {
+                    origin: *tid,
+                    index: index as u32,
+                });
             }
         }
     }

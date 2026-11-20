@@ -14,8 +14,8 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    CrateId, ElementOwnership, HirBlock, HirExpr, HirExprKind, HirField, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
+    CrateId, ElementOwnership, FieldSlot, HirBlock, HirExpr, HirExprKind, HirField, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
 use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
@@ -54,9 +54,9 @@ pub(super) struct DtorFacts<'a> {
     /// routes through `DtorThenFree`.
     pub(super) all_dtors: &'a HashSet<TypeId>,
     /// `(class, field)` of every collection backing array whose elements it owns.
-    pub(super) owned_string: &'a HashSet<(TypeId, u32)>,
+    pub(super) owned_string: &'a HashSet<FieldSlot>,
     /// `(class, field)` of every `string` field whose allocation it owns.
-    pub(super) owned_strings: &'a HashSet<(TypeId, u32)>,
+    pub(super) owned_strings: &'a HashSet<FieldSlot>,
     /// Every type that names a trait: a `dyn Trait[]` field releases its slots
     /// through the trait's run-time dispatch, so its element type must be read
     /// as a trait and not as an opaque `User`.
@@ -64,7 +64,7 @@ pub(super) struct DtorFacts<'a> {
     /// `(class, field)` of every `T[]` field some store fills with a value that
     /// is not a unique owner: its objects may also sit in another owner's slot,
     /// so the destructor must not release them.
-    pub(super) shared_slots: &'a HashSet<(TypeId, u32)>,
+    pub(super) shared_slots: &'a HashSet<FieldSlot>,
     /// The program's type table and stdlib handle set, so an element cleanup
     /// tells a heap class from an inline struct/enum or a handle.
     pub(super) types: &'a [(TypeId, HirTypeDef)],
@@ -90,7 +90,10 @@ impl DtorFacts<'_> {
             .enumerate()
             .skip(own_from)
             .filter_map(|(i, f)| {
-                let key = (tid, i as u32);
+                let key = FieldSlot {
+                    origin: tid,
+                    index: i as u32,
+                };
                 let strings = if self.owned_string.contains(&key) {
                     SlotOwnership::Owned
                 } else {
