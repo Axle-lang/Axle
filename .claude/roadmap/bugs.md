@@ -1228,3 +1228,22 @@ le champ rendu pointe dans un cadre mort. Il faut décider d'abord (`@arch` / `@
 
 **Garde** : les trois échantillons équilibrés en `-O 0` comme en `-O 2`, plus un échantillon où le
 porteur serait candidat à la pile et le champ rendu lu après le retour (ASan ou compteur).
+
+### §775 — Trois refus silencieux ou non prouvés dans `drop_insertion` : fuite ou lecture non démontrée 🟢
+
+1. `reclaim/store_generation.rs` `pass_release_to` : `withdraw(src)` puis `claim(target, plan)` refusé
+   retourne sans verdict ; le stockage perd son libérateur (fuite) et l'appelant classe `HandedOn`
+   ou `Abandoned` sans le savoir.
+2. `decision/sites.rs` `AllocationSite::residual` : un site écrit dans un nom de paramètre
+   (`InPlace::WrittenIntoParameter`) est décidé `Confined` quelle que soit l'escape estampillée ;
+   à prouver contre `bindings/caller_owned_params`.
+3. `reclaim/store_generation.rs` appelle `reclaim_reassigned_local` avec `StoreSite::Statement`
+   aussi pour la queue d'un bloc-valeur (`walk/rewrite.rs`) ; la garde de `rearm_site` ne regarde
+   que les numéros de portée, et `alias_handoff` suppose un statement du bloc du nom.
+4. `walk/site_decision.rs` : un tampon de tableau déplacé par un chemin que `moved_out` ne voit pas
+   est classé `Confined` (à comparer à `walk/exit_value.rs`).
+
+**Garde** : un échantillon par point sous `AXLE_OWNERSHIP_AUDIT=1` et `--alloc-stats`.
+
+**Sévérité** : 🟢 pour 1, 🟡 à établir pour 2 à 4 (le premier cas fuit, les autres ne sont pas
+démontrés).

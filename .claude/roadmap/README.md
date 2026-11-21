@@ -65,10 +65,13 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§770` | Une `async fn` annulée fuit la valeur dont un membre se sépare par une affectation après la suspension | [`bugs.md`](bugs.md) |
 | `§773` | Un littéral de struct qui prend un champ et en porte un autre ne libère pas le premier | [`bugs.md`](bugs.md) |
 | `§772` | Un accesseur qui rend un champ de son receveur fait fuir le receveur en `-O 0` | [`bugs.md`](bugs.md) |
+| `§775` | Trois refus silencieux ou non prouvés dans `drop_insertion` : fuite ou lecture non démontrée | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
 | `§716` | Les décideurs de stockage encore hors du centre (reste du lot D) | [`refactor.md`](refactor.md) |
 | `§753` | Le nettoyage de la revue du diff de `fix/ledger-sweep` n'est pas fini | [`refactor.md`](refactor.md) |
+| `§792` | Ce que la revue de `hir_checks`, `codegen`, `lint` et `cli/tests` a laissé | [`refactor.md`](refactor.md) |
+| `§798` | Ce que la lecture HIR/IR de blockland a laissé : `-O1`, TBAA de l'en-tête, `huge_free`, `unzeroed_alloc`, appels non liés, emplacement de retour (`§798`–`§803`) | [`perf.md`](perf.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |
@@ -445,7 +448,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§634` | Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts | [`tooling.md`](tooling.md) |
 | `§771` | Le test réseau du port fermé échoue quand un autre test reprend le port | [`tooling.md`](tooling.md) |
 | `§635` | Le démontage d'un `T[N]` de structs émet une instruction par case, sans plafond | [`refactor.md`](refactor.md) |
-| `§636` | « L'appel prête le tableau entier » est décidé deux fois dans `drop_insertion` | [`refactor.md`](refactor.md) |
+| `§780` | Les deux marches d'apparitions d'`elements/` portent chacune leur table de lignes | [`refactor.md`](refactor.md) |
+| `§781` | `clean_move_in_locals` est re-dérivé par trois lecteurs de `drop_insertion` | [`refactor.md`](refactor.md) |
 | `§638` | Les noyaux vectoriels `sinf` / `cosf` sont proposés sans regarder l'architecture de la cible | [`refactor.md`](refactor.md) |
 | `§639` | `copy` d'une chaîne partage la source en silence quand le builtin de clonage manque | [`refactor.md`](refactor.md) |
 | `§648` | Le choix d'abaissement d'un appel vit dans l'ordre d'une chaîne `if let` du codegen | [`refactor.md`](refactor.md) |

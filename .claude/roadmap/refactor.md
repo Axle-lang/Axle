@@ -2438,29 +2438,6 @@ lire le nombre d'appels au destructeur dans `--emit=llvm-raw`.
 
 **Taille** : S.
 
-### §636 — « L'appel prête le tableau entier » est décidé deux fois dans `drop_insertion` 🟡
-
-`Disqualifier::lends_the_whole_array` (`elem_disqualifier.rs`) et
-`OwnershipScan::lends_the_whole_array` (`reclaim_lends.rs`) posent les trois mêmes conditions :
-l'argument nomme un candidat, ses cases tiennent des valeurs (`slots_hold_values`), l'appelé ne
-garde pas l'argument (`retains_arg`). Les deux marches doivent rester d'accord : une condition
-ajoutée d'un seul côté laisse la preuve d'éléments et la preuve de récupération conclure
-différemment sur le même tableau.
-
-**Repro** : aucun symptôme aujourd'hui ; les deux corps sont identiques à la source du candidat près.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`,
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/reclaim_lends.rs`.
-
-**Pistes** : une méthode sur `CalleeReturns` (qui tient déjà `facts` et `retains_arg`) prenant
-l'argument, la cible et la position ; chaque marche ne garde que « cet argument est-il un de mes
-candidats ».
-
-**Garde** : les tests de `elem_ownership` et de `reclaim_proof`, plus un test par marche sur un
-tableau de structs prêté.
-
-**Taille** : S.
-
 ### §638 — Les noyaux vectoriels `sinf` / `cosf` sont proposés sans regarder l'architecture de la cible 🟠
 
 `Compiler::vector_kernels` répond `Folded` dès que l'optimiseur tourne, que la cible est l'hôte et
@@ -2677,7 +2654,6 @@ alors que `x` est obligatoire.
 | Constat | Où | Piste |
 |---|---|---|
 | « les locaux qu'un motif de `for` lie » écrit à la main | `place/storage_names.rs`, `handle_flow/walk/control.rs` (`pattern_locals`), `loop_arena_scope/annotate.rs`, `licm/invariance.rs`, `loop_invariant_divisor.rs`, `branch_outline/region.rs`, `gather_prefetch/declared.rs`, `relational/graph/cfg/stmt.rs` | `HirForPattern::locals() -> &[LocalId]` |
-| `arg_is_moved(ownership, target, i)` ne fait que renommer `ownership.retains_arg(target, i)` | `ownership/reclaim.rs` | l'appeler directement, et porter la doc sur `retains_arg` |
 | trois reconnaisseurs de la racine d'une place, aux contrats différents (profondeur, `SelfExpr`) | `place/root.rs`, `place/receiver.rs`, `StorageName::root_of` | dire dans chaque doc en quoi il diffère des deux autres |
 | des identifiants en `u32` nu | `PlaceRoot::Local(u32)`, `RootBinding::{Param, Local}(u32)` | `LocalId`, `ParamId` |
 | un bras `_ =>` sur `HirTypeDef` | `ownership/retention.rs`, `build` | nommer les variantes |
@@ -2776,6 +2752,9 @@ présent à `ceee8feca` :
 |---|---|---|
 | `synth_dtor` | `CleanMoveIns` calculé avant et après les inliners (les verdicts d'appel, eux, passent par `ProgramCallees::before_teardown_walks` et `drop_insertion` refuse un raffinement qui en perd un) | une estampille lue, ou une vérification d'accord sur le corpus |
 | `bindings/` | tests unitaires absents pour `departing.rs`, `caller_owned_params.rs`, `flag_in_place.rs`, `result_names.rs`, `owner_set.rs`, `flag_statements.rs` ; `departing.rs` et `flag_candidates/scan.rs` près du plafond | un test par fichier vu rouge, `BeyondUse` et `verdict` dans leurs fichiers |
+| `launch_result/proofs.rs`, `result_alias.rs`, `drop_insertion/bindings/call_moves.rs`, `hir_checks/concurrency/async_check/lent_launch.rs`, `escape/handover/fate.rs`, `async_lowering/mod.rs` | `result_may_borrow_arguments(ty, hands_over: bool)` : un `bool` positionnel (CONV-015) lu par six sites dans quatre lots | une enum `HandsOver::{Yes, No}` au prédicat, les six appels changés ensemble |
+| `reclaim.rs`, `clean_move_ins.rs`, `drop_insertion/{bindings/sole_use_temps,elements/elem_ownership,fields/disqualifier}.rs`, `synth_dtor/shared_slots.rs` | `is_safe_move_in(.., &HashSet<u32>)`, `CleanMoveIns` et `FreshTemps::is_sole_use_fresh(u32)` portent des ids de locaux nus (CONV-016) | `HashSet<LocalId>` et `is_sole_use_fresh(LocalId)`, implémenteurs de `FreshTemps` compris |
+| `drop_insertion/bindings/value_positions.rs` (`kept_argument_kind`) | re-demande `holders_of` après `CallMoves::keeps_argument` pour choisir `Container` ou `OwnParam` : la sortie vers un conteneur est décidée par deux prédicats | une méthode `OwnershipFacts::departure_of(..)` consommée par `CallMoves`, `value_positions` et les visiteurs d'échappement |
 | divers | les S3 restants de `report1`/`report3` (vocabulaire « departure », en-têtes `//!` de 30+ lignes, noms) | au fil des passages |
 
 Les rapports de la revue ne sont pas versionnés ; ce tableau est la liste de travail.
@@ -2783,3 +2762,64 @@ Les rapports de la revue ne sont pas versionnés ; ce tableau est la liste de tr
 **Garde** : `axle_internal_lint`, `check_release_filed_through_one_door.sh`, et la passe complète.
 
 **Taille** : M.
+
+## §792. Ce que la revue de `hir_checks`, `codegen`, `lint` et `cli/tests` a laissé 🟡
+
+Constats vérifiés présents, non corrigés dans le même lot :
+
+| Zone | Constat | Correctif visé |
+|---|---|---|
+| `hir_checks/flow/assignment_flow.rs`, `ownership/closeable_check/flow/expressions.rs`, `ownership/place_aliases.rs` | un bloc `async { }` est lu de trois façons : affectations comptées comme certaines (E0010), relâchement indulgent (closeable), `Straight` (alias de places) | une lecture unique portée par `AssignmentFacts` ; la lecture « s'exécute sur une autre tâche » est la plus stricte pour E0010 et change ce qui est accepté, à mesurer sur le corpus |
+| `closeable_check/release.rs` (`ReleaseRules::handed_over_by`) et `ownership/flow/walk/expr.rs` (`hand_off`) | la règle « quels opérandes cette expression cède » est écrite deux fois | une méthode d'`axle_hir` à côté de `expr/hand_off.rs`, lue par les deux |
+| `HirLocal::static_buf_count` (`axle_hir_facts/src/place/counts.rs`) | la règle « jamais lu brut » n'a aucune porte mécanique : le champ reste `pub` | une passe d'`axle_internal_lint` qui refuse la lecture du champ hors de `counts.rs`, avec fixture rejetée et acceptée |
+| `hir_checks/flow/definite_assignment` | `x += 1` sur un local non assigné le définit sans lecture : `let x : i32; x += 1; return x;` est accepté | refuser la lecture implicite d'un `Compound` / `IncDec`, ou documenter l'acceptation ; échantillon `compile_fail` |
+| `hir_codegen/loops/range/latch.rs` (`StepFlags::within`, `LatchOverflow::of`) | codegen compose nsw/nuw à partir de trois estampilles et d'une enum locale | sema estampille les drapeaux du pas sur la méta de boucle, à côté de `inclusive_step` ; le tableau de `codegen/lowering/loops.md` passe à la page des estampilles |
+| `crates/6-tools/axle_cli/tests/*.rs` | six binaires de test incluent `integration/scratch.rs` en entier, avec des `#[allow(dead_code)]`, pour `unique_nonce` seul | un fichier de support minimal que tous incluent |
+| `axle_mcp/src/introspect/own.rs` (`owns_storage`) | re-dérive le cas « tampon promu en ligne » depuis l'init du `let` ; `HirLocal::owns_heap_storage` n'existe plus et le champ brut est fermé par `BufferCounts` | une méthode dans `axle_hir_facts::place::counts` (`names_heap_storage` et pas de décompte de confiance), appelée par `own.rs` ; test `axle_own` avec un tampon promu qui n'est pas l'init directe d'un `let` |
+
+**Garde** : `axle_internal_lint` pour la porte du champ ; un échantillon par comportement changé.
+
+**Taille** : M.
+
+### §780 — Les deux marches d'apparitions d'`elements/` portent chacune leur table de lignes 🟡
+
+`elem_disqualifier.rs` (démontage) et `reclaim_proof.rs` (récupération) décident chacune
+`element_store`, `element_read`, la lecture de `arr.length`, `note_discarded_store` et l'unicité de
+l'objet rangé (`stores_fresh_object` contre `moves_in_unique_object` / `is_fresh_buffer`). Seuls le
+prêt du tableau entier (`CalleeReturns::lends_buffer_of`) et la liste des genres sans ligne
+(`unrowed_kinds.rs`) sont écrits une fois. Les deux preuves sont volontairement inégales (la seconde
+refuse un second nom, une projection qui nomme du stockage), donc la table commune doit être
+générique sur la clé du candidat (`LocalId` contre `Place`) et porter l'écart comme une donnée.
+
+**Repro** : aucun symptôme ; une ligne ajoutée d'un seul côté laisse les deux preuves conclure
+différemment sur le même tableau.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`,
+`elements/reclaim_proof.rs`.
+
+**Garde** : les tests de `elem_ownership` et de `reclaim_proof`, plus un test par ligne partagée vu
+rouge sans elle.
+
+**Taille** : M.
+
+### §781 — `clean_move_in_locals` est re-dérivé par trois lecteurs de `drop_insertion` 🟡
+
+`LocalElementOwners::of` (`elements/element_reclaim.rs`), `owned_array_producers.rs` et
+`unique_array_params.rs` (`with_element_facts`) rappellent `clean_move_in_locals(f, ..)` et re-marchent
+le corps, alors que `CleanMoveIns` annonce que chaque lecteur lit sa table. Le tableau est construit
+dans `program/program_facts.rs` après `OwnedArrayProducers::compute` et `UniqueArrayParams::compute` :
+il faut le construire avant, le faire porter par `OwnedArrayInputs` et par les entrées de
+`walk/for_function.rs`, puis lire `in_body(f)`. Les mêmes ensembles `own_params` et `FrameFacts` sont
+construits deux fois dans `element_reclaim.rs`. À vérifier : la table est calculée sur le corps avant
+toute réécriture, `walk/for_function.rs` lit le corps au moment de la marche.
+
+**Repro** : aucun symptôme ; le coût est un re-parcours par corps et par appelant.
+
+**Où** : `elements/element_reclaim.rs`, `elements/owned_array_producers.rs`,
+`elements/unique_array_params.rs`, `program/program_facts.rs`, `walk/for_function.rs`, tous sous
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/`.
+
+**Garde** : le balayage `alloc_balanced` et les tests de `element_reclaim` (un corps réécrit entre la
+construction de la table et la marche ne doit pas changer le verdict).
+
+**Taille** : S.
