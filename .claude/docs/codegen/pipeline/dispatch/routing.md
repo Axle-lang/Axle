@@ -252,9 +252,9 @@ bounds-checked lookup: an id the program does not hold answers `None` and falls
 through to the normal call path.
 
 The `intrinsic` field is stamped by sema's `intrinsic_lowering`. When
-`Some(kind)`, it routes to `ops::float_intrinsic`, which emits `@llvm.<op>.f64`
-(`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) on the single `f64` argument
-instead of a `call @<sym>` into libm — one native `sqrtsd` / `vroundsd` in the
+`Some(kind)`, it routes to `ops::float_intrinsic`, which emits `@llvm.<stem>.f<width>`
+(`sqrt` / `fabs` / `floor` / `ceil` / `trunc` on `f64`, `floor` / `ceil` on
+`f32`) on the single float argument instead of a `call @<sym>` into libm — one native `sqrtsd` / `vroundsd` in the
 hot loop. Codegen reads the stamped fact, never the symbol name (CONV-001).
 
 ### Atomic-cell redirect

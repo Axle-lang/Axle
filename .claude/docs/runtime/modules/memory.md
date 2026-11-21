@@ -225,11 +225,13 @@ See [`../../overview/introspection.md`](../../overview/introspection.md).
 
 ## Limits
 
-- **`frame_pool` and the arena are invisible to `--alloc-stats`.** The redirect
-  renames module-level declarations; an allocation Rust code performs *inside*
-  the staticlib makes no such call. The arena's chunks, `Shared<T>`'s blocks,
-  the frame pool's argument blocks and frames, and task stacks are out of its
-  reach; a program made only of them reports `allocs=0`.
+- **`frame_pool` and the arena are invisible to `--alloc-stats` as allocators.**
+  The redirect renames module-level declarations; an allocation Rust code
+  performs *inside* the staticlib makes no such call. What the runtime *releases*
+  of a block the module allocated (a coroutine frame's owned slot, a join's
+  children buffer) is counted through `module_release`. The arena's chunks, `Shared<T>`'s
+  blocks, the frame pool's argument blocks and frames, and task stacks are out
+  of the allocator counters' reach; a program made only of them reports `allocs=0`.
 - **The huge tier is Linux-only.** Every other platform, and every
   under-pressure fallback, returns a libc pointer, which is why release
   consults the mapping registry.

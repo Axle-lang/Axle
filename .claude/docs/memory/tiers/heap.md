@@ -76,7 +76,7 @@ The overflow guard is never elided on the strength of non-negativity: non-negati
 | `CountBound` | Held by | Discharges the trap when |
 |---|---|---|
 | `Unproven` | any count nothing was proven about, and every un-run analysis | never — the cost of not knowing is two intrinsics and a branch |
-| `Ceiling(hi)` | `new_array`, from the `CountCeiling` that `array_count_check_downgrade` stamped on the allocation from the interval `range` recorded for the count node (a node-id-keyed table is never read by codegen) | `hi x sizeof(elem) + header` fits, decided by the same `checked_mul` / `checked_add` on the same element size the request is built from, and only when that size is statically known to the HIR |
+| `AtMost(hi)` | `new_array`, from the `CountCeiling` that `array_count_check_downgrade` stamped on the allocation from the interval `range` recorded for the count node (a node-id-keyed table is never read by codegen) | `hi x sizeof(elem) + header` fits, decided by the same `checked_mul` / `checked_add` on the same element size the request is built from, and only when that size is statically known to the HIR |
 | `HeaderRoundTrip` | the teardown (`array_free::free_dynamic_array_buffer`), whose count is a capacity read back out of a live header | always — the header holds that capacity because an allocation put it there, and that allocation computed this same total through this same function and trapped rather than wrap |
 
 A constant count folds through `checked_mul` / `checked_add` ahead of all three: LLVM rejects `mul` / `add` constant *expressions* in bitcode, so a const-count allocation must not emit one.

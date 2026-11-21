@@ -135,7 +135,7 @@ once and a site that allocates three times per iteration are the same stamp.
 
 `axle build --alloc-stats` closes that. The build redirects the **linked**
 module's allocator declarations onto counting stand-ins in
-`axle_runtime::alloc_stats`, which print at exit. Ten allocator entries, not four:
+`axle_runtime::alloc_stats`, which print at exit. Twelve allocator entries, not four:
 
 - the libc `malloc` / `calloc` / `realloc` / `free`;
 - the huge tier's sized trio (`__axle_runtime_huge_alloc` / `_huge_calloc` /
@@ -147,7 +147,9 @@ module's allocator declarations onto counting stand-ins in
   (`axle_string_free`), which releases from inside the staticlib. A string
   release is counted only for a buffer the pool shim handed out, so a string the
   runtime built itself is counted at neither end and the tally never holds a
-  release with no allocation behind it.
+  release with no allocation behind it;
+- the exception free (`axle_exception_free`), the release of an object the
+  module `malloc`ed and the runtime hands back.
 
 Past the redirect, the runtime's own releases of a block the module allocated
 (a task's owned result or string result, an owned coroutine-frame slot, a join's
@@ -174,7 +176,7 @@ __axle_exit                                            -> tally writer
   v  at exit: "axle-alloc-stats: allocs=... hist ..."
 ```
 
-An eleventh row is in the table and is not an allocator: `__axle_exit`, swapped for
+The table's last row is not an allocator: `__axle_exit`, swapped for
 the entry that writes the tally. Deciding that at compile time is what lets the
 linker discard the reporter — and the formatting and panic path behind it —
 from a build that did not ask to be measured, so `--alloc-stats` off is

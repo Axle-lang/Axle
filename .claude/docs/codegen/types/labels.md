@@ -190,9 +190,10 @@ lowering site:
   `.v<lanes><lane>` mangling lives once, in
   `axle_codegen_kernel::module::vector_intrinsic_symbol(stem, lanes, lane)`,
   which each factory delegates to — the vector twin of the integer rule above.
-- **Fixed-type and dual-type factories** — `ll_float_unary_intrinsic(op)` names
-  a unary `f64` math intrinsic, `llvm.<op>.f64`, with `op` one of `sqrt`,
-  `fabs`, `floor`, `ceil` or `trunc`. The saturating float→int pair
+- **Fixed-type and dual-type factories** — `ll_float_unary_intrinsic(stem, width)`
+  names a unary float math intrinsic, `llvm.<stem>.f<width>`, with `stem` one of
+  `sqrt`, `fabs`, `floor`, `ceil` or `trunc` on `f64`, plus the `f32` pair
+  `floor` / `ceil` (`.f32`). The saturating float→int pair
   (`ll_fptosi_sat_intrinsic` / `ll_fptoui_sat_intrinsic`) mangles two types into
   one name (`llvm.fptosi.sat.i32.f64`), a shape no other intrinsic shares, so
   each keeps its own body.

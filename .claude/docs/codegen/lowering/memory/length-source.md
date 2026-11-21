@@ -89,10 +89,10 @@ can never silently disagree over a loop.
 
 ## Dynamic and static element counts in the type
 
-For `T[N]`, a `T[N]` filled with a value, and `new T[N]` locals, the count comes
-from `HirLocal::static_buf_count`. Codegen then emits the typed `[N x T] [0, i]`
-GEP rather than the flat `T [i]` shape, which keeps SCEV on the `i64` induction
-path. The layout helpers live under `hir_codegen/aggregates/array/`.
+For `T[N]`, a `T[N]` filled with a value, and `new T[N]` locals, the count is
+stamped on `HirLocal::static_buf_count`. Sema reads it through `BufferCounts`
+(`axle_hir_facts::place::counts`) for its length and bounds proofs; codegen does
+not read the field. The layout helpers live under `hir_codegen/aggregates/array/`.
 `hir_codegen/types/array_storage.rs` is a different table: it widens the `Bool`
 element between `i8` and `i1`.
 

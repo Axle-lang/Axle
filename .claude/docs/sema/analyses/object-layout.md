@@ -76,9 +76,11 @@ Through one reader, `read::class::inlined_child` (called directly, or through
 
 An arena child folded into its parent registers no finalizer: `field_inline` clears it on the constructing node (`field_inline/fold.rs`), so the assignment path constructs the sub-object from the node as it stands. The same fold replaces every `Free`, `DropOwnedObject` and `DropTraitObject` over an inlined field (`HirStmtKind::released_object`) with an empty block, in a body and in an unwind-cleanup list alike (a constructor that raises after writing a folded child replays `drop self.f` on its unwind edge); codegen never skips one, it refuses.
 
-> **Unverified:** that a constructor's arguments are evaluated before the storage
-> is zeroed. `alloc::heap::construct_into` confirms the order zero-init, RTTI
-> tag, constructor, but not the argument order.
+A constructor's arguments are evaluated before the storage is obtained and
+zeroed: `alloc::heap::lower_alloc` runs `evaluate_ctor_args`, then
+`allocate_storage`, then `construct_into` (zero-init, RTTI tag, constructor).
+An argument that reads the object being built, or that raises, therefore never
+sees the cleared block.
 
 ### The gate
 

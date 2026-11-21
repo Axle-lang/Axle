@@ -1,6 +1,6 @@
 # Async lowering — `async fn` → coroutine state machine
 
-`hir_passes/concurrency/async_lowering/{mod,normalize,frame,frame_release,rewrite,extract,release_nulling}.rs` and `segments/`
+`hir_passes/concurrency/async_lowering/{mod,normalize,frame,frame_release,rewrite,extract,release_nulling,flag_classes,departure_hoist}.rs` and `segments/`
 — the transform that turns an `async fn` into a coroutine state machine. An
 `async fn` must return to its caller at each `await` and resume later, so its
 locals cannot live on the native stack. This pass moves them into a heap frame

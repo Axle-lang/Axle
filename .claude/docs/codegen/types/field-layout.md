@@ -89,8 +89,10 @@ consult it:
 - `mem::field` returns the GEP instead of loading through it, because a class
   value *is* its address, so a sub-object's value is its address in the parent;
 - the assignment path constructs into that GEP instead of allocating;
-- the drop statements for such a field (`alloc/free.rs`) emit nothing, because a
-  sub-object goes away with its parent.
+- the drop statements for such a field are deleted upstream by `field_inline`,
+  because a sub-object goes away with its parent; a release that still reaches
+  `alloc/free.rs` is an internal error (`read::place::refuse_inlined_release`),
+  since lowering it would hand the allocator an interior pointer.
 
 The set is per program and user-only. Stdlib types, throwables, async frames,
 `extern "C"` types and anything in a class hierarchy are excluded. An absent entry
