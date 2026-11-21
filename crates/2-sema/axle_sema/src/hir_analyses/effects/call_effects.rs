@@ -2,13 +2,10 @@
 //!
 //! Mirrors the facts codegen reads at a `Call` node onto the node itself
 //! (`HirCallExpr.effect`), so codegen reads the field instead of an
-//! external `HirNodeId`-keyed program map or re-deriving the fact. Three
-//! facts are stamped on calls, and one on each `try`:
+//! external `HirNodeId`-keyed program map or re-deriving the fact. Two
+//! facts are stamped on calls, and one on each `try` (a call's
+//! `tail_position` is stamped by `tail_call`):
 //!
-//! - `tail_position`: copied from `tail_call`'s site set (the program map
-//!   stays the source of truth; this is its read-side projection). Stamped
-//!   both ways, so the rerun after the analyses-phase rewrites clears a `Tail`
-//!   the fresh set no longer holds.
 //! - `preserves_caller_locals`: whether the call can be reasoned about as
 //!   alias-free, so codegen keeps its load / heap-pointer caches across
 //!   it. A non-throwing `Function` target with all-by-value-scalar args, a
@@ -28,9 +25,8 @@
 //!   each one — a raise belongs to the innermost open `try`, and what a `try`
 //!   does not cover is what it passes to the next one out.
 //!
-//! Entry invariant: `error_numbering`, `tail_call::compute` and
-//! `may_throw::compute` have run (`HirProgram::errors`, `tail_call_sites`
-//! and every `HirFunction::escapes` populated). Exit
+//! Entry invariant: `error_numbering` and `may_throw::compute` have run
+//! (`HirProgram::errors` and every `HirFunction::escapes` populated). Exit
 //! invariant: every `Call` carries its final `effect` and every `try` its
 //! `rethrow` verdict.
 
@@ -39,15 +35,15 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     CallerBuffers, ErrorMask, ErrorRanks, FunctionId, HirCallTarget, HirCatchClause, HirExpr,
-    HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, MethodId,
-    Rethrow, TailPosition, TypeId,
+    HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, MethodId, Rethrow,
+    TypeId,
 };
 
 use super::call_effects_tables::{catch_ranks, handle_ctors, inherited_ctors};
 
 mod caches;
 
-/// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on every
+/// Stamp `effect.preserves_caller_locals` and `effect.caller_buffers` on every
 /// call, and `rethrow` on every `try`.
 pub(crate) fn run(program: &mut HirProgram) {
     let callees: HashMap<FunctionId, ErrorMask> = program
@@ -68,7 +64,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         .map(|f| f.id)
         .collect();
     let mut pass = CallEffectPass {
-        tail_sites: &program.tail_call_sites,
         callees: &callees,
         writes_nothing: &writes_nothing,
         moves_no_buffer: &moves_no_buffer,
@@ -85,7 +80,6 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 struct CallEffectPass<'a> {
-    tail_sites: &'a HashSet<HirNodeId>,
     callees: &'a HashMap<FunctionId, ErrorMask>,
     /// The functions whose write summary is `Nothing`: a call to one cannot
     /// store through any argument, whatever its type.
@@ -360,17 +354,10 @@ impl HirVisitMut for CallEffectPass<'_> {
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        let id = expr.id;
         if let Some(raised) = self.raised_by_expression(expr) {
             self.raises(&raised);
         }
         if let HirExprKind::Call(call) = &mut expr.kind {
-            let tail = if self.tail_sites.contains(&id) {
-                TailPosition::Tail
-            } else {
-                TailPosition::No
-            };
-            call.effect.set_tail_position(tail);
             let preserves = self.preserves_caller_locals(&call.target, &call.args);
             call.effect.set_preserves_caller_locals(preserves);
             // Read only past a call that disturbs the caller's locals, so a
@@ -392,8 +379,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir::{
-        CallEffect, HirCallExpr, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp,
-        VectorShape,
+        HirNodeId, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp, VectorShape,
     };
 
     use crate::tests::{analyze_code, user_fn};
@@ -651,33 +637,10 @@ fn f(mut c : Counter, mut a : i32[], mut h : Holder) : i32 {
         ));
     }
 
-    fn call_expr(node: u32) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(node),
-            Span::dummy(),
-            HirType::I64,
-            HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(FunctionId::new(1)),
-                args: vec![],
-                callee_span: Span::dummy(),
-                effect: CallEffect::default(),
-            }),
-        )
-    }
-
-    fn stamped_tail(e: &HirExpr) -> TailPosition {
-        match &e.kind {
-            HirExprKind::Call(c) => c.effect.tail_position,
-            _ => panic!("expected Call"),
-        }
-    }
-
-    /// Every table the pass reads, empty — what the tail-stamp tests need, since
-    /// a call with no resolvable callee classifies conservatively without
-    /// reading any of it.
+    /// Every table the pass reads, empty: a call with no resolvable callee
+    /// classifies conservatively without reading any of it.
     #[derive(Default)]
     struct EmptyTables {
-        tail_sites: HashSet<HirNodeId>,
         callees: HashMap<FunctionId, ErrorMask>,
         writes_nothing: HashSet<FunctionId>,
         moves_no_buffer: HashSet<FunctionId>,
@@ -691,7 +654,6 @@ fn f(mut c : Counter, mut a : i32[], mut h : Holder) : i32 {
     impl EmptyTables {
         fn pass(&self) -> CallEffectPass<'_> {
             CallEffectPass {
-                tail_sites: &self.tail_sites,
                 callees: &self.callees,
                 writes_nothing: &self.writes_nothing,
                 moves_no_buffer: &self.moves_no_buffer,
@@ -702,87 +664,6 @@ fn f(mut c : Counter, mut a : i32[], mut h : Holder) : i32 {
                 errors: &self.errors,
                 frames: Vec::new(),
             }
-        }
-    }
-
-    #[test]
-    fn test_call_effect_pass_stamps_tail_position_from_site_set() {
-        let mut e = call_expr(7);
-        let mut tables = EmptyTables::default();
-        tables.tail_sites.insert(HirNodeId::new(7));
-        tables.pass().visit_expr(&mut e);
-        assert_eq!(stamped_tail(&e), TailPosition::Tail);
-    }
-
-    #[test]
-    fn test_call_effect_pass_leaves_non_site_call_as_no() {
-        // A call whose id is not in the tail-site set must stay `No`
-        // — a spurious `tail` qualifier on a non-tail call is UB-adjacent
-        // (the frame may still be live).
-        let mut e = call_expr(8);
-        let mut tables = EmptyTables::default();
-        tables.tail_sites.insert(HirNodeId::new(7));
-        tables.pass().visit_expr(&mut e);
-        assert_eq!(stamped_tail(&e), TailPosition::No);
-    }
-
-    /// A rerun stamps from the fresh set: a call an earlier run marked `Tail`
-    /// and the fresh set no longer holds — a rewrite moved it, or minted it a
-    /// new id — is cleared rather than kept.
-    #[test]
-    fn test_call_effect_pass_clears_a_tail_the_fresh_set_dropped() {
-        let mut e = call_expr(8);
-        if let HirExprKind::Call(c) = &mut e.kind {
-            c.effect.set_tail_position(TailPosition::Tail);
-        }
-        EmptyTables::default().pass().visit_expr(&mut e);
-        assert_eq!(stamped_tail(&e), TailPosition::No);
-    }
-
-    /// Every call that reaches codegen marked `Tail` is a site of the final
-    /// set, so the qualifier never survives a rewrite that moved its call.
-    #[test]
-    fn test_every_tail_stamp_is_a_site_of_the_final_set() {
-        let src = "fn leaf(n : i64) : i64 { return n + 1; }
-fn middle(n : i64) : i64 {
-    if (n > 3) {
-        return leaf(n);
-    }
-    return leaf(n * 2);
-}
-fn top(n : i64) : i64 { return middle(n); }
-";
-        let program = analyze_code(src).expect("the fixture compiles");
-        let mut stamped = TailStamps::default();
-        for f in program.iter_user_functions() {
-            walk_hir_block(&mut stamped, &f.body);
-        }
-        assert!(
-            !stamped.tail.is_empty(),
-            "the fixture holds tail calls, so the agreement is not vacuous"
-        );
-        for id in &stamped.tail {
-            assert!(
-                program.tail_call_sites.contains(id),
-                "call {id:?} is stamped `Tail` but is no site of the final set"
-            );
-        }
-    }
-
-    /// The ids of the calls stamped `Tail`.
-    #[derive(Default)]
-    struct TailStamps {
-        tail: Vec<HirNodeId>,
-    }
-
-    impl HirVisit for TailStamps {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if let HirExprKind::Call(c) = &expr.kind {
-                if c.effect.tail_position == TailPosition::Tail {
-                    self.tail.push(expr.id);
-                }
-            }
-            walk_hir_expr(self, expr);
         }
     }
 

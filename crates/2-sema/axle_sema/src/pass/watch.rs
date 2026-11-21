@@ -223,7 +223,7 @@ mod tests {
     fn test_fingerprint_moves_when_a_proof_table_is_dropped() {
         let mut hir = analysed("fn f(a : i64, b : i64) : i64 { return a / b; }");
         let before = fingerprint_program(&hir);
-        hir.tail_call_sites.insert(HirNodeId::new(1));
+        hir.discharged_faults.insert(HirNodeId::new(1));
         assert_ne!(
             before,
             fingerprint_program(&hir),

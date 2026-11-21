@@ -17,7 +17,7 @@
 //!
 //! This covers the decisions stamped on an **expression**. The three other
 //! levels a decision can be stamped at — a local, a function, and a
-//! program-level side table such as [`crate::HirProgram::tail_call_sites`] —
+//! program-level side table such as [`crate::HirProgram::discharged_faults`] —
 //! are enumerated by [`crate::program::hash_program`], for the same reason and
 //! against the same failure.
 //!

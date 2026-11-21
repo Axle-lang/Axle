@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | `ctor_inits_all` | a constructor claiming every field written lets nothing out | the memset skipped on an unwind that leaves a field unwritten |
 //! | `no_free` | the body holds no release and resets no arena | LLVM's `nofree` on a function that frees, and a load hoisted across the free |
-//! | `tail_position` | every `Tail` is a site of the final `tail_call_sites` | a `tail` qualifier on a call a rewrite moved out of return position |
+//! | `tail_position` | every `Tail` is the direct value of a `return` passing only scalars | a `tail` qualifier on a call a rewrite moved out of return position |
 //!
 //! Each compares in the one direction that miscompiles; a stale answer the
 //! other way only keeps a memset, a missing `nofree` or a plain call. Each
@@ -18,6 +18,8 @@
 //! pass it vacuously.
 
 mod support;
+
+use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -92,8 +94,12 @@ fn test_no_free_function_releases_nothing_in_its_final_body() {
     );
 }
 
+/// Every call stamped `Tail` is, in the body codegen receives, the direct
+/// value of a `return` and passes only by-value scalars: the shape `tail_call`
+/// recognises. Asked of the final bodies, so a rewrite that moved a stamped
+/// call out of return position, or handed it a pointer, shows here.
 #[test]
-fn test_every_tail_call_is_a_site_of_the_final_set() {
+fn test_every_tail_call_is_returned_with_scalar_arguments() {
     let mut stamped = 0;
     let mut disagreements = Vec::new();
     for (name, program) in corpus() {
@@ -101,10 +107,8 @@ fn test_every_tail_call_is_a_site_of_the_final_set() {
             let mut tails = TailCalls::default();
             walk_hir_block(&mut tails, &f.body);
             stamped += tails.calls.len();
-            for call in tails.calls {
-                if !program.tail_call_sites.contains(&call) {
-                    disagreements.push(format!("  {name}: `{}` call {call:?}", f.name));
-                }
+            for call in tails.calls.difference(&tails.returned_with_scalars) {
+                disagreements.push(format!("  {name}: `{}` call {call:?}", f.name));
             }
         }
     }
@@ -114,7 +118,7 @@ fn test_every_tail_call_is_a_site_of_the_final_set() {
     );
     assert!(
         disagreements.is_empty(),
-        "a call reaches codegen stamped `Tail` that is no site of the final set:\n{}",
+        "a call reaches codegen stamped `Tail` outside a `return f(scalars)`:\n{}",
         disagreements.join("\n")
     );
 }
@@ -180,14 +184,29 @@ impl HirVisit for Releases {
 /// The ids of the calls of a body stamped `Tail`.
 #[derive(Default)]
 struct TailCalls {
-    calls: Vec<HirNodeId>,
+    /// The calls stamped `Tail`.
+    calls: HashSet<HirNodeId>,
+    /// The calls that are the direct value of a `return` and pass only
+    /// by-value scalars.
+    returned_with_scalars: HashSet<HirNodeId>,
 }
 
 impl HirVisit for TailCalls {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+            if let HirExprKind::Call(call) = &value.kind {
+                if call.args.iter().all(|a| a.ty.is_by_value_scalar()) {
+                    self.returned_with_scalars.insert(value.id);
+                }
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Call(call) = &expr.kind {
             if call.effect.tail_position == TailPosition::Tail {
-                self.calls.push(expr.id);
+                self.calls.insert(expr.id);
             }
         }
         walk_hir_expr(self, expr);

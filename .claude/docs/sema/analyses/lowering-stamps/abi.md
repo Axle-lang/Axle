@@ -26,7 +26,7 @@ sema pass  ──writes──▶  HIR field  ──read by──▶  codegen fun
 | `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` | the field load may be marked `!nonnull` and `!dereferenceable` |
 | `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
 | `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
-| `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::call_effects` (projects `program.tail_call_sites`) | `expr/calls.rs` (LLVM `tail`) | the call may carry the LLVM `tail` qualifier |
+| `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::tail_call` (and its rerun `tail_call_post_fault`) | `expr/calls.rs` (LLVM `tail`) | the call may carry the LLVM `tail` qualifier |
 | `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear after the call) | the call cannot disturb the caller's cached loads |
 | `CallEffect::caller_buffers()` (on `CallSiteFacts`) | `CallerBuffers` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (which caches the clear takes) | a call that disturbs the caller's loads still moves no buffer; not persisted |
 | `HirFieldExpr.receiver_storage` | `FieldReceiverStorage` | `hir_analyses::layout::field_receiver` | `mem/field.rs::field_read_base_ptr` | the receiver is a struct held inline in an array element, addressed where it sits; not persisted |
@@ -244,14 +244,13 @@ every transform that builds a field read.
 
 ## `call_effects`
 
-Stamps three per-call-site facts on `HirCallExpr.effect`.
-
-**`tail_position`.** A projection of `program.tail_call_sites` (computed by
-`tail_call`, and again by `tail_call_post_fault`) onto the owning call node:
-`TailPosition::Tail` for a site, `TailPosition::No` for every other call, so
-the rerun clears a `Tail` the fresh set dropped. Codegen reads the field and
-applies the LLVM `tail` qualifier, instead of consulting a `HirNodeId`-keyed
-set at every call.
+Stamps two per-call-site facts on `HirCallExpr.effect`. The third,
+`tail_position`, is stamped by `tail_call` itself (and again by
+`tail_call_post_fault`): `TailPosition::Tail` on a recognised site,
+`TailPosition::No` on every other call, so the rerun clears a `Tail` a
+rewrite made stale. The fact lives on the call it describes, so a rewrite
+that re-mints a node id cannot separate them; codegen reads the field and
+applies the LLVM `tail` qualifier.
 
 **`preserves_caller_locals`.** Whether this specific call provably cannot
 disturb the caller-visible state codegen caches: locals in `local_load_cache`,

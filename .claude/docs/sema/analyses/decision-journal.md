@@ -234,7 +234,7 @@ the pass that fills it as inert.
 | expression | `Index::check` | `decision::fields::for_each` + the node's discriminant |
 | local | `HirLocal::slot_class` | `hash_function_facts` |
 | function | `HirFunction::uses_arena` | `hash_function_facts` |
-| program | `HirProgram::tail_call_sites` | `hash_side_tables` |
+| program | `HirProgram::discharged_faults` | `hash_side_tables` |
 
 The expression row is exhaustive over the *stamped* surface, not merely over the
 nodes a walk visits. A write site carries a verdict of its own — bounds policy,

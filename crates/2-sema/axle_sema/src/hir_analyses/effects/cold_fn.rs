@@ -200,7 +200,7 @@ fn classify_if(
 
 /// Read-only walker that records, per `if`, which arm is always-cold. It
 /// stamps nothing on the HIR nodes — the hint lands in a side map keyed by
-/// the condition node id, mirroring `tail_call_sites` / `loop_shape`.
+/// the condition node id, mirroring `loop_shape`.
 struct ColdArmCollector<'a> {
     cold: &'a HashSet<FunctionId>,
     /// The condition node of the function currently being walked, when its

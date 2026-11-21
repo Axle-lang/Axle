@@ -381,7 +381,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            44254  (311 fichiers)
+  hir_analyses/                            44261  (311 fichiers)
     mod.rs                                   146
     schedule.rs                              443
     schedule_bounds.rs                       132
@@ -577,9 +577,9 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2958  (23 fichiers)
+    effects/                                2965  (23 fichiers)
       arena_usage.rs                          47
-      call_effects.rs                        389
+      call_effects.rs                        376
       call_effects_tables.rs                  69
       callee_writes.rs                        79
       cold_fn.rs                             226
@@ -590,7 +590,7 @@ src/
       mod.rs                                  23
       nofree.rs                              248
       purity.rs                              362
-      tail_call.rs                           125
+      tail_call.rs                           145
       tail_expr.rs                            72
       call_effects/                           82  (1 fichiers)
         caches.rs                             82

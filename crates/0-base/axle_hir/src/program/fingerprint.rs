@@ -112,7 +112,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         unpredictable_branches,
         purity,
         termination,
-        tail_call_sites,
         nonneg_values,
         loop_guard_ranges,
         fn_return_bounds,
@@ -199,7 +198,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     }
 
     // The proof tables: what a guard was allowed to drop, and on what bound.
-    unordered(tail_call_sites, h);
     unordered(nonneg_values, h);
     unordered(loop_guard_ranges, h);
     unordered(fn_return_bounds, h);
@@ -761,10 +759,10 @@ mod tests {
         let mut a = program();
         let mut b = program();
         for n in [3u32, 1, 2, 9, 4] {
-            a.tail_call_sites.insert(HirNodeId::new(n));
+            a.cold_functions.insert(FunctionId::new(n));
         }
         for n in [9u32, 4, 2, 1, 3] {
-            b.tail_call_sites.insert(HirNodeId::new(n));
+            b.cold_functions.insert(FunctionId::new(n));
         }
         assert_eq!(
             fingerprint(&a),
@@ -779,8 +777,8 @@ mod tests {
     fn test_fingerprint_still_sees_the_contents_of_a_set() {
         let mut a = program();
         let mut b = program();
-        a.tail_call_sites.insert(HirNodeId::new(1));
-        b.tail_call_sites.insert(HirNodeId::new(2));
+        a.cold_functions.insert(FunctionId::new(1));
+        b.cold_functions.insert(FunctionId::new(2));
         assert_ne!(fingerprint(&a), fingerprint(&b));
     }
 

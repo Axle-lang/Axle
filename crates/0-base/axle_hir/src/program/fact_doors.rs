@@ -146,12 +146,6 @@ impl HirProgram {
         self.loop_guard_ranges.extend(ranges);
     }
 
-    /// Publish [`Self::tail_call_sites`]; `hir_analyses::tail_call` alone
-    /// concludes it.
-    pub fn set_tail_call_sites(&mut self, tail_call_sites: HashSet<HirNodeId>) {
-        self.tail_call_sites = tail_call_sites;
-    }
-
     /// Record that `escape_analysis` ran, the proof `drop_insertion` asserts
     /// before it decides who owes a release.
     pub fn record_escape_analysis_ran(&mut self) {

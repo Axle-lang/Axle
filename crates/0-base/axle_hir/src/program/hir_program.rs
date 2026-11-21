@@ -165,11 +165,6 @@ pub struct HirProgram {
     /// Per-function termination summary from `hir_analyses::termination`,
     /// driving `willreturn` / `mustprogress`.
     pub termination: HashMap<FunctionId, TerminationInfo>,
-    /// `HirNodeId`s of `Call` expressions in tail position. `tail_call::compute`
-    /// is the sole writer and `call_effects` folds it into each call's own
-    /// `tail_position`, which codegen reads; reading it here would be a second
-    /// derivation.
-    pub tail_call_sites: HashSet<HirNodeId>,
     /// The proven [`Interval`] of every integer expression the `range` analysis
     /// proved `>= 0`, keyed by `HirNodeId`, recorded only where codegen reads it:
     /// a `Call` argument (`llvm.assume(arg >= lo)`, plus `<= hi` when `hi` is
