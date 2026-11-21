@@ -528,8 +528,10 @@ releases nothing), and `LeakReason::DisplacedValueShared` / `DisplacedStoreUnpla
 No variant means "nobody": `Unproven` is a refusal, listed by
 `DecisionTable::close` for a verifier to reject, which also lists the sites of the
 caller's own set that have no decision filed (`Closed::acquired`). The rule table has no default arm, so a new fact must be handled in
-`decide` before the crate compiles; an exhaustive test enumerates every fact
-combination.
+`decide` before the crate compiles; a test enumerates the site shapes it
+builds from the departure, escape, constructor and receiver alphabets
+(`decide/tests/rules.rs`) and holds each to exactly one owner; it samples the
+product of facts, it does not close it.
 
 `RetentionTable` is the greatest fixpoint of "what does a function keep of its
 input": it starts from every function contained and only moves toward unread or
@@ -541,7 +543,8 @@ cap's refusal, `Unconverged`, is never returned, and
 `test_retention_table_converges_under_a_walk_that_changes_its_answer` holds that
 against a walk that changes its answer every time. The receiver of a constructor
 is solved this way
-(`axle_hir_facts`' `ReceiverWalk`, stamped by `hir_passes::memory::retention`);
+(`axle_hir_facts`' `ReceiverWalk`, stamped by `hir_passes::memory::retention`, which
+reports an `Unconverged` refusal as an internal error and stamps nothing);
 a position the walk does not classify is `KeptAt::Unmodelled`, still a keep.
 
 `FieldClaims::verify` compares a destructor's claims against the final solve in

@@ -46,7 +46,25 @@ impl SemanticError {
 
     def_error!(
         drop_insertion_unreleased_storage(function: &str, count: usize) = E0001,
-        "internal: `{function}` acquires storage that no exit releases and no          producer handed to another owner ({count} allocation(s)); set          `AXLE_OWNERSHIP_AUDIT` to name them. This is a compiler bug — please          report it"
+        "internal: `{function}` acquires storage that no exit releases and no \
+         producer handed to another owner ({count} allocation(s)); set \
+         `AXLE_OWNERSHIP_AUDIT` to name them. This is a compiler bug — please \
+         report it"
+    );
+
+    def_error!(
+        inheritance_clause_refused(name: &str) = E0001,
+        "internal: the inheritance clause of `{name}` found its type slot \
+         reserved as neither a class nor an exception; the pre-registration \
+         pass and the clause pass disagree on the declaration. This is a \
+         compiler bug — please report it"
+    );
+
+    def_error!(
+        retention_unconverged(rounds: usize) = E0001,
+        "internal: the constructor retention solve did not converge in {rounds} \
+         rounds; every verdict only climbs, so the walk lost that property. \
+         This is a compiler bug — please report it"
     );
 
     def_error!(

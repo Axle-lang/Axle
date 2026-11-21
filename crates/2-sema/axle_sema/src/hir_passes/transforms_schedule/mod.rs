@@ -53,6 +53,9 @@ pub(crate) struct XformInputs {
     pub(crate) simd: SimdCapabilities,
     /// How far `const_fold`'s local substitution reaches.
     pub(crate) lets: LetPropagation,
+    /// Internal errors a row reports; the driver moves them into the
+    /// pipeline's diagnostics once the table has run.
+    pub(crate) faults: Vec<SemanticError>,
 }
 
 type XformEntry = PipelineEntry<HirProgram, XformInputs, TransformsToggle, FactSet>;
@@ -135,15 +138,17 @@ pub(crate) fn run_pre_check(
 ) {
     match pre_check_schedule() {
         Ok(mut table) => {
+            let mut inputs = config.inputs();
             table.run_observed(
                 program,
                 Drive {
-                    sink: &mut config.inputs(),
+                    sink: &mut inputs,
                     ctx: &config.transforms,
                     prof,
                     observer: watch::observer(),
                 },
             );
+            errors.append(&mut inputs.faults);
         }
         Err(e) => report_schedule_error(errors, &e),
     }

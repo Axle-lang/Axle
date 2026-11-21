@@ -105,7 +105,7 @@ pub(super) fn pre_check_schedule(
             destroys: FactSet::NONE,
             requires: &[],
             gate: |_, _| true,
-            body: RowBody::Rewrite(retention::run),
+            body: RowBody::WithInputs(|p, i| retention::run(p, &mut i.faults)),
         }
         .into_entry(),
         // Which argument each function's result names. It reads the

@@ -26,6 +26,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor::DeclarationVisitor;
 use crate::hir_builder::tables::InheritanceClause;
 use crate::hir_builder::type_def::{self, lower_class_inheritance};
+use crate::SemanticError;
 
 pub(super) struct InheritanceClauseVisitor;
 
@@ -44,7 +45,7 @@ impl DeclarationVisitor for InheritanceClauseVisitor {
                 lower_class_inheritance(ctx, id, type_def::class_body(c), span)
             })
         });
-        install(ctx, id, clause);
+        install(ctx, id, &c.name, clause, span);
     }
 
     fn on_exception(
@@ -60,18 +61,25 @@ impl DeclarationVisitor for InheritanceClauseVisitor {
         // An exception declares no type parameters, so its clause is lowered in
         // the enclosing scope as it stands.
         let clause = lower_class_inheritance(ctx, id, type_def::exception_body(e), span);
-        install(ctx, id, clause);
+        install(ctx, id, &e.name, clause, span);
     }
 }
 
 /// Install `clause` as the reserved type's inheritance and record it for the
 /// later passes that read the signatures.
-fn install(ctx: &mut LowerCtx, id: TypeId, clause: InheritanceClause) {
+///
+/// A slot that is not a class or exception reservation refuses the clause, and
+/// the signature table is left without it so the two tables never disagree.
+fn install(ctx: &mut LowerCtx, id: TypeId, name: &str, clause: InheritanceClause, span: Span) {
     let installed = ctx
         .program
         .set_reserved_inheritance(id, clause.base, clause.traits.clone());
-    // `declared_type` answered a class or exception id, which pass 1 reserved
-    // with that kind: anything else is a reservation drift.
-    debug_assert_eq!(installed, ClauseInstalled::Yes);
-    ctx.naming.sigs.inheritance.insert(id, clause);
+    match installed {
+        ClauseInstalled::Yes => {
+            ctx.naming.sigs.inheritance.insert(id, clause);
+        }
+        ClauseInstalled::No => {
+            ctx.err(SemanticError::inheritance_clause_refused(name, span));
+        }
+    }
 }

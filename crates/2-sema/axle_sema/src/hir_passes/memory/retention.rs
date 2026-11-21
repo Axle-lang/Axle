@@ -10,9 +10,9 @@
 //!
 //! The solve always converges: the kernel climbs each verdict, so no walk can
 //! keep it moving past its round cap. A refusal would mean the kernel lost that
-//! property, and is an internal fault rather than an answer: read as "every
-//! constructor keeps its receiver", it would heap-allocate every object and
-//! release none of them.
+//! property, and is reported as an internal error rather than read as an answer:
+//! taken as "every constructor keeps its receiver", it would heap-allocate every
+//! object and release none of them.
 //!
 //! The raising-path owner, `HirFunction::unwind_owner`, is decided from this
 //! retention and from the field plan, which only `drop_insertion` holds, so it
@@ -25,17 +25,35 @@
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::param::receiver::ReceiverWalk;
 
+use axle_sema_kernel::ownership::decide::Unconverged;
+use axle_sema_kernel::pass::Changed;
+
+use crate::SemanticError;
+
 /// Stamp every constructor's receiver retention; one the walk cannot read is
 /// [`Retention::Unread`](axle_sema_kernel::ownership::decide::Retention::Unread).
-pub(crate) fn run(program: &mut HirProgram) {
-    let retentions = ReceiverWalk::of(program).solve().expect(
-        "the retention solve converges: each verdict only climbs a three-step order, \
-         so the moving rounds fit the kernel's round cap",
-    );
+///
+/// A refused solve stamps nothing and reports an internal error at the first
+/// constructor, so the program is rejected before any reader trusts a default.
+pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) -> Changed {
+    let retentions = match ReceiverWalk::of(program).solve() {
+        Ok(retentions) => retentions,
+        Err(Unconverged { rounds }) => {
+            let at = program.functions.iter().find(|f| f.is_constructor());
+            if let Some(constructor) = at {
+                errors.push(SemanticError::retention_unconverged(
+                    rounds,
+                    constructor.span,
+                ));
+            }
+            return Changed::No;
+        }
+    };
     for f in program.functions.iter_mut().filter(|f| f.is_constructor()) {
         let receiver = retentions.get(&f.id);
         f.set_receiver_retention(receiver);
     }
+    Changed::Yes
 }
 
 #[cfg(test)]
