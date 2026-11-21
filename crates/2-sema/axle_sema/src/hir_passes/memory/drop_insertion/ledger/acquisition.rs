@@ -130,9 +130,9 @@ impl Walker<'_> {
         if let Some(inner) = block_tail_binding_init(init) {
             return self.acquisition_of_value(inner);
         }
-        // A branch is this body's when every arm is, and the arms answer one
-        // by one: a stack object beside a heap one is the case no single
-        // release serves.
+        // A branch is this body's when every arm is. `branch_ownership` already
+        // sends a mix of stack and heap arms to `Unowned`, so either storage
+        // that survives it is one a single release serves.
         if leaf.is_branching_value() {
             return match self.branch_ownership(leaf) {
                 BranchOwnership::Heap { .. } | BranchOwnership::Stack(_) => {

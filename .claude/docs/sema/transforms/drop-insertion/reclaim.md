@@ -25,6 +25,11 @@ this order:
 self.f = V;   ──►   let old = self.f;  self.f = V;  release(old);
 ```
 
+A live reader wins over every refusal: the store files the displaced value as
+handed on to that local, whatever `Decline` the store would otherwise have hit.
+The reader's own block releases the value, so filing the refusal (a declared
+leak) would claim a leak that does not happen.
+
 The release follows the store, as a `Shared<T>` field's does
 ([below](#a-sharedt-field)), and both bind their snapshot through
 `fields/snapshot.rs`. Three things follow from the order:
@@ -197,8 +202,9 @@ this one read one answer about whether a slot holds a value.
 ## Local reclaim
 
 A store into an owned local ends one **generation** of its value and begins the next
-(`reclaim/store_generation.rs`). `s = V` settles three questions, in this order, and
-a case nobody can prove keeps leaking and never releases a value twice.
+(`reclaim/store_generation.rs`; moving the name onto the backing a store from another
+local joins is `reclaim/store_rebind.rs`). `s = V` settles three questions, in this
+order, and a case nobody can prove keeps leaking and never releases a value twice.
 
 1. **Who owns the old value.** When `s` is its sole owner at this store (the floor
    or a flow site, below) the pass prepends `mk_dec_stmt(s)`. This is the same

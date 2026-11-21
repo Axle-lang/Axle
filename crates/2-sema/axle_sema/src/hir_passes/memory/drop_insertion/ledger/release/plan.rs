@@ -41,3 +41,64 @@ pub(in crate::hir_passes::memory::drop_insertion) enum ReleasePlan {
     /// (`field_store`). Emitted where it is decided, so no scope exit reads it.
     BeforeFieldStore,
 }
+
+impl ReleasePlan {
+    /// The tier-aware buffer plan of a [`ReleasePlan::Buffer`], `None` for every
+    /// other shape.
+    pub(in crate::hir_passes::memory::drop_insertion) fn as_buffer(
+        &self,
+    ) -> Option<ArrayBufferDrop> {
+        match self {
+            ReleasePlan::Buffer(plan) => Some(*plan),
+            _ => None,
+        }
+    }
+
+    /// The env-teardown layout of a [`ReleasePlan::ClosureEnv`], cloned so the
+    /// emit site can keep mutating the walker while it builds the statement.
+    pub(in crate::hir_passes::memory::drop_insertion) fn as_closure_env(
+        &self,
+    ) -> Option<ClosureEnvDrop> {
+        match self {
+            ReleasePlan::ClosureEnv(layout) => Some(layout.clone()),
+            _ => None,
+        }
+    }
+
+    /// The class of a [`ReleasePlan::StackDtor`], `None` for every other shape.
+    pub(in crate::hir_passes::memory::drop_insertion) fn as_stack_dtor(&self) -> Option<TypeId> {
+        match self {
+            ReleasePlan::StackDtor(class) => Some(*class),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLASS: TypeId = TypeId(4);
+
+    #[test]
+    fn test_plan_projection_answers_only_its_own_shape() {
+        let dtor = ReleasePlan::StackDtor(CLASS);
+
+        assert_eq!(dtor.as_stack_dtor(), Some(CLASS));
+        assert_eq!(dtor.as_buffer(), None);
+        assert_eq!(dtor.as_closure_env(), None);
+    }
+
+    #[test]
+    fn test_plan_projection_refuses_shapes_that_carry_no_payload() {
+        for plan in [
+            ReleasePlan::Container,
+            ReleasePlan::ByType,
+            ReleasePlan::BeforeFieldStore,
+        ] {
+            assert_eq!(plan.as_stack_dtor(), None);
+            assert_eq!(plan.as_buffer(), None);
+            assert_eq!(plan.as_closure_env(), None);
+        }
+    }
+}

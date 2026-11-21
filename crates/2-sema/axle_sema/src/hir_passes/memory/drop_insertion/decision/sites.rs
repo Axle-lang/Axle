@@ -90,28 +90,36 @@ impl AllocationSite {
     /// leak; anywhere else it leaves by what its position recorded.
     pub(in super::super) fn residual(&self, in_place: &InPlace) -> Option<SiteFacts> {
         let in_frame = || HeapSite::in_place(self.id, AllocEscape::Confined, in_place.departures());
-        match (self.tier, self.position) {
-            (SiteTier::Frame, _) => Some(tier_site(ReclaimingTier::FrameSlot)),
-            (SiteTier::Arena, _) => Some(tier_site(ReclaimingTier::ArenaRewind)),
-            (SiteTier::Counted, _) => Some(counted_site()),
-            (SiteTier::HeapObject { .. } | SiteTier::HeapBuffer, SitePosition::InPlace)
-                if *in_place == InPlace::WrittenIntoParameter =>
-            {
-                Some(in_frame().facts())
-            }
-            (SiteTier::HeapObject { escape }, SitePosition::InPlace) => {
+        match (self.tier, self.position, in_place) {
+            (SiteTier::Frame, _, _) => Some(tier_site(ReclaimingTier::FrameSlot)),
+            (SiteTier::Arena, _, _) => Some(tier_site(ReclaimingTier::ArenaRewind)),
+            (SiteTier::Counted, _, _) => Some(counted_site()),
+            (SiteTier::HeapObject { .. } | SiteTier::HeapBuffer, SitePosition::Bound, _) => None,
+            (
+                SiteTier::HeapObject { .. } | SiteTier::HeapBuffer,
+                SitePosition::InPlace,
+                InPlace::WrittenIntoParameter,
+            ) => Some(in_frame().facts()),
+            (SiteTier::HeapObject { escape }, SitePosition::InPlace, _) => {
                 Some(HeapSite::in_place(self.id, escape, in_place.departures()).facts())
             }
-            (SiteTier::HeapBuffer, SitePosition::InPlace) => match in_place {
-                InPlace::Unplaced => Some(leaked_site(LeakReason::UnnamedTemporary)),
-                InPlace::WrittenInto(RecordedDepartures::Unrecorded) => Some(in_frame().facts()),
-                InPlace::Departs(_) | InPlace::WrittenInto(_) | InPlace::WrittenIntoParameter => {
-                    let leaving =
-                        HeapSite::in_place(self.id, AllocEscape::Escapes, in_place.departures());
-                    Some(leaving.facts())
-                }
-            },
-            (SiteTier::HeapObject { .. } | SiteTier::HeapBuffer, SitePosition::Bound) => None,
+            (SiteTier::HeapBuffer, SitePosition::InPlace, InPlace::Unplaced) => {
+                Some(leaked_site(LeakReason::UnnamedTemporary))
+            }
+            (
+                SiteTier::HeapBuffer,
+                SitePosition::InPlace,
+                InPlace::WrittenInto(RecordedDepartures::Unrecorded),
+            ) => Some(in_frame().facts()),
+            (
+                SiteTier::HeapBuffer,
+                SitePosition::InPlace,
+                InPlace::Departs(_) | InPlace::WrittenInto(_),
+            ) => {
+                let leaving =
+                    HeapSite::in_place(self.id, AllocEscape::Escapes, in_place.departures());
+                Some(leaving.facts())
+            }
         }
     }
 }

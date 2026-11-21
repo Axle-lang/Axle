@@ -18,8 +18,7 @@
 //! the value `a`'s flag answers for: the value `b` held is released, `b` stops
 //! holding a release of its own and moves onto `a`'s backing, so from here on a
 //! move of `b` sets the flag of that value. A `b` the declaration withheld has
-//! no release to run and joins all the
-//! same; where `a` did not end up flagged the store stays on the ordinary path,
+//! no release to run and joins all the same; where `a` did not end up flagged the store stays on the ordinary path,
 //! which leaves `b` releasing nothing over a value it does not own.
 //!
 //! A join passes no release on. A planned join's target is the owner of a flag
@@ -85,7 +84,7 @@ impl Walker<'_> {
             return;
         }
         if !self.stored_value_is_owned(&assign.value) {
-            if self.new_value_survives_the_release(&assign.value, *local) {
+            if self.new_value_is_distinct_from(&assign.value, *local) {
                 self.release_displaced_behind_the_flag(*local, store, span, out);
             } else {
                 let shared = displaced_leaked_site(LeakReason::DisplacedValueShared);

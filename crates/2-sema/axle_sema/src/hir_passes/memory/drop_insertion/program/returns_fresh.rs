@@ -145,23 +145,6 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
     }
 }
 
-/// [`returned_storage_under`] for one function on its own: no callee verdict is
-/// known, so a call on a return path is `Unproven`.
-#[cfg(test)]
-fn returned_storage(f: &HirFunction) -> ReturnedStorage {
-    let facts = OwnershipFacts::build(&HirProgram::new());
-    returned_storage_under(
-        f,
-        &SoleUseTemps::without_temps(&facts),
-        CalleeReturns {
-            facts: &facts,
-            proven: &[],
-            dispatch: &TraitDispatch::default(),
-        },
-        &TakenElementOwners::default(),
-    )
-}
-
 /// What a call's result leaves the caller holding.
 ///
 /// Ordered by strength, and the order is the fold: a single unproven path
@@ -459,6 +442,22 @@ mod tests {
     };
 
     use super::*;
+
+    /// [`returned_storage_under`] for one function on its own: no callee
+    /// verdict is known, so a call on a return path is `Unproven`.
+    fn returned_storage(f: &HirFunction) -> ReturnedStorage {
+        let facts = OwnershipFacts::build(&HirProgram::new());
+        returned_storage_under(
+            f,
+            &SoleUseTemps::without_temps(&facts),
+            CalleeReturns {
+                facts: &facts,
+                proven: &[],
+                dispatch: &TraitDispatch::default(),
+            },
+            &TakenElementOwners::default(),
+        )
+    }
 
     fn sp() -> Span {
         Span::dummy()

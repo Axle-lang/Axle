@@ -45,19 +45,12 @@ impl Scan<'_> {
                 && !self.loop_inits.contains(&local)
                 && self.declared_at.get(&local) == Some(&copy.depth)
         };
-        let target_is_stored_once = self
-            .copy_stores
-            .iter()
-            .filter(|other| other.target == target)
-            .count()
-            == 1;
         target != source
             && owns_its_storage(target)
             && owns_its_storage(source)
             && copy.target_moves_before == 0
             && self.stores.get(&target) == Some(&1)
             && !self.stores.contains_key(&source)
-            && target_is_stored_once
     }
 
     /// The names a copy store entangles: both ends of every copy no join covers.

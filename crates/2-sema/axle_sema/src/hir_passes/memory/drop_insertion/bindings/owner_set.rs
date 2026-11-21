@@ -34,6 +34,7 @@ impl OwnerSet {
             .chain(self.joined.iter().copied())
     }
 
+    /// Whether any name besides the owner reads the value.
     pub(in super::super) fn has_aliases(&self) -> bool {
         !self.aliases.is_empty()
     }

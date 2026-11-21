@@ -214,7 +214,8 @@ impl DepartureWatch {
     }
 
     /// The watched bindings of the innermost block that `stmt` may hand on,
-    /// no longer watched: the caller takes their release off before walking it.
+    /// withdrawn from the watch: the caller takes their release off before
+    /// walking it.
     pub(in super::super) fn leaving_in_stmt(
         &mut self,
         stmt: &HirStmt,

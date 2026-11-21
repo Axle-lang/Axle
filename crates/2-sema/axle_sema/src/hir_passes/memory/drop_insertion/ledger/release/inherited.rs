@@ -2,8 +2,10 @@
 //! already moved onto a name, and a task handle nobody joins.
 //!
 //! Both register a scope-exit entry, so both belong beside the claim door
-//! rather than at the site that noticed them; each refuses the case where
-//! registering would release something the ledger does not say it owes.
+//! rather than at the site that noticed them. The inherited filing refuses the
+//! case where registering would release something the ledger does not say it
+//! owes; the abandoned handle has no claim behind it and is refused only for a
+//! local the abandoned-handle scan did not name.
 //!
 //! Entry: the walker mid-walk. Exit: at most one entry registered per call,
 //! and none when the door refuses.

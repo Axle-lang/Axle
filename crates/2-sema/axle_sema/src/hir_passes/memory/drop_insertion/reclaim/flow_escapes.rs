@@ -32,7 +32,7 @@ pub(super) struct EscapeWalk<'a> {
     /// depth `> 0` escapes: the thread holds the pointer for its whole
     /// lifetime whatever convention the callee declares, so the slot is no
     /// longer uniquely owned after the spawn. The flow-insensitive twin
-    /// (`local_reclaim::Scan`) applies the same rule; the two stages of one
+    /// (`reclaim_scan::Scan`) applies the same rule; the two stages of one
     /// mechanism must not disagree.
     pub(super) in_spawn: u32,
 }

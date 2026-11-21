@@ -68,17 +68,7 @@ impl Walker<'_> {
         &self,
         local: LocalId,
     ) -> Option<ArrayBufferDrop> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::Buffer(plan)) => Some(*plan),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::ClosureEnv(_)
-                | ReleasePlan::StackDtor(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
+        self.release_plan(local).and_then(ReleasePlan::as_buffer)
     }
 
     /// The env-teardown layout of a `DropClosureEnv` binding — the field types
@@ -91,17 +81,8 @@ impl Walker<'_> {
         &self,
         local: LocalId,
     ) -> Option<ClosureEnvDrop> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::ClosureEnv(layout)) => Some(layout.clone()),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::Buffer(_)
-                | ReleasePlan::StackDtor(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
+        self.release_plan(local)
+            .and_then(ReleasePlan::as_closure_env)
     }
 
     /// The class whose destructor a `StackDtor` binding runs, `None` for every
@@ -110,16 +91,7 @@ impl Walker<'_> {
         &self,
         local: LocalId,
     ) -> Option<TypeId> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::StackDtor(class)) => Some(*class),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::Buffer(_)
-                | ReleasePlan::ClosureEnv(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
+        self.release_plan(local)
+            .and_then(ReleasePlan::as_stack_dtor)
     }
 }

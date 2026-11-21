@@ -158,7 +158,6 @@ mod tests {
     use axle_sema_kernel::ownership::decide::{Refusal, ReleaseOwner};
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
     const SITE: HirNodeId = HirNodeId::new(7);
     const BINDING: LocalId = LocalId::new(2);

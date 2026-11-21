@@ -59,8 +59,9 @@ impl Walker<'_> {
         self.build_expr(span, HirType::Bool, HirExprKind::BoolLiteral(value))
     }
 
-    /// `flag = <state>;`, for a set that does not mark the value leaving at the
-    /// next statement: the flag stops being a [`LocalRole::DepartureFlag`].
+    /// `flag = <state>;`. Writing [`FlagState::Set`] this way does not mark the
+    /// value leaving at the next statement, so the flag stops being a
+    /// [`LocalRole::DepartureFlag`]; a clear leaves its role alone.
     pub(in super::super) fn flag_assignment(
         &mut self,
         flag: LocalId,
