@@ -87,6 +87,9 @@ under **Breaking**.
   (`fn maybe(k) : Holder | null`) handed back an object nobody released, whether the caller bound
   it to a name or passed it straight to a parameter.
 
+- **A list built as `head = new Cell(t, head)` is released.** A function that accumulated a list
+  that way and returned it handed its caller a list nobody released, element by element.
+
 - **Reading an array field into a local no longer leaks the field's buffers.** A method that
   wrote `let data = self.data;` and only indexed `data` made the field count as shared across the
   whole program: every buffer a later store replaced, and the last one at teardown, was never

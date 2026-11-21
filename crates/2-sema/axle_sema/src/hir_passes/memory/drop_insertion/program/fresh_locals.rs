@@ -84,8 +84,9 @@ impl<'a, 'b> FreshLocals<'a, 'b> {
 ///
 /// A value that is itself a name (`a = b;`, a parameter, a `match` over one) is
 /// refused: the store would share storage another binding still releases. A
-/// value that reads `local` (`a = a.next;`) is refused too, since the old
-/// object is still reachable from the new one.
+/// value that reads `local` (`a = a.next;`) is refused too, since the new value
+/// is part of the old one, unless the value is a new object that takes the old
+/// one in ([`moves_itself_into_a_new_object`]).
 fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = value.peel_transparent();
     let names_storage = matches!(
@@ -95,10 +96,33 @@ fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> Returned
             | HirExprKind::SelfExpr
             | HirExprKind::Match(_)
     );
-    if names_storage || collect_local_reads(value).contains(&local) {
+    let reads_itself = collect_local_reads(value).contains(&local);
+    if names_storage || (reads_itself && !moves_itself_into_a_new_object(leaf, local, ctx)) {
         return ReturnedStorage::Unproven;
     }
     path_storage(value, ctx)
+}
+
+/// `true` when `allocation` builds a new object and every read of `local` in it
+/// is a bare argument its constructor consumes: `head = new Cell(t, head)`.
+///
+/// The old value then belongs to the new object, reachable only through it, and
+/// the binding is dead once the constructor returns, so the store leaves `local`
+/// holding one object nothing else names. A read anywhere else (`new Cell(t,
+/// head.next)`, `new Cell(head.t, head)`) keeps the refusal.
+fn moves_itself_into_a_new_object(allocation: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> bool {
+    let arguments = ctx.callees.facts.allocation_ctor_args(allocation);
+    let mut takes_it = false;
+    for argument in arguments {
+        let reads_it = collect_local_reads(argument.value).contains(&local);
+        let is_the_bare_name = argument.value.peel_to_local() == Some(local);
+        match (reads_it, is_the_bare_name && argument.consumes()) {
+            (false, _) => {}
+            (true, true) => takes_it = true,
+            (true, false) => return false,
+        }
+    }
+    takes_it
 }
 
 /// The local and value of a plain `local = value;`, when `expr` is one.

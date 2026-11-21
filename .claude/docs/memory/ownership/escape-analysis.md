@@ -749,7 +749,10 @@ the path, and a second owner holds it: the receiver's field. The verdict stays
   copy loop `array_idioms` folded indexed it, so folding must not change the verdict
   (`HirStmtKind::bulk_array_operands`);
 - a rename;
-- an argument whose callee provably does not keep it.
+- an argument whose callee provably does not keep it;
+- an argument of a new object stored back under the same name
+  (`head = new Cell(t, head)`): the old value goes into the object the name
+  then holds, so the name stays the only holder of both.
 
 The caller then registers no release for the result, and the receiver's teardown
 is the block's one release.
@@ -772,11 +775,21 @@ is not a transfer. A rename joins both names, so parking either parks both.
 allocation, which only `a` holds. `returns_fresh` keeps a rewritten local proven
 when each write is a plain `a = <value>` whose value is proven on its own
 (an allocation or a handing-over call) and does not read `a`; the verdict is the
-weakest of the initialiser and the stores. A compound write, `++`, an address
-taken, a store from a parameter, another local or a `match`, and a self-reading
-value (`a = new Node(a)`) all leave the function `Unproven`: the caller then
-registers no release, the leak side. A transferred name keeps the stricter rule,
-no rewrite at all. Guards: `test_returns_fresh_local_rewritten_*` and
+weakest of the initialiser and the stores.
+
+A value that reads `a` is usually a part of the old value (`a = a.next`), and
+is refused. The one exception is a new object whose every read of `a` is a bare
+argument its constructor consumes: `head = new Cell(t, head)` puts the old list
+inside the new cell, so the store leaves `a` holding one object nothing else
+names (`fresh_locals::moves_itself_into_a_new_object`). That is how a list is
+accumulated, and the caller then releases all of it.
+
+A compound write, `++`, an address taken, a store from a parameter, another
+local or a `match`, and any other self-reading value (`a = new Node(a.next)`)
+leave the function `Unproven`: the caller then registers no release, the leak
+side. A transferred name keeps the stricter rule, no rewrite at all. Guards:
+`test_returns_fresh_local_rewritten_*`,
+`test_returns_fresh_list_built_by_consuming_itself_is_fresh` and
 `drop_releases::test_rebind_then_return_is_released_by_the_caller`.
 
 ### A nullable result

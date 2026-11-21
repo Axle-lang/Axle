@@ -12,8 +12,9 @@
 //! the base of an index, a field access or a `.length`, a base of a bulk array
 //! statement (the loop it replaced indexed it), a `let` that only renames
 //! them, the operand of a `drop` (which ends the block rather than handing it
-//! on, unless a rename gives the block a second name), or an argument the
-//! callee provably does not keep. A rename joins its two
+//! on, unless a rename gives the block a second name), an argument the
+//! callee provably does not keep, or an argument of a new object stored back
+//! under the same name (`head = new Cell(t, head)`). A rename joins its two
 //! names to one verdict, so a buffer parked through a second name is parked.
 //!
 //! Which way it errs: every shape not listed counts as parking, which withholds
@@ -116,6 +117,23 @@ impl Scan<'_> {
         }
     }
 
+    /// `name = new C(.., name, ..)`: the object the old value goes into is
+    /// stored back under the same name, so the name stays the only holder of
+    /// both, whatever the constructor does with its argument. Any other read of
+    /// the name inside the value parks it as usual, and a value that is not a
+    /// new object is read whole.
+    fn visit_stored_into_itself(&mut self, target: LocalId, value: &HirExpr) {
+        let Some(arguments) = value.peel_transparent().allocation_args() else {
+            return self.visit_expr(value);
+        };
+        for argument in arguments {
+            match Name::of(argument) == Some(Name::Local(target)) {
+                true => {}
+                false => self.visit_expr(argument),
+            }
+        }
+    }
+
     /// A bulk array statement is the loop `dst[i] = src[i]` folded into one
     /// node: its buffers are index receivers there, so a bare name in that
     /// position reads elements and parks nothing. Any other shape in a base
@@ -205,6 +223,14 @@ impl HirVisit for Scan<'_> {
             }
             HirExprKind::ArrayLen(len) if Name::of(&len.receiver).is_some() => {}
             HirExprKind::Field(field) if Name::of(&field.receiver).is_some() => {}
+            HirExprKind::Assign(assign) => match assign.target {
+                HirLValue::Local(target) => self.visit_stored_into_itself(target, &assign.value),
+                HirLValue::Param(_)
+                | HirLValue::Field { .. }
+                | HirLValue::Index { .. }
+                | HirLValue::Deref(_)
+                | HirLValue::Error => walk_hir_expr(self, expr),
+            },
             HirExprKind::Call(call) => {
                 if let HirCallTarget::Indirect(callee) = &call.target {
                     self.visit_expr(callee);
@@ -590,5 +616,62 @@ mod tests {
             false,
         );
         assert!(found.contains(BUFFER));
+    }
+
+    /// The accumulation shapes the scan is asked about, read off real
+    /// front-end output.
+    const LISTS: &str = "class Cell {
+    pub v : i64;
+    pub next : Cell | null;
+    constructor(v : i64, own next : Cell | null) {
+        self.v = v;
+        self.next = next;
+    }
+}
+fn build(n : i64) : Cell | null {
+    let mut head : Cell | null = null;
+    for (i of 0..n) {
+        head = new Cell(i, head);
+    }
+    return head;
+}
+fn handOff(n : i64) : Cell | null {
+    let head : Cell | null = new Cell(0, null);
+    let other : Cell | null = new Cell(n, head);
+    return other;
+}
+fn main() : i32 { return 0; }
+";
+
+    /// Whether `function` of `LISTS` parks its local `name`, every argument
+    /// read as kept.
+    fn parks(function: &str, name: &str) -> bool {
+        let program = crate::tests::analyze_code_uninlined(LISTS);
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .unwrap_or_else(|| panic!("the fixture declares `{function}`"));
+        let local = f
+            .locals
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap_or_else(|| panic!("`{function}` declares `{name}`"))
+            .id;
+        ParkedLocals::of(&f.body, &|_, _| true).contains(local)
+    }
+
+    /// `head = new Cell(i, head)` puts the old list in the new cell and the
+    /// cell back under `head`: nothing else holds either.
+    #[test]
+    fn test_parked_locals_a_name_rebuilt_around_itself_is_not_parked() {
+        assert!(!parks("build", "head"));
+    }
+
+    /// Built into an object stored under another name, the list has a second
+    /// holder.
+    #[test]
+    fn test_parked_locals_a_name_built_into_another_name_is_parked() {
+        assert!(parks("handOff", "head"));
     }
 }

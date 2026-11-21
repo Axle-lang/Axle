@@ -1440,6 +1440,49 @@ fn main() : i32 { return 0; }
         assert!(!verdict_of(NULLABLE, "Keeper.kept").caller_solely_owns());
     }
 
+    /// The accumulation shapes the next tests ask about.
+    const LISTS: &str = r#"
+class Cell {
+    pub v : i64;
+    pub next : Cell | null;
+    constructor(v : i64, own next : Cell | null) {
+        self.v = v;
+        self.next = next;
+    }
+}
+
+fn build(n : i64) : Cell | null {
+    let mut head : Cell | null = null;
+    for (i of 0..n) {
+        head = new Cell(i, head);
+    }
+    return head;
+}
+
+fn rest(c : Cell) : Cell | null {
+    let mut cur : Cell | null = new Cell(0, null);
+    if (c.v > 0) {
+        cur = c.next;
+    }
+    return cur;
+}
+
+fn main() : i32 { return 0; }
+"#;
+
+    /// `head = new Cell(i, head)` moves the old list into a new cell: the
+    /// function hands its caller one list nothing else names.
+    #[test]
+    fn test_returns_fresh_list_built_by_consuming_itself_is_fresh() {
+        assert!(verdict_of(LISTS, "build").caller_solely_owns());
+    }
+
+    /// A value read out of another object is that object's, not the caller's.
+    #[test]
+    fn test_returns_fresh_local_rewritten_from_a_field_view_is_not_fresh() {
+        assert!(!verdict_of(LISTS, "rest").caller_solely_owns());
+    }
+
     /// `T | null` is a single-owner return over a single-owner `T`, and only
     /// over one.
     #[test]

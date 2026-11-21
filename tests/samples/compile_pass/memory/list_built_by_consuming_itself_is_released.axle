@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// A list built by `head = new Cell(t, head)` is handed to the caller, who
+// releases all of it, each element exactly once.
+//
+// # What this locks
+//
+// The store reads `head` to build the new cell, which used to make the local
+// unproven: a value that reads the name it is stored into is usually a part
+// of the old value (`a = a.next`). Here the constructor consumes the old list,
+// so the new cell holds it and nothing else names it. `build` was never proven
+// to hand back a list its caller owns, and no list it built was ever released.
+//
+// Every element bumps a shared counter in its destructor: once the lists are
+// gone the counter must equal the number of elements built, no fewer (a leak)
+// and no more (a second release).
+
+class Log {
+    pub n : i64 = 0;
+}
+
+class Tracked {
+    pub v : i64;
+    log : Shared<Log>;
+
+    constructor(v : i64, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Cell {
+    pub t : Tracked;
+    pub next : Cell | null;
+
+    constructor(own t : Tracked, own next : Cell | null) {
+        self.t = t;
+        self.next = next;
+    }
+}
+
+@inline(never)
+fn build(log : Shared<Log>, n : i64) : Cell | null {
+    let mut head : Cell | null = null;
+    for (i of 0..n) {
+        head = new Cell(new Tracked(i, log), head);
+    }
+    return head;
+}
+
+fn total(head : Cell | null) : i64 {
+    let mut s : i64 = 0;
+    let mut cur : Cell | null = head;
+    while (cur != null) {
+        s = s + cur.t.v;
+        cur = cur.next;
+    }
+    return s;
+}
+
+@inline(never)
+fn round(log : Shared<Log>) : i64 {
+    let list : Cell | null = build(log, 50);
+    return total(list);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let mut got : i64 = 0;
+    for (r of 0..3) {
+        got = got + round(log);
+    }
+    // 0 + 1 + ... + 49 = 1225 per round; 150 elements in all.
+    return ((got - 3 * 1225) + (log.n - 150) * 1000) as i32;
+}
