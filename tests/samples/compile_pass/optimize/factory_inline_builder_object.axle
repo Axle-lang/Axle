@@ -1,0 +1,82 @@
+// EXPECTED_EXIT: 0
+// A factory that builds its object in place, lends it to calls that keep
+// nothing of it and hands it back is spliced into the binding that calls it: the
+// allocation becomes the caller's, and the calls run on the caller's binding.
+//
+// `counted` is that shape. The object is allocated, `add` runs twice on it, and
+// it is returned. Both calls take the receiver `mut` and park nothing, so the
+// caller owns the object exactly as it did when the call returned it.
+//
+// `once` is the same without a call, and both read their parameter twice, so the
+// substitution duplicates the argument: the result must still be built from the
+// one value the caller passed.
+//
+// `loop_sum` makes every object scope-local, so a wrong splice is not merely
+// slower: an object freed twice, or a frame address handed to `free`, ends the
+// process. `keep` stores a spliced object in a buffer that outlives its
+// iteration, which must stay on the heap.
+//
+// exit codes:
+//  1 — the loop's sums disagree (a call ran on the wrong object, or not at all)
+//  2 — the stored object disagrees with what built it (a promoted allocation
+//      left a dangling frame address in the buffer)
+
+class Buf {
+    pub(file) n : i64;
+    pub(file) calls : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+        self.calls = 0;
+    }
+
+    pub fn add(mut self, k : i64) : void {
+        self.n = self.n + k;
+        self.calls = self.calls + 1;
+    }
+}
+
+class Builders {
+    pub static fn counted(a : i64, b : i64) : Buf {
+        let out : Buf = new Buf(a);
+        out.add(b);
+        out.add(a + b);
+        return out;
+    }
+
+    pub static fn once(a : i64) : Buf {
+        let out : Buf = new Buf(a * a);
+        return out;
+    }
+}
+
+fn loop_sum(n : i64) : i64 {
+    let mut acc : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < n) {
+        let b : Buf = Builders::counted(i, 2);
+        let c : Buf = Builders::once(i);
+        acc = acc + b.n * 10 + b.calls + c.n;
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn keep() : i64 {
+    let mut slots : Buf[] = new Buf[1];
+    let e : Buf = Builders::counted(7, 1);
+    slots[0] = e;
+    let total : i64 = slots[0].n;
+    drop slots[0];
+    drop slots;
+    return total;
+}
+
+fn main() : i32 {
+    // Per turn: n = i + 2 + (i + 2) = 2i + 4, calls = 2, once = i * i.
+    // Sum over i = 0..4 of (2i + 4) * 10 + 2 + i * i = 400 + 10 + 30.
+    if (loop_sum(5) != 440) { return 1; }
+    // 7 + 1 + 8.
+    if (keep() != 16) { return 2; }
+    return 0;
+}

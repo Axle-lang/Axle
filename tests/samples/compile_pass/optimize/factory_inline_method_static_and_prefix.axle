@@ -1,0 +1,121 @@
+// EXPECTED_EXIT: 0
+// A factory reached through a method, a static method, a widened literal or a
+// binding ahead of its allocation hands the caller the object, and the caller's
+// escape analysis decides its tier.
+//
+// Four shapes, each of which the binding site used to keep as a call:
+//
+//  * `make` is an instance method that reads its receiver, so the splice has to
+//    read `self` from the receiver argument and not from the callee's frame.
+//  * `fresh` is a static method: no receiver, arguments in parameter order.
+//  * `pair` allocates with the literal `9` meeting an `i64` field, which is a
+//    width change of a literal.
+//  * `seeded` binds a scalar by calling a static method and then allocates from
+//    it and from a field of the receiver. The binding moves into the caller
+//    under a fresh local, and the call runs once.
+//
+// The loop in `sum` makes each object scope-local, so a wrong splice does not
+// merely run slower: an object freed twice, or a frame address handed to
+// `free`, ends the process. `keep` stores a spliced object in a buffer that
+// outlives each iteration, which the escape pass must leave on the heap; if it
+// were promoted the buffer would hold a dangling frame address and the read
+// would return whatever the next iteration wrote there.
+//
+// exit codes:
+//  1 — the summed fields disagree (an argument or `self` reached the wrong read,
+//      or the prefix binding was lost)
+//  2 — the objects kept in the buffer disagree with what built them (a
+//      wrongly-promoted allocation left a dangling frame address)
+
+class Node {
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub(file) a : i32;
+    pub(file) b : i64;
+
+    constructor(a : i32, b : i64) {
+        self.a = a;
+        self.b = b;
+    }
+}
+
+class Maker {
+    base : i64;
+
+    constructor(base : i64) {
+        self.base = base;
+    }
+
+    pub fn make(self, x : i64) : Node {
+        return new Node(x + self.base);
+    }
+
+    pub fn pair(self, x : i32) : Pair {
+        return new Pair(x, 9);
+    }
+
+    pub fn seeded(self, x : i32, z : i32) : Node {
+        let s : i64 = Maker::mix(x, z);
+        return new Node(s ^ self.base);
+    }
+
+    pub static fn fresh(x : i64) : Node {
+        return new Node(x * 2);
+    }
+
+    pub static fn mix(x : i32, z : i32) : i64 {
+        return ((x * 31) as i64) + (z as i64);
+    }
+}
+
+fn sum(m : Maker, n : i64) : i64 {
+    let mut acc : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < n) {
+        let a : Node = m.make(i);
+        let b : Node = Maker::fresh(i);
+        let p : Pair = m.pair(3);
+        let c : Node = m.seeded(3, 4);
+        acc = acc + a.v + b.v + (p.a as i64) + p.b + c.v;
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn keep(m : Maker) : i64 {
+    let mut slots : Node[] = new Node[3];
+    let mut i : i64 = 0;
+    while (i < 3) {
+        let k : Node = m.make(i * 10);
+        slots[i] = k;
+        i = i + 1;
+    }
+    let mut total : i64 = 0;
+    i = 0;
+    while (i < 3) {
+        total = total + slots[i].v;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 3) {
+        drop slots[i];
+        i = i + 1;
+    }
+    drop slots;
+    return total;
+}
+
+fn main() : i32 {
+    let m : Maker = new Maker(5);
+    // Per turn: (i + 5) + 2i + 3 + 9 + (97 ^ 5 = 100) = 3i + 117; four turns.
+    if (sum(m, 4) != 486) { return 1; }
+    // (0 + 5) + (10 + 5) + (20 + 5).
+    if (keep(m) != 45) { return 2; }
+    return 0;
+}

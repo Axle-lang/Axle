@@ -15,5 +15,5 @@ pub use id_refresh::{
     refresh_subtree_ids_mapped, NodeIdRemap,
 };
 pub use node_builder::NodeBuilder;
-pub use splice::{splice_expr, splice_stmts, LeafAction, PositionalArgs, SpliceMap};
+pub use splice::{splice_expr, splice_stmts, LeafAction, LocalRename, PositionalArgs, SpliceMap};
 pub use type_id_rewrite::HirTypeIdRewrite;

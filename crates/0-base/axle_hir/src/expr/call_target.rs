@@ -136,6 +136,12 @@ impl HirCallTarget {
         string_clone_builtin() == Some(*id)
     }
 
+    /// `true` when this call is `__string_byte_len(..)`, the header read behind
+    /// `string.byteLength`: it touches no state a caller could see change.
+    pub fn is_string_byte_length(&self) -> bool {
+        matches!(self, HirCallTarget::Builtin(id) if string_byte_len_builtin() == Some(*id))
+    }
+
     /// A short, stable name for this target — what a tool prints when it has
     /// to say *which call* a value was handed to.
     ///
@@ -170,6 +176,13 @@ fn string_clone_builtin() -> Option<BuiltinId> {
     static STRING_CLONE_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
     *STRING_CLONE_ID
         .get_or_init(|| crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE))
+}
+
+/// The id of `__string_byte_len`, resolved once for the same reason.
+fn string_byte_len_builtin() -> Option<BuiltinId> {
+    static STRING_BYTE_LEN_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
+    *STRING_BYTE_LEN_ID
+        .get_or_init(|| crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN))
 }
 
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
@@ -491,6 +504,17 @@ mod tests {
         assert!(HirCallTarget::Function(FunctionId::new(0))
             .indirect_callee()
             .is_none());
+    }
+
+    #[test]
+    fn test_is_string_byte_length_only_the_length_builtin_answers_true() {
+        let length_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN)
+            .expect("the byte-length builtin is registered");
+        let clone_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+            .expect("the clone builtin is registered");
+        assert!(HirCallTarget::Builtin(length_id).is_string_byte_length());
+        assert!(!HirCallTarget::Builtin(clone_id).is_string_byte_length());
+        assert!(!HirCallTarget::Function(FunctionId::new(0)).is_string_byte_length());
     }
 
     #[test]

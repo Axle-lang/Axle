@@ -5,11 +5,27 @@
 //! Entry invariant: the author's annotations and `branch_outline`'s split are
 //! stamped. Exit invariant: none (pure read).
 
+use axle_common::OwnershipKind;
+
 use super::function::HirFunction;
 use super::function_hints::{Heat, InlineRequest};
 use super::reach::Reach;
 
 impl HirFunction {
+    /// `true` when a parameter takes its argument `own`: opened at a call site,
+    /// the body would move the caller's value into the caller's own scope.
+    pub fn has_own_parameter(&self) -> bool {
+        self.params
+            .iter()
+            .any(|param| param.ownership == OwnershipKind::Owned)
+    }
+
+    /// `true` when a call to this function may leave it other than by
+    /// returning: it declares an exception, or it is a coroutine that suspends.
+    pub fn may_raise_or_suspend(&self) -> bool {
+        !self.throws.is_empty() || self.is_async
+    }
+
     /// `true` for a function that must keep its own body: a cold path split out
     /// of its caller, or one the source declares `@heat(cold)` or
     /// `@inline(never)`.

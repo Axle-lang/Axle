@@ -48,6 +48,10 @@ use super::support::workspace_root;
 /// `ITERATIONS` is a floor rather than the total, because the stdlib and
 /// runtime bodies folded into the same module allocate too and the redirect
 /// counts them by design. The ceiling is what has teeth.
+///
+/// `make` is kept out of line: spliced into the loop, the parent would be a
+/// frame object and the loop would allocate nothing, which is not what this
+/// count is here to show.
 const ITERATIONS: u64 = 100;
 
 const CHURN: &str = r#"
@@ -58,6 +62,7 @@ class Pair {
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 
+@inline(never)
 fn make(v : i64) : Pair { return new Pair(v, v + 1); }
 
 fn main() : i32 {

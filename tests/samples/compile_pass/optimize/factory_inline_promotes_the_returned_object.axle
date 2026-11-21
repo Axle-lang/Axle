@@ -111,8 +111,7 @@ fn main() : i32 {
     }
     drop slots;
 
-    // A plain local, not a literal: the argument must be a pure leaf for the
-    // gate to admit the call, and `7 as i64` is a cast, which is not one.
+    // The argument is read twice by `twice`, so it is duplicated into both reads.
     let seed : i64 = 7;
     let p : Pair = twice(seed);
     if (p.lo != 7 || p.hi != 7) { return 3; }

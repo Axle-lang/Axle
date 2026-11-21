@@ -97,7 +97,7 @@ pub use tables::{builtin_properties, builtins, intrinsics, primitive_methods, ve
 pub use build::{
     refresh_block_ids, refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids,
     refresh_subtree_ids_mapped, splice_expr, splice_stmts, HirTypeIdRewrite, LeafAction,
-    NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
+    LocalRename, NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
 };
 pub use expr::{
     AccessBytes, AggregateFlow, AllocationShape, ArgHandover, BoundsCheckPolicy, CallEffect,

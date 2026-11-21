@@ -19,6 +19,7 @@
 //! `false` is the right answer for it.
 
 use crate::expr::{HirArithBinary, HirExpr, HirExprKind};
+use crate::ids::LocalId;
 use crate::ops::{ArithOp, CastKind};
 
 impl HirExpr {
@@ -65,6 +66,58 @@ impl HirExpr {
     }
 }
 
+impl HirExpr {
+    /// `true` for a value a splice may copy into several positions of the body
+    /// it opens, or drop: a [`Self::is_pure_arith_leaf`] tree, or a
+    /// [`Self::is_repeatable_operand`] one, which adds the plain integer width
+    /// changes a literal needs to meet a wider parameter.
+    pub fn is_duplicable_operand(&self) -> bool {
+        self.is_pure_arith_leaf() || self.is_repeatable_operand()
+    }
+
+    /// `true` for a value that may travel with the statement it belongs to when
+    /// that statement is moved, in order, into another body: names, a field read
+    /// down a chain of names, literals, arithmetic, plain integer width changes
+    /// and the byte length of a string.
+    ///
+    /// Wider than [`Self::is_duplicable_operand`] by the memory read, which is
+    /// why it fits a value that **moves** and never one that is **copied**: a
+    /// splice that keeps the callee's statements in their own order reads every
+    /// field at the point the callee read it, while a copy would read it again
+    /// after whatever ran in between. A call, an index, an allocation and a cast
+    /// that is not a plain width change stay out.
+    pub fn is_relocatable_operand(&self) -> bool {
+        if self.is_binding_place() {
+            return true;
+        }
+        match &self.kind {
+            HirExprKind::Cast(cast) => {
+                let plain_width_change =
+                    matches!(cast.kind, CastKind::IntWidening | CastKind::IntTruncation);
+                plain_width_change && cast.expr.is_relocatable_operand()
+            }
+            HirExprKind::Call(call) => {
+                call.target.is_string_byte_length()
+                    && call.args.iter().all(HirExpr::is_relocatable_operand)
+            }
+            _ => self
+                .trivial_leaf_children()
+                .is_some_and(|children| children.into_iter().all(HirExpr::is_relocatable_operand)),
+        }
+    }
+
+    /// [`Self::is_relocatable_operand`], reading no local but those of
+    /// `readable`: a value that may move into another body where only those
+    /// names are bound.
+    pub fn is_relocatable_over(&self, readable: &[LocalId]) -> bool {
+        self.is_relocatable_operand()
+            && self
+                .locals_mentioned()
+                .iter()
+                .all(|local| readable.contains(local))
+    }
+}
+
 impl HirArithBinary {
     /// `true` for a `/` or `%` whose zero-divisor or overflow guard is still
     /// emitted: the operation itself can abort the program.
@@ -86,8 +139,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        DivFacts, DivGuard, HirCastExpr, HirFieldExpr, HirNodeId, HirType, LocalId, PassId, Reason,
-        Stamped, TypeId,
+        DivFacts, DivGuard, HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr, HirNodeId,
+        HirType, LocalId, PassId, Reason, Stamped, TypeId,
     };
 
     fn expr(kind: HirExprKind) -> HirExpr {
@@ -180,5 +233,53 @@ mod tests {
         assert!(trap(ArithOp::Mod, DivGuard::Checked));
         assert!(!trap(ArithOp::Mod, DivGuard::ProvenPositiveDivisor));
         assert!(!trap(ArithOp::Add, DivGuard::Checked));
+    }
+
+    fn builtin_call(name: &str, operand: HirExpr) -> HirExpr {
+        let id = crate::builtins::id_for(name).expect("the builtin is registered");
+        expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Builtin(id),
+            args: vec![operand],
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }))
+    }
+
+    #[test]
+    fn test_is_relocatable_operand_accepts_a_field_read_beside_arithmetic() {
+        let sum = arith(
+            ArithOp::Add,
+            DivGuard::Checked,
+            field_of(local()),
+            cast(CastKind::IntWidening, local()),
+        );
+        assert!(sum.is_relocatable_operand());
+        assert!(
+            !sum.is_repeatable_operand(),
+            "the memory read is what separates a moved value from a copied one"
+        );
+    }
+
+    #[test]
+    fn test_is_relocatable_operand_refuses_a_cast_view_and_a_checked_narrowing() {
+        assert!(!field_of(cast(CastKind::SharedPayload, local())).is_relocatable_operand());
+        assert!(!cast(CastKind::CheckedIntNarrowing, local()).is_relocatable_operand());
+    }
+
+    #[test]
+    fn test_is_relocatable_operand_accepts_only_the_byte_length_call() {
+        use axle_common::abi::fn_name;
+        let length = builtin_call(fn_name::STRING_BYTE_LEN, local());
+        assert!(length.is_relocatable_operand());
+        let clone = builtin_call(fn_name::STRING_CLONE, local());
+        assert!(!clone.is_relocatable_operand());
+        let impure_operand = builtin_call(fn_name::STRING_BYTE_LEN, clone);
+        assert!(!impure_operand.is_relocatable_operand());
+    }
+
+    #[test]
+    fn test_is_duplicable_operand_accepts_a_width_change_and_refuses_a_field() {
+        assert!(cast(CastKind::IntWidening, local()).is_duplicable_operand());
+        assert!(!field_of(local()).is_duplicable_operand());
     }
 }

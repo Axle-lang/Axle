@@ -6,7 +6,9 @@
 //
 // Every round builds a container in `build`, reads both children in the caller
 // and lets the caller release the whole graph, so a child that escaped the
-// release shows as a leak and a child released twice as a bad exit.
+// release shows as a leak and a child released twice as a bad exit. `build` is
+// kept out of line: spliced into its caller, the container would no longer
+// leave the frame it is built in, which is the case this sample holds.
 class Leaf {
     pub v : i32;
 
@@ -27,6 +29,7 @@ class Pair {
     }
 }
 
+@inline(never)
 fn build(n : i32) : Pair {
     let p = new Pair(n);
     return p;

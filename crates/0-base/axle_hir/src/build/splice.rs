@@ -7,7 +7,9 @@
 //!
 //! - the trivial inliner maps `Param(i)` to the call's `args[i]`;
 //! - the constructor inliner maps `self` to the container local and
-//!   `Param(k)` to the allocation's `args[k-1]`.
+//!   `Param(k)` to the allocation's `args[k-1]`;
+//! - the factory inliner maps `self` to the receiver argument and renames the
+//!   body's own locals into the caller's frame.
 //!
 //! That difference is a [`SpliceMap`]. The rest — the descent, the refusal to
 //! walk into a subtree that now belongs to the caller, the id discipline — is
@@ -37,7 +39,7 @@
 
 use super::id_refresh::{refresh_stmt_ids, refresh_subtree_ids};
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
-use crate::{HirExpr, HirExprKind, HirStmt, NodeIdAllocator};
+use crate::{HirExpr, HirExprKind, HirStmt, LocalId, NodeIdAllocator};
 
 /// What a [`SpliceMap`] did to a leaf, and therefore whether the walk
 /// continues into it.
@@ -65,6 +67,15 @@ pub trait SpliceMap {
     fn map_leaf(&mut self, e: &mut HirExpr) -> LeafAction;
 }
 
+/// A callee local the splice renames to a local of the caller's frame.
+#[derive(Debug, Clone, Copy)]
+pub struct LocalRename {
+    /// The local as the callee's body names it.
+    pub from: LocalId,
+    /// The local the caller's frame holds in its place.
+    pub to: LocalId,
+}
+
 /// The map every positional inliner wants: parameter `i` reads the call's
 /// `args[i]`.
 ///
@@ -72,14 +83,39 @@ pub trait SpliceMap {
 /// reading a neighbour — the callers gate on arity before splicing, so the
 /// case does not arise, and leaving the leaf put is what makes a gate bug show
 /// up as an unresolved parameter rather than as a silently wrong read.
+///
+/// Two optional halves serve a body that is spliced with its own frame:
+/// [`Self::with_receiver_at`] reads `self` from the argument at the receiver's
+/// position, and [`Self::with_renamed_locals`] points the body's own locals at
+/// fresh ones of the caller. A renamed local is rewritten in place and the walk
+/// continues, since it grafts nothing from the call site.
 pub struct PositionalArgs<'a> {
     args: &'a [HirExpr],
+    receiver_at: Option<usize>,
+    renamed: &'a [LocalRename],
 }
 
 impl<'a> PositionalArgs<'a> {
     /// Map parameters onto `args` by position.
     pub fn new(args: &'a [HirExpr]) -> Self {
-        Self { args }
+        Self {
+            args,
+            receiver_at: None,
+            renamed: &[],
+        }
+    }
+
+    /// Read `self` from the argument at `position`.
+    pub fn with_receiver_at(self, position: usize) -> Self {
+        Self {
+            receiver_at: Some(position),
+            ..self
+        }
+    }
+
+    /// Rewrite each local named by `renamed` to the one it maps to.
+    pub fn with_renamed_locals(self, renamed: &'a [LocalRename]) -> Self {
+        Self { renamed, ..self }
     }
 }
 
@@ -89,6 +125,17 @@ impl SpliceMap for PositionalArgs<'_> {
             if let Some(arg) = self.args.get(id.0 as usize) {
                 *e = arg.clone();
                 return LeafAction::Substituted;
+            }
+        }
+        if matches!(e.kind, HirExprKind::SelfExpr) {
+            if let Some(arg) = self.receiver_at.and_then(|at| self.args.get(at)) {
+                *e = arg.clone();
+                return LeafAction::Substituted;
+            }
+        }
+        if let HirExprKind::Local(id) = e.kind {
+            if let Some(rename) = self.renamed.iter().find(|rename| rename.from == id) {
+                e.kind = HirExprKind::Local(rename.to);
             }
         }
         LeafAction::Descend
@@ -260,5 +307,65 @@ mod tests {
             "no argument at index 4 — the leaf stays put rather than \
              silently reading a neighbour"
         );
+    }
+
+    fn self_read() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::SelfExpr,
+        )
+    }
+
+    fn local_read(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    #[test]
+    fn test_splice_expr_reads_self_from_the_receiver_argument() {
+        let (_program, mut ids) = allocator(400);
+        let args = [lit(5), lit(6)];
+        let mut frame = PositionalArgs::new(&args).with_receiver_at(0);
+        let out = splice_expr(&add(self_read(), param(1)), &mut frame, &mut ids);
+        let HirExprKind::ArithBinary(ab) = &out.kind else {
+            panic!("expected the arithmetic root to survive the splice");
+        };
+        assert!(matches!(ab.lhs.kind, HirExprKind::IntLiteral(5)));
+        assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(6)));
+    }
+
+    /// Without a receiver position `self` is a leaf the map does not know, so a
+    /// static body is never handed an argument it did not ask for.
+    #[test]
+    fn test_splice_expr_leaves_self_alone_without_a_receiver_position() {
+        let (_program, mut ids) = allocator(500);
+        let args = [lit(5)];
+        let out = splice_expr(&self_read(), &mut PositionalArgs::new(&args), &mut ids);
+        assert!(matches!(out.kind, HirExprKind::SelfExpr));
+    }
+
+    /// A body local is renamed, and a local inside a substituted argument is the
+    /// caller's own and keeps its id even when it equals a renamed one.
+    #[test]
+    fn test_splice_expr_renames_a_body_local_but_not_one_inside_an_argument() {
+        let (_program, mut ids) = allocator(600);
+        let args = [local_read(3)];
+        let renamed = [LocalRename {
+            from: LocalId::new(3),
+            to: LocalId::new(9),
+        }];
+        let mut frame = PositionalArgs::new(&args).with_renamed_locals(&renamed);
+        let out = splice_expr(&add(param(0), local_read(3)), &mut frame, &mut ids);
+        let HirExprKind::ArithBinary(ab) = &out.kind else {
+            panic!("expected the arithmetic root to survive the splice");
+        };
+        assert!(matches!(ab.lhs.kind, HirExprKind::Local(id) if id == LocalId::new(3)));
+        assert!(matches!(ab.rhs.kind, HirExprKind::Local(id) if id == LocalId::new(9)));
     }
 }

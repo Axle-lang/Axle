@@ -86,6 +86,14 @@ impl HirStmt {
         Self { span, kind }
     }
 
+    /// The declaration this statement is, when it is a `let`.
+    pub fn as_variable_decl(&self) -> Option<&HirVariableDecl> {
+        match &self.kind {
+            HirStmtKind::VariableDecl(decl) => Some(decl),
+            _ => None,
+        }
+    }
+
     /// This release with a guard against a null operand, whatever the operand's
     /// type says: the scope-exit release of a local may trust a strict owned
     /// type, but a local a `drop` names can hold what a slot read left null.
