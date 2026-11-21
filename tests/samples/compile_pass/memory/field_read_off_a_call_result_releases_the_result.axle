@@ -1,0 +1,80 @@
+// EXPECTED_EXIT: 0
+// A field read straight off a call result releases the result.
+//
+// # What this locks
+//
+// `makeGraph(i).surface` evaluates the call first, and nothing names what it
+// returned: the object was never released, nor anything it owned. The call
+// result is named ahead of the read and released at the scope exit, the field
+// read staying a view into it. The same holds for a `Shared` result, whose
+// handle is named and given back, and for a read handed on as an argument.
+//
+// The values are checked: a release that ran before the last read of the view
+// would read a recycled buffer. Every round must balance under the counter.
+
+class Surface {
+    pub cells : i64[];
+
+    constructor(seed : i64) {
+        self.cells = new i64[4];
+        self.cells[0] = seed;
+        self.cells[1] = seed * 2;
+    }
+}
+
+class Graph {
+    pub surface : Surface;
+    pub size : i64;
+
+    constructor(seed : i64) {
+        self.surface = new Surface(seed);
+        self.size = seed + 1;
+    }
+}
+
+class Source {
+    shared : Shared<Graph>;
+
+    constructor(seed : i64) {
+        self.shared = share new Graph(seed);
+    }
+
+    pub fn graph(self) : Shared<Graph> {
+        return self.shared;
+    }
+}
+
+// Kept out of line: opened at the call, the object would be the caller's own
+// and the call result this sample is about would not exist.
+@inline(never)
+fn makeGraph(seed : i64) : Graph {
+    return new Graph(seed);
+}
+
+fn total(surface : Surface) : i64 {
+    return surface.cells[0] + surface.cells[1];
+}
+
+@inline(never)
+fn relayed(seed : i64) : i64 {
+    let surface : Surface = makeGraph(seed).surface;
+    return surface.cells[1];
+}
+
+fn main() : i32 {
+    let source : Source = new Source(5);
+    let mut got : i64 = 0;
+    let mut want : i64 = 0;
+    for (i of 0..100) {
+        let seed : i64 = i as i64;
+        let surface : Surface = makeGraph(seed).surface;
+        got = got + surface.cells[0];
+        got = got + makeGraph(seed).size;
+        got = got + total(makeGraph(seed).surface);
+        got = got + relayed(seed);
+        let shared : Surface = source.graph().surface;
+        got = got + shared.cells[1];
+        want = want + seed + (seed + 1) + 3 * seed + 2 * seed + 10;
+    }
+    return (got - want) as i32;
+}

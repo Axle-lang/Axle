@@ -79,6 +79,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A field read straight off a call result releases the result.** `let s = make().surface;`,
+  `n = n + make().size` and `total(make().surface)` never released the object `make()` returned, nor anything it
+  owned; the same held for `source.graph().surface` over a `Shared` result. The result is
+  released at the end of the enclosing scope, so the field read stays valid until then.
+
 - **`--alloc-stats` no longer counts one string release too many.** A counted string released
   inside the runtime (an exception's message, thread teardown, `printf`) left its address
   behind, and a runtime-built string later handed the same buffer was counted as a release with

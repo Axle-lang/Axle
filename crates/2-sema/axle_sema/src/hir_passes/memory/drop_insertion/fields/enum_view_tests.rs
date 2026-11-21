@@ -131,12 +131,28 @@ fn main() : i32 { return 0; }
     ));
 }
 
-/// A temporary holder is released at the end of the statement that read it.
+/// A holder read straight off a call in a `let` is named for the scope ahead
+/// of the read, so the view is read while that name is alive, as with a named
+/// holder.
+#[test]
+fn test_enum_view_of_a_call_result_holder_keeps_the_field_released() {
+    assert!(field_is_released(
+        "fn main() : i32 {
+    let s : Slot = make(5).slot;
+    return valueOf(s) - 5;
+}
+"
+    ));
+}
+
+/// An arm of `?:` runs on some paths only, so nothing it evaluates is named
+/// ahead of it: the holder there is a temporary, released at the end of the
+/// statement that read it.
 #[test]
 fn test_enum_view_of_a_temporary_holder_disqualifies_the_field() {
     assert!(!field_is_released(
-        "fn fromTemporary() : i32 {
-    let s : Slot = make(1).slot;
+        "fn fromTemporary(c : bool) : i32 {
+    let s : Slot = c ? make(1).slot : Slot::Empty;
     return valueOf(s);
 }
 fn main() : i32 { return 0; }

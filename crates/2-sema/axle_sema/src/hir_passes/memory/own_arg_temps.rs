@@ -23,8 +23,8 @@
 //! of a statement's expression: a bare expression statement, a `let`
 //! initialiser, a `return` operand, an `if` condition, and, below those, the
 //! operands of arithmetic, comparison and bitwise operations, a unary, a cast,
-//! the arguments of a call, and the condition or left side of `?:`, `&&` and
-//! `||`. A block's value is a root position too, but only a call standing alone
+//! the receiver of a field read, the value stored into a name, the arguments of
+//! a call, and the condition or left side of `?:`, `&&` and `||`. A block's value is a root position too, but only a call standing alone
 //! there is lifted. The declarations land ahead of the statement, in the order
 //! the expression evaluated them (the walk is in `operands.rs`).
 //!
@@ -51,16 +51,23 @@
 //!   not;
 //! - a `while`, `do … while` or `for` condition, which runs every iteration where
 //!   a declaration ahead of the loop runs once;
-//! - an assignment's value, a field, an index, a `match` and every shape whose
-//!   operand order the walk does not model.
+//! - the value stored into a field, an element or through a pointer, whose
+//!   place is evaluated first; an index, a `match` and every shape whose operand
+//!   order the walk does not model. A value stored into a name is walked: the
+//!   name is no place to compute.
 //!
 //! The receiver of a method on a `Shared<T>` is a payload cast over the handle
 //! (`make().getVox(1)` reads `make() as Store`). The cast is a lent view and
 //! names nothing; when the handle under it is an unbound rvalue it is the
 //! handle that is named, so its count is given back at scope exit. A handle
 //! that is already a name keeps its one owner. Only argument 0 of a method call
-//! is looked through; a field read on an unbound call result (`make().n`) is not
-//! an argument position and stays unnamed.
+//! is looked through.
+//!
+//! The receiver of a field read is that same position: `make().n` evaluates
+//! `make()` first and nothing names it, so the call result is named
+//! (`let t = make(); t.n`) and released at the scope exit, the field read
+//! staying a view into it. A `Shared` receiver is a payload view over the
+//! handle, and the handle is what is named.
 //!
 //! A call result that is a view of one of the call's own arguments
 //! (`peek(cell.view())` over an accessor returning a field) has an owner already
@@ -121,6 +128,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             ids: &mut ids,
             facts: &facts,
             address_taken: &address_taken,
+            program,
         };
         binder.rewrite_block(&mut body);
         if let Some(f) = program.functions.get_mut(index) {
@@ -139,6 +147,9 @@ struct Binder<'a> {
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
     address_taken: &'a AddressTaken,
+    /// The type declarations, read to tell a struct of plain data from one
+    /// that owns a resource.
+    program: &'a HirProgram,
 }
 
 impl Binder<'_> {
@@ -149,7 +160,19 @@ impl Binder<'_> {
     /// already. A callee no stamp narrowed answers that it may: a temporary left
     /// unnamed leaks at worst, a view named twice is released twice.
     fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        owner.owes_release_for(arg) && !self.facts.result_names_an_argument(arg)
+        owner.owes_release_for(arg)
+            && !self.facts.result_names_an_argument(arg)
+            && !self.lends_plain_data(arg)
+    }
+
+    /// Whether `arg` lends a value that owns nothing by its address: a struct
+    /// of plain data handed to a by-address parameter (`m.mul(r).mul(s)`).
+    /// Naming it releases nothing and only copies the value into a slot.
+    fn lends_plain_data(&self, arg: &HirExpr) -> bool {
+        matches!(
+            &arg.kind,
+            HirExprKind::AddrOf(place) if self.program.is_inert_value_ty(&place.ty)
+        )
     }
 
     /// The arguments of the root expression, with what owns them.
@@ -363,7 +386,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArraySize, CastKind, FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirNodeId, LocalId, ParamId, TypeId,
+        HirLValue, HirNodeId, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -557,6 +580,7 @@ mod tests {
             ids: &mut ids,
             facts: &facts,
             address_taken,
+            program: &program,
         }
         .bind_args(call)
     }
@@ -576,6 +600,158 @@ mod tests {
             panic!("the receiver stays a payload cast");
         };
         assert!(matches!(cast.expr.kind, HirExprKind::Local(_)));
+    }
+
+    fn lift(expr: &mut HirExpr) -> Vec<HirStmt> {
+        let mut minter = LocalMinter::from_seed(10);
+        let mut ids = NodeIdAllocator::new(100);
+        let program = HirProgram::new();
+        let facts = OwnershipFacts::build(&program);
+        Binder {
+            minter: &mut minter,
+            ids: &mut ids,
+            facts: &facts,
+            address_taken: &AddressTaken::default(),
+            program: &program,
+        }
+        .lift_operand(expr)
+    }
+
+    /// `receiver.field#0`, an `i64` read.
+    fn field_of(receiver: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, TypeId::new(1))),
+            HirType::I64,
+        )
+    }
+
+    fn the_receiver(field: &HirExpr) -> &HirExpr {
+        let HirExprKind::Field(f) = &field.kind else {
+            panic!("the read stays a field read");
+        };
+        &f.receiver
+    }
+
+    /// `make().n`: the call result owns an object nothing names, so it is
+    /// named and the read projects the name.
+    #[test]
+    fn test_lift_operand_names_a_call_result_a_field_is_read_from() {
+        let mut read = field_of(a_call(Vec::new(), object_ty()));
+        assert_eq!(lift(&mut read).len(), 1);
+        assert!(matches!(the_receiver(&read).kind, HirExprKind::Local(_)));
+    }
+
+    /// `graph().surface` over a `Shared<Graph>` result: the payload view
+    /// stays, and the handle under it is what is named.
+    #[test]
+    fn test_lift_operand_names_the_handle_under_a_shared_field_receiver() {
+        let mut read = field_of(payload_of(a_call(Vec::new(), shared_ty())));
+        assert_eq!(lift(&mut read).len(), 1);
+        let HirExprKind::Cast(cast) = &the_receiver(&read).kind else {
+            panic!("the receiver stays a payload cast");
+        };
+        assert!(matches!(cast.expr.kind, HirExprKind::Local(_)));
+    }
+
+    fn assign_to(target: HirLValue, value: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+            HirType::Unit,
+        )
+    }
+
+    fn object_ty() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
+    }
+
+    /// `n = make().size`: a name is no place to compute, so the value is the
+    /// statement's first evaluation and its call result is named.
+    #[test]
+    fn test_lift_operand_names_a_receiver_in_the_value_stored_into_a_name() {
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = assign_to(HirLValue::Local(LocalId::new(0)), read);
+        assert_eq!(lift(&mut store).len(), 1);
+    }
+
+    /// `h.n = make().size`: the place is evaluated before the value, so
+    /// nothing the value holds is lifted ahead of it.
+    #[test]
+    fn test_lift_operand_declines_the_value_stored_into_a_field() {
+        let place = HirLValue::Field {
+            receiver: Box::new(node(HirExprKind::Local(LocalId::new(1)), object_ty())),
+            index: 0,
+            origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
+        };
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = assign_to(place, read);
+        assert!(lift(&mut store).is_empty());
+    }
+
+    /// The temporaries `own_arg_temps` declared at the top of `function`.
+    fn own_temps(program: &HirProgram, function: &str) -> usize {
+        crate::tests::user_fn(program, function)
+            .body
+            .stmts
+            .iter()
+            .filter_map(HirStmt::as_variable_decl)
+            .filter(|decl| decl.name.starts_with(naming::OWN_TEMP_PREFIX))
+            .count()
+    }
+
+    /// `m.add(r).add(r)` over a struct of plain data: the inner result is
+    /// lent by address and owns nothing, so naming it would only copy it.
+    #[test]
+    fn test_pipeline_plain_struct_chain_names_no_temporary() {
+        let program = crate::tests::analyze_code(
+            "struct V {
+    pub x : i32;
+    pub fn add(self, b : V) : V { return V { x: self.x + b.x }; }
+}
+fn chain() : i32 {
+    let m : V = V { x: 1 };
+    let r : V = V { x: 2 };
+    let n : V = m.add(r).add(r);
+    return n.x;
+}
+fn main() : i32 { return chain() - 5; }
+",
+        )
+        .expect("the fixture analyses");
+        assert_eq!(own_temps(&program, "chain"), 0);
+    }
+
+    /// The same chain over a struct that holds a buffer: the inner result owns
+    /// it, and only a name can release it.
+    #[test]
+    fn test_pipeline_owning_struct_chain_names_the_inner_result() {
+        let program = crate::tests::analyze_code(
+            "struct B {
+    pub xs : i32[];
+    pub fn grow(self, n : i32) : B { return B { xs: new i32[(n + 1) as i64] }; }
+}
+fn chain() : i32 {
+    let b : B = B { xs: new i32[1] };
+    let c : B = b.grow(1).grow(2);
+    return c.xs.length as i32;
+}
+fn main() : i32 { return chain() - 3; }
+",
+        )
+        .expect("the fixture analyses");
+        assert_eq!(own_temps(&program, "chain"), 1);
+    }
+
+    /// A field of a name already has an owner: naming it again would file a
+    /// second release for one object.
+    #[test]
+    fn test_lift_operand_leaves_a_field_of_a_name() {
+        let mut read = field_of(node(HirExprKind::Local(LocalId::new(0)), object_ty()));
+        assert!(lift(&mut read).is_empty());
+        assert!(matches!(the_receiver(&read).kind, HirExprKind::Local(_)));
     }
 
     fn indexed_handle() -> HirExpr {

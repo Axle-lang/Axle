@@ -3,7 +3,8 @@
 //! to keep the evaluation order.
 //!
 //! Entry: an operand expression (a call, an allocation, an arithmetic, a
-//! comparison, a bitwise operation, a unary, a cast, or the unconditionally
+//! comparison, a bitwise operation, a unary, a cast, a field read, the value
+//! stored into a name, or the unconditionally
 //! evaluated side of a `&&`, `||` or `?:`). Exit: the declarations to place
 //! ahead of the statement, in the order the original expression evaluated them,
 //! with every lifted value already replaced by a read of its local.
@@ -21,7 +22,7 @@
 //! The conditionally evaluated side of `&&`, `||` and `?:` is never entered: a
 //! `new` hoisted out of it would run on a path that must not run it.
 
-use axle_hir::{naming, HirExpr, HirExprKind, HirStmt, HirType};
+use axle_hir::{naming, HirExpr, HirExprKind, HirLValue, HirStmt, HirType};
 
 use axle_hir_facts::place::addr_taken::AddressTaken;
 
@@ -130,6 +131,20 @@ impl Binder<'_> {
             HirExprKind::Ternary(c) => self.lift_operand(&mut c.cond),
             HirExprKind::Unary(u) => self.lift_operand(&mut u.operand),
             HirExprKind::Cast(c) => self.lift_operand(&mut c.expr),
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
+                self.name_field_receiver(&mut f.receiver)
+            }
+            // A store into a name computes no place before its value, so the
+            // value is the statement's first evaluation. A field, an element or
+            // a pointer target evaluates its place first, in an order this walk
+            // does not model.
+            HirExprKind::Assign(a) => match a.target {
+                HirLValue::Local(_) | HirLValue::Param(_) => self.lift_operand(&mut a.value),
+                HirLValue::Field { .. }
+                | HirLValue::Index { .. }
+                | HirLValue::Deref(_)
+                | HirLValue::Error => Vec::new(),
+            },
 
             // Shapes whose operand order or conditionality this walk does not
             // model: left whole, so what they hold is declined, not moved.
@@ -152,8 +167,6 @@ impl Binder<'_> {
             | HirExprKind::Error
             | HirExprKind::Closure(_)
             | HirExprKind::EnumCtor { .. }
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Index(_)
             | HirExprKind::RangeBinary(_)
@@ -171,7 +184,6 @@ impl Binder<'_> {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Match(_)
             | HirExprKind::MatchType(_)
-            | HirExprKind::Assign(_)
             | HirExprKind::Compound(_)
             | HirExprKind::IncDec(_)
             | HirExprKind::ArrayLen(_)
@@ -247,6 +259,22 @@ impl Binder<'_> {
         match self.owes_release(ArgsOwner::Call, handle) {
             true => self.name_owed(handle),
             false => Vec::new(),
+        }
+    }
+
+    /// The receiver of a field read runs before anything else the read does, so
+    /// an unbound call result there stands where an argument does: nothing
+    /// names it, and `make().surface` released none of what `make` allocated
+    /// where `let g = make(); g.surface` releases `g` at its scope exit. The
+    /// field read itself stays a view into the named value. A payload view over
+    /// a `Shared` handle names the handle, as a method receiver does.
+    fn name_field_receiver(&mut self, receiver: &mut HirExpr) -> Vec<HirStmt> {
+        match Self::payload_handle(receiver) {
+            Some(handle) => self.name_receiver_handle(handle),
+            None => match self.owes_release(ArgsOwner::Call, receiver) {
+                true => self.name_owed(receiver),
+                false => self.lift_operand(receiver),
+            },
         }
     }
 

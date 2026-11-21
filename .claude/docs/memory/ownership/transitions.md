@@ -215,6 +215,13 @@ teardown releases it.
   the caller's scope exit. The same question settles both halves, asked of the
   resolved constructor: `allocation_ctor_args(..).retains()` names the argument
   the object keeps, and an `own` parameter counts as kept.
+- The **receiver of a field read** is the same position: `make().surface`
+  runs `make()` first and nothing names the object, so `own_arg_temps` binds
+  it and the read becomes a view into the bound name, released at the scope
+  exit with everything it owns. A `Shared` receiver is a payload view over the
+  handle, and the handle is what is bound. The value stored into a name
+  (`n = n + make().size`) is walked the same way; a value stored into a field,
+  an element or through a pointer is not, since its place is evaluated first.
 - A call result that is a **view of one of the call's arguments** (an accessor
   returning a field) is not named: `OwnershipFacts::result_names_an_argument`,
   the result-alias door the release side reads, says its storage may be the
