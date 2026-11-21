@@ -57,7 +57,7 @@ pub(crate) fn node_kills(scan: &Cfg) -> Vec<Vec<u32>> {
     scan.payloads()
         .iter()
         .map(|p| {
-            let mut ks: Vec<u32> = p.writes.iter().flat_map(|&w| keys.kill_keys(w)).collect();
+            let mut ks: Vec<u32> = p.writes.iter().flat_map(|&w| scan.kill_keys(w)).collect();
             if p.is_field_barrier {
                 ks.extend(field_keys.iter().copied());
             }

@@ -87,8 +87,35 @@ header on the latch.
 
 | Trigger | What it drops |
 |---|---|
-| A write to the binding | `node_kills` — every relation naming that binding |
+| A write to the binding | `node_kills` — every relation naming that binding, and every term rooted at it |
+| A store into field `f`, through **any** receiver | every relation over `f` rooted at a name whose object the store can reach (`self.f`, `p.f`, `p.f.length`), and those names' `ContainerSize` |
+| A store through a pointer, or `&x.f` | every field term and every `ContainerSize` |
 | A **field barrier** | the relations the barrier could rebind |
+
+**A store is told apart by the field it fills, never by the name it is spelled
+through.** The receiver may be the guarded place itself, a local alias of it
+(`let q = b; q.len = 0`), a field path that reaches the same object
+(`h.bag.len = 0`) or a pointer (`*p = 0` after `p = &b.len`). Killing only the
+spelled place leaves `i < b.size()` or `i < b.data.length` standing under the
+other name, which is a stale value or an out-of-bounds read. `ContainerSize`
+falls with the field store because a size accessor returns a field.
+
+**What a store can reach is decided by class, never by name.** A store typed
+against class `O` fills its slot in every object an `O` name may hold, so it
+reaches a name of class `C` when `C` and `O` may be one object
+(`HirProgram::may_be_one_object`): the same type, or two classes one of which
+inherits from the other. A struct or an enum is a value no other type shares;
+a trait-typed name may hold any implementer, so a trait always may. A store
+into a struct element, such as `self.entries[k].value` in a map whose `cap`
+sits at the same index, leaves the map's relations alone. `domain::field_classes`
+holds each function's table of name classes; a name of unknown class reads as
+reachable.
+
+The vocabulary is `domain::terms::Overwrite`, produced by
+`graph::extract::lvalue_overwrite` and read by `KeyMap::kill_keys`. Guarded by
+`crates/6-tools/axle_cli/tests/integration/relational_alias_matrix.rs`, which
+builds one program per spelling at `O0`, `O1` and `O3` and holds the three to
+the same outcome.
 
 A **field barrier** is a construct that could rebind a `self` scalar or a
 buffer's length behind the analysis's back (`graph::field_barrier::contains_field_barrier`).
@@ -112,6 +139,30 @@ as a `self`-receiving call does.
 
 The "no write" exception is what lets a read-only probe loop (such as `get` or
 `containsKey`) keep its `probed < cap` guard across calls that only read.
+
+## What a call does to a container's size
+
+Every call forgets every `ContainerSize`, then re-asserts what the callee's
+**size effect** proves for each container it was handed: an append of `k`
+shifts the size, a non-shrinking call keeps the `x ≤ size` edges, `Unknown`
+keeps nothing. The effect is derived from the callee's body
+(`interproc/size_effect/derive.rs`), and errs towards `Unknown`:
+
+| In the callee | Effect on the tracked container |
+|---|---|
+| `self.len = self.len + k`, `self.len += k` (`k ≥ 0`), `self.len++` | an append of `k` (or 1) |
+| any other store into the size through the tracked binding (`= 0`, `-= k`, `--`) | `Unknown` |
+| a store into the size's field through **another** name (a second parameter, a local alias, a field path) | `Unknown`: it may be the same object |
+| a store through a pointer, `&self.len`, a rebind of the binding | `Unknown` |
+| a call handed the binding | that callee's own effect on the position |
+| a call **not** handed the binding | non-shrinking only if its write summary (`writes_when_called`, or `call::writes::at_call_without_a_body` for a builtin) stores into no field that can reach the size |
+
+The last row is what an alias costs: a callee not handed the container may
+still hold it through another argument or a capture. A store reaches the size
+when it fills the size's index in a class that may be the container's (the
+same rule as the kill above), so a store into an unrelated class does not count
+against it.
+
 
 ## The transfer
 

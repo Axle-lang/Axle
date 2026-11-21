@@ -175,9 +175,14 @@ in the current module, it emits E0004 (`SemanticError::field_not_visible`). So a
 external `map.mask = 100000000` cannot exist. That store would drive the elided
 `keys[h & mask]` out of bounds while the engine trusts `mask == cap - 1`.
 
-> **Unverified:** that the field **write** path (`hir_builder/expr/access_grp/lvalue.rs`)
-> goes through the same visibility check. The grep that located the check did not
-> show the write path reaching it.
+The write path reaches the same check: `m.mask = 100000000` on a stdlib
+`HashMap` is E0004, locked by
+`compile_fail/classes/private_field_stdlib_container_write.axle`.
+
+The contract covers private fields only. A `pub` field, and every field to the
+class's own methods, is writable through any name, which is why the kill rule
+reads the field and never the receiver (see
+[dataflow.md](dataflow.md#what-invalidates-a-relation)).
 
 The class's own code is then the complete set of writers, with one caveat.
 Verification models only a same-class method it can analyse. A same-class
@@ -383,9 +388,11 @@ only keeps a check. The set is applied symmetrically:
    available. A callee that stores scalars keeps the barrier: the field it
    stores may be the one the relation reads.
 2. A **field store** through self or a self-alias seeds the relation
-   (`lvalue_term`). A store through **any** bare-local receiver also kills it
-   (`lvalue_binding`), and marks the method a rebinder (`rebound_fields`). An
-   aliased or other-instance mutator is therefore never skipped by `verify`.
+   (`lvalue_term`). A store through **any** receiver, a bare binding or a field
+   path (`h.ring.buf = …`) alike, also kills it (`lvalue_overwrite`), and marks
+   the method a rebinder (`rebound_fields`); so does the address of the field
+   taken through any receiver (`address_escaped_fields`). An aliased or
+   other-instance mutator is therefore never skipped by `verify`.
 
 Missing either path leaves a false invariant alive across a mutation. A
 reproduced silent OOB is the case `let r = self; r.mask = huge`. Guarded by

@@ -21,7 +21,7 @@ use axle_sema_kernel::interval::{Interval, NEG_INF};
 use super::shape::{CallEffectScan, Mode};
 use super::Cfg;
 use crate::hir_analyses::relational::container::grow::scan_grow_calls;
-use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::domain::terms::Overwrite;
 use crate::hir_analyses::relational::graph::extract::collect_writes;
 use crate::hir_analyses::relational::graph::field_barrier::contains_field_barrier;
 use crate::hir_analyses::relational::graph::record::build_rec;
@@ -235,8 +235,8 @@ impl Cfg<'_> {
         if let Mode::Stamp = self.mode {
             return;
         }
-        let mut w: Vec<Term> = Vec::new();
-        collect_writes(expr, &mut w, &self.self_aliases, self.receiver);
+        let mut w: Vec<Overwrite> = Vec::new();
+        collect_writes(expr, &mut w, self.receiver);
         self.cur.writes.extend(w);
         // A call / closure / async can mutate `self` (directly, through a
         // `Shared` alias, or later via a captured field) — conservatively kill

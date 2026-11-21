@@ -319,4 +319,58 @@ mod tests {
         assert!(p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(open)))));
         assert!(!p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(ground)))));
     }
+
+    /// A class and its subclass may be one object, and so is a class with
+    /// itself; two unrelated class-like types may not.
+    #[test]
+    fn test_may_be_one_object_follows_the_base_chain() {
+        let (p, root, sub, exc) = fixture();
+        assert!(p.may_be_one_object(root, sub));
+        assert!(p.may_be_one_object(sub, root));
+        assert!(p.may_be_one_object(root, root));
+        assert!(!p.may_be_one_object(root, exc));
+        assert!(!p.may_be_one_object(exc, sub));
+    }
+
+    /// A trait-typed name may hold an object of any class that implements
+    /// it, whatever its bases, so a trait is never told apart from a class;
+    /// nor is a type the program does not hold. Reddens when only the base
+    /// chain is asked: a store through a class-typed alias then spared the
+    /// relations of a trait-typed name holding the same object.
+    #[test]
+    fn test_may_be_one_object_answers_true_for_a_trait_or_an_unknown_type() {
+        let (mut p, root, _, exc) = fixture();
+        let shape = p.push_type(HirTypeDef::Trait {
+            name: "Shape".into(),
+            type_params: Vec::new(),
+            methods: Vec::new(),
+            extends: Vec::new(),
+            span: Span::dummy(),
+        });
+        assert!(p.may_be_one_object(root, shape));
+        assert!(p.may_be_one_object(shape, exc));
+        let absent = TypeId::new(9_999);
+        assert!(p.may_be_one_object(root, absent));
+    }
+
+    /// A struct is a value: no class, exception or other struct shares its
+    /// storage. Reddens when a value type is read as undecided: a store into
+    /// a struct element of a map's array then erased the map's own relations.
+    #[test]
+    fn test_may_be_one_object_a_struct_shares_no_object_with_another_type() {
+        let (mut p, root, _, exc) = fixture();
+        let point = p.push_type(HirTypeDef::Struct {
+            name: "Point".into(),
+            fields: Vec::new(),
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        assert!(!p.may_be_one_object(point, root));
+        assert!(!p.may_be_one_object(exc, point));
+        assert!(p.may_be_one_object(point, point));
+    }
 }

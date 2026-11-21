@@ -77,8 +77,8 @@ impl<'a> WriteFacts<'a> {
 /// (a handle or a buffer) passed as an argument counts too: it may alias a
 /// tracked place (an alias the analysis did not prove) or be another instance
 /// of the same class, so the callee could rebind a field the guard names. This
-/// mirrors the store-side rule, which kills a field through any bare-binding
-/// receiver (`lvalue_binding`).
+/// mirrors the store-side rule, which kills a field whatever the receiver
+/// (`extract::lvalue_overwrite`).
 ///
 /// A *scalar* binding is excluded — a value cannot alias an object — exactly as
 /// a call handed only *field values* (`i8x16.load(self.meta, pos)` — both a

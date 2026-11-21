@@ -12,7 +12,11 @@ use std::iter;
 
 use axle_common::limits;
 
+use axle_hir::FieldSlot;
+
 use axle_sema_kernel::relational::KeyIntern;
+
+use super::field_classes::{FieldClasses, Rooting};
 
 /// A tracked term — the subject of a difference relation. Kept deliberately
 /// small: the relational upper-bound proof needs bare bindings, the array a
@@ -66,6 +70,27 @@ pub(crate) enum Term {
 pub(crate) enum Place {
     Local(u32),
     Param(u32),
+}
+
+/// What a store overwrites, in the terms the kill rule reads.
+///
+/// A field store is told apart by the field it fills, never by the name it is
+/// spelled through: the receiver may be the guarded place, a local alias of
+/// it, a field path that reaches the same object, or another instance whose
+/// invariant is assumed. Killing only the spelled place leaves a relation over
+/// the same object standing under another name, which is a stale size or an
+/// out-of-bounds read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Overwrite {
+    /// A binding written by name: `x = …`, a loop variable, an escaping `&x`.
+    Binding(Term),
+    /// This field of whatever object the receiver denotes: every term over
+    /// the field's index rooted at an object of a class the store can reach,
+    /// and every such object's container size, since a size accessor returns a
+    /// field.
+    Field(FieldSlot),
+    /// A store through a pointer, which may land in any field of any object.
+    AnyField,
 }
 
 /// A difference constraint `hi − lo ≤ c` over [`Term`]s, before key assignment.
@@ -199,10 +224,44 @@ impl KeyMap {
             .collect()
     }
 
+    /// The interned keys a store invalidates. A term never interned
+    /// contributes no key.
+    ///
+    /// `classes` says which objects a field store can reach; without it, every
+    /// object can, which kills more and keeps more checks.
+    pub(crate) fn kill_keys(&self, written: Overwrite, classes: Option<&FieldClasses>) -> Vec<u32> {
+        let reaches = |slot: FieldSlot, rooting: Rooting| {
+            classes.is_none_or(|classes| classes.may_reach(slot.origin, rooting))
+        };
+        match written {
+            Overwrite::Binding(binding) => self.binding_kill_keys(binding),
+            Overwrite::Field(slot) => self.keys.keys_where(|t| match t {
+                Term::Field(i) | Term::FieldLen(i) => {
+                    *i == slot.index && reaches(slot, Rooting::SelfRooted)
+                }
+                Term::PlaceField(place, i) | Term::PlaceFieldLen(place, i) => {
+                    *i == slot.index && reaches(slot, Rooting::Place(*place))
+                }
+                // A size accessor returns one field: which one is the class's
+                // business, so any reachable store may have changed it.
+                Term::ContainerSize(place) => reaches(slot, Rooting::Place(*place)),
+                Term::Zero | Term::Local(_) | Term::Param(_) | Term::Len(_) => false,
+            }),
+            Overwrite::AnyField => self.keys.keys_where(|t| match t {
+                Term::Field(_)
+                | Term::FieldLen(_)
+                | Term::PlaceField(_, _)
+                | Term::PlaceFieldLen(_, _)
+                | Term::ContainerSize(_) => true,
+                Term::Zero | Term::Local(_) | Term::Param(_) | Term::Len(_) => false,
+            }),
+        }
+    }
+
     /// The interned keys a write to `binding` invalidates: the binding's own
     /// term and the `Len` term of the array it may name (a rebind changes the
-    /// array's length too). A term never interned contributes no key.
-    pub(crate) fn kill_keys(&self, binding: Term) -> Vec<u32> {
+    /// array's length too).
+    fn binding_kill_keys(&self, binding: Term) -> Vec<u32> {
         // A rebind of a place kills both its physical `Len` and its logical
         // `ContainerSize` term (both name the place that no longer holds).
         let related: Vec<Term> = match binding {
@@ -312,5 +371,85 @@ mod tests {
         }
         assert_eq!(minted, limits::REL_MAX_KEYS);
         assert_eq!(m.intern(Term::Field(1)), None);
+    }
+
+    /// Field `index` of the class every fixture place is typed against.
+    pub(super) fn slot(index: u32) -> FieldSlot {
+        FieldSlot {
+            origin: axle_hir::TypeId::new(1),
+            index,
+        }
+    }
+
+    /// A map holding, for field index 0, every rooting of the field, two
+    /// container sizes, and the terms a field store must leave alone.
+    fn field_map() -> (KeyMap, Vec<(Term, bool)>) {
+        let killed_by_field_zero = [
+            (Term::Field(0), true),
+            (Term::FieldLen(0), true),
+            (Term::PlaceField(Place::Local(7), 0), true),
+            (Term::PlaceFieldLen(Place::Local(7), 0), true),
+            (Term::PlaceField(Place::Param(2), 0), true),
+            (Term::ContainerSize(Place::Local(7)), true),
+            (Term::ContainerSize(Place::Param(2)), true),
+            (Term::Field(1), false),
+            (Term::PlaceField(Place::Local(7), 1), false),
+            (Term::Local(9), false),
+            (Term::Param(2), false),
+            (Term::Len(Place::Local(7)), false),
+        ];
+        let mut m = KeyMap::new();
+        for (t, _) in killed_by_field_zero {
+            m.intern(t).expect("twelve terms fit under REL_MAX_KEYS");
+        }
+        (m, killed_by_field_zero.to_vec())
+    }
+
+    /// A store into field 0 reaches every term over field 0, whatever place it
+    /// is rooted at, and every container size: the receiver may be any object,
+    /// and a size accessor returns a field. Only those.
+    #[test]
+    fn test_kill_keys_field_store_kills_every_rooting_of_the_field_and_every_size() {
+        let (m, expect) = field_map();
+        let killed = m.kill_keys(Overwrite::Field(slot(0)), None);
+        for (t, dies) in expect {
+            let key = m.get(t).expect("interned above");
+            assert_eq!(killed.contains(&key), dies, "{t:?}");
+        }
+    }
+
+    /// A store through a pointer reaches every field term and every size, and
+    /// leaves the bindings and the physical array lengths.
+    #[test]
+    fn test_kill_keys_pointer_store_kills_every_field_and_size_term() {
+        let (m, expect) = field_map();
+        let killed = m.kill_keys(Overwrite::AnyField, None);
+        for (t, _) in expect {
+            let key = m.get(t).expect("interned above");
+            let field_or_size = !matches!(t, Term::Local(_) | Term::Param(_) | Term::Len(_));
+            assert_eq!(killed.contains(&key), field_or_size, "{t:?}");
+        }
+    }
+
+    /// Rebinding a place drops its own terms and the terms rooted at it, and
+    /// leaves another place's field.
+    #[test]
+    fn test_kill_keys_binding_store_kills_the_place_and_its_rooted_terms() {
+        let (m, _) = field_map();
+        let killed = m.kill_keys(Overwrite::Binding(Term::Local(7)), None);
+        let dies = [
+            Term::PlaceField(Place::Local(7), 0),
+            Term::PlaceFieldLen(Place::Local(7), 0),
+            Term::PlaceField(Place::Local(7), 1),
+            Term::ContainerSize(Place::Local(7)),
+            Term::Len(Place::Local(7)),
+        ];
+        for t in dies {
+            assert!(killed.contains(&m.get(t).expect("interned")), "{t:?}");
+        }
+        let lives = m
+            .get(Term::PlaceField(Place::Param(2), 0))
+            .expect("interned");
+        assert!(!killed.contains(&lives));
     }
 }

@@ -39,7 +39,7 @@ use axle_hir::{
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint;
 
-use super::field_write::for_each_self_field_write;
+use super::field_write::{for_each_self_field_write, FieldOwner};
 use super::positivity_discharge::all_call_sites_discharge;
 use super::positivity_local::every_written_value;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
@@ -105,7 +105,11 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
 fn field_stays_positive(f: u32, scope: ClassScope<'_>, positive: &HashSet<u32>) -> bool {
     scope.fns.iter().filter(|m| !m.is_constructor()).all(|m| {
         let mut ok = true;
-        for_each_self_field_write(&m.body, m.receiver_param(), |w| {
+        let owner = FieldOwner {
+            program: scope.program,
+            class: scope.class,
+        };
+        for_each_self_field_write(&m.body, m.receiver_param(), owner, |w| {
             // A read-modify-write (`op=` / `++`) reports no stored value, so
             // it can never be proven `>= 1` — the field loses its floor.
             if w.field == f

@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir::{FunctionId, HirFunction};
+use axle_hir::{FunctionId, HirFunction, HirProgram};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
@@ -21,6 +21,7 @@ use crate::hir_analyses::relational::container::grow::{node_grow_keys, GrowHelpe
 use crate::hir_analyses::relational::dataflow::flow::{
     meet_states, node_kills, run_dataflow, NodeFacts, SolveEdges,
 };
+use crate::hir_analyses::relational::domain::field_classes::FieldClasses;
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Term};
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -56,6 +57,8 @@ pub(crate) enum ExitVerdict {
 /// The helper tables every body solve of the class-invariant tiers reads.
 #[derive(Clone, Copy)]
 pub(crate) struct SolveTables<'a> {
+    /// The program the solved bodies belong to.
+    pub(crate) program: &'a HirProgram,
     /// The capacity-setting helpers a grow call site resolves to.
     pub(crate) helpers: &'a HashMap<FunctionId, GrowHelper>,
     pub(crate) table: &'a MethodTable,
@@ -72,7 +75,7 @@ impl SolvedBody {
     /// Solve `f` seeded with `assumed` at entry and after every barrier.
     /// `None` when the body is unmodellable or does not converge.
     pub(crate) fn of(f: &HirFunction, assumed: &[InvEdge], tables: SolveTables) -> Option<Self> {
-        let (scan, out) = solve_body(f, assumed, assumed, tables.helpers, tables.table)?;
+        let (scan, out) = solve_body(f, assumed, assumed, tables)?;
         let exits = ExitStates::of(&scan, &out);
         Some(SolvedBody { scan, out, exits })
     }
@@ -163,11 +166,11 @@ fn solve_body(
     f: &HirFunction,
     entry_edges: &[InvEdge],
     reinject_edges: &[InvEdge],
-    helpers: &HashMap<FunctionId, GrowHelper>,
-    table: &MethodTable,
+    tables: SolveTables,
 ) -> Option<(Cfg<'static>, Vec<NodeFacts>)> {
     let mut body = f.body.clone();
     let mut scan = Cfg::new_build(None, f.receiver_param());
+    scan.set_field_classes(FieldClasses::of(tables.program, f));
     scan.walk(&mut body);
     if scan.bailed() {
         return None;
@@ -176,7 +179,7 @@ fn solve_body(
     // never mentions the field.
     let entry = build_dbc(&mut scan.keys, entry_edges);
     let reinject = keyed(&mut scan.keys, reinject_edges);
-    let grow_keys = node_grow_keys(&mut scan, helpers, table);
+    let grow_keys = node_grow_keys(&mut scan, tables.helpers, tables.table);
     let kills = node_kills(&scan);
     let edges = SolveEdges {
         reinject: &reinject,

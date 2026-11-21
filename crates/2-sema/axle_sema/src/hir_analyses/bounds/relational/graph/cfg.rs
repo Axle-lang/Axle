@@ -67,7 +67,8 @@ use super::seed::{literal_step, seed_assign};
 use crate::hir_analyses::relational::domain::decompose::{
     mask_operands, operand_affine, product_operand, quotient_operand, to_edge,
 };
-use crate::hir_analyses::relational::domain::terms::{KeyMap, Rel, Term};
+use crate::hir_analyses::relational::domain::field_classes::FieldClasses;
+use crate::hir_analyses::relational::domain::terms::{KeyMap, Overwrite, Rel, Term};
 use crate::hir_analyses::relational::interproc::size_ctx::SizeCtx;
 use crate::hir_analyses::relational::invariant::InvEdge;
 use shape::{alloc_class, place_field, place_of_binding, Mode};
@@ -131,6 +132,10 @@ pub(crate) struct Cfg<'a> {
     /// callee proven to write nothing does not kill the field relations. `None`
     /// keeps every call a barrier.
     write_facts: Option<WriteFacts<'a>>,
+    /// The class each name of the function holds, so a field store kills only
+    /// the relations of objects it can reach. `None` kills by field index
+    /// alone.
+    field_classes: Option<FieldClasses>,
 }
 
 impl<'a> Cfg<'a> {
@@ -152,7 +157,20 @@ impl<'a> Cfg<'a> {
             self_aliases: HashSet::new(),
             receiver,
             write_facts: None,
+            field_classes: None,
         }
+    }
+
+    /// Thread the class of each name of the function, so a store into a field
+    /// of an unrelated class leaves the relations of these names alone.
+    pub(crate) fn set_field_classes(&mut self, classes: FieldClasses) {
+        self.field_classes = Some(classes);
+    }
+
+    /// The interned keys `written` invalidates: the one door both the solve and
+    /// the build read a store's kill through.
+    pub(crate) fn kill_keys(&self, written: Overwrite) -> Vec<u32> {
+        self.keys.kill_keys(written, self.field_classes.as_ref())
     }
 
     /// Thread the stamped no-write proofs so a call to a callee proven to write

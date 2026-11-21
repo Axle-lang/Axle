@@ -79,6 +79,15 @@ under **Breaking**.
 
 ### Fixed
 
+- **A bounds check is no longer dropped after a store through another name.** From `-O1` up,
+  a proven `i < b.size()` or `i < b.data.length` survived a store that changed it through an
+  alias (`let q = b; q.len = 0`), a field path (`h.bag.len = 0`), a pointer (`*p = 0`), the
+  guarded name itself (`b.len = 0`, `b.len -= 4`), or a method that shrank the size with
+  `-=`, `--` or through another argument. The program then read a stale value or out of
+  bounds where `-O0` stopped on the index. A method writing another instance's field through a
+  field path (`h.ring.buf = …`) also kept that instance's class invariant, and its masked
+  accesses read out of bounds.
+
 - **A function that fills a buffer and returns it releases its caller's arguments.** With
   `let out = new i64[2]; out[0] = …; return out;`, a caller writing `return halvesOf(bytes, n)`
   kept `bytes` alive in case the result named it, and leaked it on every call.

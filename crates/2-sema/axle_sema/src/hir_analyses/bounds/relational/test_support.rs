@@ -149,6 +149,7 @@ pub(crate) fn constructor_verdicts(
     let helpers = grow_helpers(program);
     let table = MethodTable::build(program);
     let tables = SolveTables {
+        program,
         helpers: &helpers,
         table: &table,
     };
@@ -174,6 +175,7 @@ pub(crate) fn constructor_field_relations(program: &HirProgram, class_name: &str
     let helpers = grow_helpers(program);
     let table = MethodTable::build(program);
     let tables = SolveTables {
+        program,
         helpers: &helpers,
         table: &table,
     };

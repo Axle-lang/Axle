@@ -13,6 +13,7 @@ use axle_hir::{visitor, HirExprKind, HirProgram};
 
 use super::nonneg::{self, NonnegPremise};
 use crate::hir_analyses::relational::domain::decompose;
+use crate::hir_analyses::relational::domain::field_classes::FieldClasses;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::domain::ty_facts;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
@@ -68,7 +69,7 @@ impl<'a> UnitSources<'a> {
         program
             .iter_source_functions()
             .filter(|f| Tier::of(f) == tier)
-            .filter_map(|f| self.unit_of(f))
+            .filter_map(|f| self.unit_of(program, f))
             .collect()
     }
 
@@ -88,10 +89,15 @@ impl<'a> UnitSources<'a> {
     /// stamped plus the richer fixpoint: the stamped proof demotes any written
     /// local, so alone it misses `let i = 0; i = i + 1` and `h % cap`. Only a
     /// body kept as a unit pays for it.
-    fn unit_of(self, f: &axle_hir::HirFunction) -> Option<whole_program::Unit<'a>> {
+    fn unit_of(
+        self,
+        program: &HirProgram,
+        f: &axle_hir::HirFunction,
+    ) -> Option<whole_program::Unit<'a>> {
         let reaches_place_fields = indexes_a_place_field(&f.body, f.receiver_param());
         let mut scan = Cfg::new_build(Some(self.size_ctx), f.receiver_param());
         scan.set_write_facts(self.write_facts);
+        scan.set_field_classes(FieldClasses::of(program, f));
         if reaches_place_fields {
             scan.set_invariants(self.invariants);
         }

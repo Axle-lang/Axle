@@ -442,7 +442,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           206
-  program/                                  7749  (54 fichiers)
+  program/                                  7786  (54 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -489,13 +489,13 @@ src/
       type_def_accessors.rs                  196
       upsert.rs                               88
       value_type.rs                          362
-    query/                                  1313  (11 fichiers)
+    query/                                  1350  (11 fichiers)
       accessor.rs                             77
       binding_queries.rs                     116
       call_resolve.rs                        230
       class_queries.rs                       129
       function_scan.rs                        40
-      hierarchy.rs                           118
+      hierarchy.rs                           155
       launch_storage.rs                       30
       mod.rs                                  17
       queries.rs                             413

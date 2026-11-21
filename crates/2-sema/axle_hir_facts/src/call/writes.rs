@@ -113,6 +113,30 @@ pub fn summarise(
     ))
 }
 
+/// What a call whose target names no body may write in its caller's memory.
+///
+/// A builtin and a vector op answer from their declared effect. A constructor
+/// runs a body that may store into what it was handed, and a trait slot, a
+/// function value and an import name nothing this reads, so each may write
+/// anything; so does a `Function` or `Method` target the caller could not
+/// resolve. A resolved callee answers with its own `writes_when_called`.
+pub fn at_call_without_a_body(target: &HirCallTarget) -> CalleeWrites {
+    let writes = match target {
+        HirCallTarget::Builtin(id) => builtin_writes_caller_memory(*id),
+        HirCallTarget::VectorBuiltin { op, .. } => op.has_side_effect(),
+        HirCallTarget::Constructor(_)
+        | HirCallTarget::TraitMethod { .. }
+        | HirCallTarget::Indirect(_)
+        | HirCallTarget::Import(_)
+        | HirCallTarget::Function(_)
+        | HirCallTarget::Method { .. } => true,
+    };
+    match writes {
+        true => CalleeWrites::Anything,
+        false => CalleeWrites::Nothing,
+    }
+}
+
 /// What one body writes by itself, its callees left to the graph.
 struct BodyWrites<'a> {
     /// The parameters passed by address: rebinding one writes the caller's

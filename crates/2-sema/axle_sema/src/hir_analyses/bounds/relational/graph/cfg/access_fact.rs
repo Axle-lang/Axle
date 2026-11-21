@@ -49,7 +49,7 @@ impl Cfg<'_> {
         self.cur
             .writes
             .iter()
-            .flat_map(|&written| self.keys.kill_keys(written))
+            .flat_map(|&written| self.kill_keys(written))
             .collect()
     }
 }

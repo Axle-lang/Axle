@@ -474,3 +474,39 @@ fn test_summarise_front_end_loop_writing_only_locals_is_nothing_and_its_storing_
     assert_eq!(of("sumTo"), CalleeWrites::Nothing);
     assert_eq!(of("clearTo"), CalleeWrites::scalar_element());
 }
+
+/// A builtin answers from its declared effect: `println` writes only stdout.
+/// Reddens when a bodiless target is read as writing anything regardless.
+#[test]
+fn test_at_call_without_a_body_stdout_builtin_writes_nothing() {
+    let println = axle_hir::builtins::id_for(axle_common::abi::fn_name::PRINTLN)
+        .expect("println is a builtin");
+    assert_eq!(
+        at_call_without_a_body(&HirCallTarget::Builtin(println)),
+        CalleeWrites::Nothing
+    );
+}
+
+/// A constructor, a trait slot, a function value, an import and a builtin id
+/// past the table name no body that bounds what they write. Reddens when any
+/// of them is read as writing nothing.
+#[test]
+fn test_at_call_without_a_body_unread_targets_write_anything() {
+    let targets = [
+        HirCallTarget::Constructor(CLASS),
+        HirCallTarget::TraitMethod {
+            trait_id: TRAIT,
+            method_index: 0,
+        },
+        HirCallTarget::Indirect(Box::new(int())),
+        HirCallTarget::Import(axle_hir::ImportId::new(0)),
+        HirCallTarget::Builtin(axle_hir::BuiltinId::new(u32::MAX)),
+    ];
+    for target in targets {
+        assert_eq!(
+            at_call_without_a_body(&target),
+            CalleeWrites::Anything,
+            "{target:?}"
+        );
+    }
+}

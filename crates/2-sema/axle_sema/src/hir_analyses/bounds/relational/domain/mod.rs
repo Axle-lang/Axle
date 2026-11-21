@@ -8,5 +8,6 @@
 //! holds state.
 
 pub(crate) mod decompose;
+pub(crate) mod field_classes;
 pub(crate) mod terms;
 pub(crate) mod ty_facts;

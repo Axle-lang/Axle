@@ -307,6 +307,9 @@ mod bounds_redundancy_ir;
 #[path = "integration/relational_bound_ir.rs"]
 mod relational_bound_ir;
 
+#[path = "integration/relational_alias_matrix.rs"]
+mod relational_alias_matrix;
+
 #[path = "integration/relational_growfactor_ir.rs"]
 mod relational_growfactor_ir;
 

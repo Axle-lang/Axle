@@ -12,7 +12,7 @@ use axle_sema_kernel::relational::{Clamp, DiffKey, MaxBound};
 
 use super::record::PendingRec;
 use crate::hir_analyses::relational::container::grow::GrowRec;
-use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::domain::terms::Overwrite;
 
 /// What one argument of a resolved call contributes to the entry-fact query and
 /// to the get/set fault discharge.
@@ -196,8 +196,9 @@ pub(crate) struct Payload {
     pub(crate) calls: Vec<PendingCall>,
     /// Difference edges this node assumes (a branch guard). Added to the state.
     pub(crate) assume: Vec<(DiffKey, MaxBound)>,
-    /// Bindings written here — every relation naming one is invalidated.
-    pub(crate) writes: Vec<Term>,
+    /// What the stores here overwrite — every relation naming it is
+    /// invalidated.
+    pub(crate) writes: Vec<Overwrite>,
     /// Keys **rebound** here to a distinct value (`i = parent`, not a
     /// self-shift): the solver *eliminates* (projects out) each one before the
     /// write's kill, so a bound held only transitively through the old value

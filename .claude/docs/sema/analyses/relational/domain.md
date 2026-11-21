@@ -199,8 +199,19 @@ That generalisation is what lets a verified class invariant instantiate onto
 not only `self`.
 
 `ContainerSize(place)` is the logical `.size()`, where `Len` is the physical
-length. Rebinding a place kills both, and every field term rooted at it
-(`KeyMap::kill_keys`).
+length. What a store kills is `KeyMap::kill_keys`, read off an `Overwrite`:
+
+| `Overwrite` | Kills |
+|---|---|
+| `Binding(place)` | the place, its `Len` and `ContainerSize`, and every field term rooted at it |
+| `Field(slot)` | `Field(f)`, `FieldLen(f)`, `PlaceField(p, f)`, `PlaceFieldLen(p, f)` and `ContainerSize(p)`, for every `self` or place `p` whose class the store's class may share an object with |
+| `AnyField` | every field term and every `ContainerSize` |
+
+A field store names its slot, the class it is typed against and the index,
+because two names may be one object: the place-rooted terms of every place of
+a related class fall with it, and only those (`domain::field_classes`). Without
+a class table the kill reads the index alone, which only keeps more checks.
+See [dataflow.md](dataflow.md#what-invalidates-a-relation).
 
 ## See also
 
