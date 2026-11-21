@@ -29,7 +29,7 @@
 //! release the walk would refuse. `drop_insertion` refuses a program where the
 //! refined solve loses a verdict the early one had.
 
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, LocalId};
+use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, LocalId};
 
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -224,5 +224,26 @@ impl CalleeReturns<'_> {
     /// ([`OwnershipFacts::retains_arg`]).
     pub(in crate::hir_passes) fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
         self.facts.retains_arg(target, i)
+    }
+
+    /// `true` when a buffer of type `buffer`, passed at `position` of a call to
+    /// `target`, is lent: its slots hold values
+    /// ([`OwnershipFacts::slots_hold_values`]) and the parameter is proven not
+    /// to keep it. The one lend row both element proofs read
+    /// (`elements::elem_disqualifier`, `elements::reclaim_proof`), so the two
+    /// cannot conclude differently about the same buffer.
+    ///
+    /// A struct leaves a slot only as a copy the callee wrote out, or as a value
+    /// nothing proves fresh and which its receiver therefore does not release:
+    /// the slots are still the buffer's alone when the call returns. An object
+    /// slot is a pointer the callee can park, so an array of objects is never
+    /// lent.
+    pub(in crate::hir_passes) fn lends_buffer_of(
+        &self,
+        buffer: &HirType,
+        target: &HirCallTarget,
+        position: usize,
+    ) -> bool {
+        self.facts.slots_hold_values(buffer) && !self.retains_arg(target, position)
     }
 }

@@ -183,13 +183,13 @@ fn eligible_slots(
         .functions
         .iter()
         .filter(|f| f.is_rewritable_body() && !f.c_export && f.receiver_param().is_none())
-        .filter(|f| f.params.iter().any(is_own_dynamic_array))
+        .filter(|f| f.params.iter().any(HirParameter::is_own_dynamic_array))
         .flat_map(|f| {
             with_element_facts(f, inputs, owned_arrays, |element| {
                 f.params
                     .iter()
                     .enumerate()
-                    .filter(|(_, p)| is_own_dynamic_array(p))
+                    .filter(|(_, p)| p.is_own_dynamic_array())
                     .filter(|(_, p)| element.asked_about(&p.ty))
                     .map(|(position, p)| {
                         let slot = ArrayParamSlot {
@@ -202,12 +202,6 @@ fn eligible_slots(
             })
         })
         .collect()
-}
-
-/// `true` for an `own` parameter of a dynamic array type: the only slot whose
-/// elements the callee may come to own.
-fn is_own_dynamic_array(param: &HirParameter) -> bool {
-    param.ownership.retains_argument() && param.ty.is_dynamic_array()
 }
 
 /// Record what every call in `caller` hands an eligible slot.

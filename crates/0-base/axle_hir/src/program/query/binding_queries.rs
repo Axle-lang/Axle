@@ -17,6 +17,12 @@ use crate::program::{HirLocal, HirParameter, ParamAbiAttrs};
 use crate::ty::HirType;
 
 impl HirParameter {
+    /// `true` for an `own` parameter of a dynamic array type: the only slot whose
+    /// elements the callee may come to own.
+    pub fn is_own_dynamic_array(&self) -> bool {
+        self.ownership.retains_argument() && self.ty.is_dynamic_array()
+    }
+
     /// The name the parameter binds, or `None` for a `_` parameter: it keeps
     /// its slot and binds nothing, so two of them share the spelling and
     /// neither may be named downstream.

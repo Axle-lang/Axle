@@ -31,7 +31,7 @@ impl Disqualifier<'_> {
     ///
     /// A clean temp counts too. In `let t = new Guard(); arr[i] = t;` lowering
     /// parks the producer in a name before the place that takes it over, so the
-    /// store reads a `Local` and no longer says the object was fresh; one
+    /// store reads a `Local` that does not say the object was fresh; one
     /// definition, an allocation, read nowhere but here says it. `let t =
     /// obj.field` is refused.
     fn stores_fresh_object(&self, value: &HirExpr) -> bool {
@@ -49,15 +49,8 @@ impl Disqualifier<'_> {
         }
     }
 
-    /// `true` when `arg` hands a candidate's whole buffer to a parameter proven
-    /// not to keep it, and the buffer's slots hold values
-    /// ([`OwnershipFacts::slots_hold_values`](axle_hir_facts::ownership::retention::OwnershipFacts::slots_hold_values)).
-    ///
-    /// A struct leaves a slot only as a copy the callee wrote out, or as a
-    /// value nothing proves fresh and which its receiver therefore does not
-    /// release: the slots are still this buffer's alone when the call returns.
-    /// An object slot is a pointer the callee can park, so an array of objects
-    /// is not cleared here.
+    /// `true` when `arg` lends a candidate's whole buffer to a callee that keeps
+    /// nothing (`CalleeReturns::lends_buffer_of`).
     pub(super) fn lends_the_whole_array(
         &self,
         arg: &HirExpr,
@@ -65,8 +58,7 @@ impl Disqualifier<'_> {
         position: usize,
     ) -> bool {
         self.bare_candidate(arg).is_some()
-            && self.callees.facts.slots_hold_values(&arg.ty)
-            && !self.callees.retains_arg(target, position)
+            && self.callees.lends_buffer_of(&arg.ty, target, position)
     }
 
     /// The candidate `e` re-binds, in statement position, to a buffer this

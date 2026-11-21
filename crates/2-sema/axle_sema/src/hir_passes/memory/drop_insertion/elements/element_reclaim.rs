@@ -5,8 +5,10 @@
 //! destructor registry and the callee facts the driver already holds. Exit: the
 //! array places whose slots are written, never read — the evidence
 //! `walk/element_store.rs` needs before it may release the object a store
-//! displaces. The rows themselves live in `reclaim_proof.rs`, once, because both
-//! sets are the same walk over different candidates.
+//! displaces. The rows of both sets live in `reclaim_proof.rs`, because both are
+//! the same walk over different candidates; the teardown proof
+//! (`elem_disqualifier.rs`) is a separate walk that shares only the lend row
+//! and the list of kinds without a row.
 //!
 //! # Why two sets
 //!
@@ -35,7 +37,7 @@ use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, FieldSlot, HirFunction, HirFunctionKind,
-    HirProgram, HirType, HirTypeDef, LocalId, TypeId,
+    HirProgram, HirType, HirTypeDef, LocalId, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
@@ -127,11 +129,11 @@ impl FieldElementOwners {
             if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
                 continue;
             }
-            let own_params: HashSet<u32> = f
+            let own_params: HashSet<ParamId> = f
                 .params
                 .iter()
                 .filter(|p| p.ownership == OwnershipKind::Owned)
-                .map(|p| p.id.0)
+                .map(|p| p.id)
                 .collect();
             let callees = CalleeReturns {
                 facts: ownership,
@@ -221,11 +223,11 @@ impl LocalElementOwners {
         let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         let clean = clean_move_in_locals(f, ownership);
-        let own_params: HashSet<u32> = f
+        let own_params: HashSet<ParamId> = f
             .params
             .iter()
             .filter(|p| p.ownership == OwnershipKind::Owned)
-            .map(|p| p.id.0)
+            .map(|p| p.id)
             .collect();
         let escapes = FrameEscapes::of(
             f,

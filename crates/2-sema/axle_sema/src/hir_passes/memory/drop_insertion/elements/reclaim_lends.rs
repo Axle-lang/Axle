@@ -25,26 +25,22 @@ impl OwnershipScan<'_> {
             HirExprKind::ArrayLen(len) => (len.receiver.as_ref(), None),
             _ => return None,
         };
-        if expr.ty.names_heap_storage() || expr.ty.can_carry_storage() {
+        if expr.ty.can_carry_storage() {
             return None;
         }
         let (place, idx, _) = self.projected_element(buffer)?;
         Some((place, idx, inner_idx))
     }
 
-    /// `true` when `arg` lends a candidate's whole buffer to a parameter proven
-    /// not to keep it, and the buffer's slots hold values. The callee has
-    /// returned by the time any store here releases a slot, and a value cannot
-    /// have left its slot except as a copy.
+    /// `true` when `arg` lends a candidate's whole buffer to a callee that keeps
+    /// nothing (`CalleeReturns::lends_buffer_of`).
     fn lends_the_whole_array(
         &self,
         arg: &HirExpr,
         target: &HirCallTarget,
         position: usize,
     ) -> bool {
-        self.place(arg).is_some()
-            && self.callees.facts.slots_hold_values(&arg.ty)
-            && !self.callees.retains_arg(target, position)
+        self.place(arg).is_some() && self.callees.lends_buffer_of(&arg.ty, target, position)
     }
 
     /// Walk what `expr` holds, stepping over an array lent whole to a call —

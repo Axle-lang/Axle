@@ -29,6 +29,13 @@ hold values — the whole buffer lent to one (`OwnershipFacts::slots_hold_values
 the same lend, a scalar read through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`), and a store
 at an index that is arithmetic over names and literals.
 
+The lend is decided in one place, `CalleeReturns::lends_buffer_of` (`program/callee_returns.rs`): the buffer's
+slots hold values and the callee keeps nothing. Each walk only asks whether the argument is one of *its*
+candidates (a `LocalId` for the teardown walk, a `Place` for the reclaim walk), so the two proofs cannot
+conclude differently about the same array. The walks share no other row table: the reclaim walk is keyed by
+`Place` and refuses more (a second name, a storage-naming projection), so what they share is the lend and the list
+of HIR kinds neither has a row for (`elements/unrowed_kinds.rs`).
+
 What makes a buffer whose slots owe that walk is a fact about the **binding**,
 and it is asked wherever the binding receives its value:
 
@@ -187,7 +194,8 @@ slots.
    `Unique` for a buffer acquired right there, or a local its caller's proof
    clears with the hand-over counted as the departure (`OwnArgs::HandOver`); it
    hands `Forwarded` for the caller's own parameter cleared the same way. A call
-   under a `spawn`, from a body the pass does not read, or through any other
+   under a `spawn` (the one launch that reaches this pass: an `async { … }` block is refused
+   before it), from a body the pass does not read, or through any other
    spelling is unproven, and so is a slot `EnumeratedCalls` does not list
    completely. The kernel's `ownership::handover` solves the least fixpoint: one
    unproven site refuses the slot for all callers, and a relay cycle with no

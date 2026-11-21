@@ -96,4 +96,20 @@ impl HirExprKind {
             | HirExprKind::Error => false,
         }
     }
+
+    /// `true` when evaluating this kind hands control to code whose stores a
+    /// walk of the enclosing body cannot see: another task
+    /// ([`Self::hands_off_to_another_task`]), a function value, a closure, or an
+    /// address through which anything may be written.
+    pub fn runs_code_the_walk_cannot_follow(&self) -> bool {
+        self.hands_off_to_another_task()
+            || matches!(
+                self,
+                HirExprKind::AddrOf(_)
+                    | HirExprKind::Lambda(_)
+                    | HirExprKind::Closure(_)
+                    | HirExprKind::FnValue(_)
+                    | HirExprKind::EnvCapture(_)
+            )
+    }
 }

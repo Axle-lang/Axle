@@ -81,9 +81,9 @@ pub(super) struct FieldDisqualifier<'a> {
 
 impl FieldDisqualifier<'_> {
     /// `true` when storing `value` into the field moves in a value nothing
-    /// else owns: what `is_safe_move_in` accepts, an `own` parameter, plus a call whose callee
-    /// hands its result over — the shape a helper that *builds* a field's
-    /// value takes.
+    /// else owns: what `is_safe_move_in` accepts, an `own` parameter, plus a
+    /// call whose callee hands its result over — the shape a helper that
+    /// *builds* a field's value takes.
     ///
     /// The producer is read through the casts that only retype it: a nullable
     /// slot's store widens the value (`make(1) as T | null`), and the widening
@@ -98,7 +98,7 @@ impl FieldDisqualifier<'_> {
             return is_fresh_owned_alloc_with(producer, &temps);
         }
         if let HirExprKind::Param(id) = &producer.kind {
-            return self.own_params.contains(id.0);
+            return self.own_params.contains(*id);
         }
         let HirExprKind::Call(call) = &producer.kind else {
             return false;

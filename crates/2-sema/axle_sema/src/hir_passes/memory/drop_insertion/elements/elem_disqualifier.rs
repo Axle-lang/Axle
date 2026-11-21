@@ -19,6 +19,11 @@
 //! the author wrote it. Exit: the candidates disqualified — the complement is
 //! the set whose slots this teardown alone releases.
 
+mod stores;
+
+#[cfg(test)]
+mod tests;
+
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{
@@ -34,49 +39,72 @@ use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::elem_ownership::ElementFacts;
 use super::taken_element::TakenElement;
+use super::unrowed_kinds::{expr_kinds_without_row, stmt_kinds_without_row};
 
-/// Every candidate `f`'s body disqualifies.
-pub(in super::super) fn disqualify<'a>(
-    candidates: &'a HashSet<LocalId>,
-    facts: &ElementFacts<'_, '_>,
-    f: &HirFunction,
-    returns: Returns,
-    deferred: &'a HashSet<LocalId>,
-    own_args: OwnArgs<'a>,
-    aliases: &'a ArrayAliases,
-) -> HashSet<LocalId> {
-    let acquires = |value: &HirExpr| facts.acquires_a_fresh_buffer(value);
-    let fresh_by_shape = |value: &HirExpr| facts.stores_fresh_object_shape(value);
-    let mut d = Disqualifier {
-        candidates,
-        callees: CalleeReturns {
-            facts: facts.facts,
-            proven: facts.returns_fresh,
-            dispatch: facts.trait_dispatch,
-        },
-        // The same question the candidate set asks: a `null` binding filled by
-        // a store the producer verdict clears is an acquisition, not a
-        // rebinding of storage this walk never examined.
-        deferred,
-        acquires: &acquires,
-        fresh_by_shape: &fresh_by_shape,
-        clean_temps: facts.clean_temps,
-        returns,
-        own_args,
-        aliases,
-        out: HashSet::new(),
-        elem_alias: HashMap::new(),
-        rebound: HashSet::new(),
-    };
-    walk_hir_function(&mut d, f);
-    // The displaced buffer is released at the store, mid-scope: an element's
-    // second name would outlive it.
-    for arr in d.elem_alias.values() {
-        if d.rebound.contains(arr) {
-            d.out.insert(*arr);
+/// What the appearance walk of one body is asked, named so the sets of one
+/// type cannot be swapped at the call.
+pub(in super::super) struct DisqualifyInputs<'a, 'x, 'y> {
+    /// The buffers the ownership proof named, second names included.
+    pub(in super::super) candidates: &'a HashSet<LocalId>,
+    /// The callee and storage facts the rows read.
+    pub(in super::super) facts: &'a ElementFacts<'x, 'y>,
+    /// The body, as the author wrote it.
+    pub(in super::super) function: &'a HirFunction,
+    /// What a `return <candidate>` means to the caller.
+    pub(in super::super) returns: Returns,
+    /// The bindings whose buffer arrives by a store.
+    pub(in super::super) deferred: &'a HashSet<LocalId>,
+    /// Whether handing a candidate whole to an `own` parameter departs it.
+    pub(in super::super) own_args: OwnArgs<'a>,
+    /// The second names of the candidates.
+    pub(in super::super) aliases: &'a ArrayAliases,
+}
+
+impl DisqualifyInputs<'_, '_, '_> {
+    /// Every candidate the body disqualifies.
+    pub(in super::super) fn disqualified(self) -> HashSet<LocalId> {
+        let DisqualifyInputs {
+            candidates,
+            facts,
+            function: f,
+            returns,
+            deferred,
+            own_args,
+            aliases,
+        } = self;
+        let acquires = |value: &HirExpr| facts.acquires_a_fresh_buffer(value);
+        let fresh_by_shape = |value: &HirExpr| facts.stores_fresh_object_shape(value);
+        let mut d = Disqualifier {
+            candidates,
+            callees: CalleeReturns {
+                facts: facts.facts,
+                proven: facts.returns_fresh,
+                dispatch: facts.trait_dispatch,
+            },
+            // The same question the candidate set asks: a `null` binding filled by
+            // a store the producer verdict clears is an acquisition, not a
+            // rebinding of storage this walk never examined.
+            deferred,
+            acquires: &acquires,
+            fresh_by_shape: &fresh_by_shape,
+            clean_temps: facts.clean_temps,
+            returns,
+            own_args,
+            aliases,
+            out: HashSet::new(),
+            elem_alias: HashMap::new(),
+            rebound: HashSet::new(),
+        };
+        walk_hir_function(&mut d, f);
+        // The displaced buffer is released at the store, mid-scope: an element's
+        // second name would outlive it.
+        for arr in d.elem_alias.values() {
+            if d.rebound.contains(arr) {
+                d.out.insert(*arr);
+            }
         }
+        d.out
     }
-    d.out
 }
 
 struct Disqualifier<'a> {
@@ -237,7 +265,7 @@ impl HirVisit for Disqualifier<'_> {
             // A hand `drop arr[i]` empties its slot, so the array's own walk
             // finds nothing there and still visits the siblings.
             HirStmtKind::Free(operand) if self.names_a_clearable_slot(operand) => {}
-            _ => walk_hir_stmt(self, stmt),
+            stmt_kinds_without_row!() => walk_hir_stmt(self, stmt),
         }
     }
 
@@ -373,12 +401,7 @@ impl HirVisit for Disqualifier<'_> {
                 }
                 walk_hir_expr(self, expr);
             }
-            _ => walk_hir_expr(self, expr),
+            expr_kinds_without_row!() => walk_hir_expr(self, expr),
         }
     }
 }
-
-mod stores;
-
-#[cfg(test)]
-mod tests;

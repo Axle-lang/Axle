@@ -30,3 +30,4 @@ pub(super) mod reclaim_proof;
 pub(super) mod slot_shapes;
 pub(super) mod taken_element;
 pub(super) mod unique_array_params;
+mod unrowed_kinds;

@@ -104,7 +104,7 @@ impl FieldWriters {
             };
             stores.entry(function).or_default().insert(write.slot());
         }
-        if runs_code_the_walk_cannot_follow(&expr.kind) {
+        if expr.kind.runs_code_the_walk_cannot_follow() {
             self.unbounded.insert(function);
         }
         if let HirExprKind::Assign(assign) = &expr.kind {
@@ -176,7 +176,13 @@ impl FieldWriters {
         if let Some(callee) = facts.resolve(target).map(FunctionId::new) {
             match target {
                 HirCallTarget::Constructor(_) => self.add_construction(function, callee),
-                _ => self.add_edge(function, callee),
+                HirCallTarget::TraitMethod { .. }
+                | HirCallTarget::Indirect(_)
+                | HirCallTarget::Function(_)
+                | HirCallTarget::Method { .. }
+                | HirCallTarget::Builtin(_)
+                | HirCallTarget::VectorBuiltin { .. }
+                | HirCallTarget::Import(_) => self.add_edge(function, callee),
             }
             return;
         }
@@ -315,21 +321,6 @@ struct Seeds {
     /// Constructors whose effect lands on the object they build: felt by their
     /// callers, not by the functions that construct an object with them.
     own_object: Vec<FunctionId>,
-}
-
-/// `true` when evaluating `kind` hands control to code whose stores the walk of
-/// this body cannot see: another task, a function value, a closure, or an
-/// address through which anything may be written.
-fn runs_code_the_walk_cannot_follow(kind: &HirExprKind) -> bool {
-    kind.hands_off_to_another_task()
-        || matches!(
-            kind,
-            HirExprKind::AddrOf(_)
-                | HirExprKind::Lambda(_)
-                | HirExprKind::Closure(_)
-                | HirExprKind::FnValue(_)
-                | HirExprKind::EnvCapture(_)
-        )
 }
 
 #[cfg(test)]

@@ -1,3 +1,6 @@
+//! The appearance walk's rows, one case each: a candidate the walk clears and
+//! the neighbouring shape that disqualifies it.
+
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{ArrayElementCleanup, HirProgram, HirStmt, HirStmtKind};
 

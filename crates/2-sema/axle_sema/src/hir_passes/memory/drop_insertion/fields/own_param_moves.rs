@@ -13,11 +13,11 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, ParamId};
 
 /// The `own` parameters of one body that it names exactly once.
 pub(super) struct OwnParamMoves {
-    once: HashSet<u32>,
+    once: HashSet<ParamId>,
 }
 
 impl OwnParamMoves {
@@ -29,27 +29,27 @@ impl OwnParamMoves {
             .params
             .iter()
             .filter(|param| param.ownership == OwnershipKind::Owned)
-            .filter(|param| mentions.counts.get(&param.id.0) == Some(&1))
-            .map(|param| param.id.0)
+            .filter(|param| mentions.counts.get(&param.id) == Some(&1))
+            .map(|param| param.id)
             .collect();
         OwnParamMoves { once }
     }
 
     /// `true` when `param` is an `own` parameter named once in the body.
-    pub(super) fn contains(&self, param: u32) -> bool {
+    pub(super) fn contains(&self, param: ParamId) -> bool {
         self.once.contains(&param)
     }
 }
 
 #[derive(Default)]
 struct Mentions {
-    counts: HashMap<u32, u32>,
+    counts: HashMap<ParamId, u32>,
 }
 
 impl HirVisit for Mentions {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Param(id) = &expr.kind {
-            *self.counts.entry(id.0).or_insert(0) += 1;
+            *self.counts.entry(*id).or_insert(0) += 1;
         }
         walk_hir_expr(self, expr);
     }

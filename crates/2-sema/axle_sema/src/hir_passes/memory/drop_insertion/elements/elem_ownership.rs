@@ -55,7 +55,7 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::deferred_buffer::deferred_acquired;
-use super::elem_disqualifier::disqualify;
+use super::elem_disqualifier::DisqualifyInputs;
 use super::owned_array_producers::call_returns;
 use super::slot_shapes::{
     has_per_slot_teardown, has_refcount_slot, holds_heap_class, InlineValueElements,
@@ -166,15 +166,16 @@ impl ElementFacts<'_, '_> {
         // so a store through one disqualifies the array it names.
         let aliases = ArrayAliases::of(f, &candidate_set);
         candidate_set.extend(aliases.names());
-        let mut disqualified = disqualify(
-            &candidate_set,
-            &self,
-            f,
+        let mut disqualified = DisqualifyInputs {
+            candidates: &candidate_set,
+            facts: &self,
+            function: f,
             returns,
-            &deferred,
+            deferred: &deferred,
             own_args,
-            &aliases,
-        );
+            aliases: &aliases,
+        }
+        .disqualified();
         aliases.spread_over_groups(&mut disqualified);
         candidate_set.difference(&disqualified).copied().collect()
     }

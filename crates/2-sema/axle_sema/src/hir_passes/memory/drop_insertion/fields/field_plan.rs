@@ -367,10 +367,9 @@ impl FieldPlan {
 /// an `own` parameter. `EnumPayload` is admitted on the plan's own proof: the
 /// enum value is read by no binding, return or aggregate, and every store moves
 /// in a freshly built enum, so the field is the only holder of its payload.
-/// `NestedValue` is
-/// excluded on the opposite ground — it frees nothing, it runs a teardown over
-/// storage laid out inside the object, and that storage is not displaced by a
-/// store, it is overwritten by it.
+/// `NestedValue` is excluded on the opposite ground: it frees nothing, it runs a
+/// teardown over storage laid out inside the object, and that storage is not
+/// displaced by a store, it is overwritten by it.
 fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
     matches!(
         cleanup,
@@ -1178,7 +1177,7 @@ mod tests {
     #[test]
     fn test_field_plan_field_passed_as_moved_arg_disqualifies() {
         // `sink.m(self.data)` — a method arg may retain the buffer
-        // (`arg_is_moved` is conservatively true for a method target).
+        // (`retains_arg` is conservatively true for a method target).
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         let sink = array_field_class(&mut p, "Sink", None);

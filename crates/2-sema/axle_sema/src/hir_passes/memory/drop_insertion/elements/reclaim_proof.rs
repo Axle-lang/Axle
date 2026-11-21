@@ -27,7 +27,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
-    SlotFill, TypeId,
+    ParamId, SlotFill, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
@@ -36,6 +36,7 @@ use axle_hir_facts::place::escape::FrameEscapes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::binding_life::BindingLife;
+use super::unrowed_kinds::stmt_kinds_without_row;
 
 /// One array place the proof reasons about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -83,7 +84,7 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) escapes: Option<&'a FrameEscapes>,
     /// The body's `own` parameters. A store of one moves the caller's value
     /// in, exactly as a clean single-owner temp does.
-    pub(super) own_params: &'a HashSet<u32>,
+    pub(super) own_params: &'a HashSet<ParamId>,
     /// Places this body read through an admitted binding.
     pub(super) read_here: HashSet<Place>,
     /// Places this body stores into.
@@ -193,7 +194,7 @@ impl OwnershipScan<'_> {
         match value.slot_fill() {
             SlotFill::NewObject | SlotFill::Null => true,
             SlotFill::LocalRead(local) => self.clean.contains(&local.0),
-            SlotFill::ParamRead(param) => self.own_params.contains(&param.0),
+            SlotFill::ParamRead(param) => self.own_params.contains(&param),
             SlotFill::Call(call) => self.callees.hands_over(&call.target),
             SlotFill::StructLiteral(literal) => is_fresh_owned_alloc(literal),
             SlotFill::ZeroedBuffer
@@ -216,7 +217,7 @@ impl OwnershipScan<'_> {
                 .iter()
                 .all(|element| self.moves_in_unique_object(element)),
             SlotFill::LocalRead(local) => self.clean.contains(&local.0),
-            SlotFill::ParamRead(param) => self.own_params.contains(&param.0),
+            SlotFill::ParamRead(param) => self.own_params.contains(&param),
             SlotFill::NewObject
             | SlotFill::Null
             | SlotFill::StructLiteral(_)
@@ -322,7 +323,7 @@ impl HirVisit for OwnershipScan<'_> {
                     None => walk_hir_stmt(self, stmt),
                 }
             }
-            _ => walk_hir_stmt(self, stmt),
+            stmt_kinds_without_row!() => walk_hir_stmt(self, stmt),
         }
         if is_loop {
             self.bindings.exit_loop();
