@@ -800,7 +800,7 @@ the body obtained; a local qualifies on a return path when it is a buffer of
 scalars declared from a new allocation and every other use only indexes,
 measures or lends it, with this literal's one field the only place it leaves
 (`IndexOnlyLocals::lending_and_carried_out`, read through
-`returns_fresh::ReturnSources`). No `let` literal can name such a buffer, so the
+`return_path::ReturnSources`). No `let` literal can name such a buffer, so the
 other readers of a literal's freshness are unchanged. Guards:
 `test_returns_fresh_literal_carrying_its_filled_buffer_is_fresh`, and the
 refusals for one buffer in two fields and for a literal bound before it is

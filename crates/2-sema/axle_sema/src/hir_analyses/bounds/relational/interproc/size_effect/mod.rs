@@ -31,6 +31,7 @@ use crate::hir_analyses::relational::fault::fault_lower::length_return;
 use crate::hir_analyses::relational::methods::MethodTable;
 
 mod derive;
+mod tracked;
 use derive::Ctx;
 
 /// A sound lower bound on a function's effect on a tracked container's size

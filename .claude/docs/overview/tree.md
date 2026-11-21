@@ -623,99 +623,99 @@ src/
 
 ```
 src/
-  bounds.rs                                  323
-  claim.rs                                    90
-  error.rs                                   333
+  bounds.rs                                  328
+  claim.rs                                    91
+  error.rs                                   345
   lib.rs                                     102
   pass.rs                                     63
-  provenance.rs                              146
-  scope.rs                                   155
-  annotation/                                578  (7 fichiers)
+  provenance.rs                              148
+  scope.rs                                   167
+  annotation/                                583  (7 fichiers)
     mod.rs                                    26
     refusal.rs                                80
     registry.rs                              104
-    resolve.rs                               278
-    spec.rs                                   53
+    resolve.rs                               282
+    spec.rs                                   54
     written.rs                                37
     resolve/                                   0  (1 fichiers)
-      tests.rs                               481  [test]
-  bounds/                                    475  (5 fichiers)
-    facts.rs                                 339
+      tests.rs                               491  [test]
+  bounds/                                    477  (5 fichiers)
+    facts.rs                                 340
     intervals.rs                              61
-    tests.rs                                1375  [test]
-    window.rs                                 75
+    tests.rs                                1390  [test]
+    window.rs                                 76
     facts/                                     0  (1 fichiers)
       tests.rs                               673  [test]
-  dataflow/                                 3068  (20 fichiers)
+  dataflow/                                 3202  (20 fichiers)
     conjunctive.rs                            84
-    forward.rs                               418
+    forward.rs                               332
     gfp.rs                                    93
     handler_entry.rs                          88
-    lattice.rs                               387
+    lattice.rs                               393
     loop_invariant.rs                        155
-    loop_jumps.rs                            133
-    mod.rs                                   333
+    loop_jumps.rs                            155
+    mod.rs                                   335
     must_assigned.rs                          84
     ordered.rs                               160
-    tests.rs                                 685  [test]
+    tests.rs                                 617  [test]
     transitive.rs                            123
-    pending/                                 382  (3 fichiers)
-      mod.rs                                 277
+    pending/                                 420  (3 fichiers)
+      mod.rs                                 315
       obligations.rs                         105
-      tests.rs                               281  [test]
-    worklist/                                628  (5 fichiers)
-      forward.rs                             245
-      mod.rs                                  71
-      sets.rs                                203
-      spec.rs                                109
-      tests.rs                               854  [test]
-  graph/                                    2276  (15 fichiers)
-    cfg.rs                                   192
+      tests.rs                               315  [test]
+    worklist/                                780  (5 fichiers)
+      forward.rs                             249
+      mod.rs                                  72
+      sets.rs                                334
+      spec.rs                                125
+      tests.rs                               909  [test]
+  graph/                                    2304  (15 fichiers)
+    cfg.rs                                   185
     chain.rs                                 146
-    dominators.rs                            322
+    dominators.rs                            324
     mod.rs                                    20
-    structured.rs                            314
-    build/                                   741  (6 fichiers)
-      builder.rs                             259
-      built.rs                               177
-      frontier.rs                            120
+    structured.rs                            323
+    build/                                   763  (6 fichiers)
+      builder.rs                             265
+      built.rs                               174
+      frontier.rs                            139
       mod.rs                                  63
       shape.rs                               122
-      tests.rs                               742  [test]
-    dominance/                               541  (4 fichiers)
+      tests.rs                               780  [test]
+    dominance/                               543  (4 fichiers)
       frontier.rs                            116
       loops.rs                               292
       mod.rs                                  33
-      post.rs                                100
-  induction/                                 556  (4 fichiers)
+      post.rs                                102
+  induction/                                 563  (4 fichiers)
     mod.rs                                    28
-    poly.rs                                  180
-    recurrence.rs                            137
+    poly.rs                                  191
+    recurrence.rs                            133
     span.rs                                  211
-  interval/                                  923  (6 fichiers)
-    bitwise.rs                               194
+  interval/                                  986  (6 fichiers)
+    bitwise.rs                               224
     cell.rs                                   55
-    mod.rs                                   350
-    soundness_tests.rs                      1022  [test]
-    tests.rs                                1071  [test]
-    transfers.rs                             324
-  ownership/                                3236  (32 fichiers)
-    backing.rs                               319
+    mod.rs                                   370
+    soundness_tests.rs                      1060  [test]
+    tests.rs                                1108  [test]
+    transfers.rs                             337
+  ownership/                                3308  (32 fichiers)
+    backing.rs                               323
     close.rs                                  96
-    handover.rs                              185
+    handover.rs                              186
     mod.rs                                    59
     reach.rs                                 118
-    resource.rs                              247
+    resource.rs                              250
     sharing.rs                               244
-    decide/                                 1085  (15 fichiers)
+    decide/                                 1102  (15 fichiers)
       claims.rs                               79
       facts.rs                               139
       field_table.rs                         107
       mod.rs                                  58
       release.rs                             174
-      result_alias.rs                        153
+      result_alias.rs                        163
       retention.rs                           159
-      rules.rs                               142
+      rules.rs                               149
       table.rs                                74
       tests/                                 853  (6 fichiers)  [test]
         claims.rs                             47
@@ -724,42 +724,43 @@ src/
         retention.rs                         119
         rules.rs                             530
         table.rs                              32
-    exits/                                   508  (5 fichiers)
-      fault.rs                                96
-      frames.rs                              214
-      leave.rs                               159
+    exits/                                   549  (5 fichiers)
+      fault.rs                               108
+      frames.rs                              218
+      leave.rs                               184
       mod.rs                                  39
-      tests.rs                               730  [test]
-    ledger/                                  375  (5 fichiers)
+      tests.rs                               770  [test]
+    ledger/                                  381  (5 fichiers)
       mod.rs                                 136
-      read.rs                                122
+      read.rs                                128
       report.rs                              117
       tests.rs                              1439  [test]
       write.rs                               230  [test]
-  pass/                                      765  (3 fichiers)
+  pass/                                      764  (3 fichiers)
     contract.rs                              242
-    order.rs                                 291
+    order.rs                                 290
     pipeline.rs                              232
-  relational/                               2002  (18 fichiers)
-    access_fact.rs                            47
-    feasibility.rs                            34
-    gated.rs                                 176
-    graph.rs                                 186
-    guarantee.rs                              29
-    keys.rs                                  134
-    mod.rs                                   326
+  relational/                               2124  (19 fichiers)
+    access_fact.rs                            48
+    coincident.rs                             38
+    feasibility.rs                            35
+    gated.rs                                 191
+    graph.rs                                 187
+    guarantee.rs                              30
+    keys.rs                                  135
+    mod.rs                                   329
     rows.rs                                   45
-    soundness_tests.rs                       900  [test]
+    soundness_tests.rs                       973  [test]
     step.rs                                   91
     summary.rs                               189
-    tests.rs                                 818  [test]
-    windows.rs                               114
-    zone.rs                                  356
-    graph/                                   275  (4 fichiers)
-      layout.rs                              130
+    tests.rs                                 828  [test]
+    windows.rs                               115
+    zone.rs                                  389
+    graph/                                   302  (4 fichiers)
+      layout.rs                              143
       row.rs                                  53
-      tests.rs                               300  [test]
-      walk.rs                                 92
+      tests.rs                               319  [test]
+      walk.rs                                106
 ```
 
 `axle_codegen_kernel`:

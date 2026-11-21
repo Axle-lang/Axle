@@ -8,12 +8,13 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, CalleeWrites, CompoundOp, ExprWrite, FieldSlot, FunctionId, HirBlock, HirCallExpr,
-    HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, IncDecOp, TypeId,
+    FieldSlot, FunctionId, HirBlock, HirCallExpr, HirElse, HirExpr, HirExprKind, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, TypeId,
 };
 
 use axle_hir_facts::call::writes;
 
+use super::tracked::TrackedBinding;
 use super::SizeEffect;
 use crate::hir_analyses::relational::domain::ty_facts::class_of;
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -203,7 +204,7 @@ impl<'a> Ctx<'a> {
     /// argument / nested sub-expressions are summarised by [`Self::nested`]
     /// (which caps a conditionally-reachable mutation to a sound lower bound).
     fn expr_effect(&mut self, e: &HirExpr, t: &TrackedBinding<'_>) -> SizeEffect {
-        if let Some(store) = store_effect(e, t) {
+        if let Some(store) = t.store_effect(e) {
             // The operands run first, and only their conservative summary is
             // known; the store itself is the definite mutation.
             let mut operands = SizeEffect::AtLeast(0);
@@ -262,7 +263,7 @@ impl<'a> Ctx<'a> {
     /// write summary can clear it, by storing no field at the size's index. An
     /// unresolved callee handed the binding is `Unknown` (fail closed).
     fn call_effect(&mut self, c: &HirCallExpr, t: &TrackedBinding<'_>) -> SizeEffect {
-        let handed = c.args.iter().any(|a| is_tracked(a, t));
+        let handed = c.args.iter().any(|a| t.reads(a));
         let Some(callee) = self.table.callee(c) else {
             return match handed {
                 true => SizeEffect::Unknown,
@@ -274,7 +275,7 @@ impl<'a> Ctx<'a> {
         }
         let mut acc = SizeEffect::AtLeast(0);
         for (i, arg) in c.args.iter().enumerate() {
-            if is_tracked(arg, t) {
+            if t.reads(arg) {
                 acc = acc.then(self.effect_of(callee, i));
             }
         }
@@ -300,7 +301,7 @@ impl HirVisit for NestedScan<'_, '_, '_> {
         }
         // A store that may reach the size is not guaranteed to run here, so
         // even an append cannot be counted on.
-        if store_effect(e, self.t).is_some() {
+        if self.t.store_effect(e).is_some() {
             self.shrinks = true;
             return;
         }
@@ -311,123 +312,6 @@ impl HirVisit for NestedScan<'_, '_, '_> {
             }
         }
         walk_hir_expr(self, e);
-    }
-}
-
-/// The binding a size-effect is tracked on: parameter position + the size field
-/// of its class. `param == 0` also matches a `SelfExpr` receiver.
-struct TrackedBinding<'p> {
-    param: usize,
-    /// The size field, typed against the tracked parameter's class.
-    size: FieldSlot,
-    /// The program that says which classes may name the same object.
-    program: &'p HirProgram,
-}
-
-impl TrackedBinding<'_> {
-    /// Whether a store into `slot` may change the tracked size: it fills the
-    /// size's index, typed against a class that may be the tracked object's
-    /// (the same class, a base it inherits the field from, or a subclass).
-    fn reaches(&self, slot: FieldSlot) -> bool {
-        slot.index == self.size.index
-            && self
-                .program
-                .may_be_one_object(slot.origin, self.size.origin)
-    }
-
-    /// The effect of a call not handed the binding, from what it may write: it
-    /// leaves the size alone only if none of its stores can reach it.
-    fn unhanded(&self, writes: &CalleeWrites) -> SizeEffect {
-        match writes.stored_slots() {
-            Some(slots) if slots.iter().all(|slot| !self.reaches(*slot)) => SizeEffect::AtLeast(0),
-            Some(_) | None => SizeEffect::Unknown,
-        }
-    }
-}
-
-/// `true` when `e` reads the tracked binding (`SelfExpr` when `param == 0`, or
-/// the matching `Param`).
-fn is_tracked(e: &HirExpr, t: &TrackedBinding<'_>) -> bool {
-    match &e.kind {
-        HirExprKind::SelfExpr => t.param == 0,
-        HirExprKind::Param(p) => p.0 as usize == t.param,
-        _ => false,
-    }
-}
-
-/// What `e` does to the tracked size when it is a store that can reach it, and
-/// `None` for any other expression.
-///
-/// A store into the size's field is told apart by its index, not by the name
-/// it is spelled through: only the tracked binding itself proves the object,
-/// so a store through a local alias, another parameter or a field path may be
-/// the same object and reads `Unknown`. A store through a pointer, the address
-/// of the size field, and a rebind of the tracked binding read `Unknown` too.
-fn store_effect(e: &HirExpr, t: &TrackedBinding<'_>) -> Option<SizeEffect> {
-    match e.kind.write()? {
-        ExprWrite::Place(HirLValue::Field {
-            receiver,
-            index,
-            origin,
-            ..
-        }) if t.reaches(FieldSlot {
-            origin: *origin,
-            index: *index,
-        }) =>
-        {
-            match is_tracked(receiver, t) {
-                true => Some(growth_of(e, t).map_or(SizeEffect::Unknown, SizeEffect::AtLeast)),
-                false => Some(SizeEffect::Unknown),
-            }
-        }
-        ExprWrite::Place(HirLValue::Param(p)) if p.0 as usize == t.param => {
-            Some(SizeEffect::Unknown)
-        }
-        ExprWrite::Place(HirLValue::Deref(_)) => Some(SizeEffect::Unknown),
-        ExprWrite::Place(
-            HirLValue::Field { .. }
-            | HirLValue::Local(_)
-            | HirLValue::Param(_)
-            | HirLValue::Index { .. }
-            | HirLValue::Error,
-        ) => None,
-        ExprWrite::AddrOf(inner) => {
-            let reaches_the_size = is_tracked(inner, t)
-                || matches!(&inner.kind, HirExprKind::Field(f) if t.reaches(f.slot()));
-            reaches_the_size.then_some(SizeEffect::Unknown)
-        }
-    }
-}
-
-/// The literal growth a store into the tracked size makes on itself:
-/// `self.F = self.F + k`, `self.F += k` (`k >= 0`), or `self.F++`. `None` for
-/// any other store, which may shrink it.
-fn growth_of(e: &HirExpr, t: &TrackedBinding<'_>) -> Option<i128> {
-    let non_negative_literal = |v: &HirExpr| match &v.kind {
-        HirExprKind::IntLiteral(k) if *k >= 0 => Some(*k),
-        _ => None,
-    };
-    match &e.kind {
-        HirExprKind::Assign(a) => {
-            let HirExprKind::ArithBinary(b) = &a.value.kind else {
-                return None;
-            };
-            let reads_the_size = matches!(&b.lhs.kind, HirExprKind::Field(f)
-                if f.index == t.size.index && is_tracked(&f.receiver, t));
-            match (b.op, reads_the_size) {
-                (ArithOp::Add, true) => non_negative_literal(&b.rhs),
-                _ => None,
-            }
-        }
-        HirExprKind::Compound(c) => match c.op {
-            CompoundOp::Arith(ArithOp::Add) => non_negative_literal(&c.value),
-            CompoundOp::Arith(_) | CompoundOp::Bit(_) => None,
-        },
-        HirExprKind::IncDec(d) => match d.op {
-            IncDecOp::PreInc | IncDecOp::PostInc => Some(1),
-            IncDecOp::PreDec | IncDecOp::PostDec => None,
-        },
-        _ => None,
     }
 }
 

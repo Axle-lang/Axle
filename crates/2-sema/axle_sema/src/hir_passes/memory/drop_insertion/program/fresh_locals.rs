@@ -15,7 +15,8 @@ use axle_hir::{
     HirStmtKind, LocalId, MutationRef,
 };
 
-use super::returns_fresh::{path_storage, PathCtx, ReturnedStorage};
+use super::return_path::{path_storage, PathCtx};
+use super::returns_fresh::ReturnedStorage;
 
 /// Collects the locals that hold a proven value at every `return`:
 /// `let a = new i64[4];`, `let b = make();`, `let c = a;` never written again,

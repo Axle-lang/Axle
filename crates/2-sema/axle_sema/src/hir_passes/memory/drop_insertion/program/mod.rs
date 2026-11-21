@@ -15,5 +15,6 @@ pub(super) mod join_ownership;
 pub(super) mod owned_object;
 pub(super) mod program_facts;
 pub(super) mod program_tables;
+mod return_path;
 pub(in crate::hir_passes) mod returns_fresh;
 pub(super) mod unwind_owners;
