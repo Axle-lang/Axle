@@ -359,9 +359,10 @@ each file the verdict they conclude through `Walker::file_displaced_store`:
 | the place cannot be read twice, the store is a block's value, whether an earlier store ran is unknown (a branch store, or a base field `super(..)` may have written), or a store into an alias set outside the name's block | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
 | `local_reclaim` did not prove the local the sole owner, the target is a parameter left on the caller's name or a place behind a pointer, a split store's snapshot was refused, or the element kind has no per-slot release | `Leaks { DisplacedOwnerUnproven }` | `Leaked` |
 
-The field reclaim's refusal (`Decline`) and what the local reclaim read before its name moved
-are read as a row of this table in one place, `decision::facts::DisplacedLeft`, so the two
-reclaims cannot declare the same refusal differently.
+The field reclaim's refusal (`Decline`), what the local reclaim read before its name moved,
+and the holder the ledger names for a target that holds no release of its own are read as a
+row of this table in one place, `decision::facts::DisplacedLeft` (`of_field`, `of_local`,
+`of_holder`), so the reclaims cannot declare the same refusal differently.
 
 ### The floor: every store onto an owning target has a verdict
 
@@ -375,6 +376,10 @@ files the verdict it concludes for the store it examines, so a store with no ver
 shape no reclaim handles: it is an internal error (`E0001`) at the store, as a store filed
 `Unproven` is. Nothing leaks in silence; the declared leaks are listed by
 `AXLE_OWNERSHIP_AUDIT`.
+
+A verdict filed on a node neither floor lists is reported too, at the function's span: the
+table is closed over every filed decision, and a refusal with no span of its own is still an
+internal error rather than a dropped one.
 
 ### The floor: every owned allocation has a verdict
 

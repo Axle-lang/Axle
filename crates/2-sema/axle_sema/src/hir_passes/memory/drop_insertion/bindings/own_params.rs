@@ -210,7 +210,9 @@ pub(super) struct EntryBindings {
 /// it from the top of the body on.
 pub(in super::super) struct RetargetedParam {
     pub(super) param: ParamId,
+    /// The entry binding that names the parameter from the top of the body on.
     pub(in super::super) binding: LocalId,
+    /// The parameter's declared type, the binding's type.
     pub(in super::super) ty: HirType,
 }
 
@@ -237,11 +239,13 @@ impl Walker<'_> {
         };
         for p in params {
             if p.handed_on {
-                // Discarded deliberately: this runs before the walk, so no name
-                // is on the emission stack for a revoked filing to strand.
-                let _ = self
+                // This runs before the walk, so no name is on the emission stack
+                // for a revoked filing to strand; the verdict is honoured all
+                // the same.
+                let displaced = self
                     .releases
                     .withhold(Backed::Param(p.id), Withheld::MovedOut);
+                self.honour(displaced);
                 continue;
             }
             let span = self.fn_span;

@@ -13,13 +13,13 @@ use axle_diagnostics::Span;
 use axle_hir::{
     AllocEscape, HirExpr, HirExprKind, HirFunction, HirNodeId, HirVariableDecl, LocalId,
 };
-use axle_sema_kernel::ownership::decide::{decide, Filed, LeakReason};
+use axle_sema_kernel::ownership::decide::{decide, Filed};
 
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
-    counted_site, displaced_handed_on_site, displaced_leaked_site, frame_site,
+    counted_site, frame_site, DisplacedHolder, DisplacedLeft,
 };
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::{Handover, HeapSite};
 use crate::hir_passes::memory::drop_insertion::decision::sites::{AllocationSites, SiteTier};
@@ -45,6 +45,45 @@ impl DisplacedStore {
             node: assign.id,
             span: assign.span,
         }
+    }
+}
+
+/// Which floor a decision id belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SiteKind {
+    Allocation,
+    Store,
+    /// Filed by a producer on a node neither floor lists.
+    Unlisted,
+}
+
+/// Where a decision id is reported: its allocation or store, and the whole
+/// function when a producer filed on a node neither floor lists, so that no
+/// verdict is dropped for lack of a span.
+struct SiteLocator<'a> {
+    allocations: &'a HashMap<HirNodeId, Span>,
+    stores: &'a HashMap<HirNodeId, Span>,
+    function: Span,
+}
+
+impl SiteLocator<'_> {
+    fn kind_of(&self, id: HirNodeId) -> SiteKind {
+        match (
+            self.allocations.contains_key(&id),
+            self.stores.contains_key(&id),
+        ) {
+            (true, _) => SiteKind::Allocation,
+            (false, true) => SiteKind::Store,
+            (false, false) => SiteKind::Unlisted,
+        }
+    }
+
+    fn span(&self, id: HirNodeId) -> Span {
+        self.allocations
+            .get(&id)
+            .or_else(|| self.stores.get(&id))
+            .copied()
+            .unwrap_or(self.function)
     }
 }
 
@@ -127,10 +166,11 @@ impl Walker<'_> {
     /// that value's release settles it, and otherwise the store leaves it.
     pub(in super::super) fn file_displaced_left_by(&mut self, store: &HirExpr, target: LocalId) {
         let name = Backed::Local(target);
-        let facts = match self.releases.holder(&name) {
-            Some(holder) if *holder != name => displaced_handed_on_site(),
-            Some(_) | None => displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
+        let holder = match self.releases.holder(&name) {
+            Some(holder) if *holder != name => DisplacedHolder::AnotherName,
+            Some(_) | None => DisplacedHolder::NoOtherName,
         };
+        let facts = DisplacedLeft::of_holder(holder).facts();
         self.file_displaced_store(DisplacedStore::of(store), &facts);
     }
 
@@ -201,21 +241,25 @@ impl Walker<'_> {
         release_audit::report_decisions(f, &self.decisions, &every_span);
         let closed = mem::take(&mut self.decisions)
             .close(sites.ids().into_iter().chain(store_spans.keys().copied()));
+        let locate = SiteLocator {
+            allocations: &spans,
+            stores: &store_spans,
+            function: f.span,
+        };
         for id in closed.missing {
-            if let Some(span) = spans.get(&id) {
-                self.errors
-                    .push(SemanticError::allocation_without_release_verdict(*span));
-            } else if let Some(span) = store_spans.get(&id) {
-                self.errors
-                    .push(SemanticError::store_without_release_verdict(*span));
-            }
+            let error = match locate.kind_of(id) {
+                SiteKind::Store => SemanticError::store_without_release_verdict(locate.span(id)),
+                SiteKind::Allocation | SiteKind::Unlisted => {
+                    SemanticError::allocation_without_release_verdict(locate.span(id))
+                }
+            };
+            self.errors.push(error);
         }
         for (id, reason) in closed.refused {
-            let span = spans.get(&id).or_else(|| store_spans.get(&id));
-            if let Some(span) = span {
-                self.errors
-                    .push(SemanticError::allocation_release_refused(reason, *span));
-            }
+            self.errors.push(SemanticError::allocation_release_refused(
+                reason,
+                locate.span(id),
+            ));
         }
     }
 
@@ -238,5 +282,48 @@ impl Walker<'_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALLOCATION: HirNodeId = HirNodeId(1);
+    const STORE: HirNodeId = HirNodeId(2);
+    const UNLISTED: HirNodeId = HirNodeId(3);
+
+    fn locator_fixture() -> (HashMap<HirNodeId, Span>, HashMap<HirNodeId, Span>) {
+        let allocations = HashMap::from([(ALLOCATION, Span::new(10, 12))]);
+        let stores = HashMap::from([(STORE, Span::new(20, 22))]);
+        (allocations, stores)
+    }
+
+    #[test]
+    fn test_locator_listed_ids_are_reported_at_their_own_span() {
+        let (allocations, stores) = locator_fixture();
+        let locate = SiteLocator {
+            allocations: &allocations,
+            stores: &stores,
+            function: Span::new(0, 100),
+        };
+
+        assert_eq!(locate.span(ALLOCATION), Span::new(10, 12));
+        assert_eq!(locate.span(STORE), Span::new(20, 22));
+        assert_eq!(locate.kind_of(ALLOCATION), SiteKind::Allocation);
+        assert_eq!(locate.kind_of(STORE), SiteKind::Store);
+    }
+
+    #[test]
+    fn test_locator_unlisted_id_falls_back_to_the_function_span() {
+        let (allocations, stores) = locator_fixture();
+        let locate = SiteLocator {
+            allocations: &allocations,
+            stores: &stores,
+            function: Span::new(0, 100),
+        };
+
+        assert_eq!(locate.kind_of(UNLISTED), SiteKind::Unlisted);
+        assert_eq!(locate.span(UNLISTED), Span::new(0, 100));
     }
 }

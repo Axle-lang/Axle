@@ -132,9 +132,12 @@ impl WrittenFields {
             if self.spine.contains(&index) {
                 continue;
             }
-            // A release already filed here is refused by the claim check, which
-            // runs first; the leak is then not filed over it.
-            let _first_verdict = self.decisions.file(self.site(class, index), off_spine);
+            match self.decisions.file(self.site(class, index), off_spine) {
+                Filed::Accepted => {}
+                // A release already filed here is refused by the claim check,
+                // which runs first; the leak is not filed over it.
+                Filed::Held => {}
+            }
         }
         let owed = self
             .owed
@@ -199,7 +202,7 @@ impl Walker<'_> {
         {
             return;
         }
-        // A field the plan no longer proves holds a value its destructor
+        // A field the plan does not prove holds a value its destructor
         // shares with another holder; the verdict named it, so this is a
         // disagreement the check below reports.
         let Some(plan) = self.field_plan.lookup(*origin, *index) else {

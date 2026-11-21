@@ -175,6 +175,11 @@ requirements as above, plus two more:
   also leaves through a field store, a spawn, an enum payload, a constructor, a deferred
   statement, or a call under a condition, a loop header or a short-circuit has one the walk
   cannot see, and a release filed for the value stored after it would run a second time.
+  A `let` initialiser is not one of those statements for this reading: the walk notes a
+  spine call on an expression statement and a block tail only, so a name a `let` initialiser
+  moves is not re-armed and the stored value leaks. The drop-flag candidates count that call
+  on the spine because a flag is minted from the pre-walk's own count, not from the walk's
+  hand-release notes.
 
 The walk notes a spine call as it passes, exactly as it notes a `drop`: a name still on the
 backing `moved_out` withheld is recorded; a name a store already re-armed holds a release

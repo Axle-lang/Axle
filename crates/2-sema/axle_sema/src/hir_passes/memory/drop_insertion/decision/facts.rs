@@ -101,8 +101,19 @@ pub(in super::super) fn displaced_leaked_site(reason: LeakReason) -> SiteFacts {
 pub(in super::super) struct DisplacedLocal {
     /// No other release reaches the displaced value.
     pub(in super::super) alone: bool,
-    /// The new value cannot be the displaced one.
-    pub(in super::super) survives: bool,
+    /// The new value cannot be the displaced one, so releasing the displaced
+    /// value does not free what the store is about to write.
+    pub(in super::super) distinct_from_displaced: bool,
+}
+
+/// Who holds the release of the value a store into a name displaces, as the
+/// ledger answers before the name moves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in super::super) enum DisplacedHolder {
+    /// A name other than the stored one holds the release.
+    AnotherName,
+    /// The stored name holds it, or nobody does.
+    NoOtherName,
 }
 
 /// Why a store's reclaim releases nothing of the value it displaces.
@@ -137,10 +148,22 @@ impl DisplacedLeft {
     /// settles the value, or the store leaves it — unproven when the new value
     /// survives the release, shared when it may be the displaced value itself.
     pub(in super::super) fn of_local(read: DisplacedLocal) -> Self {
-        match (read.alone, read.survives) {
+        match (read.alone, read.distinct_from_displaced) {
             (false, _) => DisplacedLeft::HeldElsewhere,
             (true, true) => DisplacedLeft::Leaks(LeakReason::DisplacedOwnerUnproven),
             (true, false) => DisplacedLeft::Leaks(LeakReason::DisplacedValueShared),
+        }
+    }
+
+    /// The refusal of a store whose target holds no release: the holder the
+    /// ledger names settles the value when it is another name, and otherwise
+    /// the store leaves it, its owner unproven.
+    pub(in super::super) fn of_holder(holder: DisplacedHolder) -> Self {
+        match holder {
+            DisplacedHolder::AnotherName => DisplacedLeft::HeldElsewhere,
+            DisplacedHolder::NoOtherName => {
+                DisplacedLeft::Leaks(LeakReason::DisplacedOwnerUnproven)
+            }
         }
     }
 

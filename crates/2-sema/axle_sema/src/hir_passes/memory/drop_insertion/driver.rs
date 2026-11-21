@@ -15,13 +15,13 @@
 //! falls back to leaking rather than to double-freeing). The destructors' enum
 //! teardowns are settled against the field plan taken here: the ones it does not
 //! prove are pruned, and any disagreement left is reported before any body is
-//! rewritten. Exit: every body carries its scope-exit releases, `returns_fresh_alloc` is stamped on every
-//! function with a body, and each raising site's node carries its
-//! unwind-cleanup snapshot when it had anything live to release.
+//! rewritten. Exit: every body carries its scope-exit releases,
+//! `returns_fresh_alloc` is stamped on every function with a body, and each
+//! raising site's node carries its unwind-cleanup snapshot when it had
+//! anything live to release.
 
 use std::collections::HashMap;
 
-use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{HirFunction, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups};
 
@@ -42,9 +42,13 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // Without the verdict a surviving `HeapAlloc` reads as escaped and leaks, or
     // as owned and double-frees: the walk takes the leak, behind this error.
     if !program.analyses_run.escape_analysis {
-        errors.push(SemanticError::drop_insertion_without_escape_verdict(
-            Span::new(0, 0),
-        ));
+        // A program with no function has no allocation the missing verdict
+        // could mislead, so there is nothing to point at and nothing to report.
+        if let Some(first) = program.functions.first() {
+            errors.push(SemanticError::drop_insertion_without_escape_verdict(
+                first.span,
+            ));
+        }
     }
     let ids = program.take_node_id_allocator();
     let facts = ProgramFacts::of(program);

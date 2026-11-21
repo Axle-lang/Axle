@@ -17,7 +17,7 @@ use axle_hir::{FieldSlot, HirProgram, TypeId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::decide::{
-    FieldClaim, FieldClaimCheck, FieldOwner, FieldScope, LeakReason,
+    FieldClaim, FieldClaimCheck, FieldOwner, FieldScope, Filed, LeakReason,
 };
 
 use crate::error::SemanticError;
@@ -25,6 +25,7 @@ use crate::hir_builder::synth_dtor::enum_teardown::{proven_teardowns, prune, Tea
 use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
+use crate::hir_passes::memory::drop_insertion::walk::site_decision::PASS_NAME;
 
 /// What a diagnostic calls a field index its holder does not declare.
 const UNNAMED_FIELD: &str = "<undeclared field>";
@@ -41,7 +42,7 @@ pub(in super::super) fn settle(
     prune(program, &proven);
     let check = TeardownClaims::of(program, ownership, &proven).verify(&proven);
     report(program, &check, errors);
-    let teardowns = untorn_fields(program, plan);
+    let teardowns = untorn_fields(program, plan, errors);
     release_audit::report_field_decisions("teardown", &teardowns, &[], &program.types);
 }
 
@@ -52,13 +53,17 @@ fn report(
     errors: &mut Vec<SemanticError>,
 ) {
     for claim in &check.claimed_not_sole {
-        let at = FieldDescription::of(program, claim);
+        let Some(at) = FieldDescription::of(program, claim) else {
+            continue;
+        };
         errors.push(SemanticError::enum_teardown_not_sole(
             at.holder, at.field, at.span,
         ));
     }
     for claim in &check.sole_not_torn_down {
-        let at = FieldDescription::of(program, claim);
+        let Some(at) = FieldDescription::of(program, claim) else {
+            continue;
+        };
         errors.push(SemanticError::enum_teardown_missing(
             at.holder, at.field, at.span,
         ));
@@ -75,32 +80,44 @@ struct FieldDescription<'a> {
 impl<'a> FieldDescription<'a> {
     /// The holder's name, the field's name and its declaration. A field index
     /// the holder does not declare is pointed at the holder's destructor, the
-    /// body the claim was read from.
-    fn of(program: &'a HirProgram, claim: &FieldClaim<TypeId, u32>) -> Self {
+    /// body the claim was read from. `None` when the program holds no function
+    /// to point at, which a claim read from a destructor body cannot reach.
+    fn of(program: &'a HirProgram, claim: &FieldClaim<TypeId, u32>) -> Option<Self> {
         let def = program.type_def(claim.class);
         if let Some(field) = def.declared_fields().get(claim.field as usize) {
-            return FieldDescription {
+            return Some(FieldDescription {
                 holder: def.name(),
                 field: field.name.as_str(),
                 span: field.span,
-            };
+            });
         }
-        let destructor_span = program
-            .functions
-            .iter()
-            .find(|f| f.kind.destructor_class() == Some(claim.class))
-            .map_or(Span::new(0, 0), |destructor| destructor.span);
-        FieldDescription {
+        let destructor_span = destructor_span(program, claim.class)?;
+        Some(FieldDescription {
             holder: def.name(),
             field: UNNAMED_FIELD,
             span: destructor_span,
-        }
+        })
     }
+}
+
+/// Where a diagnostic about `class`'s teardown points: its destructor, else
+/// the first function of the program. `None` only when the program has none.
+fn destructor_span(program: &HirProgram, class: TypeId) -> Option<Span> {
+    program
+        .functions
+        .iter()
+        .find(|f| f.kind.destructor_class() == Some(class))
+        .or_else(|| program.functions.first())
+        .map(|function| function.span)
 }
 
 /// The declared leak of each field the plan proves sole-held and releases by
 /// its type whose holder has no destructor: its final value is never freed.
-fn untorn_fields(program: &HirProgram, plan: &FieldPlan) -> FieldDecisions {
+fn untorn_fields(
+    program: &HirProgram,
+    plan: &FieldPlan,
+    errors: &mut Vec<SemanticError>,
+) -> FieldDecisions {
     let destructors = program.destructor_classes();
     let leaked = FieldOwner::Leaked {
         reason: LeakReason::HolderWithoutDestructor,
@@ -115,8 +132,18 @@ fn untorn_fields(program: &HirProgram, plan: &FieldPlan) -> FieldDecisions {
             field: index,
             scope: FieldScope::Teardown,
         };
-        // The plan lists each field once, so no filing is ever held.
-        let _first_verdict = decisions.file(site, leaked);
+        match decisions.file(site, leaked) {
+            Filed::Accepted => {}
+            Filed::Held => {
+                if let Some(span) = destructor_span(program, origin) {
+                    errors.push(SemanticError::lowering_invariant_broken(
+                        PASS_NAME,
+                        "a field of a destructor-less holder was filed twice",
+                        span,
+                    ));
+                }
+            }
+        }
     }
     decisions
 }
