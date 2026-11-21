@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use crate::{HirTypeDef, TypeId};
+use crate::{HirType, HirTypeDef, TypeId};
 
 /// `true` when `id` names a heap class: a `Class` definition whose instance
 /// lives behind a pointer, not an inline struct/enum and not a stdlib handle
@@ -101,4 +101,14 @@ pub struct ClassAnswers {
     pub is_heap_class: bool,
     /// The id names a struct, laid out in the slot that holds it.
     pub is_struct_value: bool,
+}
+
+impl HirType {
+    /// `true` when this type is a value of an enum whose payload owns a
+    /// resource ([`is_owning_enum`]): the type-level half of an enum teardown,
+    /// which a destructor must exist for before any pass has proved the holder
+    /// the payload's only one.
+    pub fn is_owning_enum_in(&self, types: &[(TypeId, HirTypeDef)]) -> bool {
+        matches!(self, HirType::User(held) if is_owning_enum(types, *held))
+    }
 }

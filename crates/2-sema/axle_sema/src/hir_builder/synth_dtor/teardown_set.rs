@@ -34,7 +34,7 @@ use axle_hir::{FieldSlot, HirField, HirProgram, HirType, HirTypeDef, TypeId};
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::chain::walk_chain;
 
-use super::field_cleanup::{is_owned_heap_field, is_owning_enum_value};
+use super::field_cleanup::is_owned_heap_field;
 
 /// The types a run leaves with a destructor.
 pub(super) struct TeardownSet {
@@ -72,7 +72,7 @@ impl TeardownSet {
                         origin: *tid,
                         index: index as u32,
                     })
-                    || is_owning_enum_value(&program.types, &field.ty)
+                    || field.ty.is_owning_enum_in(&program.types)
             });
             if owns_a_field {
                 owners.insert(*tid);

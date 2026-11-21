@@ -7,6 +7,11 @@
 //! raising constructor) reads it here: a read-only walk, no stamp written, so the
 //! mandatory row still finds every allocation unproven.
 //!
+//! The verdict per body is [`collect_escaped_block`], the call `stamp_escapes`
+//! makes too, so the two cannot disagree on a body both read. Only the choice
+//! of bodies differs: a splice rewrites the bodies `is_rewritable_body` names
+//! and never a lambda, so those are the ones asked about here.
+//!
 //! Entry: any program. Exit: the program is untouched.
 
 use std::collections::HashSet;

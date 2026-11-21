@@ -94,8 +94,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     );
     // Peek the constant element count of an array-init expression (`T[N]` /
     // `T[N](v)` / `new T[N]` with literal N). Stamped on
-    // `HirLocal::static_buf_count` so codegen emits typed `[N x T]` GEPs that
-    // preserve SCEV info, reading it via `cg.current_local(id)`.
+    // `HirLocal::static_buf_count`, which the length and bounds proofs read
+    // through `axle_hir_facts::place::counts::BufferCounts`.
     let static_buf_count = init.as_ref().and_then(static_array_count);
     ctx.fn_ctx.current_locals.push(HirLocal {
         static_buf_count,
@@ -138,8 +138,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 /// (`NewArray` with a literal count). Falls through cleanly on
 /// runtime-sized counts and non-array initialisers.
 ///
-/// Decided here, at the binding, so it is stamped once and codegen reads
-/// it from `HirLocal::static_buf_count`.
+/// Decided here, at the binding, so it is stamped once; the proofs read it
+/// through `axle_hir_facts::place::counts::BufferCounts`, and codegen does not
+/// read the field.
 fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
     use axle_hir::HirExprKind;
 

@@ -6,7 +6,8 @@
 //! concludes it.
 
 use super::binding::{
-    HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs, ParamRcConvention, SlotClass,
+    ContainerMove, HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs,
+    ParamRcConvention, SlotClass,
 };
 use super::body_keep::BodyKeep;
 use super::caller_elements::CallerElements;
@@ -117,5 +118,13 @@ impl HirParameter {
     /// `hir_passes::param_rc_convention` is the single pass that concludes it.
     pub fn set_rc_convention(&mut self, rc_convention: ParamRcConvention) {
         self.rc_convention = rc_convention;
+    }
+
+    /// Stamp [`Self::container_move`] — the fact's one write door. The reclaim
+    /// rewrite of the stdlib container classes
+    /// (`hir_builder::stdlib_class::instantiate::element_reclaim`) is the single
+    /// writer; the stdlib synthesis restates it from the exported blob.
+    pub fn set_container_move(&mut self, container_move: ContainerMove) {
+        self.container_move = container_move;
     }
 }

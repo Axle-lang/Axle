@@ -137,9 +137,7 @@ pub(crate) fn owned_field_cleanup(
         // with no allocation of its own, released by its tag. Whether this object
         // is the payload's only holder is not the type's to say: the teardown is
         // written as a candidate and the field plan prunes the unproven ones.
-        HirType::User(tid) if axle_hir::ty::is_owning_enum(types, *tid) => {
-            Some(FieldCleanup::EnumPayload(*tid))
-        }
+        HirType::User(tid) if ty.is_owning_enum_in(types) => Some(FieldCleanup::EnumPayload(*tid)),
 
         // Scalars, `Unit`, a tuple of them, a function value, a `Future` handle,
         // a `Range`, a `Nullable` over anything the arms above do not name, a
@@ -182,7 +180,7 @@ pub(crate) fn owned_field_cleanup(
 /// value of a type that does — and hands the closed set back as `has_dtor`.
 /// An enum field is the same kind of exception: whether its payload owns
 /// anything is the type table's answer, so [`super::teardown_set::TeardownSet`]
-/// counts it by [`is_owning_enum_value`] and the field plan decides later which
+/// counts it by [`HirType::is_owning_enum_in`] and the field plan decides later which
 /// teardowns stay.
 /// For every other shape the Some/None decision still depends only on the
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
@@ -198,16 +196,6 @@ pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
         false,
     )
     .is_some()
-}
-
-/// `true` when `ty` is a value of an enum whose payload owns a resource: the
-/// type-level half of an enum teardown, which a destructor must exist for before
-/// any pass has proved the holder the payload's only one.
-pub(crate) fn is_owning_enum_value(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> bool {
-    match ty {
-        HirType::User(held) => axle_hir::ty::is_owning_enum(types, *held),
-        _ => false,
-    }
 }
 
 /// The cleanup statement shape for one owned field.
