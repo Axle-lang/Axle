@@ -101,6 +101,7 @@ impl<S: Copy + Eq + Hash> CallerHandovers<S> {
 
     /// Answer every slot: the least fixpoint of "not opaque, at least one site,
     /// and every site unique or forwarding a proven slot".
+    #[must_use]
     pub fn solve(self) -> UniqueHandovers<S> {
         let mut proven: HashSet<S> = HashSet::new();
         loop {

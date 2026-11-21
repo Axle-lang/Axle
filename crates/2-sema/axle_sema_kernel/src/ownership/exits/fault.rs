@@ -34,6 +34,14 @@ pub enum ExitFault {
         /// The kind of region that was expected.
         region: Region,
     },
+    /// A region was left while a region of the other kind, entered after it, is
+    /// still open: loops and handlers nest, and the innermost leaves first.
+    RegionsCrossed {
+        /// The kind of region being left.
+        leaving: Region,
+        /// The kind of the innermost region, which is still open.
+        innermost: Region,
+    },
     /// A frame was closed while a region entered above it is still open: the
     /// region's floor would point past the stack.
     RegionOutlivesFrame {
@@ -54,6 +62,7 @@ mod msg {
     pub(super) const NO_OPEN_FRAME: &str = "no exit frame is open";
     pub(super) const FRAME_NOT_OPEN: &str = "names no open exit frame";
     pub(super) const REGION_NOT_ENTERED: &str = "was left without having been entered";
+    pub(super) const REGIONS_CROSSED: &str = "cannot be left while the innermost region is";
     pub(super) const REGION_OUTLIVES_FRAME: &str = "is still open above a frame being closed";
     pub(super) const SERIALS_EXHAUSTED: &str = "every exit frame serial is in use";
     pub(super) const LOOP: &str = "a loop";
@@ -78,6 +87,9 @@ impl fmt::Display for ExitFault {
             }
             ExitFault::RegionNotEntered { region } => {
                 write!(f, "{region} {}", msg::REGION_NOT_ENTERED)
+            }
+            ExitFault::RegionsCrossed { leaving, innermost } => {
+                write!(f, "{leaving} {} {innermost}", msg::REGIONS_CROSSED)
             }
             ExitFault::RegionOutlivesFrame {
                 region,

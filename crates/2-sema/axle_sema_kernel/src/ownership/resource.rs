@@ -169,7 +169,10 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
             // before it files. Reading the origin back as the arm's own field
             // is that invariant, stated where it is consumed.
             (Some(by), Some(origin)) => ResourceState::Claimed { by, plan, origin },
-            (Some(_), None) | (None, _) => ResourceState::Unaccounted { plan, origin },
+            (None, _) => ResourceState::Unaccounted { plan, origin },
+            // Unreachable through the ledger's own writers; read as "nobody
+            // decided", the answer that cannot hide a leak.
+            (Some(_), None) => ResourceState::Unaccounted { plan, origin },
         }
     }
 

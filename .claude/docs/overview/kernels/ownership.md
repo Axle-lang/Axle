@@ -12,7 +12,7 @@ release and drops the answer may still emit it.
 
 | Module | Owns |
 |---|---|
-| `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
+| `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in the order they joined it, a union's absorbed names after the survivor's) |
 | `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 | `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
@@ -332,7 +332,7 @@ holder*, and the field store declines.
 | `store(into, family, source, witness)` | a value entered the owning place `into`. `Source::Fresh` / `Moved` have one holder and change nothing; `Source::Place(p)` is read out of another owning place and makes the family need counting, unless `p` is `into` itself |
 | `require_count` / `forbid` | a reason to count outside a store; a reason the family's representation cannot carry a count |
 | `unite(a, b)` | one representation: counted together |
-| `close` | consumes the ledger; `Sharing::arity` answers `Sole`, `Counted` or `Unrepresentable` (needs a count and is forbidden one) |
+| `close` | consumes the ledger; `Sharing::arity` answers `Sole`, `Counted` or `Unrepresentable` (needs a count and is forbidden one). |
 
 The verdict is **monotone** (`Sole → Counted`, never back), **independent of
 the order facts were filed in**, and **deterministic** (families in declaration
@@ -405,8 +405,10 @@ slicing away from the consumer.
   closed.
 - **Refusals.** `ExitFault` names what the stack could not do — no frame open, a
   serial that names no open frame, a region left without having been entered,
-  a frame closed under a region still open, every serial already handed out
-  (`SerialsExhausted`) — and the stack is left unchanged.
+  a frame closed under a region still open, a loop left while a handler entered
+  inside it is open or the reverse (`RegionsCrossed`: loops and handlers nest in
+  one order), every serial already handed out (`SerialsExhausted`) — and the
+  stack is left unchanged.
   A region's floor therefore never exceeds the depth, which is why no exit can
   be asked about a slice that does not exist.
 
@@ -498,7 +500,7 @@ sequence are two rules for one value.
 | a value a store displaces (`Escape::Displaced`), `None` | `StoreReclaims`; a departure or a declared leak answers as for an allocation |
 | `None`, confined or outlives its slot | `Frame` |
 | `None`, escapes | `Unproven { NoRuleClaimed }` |
-| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`, `Dropped`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it |
+| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`, `Dropped`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it (the statement is the transfer, so the kind's owner takes the value there and no later exit of the frame releases it) |
 | `Exclusive { flag, arms }` | each arm decided as a conditional departure; the shared owner when every arm agrees (transfers all leave `FrameFlagged`), else `Unproven { MixedArms }` |
 | `Stacked`, two or more on one path | `Unproven { TwoRulesClaimed }` |
 

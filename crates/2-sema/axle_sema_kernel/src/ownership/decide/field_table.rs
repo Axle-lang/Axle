@@ -84,7 +84,7 @@ impl<C: Ord + Clone, F: Ord + Clone, N: Ord + Clone> FieldDecisions<C, F, N> {
     }
 
     /// Every site whose verdict is a declared leak, in site order.
-    pub fn unanswered(&self) -> impl Iterator<Item = (&FieldSite<C, F, N>, FieldOwner)> {
+    pub fn declared_leaks(&self) -> impl Iterator<Item = (&FieldSite<C, F, N>, FieldOwner)> {
         self.decisions
             .iter()
             .filter(|(_, owner)| matches!(owner, FieldOwner::Leaked { .. }))

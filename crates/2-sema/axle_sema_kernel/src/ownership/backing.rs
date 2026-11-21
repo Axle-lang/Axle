@@ -47,6 +47,7 @@ impl BackingId {
 /// each carried a filed release is the moment a double free would have been
 /// created, and a caller that must move or drop state keyed on the losing id
 /// needs to be told which id that was.
+#[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Merge {
     /// The identity both names denote from here on.
@@ -63,6 +64,7 @@ pub struct Merge {
 /// reachable by any name: whatever was filed against it can no longer be
 /// emitted through a name, and a caller keeping an emission order needs to be
 /// told rather than find out at the end.
+#[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Moved {
     /// The backing the name reached before, still intact under its other
@@ -81,10 +83,11 @@ pub struct Backings<K> {
     /// The backing each name was interned into. Never iterated, so a hash map
     /// costs no determinism.
     of_name: HashMap<K, usize>,
-    /// The names reaching each backing, kept at the root's index in interning
-    /// order. A union appends the absorbed set to the survivor's; a rebind or a
-    /// repoint takes the one name out. Ordered, so "the first name still
-    /// reaching this backing" is one answer and not a hash order.
+    /// The names reaching each backing, kept at the root's index. A backing's
+    /// own names stay in the order they joined it; a union appends the absorbed
+    /// set after the survivor's, and a rebind or a repoint takes the one name
+    /// out. Ordered, so "the first name still reaching this backing" is one
+    /// answer and not a hash order.
     members: Vec<Vec<K>>,
 }
 
@@ -140,8 +143,9 @@ impl<K: Eq + Hash + Clone> Backings<K> {
         Some(root)
     }
 
-    /// The names reaching `id`, in interning order — empty for a backing no
-    /// name reaches any more.
+    /// The names reaching `id` — the backing's own names in the order they
+    /// joined it, then those of every backing a union absorbed into it. Empty
+    /// for a backing no name reaches any more.
     pub fn members(&self, id: BackingId) -> &[K] {
         let root = self.root(id.0);
         self.members.get(root).map_or(&[], Vec::as_slice)
@@ -353,7 +357,7 @@ mod tests {
     #[test]
     fn test_union_of_two_names_already_on_one_backing_absorbs_nothing() {
         let mut b: Backings<&str> = Backings::new();
-        b.union("a", "c");
+        let _ = b.union("a", "c");
         let again = b.union("a", "c");
         assert_eq!(again.absorbed, None, "a no-op merge must say so");
     }
@@ -363,9 +367,9 @@ mod tests {
         // `let b = a; let c = b; let d = c` — four names, one buffer.
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
-        u.union("b", "a");
-        u.union("c", "b");
-        u.union("d", "c");
+        let _ = u.union("b", "a");
+        let _ = u.union("c", "b");
+        let _ = u.union("d", "c");
         for name in ["a", "b", "c", "d"] {
             assert_eq!(u.find(&name), Some(a), "{name} must reach a's backing");
         }
@@ -377,7 +381,7 @@ mod tests {
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
         let c = u.intern("c");
-        u.union("a", "c");
+        let _ = u.union("a", "c");
         assert_eq!(u.resolve(a), c);
         assert_eq!(u.resolve(c), c);
     }
@@ -388,7 +392,7 @@ mod tests {
         // abandoned buffer, `self.f` reaches the new one.
         let mut u: Backings<&str> = Backings::new();
         let buffer = u.intern("self.f");
-        u.union("old", "self.f");
+        let _ = u.union("old", "self.f");
         assert_eq!(u.find(&"old"), Some(buffer));
         let fresh = u.rebind("self.f");
         assert_ne!(fresh, buffer, "the field names new storage");
@@ -400,7 +404,7 @@ mod tests {
     fn test_members_follow_a_union_and_leave_on_a_rebind() {
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
-        u.union("b", "a");
+        let _ = u.union("b", "a");
         assert_eq!(u.members(a), &["a", "b"], "the survivor's names come first");
         let fresh = u.rebind("b");
         assert_eq!(u.members(a), &["a"], "a rebound name left its old set");
@@ -414,7 +418,7 @@ mod tests {
     fn test_repoint_moves_one_name_and_leaves_its_aliases_behind() {
         let mut u: Backings<&str> = Backings::new();
         let b0 = u.intern("a");
-        u.union("b", "a");
+        let _ = u.union("b", "a");
         let bc = u.intern("c");
         let r = u.repoint("a", "c");
         assert_eq!(r.left, b0);
@@ -446,7 +450,7 @@ mod tests {
     fn test_repoint_onto_the_same_backing_changes_nothing() {
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
-        u.union("b", "a");
+        let _ = u.union("b", "a");
         let r = u.repoint("b", "a");
         assert_eq!((r.left, r.joined, r.left_empty), (a, a, false));
         assert_eq!(u.members(a), &["a", "b"]);
@@ -458,8 +462,8 @@ mod tests {
         // `c` on `a`'s backing.
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
-        u.union("b", "a");
-        u.union("c", "b");
+        let _ = u.union("b", "a");
+        let _ = u.union("c", "b");
         let d = u.intern("d");
         let r = u.repoint("b", "d");
         assert_eq!(r.joined, d);
@@ -480,7 +484,7 @@ mod tests {
             let mut u: Backings<&str> = Backings::new();
             u.intern("a");
             for (name, of) in order {
-                u.union(name, of);
+                let _ = u.union(name, of);
             }
             let root = u.find(&"a").expect("interned");
             assert_eq!(u.find(&"b"), Some(root));
@@ -492,7 +496,7 @@ mod tests {
     fn test_intern_of_an_absorbed_name_answers_the_live_root() {
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
-        u.union("b", "a");
+        let _ = u.union("b", "a");
         assert_eq!(
             u.intern("b"),
             a,
@@ -504,8 +508,8 @@ mod tests {
     fn test_repeated_union_of_the_same_pair_keeps_one_member_per_name() {
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
-        u.union("b", "a");
-        u.union("b", "a");
+        let _ = u.union("b", "a");
+        let _ = u.union("b", "a");
         assert_eq!(u.members(a), &["a", "b"]);
     }
 
@@ -528,9 +532,9 @@ mod tests {
         u.intern("a");
         u.intern("c");
         assert_eq!(u.len(), 2);
-        u.union("b", "a");
+        let _ = u.union("b", "a");
         assert_eq!(u.len(), 3, "the new name mints its own index");
-        u.union("b", "c");
+        let _ = u.union("b", "c");
         assert_eq!(u.len(), 3, "a merge mints nothing");
         u.rebind("b");
         assert_eq!(u.len(), 4, "a rebind mints the fresh backing");
@@ -541,7 +545,7 @@ mod tests {
         let mut u: Backings<&str> = Backings::new();
         u.intern("self.f");
         let fresh = u.rebind("self.f");
-        u.union("alias", "self.f");
+        let _ = u.union("alias", "self.f");
         assert_eq!(u.find(&"alias"), Some(fresh));
     }
 
@@ -555,7 +559,7 @@ mod tests {
             u.intern(name);
         }
         for pair in names.windows(2) {
-            u.union(pair[0], pair[1]);
+            let _ = u.union(pair[0], pair[1]);
         }
         let survivor = u.find(&"e").expect("interned");
         for name in names {
@@ -590,9 +594,9 @@ mod tests {
     fn test_repoint_back_onto_the_first_backing_rejoins_its_aliases() {
         let mut u: Backings<&str> = Backings::new();
         let a = u.intern("a");
-        u.union("b", "a");
-        u.repoint("b", "c");
-        u.repoint("b", "a");
+        let _ = u.union("b", "a");
+        let _ = u.repoint("b", "c");
+        let _ = u.repoint("b", "a");
         assert_eq!(u.find(&"b"), Some(a));
         assert_eq!(u.members(a), &["a", "b"]);
     }

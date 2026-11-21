@@ -11,8 +11,8 @@
 //! from the previous table. Each round is therefore a sound answer on its own:
 //! a verdict only moves from `AnyInput` to a precise one when every return path
 //! agrees, and a forwarded path is read through a verdict that was already
-//! sound. The round bound stops the solve with the last table, which is as
-//! sound as any.
+//! sound. The round bound is a guard the solve never reaches: see
+//! [`ResultAliasTable::solve`].
 //!
 //! Entry: one list of return sources per function, stated by the caller's
 //! walk. Exit: one verdict per function; a function outside the solve is
@@ -91,6 +91,16 @@ pub struct ResultAliasTable<F: Ord> {
 
 impl<F: Ord + Clone> ResultAliasTable<F> {
     /// Solve the functions of `shapes`.
+    ///
+    /// # Termination
+    /// A verdict only ever moves from `AnyInput` to a precise one: a path reads
+    /// its callee's verdict, which is precise only once it has been, and a
+    /// precise verdict names one fixed input whatever later rounds learn, so the
+    /// join of fixed answers is fixed. Each function therefore changes at most
+    /// once and a round that changes nothing is the fixpoint, so `shapes.len()`
+    /// moving rounds and one stable one fit under the round cap, which a table
+    /// never reaches. A cap that did trip would still leave a table every round
+    /// of which is sound, so there is no refusal to return.
     pub fn solve(shapes: &BTreeMap<F, ReturnShape<F>>) -> Self {
         let mut table = ResultAliasTable {
             verdicts: shapes
@@ -159,6 +169,34 @@ mod tests {
 
     fn table(shapes: Vec<(u32, ReturnShape<u32>)>) -> ResultAliasTable<u32> {
         ResultAliasTable::solve(&shapes.into_iter().collect())
+    }
+
+    /// Reddens when a chain needs more rounds than the cap allows: the head of a
+    /// long forwarding chain must still resolve to the input the tail returns.
+    #[test]
+    fn test_result_alias_solve_resolves_a_forwarding_chain_as_long_as_the_table() {
+        const CHAIN: u32 = 64;
+        let mut shapes = vec![(
+            CHAIN,
+            ReturnShape::Paths(vec![ReturnSource::Input { index: RECEIVER }]),
+        )];
+        for function in 0..CHAIN {
+            shapes.push((
+                function,
+                ReturnShape::Paths(vec![ReturnSource::Forwarded {
+                    callee: function + 1,
+                    inputs: vec![Some(RECEIVER)],
+                }]),
+            ));
+        }
+        let solved = table(shapes);
+        for function in 0..=CHAIN {
+            assert_eq!(
+                solved.get(&function),
+                ResultAlias::Input { index: RECEIVER },
+                "function {function}"
+            );
+        }
     }
 
     #[test]

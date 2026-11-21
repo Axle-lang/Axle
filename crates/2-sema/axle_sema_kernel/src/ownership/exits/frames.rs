@@ -61,6 +61,9 @@ pub struct ExitFrames<E, H> {
     pub(super) loops: Vec<usize>,
     /// The enclosing handlers, innermost last.
     pub(super) handlers: Vec<Handler<H>>,
+    /// The kind of every enclosing region in the order it was entered, innermost
+    /// last: the one order loops and handlers share, so a crossed leave is seen.
+    pub(super) regions: Vec<Region>,
 }
 
 impl<E, H> Default for ExitFrames<E, H> {
@@ -77,6 +80,7 @@ impl<E, H> ExitFrames<E, H> {
             next_serial: Some(FrameSerial::FIRST),
             loops: Vec::new(),
             handlers: Vec::new(),
+            regions: Vec::new(),
         }
     }
 

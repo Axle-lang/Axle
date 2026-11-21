@@ -133,7 +133,7 @@ pub(in super::super) fn report_field_decisions(
     if !enabled() {
         return;
     }
-    for (site, owner) in decisions.unanswered() {
+    for (site, owner) in decisions.declared_leaks() {
         let field = FieldName::of(types, site);
         eprintln!("[own] `{scope}` leaves `{field}`: {owner:?}");
     }

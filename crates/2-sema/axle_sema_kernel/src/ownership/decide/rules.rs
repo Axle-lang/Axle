@@ -102,6 +102,13 @@ fn departure_owner<L: Clone, T: Clone>(departure: &Departure<L, T>) -> ReleaseOw
     }
 }
 
+/// The owner a departure of one kind has on the paths its reach covers.
+///
+/// A [`DepartureReach::FromStatement`] departure answers [`ReleaseOwner::Frame`]
+/// whatever its kind: the owner stamped here is the frame's duty on the exits
+/// *before* the statement, which is all `FromStatement` promises. The statement
+/// itself is the transfer, so the kind's owner takes the value there and the
+/// frame has no exit past it that could release the same storage.
 fn on_reach<L: Clone, T>(
     reach: &DepartureReach<L>,
     always: ReleaseOwner<L, T>,

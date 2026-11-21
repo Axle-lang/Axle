@@ -41,7 +41,7 @@ fn test_field_decisions_close_lists_an_owed_field_never_filed() {
 }
 
 #[test]
-fn test_field_decisions_unanswered_lists_only_declared_leaks() {
+fn test_field_decisions_declared_leaks_lists_only_declared_leaks() {
     let mut table = FieldDecisions::new();
     let teardown = FieldSite {
         holder: "Holder",
@@ -56,6 +56,6 @@ fn test_field_decisions_unanswered_lists_only_declared_leaks() {
         Filed::Accepted
     );
     assert_eq!(table.file(teardown, leak), Filed::Accepted);
-    let unanswered: Vec<_> = table.unanswered().collect();
-    assert_eq!(unanswered, vec![(&teardown, leak)]);
+    let leaks: Vec<_> = table.declared_leaks().collect();
+    assert_eq!(leaks, vec![(&teardown, leak)]);
 }

@@ -104,6 +104,12 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
     /// the whole structure exists to make true rather than to check. Every
     /// filing has a plan for the same reason: [`Self::claim`] records one
     /// before it files, and nothing else files.
+    ///
+    /// The holder is the name the release was filed under, not a promise that
+    /// the name still reaches that storage: a [`Self::rebind`] leaves the old
+    /// backing filed under the name that left it, and [`Self::withdraw`] before
+    /// the rebind is what hands the release to an alias instead. Whether a
+    /// holder still reaches its storage is [`Self::holds_release`].
     pub fn claims(&self) -> impl Iterator<Item = (&K, &P)> {
         self.filed
             .iter()
