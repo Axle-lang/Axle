@@ -55,8 +55,18 @@ impl Scan {
             return;
         };
         if shape.reaches_limit_before_wrapping() {
-            self.sites.insert(step.id);
+            self.record(step);
         }
+    }
+
+    /// Keys the site by node id, which only a node a minter issued can be: the
+    /// synthetic id is shared by every unminted node, so recording it would make
+    /// [`GuardedSteps::guards`] answer for all of them and hide their writes.
+    fn record(&mut self, step: &HirExpr) {
+        if !step.id.names_one_node() {
+            return;
+        }
+        self.sites.insert(step.id);
     }
 }
 
@@ -71,5 +81,42 @@ impl HirVisit for Scan {
             self.note(shape, fl.update.as_ref());
         }
         walk_hir_stmt(self, stmt);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirExprKind, HirType};
+
+    use super::*;
+
+    const MINTED: u32 = 7;
+
+    fn step_with(id: HirNodeId) -> HirExpr {
+        HirExpr::new(id, Span::dummy(), HirType::I64, HirExprKind::IntLiteral(1))
+    }
+
+    fn scan() -> Scan {
+        Scan {
+            address_taken: addr_taken::collect(&HirBlock::default()),
+            sites: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn test_guarded_steps_record_refuses_the_synthetic_id() {
+        let mut scan = scan();
+        scan.record(&step_with(HirNodeId::SYNTHETIC));
+        let guarded = GuardedSteps { sites: scan.sites };
+        assert!(!guarded.guards(&step_with(HirNodeId::SYNTHETIC)));
+    }
+
+    #[test]
+    fn test_guarded_steps_record_keeps_a_minted_id() {
+        let mut scan = scan();
+        scan.record(&step_with(HirNodeId::new(MINTED)));
+        let guarded = GuardedSteps { sites: scan.sites };
+        assert!(guarded.guards(&step_with(HirNodeId::new(MINTED))));
     }
 }

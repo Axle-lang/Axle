@@ -485,6 +485,9 @@ A narrow counter (`i8`, `i16`, `i32`) stepping outside such a loop wraps within 
 run and answers ⊤, as does a step of two or more, a second write in the loop, or a
 header read in a wider type than the counter. `hir_analyses::bounds::relational::dataflow::guarded_steps`
 holds the second row and `nonneg::NonnegPremise::step_cannot_wrap` the first.
+The guarded steps are keyed by node id, so only a node a minter issued is admitted:
+the synthetic id names every unminted node at once, and recording it would hide
+the writes of all of them from the scan.
 
 The margin of the first row is counted from where the counter began, not from
 zero. A start close to the maximum wraps on its first step, so the step is

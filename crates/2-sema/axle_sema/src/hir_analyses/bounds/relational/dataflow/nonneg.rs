@@ -160,7 +160,8 @@ impl NonnegPremise {
         let Some(Interval::Range { hi, .. }) = int_type_range(ty) else {
             return false;
         };
-        // A zero step is the identity: it cannot wrap, and a division by it is not asked.
+        // A zero step is raised to one: the margin stays the conservative one, and no
+        // division by zero is asked.
         let step = step.max(1);
         (hi - start) / step >= INDUCTION_STEPS_NEVER_REACHED
     }
