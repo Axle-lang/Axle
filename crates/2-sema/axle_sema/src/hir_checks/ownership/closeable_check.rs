@@ -233,8 +233,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirField, HirFunction, HirFunctionKind,
-        HirLocal, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType,
-        HirTypeDef, HirVariableDecl, MethodId, ParamId, SlotClass, TypeId, Visibility,
+        HirLocal, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNodeId, HirParameter,
+        HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef, HirVariableDecl, MethodId,
+        ParamId, SlotClass, TypeId, Visibility,
     };
 
     use super::*;
@@ -426,6 +427,49 @@ mod tests {
             let prog = program_with_user_fn(vec![], vec![file_local(0, &name)]);
             assert!(run(&prog).is_empty(), "{name}");
         }
+    }
+
+    /// An arm of a `match type` that closes the resource and returns must not
+    /// hide the arm that does neither: the arms are branches, not a sequence.
+    #[test]
+    fn test_closeable_match_type_return_in_one_arm_keeps_leak_in_another() {
+        let closing_arm = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Block(Box::new(HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(close_call_on(0)), sp()),
+                    HirStmt::new(HirStmtKind::Return(None), sp()),
+                ],
+                sp(),
+            ))),
+        );
+        let idle_arm = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Block(Box::new(HirBlock::new(vec![], sp()))),
+        );
+        let arm = |body| HirMatchTypeArm {
+            pattern: HirMatchTypePattern::Wildcard,
+            body,
+            unsupported: None,
+        };
+        let selection = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::MatchType(HirMatchType {
+                scrutinee_ty: HirType::I32,
+                arms: vec![arm(closing_arm), arm(idle_arm)],
+            }),
+        );
+        let stmts = vec![HirStmt::new(HirStmtKind::Expression(selection), sp())];
+        let prog = program_with_user_fn(stmts, vec![file_local(0, "f")]);
+        let errs = run(&prog);
+        assert_eq!(errs.len(), 1, "{:?}", errs);
+        assert_eq!(errs[0].code, ErrorCode::E0511);
     }
 
     #[test]

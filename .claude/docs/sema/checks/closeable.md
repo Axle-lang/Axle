@@ -100,7 +100,7 @@ resource open.
 | `if` / `else if` / `else` | each arm is walked from the state at the condition; the arms join |
 | `while`, `for`, `for … of` | re-walked from the join of the entry and the back edge until the header stops changing; the loop is left by the failing test (zero iterations included) and by every `break` |
 | `do … while` | the body runs once before the test |
-| `match`, `?:`, `&&` / `\|\|`, `??` | each arm or operand is a branch; the branches join |
+| `match`, `match type`, `?:`, `&&` / `\|\|`, `??` | each arm or operand is a branch; the branches join. A `match type` has no scrutinee value, so its arms start from the entry state |
 | a block in value position | a nested block, with its own exits |
 | `try` / `catch` | the protected block is walked on the path of its normal completion; a handler starts from the entry state with every release the block makes applied — `Path`'s handler policy, `HandlerEntry::AfterEveryRelease`, read through the kernel's `handler_entry` door. It errs toward accepting, see [Not modelled](#not-modelled) |
 | `finally` | the releases it makes count, unconditionally, at every exit of the `try` it belongs to (the HIR does not splice a `finally` into them), and the block is walked once more after the join |
@@ -195,7 +195,6 @@ exceptions.
 | `Shared<T>` and `Weak<T>` | not tracked: the compiler balances the count | none: a counted handle has no single owner to hold to a `close()` |
 | A resource stored in a global, or held by an object whose class never closes it | accepted at the store: the container takes the duty, and its own `close()` must release the field | `closeable_check.rs`, extended to field and global places |
 | A release inside a `match` guard, a `finally` or an `async` block | counted wherever it runs | `closeable_check/flow.rs` |
-| A `match type` arm | its arms are walked in sequence, not as branches | `closeable_check/flow.rs` |
 | A discarded fallible resource (`open() catch e { … };` as a statement) | not reported: the only binding holding it is the internal `__catch_tmp` temp, which the check skips | `closeable_check.rs`, reading the catch temp's obligation from `hir_builder/expr/ctrl/catch_expr.rs` |
 
 ## What keeps it honest

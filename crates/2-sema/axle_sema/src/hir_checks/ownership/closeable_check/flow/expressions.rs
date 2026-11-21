@@ -11,8 +11,8 @@ use std::mem;
 use axle_hir::naming;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt, LocalId,
-    MutationRef,
+    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, HirStmt,
+    LocalId, MutationRef,
 };
 
 use super::{Path, Resource, Walk};
@@ -20,7 +20,7 @@ use super::{Path, Resource, Walk};
 impl Walk<'_> {
     pub(super) fn expr(&mut self, expr: &HirExpr) {
         if let Some(flow) = expr.as_control_flow() {
-            self.control_flow(expr, flow);
+            self.control_flow(flow);
             return;
         }
         if let HirExprKind::LogicBinary(logic) = &expr.kind {
@@ -35,7 +35,7 @@ impl Walk<'_> {
         self.note_effects(expr);
     }
 
-    fn control_flow(&mut self, expr: &HirExpr, flow: ControlFlowRef<'_>) {
+    fn control_flow(&mut self, flow: ControlFlowRef<'_>) {
         match flow {
             ControlFlowRef::Block(block) => self.block(block),
             ControlFlowRef::Ternary(choice) => {
@@ -50,7 +50,7 @@ impl Walk<'_> {
             ControlFlowRef::NullCoalesce(fallback) => {
                 self.optional_operand(&fallback.lhs, &fallback.rhs);
             }
-            ControlFlowRef::MatchType(_) => walk_hir_expr(self, expr),
+            ControlFlowRef::MatchType(selection) => self.type_arms(selection),
         }
     }
 
@@ -64,6 +64,22 @@ impl Walk<'_> {
             if let Some(guard) = &arm.guard {
                 self.expr(guard);
             }
+            self.expr(&arm.body);
+            joined = joined.join(&self.path);
+        }
+        if !selection.arms.is_empty() {
+            self.path = joined;
+        }
+    }
+
+    /// A `match type` has no scrutinee value to evaluate: each arm runs from the
+    /// entry state and the arms join, so a `return` in one arm cannot hide a
+    /// leak in another.
+    fn type_arms(&mut self, selection: &HirMatchType) {
+        let entry = self.path.clone();
+        let mut joined = Path::unreached();
+        for arm in &selection.arms {
+            self.path = entry.clone();
             self.expr(&arm.body);
             joined = joined.join(&self.path);
         }
