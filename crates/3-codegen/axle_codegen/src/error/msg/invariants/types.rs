@@ -47,6 +47,16 @@ pub fn release_of_inlined_field(id: axle_hir::TypeId) -> String {
     )
 }
 
+/// A `RefcountDec` reached codegen over a parameter stamped `Borrows`: the
+/// parameter received no co-ownership increment, so the decrement would take a
+/// count its caller still holds.
+pub fn refcount_dec_of_borrowed_parameter(id: axle_hir::ParamId) -> String {
+    format!(
+        "a refcount decrement names parameter ParamId({}) stamped Borrows; sema emits none",
+        id.0
+    )
+}
+
 /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
 pub fn stdlib_handle_not_class(id: axle_hir::TypeId) -> String {
     format!("stdlib handle TypeId({}) is not a class", id.0)

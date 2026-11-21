@@ -22,7 +22,9 @@
 //! form is the type's answer (`HirType::slot_holds_buffer_pointer`), asked by
 //! the lowerer that emits it.
 
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, LocalId, ParamId};
+use axle_hir::{
+    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, LocalId, ParamId, ParamRcConvention,
+};
 
 use super::class;
 use crate::error::{internal_err, msg, CodegenError};
@@ -57,6 +59,28 @@ pub(in crate::hir_codegen) fn refuse_inlined_release(
     match class::inlined_child(cg, f.origin, f.index) {
         Some(child) => Err(internal_err(msg::release_of_inlined_field(child))),
         None => Ok(()),
+    }
+}
+
+/// Refuses a count decrement over a parameter sema proved `Borrows`.
+///
+/// Such a parameter never received a co-ownership increment, so a decrement
+/// would take a count nobody gave and free a block its caller still owns. Sema
+/// emits no count operation on one; this makes that guarantee local instead of
+/// a property only the corpus checks.
+pub(in crate::hir_codegen) fn refuse_borrowed_release(
+    cg: &ProgramCodegen<'_, '_>,
+    operand: &HirExpr,
+) -> Result<(), CodegenError> {
+    let HirExprKind::Param(id) = &operand.kind else {
+        return Ok(());
+    };
+    let borrows = cg
+        .current_param(*id)
+        .is_some_and(|param| param.rc_convention == ParamRcConvention::Borrows);
+    match borrows {
+        true => Err(internal_err(msg::refcount_dec_of_borrowed_parameter(*id))),
+        false => Ok(()),
     }
 }
 

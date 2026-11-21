@@ -40,6 +40,10 @@ pub(in crate::hir_codegen) struct AbandonedBlock<'ctx> {
 impl<'ctx> AbandonedBlock<'ctx> {
     /// The block the stamped `release` says is owed back, or `None` when the
     /// edge withholds it — the case that changes what the unwind arm may share.
+    ///
+    /// A dropped verdict would leave the unwind arm choosing its own release, so
+    /// it is not ignorable.
+    #[must_use = "None is the withheld verdict the unwind arm transcribes"]
     pub(in crate::hir_codegen) fn owed(
         block: Pointer<'ctx>,
         release: AbandonedBlockRelease,

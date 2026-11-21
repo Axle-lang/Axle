@@ -3,7 +3,8 @@
 //!
 //! Entry: `hir_passes::param_rc_convention` proved non-retention and caller
 //! dominance. Exit: `refcount_balance` reads the stamp and emits no count
-//! operation on a `Borrows` parameter; codegen never reads it.
+//! operation on a `Borrows` parameter; codegen reads it only to refuse, as an
+//! internal error, a release that names such a parameter.
 
 /// The per-parameter refcount calling convention for a strong-refcounted
 /// `Shared<T>` (`HeapShared` / `Nullable<HeapShared>`) argument — whether the

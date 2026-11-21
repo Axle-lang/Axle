@@ -48,6 +48,7 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     last_drop: LastDrop,
     inner: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
+    read::place::refuse_borrowed_release(cg, inner)?;
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("refcount_dec")?;
     // A co-owner released later in the same batch keeps the count above one
