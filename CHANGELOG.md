@@ -79,6 +79,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **A function that fills a buffer and returns it releases its caller's arguments.** With
+  `let out = new i64[2]; out[0] = …; return out;`, a caller writing `return halvesOf(bytes, n)`
+  kept `bytes` alive in case the result named it, and leaked it on every call.
+
 - **Reading an array field into a local no longer leaks the field's buffers.** A method that
   wrote `let data = self.data;` and only indexed `data` made the field count as shared across the
   whole program: every buffer a later store replaced, and the last one at teardown, was never

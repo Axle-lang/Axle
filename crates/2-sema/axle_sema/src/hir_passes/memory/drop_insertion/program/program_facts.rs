@@ -213,7 +213,7 @@ impl ProgramFacts {
             field_plan,
             element_fields,
             strings,
-            fresh_arrays: FreshArrayProducers::of(program),
+            fresh_arrays: FreshArrayProducers::of(program, ownership),
             callees,
             destructors,
             owning_enums: collect_owning_enums(program),

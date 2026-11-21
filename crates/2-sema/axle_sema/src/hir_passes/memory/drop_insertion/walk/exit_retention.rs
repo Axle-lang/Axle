@@ -346,7 +346,7 @@ mod tests {
             .expect("make declares the local");
         let facts = OwnershipFacts::build(&program);
         let strings = OwnedStringProducers::build(&program);
-        let fresh_arrays = FreshArrayProducers::of(&program);
+        let fresh_arrays = FreshArrayProducers::of(&program, &facts);
         let owned_arrays = OwnedArrayProducers::default();
         let retention = ExitRetention {
             facts: &facts,

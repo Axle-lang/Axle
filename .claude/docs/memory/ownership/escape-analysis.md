@@ -704,16 +704,20 @@ storage:
   shims, plus the functions every one of whose returns is an owning producer.
   Each of those shapes is a buffer of the callee's own (or rodata, which
   nothing frees), so the result names none of the operands.
-- **A scalar buffer the callee builds where it returns it.** A callee with a
-  body whose declared result is a buffer of scalars (`i8[]`, `i64[]`) and every
-  return path of which — and its tail — **is** the allocation expression
-  (`return new i8[n];`, an array literal) reaches no operand: the buffer
-  holds no pointer, and no local named it that the body could have parked in an
-  operand's field first. `hir_passes::drop_insertion::elements::fresh_arrays` collects the
-  set; a builder that fills a local and returns it is outside it, because
-  freshness by a local does not prove the buffer was not stored away.
+- **A scalar buffer the callee builds and hands back.** A callee with a body
+  whose declared result is a buffer of scalars (`i8[]`, `i64[]`) reaches no
+  operand when every return path hands back either the allocation expression
+  itself (`return new i8[n];`, an array literal) or a local declared from one
+  that the body otherwise only indexes, measures or lends
+  (`let out = new i64[2]; out[0] = …; return out;`). The buffer holds no
+  pointer, and no other name exists to park it in an operand's field: the
+  door is `IndexOnlyLocals::lending_and_returning`, the only one a bare
+  `return x` passes. `hir_passes::drop_insertion::elements::fresh_arrays`
+  collects the set. A local re-bound, stored, captured, read into a second
+  name or passed to a call that may keep it stays outside it.
 - **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a
-  `Shared<U>`, a raw pointer, an array, a struct, an owned object. Which way it
+  `Shared<U>`, a raw pointer, an array not built as above, a struct, an owned
+  object. Which way it
   errs: towards **holding**, so towards leaking — an open leak, described
   below.
 
