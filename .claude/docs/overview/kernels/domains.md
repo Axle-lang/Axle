@@ -172,7 +172,13 @@ never bound a term by a constant.
 
 **Premise-gated transfers** — the bound a recognised shape proves only once the
 state proves its premise. Each stores its edges or refuses and stores nothing,
-answering a `#[must_use]` `Gate` (`Applied`, `PremiseUnproven`, `OffsetOverflow`):
+answering a `#[must_use]` `Gate` (`Applied`, `PremiseUnproven`, `OffsetOverflow`,
+`TargetIsOperand`).
+
+A transfer whose result is stored over one of its own operands refuses with
+`TargetIsOperand` (`ScaleOutcome::TargetIsOperand` for `scale_bound`): its edges
+would relate a key to itself, and a negative self-edge is a contradiction that
+proves everything. `relational::coincident` holds that check once.
 
 | Engine | Shape | Edge | Premise |
 |---|---|---|---|

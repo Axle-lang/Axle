@@ -75,6 +75,7 @@ impl<T: Clone + Eq + Hash> KeyIntern<T> {
     ///
     /// Never evicts: a key, once handed out, denotes the same term for
     /// the table's whole life, because edges already stored name it.
+    #[must_use]
     pub fn intern(&mut self, t: T) -> Option<u32> {
         if let Some(&k) = self.to_key.get(&t) {
             return Some(k);

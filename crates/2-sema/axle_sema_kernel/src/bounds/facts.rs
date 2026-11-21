@@ -219,6 +219,7 @@ fn with_deposits_as_edges(s: Stores<'_>) -> Dbc {
 /// representable window is the **conjunction** with an upper bound, which is
 /// why an elision keys on [`super::Verdict::proven`] and not on this. The
 /// argument is written out on `super::lower_holds`.
+#[must_use = "the verdict says whether the floor is proven; dropping it proves nothing"]
 pub fn is_nonneg(key: u32, s: Stores<'_>, max_hops: u32) -> bool {
     lower_of(key, s, max_hops) >= 0
 }

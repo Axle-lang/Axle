@@ -706,6 +706,16 @@ fn reference_relax(dbc: &Dbc, lo: u32, max_hops: u32) -> (Vec<(u32, i128)>, Budg
             }
         }
     }
+    let improvable = dbc.iter().any(|(edge, bound)| {
+        dist.get(&edge.lo).is_some_and(|&d_src| {
+            crate::interval::sat_add(d_src, bound.limit)
+                < dist.get(&edge.hi).copied().unwrap_or(POS_INF)
+        })
+    });
+    // A walk that used every round is exhausted only if one more would still improve.
+    if max_hops > 0 && !improvable {
+        budget = BudgetUse::Converged;
+    }
     (dist.into_iter().collect(), budget)
 }
 

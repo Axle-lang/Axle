@@ -49,6 +49,7 @@ pub enum WindowStanding {
 /// the check, never a proven violation.
 ///
 /// An empty window (`lo ≥ hi`) is dead code and rejects nothing.
+#[must_use = "the standing decides whether a window may be trusted or must keep its check"]
 pub fn window_standing(lo: Option<i128>, hi: Option<i128>, len: Option<u64>) -> WindowStanding {
     let Some(hi) = hi else {
         return WindowStanding::Unknown;

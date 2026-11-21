@@ -76,6 +76,7 @@ impl Graph {
     /// the caller to lay the graph out afresh. A caller pinning rows it read off
     /// this graph never hits that case — both endpoints of a pinned bound were
     /// reached — but the answer must not depend on it.
+    #[must_use]
     pub fn tighten(&mut self, dk: DiffKey, c: i128) -> bool {
         let (Some(source), Some(target)) = (self.node_of(dk.lo), self.node_of(dk.hi)) else {
             return false;

@@ -17,7 +17,9 @@
 //! mask or a clamp is the caller's recognition. [`super::scale_bound`] is the
 //! same kind of transfer for an affine scaling.
 
-use crate::relational::{query_diff, tighten, Dbc, DiffKey, MaxBound, SENTINEL_KEY};
+use crate::relational::{
+    query_diff, tighten, CoincidentKeys, Dbc, DiffKey, MaxBound, SENTINEL_KEY,
+};
 
 /// Whether a gated transfer's premise held, so its edges were stored.
 #[must_use]
@@ -30,6 +32,10 @@ pub enum Gate {
     /// An offset of the recognised shape does not fit the arithmetic the
     /// premise needs; nothing was stored.
     OffsetOverflow,
+    /// The result is stored over one of its own operands (`i = i / 2 - 1`): the
+    /// edges would relate a key to itself, and a negative one is a contradiction
+    /// that proves everything. Nothing was stored.
+    TargetIsOperand,
 }
 
 /// Which extremum a selection or an outer clamp call computes.
@@ -69,6 +75,9 @@ fn proves_at_least(dbc: &Dbc, key: u32, floor: i128, max_hops: u32) -> bool {
 /// `slot = x & mask` lies in `[0, mask]` whatever `x` is, once `mask ≥ 0`: an
 /// AND only clears bits.
 pub fn bound_mask(dbc: &mut Dbc, slot: u32, mask: u32, max_hops: u32) -> Gate {
+    if let Err(refusal) = CoincidentKeys::check(slot, mask) {
+        return refusal.into();
+    }
     if !proves_at_least(dbc, mask, 0, max_hops) {
         return Gate::PremiseUnproven;
     }
@@ -81,6 +90,9 @@ pub fn bound_mask(dbc: &mut Dbc, slot: u32, mask: u32, max_hops: u32) -> Gate {
 /// dividend is non-negative. Division truncates toward zero, so a negative
 /// dividend gives `q / k ≥ q` and the upper bound would be false.
 pub fn bound_quotient(dbc: &mut Dbc, target: u32, base: u32, offset: i128, max_hops: u32) -> Gate {
+    if let Err(refusal) = CoincidentKeys::check(target, base) {
+        return refusal.into();
+    }
     let Some(floor) = offset.checked_neg() else {
         return Gate::OffsetOverflow;
     };
@@ -114,6 +126,9 @@ pub fn floor_extremum(
 /// `max(min(v, X), B) ≤ X` once `B ≤ X`, and `min(max(v, X), B) ≥ X` once
 /// `X ≤ B`. Bounds the state cannot order add nothing.
 pub fn bound_clamp(dbc: &mut Dbc, clamp: Clamp, max_hops: u32) -> Gate {
+    if let Err(refusal) = CoincidentKeys::check(clamp.target, clamp.operand) {
+        return refusal.into();
+    }
     match clamp.outer {
         Extremum::Max => {
             // `B ≤ X`  ⟺  `bound − operand ≤ operand_offset − bound_offset`.
@@ -295,6 +310,37 @@ mod tests {
             bound_clamp(&mut Dbc::new(), overflowing, HOPS),
             Gate::OffsetOverflow
         );
+    }
+
+    #[test]
+    fn test_gates_refuse_a_result_stored_over_its_operand_and_change_nothing() {
+        // Reddens without the refusal: `i = (i - 3) / 2` plants `i − i ≤ −3`, a
+        // negative self-edge that makes the store contradictory.
+        let mut d = Dbc::new();
+        edge(&mut d, SENTINEL_KEY, BASE, 10);
+        edge(&mut d, SENTINEL_KEY, MASK, 0);
+        let before = d.clone();
+        assert_eq!(
+            bound_quotient(&mut d, BASE, BASE, -OFFSET, HOPS),
+            Gate::TargetIsOperand
+        );
+        assert_eq!(bound_mask(&mut d, MASK, MASK, HOPS), Gate::TargetIsOperand);
+        let clamp = Clamp {
+            target: BASE,
+            operand: BASE,
+            operand_offset: -OFFSET,
+            bound: MASK,
+            bound_offset: 0,
+            outer: Extremum::Max,
+        };
+        assert_eq!(bound_clamp(&mut d, clamp, HOPS), Gate::TargetIsOperand);
+        let min_clamp = Clamp {
+            outer: Extremum::Min,
+            operand_offset: OFFSET,
+            ..clamp
+        };
+        assert_eq!(bound_clamp(&mut d, min_clamp, HOPS), Gate::TargetIsOperand);
+        assert_eq!(d, before);
     }
 
     #[test]

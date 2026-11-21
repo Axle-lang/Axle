@@ -75,7 +75,8 @@ impl<T: Copy + Eq + Hash> TypeWindows<T> {
         if ceiling == POS_INF || floor == NEG_INF {
             return false;
         }
-        ceiling - floor <= c
+        // A span beyond `i128` exceeds every `c`, so an overflow is "not implied".
+        ceiling.checked_sub(floor).is_some_and(|span| span <= c)
     }
 
     /// The window edges of every term `keys` interned: `key − κ0 ≤ hi` for a
@@ -127,9 +128,21 @@ mod tests {
     fn keys_of(terms: &[u32]) -> KeyIntern<u32> {
         let mut keys = KeyIntern::new(ZERO, KEY_CAP);
         for &term in terms {
-            keys.intern(term);
+            let _ = keys.intern(term);
         }
         keys
+    }
+
+    #[test]
+    fn test_windows_imply_answers_false_when_the_span_leaves_i128() {
+        // Reddens (panics in debug) on an unchecked `ceiling - floor`.
+        const HUGE: u32 = 3;
+        const LOW: u32 = 4;
+        let mut windows = TypeWindows::new(ZERO);
+        windows.note(HUGE, Interval::range(-2, i128::MAX - 1));
+        windows.note(LOW, Interval::range(i128::MIN + 2, 0));
+        assert!(!windows.implies(HUGE, LOW, i128::MAX));
+        assert!(windows.implies(HUGE, ZERO, i128::MAX));
     }
 
     fn edge(edges: &[(DiffKey, MaxBound)], hi: u32, lo: u32) -> Option<i128> {

@@ -44,7 +44,21 @@ impl Walk {
             }
             self.apply_improvements(round);
         }
-        BudgetUse::Exhausted
+        match max_hops {
+            // No composition was attempted, so nothing was learnt about the closure.
+            0 => BudgetUse::Exhausted,
+            // The last round may have been the one that settled the closure.
+            _ => self.closure_is_reached(graph),
+        }
+    }
+
+    /// Whether one more round would change nothing; leaves the distances alone.
+    fn closure_is_reached(&mut self, graph: &Graph) -> BudgetUse {
+        self.find_improvements(graph);
+        match self.improvements.is_empty() {
+            true => BudgetUse::Converged,
+            false => BudgetUse::Exhausted,
+        }
     }
 
     /// The distance of every node from the source of the last walk.

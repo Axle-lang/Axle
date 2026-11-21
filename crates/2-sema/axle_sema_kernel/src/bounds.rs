@@ -172,12 +172,14 @@ impl Verdict {
 /// `false` is "not proven", never "violated". Both halves must hold and often come
 /// from different stores. `max_hops` caps the difference domain's transitive
 /// composition; raising it only proves more, trading compile time for reach.
+#[must_use = "the verdict decides whether a check may be elided"]
 pub fn discharge(o: &Obligation, s: Stores<'_>, max_hops: u32) -> bool {
     verdict(o, s, max_hops).proven()
 }
 
 /// [`discharge`], keeping the two halves apart — for a caller that reports
 /// *why* an access kept its check.
+#[must_use = "the two halves are the only record of which fact is missing"]
 pub fn verdict(o: &Obligation, s: Stores<'_>, max_hops: u32) -> Verdict {
     Verdict {
         upper: upper_holds(o, s, max_hops),
@@ -196,7 +198,10 @@ fn upper_holds(o: &Obligation, s: Stores<'_>, max_hops: u32) -> bool {
         Bound::Key(len) => (len, sub(-1, o.index.off)),
         Bound::Const(n) => (SENTINEL_KEY, sub(sub(n, 1), o.index.off)),
     };
-    index_ub(s, &o.index, lo_key, max_hops) <= limit
+    let ub = index_ub(s, &o.index, lo_key, max_hops);
+    // `POS_INF` is "nothing proven"; a limit saturated to the same value must
+    // not read as a bound it clears.
+    ub != POS_INF && ub <= limit
 }
 
 /// The lower half: `index ≥ 0`, i.e. `κ0 − (base + shift) ≤ off`.

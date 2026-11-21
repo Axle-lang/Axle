@@ -578,11 +578,12 @@ fn assert_untouched(before: &Dbc, after: &Dbc, what: &str) {
 fn test_bound_mask_admits_every_masked_value() {
     for_each_store(|g, d| {
         let (slot, mask) = (g.tracked_key(), g.tracked_key());
-        if slot == mask {
-            return;
-        }
         let mut after = d.clone();
         match bound_mask(&mut after, slot, mask, HOPS) {
+            Gate::TargetIsOperand => {
+                assert_eq!(slot, mask, "refused over distinct keys");
+                assert_untouched(d, &after, "mask over itself");
+            }
             Gate::Applied => {
                 for v in models(d) {
                     for x in OPERANDS {
@@ -598,18 +599,64 @@ fn test_bound_mask_admits_every_masked_value() {
     });
 }
 
+/// A gate whose result is stored over its own operand would plant a self-edge,
+/// and a negative one makes the store contradictory: every such gate refuses
+/// the case and changes nothing.
+#[test]
+fn test_gates_never_apply_over_a_result_that_is_their_operand() {
+    for_each_store(|g, d| {
+        let key = g.tracked_key();
+        let offset = g.between(-2, 2);
+        let mut after = d.clone();
+        assert_eq!(
+            bound_quotient(&mut after, key, key, offset, HOPS),
+            Gate::TargetIsOperand
+        );
+        let clamp = Clamp {
+            target: key,
+            operand: key,
+            operand_offset: offset,
+            bound: g.tracked_key(),
+            bound_offset: g.between(-2, 2),
+            outer: Extremum::Max,
+        };
+        assert_eq!(bound_clamp(&mut after, clamp, HOPS), Gate::TargetIsOperand);
+        let min_clamp = Clamp {
+            outer: Extremum::Min,
+            ..clamp
+        };
+        assert_eq!(
+            bound_clamp(&mut after, min_clamp, HOPS),
+            Gate::TargetIsOperand
+        );
+        let scaling = Scaling {
+            target: key,
+            base: key,
+            k: 2,
+            c: 1,
+            kind: IntKind::I64,
+        };
+        assert_eq!(
+            scale_bound(&mut after, scaling, HOPS, HOPS),
+            ScaleOutcome::TargetIsOperand
+        );
+        assert_untouched(d, &after, "a refused self-assignment");
+    });
+}
+
 /// `target = (base + offset) / k` lies in what the transfer stores, for every
 /// divisor `k ≥ 1`.
 #[test]
 fn test_bound_quotient_admits_every_quotient() {
     for_each_store(|g, d| {
         let (target, base) = (g.tracked_key(), g.tracked_key());
-        if target == base {
-            return;
-        }
         let offset = g.between(-2, 2);
         let mut after = d.clone();
         match bound_quotient(&mut after, target, base, offset, HOPS) {
+            Gate::TargetIsOperand => {
+                assert_eq!(target, base, "refused over distinct keys");
+                assert_untouched(d, &after, "quotient over itself");
+            }
             Gate::Applied => {
                 for v in models(d) {
                     for k in 1..=4 {
@@ -620,7 +667,9 @@ fn test_bound_quotient_admits_every_quotient() {
                     }
                 }
             }
-            Gate::PremiseUnproven | Gate::OffsetOverflow => assert_untouched(d, &after, "quotient"),
+            Gate::PremiseUnproven | Gate::OffsetOverflow => {
+                assert_untouched(d, &after, "quotient");
+            }
         }
     });
 }
@@ -643,7 +692,9 @@ fn test_floor_extremum_admits_both_extrema() {
                     }
                 }
             }
-            Gate::PremiseUnproven | Gate::OffsetOverflow => assert_untouched(d, &after, "extremum"),
+            Gate::PremiseUnproven | Gate::OffsetOverflow | Gate::TargetIsOperand => {
+                assert_untouched(d, &after, "extremum");
+            }
         }
     });
 }
@@ -653,7 +704,7 @@ fn test_floor_extremum_admits_both_extrema() {
 fn test_bound_clamp_admits_every_clamped_value() {
     for_each_store(|g, d| {
         let (target, operand, bound) = (g.tracked_key(), g.tracked_key(), g.tracked_key());
-        if target == operand || target == bound {
+        if target == bound {
             return;
         }
         let outer = match g.below(2) {
@@ -670,6 +721,10 @@ fn test_bound_clamp_admits_every_clamped_value() {
         };
         let mut after = d.clone();
         match bound_clamp(&mut after, clamp, HOPS) {
+            Gate::TargetIsOperand => {
+                assert_eq!(target, operand, "refused over distinct keys");
+                assert_untouched(d, &after, "clamp over its operand");
+            }
             Gate::Applied => {
                 for v in models(d) {
                     let x = v[operand as usize] + clamp.operand_offset;
@@ -685,7 +740,9 @@ fn test_bound_clamp_admits_every_clamped_value() {
                     }
                 }
             }
-            Gate::PremiseUnproven | Gate::OffsetOverflow => assert_untouched(d, &after, "clamp"),
+            Gate::PremiseUnproven | Gate::OffsetOverflow => {
+                assert_untouched(d, &after, "clamp");
+            }
         }
     });
 }
@@ -714,13 +771,21 @@ fn test_grown_edges_hold_after_the_capacity_grows() {
 fn test_scale_bound_admits_every_scaled_value() {
     for_each_store(|g, d| {
         let (target, base) = (g.tracked_key(), g.tracked_key());
-        if target == base {
-            return;
-        }
         let k = g.between(1, 3);
         let c = g.between(0, 2);
         let mut after = d.clone();
-        match scale_bound(&mut after, target, base, k, c, HOPS, HOPS) {
+        let scaling = Scaling {
+            target,
+            base,
+            k,
+            c,
+            kind: IntKind::I64,
+        };
+        match scale_bound(&mut after, scaling, HOPS, HOPS) {
+            ScaleOutcome::TargetIsOperand => {
+                assert_eq!(target, base, "refused over distinct keys");
+                assert_untouched(d, &after, "scale over its base");
+            }
             ScaleOutcome::Applied => {
                 for v in models(d) {
                     if v[base as usize] * k + c == v[target as usize] {
@@ -889,9 +954,17 @@ fn test_every_primitive_survives_extreme_bounds() {
         let _ = bound_clamp(&mut gated, clamp, HOPS);
         let _ = grown_edges(&gated, key, &[], &[0, 1, 2, 3], HOPS);
         let mut scaled = d.clone();
-        match scale_bound(&mut scaled, key, other, extreme, extreme, HOPS, HOPS) {
+        let scaling = Scaling {
+            target: key,
+            base: other,
+            k: extreme,
+            c: extreme,
+            kind: IntKind::I64,
+        };
+        match scale_bound(&mut scaled, scaling, HOPS, HOPS) {
             ScaleOutcome::Applied => assert!(extreme >= 1, "applied with k = {extreme}"),
             ScaleOutcome::InvalidScaling { .. }
+            | ScaleOutcome::TargetIsOperand
             | ScaleOutcome::BaseMayBeNegative
             | ScaleOutcome::MayOverflow { .. } => assert_eq!(scaled, d),
         }

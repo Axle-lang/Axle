@@ -144,6 +144,8 @@ pub(crate) struct ProductRec {
     pub(crate) scale: i128,
     /// The constant added after the scaling.
     pub(crate) offset: i128,
+    /// The integer type of the target, whose maximum the product must stay under.
+    pub(crate) kind: IntKind,
 }
 
 /// A recognised extremum `target = a < b ? a : b` (or its maximum mirror) — the

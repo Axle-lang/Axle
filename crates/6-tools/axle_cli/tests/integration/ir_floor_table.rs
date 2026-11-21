@@ -34,6 +34,10 @@
 //! that cannot rewind, they take the allocator again. `astar_grid` at O1 also
 //! sheds one trap.
 //!
+//! `astar_grid` keeps the check on its heap's child index `l = 2 * i + 1`: the
+//! product is an `i32`, which wraps negative once `i` passes `2^30`, so nothing
+//! proves `l` non-negative from the array's length alone.
+//!
 //! `astar_grid`, `bicubic_sample`, `display_compose`, `fan_out_scaling`,
 //! `hashmap_string`, `hashmap_string_owned`, `shaft_march`, `sparse_fill` and
 //! `wake_hops` record a cost of reading an array's length without
@@ -72,7 +76,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "append", o1: Level { traps: 1, instructions: 102 }, o2: Level { traps: 1, instructions: 98 } },
     Budget { bench: "arena_micro", o1: Level { traps: 0, instructions: 141 }, o2: Level { traps: 0, instructions: 138 } },
     Budget { bench: "arraylist_intensive", o1: Level { traps: 1, instructions: 199 }, o2: Level { traps: 1, instructions: 156 } },
-    Budget { bench: "astar_grid", o1: Level { traps: 13, instructions: 770 }, o2: Level { traps: 11, instructions: 812 } },
+    Budget { bench: "astar_grid", o1: Level { traps: 14, instructions: 770 }, o2: Level { traps: 11, instructions: 812 } },
     Budget { bench: "bicubic_sample", o1: Level { traps: 8, instructions: 418 }, o2: Level { traps: 16, instructions: 484 } },
     Budget { bench: "bits_intensive", o1: Level { traps: 0, instructions: 31 }, o2: Level { traps: 0, instructions: 24 } },
     Budget { bench: "churn", o1: Level { traps: 1, instructions: 116 }, o2: Level { traps: 1, instructions: 130 } },

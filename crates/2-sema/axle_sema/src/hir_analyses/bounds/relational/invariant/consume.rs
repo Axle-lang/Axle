@@ -28,7 +28,7 @@ use axle_hir::LocalId;
 
 use axle_sema_kernel::relational::{
     bound_clamp, bound_mask, bound_quotient, floor_extremum, scale_bound, Clamp, Dbc, DiffKey,
-    MaxBound,
+    MaxBound, Scaling,
 };
 
 use super::InvEdge;
@@ -137,12 +137,16 @@ pub(crate) fn close_clamps(d: &mut Dbc, clamps: &[Clamp]) {
 /// an index demonstrably fits.
 pub(crate) fn close_products(d: &mut Dbc, products: &[ProductRec]) {
     for p in products {
+        let scaling = Scaling {
+            target: p.target,
+            base: p.base,
+            k: p.scale,
+            c: p.offset,
+            kind: p.kind,
+        };
         let outcome = scale_bound(
             d,
-            p.target,
-            p.base,
-            p.scale,
-            p.offset,
+            scaling,
             limits::REL_MAX_HOPS,
             limits::REL_PRODUCT_CEILING_HOPS,
         );

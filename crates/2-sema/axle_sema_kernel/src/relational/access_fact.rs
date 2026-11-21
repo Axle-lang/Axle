@@ -31,6 +31,7 @@ use crate::relational::{DiffKey, MaxBound, SENTINEL_KEY};
 /// A `length` of κ0 is legal and states a constant length of zero, which no
 /// index satisfies — the pair of edges then closes a negative cycle, the
 /// store's own way of saying the fall-through is unreachable.
+#[must_use]
 pub fn checked_access_edges(index_minus_length: DiffKey) -> Vec<(DiffKey, MaxBound)> {
     let DiffKey {
         hi: index,
