@@ -8,6 +8,8 @@
 //!
 //! Entry: `render(unit, fn_filter)` — all functions, or one by name.
 
+use std::fmt::Debug;
+
 use serde_json::{json, Value};
 
 use axle_hir::{HirFunction, HirFunctionKind};
@@ -163,15 +165,21 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     });
     // Set after the literal: more keys would take `json!` past its recursion
     // limit.
-    record["receiver_retention"] = json!(format!("{receiver_retention:?}"));
-    record["result_alias"] = json!(format!("{result_alias:?}"));
-    record["unwind_owner"] = json!(format!("{unwind_owner:?}"));
-    record["failure_record"] = json!(format!("{failure_record:?}"));
-    record["call_convention"] = json!(format!("{call_convention:?}"));
-    record["writes_when_called"] = json!(format!("{writes_when_called:?}"));
-    record["trait_release_body"] = json!(format!("{trait_release_body:?}"));
-    record["return_pointer_claim"] = json!(format!("{return_pointer_claim:?}"));
+    record["receiver_retention"] = debug_text(&receiver_retention);
+    record["result_alias"] = debug_text(&result_alias);
+    record["unwind_owner"] = debug_text(&unwind_owner);
+    record["failure_record"] = debug_text(&failure_record);
+    record["call_convention"] = debug_text(&call_convention);
+    record["writes_when_called"] = debug_text(&writes_when_called);
+    record["trait_release_body"] = debug_text(&trait_release_body);
+    record["return_pointer_claim"] = debug_text(&return_pointer_claim);
     record
+}
+
+/// A value rendered by its `Debug` form, the spelling every enum-valued fact of
+/// the record carries.
+fn debug_text(value: &impl Debug) -> Value {
+    Value::String(format!("{value:?}"))
 }
 
 /// What the object-sharing analysis concluded about each class this program

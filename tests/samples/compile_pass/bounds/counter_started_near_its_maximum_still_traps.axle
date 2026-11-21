@@ -3,7 +3,7 @@
 // room for the steps: a start close enough to the type's maximum wraps on the
 // first one, and the counter goes negative.
 //
-// `i` starts `999` below `i64::MAX` and steps by `1001`, so one step wraps it to
+// `i` starts `807` below `i64::MAX` and steps by `1001`, so one step wraps it to
 // a large negative value. The guard `i < a.length` holds for a negative `i`, so
 // only the lower-bound check stops the read. A non-negativity proof that judged
 // the step by the type's width alone, as if the counter started at zero, would

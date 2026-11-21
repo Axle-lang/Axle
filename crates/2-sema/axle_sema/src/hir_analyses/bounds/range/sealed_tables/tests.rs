@@ -573,20 +573,24 @@ fn count_through_table(table_stmts: Vec<HirStmt>) -> HirFunction {
 /// The policy on the access into the four-cell array.
 fn policy_of_counts_access(mut program: HirProgram) -> BoundsCheckPolicy {
     range::run(&mut program);
-    struct IndexCheckFinder(Option<BoundsCheckPolicy>);
+    struct IndexCheckFinder {
+        found: Option<BoundsCheckPolicy>,
+    }
     impl HirVisit for IndexCheckFinder {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::Index(i) = &e.kind {
                 if matches!(i.len_source, HirLenSource::Const(4)) {
-                    self.0 = Some(i.check.value);
+                    self.found = Some(i.check.value);
                 }
             }
             walk_hir_expr(self, e);
         }
     }
-    let mut finder = IndexCheckFinder(None);
+    let mut finder = IndexCheckFinder { found: None };
     finder.visit_block(&program.functions[0].body);
-    finder.0.expect("the fixture indexes the four-cell array")
+    finder
+        .found
+        .expect("the fixture indexes the four-cell array")
 }
 
 fn program_of(f: HirFunction) -> HirProgram {

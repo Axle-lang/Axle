@@ -132,10 +132,15 @@ fn declared_fact<'a>(
     match enum_variants.get(target) {
         // The longest variant prefix wins: `set_index_range_check` belongs to
         // `IndexRange`, not to `Index` with a fact named `range_check`.
+        //
+        // A setter naming no variant is still a declaration: it joins the rule
+        // under its whole name, which over-reports a write rather than letting
+        // the fact it names go unconfined.
         Some(variants) => variants
             .iter()
             .filter_map(|variant| rest.strip_prefix(&format!("{}_", snake_case(variant))))
-            .min_by_key(|fact| fact.len()),
+            .min_by_key(|fact| fact.len())
+            .or(Some(rest)),
         None => Some(rest),
     }
 }

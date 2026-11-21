@@ -1,6 +1,6 @@
 //! Monotone fixpoint engines — the language-agnostic loops `axle_sema`
-//! repeats by hand for its flow / call-graph analyses. Two families live
-//! here:
+//! repeats by hand for its flow / call-graph analyses. Several families
+//! live here:
 //!
 //! - **Set-growth over integer node ids** — a set that only ever *grows*,
 //!   where a node joins once a monotone predicate holds of it under the

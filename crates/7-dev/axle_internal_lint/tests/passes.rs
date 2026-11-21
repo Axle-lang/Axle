@@ -3181,6 +3181,39 @@ fn test_a_payload_stamp_through_its_setter_or_a_namesake_is_accepted() {
     assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
 }
 
+/// A setter on a payload enum that names no variant is still the declaration of
+/// a fact: dropping it would leave `len` writable from anywhere with no finding.
+#[test]
+fn test_a_payload_setter_matching_no_variant_still_confines_its_fact() {
+    let model = "pub enum HirLValue {
+    Index { check: Policy, len: u32 },
+    Local(LocalId),
+}
+
+impl HirLValue {
+    pub fn set_len(&mut self, v: u32) {
+        if let Self::Index { len, .. } = self {
+            *len = v;
+        }
+    }
+}
+";
+    let t = tree_at(&[
+        (PAYLOAD_MODEL, model),
+        (
+            A_SEMA_PASS,
+            "pub fn shrink(target: &mut HirLValue) {
+    if let HirLValue::Index { len, .. } = target {
+        *len = 0;
+    }
+}
+",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 1, "the unmatched setter must still confine: {f:?}");
+}
+
 // ── every decision axis is answered ────────────────────────────────────────
 
 const SUBJECT_DEF: &str = "crates/0-base/axle_hir/src/decision/subject.rs";

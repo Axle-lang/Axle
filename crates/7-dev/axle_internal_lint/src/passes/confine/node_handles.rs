@@ -173,6 +173,10 @@ fn is_hir_node_type(ty: &syn::Type) -> bool {
 
 /// Whether `path` names one of `variants`: `Enum::Variant` by its last two
 /// segments, a bare `Variant` (a glob-imported enum) by its name alone.
+///
+/// The bare form cannot tell which enum a glob import came from, so a namesake
+/// variant of an unrelated enum binds a handle too: the rule over-reports, never
+/// misses a write.
 fn names_variant(path: &syn::Path, variants: &BTreeSet<(String, String)>) -> bool {
     let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
     match segments.as_slice() {

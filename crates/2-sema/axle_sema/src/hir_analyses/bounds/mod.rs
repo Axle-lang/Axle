@@ -65,24 +65,28 @@ mod adversarial_tests {
     /// order the walk reaches them, with the policy each carries. A store's target
     /// is an lvalue, not an expression, so both shapes are collected.
     fn checks_in(program: &HirProgram, name: &str) -> Vec<BoundsCheckPolicy> {
-        struct Checks(Vec<BoundsCheckPolicy>);
+        struct Checks {
+            policies: Vec<BoundsCheckPolicy>,
+        }
         impl HirVisit for Checks {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 if let HirExprKind::Index(index) = &expr.kind {
-                    self.0.push(index.check.value);
+                    self.policies.push(index.check.value);
                 }
                 walk_hir_expr(self, expr);
             }
             fn visit_lvalue(&mut self, lvalue: &HirLValue) {
                 if let HirLValue::Index { check, .. } = lvalue {
-                    self.0.push(check.value);
+                    self.policies.push(check.value);
                 }
                 walk_hir_lvalue(self, lvalue);
             }
         }
-        let mut checks = Checks(Vec::new());
+        let mut checks = Checks {
+            policies: Vec::new(),
+        };
         walk_hir_block(&mut checks, &function_named(program, name).body);
-        checks.0
+        checks.policies
     }
 
     /// The number of accesses in `name` that carry the elided policy.
@@ -96,11 +100,13 @@ mod adversarial_tests {
     /// The system each elided access in `name` names as its prover, in walk
     /// order. An access still guarded names nothing.
     fn provers_in(program: &HirProgram, name: &str) -> Vec<PassId> {
-        struct Provers(Vec<PassId>);
+        struct Provers {
+            passes: Vec<PassId>,
+        }
         impl Provers {
             fn note(&mut self, check: &Stamped<BoundsCheckPolicy>) {
                 if check.value == BoundsCheckPolicy::Elided {
-                    self.0.push(check.by);
+                    self.passes.push(check.by);
                 }
             }
         }
@@ -118,9 +124,9 @@ mod adversarial_tests {
                 walk_hir_lvalue(self, lvalue);
             }
         }
-        let mut provers = Provers(Vec::new());
+        let mut provers = Provers { passes: Vec::new() };
         walk_hir_block(&mut provers, &function_named(program, name).body);
-        provers.0
+        provers.passes
     }
 
     /// Each system records itself on the access it proved, so a guard that
