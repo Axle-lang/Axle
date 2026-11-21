@@ -634,8 +634,9 @@ mod tests {
 
     #[test]
     fn test_field_plan_alias_out_into_let_disqualifies() {
-        // Monotone union: eligible-looking in `grow`, aliased out in `peek`;
-        // disqualified in ANY function stays disqualified program-wide.
+        // Monotone union: eligible-looking in `grow`, aliased out in `peek`,
+        // whose view the store after it may outlive; disqualified in ANY
+        // function stays disqualified program-wide.
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
@@ -649,16 +650,18 @@ mod tests {
             }),
             sp(),
         );
-        p.push_function(fn_with_body("peek", vec![alias]));
+        let replace = store_stmt(class, fresh_array());
+        p.push_function(fn_with_body("peek", vec![alias, replace]));
         assert!(
             solve(&p).lookup(class, 0).is_none(),
             "a field aliased out anywhere in the program stays disqualified (leak is safe, dangle is not)"
         );
     }
 
-    /// `let <name> = self.data;` in a function of its own, beside a `grow` that
-    /// stores a fresh array: whether the field keeps its release.
-    /// The local is named `name` and plays `role`.
+    /// `let <name> = self.data;` then a store into the field, in a function of
+    /// its own beside a `grow` that stores a fresh array: whether the field
+    /// keeps its release. The local is named `name` and plays `role`; read as
+    /// a view, the store may run under it.
     fn field_survives_copy_named(name: &str, role: LocalRole) -> bool {
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
@@ -673,7 +676,8 @@ mod tests {
             }),
             sp(),
         );
-        let mut teardown = fn_with_body("teardown", vec![copy]);
+        let replace = store_stmt(class, fresh_array());
+        let mut teardown = fn_with_body("teardown", vec![copy, replace]);
         let mut local = HirLocal {
             id: LocalId::new(0),
             name: name.to_string(),
@@ -1457,14 +1461,27 @@ mod tests {
         )
     }
 
-    /// `let v = <value>;` over a program whose only other function stores a
-    /// fresh array into `Buffer.data`: whether that field keeps its release.
+    /// `let v = <value>;` then a store of a fresh array into `Buffer.data`, in
+    /// a function beside a `grow` that stores one too: whether that field keeps
+    /// its release. A view of the field `v` holds is outlived by the store.
     fn field_survives_binding(value: impl FnOnce(TypeId) -> HirExpr) -> bool {
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
-        p.push_function(fn_with_body("user", vec![bind_stmt(value(class))]));
+        let replace = store_stmt(class, fresh_array());
+        p.push_function(fn_with_body("user", vec![bind_stmt(value(class)), replace]));
         solve(&p).lookup(class, 0).is_some()
+    }
+
+    /// `let v = self.data;` that nothing reads and nothing stores under: the
+    /// view cannot outlive the buffer, so the field keeps its release.
+    #[test]
+    fn test_field_plan_unread_let_view_keeps_the_field() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        p.push_function(fn_with_body("user", vec![bind_stmt(field_read(class))]));
+        assert!(solve(&p).lookup(class, 0).is_some());
     }
 
     #[test]

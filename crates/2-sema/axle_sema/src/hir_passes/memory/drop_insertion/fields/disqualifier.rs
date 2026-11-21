@@ -6,8 +6,9 @@
 //! escape on its own: it makes the function an accessor, and the field is
 //! disqualified only where a call to it is kept ([`AccessorViews`]).
 //!
-//! A `let` that holds an accessor's view, or a whole enum read out of a field of
-//! a named holder, is the one binding that does not disqualify at once: the walk
+//! A `let` that holds an accessor's view, or a whole enum or dynamic array read
+//! out of a field of a named holder, is the one binding that does not disqualify
+//! at once: the walk
 //! tracks how the local is read, and the stores and releases the function can
 //! reach ([`FieldWriters`]), and the solve decides.
 //!
@@ -62,8 +63,9 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) function: FunctionId,
     /// Its body, whose tail is the function's result.
     pub(super) body: &'a HirBlock,
-    /// The enum types of the program: a whole read of a field of one is a view
-    /// the solve may keep, where any other type's is an alias that disqualifies.
+    /// The enum types of the program: a whole read of a field of one, like one
+    /// of a dynamic array, is a view the solve may keep, where any other type's
+    /// is an alias that disqualifies.
     pub(super) enum_types: &'a HashSet<TypeId>,
     /// The locals of this function a destructor synthesiser minted as the copy
     /// of an enum field's value ([`LocalRole::FieldReleaseCopy`]).
@@ -177,16 +179,18 @@ impl FieldDisqualifier<'_> {
             .project_into_binders(self.function, scrutinee, &binders);
     }
 
-    /// The whole-field enum reads `init` can be that are bound to a local, and
-    /// so held as views.
+    /// The whole-field reads `init` can be that are bound to a local, and so
+    /// held as views: an enum value, whose payload the field still owns, or a
+    /// dynamic array, whose buffer it does (`let data = self.data;`, read by
+    /// index in a hot loop).
     ///
     /// The holder must be a name the function does not own the release of
     /// (`h.slot`, not `make().slot`, whose temporary is released at the end of
     /// the statement under the view).
-    fn enum_field_views(&self, init: &HirExpr) -> Vec<FieldSlot> {
+    fn field_views(&self, init: &HirExpr) -> Vec<FieldSlot> {
         init.value_leaves_through_casts()
             .into_iter()
-            .filter(|leaf| matches!(&leaf.ty, HirType::User(id) if self.enum_types.contains(id)))
+            .filter(|leaf| self.is_viewable(&leaf.ty))
             .filter(|leaf| {
                 let HirExprKind::Field(field) = &leaf.kind else {
                     return false;
@@ -198,6 +202,12 @@ impl FieldDisqualifier<'_> {
             })
             .filter_map(HirExpr::whole_field_key)
             .collect()
+    }
+
+    /// Whether a whole field of type `ty` read into a local may be held as a
+    /// view: what the field owns stays the field's, and the local only reads it.
+    fn is_viewable(&self, ty: &HirType) -> bool {
+        ty.is_dynamic_array() || matches!(ty, HirType::User(id) if self.enum_types.contains(id))
     }
 
     /// `expr` leaves the function as its result. A leaf that is a bare field
@@ -258,7 +268,7 @@ impl HirVisit for FieldDisqualifier<'_> {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = decl.init.as_ref() {
                 if !self.is_release_copy(decl.local, init) {
-                    let viewed = self.enum_field_views(init);
+                    let viewed = self.field_views(init);
                     self.disqualified.extend(
                         init.field_leaf_keys()
                             .into_iter()

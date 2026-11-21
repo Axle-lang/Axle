@@ -6,6 +6,8 @@
 //! that says why the old value is left alone.
 
 mod accessor_views;
+#[cfg(test)]
+mod array_view_tests;
 pub(super) mod decline;
 mod disqualifier;
 #[cfg(test)]

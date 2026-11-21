@@ -77,8 +77,8 @@ single-owner slot like the rest, with one difference in the release: `DropEnumPa
 reads a local, so the snapshot temp of step 2 is the operand
 (`let old = h.s; h.s = V; DropEnumPayload(old)`), and no copy is needed. The enum is an
 inline value, so a whole-enum read out of the field (`let t = h.s`) copies the payload
-pointers and is an alias like any other: it disqualifies the field, as does a bound call to
-an accessor that returns it. A store qualifies when it moves a fresh enum in
+pointers: it is held as a view, judged like the one an accessor returns (below), and
+disqualifies the field when it escapes or may outlive a store or a release of its holder. A store qualifies when it moves a fresh enum in
 (`is_fresh_owned_alloc` accepts an enum constructor whose owning operands are fresh). A
 `match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
 a candidate.
@@ -109,7 +109,12 @@ A call whose result is a primitive or `void` cannot carry a view and keeps nothi
 
 **A view held by a local.** `let raw = b.raw();` cannot outlive the function that
 binds it, so the buffer is at risk only while something stores a new one into the
-field. Two facts decide, both gathered by the field walk:
+field. A whole field read straight into a local is the same view without the call,
+for a dynamic array (`let data = self.data;`, indexed in a hot loop) and for an enum
+(`let t = h.s`), as long as the holder is a name and not a temporary; such a view is
+also lost when the function may release its holder
+(`FieldWriters::may_release_a_holder`). Two facts decide, both gathered by the field
+walk:
 
 - *How the local is read.* Indexing it (`raw[i]`, as a read or a write), its
   length and iterating it (`for (x of raw)`) keep the view in place. Any other

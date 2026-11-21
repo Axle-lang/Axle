@@ -79,6 +79,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **Reading an array field into a local no longer leaks the field's buffers.** A method that
+  wrote `let data = self.data;` and only indexed `data` made the field count as shared across the
+  whole program: every buffer a later store replaced, and the last one at teardown, was never
+  released. Such a local is a view while it is read in place and nothing stores into the field
+  under it.
+
 - **A field read straight off a call result releases the result.** `let s = make().surface;`,
   `n = n + make().size` and `total(make().surface)` never released the object `make()` returned, nor anything it
   owned; the same held for `source.graph().surface` over a `Shared` result. The result is
