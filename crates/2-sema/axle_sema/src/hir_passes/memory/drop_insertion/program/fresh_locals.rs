@@ -115,7 +115,7 @@ fn moves_itself_into_a_new_object(allocation: &HirExpr, local: LocalId, ctx: &Pa
     let mut takes_it = false;
     for argument in arguments {
         let reads_it = collect_local_reads(argument.value).contains(&local);
-        let is_the_bare_name = argument.value.peel_to_local() == Some(local);
+        let is_the_bare_name = argument.value.reads_local() == Some(local);
         match (reads_it, is_the_bare_name && argument.consumes()) {
             (false, _) => {}
             (true, true) => takes_it = true,
