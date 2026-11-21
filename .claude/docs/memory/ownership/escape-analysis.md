@@ -779,6 +779,16 @@ registers no release, the leak side. A transferred name keeps the stricter rule,
 no rewrite at all. Guards: `test_returns_fresh_local_rewritten_*` and
 `drop_releases::test_rebind_then_return_is_released_by_the_caller`.
 
+### A nullable result
+
+A `T | null` over a single-owner `T` is a single-owner return
+(`returns_single_owner` reads through the nullable). A `return null` hands the
+caller nothing to release and nothing another name holds, so it is proven like
+an allocation, and the other paths decide: `null` or `new T(..)` is the
+caller's, `null` or `self.field` is not. The caller's release skips a null.
+Guards: `test_returns_fresh_null_or_new_is_fresh`,
+`test_returns_fresh_nullable_field_view_is_not_the_callers`.
+
 ### Freshness is not independence
 
 A **method call** gets no special path — the receiver is an operand like any

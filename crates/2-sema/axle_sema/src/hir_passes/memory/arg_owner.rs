@@ -72,9 +72,11 @@ impl ArgsOwner {
     /// there, which is why the `Constructor` arm is `Shared`-only.
     pub(super) fn owes_release_for(self, arg: &HirExpr) -> bool {
         let strong = arg.ty.is_strong_refcounted();
+        // A `T | null` over an owning `T` owns what `T` owns while it is not
+        // null, and its release skips a null.
         let owned = strong
             || matches!(
-                arg.ty,
+                arg.ty.peel_nullable(),
                 HirType::Array {
                     size: ArraySize::Dynamic,
                     ..
@@ -104,9 +106,13 @@ pub(super) fn is_payload_cast(kind: CastKind) -> bool {
 /// value. The address of such a place (`&a`, a struct lent to a by-address
 /// parameter) is a view of it, owned by whoever owns the place; the address of an
 /// unowned value (`&make()`) is not.
+///
+/// A cast retypes its operand and moves nothing, so it has the operand's owner:
+/// `h as Holder`, the non-null view of a nullable `h` an `if (h != null)` arm
+/// reads, is `h`'s, and naming it would file a second release beside `h`'s own.
 fn has_an_owner(e: &HirExpr) -> bool {
     match &e.kind {
-        HirExprKind::Cast(c) => is_payload_cast(c.kind),
+        HirExprKind::Cast(c) => is_payload_cast(c.kind) || has_an_owner(&c.expr),
         HirExprKind::AddrOf(place) => has_an_owner(place),
         kind => matches!(
             kind,

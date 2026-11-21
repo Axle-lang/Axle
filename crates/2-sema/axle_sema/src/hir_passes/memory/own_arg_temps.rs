@@ -512,6 +512,45 @@ mod tests {
         assert!(!is_inert(&indexed));
     }
 
+    /// `h as Holder`, the non-null view of a nullable binding, is the
+    /// binding's: naming it would file a second release beside `h`'s own.
+    #[test]
+    fn test_owes_release_refuses_a_cast_of_a_name() {
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        let nullable = HirType::Nullable(Box::new(object.clone()));
+        let named = node(HirExprKind::Local(LocalId::new(0)), nullable);
+        let unwrapped = node(
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(named),
+                to: object.clone(),
+                kind: CastKind::NullableUnwrap,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+            object,
+        );
+        assert!(!ArgsOwner::Call.owes_release_for(&unwrapped));
+    }
+
+    /// The same cast over an unbound call result still owes the release: the
+    /// cast retypes a value nothing names.
+    #[test]
+    fn test_owes_release_accepts_a_cast_of_a_call_result() {
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        let nullable = HirType::Nullable(Box::new(object.clone()));
+        let widened = node(
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(a_call(Vec::new(), object)),
+                to: nullable.clone(),
+                kind: CastKind::NullableWrap,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+            nullable,
+        );
+        assert!(ArgsOwner::Call.owes_release_for(&widened));
+    }
+
     /// A field read names storage its container owns. Naming it again would
     /// file a release beside the container's teardown.
     #[test]

@@ -222,6 +222,11 @@ teardown releases it.
   handle, and the handle is what is bound. The value stored into a name
   (`n = n + make().size`) is walked the same way; a value stored into a field,
   an element or through a pointer is not, since its place is evaluated first.
+- A **cast of a name** is the name's: `h as Holder`, the non-null view of a
+  nullable `h` read inside `if (h != null)`, is not bound, since a second
+  binding would file a second release beside `h`'s own. A cast of an unbound
+  call result (`make() as T | null`) owes the release like the call itself,
+  and so does a `T | null` call result over an owning `T`.
 - A call result that is a **view of one of the call's arguments** (an accessor
   returning a field) is not named: `OwnershipFacts::result_names_an_argument`,
   the result-alias door the release side reads, says its storage may be the

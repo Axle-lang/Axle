@@ -205,9 +205,12 @@ impl ReturnedStorage {
 /// So a type outside this set is not "unproven": it is somebody else's
 /// question. A reader gating on [`ReturnedStorage::Unproven`] must ask this
 /// first, or it reads "not my domain" as "may alias".
+///
+/// A `T | null` over one of these is one too: while it is not null it owns
+/// what `T` owns, and its release skips a null.
 pub(super) fn returns_single_owner(ty: &HirType) -> bool {
     matches!(
-        ty,
+        ty.peel_nullable(),
         HirType::HeapOwned(_)
             | HirType::Array {
                 size: ArraySize::Dynamic,
@@ -340,6 +343,9 @@ pub(super) fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
         HirExprKind::EnumCtor { .. }
         | HirExprKind::Downgrade(_)
         | HirExprKind::TryUnwrapShared(_) => ReturnedStorage::FreshAlloc,
+        // A `null` hands the caller nothing to release, and nothing an operand
+        // or a field still names: the other paths decide the verdict.
+        HirExprKind::NullLiteral => ReturnedStorage::FreshAlloc,
         HirExprKind::Local(id) => {
             if let Some(v) = ctx.fresh_locals.get(id) {
                 *v
@@ -1377,6 +1383,72 @@ mod tests {
             args: Vec::new(),
         };
         assert!(returns_single_owner(&applied));
+    }
+
+    /// The verdict of the function `name` in `source`.
+    fn verdict_of(source: &str, name: &str) -> ReturnedStorage {
+        let program = crate::tests::analyze_code_uninlined(source);
+        let function = program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("the fixture declares `{name}`"));
+        let facts = OwnershipFacts::build(&program);
+        let verdicts = compute(&program, &facts, &TraitDispatch::of(&program));
+        verdicts[function.id.0 as usize]
+    }
+
+    /// The nullable returns the next tests ask about.
+    const NULLABLE: &str = r#"
+class Box {
+    pub v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+
+class Keeper {
+    pub kept : Box;
+    constructor() { self.kept = new Box(0); }
+    pub fn kept(self) : Box | null { return self.kept; }
+}
+
+fn maybe(k : i64) : Box | null {
+    if (k % 2 == 0) { return null; }
+    return new Box(k);
+}
+
+fn nothing() : Box | null { return null; }
+
+fn main() : i32 { return 0; }
+"#;
+
+    /// `null` on one path and a new object on the other: the caller owns what
+    /// comes back whenever it is not null.
+    #[test]
+    fn test_returns_fresh_null_or_new_is_fresh() {
+        assert!(verdict_of(NULLABLE, "maybe").caller_solely_owns());
+    }
+
+    /// Every path null hands back nothing to release, which is no alias.
+    #[test]
+    fn test_returns_fresh_only_null_is_fresh() {
+        assert!(verdict_of(NULLABLE, "nothing").caller_solely_owns());
+    }
+
+    /// A nullable view of a field is the holder's, whatever the null paths say.
+    #[test]
+    fn test_returns_fresh_nullable_field_view_is_not_the_callers() {
+        assert!(!verdict_of(NULLABLE, "Keeper.kept").caller_solely_owns());
+    }
+
+    /// `T | null` is a single-owner return over a single-owner `T`, and only
+    /// over one.
+    #[test]
+    fn test_returns_single_owner_reads_through_nullable() {
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        assert!(returns_single_owner(&HirType::Nullable(Box::new(object))));
+        assert!(!returns_single_owner(&HirType::Nullable(Box::new(
+            HirType::I64
+        ))));
     }
 
     /// End to end: a callee returning a trait application hands its caller the
