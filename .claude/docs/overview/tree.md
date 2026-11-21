@@ -374,11 +374,11 @@ src/
   ops.rs                                     224
   pattern.rs                                 182
   suspension.rs                              167
-  build/                                     695  (6 fichiers)
+  build/                                     742  (6 fichiers)
     id_refresh.rs                            115
     mod.rs                                    19
     node_builder.rs                           67
-    splice.rs                                147
+    splice.rs                                194
     type_id_rewrite.rs                       347
     type_id_rewrite/                           0  (1 fichiers)
       tests.rs                              1163  [test]
@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                239
     subject.rs                               124
-  expr/                                     7370  (46 fichiers)
+  expr/                                     7452  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -396,14 +396,14 @@ src/
     arg_mem.rs                               158
     branching.rs                              40
     call_effect.rs                           399
-    call_target.rs                           295
+    call_target.rs                           308
     closure.rs                               178
     count_proof.rs                            75
     effect.rs                                148
-    evaluation.rs                             82
+    evaluation.rs                            135
     field_leaves.rs                           67
     field_write.rs                            79
-    hand_off.rs                               99
+    hand_off.rs                              115
     int_extremum.rs                           42
     mod.rs                                   609
     new_array.rs                             134
@@ -442,7 +442,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           206
-  program/                                  7698  (54 fichiers)
+  program/                                  7730  (54 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -462,20 +462,20 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3955  (26 fichiers)
+    model/                                  3981  (26 fichiers)
       alloc_strategy.rs                      191
       analysis_doors.rs                      321
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             423
-      binding_doors.rs                       121
+      binding_doors.rs                       130
       body_keep.rs                            31
       caller_elements.rs                      21
       destructors.rs                          47
       dispatch_tables.rs                      95
       function.rs                            450
       function_hints.rs                      128
-      function_inline_gate.rs                 52
+      function_inline_gate.rs                 68
       function_kind.rs                        90
       function_methods.rs                    410
       lambda.rs                               20
@@ -483,15 +483,15 @@ src/
       object_address.rs                      145
       owned_children.rs                       45
       param_passing.rs                        23
-      param_rc_convention.rs                  42
+      param_rc_convention.rs                  43
       reach.rs                                20
       type_def.rs                            303
       type_def_accessors.rs                  196
       upsert.rs                               88
       value_type.rs                          362
-    query/                                  1288  (11 fichiers)
+    query/                                  1294  (11 fichiers)
       accessor.rs                             77
-      binding_queries.rs                     110
+      binding_queries.rs                     116
       call_resolve.rs                        230
       class_queries.rs                       129
       function_scan.rs                        40
@@ -536,7 +536,7 @@ src/
       function_export.rs                     203
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     2574  (18 fichiers)
+  stmt/                                     2582  (18 fichiers)
     block.rs                                 115
     bounds_precheck.rs                       127
     bulk_array.rs                             85
@@ -544,7 +544,7 @@ src/
     inclusive_step.rs                         48
     loop_unroll.rs                            48
     loops.rs                                 122
-    mod.rs                                   441
+    mod.rs                                   449
     once_evaluated.rs                         56
     released_object.rs                       108
     scope_state.rs                            53
@@ -567,10 +567,10 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               367
-  ty/                                       4026  (23 fichiers)
+  ty/                                       4036  (23 fichiers)
     alias.rs                                 196
     dimension.rs                             268
-    element_class.rs                         104
+    element_class.rs                         114
     indexable.rs                              98
     layout_repr.rs                            64
     leaves.rs                                165
