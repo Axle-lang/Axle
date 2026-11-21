@@ -100,7 +100,76 @@ impl HirExpr {
                 call.target.is_string_byte_length()
                     && call.args.iter().all(HirExpr::is_relocatable_operand)
             }
-            _ => self
+            // Every other kind answers through its leaf children, and a kind with
+            // none is refused; named one by one so a new kind is placed here.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::NewArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::Error => self
                 .trivial_leaf_children()
                 .is_some_and(|children| children.into_iter().all(HirExpr::is_relocatable_operand)),
         }

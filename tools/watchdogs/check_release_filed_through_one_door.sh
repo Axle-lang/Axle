@@ -12,7 +12,7 @@
 #
 # So:
 #   * `originate(` — `drop_insertion/ledger/release.rs`, plus `own_params.rs`.
-#   * `claim(` — the same door, plus `field_store.rs` and `store_generation.rs`.
+#   * `claim(` — the same door, plus `field_store.rs` and `store_rebind.rs`.
 #
 # Three allowed sites, each with its reason, and a fourth must justify itself
 # the same way:
@@ -27,7 +27,7 @@
 #     door, because the door registers the cleanup in the *innermost* block and
 #     this release is owed at the reader's own — a different question, not a
 #     different answer.
-#   * `store_generation.rs`'s `pass_release_to` hands the release of one
+#   * `store_rebind.rs`'s `pass_release_to` hands the release of one
 #     backing from the name that was its last word to the name that joined it
 #     (`buf = bigger;`). The origin was stated when the source was declared,
 #     so there is nothing to derive, and the cleanup is owed in the target's
@@ -58,7 +58,7 @@ TARGET_DIR="${ROOT}/crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion
 DOOR="drop_insertion/ledger/release.rs"  # the one door
 ORIGIN_ALSO="drop_insertion/bindings/own_params.rs"
 CLAIM_ALSO="drop_insertion/fields/field_store.rs"
-CLAIM_ALSO_PASSED="drop_insertion/reclaim/store_generation.rs"
+CLAIM_ALSO_PASSED="drop_insertion/reclaim/store_rebind.rs"
 AUDIT="drop_insertion/ledger/release_audit.rs"  # the one place an ownership trace is printed
 # A scope entry registered with no claim. The release door, the definitions, the two doors that
 # file one without a claim of their own, the two field-store readers above, and

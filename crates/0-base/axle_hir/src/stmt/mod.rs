@@ -88,10 +88,10 @@ impl HirStmt {
 
     /// The declaration this statement is, when it is a `let`.
     pub fn as_variable_decl(&self) -> Option<&HirVariableDecl> {
-        match &self.kind {
-            HirStmtKind::VariableDecl(decl) => Some(decl),
-            _ => None,
-        }
+        let HirStmtKind::VariableDecl(decl) = &self.kind else {
+            return None;
+        };
+        Some(decl)
     }
 
     /// This release with a guard against a null operand, whatever the operand's

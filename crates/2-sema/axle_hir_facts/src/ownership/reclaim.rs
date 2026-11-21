@@ -20,7 +20,6 @@ use axle_hir::{
 
 pub use crate::ownership::clean_move_ins::{clean_move_in_locals, CleanMoveIns};
 use crate::ownership::literal_block::fills_a_buffer_it_allocated;
-use crate::ownership::retention::OwnershipFacts;
 
 /// `true` when `expr` is an array allocation `alloc_routing` will route to
 /// the **huge (mmap) tier** — a `new T[N]` / `T[N](v)` whose
@@ -369,6 +368,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::ownership::retention::OwnershipFacts;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I8, kind)
