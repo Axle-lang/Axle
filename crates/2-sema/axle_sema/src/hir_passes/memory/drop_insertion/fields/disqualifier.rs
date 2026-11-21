@@ -6,7 +6,7 @@
 //! escape on its own: it makes the function an accessor, and the field is
 //! disqualified only where a call to it is kept ([`AccessorViews`]).
 //!
-//! A `let` that holds an accessor's view, or a whole enum or dynamic array read
+//! A `let` that holds an accessor's view, or a whole enum or scalar buffer read
 //! out of a field of a named holder, is the one binding that does not disqualify
 //! at once: the walk
 //! tracks how the local is read, and the stores and releases the function can
@@ -64,8 +64,8 @@ pub(super) struct FieldDisqualifier<'a> {
     /// Its body, whose tail is the function's result.
     pub(super) body: &'a HirBlock,
     /// The enum types of the program: a whole read of a field of one, like one
-    /// of a dynamic array, is a view the solve may keep, where any other type's
-    /// is an alias that disqualifies.
+    /// of a buffer of scalars, is a view the solve may keep, where any other
+    /// type's is an alias that disqualifies.
     pub(super) enum_types: &'a HashSet<TypeId>,
     /// The locals of this function a destructor synthesiser minted as the copy
     /// of an enum field's value ([`LocalRole::FieldReleaseCopy`]).
@@ -181,7 +181,7 @@ impl FieldDisqualifier<'_> {
 
     /// The whole-field reads `init` can be that are bound to a local, and so
     /// held as views: an enum value, whose payload the field still owns, or a
-    /// dynamic array, whose buffer it does (`let data = self.data;`, read by
+    /// buffer of scalars, which it does too (`let data = self.data;`, read by
     /// index in a hot loop).
     ///
     /// The holder must be a name the function does not own the release of
@@ -206,8 +206,14 @@ impl FieldDisqualifier<'_> {
 
     /// Whether a whole field of type `ty` read into a local may be held as a
     /// view: what the field owns stays the field's, and the local only reads it.
+    ///
+    /// A buffer whose slots hold pointers is not one. Its slots are released by
+    /// the holder's destructor on the strength of the field's shared-slot
+    /// proof, which sees stores into the field and not stores through a local
+    /// alias of its buffer (`let d = self.items; d[0] = other.obj;`): a view
+    /// there would let the destructor release an object another holder keeps.
     fn is_viewable(&self, ty: &HirType) -> bool {
-        ty.is_dynamic_array() || matches!(ty, HirType::User(id) if self.enum_types.contains(id))
+        ty.is_scalar_buffer() || matches!(ty, HirType::User(id) if self.enum_types.contains(id))
     }
 
     /// `expr` leaves the function as its result. A leaf that is a bare field

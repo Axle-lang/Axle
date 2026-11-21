@@ -110,11 +110,16 @@ A call whose result is a primitive or `void` cannot carry a view and keeps nothi
 **A view held by a local.** `let raw = b.raw();` cannot outlive the function that
 binds it, so the buffer is at risk only while something stores a new one into the
 field. A whole field read straight into a local is the same view without the call,
-for a dynamic array (`let data = self.data;`, indexed in a hot loop) and for an enum
-(`let t = h.s`), as long as the holder is a name and not a temporary; such a view is
-also lost when the function may release its holder
-(`FieldWriters::may_release_a_holder`). Two facts decide, both gathered by the field
-walk:
+for a buffer of scalars (`let data = self.data;`, indexed in a hot loop) and for an
+enum (`let t = h.s`), as long as the holder is a name and not a temporary; such a
+view is also lost when the function may release its holder
+(`FieldWriters::may_release_a_holder`).
+
+A buffer whose slots hold objects is never a view. Its slots are released by the
+holder's destructor on the field's shared-slot proof, which sees the stores into the
+field and not a store through a local alias of its buffer (`let d = self.items;
+d[0] = other.obj;`), so the alias keeps the field disqualified. Two facts decide,
+both gathered by the field walk:
 
 - *How the local is read.* Indexing it (`raw[i]`, as a read or a write), its
   length and iterating it (`for (x of raw)`) keep the view in place. Any other

@@ -105,3 +105,36 @@ fn main() : i32 { return 0; }
 "
     ));
 }
+
+/// A class whose array field holds objects, with the method that replaces it.
+const BAG: &str = "class Node {
+    pub v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+class Bag {
+    pub(file) items : Node[];
+    constructor(size : i64) { self.items = new Node[size]; }
+    pub fn grow(mut self, size : i64) : void {
+        self.items = new Node[size];
+    }
+}
+";
+
+/// A view of a buffer of objects stays an alias: the slots' owner proof does
+/// not see a store through the local, so the field keeps no release.
+#[test]
+fn test_array_view_of_objects_drops_the_displaced_release() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{BAG}fn first(b : Bag) : i64 {{
+    let items : Node[] = b.items;
+    return items.length;
+}}
+fn main() : i32 {{
+    let mut b : Bag = new Bag(2);
+    b.grow(4);
+    return 0;
+}}
+"
+    ));
+    assert!(!grow_releases_the_displaced_buffer(&program));
+}

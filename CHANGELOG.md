@@ -94,11 +94,12 @@ under **Breaking**.
 - **A list built as `head = new Cell(t, head)` is released.** A function that accumulated a list
   that way and returned it handed its caller a list nobody released, element by element.
 
-- **Reading an array field into a local no longer leaks the field's buffers.** A method that
-  wrote `let data = self.data;` and only indexed `data` made the field count as shared across the
-  whole program: every buffer a later store replaced, and the last one at teardown, was never
-  released. Such a local is a view while it is read in place and nothing stores into the field
-  under it.
+- **Reading an array field of numbers into a local no longer leaks the field's buffers.** A
+  method that wrote `let data = self.data;` and only indexed `data` made the field count as shared
+  across the whole program: every buffer a later store replaced, and the last one at teardown,
+  was never released. Such a local is a view while it is read in place and nothing stores into
+  the field under it. An array of objects read that way still keeps its buffers, a leak rather
+  than a second release.
 
 - **A call result read through a field releases the result in more places.** `got += make().tag`,
   `h.tag = make().tag` and a struct result that owns a buffer (`makeSB(k).n`) released nothing the
