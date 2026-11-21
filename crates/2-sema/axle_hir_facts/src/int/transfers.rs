@@ -84,6 +84,13 @@ pub fn bit_binary(
     r: Interval,
     self_ty_range: Option<Interval>,
 ) -> Interval {
+    // The language takes a shift count modulo the width of the shifted value, so
+    // a count past the width is a smaller one, not a larger shift. Without the
+    // width, any count is possible.
+    let shift_count = match b.lhs.ty.int_kind() {
+        Some(kind) => r.shift_count_in(kind),
+        None => Interval::top(),
+    };
     match b.op {
         // Bounded by whichever operand is provably non-negative — the mask need
         // not be a constant, and an unknown or negative *other* operand does not
@@ -95,12 +102,12 @@ pub fn bit_binary(
         BitOp::Xor => l.bitxor(r),
         // `x << k` is a multiply by `2^k`, which wraps: confined to the result
         // type like the other three multiplying operators.
-        BitOp::Shl => fit_or_top(l.shl_by(r), self_ty_range),
+        BitOp::Shl => fit_or_top(l.shl_by(shift_count), self_ty_range),
         // A right shift only shrinks a magnitude, so it needs no confinement.
         // The logical form is the arithmetic one only above zero, and
         // `ushr_by` refuses an operand that is not provably non-negative.
-        BitOp::Shr => l.shr_by(r),
-        BitOp::Ushr => l.ushr_by(r),
+        BitOp::Shr => l.shr_by(shift_count),
+        BitOp::Ushr => l.ushr_by(shift_count),
     }
 }
 

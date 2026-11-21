@@ -84,6 +84,11 @@ impl Interval {
     /// give `[0, 44]`, which excludes the perfectly reachable `100`. Only a
     /// singleton could be wrapped soundly, and the caller that wants that
     /// asks [`IntKind::wrap`] directly.
+    ///
+    /// Answers ⊤, not the window, and keeps ⊥ as ⊥, unlike [`Interval::stored_in`]:
+    /// this is a computed *result* whose caller may know no window at all, so it
+    /// claims nothing; a stored cell is always read back through its type, which
+    /// makes the window the sound and tighter reading.
     pub fn fit_in(self, kind: IntKind) -> Self {
         if self.le(Interval::of_kind(kind)) {
             self
@@ -113,6 +118,7 @@ impl Interval {
     }
 
     /// `true` when every value is `>= 0` (`lo >= 0`). ⊥ is vacuously true.
+    #[must_use]
     pub fn is_nonneg(self) -> bool {
         match self {
             Interval::Empty => true,
@@ -129,6 +135,7 @@ impl Interval {
     /// non-negativity asks this, while a rule merely testing emptiness asks
     /// [`Self::is_empty`]. Raising a bound on the vacuous reading produces an
     /// interval *above* the input, i.e. a widening that shrinks.
+    #[must_use]
     pub fn proves_nonneg(self) -> bool {
         !self.is_empty() && self.is_nonneg()
     }
@@ -143,6 +150,7 @@ impl Interval {
 
     /// `true` when `0` is provably **not** in the set (`lo > 0` or `hi < 0`),
     /// so a divisor drawn from it can never be zero. ⊥ excludes everything.
+    #[must_use]
     pub fn excludes_zero(self) -> bool {
         match self {
             Interval::Empty => true,
@@ -152,6 +160,7 @@ impl Interval {
 
     /// `true` when `-1` is provably **not** in the set, so a signed `/`/`%`
     /// by a value drawn from it can never hit the `INT_MIN / -1` overflow.
+    #[must_use]
     pub fn excludes_neg_one(self) -> bool {
         match self {
             Interval::Empty => true,
@@ -161,6 +170,7 @@ impl Interval {
 
     /// `true` when this set is entirely contained in `[0, len)` — i.e. a
     /// valid index into an array of length `len`. ⊥ is vacuously in bounds.
+    #[must_use]
     pub fn fits_index(self, len: i128) -> bool {
         match self {
             Interval::Empty => true,
@@ -294,6 +304,16 @@ fn sat_mul(x: i128, y: i128) -> i128 {
         return if neg { NEG_INF } else { POS_INF };
     }
     x.saturating_mul(y)
+}
+
+/// The largest remainder magnitude a divisor in `[lo, hi]` allows: one below
+/// its largest magnitude, unbounded when that is, and unbounded for a divisor of
+/// exactly zero (which has no remainder to bound).
+fn max_remainder(lo: i128, hi: i128) -> i128 {
+    match mag_bound(lo, hi) {
+        0 | POS_INF => POS_INF,
+        magnitude => magnitude - 1,
+    }
 }
 
 /// The largest magnitude `|x|` any `x ∈ [lo, hi]` can take, saturating an

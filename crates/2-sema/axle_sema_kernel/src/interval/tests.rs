@@ -986,6 +986,43 @@ fn test_rem_by_a_zero_constant_does_not_route_to_the_constant_remainder() {
     );
 }
 
+#[test]
+fn test_shift_count_beyond_the_width_is_reduced_modulo_the_width() {
+    // Reddens when a count is used raw: `127i8 >> 9` is `127 >> 1 = 63` under the
+    // modular rule, and the raw count 9 answers `0`, which excludes it.
+    let value = Interval::constant(127);
+    let count = Interval::constant(9).shift_count_in(IntKind::I8);
+    assert_eq!(count, Interval::constant(1));
+    let shifted = value.shr_by(count);
+    assert!(shifted.le(Interval::constant(63)) && Interval::constant(63).le(shifted));
+    let unsigned = value.ushr_by(count);
+    assert_eq!(unsigned, Interval::constant(63));
+}
+
+#[test]
+fn test_shift_count_range_that_wraps_or_is_unbounded_covers_every_count() {
+    let every = Interval::range(0, 7);
+    assert_eq!(Interval::range(7, 9).shift_count_in(IntKind::I8), every);
+    assert_eq!(Interval::range(0, 100).shift_count_in(IntKind::I8), every);
+    assert_eq!(Interval::range(-1, 0).shift_count_in(IntKind::I8), every);
+    assert_eq!(
+        Interval::range(0, POS_INF).shift_count_in(IntKind::I8),
+        every
+    );
+    assert_eq!(
+        Interval::range(NEG_INF, 0).shift_count_in(IntKind::U8),
+        every
+    );
+    assert_eq!(
+        Interval::range(10, 12).shift_count_in(IntKind::U8),
+        Interval::range(2, 4)
+    );
+    assert_eq!(
+        Interval::empty().shift_count_in(IntKind::I8),
+        Interval::empty()
+    );
+}
+
 /// Soundness of a branch-narrowing: it never widens `self`, and it drops no
 /// concrete `x ∈ self` that satisfies `rel(x, y)` for some `y ∈ bound`.
 fn assert_narrow_sound(

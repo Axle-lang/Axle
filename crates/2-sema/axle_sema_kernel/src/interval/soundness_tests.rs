@@ -360,14 +360,52 @@ fn test_rem_by_is_monotone_in_the_dividend_and_deliberately_not_in_the_divisor()
             }
         }
     }
+    // The remainder is below both the divisor and the dividend, so the smaller
+    // of the two bounds it; a zero divisor leaves only the dividend's bound.
     let dividend = Interval::range(0, 10);
     assert_eq!(
         dividend.rem_by(Interval::constant(100)),
-        Interval::range(0, 99)
+        Interval::range(0, 10)
     );
     assert_eq!(
         dividend.rem_by(Interval::range(100, 101)),
         Interval::range(0, 10)
+    );
+    let wide = Interval::range(0, 200);
+    assert_eq!(wide.rem_by(Interval::constant(100)), Interval::range(0, 99));
+    assert_eq!(
+        wide.rem_by(Interval::range(100, 101)),
+        Interval::range(0, 100)
+    );
+}
+
+#[test]
+fn test_rem_const_of_a_small_dividend_is_capped_by_the_dividend() {
+    // Reddens when the bound is `[0, |c| - 1]` whatever the dividend: `[0, 5] % 10`
+    // is `[0, 5]`, and the wider answer loses a proof the dividend alone gave.
+    assert_eq!(Interval::range(0, 5).rem_const(10), Interval::range(0, 5));
+    assert_eq!(Interval::range(0, 50).rem_const(10), Interval::range(0, 9));
+}
+
+#[test]
+fn test_rem_by_a_variable_divisor_bounds_a_possibly_negative_dividend() {
+    // Reddens when a possibly-negative dividend over a variable divisor is ⊤: the
+    // remainder is below the largest divisor magnitude and the dividend's own.
+    assert_eq!(
+        Interval::range(-100, 100).rem_by(Interval::range(2, 5)),
+        Interval::range(-4, 4)
+    );
+    assert_eq!(
+        Interval::range(-100, 100).rem_by(Interval::range(-7, -2)),
+        Interval::range(-6, 6)
+    );
+    assert_eq!(
+        Interval::range(-100, -1).rem_by(Interval::range(2, 5)),
+        Interval::range(-4, 0)
+    );
+    assert_eq!(
+        Interval::range(-3, 100).rem_by(Interval::range(2, 50)),
+        Interval::range(-3, 49)
     );
 }
 
