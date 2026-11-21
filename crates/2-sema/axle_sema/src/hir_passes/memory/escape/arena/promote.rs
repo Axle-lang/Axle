@@ -18,16 +18,66 @@ use axle_hir::{
 use super::super::owned_util::ClassTeardowns;
 use super::frame_escape::EscapeRoute;
 
-/// File the arena's verdict for the allocation at `node`.
-fn note(node: HirNodeId, outcome: Outcome, detail: String) {
-    record(move || Decision {
-        pass: "escape_promote",
-        function: None,
-        node: Some(node),
-        subject: Subject::AllocationTier,
-        outcome,
-        detail,
-    });
+/// What the arena decided for one allocation site.
+#[derive(Clone, Copy)]
+enum ArenaVerdict {
+    /// Taken, with the class's destructor registered for the rewind or not.
+    Taken(SiteFinalizer),
+    /// Refused: the value escapes the frame by this route.
+    Escapes(EscapeRoute),
+    /// Refused: a stdlib handle class has no storage to place.
+    HandleClass,
+    /// Refused: the class's teardown acts and no destructor is named for it.
+    TeardownUnnamed,
+}
+
+/// Whether a taken site registers a destructor for the rewind.
+#[derive(Clone, Copy)]
+enum SiteFinalizer {
+    Registered,
+    NotNeeded,
+}
+
+impl ArenaVerdict {
+    fn outcome(self) -> Outcome {
+        match self {
+            ArenaVerdict::Taken(_) => Outcome::Applied(Reason::ScopeEscapeOnly),
+            ArenaVerdict::Escapes(_) => Outcome::Declined(Blocker::EscapesFrame),
+            ArenaVerdict::HandleClass => Outcome::Declined(Blocker::HandleClassHasNoStorage),
+            ArenaVerdict::TeardownUnnamed => Outcome::Declined(Blocker::TeardownHasNoDestructor),
+        }
+    }
+
+    fn detail(self) -> String {
+        match self {
+            ArenaVerdict::Taken(SiteFinalizer::Registered) => {
+                "the arena takes it, with its destructor registered for the rewind".to_string()
+            }
+            ArenaVerdict::Taken(SiteFinalizer::NotNeeded) => {
+                "the arena takes it: the rewind reclaims everything it owns".to_string()
+            }
+            ArenaVerdict::Escapes(route) => format!("the arena refuses it: {}", route.detail()),
+            ArenaVerdict::HandleClass => {
+                "the arena refuses it: a handle class has no storage".to_string()
+            }
+            ArenaVerdict::TeardownUnnamed => {
+                "the arena refuses it: its teardown has no destructor to register".to_string()
+            }
+        }
+    }
+
+    /// File this verdict for the allocation at `node`. Nothing is built unless
+    /// a recorder is live.
+    fn file(self, node: HirNodeId) {
+        record(move || Decision {
+            pass: "escape_promote",
+            function: None,
+            node: Some(node),
+            subject: Subject::AllocationTier,
+            outcome: self.outcome(),
+            detail: self.detail(),
+        });
+    }
 }
 
 /// What the arena owes the objects an allocation site's class holds.
@@ -98,38 +148,21 @@ impl ArenaPromoter<'_> {
         // A frame-escaping value may be read after the rewind, and a stdlib
         // handle is an `i64` registry handle, not a real struct.
         if let Some(route) = self.frame_escaped.get(&expr.id) {
-            let detail = format!("the arena refuses it: {}", route.detail());
-            return note(expr.id, Outcome::Declined(Blocker::EscapesFrame), detail);
+            return ArenaVerdict::Escapes(*route).file(expr.id);
         }
         if self.stdlib_handle_classes.contains(&class) {
-            let detail = "the arena refuses it: a handle class has no storage".to_string();
-            return note(
-                expr.id,
-                Outcome::Declined(Blocker::HandleClassHasNoStorage),
-                detail,
-            );
+            return ArenaVerdict::HandleClass.file(expr.id);
         }
         let finalizer = match self.teardown_for(class, role) {
             SiteTeardown::Nothing => None,
             SiteTeardown::Register(dtor) => Some(dtor),
-            SiteTeardown::KeepHeap => {
-                let detail = "the arena refuses it: its teardown has no destructor to register";
-                return note(
-                    expr.id,
-                    Outcome::Declined(Blocker::TeardownHasNoDestructor),
-                    detail.to_string(),
-                );
-            }
+            SiteTeardown::KeepHeap => return ArenaVerdict::TeardownUnnamed.file(expr.id),
         };
-        let detail = match finalizer {
-            Some(_) => "the arena takes it, with its destructor registered for the rewind",
-            None => "the arena takes it: the rewind reclaims everything it owns",
+        let registered = match finalizer {
+            Some(_) => SiteFinalizer::Registered,
+            None => SiteFinalizer::NotNeeded,
         };
-        note(
-            expr.id,
-            Outcome::Applied(Reason::ScopeEscapeOnly),
-            detail.to_string(),
-        );
+        ArenaVerdict::Taken(registered).file(expr.id);
 
         let old = mem::replace(&mut expr.kind, HirExprKind::Error);
         if let HirExprKind::HeapAlloc(HirAllocation {
