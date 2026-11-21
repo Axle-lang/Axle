@@ -9,6 +9,7 @@
 //! converged state; [`width_stamp`] projects the width witness onto the narrowing
 //! casts it justifies.
 
+pub(crate) mod call_site_verdicts;
 pub(crate) mod flow;
 mod guarded_steps;
 pub(crate) mod merge;

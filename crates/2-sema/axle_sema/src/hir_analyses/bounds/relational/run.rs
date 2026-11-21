@@ -16,10 +16,11 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::{FunctionId, HirNodeId, HirProgram, TypeId};
+use axle_hir::{FunctionId, HirProgram, TypeId};
 
 use super::container::grow::{grow_helpers, GrowHelper};
-use super::dataflow::read_solved::{solve, InterfaceFacts, SolveOutcome};
+use super::dataflow::call_site_verdicts::CallSiteVerdicts;
+use super::dataflow::read_solved::{solve, SolveOutcome};
 use super::dataflow::units::{Tier, UnitSources};
 use super::dataflow::width_stamp;
 use super::graph::field_barrier::WriteFacts;
@@ -170,9 +171,9 @@ impl RelationalInputs {
 /// published and stamped.
 #[derive(Default)]
 struct Findings {
-    discharged_faults: HashSet<HirNodeId>,
-    width_fit_casts: HashSet<HirNodeId>,
-    interface_facts: InterfaceFacts,
+    /// Every visit of every call node, folded so a node keeps only what all
+    /// of its visits prove.
+    call_sites: CallSiteVerdicts,
     /// Per function, the access sequence numbers whose bounds check is elided.
     elisions: HashMap<FunctionId, HashSet<usize>>,
 }
@@ -180,9 +181,7 @@ struct Findings {
 impl Findings {
     /// Fold one whole-program unit's outcome into the tables the consumers read.
     fn absorb(&mut self, function: FunctionId, outcome: SolveOutcome) {
-        self.discharged_faults.extend(outcome.discharged);
-        self.width_fit_casts.extend(outcome.width_fit);
-        self.interface_facts.extend(outcome.facts);
+        self.call_sites.absorb(outcome.call_sites);
         self.record_elisions(function, outcome.elide);
     }
 
@@ -200,9 +199,10 @@ impl Findings {
     /// the callee's canonical interface keys; the interprocedural tier reads it and
     /// therefore never re-runs the forward dataflow.
     fn publish(&mut self, program: &mut HirProgram) {
-        width_stamp::stamp(program, &self.width_fit_casts);
-        program.set_discharged_faults(mem::take(&mut self.discharged_faults));
-        program.set_call_interface_facts(mem::take(&mut self.interface_facts));
+        let call_sites = mem::take(&mut self.call_sites);
+        width_stamp::stamp(program, &call_sites.width_fit());
+        program.set_discharged_faults(call_sites.discharged());
+        program.set_call_interface_facts(call_sites.interface_facts());
     }
 
     /// Stamp the elisions — the only mutable walk, and the only place the real

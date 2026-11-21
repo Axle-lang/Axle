@@ -507,6 +507,15 @@ each compile and not serialised. The field is named for the general mechanism,
 not for container accessors: any callee that faults only under a relational guard
 qualifies.
 
+**A node is discharged only when every visit proves it.** A call in a `for`
+update is reached on the latch and on every `continue`, each with its own state,
+and the retargeted call serves all of them. `dataflow::call_site_verdicts`
+files each reached visit and publishes a node only if no visit kept the fault;
+the width witness follows the same rule, and the interface facts of a node are
+the meet of its visits' stores (`relational::intersect`), so the callee assumes
+only what every caller path proves. Nothing is filed under the shared synthetic
+node id. Guarded by `test_call_site_verdicts_*`.
+
 `guard::discharged` treats a node in the set as a complete upper and lower proof,
 and retargets the call to the raw access. Sema stamps the fact and the consumer
 reads it (CONV-001). It never re-derives the dataflow.
