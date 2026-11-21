@@ -519,9 +519,10 @@ mod tests {
 
     #[test]
     fn test_no_idom_sentinel_is_outside_every_representable_dense_index() {
-        // The sentinel is only a sentinel while no node can wear it: a graph
-        // large enough to number a node `usize::MAX` cannot be allocated, since
-        // each node costs at least one byte of predecessor list.
-        assert_eq!(defaults::NO_IDOM, usize::MAX);
+        // A `Vec` never holds more than `isize::MAX` elements, so every dense
+        // index a graph can mint lies below the sentinel. Reddens if the
+        // sentinel is moved into the range an allocation can reach.
+        let largest_dense_index = usize::try_from(isize::MAX).unwrap_or(usize::MAX);
+        assert!(defaults::NO_IDOM > largest_dense_index);
     }
 }

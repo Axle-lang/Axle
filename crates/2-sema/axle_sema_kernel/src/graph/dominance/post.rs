@@ -84,6 +84,7 @@ impl PostDomTree {
     }
 
     /// `true` when every path from `b` to an exit passes through `a`. Reflexive.
+    #[must_use = "dropping the verdict discards whether the post-dominance holds"]
     pub fn post_dominates(&self, a: BlockId, b: BlockId) -> bool {
         if a.index() >= self.virtual_exit || b.index() >= self.virtual_exit {
             return false;
@@ -93,6 +94,7 @@ impl PostDomTree {
 
     /// `true` when some exit is reachable from `b`. A block for which this is
     /// `false` runs forever or ends the process, and nothing post-dominates it.
+    #[must_use = "dropping the verdict discards whether an exit is reachable"]
     pub fn reaches_an_exit(&self, b: BlockId) -> bool {
         b.index() < self.virtual_exit && self.inner.reachable(b)
     }

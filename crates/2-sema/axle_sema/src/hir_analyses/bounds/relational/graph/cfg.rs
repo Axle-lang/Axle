@@ -199,11 +199,20 @@ impl<'a> Cfg<'a> {
         self.note_windows(body);
         let tail = self.build_block(body, Frontier::entry(), None);
         if self.mode.is_build() {
-            if let Some(b) = self.builder.as_mut() {
-                b.record_exits(&tail);
-            }
+            self.record_exits(&tail);
             self.finish();
         }
+    }
+
+    /// Record the body's fallthrough as its exits. A tail the builder refuses
+    /// names a node it never minted, so the function is bailed on, as for any
+    /// other shape the builder refuses.
+    fn record_exits(&mut self, tail: &Frontier) {
+        let refused = match self.builder.as_mut() {
+            Some(builder) => builder.record_exits(tail).is_err(),
+            None => false,
+        };
+        self.bailed |= refused;
     }
 
     /// Record that `edge` holds with upper bound `limit` on every path.

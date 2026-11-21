@@ -44,6 +44,10 @@ pub struct Frontier {
     nodes: Vec<usize>,
     /// Whether any path arrives here. `false` is dead code.
     reached: bool,
+    /// Whether control also arrives from outside the graph. Survives a union, so
+    /// a join of the entry and a node still seeds a must-analysis with the entry
+    /// facts.
+    from_entry: bool,
 }
 
 impl Default for Frontier {
@@ -59,12 +63,13 @@ impl Frontier {
     /// outside the graph, so there is no predecessor node to name.
     ///
     /// A node pushed from this frontier has an empty predecessor list, which is
-    /// exactly what [`crate::dataflow::forward_dataflow`] reads as "seed this
+    /// exactly what [`crate::dataflow::forward_dataflow_widened`] reads as "seed this
     /// node with the entry state".
     pub fn entry() -> Self {
         Frontier {
             nodes: Vec::new(),
             reached: true,
+            from_entry: true,
         }
     }
 
@@ -74,6 +79,7 @@ impl Frontier {
         Frontier {
             nodes: Vec::new(),
             reached: false,
+            from_entry: false,
         }
     }
 
@@ -82,6 +88,7 @@ impl Frontier {
         Frontier {
             nodes: vec![node],
             reached: true,
+            from_entry: false,
         }
     }
 
@@ -94,15 +101,27 @@ impl Frontier {
     pub fn union(parts: &[Frontier]) -> Self {
         let mut nodes: Vec<usize> = Vec::new();
         let mut reached = false;
+        let mut from_entry = false;
         for part in parts {
             reached |= part.reached;
+            from_entry |= part.from_entry;
             for &n in &part.nodes {
                 if !nodes.contains(&n) {
                     nodes.push(n);
                 }
             }
         }
-        Frontier { nodes, reached }
+        Frontier {
+            nodes,
+            reached,
+            from_entry,
+        }
+    }
+
+    /// Whether control arrives from outside the graph on some path into this
+    /// frontier, even when it also names nodes.
+    pub fn arrives_from_entry(&self) -> bool {
+        self.from_entry
     }
 
     /// `true` when no path arrives here — the caller's cue that the construct
@@ -163,6 +182,16 @@ mod tests {
         let u = Frontier::union(&[Frontier::dead(), Frontier::at(7)]);
         assert_eq!(u.nodes(), &[7]);
         assert!(!u.is_dead());
+    }
+
+    /// Reddens if `union` drops the entry arrival: the merged frontier would
+    /// report no entry and a join minted from it would not be seeded.
+    #[test]
+    fn test_union_of_the_entry_and_a_node_keeps_the_entry_arrival() {
+        let u = Frontier::union(&[Frontier::entry(), Frontier::at(7)]);
+        assert_eq!(u.nodes(), &[7]);
+        assert!(u.arrives_from_entry());
+        assert!(!Frontier::union(&[Frontier::at(7)]).arrives_from_entry());
     }
 
     #[test]

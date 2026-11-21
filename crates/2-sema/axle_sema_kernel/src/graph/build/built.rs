@@ -33,7 +33,7 @@
 //! Language-agnostic (L0, R-09): node ids are bare `usize` and the payload `N`
 //! is a caller generic.
 
-use crate::graph::dominators::{BlockId, DomTree};
+use crate::graph::dominators::{invert, BlockId, DomTree};
 
 /// A finished control-flow graph: predecessor lists, per-node payloads, the
 /// terminating nodes, and the loop headers — all index-aligned or expressed as
@@ -88,6 +88,12 @@ impl<N> BuiltCfg<N> {
         self.nodes.len()
     }
 
+    /// The number of predecessor edges, counted with multiplicity — the figure a
+    /// worklist budget is derived from alongside [`node_count`](Self::node_count).
+    pub fn edge_count(&self) -> usize {
+        self.preds.iter().map(Vec::len).sum()
+    }
+
     /// The entry node, or `None` for an empty graph. It is node 0: the first
     /// construct of the body is the first thing the builder pushes.
     pub fn entry(&self) -> Option<BlockId> {
@@ -126,27 +132,24 @@ impl<N> BuiltCfg<N> {
     /// The per-node mask of [`seeds`](Self::seeds), for a solver that tests it
     /// once per node.
     pub fn entry_seeded(&self) -> Vec<bool> {
-        let mut mask = vec![false; self.nodes.len()];
-        for &s in &self.seeds {
-            if let Some(slot) = mask.get_mut(s) {
-                *slot = true;
-            }
-        }
-        mask
+        self.mask_of(&self.seeds)
     }
 
     /// The successor lists, materialised by transposing
     /// [`preds`](Self::preds).
     pub fn succ(&self) -> Vec<Vec<usize>> {
-        let mut succ = vec![Vec::new(); self.nodes.len()];
-        for (to, sources) in self.preds.iter().enumerate() {
-            for &from in sources {
-                if let Some(outs) = succ.get_mut(from) {
-                    outs.push(to);
-                }
+        invert(&self.preds, self.nodes.len())
+    }
+
+    /// The per-node mask that is `true` exactly at `members`.
+    fn mask_of(&self, members: &[usize]) -> Vec<bool> {
+        let mut mask = vec![false; self.nodes.len()];
+        for &member in members {
+            if let Some(slot) = mask.get_mut(member) {
+                *slot = true;
             }
         }
-        succ
+        mask
     }
 
     /// The widening points, as the per-node mask a widening solver takes: the
@@ -159,13 +162,7 @@ impl<N> BuiltCfg<N> {
     /// (never invent) a fact, but it loosens one that had already converged.
     /// Knowing which nodes are headers costs nothing and gives up nothing.
     pub fn widen_at(&self) -> Vec<bool> {
-        let mut mask = vec![false; self.nodes.len()];
-        for &h in &self.headers {
-            if let Some(slot) = mask.get_mut(h) {
-                *slot = true;
-            }
-        }
-        mask
+        self.mask_of(&self.headers)
     }
 
     /// The dominator tree rooted at `entry`. Built on demand — a caller that

@@ -186,9 +186,10 @@ impl<N> StructuredCfg<N> {
 
     /// Leave the innermost loop, returning its frame (`None` outside any loop).
     ///
-    /// Call this **after** the body is built and **before**
-    /// [`close_loop`](Self::close_loop) wires the back edge, so a jump inside a
-    /// nested construct built later cannot target a loop that has ended.
+    /// Call this **after** the body is built, so a jump inside a nested
+    /// construct built later cannot target a loop that has ended, and after
+    /// [`close_loop`](Self::close_loop) wires the back edge, so a refused back
+    /// edge leaves the frame of the loop it could not close in place.
     pub fn close_frame(&mut self) -> Option<LoopFrame> {
         self.loops.pop()
     }
@@ -264,10 +265,18 @@ impl<N> StructuredCfg<N> {
 
     /// Record every node in `frontier` as a terminating node — the shape a
     /// builder uses for the whole body's fallthrough tail.
-    pub fn record_exits(&mut self, frontier: &[usize]) {
+    ///
+    /// # Errors
+    /// [`CfgError::PredOutOfRange`] when a node of `frontier` has not been
+    /// pushed. Validated before anything is recorded, so a refusal leaves the
+    /// exit set as it was: an exit naming no node would hand a postcondition
+    /// check a block that does not exist.
+    pub fn record_exits(&mut self, frontier: &[usize]) -> Result<(), CfgError> {
+        self.check_sources(frontier)?;
         for &n in frontier {
             self.record_exit(n);
         }
+        Ok(())
     }
 
     /// The terminating nodes, in the order first recorded. A postcondition
@@ -276,7 +285,7 @@ impl<N> StructuredCfg<N> {
         &self.exits
     }
 
-    /// The predecessor lists, ready to feed [`crate::dataflow::forward_dataflow`].
+    /// The predecessor lists, ready to feed [`crate::dataflow::forward_dataflow_widened`].
     pub fn preds(&self) -> &[Vec<usize>] {
         self.graph.preds()
     }
@@ -521,8 +530,24 @@ mod tests {
         cfg.record_exit(b);
         cfg.record_exit(a);
         cfg.record_exit(b); // duplicate
-        cfg.record_exits(&[c, a]);
+        assert_eq!(cfg.record_exits(&[c, a]), Ok(()));
         assert_eq!(cfg.exits(), &[b, a, c], "first-seen order, deduplicated");
+    }
+
+    /// Reddens if an unpushed node reaches the exit set (the old behaviour
+    /// recorded it) or if the in-range half is recorded before the refusal.
+    #[test]
+    fn test_record_exits_with_an_unpushed_node_is_refused_and_records_nothing() {
+        let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
+        let a = cfg.push("tail", &[]).expect("no predecessors");
+        assert_eq!(
+            cfg.record_exits(&[a, 99]),
+            Err(CfgError::PredOutOfRange {
+                pred: 99,
+                node_count: 1
+            })
+        );
+        assert!(cfg.exits().is_empty(), "the in-range node was not kept");
     }
 
     #[test]

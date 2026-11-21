@@ -119,8 +119,12 @@ impl<D: Descend> Descent<'_, D> {
             return None;
         }
         let mut builder = self.builder;
-        builder.record_exits(&tail);
-        Some(builder.finish())
+        // A tail the builder refuses names a node it never minted: the walk
+        // went wrong, and a graph missing an exit proves nothing.
+        match builder.record_exits(&tail) {
+            Ok(()) => Some(builder.finish()),
+            Err(_) => None,
+        }
     }
 
     fn bail(&mut self) -> Frontier {
