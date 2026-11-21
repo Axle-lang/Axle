@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{ArgHandover, HirFunction, HirLValue, HirNodeId, LocalId};
+use axle_hir::{ArgHandover, HirFunction, HirNodeId, LocalId};
 use axle_sema_kernel::ownership::decide::{DepartureKind, LeakReason};
 
 use super::sole_use_temps::SoleUseTemps;
@@ -165,6 +165,9 @@ impl InPlace {
 
 /// The departure a launch's handover of an argument the frame gives up is: the
 /// task releases it, or nothing does because the handle is left open.
+///
+/// Only a handover [`ArgHandover::frame_gives_up`] holds is a launch; the
+/// others leave the value with the frame, and the caller asks first.
 pub(super) fn handed_over_kind(handover: &ArgHandover) -> DepartureKind<HirNodeId> {
     match handover {
         ArgHandover::Abandoned => DepartureKind::Leaks {
@@ -177,23 +180,13 @@ pub(super) fn handed_over_kind(handover: &ArgHandover) -> DepartureKind<HirNodeI
     }
 }
 
-/// The departure a store into `target` is: an array slot is a container, every
-/// other place an outliving value is written through is a field.
-pub(super) fn stored_into_kind(target: &HirLValue) -> DepartureKind<HirNodeId> {
-    match target {
-        HirLValue::Index { .. } => DepartureKind::Container,
-        HirLValue::Field { .. }
-        | HirLValue::Deref(_)
-        | HirLValue::Local(_)
-        | HirLValue::Param(_)
-        | HirLValue::Error => DepartureKind::Field,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind};
+    use axle_hir::{
+        HirBlock, HirConditional, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType,
+        HirVariableDecl,
+    };
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{
@@ -382,6 +375,71 @@ fn fail() : void ! Bad {
 
     /// Built by hand: the pass lowers a `drop` once it has read it, so an
     /// analysed program no longer holds the statement this reads.
+    /// `c ? local : local`, under an id no minter issued: what a synthesised
+    /// branch carries.
+    fn synthetic_branch_of(local: LocalId) -> HirExpr {
+        let span = Span::new(0, 1);
+        let cond = HirExpr::new(
+            HirNodeId::new(50),
+            span,
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let branch = HirConditional {
+            cond: Box::new(cond),
+            then_expr: Box::new(local_operand(local.0)),
+            else_expr: Box::new(local_operand(local.0)),
+        };
+        HirExpr::new(
+            HirNodeId::SYNTHETIC,
+            span,
+            local_operand(local.0).ty,
+            HirExprKind::Ternary(branch),
+        )
+    }
+
+    /// Two synthesised branches share their id: the one bound to a name and
+    /// the one returned. The returned one's arms leave the frame; read through
+    /// the first branch's position they would be written into its name, and
+    /// the frame would release a value it hands its caller.
+    #[test]
+    fn test_departure_kinds_two_synthesised_branches_keep_their_own_positions() {
+        const BOUND: LocalId = LocalId::new(4);
+        const RETURNED: LocalId = LocalId::new(5);
+        const BINDING: LocalId = LocalId::new(6);
+        let program = tests::analyze_code_uninlined("fn scenario() : void {}");
+        let span = Span::new(0, 1);
+        let bound = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: BINDING,
+                name: "binding".to_string(),
+                ty: local_operand(BOUND.0).ty,
+                init: Some(synthetic_branch_of(BOUND)),
+                mutability: Default::default(),
+            }),
+            span,
+        );
+        let returned = HirStmt::new(
+            HirStmtKind::Return(Some(synthetic_branch_of(RETURNED))),
+            span,
+        );
+        let f = HirFunction {
+            body: HirBlock::new(vec![bound, returned], span),
+            ..Default::default()
+        };
+        let recorded = with_program_tables(&program, |tables| {
+            let temps = tables.sole_use_temps(&f);
+            let positions = ValuePositions::of(&f, tables.position_facts(), &temps);
+            DepartureKinds::of(&positions)
+        });
+        assert_eq!(
+            recorded.recorded(RETURNED),
+            RecordedDepartures::One(DepartureKind::HandedOn),
+            "the returned branch's arms leave by the return, whatever id the branch carries"
+        );
+        assert_eq!(recorded.recorded(BOUND), RecordedDepartures::Unrecorded);
+    }
+
     #[test]
     fn test_departure_kinds_a_dropped_local_is_dropped() {
         let program = tests::analyze_code_uninlined("fn scenario() : void {}");

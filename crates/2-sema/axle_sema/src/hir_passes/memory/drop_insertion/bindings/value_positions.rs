@@ -14,8 +14,14 @@
 //! not take over. Every other expression gives its operands no position, and an
 //! operand with none states no departure.
 //!
+//! The walk keys what it has placed by the node's address, never by its id:
+//! every node no minter issued carries `HirNodeId::SYNTHETIC`, so two of them
+//! would share one entry, and a branch would hand its arms the position of an
+//! unrelated node read earlier. Only the answer it exports, read by id once the
+//! walk is over, is keyed by id, and holds only ids that name one node.
+//!
 //! Entry: the untouched body. Exit: the position of every node one was read
-//! for, and the position of every local read at one.
+//! for whose id names it alone, and the position of every local read at one.
 
 use std::collections::{HashMap, HashSet};
 use std::ptr;
@@ -29,7 +35,7 @@ use axle_hir_facts::ownership::reclaim::field_value_is_fresh;
 use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::call_moves::CallMoves;
-use super::departure_kinds::{handed_over_kind, stored_into_kind};
+use super::departure_kinds::handed_over_kind;
 use super::sole_use_temps::{LiteralSources, SoleUseTemps};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -78,6 +84,7 @@ impl ValuePositions {
                 callees: facts.results,
             },
             positions: Self::default(),
+            placed: HashMap::new(),
             launched_calls: HashSet::new(),
         };
         if f.body_yields_value() {
@@ -90,7 +97,7 @@ impl ValuePositions {
     }
 
     /// Where the value of the node `id` goes, `None` when no position read
-    /// names it.
+    /// names it, or when `id` names no single node.
     pub(in super::super) fn at(&self, id: HirNodeId) -> Option<&ValuePosition> {
         self.by_node.get(&id)
     }
@@ -108,9 +115,13 @@ struct PositionScan<'a> {
     /// What decides which fields a struct literal takes over.
     literals: LiteralSources<'a>,
     positions: ValuePositions,
-    /// The calls a launch makes: their arguments go where the launch's
-    /// handover says, never where the call alone would send them.
-    launched_calls: HashSet<HirNodeId>,
+    /// The position of each node placed so far, by its address: the body is
+    /// not rewritten while the walk runs, so an address names one node where
+    /// an id may name several.
+    placed: HashMap<*const HirExpr, ValuePosition>,
+    /// The calls a launch makes, by address: their arguments go where the
+    /// launch's handover says, never where the call alone would send them.
+    launched_calls: HashSet<*const HirExpr>,
 }
 
 impl PositionScan<'_> {
@@ -119,17 +130,21 @@ impl PositionScan<'_> {
     ///
     /// A node an enclosing reading already placed keeps that position: the
     /// outermost reading is where the value ends up. A local read is recorded
-    /// whatever its node, since two synthesised nodes may share an id.
+    /// at every reading, since each one is a place the value goes.
     fn place(&mut self, expr: &HirExpr, position: ValuePosition) {
         if let HirExprKind::Local(local) = expr.kind {
             self.positions
                 .local_departures
                 .push((local, position.clone()));
         }
-        if self.positions.by_node.contains_key(&expr.id) {
+        let at = ptr::from_ref(expr);
+        if self.placed.contains_key(&at) {
             return;
         }
-        self.positions.by_node.insert(expr.id, position.clone());
+        self.placed.insert(at, position.clone());
+        if expr.id.names_one_node() {
+            self.positions.by_node.insert(expr.id, position.clone());
+        }
         let named = expr.peel_transparent();
         if !ptr::eq(named, expr) {
             self.place(named, position);
@@ -150,7 +165,7 @@ impl PositionScan<'_> {
         let HirExprKind::Call(payload) = &call.kind else {
             return;
         };
-        if !self.launched_calls.contains(&call.id) {
+        if !self.launched_calls.contains(&ptr::from_ref(call)) {
             for (index, arg) in payload.args.iter().enumerate() {
                 if let Some(kind) = self.kept_argument_kind(call, index) {
                     self.place(arg, ValuePosition::Departs(kind));
@@ -277,8 +292,8 @@ impl HirVisit for PositionScan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        let here = self.positions.by_node.get(&expr.id).cloned();
-        let here = here.as_ref();
+        let recorded = self.placed.get(&ptr::from_ref(expr)).cloned();
+        let here = recorded.as_ref();
         match &expr.kind {
             HirExprKind::Cast(cast) => self.forward(&cast.expr, here),
             HirExprKind::Ternary(branch) => {
@@ -309,8 +324,13 @@ impl HirVisit for PositionScan<'_> {
                 let position = match &assign.target {
                     HirLValue::Local(local) => Some(ValuePosition::Local(*local)),
                     HirLValue::Param(_) => Some(ValuePosition::Param),
-                    HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => {
-                        Some(ValuePosition::Departs(stored_into_kind(&assign.target)))
+                    // An array slot is a container; every other place an
+                    // outliving value is written through is a field.
+                    HirLValue::Index { .. } => {
+                        Some(ValuePosition::Departs(DepartureKind::Container))
+                    }
+                    HirLValue::Field { .. } | HirLValue::Deref(_) => {
+                        Some(ValuePosition::Departs(DepartureKind::Field))
                     }
                     HirLValue::Error => None,
                 };
@@ -338,7 +358,8 @@ impl HirVisit for PositionScan<'_> {
                 self.place(inner, ValuePosition::Departs(DepartureKind::Counted));
             }
             HirExprKind::Spawn(spawn) => {
-                self.launched_calls.insert(spawn.call.id);
+                let launched: &HirExpr = &spawn.call;
+                self.launched_calls.insert(ptr::from_ref(launched));
                 self.place(&spawn.call, ValuePosition::Departs(DepartureKind::Launch));
                 for (index, arg) in spawn.launch_args().iter().enumerate() {
                     let handover = spawn.arg_handover(index);

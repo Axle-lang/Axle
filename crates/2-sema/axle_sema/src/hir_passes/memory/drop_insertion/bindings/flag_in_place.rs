@@ -85,7 +85,7 @@ impl Walker<'_> {
         };
         let mut marker = InPlaceMarker {
             walker: self,
-            spine,
+            spine: Spine { calls: spine },
         };
         marker.visit_stmt(stmt);
     }
@@ -99,7 +99,7 @@ impl Walker<'_> {
         let spine = self.call_moves.spine_calls(tail);
         let mut marker = InPlaceMarker {
             walker: self,
-            spine,
+            spine: Spine { calls: spine },
         };
         marker.visit_expr(tail);
     }
@@ -114,11 +114,30 @@ impl Walker<'_> {
     }
 }
 
+/// The calls `flag_moves_before` marks ahead of the statement.
+struct Spine {
+    calls: HashSet<HirNodeId>,
+}
+
+impl Spine {
+    /// `true` when `call` is one of them, so the mark ahead of the statement
+    /// already covers it.
+    ///
+    /// An id that names no single node answers `false`: every node no minter
+    /// issued shares it, so a call off the spine could pass for one on it. The
+    /// two errors are not alike. A spine call marked again sets a flag that is
+    /// already set; an off-spine call left unmarked keeps the flag down while
+    /// its callee takes the value, and the exit releases it a second time.
+    fn covers(&self, call: &HirExpr) -> bool {
+        call.id.names_one_node() && self.calls.contains(&call.id)
+    }
+}
+
 /// The mutable walk over one statement, nested blocks excluded.
 struct InPlaceMarker<'w, 'a> {
     walker: &'w mut Walker<'a>,
     /// The calls `flag_moves_before` already marks.
-    spine: HashSet<HirNodeId>,
+    spine: Spine,
 }
 
 impl HirVisitMut for InPlaceMarker<'_, '_> {
@@ -126,7 +145,7 @@ impl HirVisitMut for InPlaceMarker<'_, '_> {
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
-        if self.spine.contains(&expr.id) {
+        if self.spine.covers(expr) {
             return;
         }
         let flagged: Vec<(usize, LocalId)> = self
@@ -146,5 +165,51 @@ impl HirVisitMut for InPlaceMarker<'_, '_> {
             // The argument is cloned so the marked form can be built around it in place.
             *arg = self.walker.marked_argument(flag, arg.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirCallExpr, HirCallTarget, HirType};
+
+    use super::*;
+
+    /// The id of the call the mark ahead of the statement covers.
+    const SPINE_CALL: HirNodeId = HirNodeId::new(7);
+
+    fn call_with_id(id: HirNodeId) -> HirExpr {
+        HirExpr::new(
+            id,
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: vec![],
+                callee_span: Span::new(0, 1),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    #[test]
+    fn test_spine_covers_a_call_it_names() {
+        let spine = Spine {
+            calls: HashSet::from([SPINE_CALL]),
+        };
+        assert!(spine.covers(&call_with_id(SPINE_CALL)));
+        assert!(!spine.covers(&call_with_id(HirNodeId::new(8))));
+    }
+
+    #[test]
+    fn test_spine_never_covers_a_call_whose_id_names_no_single_node() {
+        let spine = Spine {
+            calls: HashSet::from([HirNodeId::SYNTHETIC, SPINE_CALL]),
+        };
+        assert!(
+            !spine.covers(&call_with_id(HirNodeId::SYNTHETIC)),
+            "a synthesised call off the spine would pass for the spine call sharing its id, \
+             and its argument would leave with the flag down"
+        );
     }
 }
