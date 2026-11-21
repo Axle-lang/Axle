@@ -6,19 +6,22 @@
 //! of it or after it inserted beside it.
 //!
 //! A site is refused, and the refusal filed against the call's node, when the
-//! call side fails [`Factory::admits`].
+//! call side fails [`Factory::passing`]: an argument that is neither copied nor
+//! bound once into a fresh name.
 
 use std::collections::HashMap;
 use std::mem;
 
+use axle_common::Mutability;
 use axle_hir::decision::{record, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
     splice_expr, splice_stmts, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt,
-    HirStmtKind, LocalId, LocalRename, MethodId, NodeIdAllocator, PositionalArgs, Reason, TypeId,
+    HirStmtKind, HirVariableDecl, LocalId, LocalRename, MethodId, NodeIdAllocator, PositionalArgs,
+    Reason, TypeId,
 };
 
-use super::shape::{BuiltObject, Factory, FactoryShape, ReturnedAllocation};
+use super::shape::{ArgumentPassing, BuiltObject, Factory, FactoryShape, ReturnedAllocation};
 use crate::hir_passes::LocalMinter;
 
 /// Rewrites `let x = f(args);` in place wherever `f` is a factory.
@@ -97,18 +100,17 @@ impl Splicer<'_> {
         };
         let factories = self.factories;
         let factory = factories.get(&self.callee_of(&call.target)?)?;
-        if !factory.admits(init.id, &call.args) {
-            return None;
-        }
-        let args = call.args.clone();
+        let passing = factory.passing(init.id, &call.args)?;
+        let (args, bound_args) = self.pass_arguments(&call.args, &passing);
         let frame = CallFrame {
             args: &args,
             receiver_at: factory.receiver_at,
         };
-        let (spliced, insertion) = match &factory.shape {
+        let (spliced, mut insertion) = match &factory.shape {
             FactoryShape::Returned(returned) => self.splice_returned(returned, &frame),
             FactoryShape::Built(built) => self.splice_built(built, &frame, bound),
         };
+        insertion.before.splice(0..0, bound_args);
         let node = init.id;
         record(move || Decision {
             pass: "factory_inline",
@@ -124,6 +126,51 @@ impl Splicer<'_> {
         init.id = spliced.id;
         init.kind = spliced.kind;
         Some(insertion)
+    }
+
+    /// The arguments the body is spliced over, and the bindings that evaluate
+    /// the [`ArgumentPassing::Bound`] ones once, in the call's order, ahead of
+    /// the body.
+    fn pass_arguments(
+        &mut self,
+        args: &[HirExpr],
+        passing: &[ArgumentPassing],
+    ) -> (Vec<HirExpr>, Vec<HirStmt>) {
+        let mut spliced_over = Vec::with_capacity(args.len());
+        let mut bindings = Vec::new();
+        for (arg, how) in args.iter().zip(passing) {
+            match how {
+                ArgumentPassing::Copied => spliced_over.push(arg.clone()),
+                ArgumentPassing::Bound => {
+                    let (binding, read) = self.bind_argument(arg);
+                    bindings.push(binding);
+                    spliced_over.push(read);
+                }
+            }
+        }
+        (spliced_over, bindings)
+    }
+
+    /// `let arg$N = <arg>;` in a fresh local of the caller, and a read of it.
+    fn bind_argument(&mut self, arg: &HirExpr) -> (HirStmt, HirExpr) {
+        let local = self
+            .minter
+            .fresh(|id| format!("arg${}", id.0), arg.ty.clone(), arg.span);
+        let binding = HirVariableDecl {
+            local,
+            name: format!("arg${}", local.0),
+            ty: arg.ty.clone(),
+            init: Some(arg.clone()),
+            mutability: Mutability::Immutable,
+        };
+        let read = HirExpr::new(
+            self.ids.fresh(),
+            arg.span,
+            arg.ty.clone(),
+            HirExprKind::Local(local),
+        );
+        let stmt = HirStmt::new(HirStmtKind::VariableDecl(binding), arg.span);
+        (stmt, read)
     }
 
     fn splice_returned(

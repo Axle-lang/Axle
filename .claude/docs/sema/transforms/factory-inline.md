@@ -111,7 +111,7 @@ enforced by the gate itself, in `hir_passes/dispatch/factory_inline/shape.rs`.
 
 ## The gate
 
-A site is spliced only when it is a `let x = f(duplicable args);` whose callee `f`
+A site is spliced only when it is a `let x = f(args);` whose callee `f`
 is named statically: a function, a class method resolved on the receiver's static
 type (Axle has no virtual table), or a static method. A call through a trait names
 no single body and is never spliced. The callee has one of two bodies.
@@ -147,11 +147,18 @@ Premises of the Built shape:
 | `out` appears only as a whole argument, and at a position `OwnershipFacts::lends_arg` answers for | The callee keeps nothing of it. A receiver counts like any other argument. |
 | Every other argument is relocatable and reads no local | The body declares no other local. |
 
-Two more conditions apply to the call site. Its arguments must be duplicable
-(`HirExpr::is_duplicable_operand`: a pure arithmetic tree, or a repeatable operand,
-which adds plain integer width changes), because the substitution copies each
-argument into every position the body reads it and drops it when the body reads
-none. And it must supply at least the callee's arity.
+Two more conditions apply to the call site. It must supply at least the callee's
+arity, and each argument must be passed one of two ways (`Factory::passing`):
+
+| Argument | Passed | Why it is safe |
+|---|---|---|
+| Duplicable (`HirExpr::is_duplicable_operand`: a pure arithmetic tree, or a repeatable operand, which adds plain integer width changes) | copied into every position the body reads it, dropped where it reads none | evaluating it again or not at all is invisible |
+| Relocatable (`HirExpr::is_relocatable_operand`: a name, a field down a chain of names, arithmetic) and holding a scalar or a class reference (`HirType::is_class_reference`) | evaluated once, ahead of the body, into a fresh caller local `arg$N` the body reads | it is what the call does with an argument; the read changes no order, and the name owes no release, since the object's owner keeps it |
+
+Any other argument (a call, an index, a struct value, a string) refuses the site.
+A receiver read through a field chain, `self.factory.at(x, y, z)`, is the shape the
+second row exists for: the body reads `self` twice, and a copy would read the chain
+twice.
 
 A call in any other position (an argument of another call, a receiver, a discarded
 statement, an initialiser that is not a `let`) is not spliced: the object needs a

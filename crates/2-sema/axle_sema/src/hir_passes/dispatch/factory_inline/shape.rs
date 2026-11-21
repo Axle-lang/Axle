@@ -131,29 +131,66 @@ impl Factory {
         })
     }
 
-    /// Whether the call's own side admits the splice, filing the refusal
-    /// against the call's `node` when not.
-    ///
-    /// The caller's arguments are duplicated once per parameter read, so they
-    /// must be safe to duplicate, and safe to drop for a parameter the body
-    /// never reads.
-    pub(super) fn admits(&self, node: HirNodeId, args: &[HirExpr]) -> bool {
-        let short = args.len() < self.arity;
-        let duplicable = args.iter().all(HirExpr::is_duplicable_operand);
-        let refusal = match (short, duplicable) {
-            (true, _) => Refusal {
+    /// How each argument of the call at `node` reaches the spliced body, or
+    /// `None`, with the refusal filed against the call, when the call side
+    /// does not admit the splice.
+    pub(super) fn passing(
+        &self,
+        node: HirNodeId,
+        args: &[HirExpr],
+    ) -> Option<Vec<ArgumentPassing>> {
+        let refusal = match args.len() < self.arity {
+            true => Refusal {
                 blocker: Blocker::CalleeIsNotAFactory,
                 detail: "the call supplies fewer arguments than the callee takes",
             },
-            (false, false) => Refusal {
-                blocker: Blocker::ArgumentNotDuplicable,
-                detail: "an argument is not a pure value, so a parameter read twice \
-                         would evaluate it twice",
+            false => match args
+                .iter()
+                .map(ArgumentPassing::of)
+                .collect::<Option<Vec<_>>>()
+            {
+                Some(passing) => return Some(passing),
+                None => Refusal {
+                    blocker: Blocker::ArgumentNotDuplicable,
+                    detail: "an argument is neither a plain value nor a read the call \
+                             can evaluate once into a name",
+                },
             },
-            (false, true) => return true,
         };
         refusal.file(Anchor::Call(node));
-        false
+        None
+    }
+}
+
+/// How one caller argument reaches the body the splice opens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ArgumentPassing {
+    /// Copied into every position the body reads it, and dropped where the body
+    /// reads none: a value safe to evaluate any number of times.
+    Copied,
+    /// Evaluated once, ahead of the body, into a fresh name of the caller that
+    /// the body then reads: what the call itself does with an argument.
+    Bound,
+}
+
+impl ArgumentPassing {
+    /// How `arg` is passed, `None` when it can be neither.
+    ///
+    /// A bound argument only reads (a name, a field down a chain of names,
+    /// arithmetic), so evaluating it ahead of the body changes no order a
+    /// reader could see. Its name holds a scalar or a reference to a class
+    /// object, never storage it would owe a release for: the object's owner
+    /// keeps it, as it does across the call.
+    fn of(arg: &HirExpr) -> Option<Self> {
+        let bindable = arg.ty.holds_no_pointer() || arg.ty.is_class_reference();
+        match (
+            arg.is_duplicable_operand(),
+            arg.is_relocatable_operand() && bindable,
+        ) {
+            (true, _) => Some(ArgumentPassing::Copied),
+            (false, true) => Some(ArgumentPassing::Bound),
+            (false, false) => None,
+        }
     }
 }
 

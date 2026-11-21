@@ -435,6 +435,57 @@ fn main() : i32 {{ let n : Node = Maker::fresh(3); return n.v; }}"
     assert_eq!(calls_ending(&program, "main", ".fresh"), 0);
 }
 
+/// A holder whose field is the factory: the shape of `self.g.oreRandom.at(..)`.
+const MAKER_HOLDER: &str = "class Holder {
+    pub maker : Maker;
+    constructor(base : i32) { self.maker = new Maker(base); }
+    pub fn node(self, x : i32) : Node {
+        let n : Node = self.maker.make(x);
+        return n;
+    }
+}";
+
+/// The bindings `arg$N` a splice wrote into `function`'s body, with their
+/// initialisers.
+fn bound_arguments<'p>(program: &'p HirProgram, function: &str) -> Vec<&'p HirExpr> {
+    crate::tests::user_fn(program, function)
+        .body
+        .stmts
+        .iter()
+        .filter_map(HirStmt::as_variable_decl)
+        .filter(|decl| decl.name.starts_with("arg$"))
+        .filter_map(|decl| decl.init.as_ref())
+        .collect()
+}
+
+/// A receiver read through a field is not copied into the two places the body
+/// reads `self` (the chain would be read twice): it is bound once, ahead of
+/// the allocation, and the body reads the binding.
+#[test]
+fn test_pipeline_method_called_on_a_field_binds_the_receiver_once() {
+    let program = analysed(&format!("{NODE_CLASS}\n{MAKER_CLASS}\n{MAKER_HOLDER}\nfn main() : i32 {{ let h : Holder = new Holder(2); let n : Node = h.node(3); return n.v; }}"));
+    assert!(is_allocation(init_named(&program, "Holder.node", "n")));
+    assert_eq!(calls_ending(&program, "Holder.node", ".make"), 0);
+    let bound = bound_arguments(&program, "Holder.node");
+    assert_eq!(bound.len(), 1, "one receiver, bound once");
+    assert!(
+        matches!(bound[0].kind, HirExprKind::Field(_)),
+        "the binding reads the field the call read: {:?}",
+        bound[0].kind
+    );
+}
+
+/// A plain argument is still copied: no binding is written for it.
+#[test]
+fn test_pipeline_method_called_on_a_local_binds_nothing() {
+    let program = analysed(&format!(
+        "{NODE_CLASS}
+{MAKER_CLASS}
+fn main() : i32 {{ let m : Maker = new Maker(2); let n : Node = m.make(3); return n.v; }}"
+    ));
+    assert!(bound_arguments(&program, "main").is_empty());
+}
+
 /// An argument that is a call would run once per read of its parameter, and a
 /// receiver is an argument like any other.
 #[test]
