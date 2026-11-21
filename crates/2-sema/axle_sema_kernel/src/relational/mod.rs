@@ -321,3 +321,6 @@ pub fn row_bound(row: &Row, hi: u32) -> i128 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod soundness_tests;

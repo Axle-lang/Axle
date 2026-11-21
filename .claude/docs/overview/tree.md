@@ -442,7 +442,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           206
-  program/                                  7730  (54 fichiers)
+  program/                                  7749  (54 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -489,13 +489,13 @@ src/
       type_def_accessors.rs                  196
       upsert.rs                               88
       value_type.rs                          362
-    query/                                  1294  (11 fichiers)
+    query/                                  1313  (11 fichiers)
       accessor.rs                             77
       binding_queries.rs                     116
       call_resolve.rs                        230
       class_queries.rs                       129
       function_scan.rs                        40
-      hierarchy.rs                            99
+      hierarchy.rs                           118
       launch_storage.rs                       30
       mod.rs                                  17
       queries.rs                             413
@@ -740,15 +740,16 @@ src/
     contract.rs                              242
     order.rs                                 291
     pipeline.rs                              232
-  relational/                               1999  (17 fichiers)
+  relational/                               2002  (18 fichiers)
     access_fact.rs                            47
     feasibility.rs                            34
     gated.rs                                 176
     graph.rs                                 186
     guarantee.rs                              29
     keys.rs                                  134
-    mod.rs                                   323
+    mod.rs                                   326
     rows.rs                                   45
+    soundness_tests.rs                       900  [test]
     step.rs                                   91
     summary.rs                               189
     tests.rs                                 818  [test]
