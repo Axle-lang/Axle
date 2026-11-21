@@ -1,0 +1,39 @@
+# bounds checks — 4 kept (4 in loops), 6 proven, 0 waived
+## kept
+[loop 1] marchShare shaft_march.axle:161 read share[(y0 * gw + x0) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k22 shift=None off=0 bound=Key(23) upper=false lower=false
+[loop 1] marchShare shaft_march.axle:162 read share[(y0 * gw + x1) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k24 shift=Some(25) off=0 bound=Key(23) upper=false lower=false
+[loop 1] marchShare shaft_march.axle:163 read share[(y1 * gw + x0) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k26 shift=None off=0 bound=Key(23) upper=false lower=false
+[loop 1] marchShare shaft_march.axle:164 read share[(y1 * gw + x1) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k27 shift=Some(25) off=0 bound=Key(23) upper=false lower=false
+## proven
+[loop 4] skyShare shaft_march.axle:114 read sids[row + (x as i64)]
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 2] skyShare shaft_march.axle:119 store out[(gy * gw + gx) as i64] = (n as f32) / (((x1 - x0) * (y1 - y0)) as f32)
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 1] marchShare shaft_march.axle:162 read share[(y0 * gw + x0) as i64]
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] marchShare shaft_march.axle:164 read share[(y1 * gw + x0) as i64]
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] main shaft_march.axle:189 store sids[i] = id
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main shaft_march.axle:197 read share[i]
+    Elided by Range (StaticRangeBelowLength)

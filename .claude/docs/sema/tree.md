@@ -1600,14 +1600,14 @@ src/
     mod.rs                                    40
     report.rs                                 34
     watch.rs                                 118
-  pretty/                                   1736  (8 fichiers)
+  pretty/                                   1742  (8 fichiers)
     mod.rs                                   180
-    hir_dump/                               1556  (7 fichiers)
+    hir_dump/                               1562  (7 fichiers)
       decisions.rs                           102
       expr.rs                                346
       forms.rs                               244
       loops.rs                                90
-      mod.rs                                 321
+      mod.rs                                 327
       ops.rs                                  45
       stmt.rs                                408
   tests/                                   20330  (79 fichiers)  [test]

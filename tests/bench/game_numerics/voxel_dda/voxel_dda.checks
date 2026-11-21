@@ -1,0 +1,11 @@
+# bounds checks — 1 kept (1 in loops), 1 proven, 0 waived
+## kept
+[loop 2] main voxel_dda.axle:96 read grid[(iz * G + iy) * G + ix]
+    length constant 262144; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+## proven
+[loop 1] main voxel_dda.axle:45 store grid[i] = 1
+    Elided by Range (StaticRangeBelowLength)

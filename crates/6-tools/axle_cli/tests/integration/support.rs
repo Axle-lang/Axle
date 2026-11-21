@@ -360,6 +360,12 @@ pub(crate) fn emit_asm_for_cpu(sample: &Path, opt: OptLevel, cpu: &str) -> Resul
     emit_kind_with(sample, EmitKind::Asm, opts)
 }
 
+/// The bounds-check inventory (`--emit=checks`) of `sample` at `opt`: every
+/// indexed access that keeps its guard, and the refusals filed for it.
+pub(crate) fn emit_checks(sample: &Path, opt: OptLevel) -> Result<String, String> {
+    emit_ir_kind(sample, opt, EmitKind::Checks)
+}
+
 fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, String> {
     let opts = PipelineOptions {
         opt_level: opt,

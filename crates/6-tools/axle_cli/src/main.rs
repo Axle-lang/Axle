@@ -48,6 +48,7 @@ fn default_output_for(input: &Path, emit: EmitKind) -> String {
         EmitKind::Ast => format!("{}.ast", stem),
         EmitKind::Header => format!("{}.h", stem),
         EmitKind::Decisions => format!("{}.decisions", stem),
+        EmitKind::Checks => format!("{}.checks", stem),
     }
 }
 

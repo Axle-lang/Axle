@@ -620,6 +620,9 @@ mod runtime_leaf_memory_attrs_ir;
 #[path = "integration/bench_ir_floor.rs"]
 mod bench_ir_floor;
 
+#[path = "integration/bench_check_inventory.rs"]
+mod bench_check_inventory;
+
 #[path = "integration/array_element_range_ir.rs"]
 mod array_element_range_ir;
 

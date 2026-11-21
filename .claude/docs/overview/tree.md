@@ -501,17 +501,18 @@ src/
       queries.rs                             413
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2191  (18 fichiers)
+  query/                                    2384  (19 fichiers)
     array_fill.rs                             98
     binders.rs                               100
     borrowed_return.rs                        66
     control_flow.rs                          304
     exception_coverage.rs                    114
     field_chain.rs                            49
+    indexed_accesses.rs                      192
     indices.rs                               160
     local_collect.rs                         299
     local_mentions.rs                         55
-    mod.rs                                    28
+    mod.rs                                    29
     place_peel.rs                            144
     probes.rs                                 73
     return_sites.rs                          141
@@ -625,7 +626,7 @@ src/
 src/
   bounds.rs                                  328
   claim.rs                                    91
-  error.rs                                   345
+  error.rs                                   343
   lib.rs                                     102
   pass.rs                                     63
   provenance.rs                              148

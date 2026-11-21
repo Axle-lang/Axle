@@ -1,0 +1,68 @@
+# bounds checks — 8 kept (5 in loops), 8 proven, 0 waived
+## kept
+[loop 0] job spawn_burst.axle:64 store r.start[k] = monotonicNanos()
+    length constant 9; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 9 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 9)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 12 } is not contained in [0, 9)
+[loop 0] job spawn_burst.axle:65 store r.tid[k] = osThread()
+    length constant 9; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 9 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 9)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k1 shift=None off=0 bound=Key(3) upper=false lower=false
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 12 } is not contained in [0, 9)
+[loop 0] job spawn_burst.axle:70 store r.sink[k] = acc
+    length constant 9; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 9 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 9)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k1 shift=None off=0 bound=Key(6) upper=false lower=false
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 12 } is not contained in [0, 9)
+[loop 2] measure spawn_burst.axle:96 store fs[k] = spawn job(r, k + 1)
+    length constant 8; index proven non-negative
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 170141183460469231731687303715884105727 } is not contained in [0, 8)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): no dominating access on this array guards the same index variable
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k11 shift=None off=0 bound=Key(13) upper=false lower=true
+[loop 2] measure spawn_burst.axle:105 read fs[k]
+    length constant 8; index proven non-negative
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 170141183460469231731687303715884105727 } is not contained in [0, 8)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 3] measure spawn_burst.axle:123 read r.tid[j]
+    length constant 9; index proven non-negative
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 9 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 1, hi: 170141183460469231731687303715884105727 } is not contained in [0, 9)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 3] measure spawn_burst.axle:123 read r.tid[k]
+    length constant 9; index proven non-negative
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 9 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 1, hi: 170141183460469231731687303715884105727 } is not contained in [0, 9)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 3] measure spawn_burst.axle:123 read r.start[j]
+    length constant 9; index proven non-negative
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 9 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 1, hi: 170141183460469231731687303715884105727 } is not contained in [0, 9)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+## proven
+[loop 1] measure spawn_burst.axle:111 read r.start[1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure spawn_burst.axle:112 read r.start[1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure spawn_burst.axle:114 read r.start[k]
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 2] measure spawn_burst.axle:115 read r.start[k]
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] measure spawn_burst.axle:117 read r.start[k]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] measure spawn_burst.axle:118 read r.start[k]
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] measure spawn_burst.axle:120 read r.start[k]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 3] measure spawn_burst.axle:123 read r.start[k]
+    Elided by LoopBoundsHoist (HoistedPrecheck)

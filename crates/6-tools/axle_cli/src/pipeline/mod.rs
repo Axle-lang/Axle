@@ -11,6 +11,7 @@
 //! - [`emit`]: artefact emission ([`EmitKind`], `compile_to_binary*`,
 //!   [`compile_emit_with_opts`]), re-exported here as the public path.
 
+mod checks;
 mod decisions;
 mod deep_check;
 mod emit;

@@ -1,0 +1,123 @@
+# bounds checks — 18 kept (9 in loops), 11 proven, 0 waived
+## kept
+[loop 0] boxSum gap_dda.axle:65 read pre[(y1 * 129 + z1) * 129 + x1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] boxSum gap_dda.axle:65 read pre[(y0 * 129 + z1) * 129 + x1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k4 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] boxSum gap_dda.axle:65 read pre[(y1 * 129 + z0) * 129 + x1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k5 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] boxSum gap_dda.axle:66 read pre[(y1 * 129 + z1) * 129 + x0]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k1 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
+[loop 0] boxSum gap_dda.axle:66 read pre[(y0 * 129 + z0) * 129 + x1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k7 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] boxSum gap_dda.axle:66 read pre[(y0 * 129 + z1) * 129 + x0]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k4 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
+[loop 0] boxSum gap_dda.axle:67 read pre[(y1 * 129 + z0) * 129 + x0]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #6 idx=k5 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
+[loop 0] boxSum gap_dda.axle:67 read pre[(y0 * 129 + z0) * 129 + x0]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #7 idx=k7 shift=Some(6) off=0 bound=Key(2) upper=false lower=false
+[loop 0] Walker.resolve gap_dda.axle:94 read self.classes[sec]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k2 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 1] Walker.walk gap_dda.axle:163 read gaps[base + (((cy & 15) << 8) | ((cz & 15) << 4) | (cx & 15)) as i64]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 1] Walker.walk gap_dda.axle:280 read cache[base + (((cy & 15) << 8) | ((cz & 15) << 4) | (cx & 15)) as i64]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 3] main gap_dda.axle:308 store cache[ci] = (1 + ((x + y + z) & 3)) as u16
+    length constant 2097152; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 2097152
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 2097152)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k14 shift=None off=0 bound=Key(6) upper=false lower=false
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 3] main gap_dda.axle:310 store cache[ci] = 9
+    length constant 2097152; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 2097152
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 2097152)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k14 shift=None off=0 bound=Key(6) upper=false lower=false
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 3] main gap_dda.axle:312 read cache[ci]
+    length constant 2097152; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 2097152
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 2097152)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k14 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 3] main gap_dda.axle:313 store classes[ci >> 12] = 1
+    length constant 512; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 512
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 512)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 3] main gap_dda.axle:325 read cache[cellIndex(x - 1, y - 1, z - 1)]
+    length constant 2097152; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 2097152
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 2097152)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 3] main gap_dda.axle:340 read cache[ci]
+    length constant 2097152; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 2097152
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 2097152)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #15 idx=k29 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 2] main gap_dda.axle:367 read w.cache[cellIndex(x0, y0, z0)]
+    length read from the header; index sign unknown
+    refused: len_source NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: no declaring initialiser gives this receiver a count
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+## proven
+[loop 2] main gap_dda.axle:298 store hm[z * 128 + x] = 20 + (coarse as i32) + (fine as i32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:307 read hm[z * 128 + x]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:328 store pre[(y * 129 + z) * 129 + x] = solid + pre[((y - 1) * 129 + z) * 129 + x] + pre[(y * 129 + (z - 1)) * 129 + x] + pre[(y * 129 + z) * 129 + (x - 1)] - pre[((y - 1) * 129 + (z - 1)) * 129 + x] - pre[((y - 1) * 129 + z) * 129 + (x - 1)] - pre[(y * 129 + (z - 1)) * 129 + (x - 1)] + pre[((y - 1) * 129 + (z - 1)) * 129 + (x - 1)]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:328 read pre[((y - 1) * 129 + z) * 129 + x]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:329 read pre[(y * 129 + (z - 1)) * 129 + x]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:329 read pre[(y * 129 + z) * 129 + (x - 1)]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:330 read pre[((y - 1) * 129 + (z - 1)) * 129 + x]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:330 read pre[((y - 1) * 129 + z) * 129 + (x - 1)]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:331 read pre[(y * 129 + (z - 1)) * 129 + (x - 1)]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:331 read pre[((y - 1) * 129 + (z - 1)) * 129 + (x - 1)]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main gap_dda.axle:352 store gaps[ci] = g as u8
+    Elided by Relational (RelationalUpperAndLower)

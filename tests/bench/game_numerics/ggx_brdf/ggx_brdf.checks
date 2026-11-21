@@ -1,0 +1,79 @@
+# bounds checks — 10 kept (10 in loops), 4 proven, 0 waived
+## kept
+[loop 1] main ggx_brdf.axle:87 read rough[((i >> 12) & 15) as i32]
+    length constant 16; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 16
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 16)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 1] main ggx_brdf.axle:88 read vecs[s * 9 + 0]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): no dominating access on this array guards the same index variable
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k9 shift=None off=0 bound=Key(1) upper=false lower=false
+[loop 1] main ggx_brdf.axle:89 read vecs[s * 9 + 1]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #6 idx=k9 shift=None off=1 bound=Key(1) upper=false lower=true
+[loop 1] main ggx_brdf.axle:90 read vecs[s * 9 + 2]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #7 idx=k9 shift=None off=2 bound=Key(1) upper=false lower=true
+[loop 1] main ggx_brdf.axle:91 read vecs[s * 9 + 3]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #8 idx=k9 shift=None off=3 bound=Key(1) upper=false lower=true
+[loop 1] main ggx_brdf.axle:92 read vecs[s * 9 + 4]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #9 idx=k9 shift=None off=4 bound=Key(1) upper=false lower=true
+[loop 1] main ggx_brdf.axle:93 read vecs[s * 9 + 5]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #10 idx=k9 shift=None off=5 bound=Key(1) upper=false lower=true
+[loop 1] main ggx_brdf.axle:94 read vecs[s * 9 + 6]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #11 idx=k9 shift=None off=6 bound=Key(1) upper=false lower=true
+[loop 1] main ggx_brdf.axle:95 read vecs[s * 9 + 7]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #12 idx=k9 shift=None off=7 bound=Key(1) upper=false lower=true
+[loop 1] main ggx_brdf.axle:96 read vecs[s * 9 + 8]
+    length constant 36864; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 36864
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 36864)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #13 idx=k9 shift=None off=8 bound=Key(1) upper=false lower=true
+## proven
+[loop 2] main ggx_brdf.axle:73 store vecs[i * 9 + m * 3 + 0] = v.x
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main ggx_brdf.axle:74 store vecs[i * 9 + m * 3 + 1] = v.y
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main ggx_brdf.axle:75 store vecs[i * 9 + m * 3 + 2] = v.z
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:79 store rough[j] = (0.04 as f32) + (j as f32) * (0.06 as f32)
+    Elided by Range (StaticRangeBelowLength)

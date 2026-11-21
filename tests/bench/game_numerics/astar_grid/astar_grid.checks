@@ -1,0 +1,172 @@
+# bounds checks — 16 kept (14 in loops), 38 proven, 0 waived
+## kept
+[loop 0] Heap.push astar_grid.axle:48 store self.data[i] = key
+    length constant 1048576; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 1048576 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 1048576)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(4) upper=false lower=false
+[loop 0] Heap.pop astar_grid.axle:66 read self.data[n]
+    length constant 1048576; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 1048576 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 1048576)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k1 shift=None off=0 bound=Key(4) upper=false lower=true
+[loop 1] Heap.pop astar_grid.axle:74 read self.data[l + 1]
+    length constant 1048576; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 1048576 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 1048576)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 1] Heap.pop astar_grid.axle:74 read self.data[l]
+    length constant 1048576; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 1048576 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 1048576)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 1] Heap.pop astar_grid.axle:77 read self.data[smallest]
+    length constant 1048576; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 1048576 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 1048576)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #4 idx=k7 shift=None off=0 bound=Key(4) upper=true lower=false
+[loop 1] pickOpen astar_grid.axle:110 read blocked[c]
+    length read from the header; index sign unknown
+    refused: field_len NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: this receiver is not a field with one whole-program element count
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k3 shift=None off=0 bound=Key(4) upper=false lower=false
+[loop 1] main astar_grid.axle:145 store g[start] = 0
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #9 idx=k16 shift=None off=0 bound=Key(3) upper=false lower=false
+[loop 2] main astar_grid.axle:153 read closedStamp[node]
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 1048575 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #11 idx=k21 shift=None off=0 bound=Key(5) upper=false lower=false
+[loop 3] main astar_grid.axle:171 read blocked[nb]
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #16 idx=k27 shift=None off=0 bound=Key(1) upper=false lower=false
+[loop 3] main astar_grid.axle:175 read openStamp[nb]
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 3] main astar_grid.axle:175 read g[nb]
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 1] main astar_grid.axle:202 store g[src] = 0
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #21 idx=k37 shift=None off=0 bound=Key(3) upper=false lower=false
+[loop 2] main astar_grid.axle:209 read g[node]
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #24 idx=k38 shift=None off=0 bound=Key(3) upper=false lower=false
+[loop 3] main astar_grid.axle:219 read blocked[nb]
+    length constant 262144; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 3] main astar_grid.axle:219 read openStamp[nb]
+    length constant 262144; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 3] main astar_grid.axle:222 store openStamp[nb] = stamp
+    length constant 262144; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 262144
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 262144)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #27 idx=k44 shift=None off=0 bound=Key(4) upper=false lower=false
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+## proven
+[loop 1] Heap.push astar_grid.axle:51 read self.data[parent]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] Heap.push astar_grid.axle:51 read self.data[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] Heap.push astar_grid.axle:54 read self.data[parent]
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] Heap.push astar_grid.axle:55 store self.data[parent] = self.data[i]
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] Heap.push astar_grid.axle:55 read self.data[i]
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] Heap.push astar_grid.axle:56 store self.data[i] = t
+    Elided by BoundsDom (DominatingGuard)
+[loop 0] Heap.pop astar_grid.axle:62 read self.data[0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] Heap.pop astar_grid.axle:66 store self.data[0] = self.data[n]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] Heap.pop astar_grid.axle:77 read self.data[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] Heap.pop astar_grid.axle:80 read self.data[i]
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] Heap.pop astar_grid.axle:81 store self.data[i] = self.data[smallest]
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] Heap.pop astar_grid.axle:81 read self.data[smallest]
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] Heap.pop astar_grid.axle:82 store self.data[smallest] = t
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] main astar_grid.axle:120 store blocked[i] = 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:129 store dxs[0] = 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:130 store dxs[1] = -1
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:131 store dxs[2] = 0
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:132 store dxs[3] = 0
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:133 store dys[0] = 0
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:134 store dys[1] = 0
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:135 store dys[2] = 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main astar_grid.axle:136 store dys[3] = -1
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main astar_grid.axle:146 store openStamp[start] = q
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] main astar_grid.axle:156 store closedStamp[node] = q
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] main astar_grid.axle:159 read g[node]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 3] main astar_grid.axle:165 read dxs[d]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main astar_grid.axle:166 read dys[d]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main astar_grid.axle:174 read g[node]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 3] main astar_grid.axle:176 store g[nb] = ng
+    Elided by Relational (RelationalUpperAndLower)
+[loop 3] main astar_grid.axle:177 store openStamp[nb] = q
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] main astar_grid.axle:199 store ring[tail] = src
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main astar_grid.axle:203 store openStamp[src] = stamp
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] main astar_grid.axle:205 read ring[head]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main astar_grid.axle:213 read dxs[d]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main astar_grid.axle:214 read dys[d]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main astar_grid.axle:223 store g[nb] = g[node] + 1
+    Elided by BoundsDom (DominatingGuard)
+[loop 3] main astar_grid.axle:223 read g[node]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 3] main astar_grid.axle:224 store ring[tail] = nb
+    Elided by Range (StaticRangeBelowLength)

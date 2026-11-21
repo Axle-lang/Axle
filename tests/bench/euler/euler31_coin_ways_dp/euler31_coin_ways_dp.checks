@@ -1,0 +1,18 @@
+# bounds checks — 1 kept (1 in loops), 5 proven, 0 waived
+## kept
+[loop 2] main euler31_coin_ways_dp.axle:32 read ways[amount - coin]
+    length constant 5000001; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 5000001
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -199, hi: 4999999 } is not contained in [0, 5000001)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+## proven
+[loop 0] main euler31_coin_ways_dp.axle:25 store ways[0] = 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main euler31_coin_ways_dp.axle:29 read coins[c]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main euler31_coin_ways_dp.axle:32 store ways[amount] = (ways[amount] + ways[amount - coin]) % MOD
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main euler31_coin_ways_dp.axle:32 read ways[amount]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main euler31_coin_ways_dp.axle:38 read ways[target]
+    Elided by Range (StaticRangeBelowLength)

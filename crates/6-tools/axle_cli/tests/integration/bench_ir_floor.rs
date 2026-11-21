@@ -42,7 +42,8 @@ fn bench_files() -> &'static BTreeMap<String, Vec<PathBuf>> {
     })
 }
 
-fn bench_path(bench: &str) -> Result<&'static PathBuf, String> {
+/// The one `.axle` file under `tests/bench` whose stem is `bench`.
+pub(super) fn bench_path(bench: &str) -> Result<&'static PathBuf, String> {
     match bench_files().get(bench).map(Vec::as_slice) {
         Some([only]) => Ok(only),
         Some(many) => Err(format!(

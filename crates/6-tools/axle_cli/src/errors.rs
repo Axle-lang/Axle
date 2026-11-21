@@ -85,6 +85,13 @@ impl<'a> SourceIndex<'a> {
         (path, line)
     }
 
+    /// The source text `span` covers, or `None` when its offsets fall outside
+    /// the file it names (a synthesised node framed against the fallback).
+    pub fn excerpt(&self, span: Span) -> Option<&'a str> {
+        let (_, text) = self.resolve(span);
+        text.get(span.start() as usize..span.end() as usize)
+    }
+
     /// The text `span`'s offsets index into, and the path to name it by.
     fn resolve(&self, span: Span) -> (&'a str, &'a str) {
         let id = span.source();

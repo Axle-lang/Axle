@@ -1,0 +1,217 @@
+# bounds checks — 30 kept (30 in loops), 13 proven, 0 waived
+## kept
+[loop 1] compose display_compose.axle:146 read lv1[rowA]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): no dominating access on this array guards the same index variable
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k5 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 1] compose display_compose.axle:146 read lv1[rowB]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingIndexVariableDiffers — index both accesses with the same variable, or guard this one directly: a dominating guard on this array indexes a different variable
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k7 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 1] compose display_compose.axle:147 read lv1[rowA + 1]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k5 shift=None off=1 bound=Key(6) upper=false lower=true
+[loop 1] compose display_compose.axle:147 read lv1[rowB + 1]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k7 shift=None off=1 bound=Key(6) upper=false lower=true
+[loop 1] compose display_compose.axle:148 read lv1[rowA + 2]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k5 shift=None off=2 bound=Key(6) upper=false lower=true
+[loop 1] compose display_compose.axle:148 read lv1[rowB + 2]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k7 shift=None off=2 bound=Key(6) upper=false lower=true
+[loop 2] compose display_compose.axle:160 read hdr[at - 3]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #9 idx=k15 shift=None off=-3 bound=Key(18) upper=true lower=false
+[loop 2] compose display_compose.axle:160 read hdr[at + 3]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #10 idx=k15 shift=None off=3 bound=Key(18) upper=false lower=true
+[loop 2] compose display_compose.axle:160 read hdr[at - row]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #11 idx=k19 shift=None off=0 bound=Key(18) upper=false lower=false
+[loop 2] compose display_compose.axle:160 read hdr[at + row]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #12 idx=k20 shift=None off=0 bound=Key(18) upper=false lower=false
+[loop 2] compose display_compose.axle:161 read hdr[at - 2]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #13 idx=k15 shift=None off=-2 bound=Key(18) upper=true lower=false
+[loop 2] compose display_compose.axle:161 read hdr[at + 4]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #14 idx=k15 shift=None off=4 bound=Key(18) upper=false lower=true
+[loop 2] compose display_compose.axle:161 read hdr[at - row + 1]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #15 idx=k19 shift=None off=1 bound=Key(18) upper=false lower=false
+[loop 2] compose display_compose.axle:161 read hdr[at + row + 1]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #16 idx=k20 shift=None off=1 bound=Key(18) upper=false lower=false
+[loop 2] compose display_compose.axle:162 read hdr[at - 1]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #17 idx=k15 shift=None off=-1 bound=Key(18) upper=true lower=false
+[loop 2] compose display_compose.axle:162 read hdr[at + 5]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #18 idx=k15 shift=None off=5 bound=Key(18) upper=false lower=true
+[loop 2] compose display_compose.axle:162 read hdr[at - row + 2]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #19 idx=k19 shift=None off=2 bound=Key(18) upper=false lower=false
+[loop 2] compose display_compose.axle:162 read hdr[at + row + 2]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #20 idx=k20 shift=None off=2 bound=Key(18) upper=false lower=false
+[loop 2] compose display_compose.axle:176 read lv1[rowA + k]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): no dominating access on this array guards the same index variable
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #21 idx=k30 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 2] compose display_compose.axle:176 read lv1[rowB + k]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingIndexVariableDiffers — index both accesses with the same variable, or guard this one directly: a dominating guard on this array indexes a different variable
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #22 idx=k31 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 2] compose display_compose.axle:177 read lv1[rowA + k + 1]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #23 idx=k30 shift=None off=1 bound=Key(6) upper=false lower=true
+[loop 2] compose display_compose.axle:177 read lv1[rowB + k + 1]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #24 idx=k31 shift=None off=1 bound=Key(6) upper=false lower=true
+[loop 2] compose display_compose.axle:178 read lv1[rowA + k + 2]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #25 idx=k30 shift=None off=2 bound=Key(6) upper=false lower=true
+[loop 2] compose display_compose.axle:178 read lv1[rowB + k + 2]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #26 idx=k31 shift=None off=2 bound=Key(6) upper=false lower=true
+[loop 2] compose display_compose.axle:212 read tone[k as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #27 idx=k32 shift=None off=0 bound=Key(33) upper=false lower=false
+[loop 2] compose display_compose.axle:213 read tone[(k + 1) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #28 idx=k32 shift=None off=1 bound=Key(33) upper=false lower=true
+[loop 2] compose display_compose.axle:215 read grain[(ditherRow + (x & mask)) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 2] compose display_compose.axle:216 read word[wordIndex(r * gain) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 2] compose display_compose.axle:217 read word[wordIndex(g * gain) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 2] compose display_compose.axle:218 read word[wordIndex(b * gain) as i64]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+## proven
+[loop 2] compose display_compose.axle:156 read hdr[at]
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 2] compose display_compose.axle:157 read hdr[at + 1]
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 2] compose display_compose.axle:158 read hdr[at + 2]
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 2] compose display_compose.axle:216 store out[o] = (((word[wordIndex(r * gain) as i64] + n) >> 8) << 16) | (((word[wordIndex(g * gain) as i64] + n) >> 8) << 8) | ((word[wordIndex(b * gain) as i64] + n) >> 8)
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 2] main display_compose.axle:234 store hdr[i0] = u0 * u0 * (1.5 as f32) + ramp
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main display_compose.axle:235 store hdr[i0 + 1] = u1 * u1 * (1.5 as f32) + ramp * (0.8 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main display_compose.axle:236 store hdr[i0 + 2] = u2 * u2 * (1.5 as f32) + ramp * (0.6 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main display_compose.axle:242 store lv1[i] = u * u * (2.0 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main display_compose.axle:247 store tone[i] = (1.0 as f32) / ((1.0 as f32) + (0.25 as f32) * m)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main display_compose.axle:258 store word[i] = (e * (65280.0 as f32) + (0.5 as f32)) as i32
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main display_compose.axle:262 store grain[i] = (hash32((i as u32) + 0x5bd1e995) >> 24) as i32
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main display_compose.axle:272 read out[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main display_compose.axle:273 read out[i]
+    Elided by Range (StaticRangeBelowLength)

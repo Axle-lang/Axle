@@ -1,0 +1,71 @@
+# bounds checks — 1 kept (1 in loops), 32 proven, 0 waived
+## kept
+[loop 1] main fan_out_scaling.axle:50 read fs[k]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+## proven
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)
+[loop 0] main fan_out_scaling.axle:33 store [
+    Elided by Lowering (SynthesisedInBounds)

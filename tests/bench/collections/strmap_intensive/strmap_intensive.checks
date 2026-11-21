@@ -1,0 +1,55 @@
+# bounds checks — 0 kept (0 in loops), 26 proven, 0 waived
+## kept
+## proven
+[loop 1] StrMap::__ctor strmap_intensive.axle:47 store self.states[i] = 0
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.insertCached strmap_intensive.axle:55 read self.states[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.insertCached strmap_intensive.axle:56 store self.keys[i] = key
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.insertCached strmap_intensive.axle:57 store self.values[i] = value
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.insertCached strmap_intensive.axle:58 store self.hashes[i] = h
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.insertCached strmap_intensive.axle:59 store self.states[i] = 1
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] StrMap.rehashInto strmap_intensive.axle:81 store self.states[j] = 0
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.rehashInto strmap_intensive.axle:86 read old_states[r]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.rehashInto strmap_intensive.axle:87 read old_keys[r]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.rehashInto strmap_intensive.axle:87 read old_values[r]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.rehashInto strmap_intensive.axle:87 read old_hashes[r]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.put strmap_intensive.axle:100 read self.states[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.put strmap_intensive.axle:102 store self.keys[i] = key
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.put strmap_intensive.axle:103 store self.values[i] = value
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.put strmap_intensive.axle:104 store self.hashes[i] = h
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.put strmap_intensive.axle:105 store self.states[i] = 1
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] StrMap.put strmap_intensive.axle:110 read self.hashes[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.put strmap_intensive.axle:111 read self.keys[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.put strmap_intensive.axle:112 store self.values[i] = value
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.get strmap_intensive.axle:126 read self.states[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.get strmap_intensive.axle:129 read self.hashes[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.get strmap_intensive.axle:130 read self.keys[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] StrMap.get strmap_intensive.axle:131 read self.values[i]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] main strmap_intensive.axle:176 store pool[setup] = sb.toString()
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main strmap_intensive.axle:191 read pool[key_idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main strmap_intensive.axle:206 read pool[idx]
+    Elided by Range (StaticRangeBelowLength)

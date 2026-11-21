@@ -51,6 +51,13 @@ under **Breaking**.
 
   Migration: `p.close();` before the new assignment.
 
+### Added
+
+- **`axle build --emit=checks`.** Writes the bounds-check inventory: every
+  indexed access the program still guards, with its function, file and line,
+  and under each one the reasons the analyses gave for not proving it in range.
+  The header counts the accesses kept, proven and waived.
+
 ### Changed
 
 - **Appending to a growable buffer no longer checks its index.** The store

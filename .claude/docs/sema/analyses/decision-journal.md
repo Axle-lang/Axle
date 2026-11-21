@@ -67,10 +67,29 @@ be reached by `axle_why fn:<name>`, which is the query a reader actually types.
 A verdict about a whole function (inlining) names the function instead, and the
 `fn:` query matches on either.
 
-**Two read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`) query
-it, and `axle build --emit=decisions` writes it whole. Both must open the
-recorder themselves — `record` writes nothing while none is live — which the CLI
-does around the analysis, the only phase that files.
+**Three read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`) query
+it, `axle build --emit=decisions` writes it whole, and `axle build --emit=checks`
+reads it from the other end. All must open the recorder themselves — `record`
+writes nothing while none is live — which the CLI does around the analysis, the
+only phase that files (`EmitKind::reads_the_journal`).
+
+**The check inventory starts from the guards.** `--emit=checks` walks the
+bodies a binary contains (`HirProgram::indexed_accesses`, template bodies and
+unreached bodies left out) and prints every indexed access in two sections.
+
+| Part | Role |
+|---|---|
+| header | the count kept (and how many of those sit in a loop), proven, waived |
+| `## kept` entry | `[loop N] function file:line read\|store <text>`: the contract — each benchmark keeps its inventory as `<stem>.checks` beside the source, and `bench_check_inventory` reports a kept site that appears or disappears (`AXLE_BLESS=1` rewrites) |
+| lines under a kept entry | the length source and index sign stamped on the access, then every `refused:` and `knows:` verdict the journal filed for it — the log, not compared |
+| `## proven` entry | the access and the stamp that dropped its guard (`Elided by <pass> (<rule>)`) |
+
+A verdict is joined to its access through **three nodes** — the access, its
+receiver and its index — because the passes file under the one they reason
+about (`relational` under the receiver, `range` under the index's receiver).
+An access with no verdict on any of them names the three ids searched. A body
+with no source text (the stdlib, a synthesised node) prints its HIR form
+(`pretty::pretty_expr`) and `-` for its place.
 
 ## Two tiers, and why neither subsumes the other
 

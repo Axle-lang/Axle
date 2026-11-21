@@ -44,6 +44,9 @@ pub(crate) enum CliEmitKind {
     /// The decision journal — what sema concluded and *refused*, at every
     /// instrumented site, with the premise that was missing on each refusal.
     Decisions,
+    /// The bounds-check inventory — every indexed access that keeps its guard,
+    /// where it is written, and why each analysis refused to prove it.
+    Checks,
 }
 
 impl From<CliEmitKind> for EmitKind {
@@ -59,6 +62,7 @@ impl From<CliEmitKind> for EmitKind {
             CliEmitKind::Header => EmitKind::Header,
             CliEmitKind::Ast => EmitKind::Ast,
             CliEmitKind::Decisions => EmitKind::Decisions,
+            CliEmitKind::Checks => EmitKind::Checks,
         }
     }
 }
