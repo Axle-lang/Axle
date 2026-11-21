@@ -67,7 +67,7 @@ pub struct BuiltinEffect {
     /// reallocate a hoisted array).
     pub writes_caller_memory: bool,
     /// Whether the builtin keeps an argument beyond the call. Read by
-    /// `ffi_string_ownership::facts::arg_is_moved` — a retaining builtin's
+    /// `ffi_string_ownership::facts::moves_string_into_callee` — a retaining builtin's
     /// `string` argument must not be freed per loop iteration — and, through
     /// `OwnershipFacts::holders_of`, by every loan: `lends_arg`, the frame
     /// confinement of a buffer and the loop arena scope.
@@ -270,7 +270,7 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         ret: Some(HirType::String),
         // Lending is load-bearing: a container's element acquisition clones
         // *because* it must not retain the caller's buffer, so `Keeps` would
-        // tell `arg_is_moved` to suppress the caller's own release.
+        // tell `moves_string_into_callee` to suppress the caller's own release.
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },

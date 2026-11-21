@@ -452,7 +452,7 @@ free:
   non-local lvalue;
 - the local is aliased into another binding (`let o = s`, `out = seg`) or has its
   address taken;
-- the local is handed to a callee that retains it. This is the `arg_is_moved` policy.
+- the local is handed to a callee that retains it. This is the `OwnedStringFacts::moves_string_into_callee` policy.
   It answers by callee kind: a builtin off its retention row; a declared `own`
   parameter, or any `async` callee, moves the buffer; a callee with no body is cleared
   by its declared signature; a callee with a body is moved unless a per-parameter proof

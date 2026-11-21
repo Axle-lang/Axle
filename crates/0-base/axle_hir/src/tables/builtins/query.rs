@@ -70,7 +70,7 @@ pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
 /// argument is never freed out from under a retaining callee.
 ///
 /// The SSOT replacing the `HirCallTarget::Builtin(_) => false` spelling test
-/// in `ffi_string_ownership::facts::arg_is_moved`.
+/// in `ffi_string_ownership::facts::moves_string_into_callee`.
 pub fn builtin_retains_arg(id: BuiltinId) -> bool {
     effect_for(id).is_none_or(BuiltinEffect::keeps_an_argument)
 }

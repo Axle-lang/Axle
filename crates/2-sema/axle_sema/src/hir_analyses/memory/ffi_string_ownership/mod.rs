@@ -20,7 +20,7 @@
 //!
 //! A candidate is **refused** the flag when it is reassigned, returned, or
 //! otherwise leaves the scope, and when it is handed to a callee that retains
-//! it ([`OwnedStringFacts`]'s `arg_is_moved`). Dropping the flag leaks the
+//! it ([`OwnedStringFacts`]'s `moves_string_into_callee`). Dropping the flag leaks the
 //! buffer, which is memory-safe; keeping
 //! it would free a buffer a second owner also releases — a double free. So the
 //! analysis errs toward leaking, never toward a double free, and the stamp is

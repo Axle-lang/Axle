@@ -343,30 +343,6 @@ pub fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
     }
 }
 
-/// `true` when passing a candidate as argument `i` of `target` moves it out —
-/// an `own` parameter, a parameter the callee parks somewhere that outlives
-/// the call, or a callee that cannot be resolved. A resolved borrow argument
-/// does not move, whether it is spelled as a method or as a free function.
-///
-/// **The question is what the callee does with the argument, not how the call
-/// reads.** Disqualifying every `HirCallTarget::Method` looks conservative and
-/// is a leak: a buffer both rebound from a producer and handed to an ordinary
-/// method — `out = grow(out, …)` beside `inp.readBytes(out, …)`, the shape
-/// every HTTP reader in the stdlib has — never released the copy it
-/// superseded, once per growth, for the life of the process.
-///
-/// [`OwnershipFacts::retains_arg`] already answers the real question and
-/// already errs the safe way: it resolves a method through `method_fids`,
-/// reads `store_away` before the declared convention, and answers `true` for
-/// a callee it cannot resolve or an index out of range.
-///
-/// Which way that runs matters and is why it is the whole test — an unknown
-/// answering `true` costs a leak, and answering `false` would cost a release of
-/// storage something else still holds.
-pub fn arg_is_moved(ownership: &OwnershipFacts, target: &HirCallTarget, i: usize) -> bool {
-    ownership.retains_arg(target, i)
-}
-
 /// The argument operands of an allocation-constructor expression — `new C(a)`
 /// (`HeapAlloc`), a stack / shared / arena `new` — which the constructed
 /// object may retain (an `own` ctor parameter stored into an owned field). A

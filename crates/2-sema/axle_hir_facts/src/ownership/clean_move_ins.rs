@@ -36,7 +36,7 @@ use axle_hir::{
     HirStmt, HirStmtKind, LocalId,
 };
 
-use crate::ownership::reclaim::{arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc};
+use crate::ownership::reclaim::{ctor_alloc_args, is_fresh_owned_alloc};
 use crate::ownership::retention::OwnershipFacts;
 
 /// Locals that are clean single-owner move-in temps: a single fresh
@@ -273,7 +273,12 @@ impl HirVisit for CleanCollect<'_> {
             },
             HirExprKind::Call(call) => {
                 for (i, arg) in call.args.iter().enumerate() {
-                    if arg_is_moved(self.ownership, &call.target, i) {
+                    // Any party holding the argument moves it out of the clean
+                    // set: the callee, a coroutine frame or an owned container.
+                    // Naming a party the callee alone would miss only adds
+                    // moves, which costs a reclaim and never a release of
+                    // storage something still holds.
+                    if self.ownership.holders_of(&call.target, i).any() {
                         self.disqualify_read(arg);
                     }
                 }

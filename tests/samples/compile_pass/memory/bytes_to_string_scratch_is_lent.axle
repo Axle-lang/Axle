@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// A scratch `new i8[n]` filled and then handed to `bytesToString` is lent for the
+// length of the call: the callee copies the bytes into a string of its own, so
+// the buffer lives and dies inside the frame and is bump-allocated and
+// reclaimed by the function's rewind, with no allocator call and no release.
+//
+// The lend is a fact about the callee's result (a fresh copy that names no
+// argument), not about the buffer, so the string the call returns must outlive
+// the frame that held the buffer. The result is read back, and many calls with
+// different counts make a missing rewind grow without bound: a buffer reclaimed
+// under the string that was built from it shows as a wrong length or a wrong
+// byte.
+//
+// exit codes:
+//  1 — the digits string has the wrong length
+//  2 — a byte of the digits string is wrong (the copy read reclaimed storage)
+//  3 — the total length over many calls disagrees
+
+use std::text::bytesToString;
+
+@inline(never)
+fn digits(n : i64) : string {
+    let mut raw : i8[] = new i8[n];
+    let mut i : i64 = 0;
+    while (i < n) {
+        raw[i] = (48 + i % 10) as i8;
+        i = i + 1;
+    }
+    return bytesToString(raw, n);
+}
+
+fn main() : i32 {
+    let a : string = digits(12);
+    if (a.length != 12) { return 1; }
+    // Index 10 holds the digit `0`, index 11 the digit `1`.
+    if (a.byteAt(10) != 48 || a.byteAt(11) != 49) { return 2; }
+
+    let mut total : i64 = 0;
+    let mut k : i64 = 0;
+    while (k < 200) {
+        let s : string = digits(1 + k % 30);
+        total = total + (s.length as i64);
+        k = k + 1;
+    }
+    // Six full cycles of 1..=30 (465 each), then 1..=20 (210) for the last 20.
+    if (total != 3000) { return 3; }
+    return 0;
+}

@@ -521,7 +521,8 @@ choice, not the only way to get cleanup out of an arena.
   `Checker` (`loop_arena_scope/checker.rs`) then disqualifies the loop when
   any arena value is returned/thrown, passed at a call position that does
   not lend it (`OwnershipFacts::lends_arg`: the callee keeps it, or the
-  call's value is not a number, `bool`, `char` or `void`; a lane operation, the
+  call's value is not a number, `bool`, `char`, `void` or a `string` copied by a callee
+whose result alias is `NoInput`; a lane operation, the
   `VectorBuiltin` an auto-vectorised loop reads a buffer through, always lends), handed to a
   task, embedded in an aggregate (`StructInit` / `ArrayInit` /
   `TupleInit` / `EnumCtor` / `ArrayRepeat`), taken by `&`, laundered

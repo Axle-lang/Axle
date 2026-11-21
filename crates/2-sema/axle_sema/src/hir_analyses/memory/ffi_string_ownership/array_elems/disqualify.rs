@@ -292,8 +292,8 @@ impl HirVisit for Disqualifier<'_> {
                         // The one cleared position: the callee's parameter is proven
                         // non-retaining, so it borrows the payload for the call — keeping
                         // `arr[i].length`, a comparison and `println(arr[i])` from
-                        // disqualifying. Same `arg_is_moved` policy as the scalar side.
-                        Some(idx) if !self.facts.arg_is_moved(&call.target, i) => {
+                        // disqualifying. Same `moves_string_into_callee` policy as the scalar side.
+                        Some(idx) if !self.facts.moves_string_into_callee(&call.target, i) => {
                             self.accept_borrowed_element(idx)
                         }
                         // The payload's second name in the same cleared
@@ -301,7 +301,7 @@ impl HirVisit for Disqualifier<'_> {
                         // `f(arr[i])` borrows. Nothing to descend into — an
                         // alias carries no index expression of its own.
                         None if self.alias_array(arg).is_some()
-                            && !self.facts.arg_is_moved(&call.target, i) => {}
+                            && !self.facts.moves_string_into_callee(&call.target, i) => {}
                         _ => self.visit_expr(arg),
                     }
                 }

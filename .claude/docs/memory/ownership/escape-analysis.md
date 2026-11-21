@@ -512,8 +512,29 @@ of that table would answer every argument of its method calls as kept by an
 unresolved callee: no release after the call, and a struct method called on a
 constructor's field would keep the object off the stack.
 
+**What a loan asks of the call's value.** `lends_arg` has two proofs for "the value
+cannot be a view of the argument". The type: a primitive or `void`. And the callee's
+result alias (`OwnershipFacts::result_alias`, the verdict the release side reads): a
+`string` result of a callee that is a body, whose alias is `NoInput`, is a copy that
+names no argument. That is what lets a scratch `new i8[n]` handed to `bytesToString`
+(a native the stdlib contract makes fresh) stay in its frame instead of going to the
+heap. The alias half stops at `string` and at a callee that is a body: a builtin,
+a constructor and an extern answer `NoInput` for what they compute, and an object or
+array result can embed the argument in a way only the callee's retention states.
+
+| Result of the call | Lent when nobody holds the argument |
+|---|---|
+| primitive, `void`, a lane builtin's value | yes |
+| `string` of a body with alias `NoInput` | yes |
+| `string` with alias `Input`, `AnyInput` or `Unread` (a getter returning a field, a native the stdlib flags as returning a field) | no: the string may be a view of the argument |
+| object, array, struct | no |
+
+Which way it errs: a wrong `true` places the buffer in a frame or an arena reclaimed
+while the returned string still points into it, a use-after-free; a wrong `false`
+costs an allocator round trip.
+
 **A loan is refused on an open slot.** `lends_arg` (the callee holds nothing and
-the call's value `names_no_storage`) is what a frame-confined buffer and a
+the call's value cannot name the argument) is what a frame-confined buffer and a
 loop's arena scope trust, and both stamps are persisted with the node. A stdlib
 build compiles the library without the classes a user will write, so its trait
 slots are an **open** implementer set (`ImplementerSet::Open`): a later class can

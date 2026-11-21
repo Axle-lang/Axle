@@ -171,7 +171,7 @@ impl OwnedStringFacts {
     /// leaks, which is memory-safe; keeping it would free a pointer the callee
     /// still holds — a use-after-free. The conservative direction is always to
     /// drop.
-    pub(crate) fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
+    pub(crate) fn moves_string_into_callee(&self, target: &HirCallTarget, i: usize) -> bool {
         // Read the per-builtin retention off the SSOT table rather than the
         // `Builtin` spelling — the append-only `BUILTINS` table means a future
         // retaining builtin must not be silently classed as non-moving (a
@@ -228,7 +228,7 @@ impl OwnedStringFacts {
 ///
 /// So the policy clears one case — an argument handed to a callee with **no
 /// body** whose declared parameter is not `own`. That is not a new trust:
-/// [`OwnedStringFacts::arg_is_moved`] already answers a *direct* call to such
+/// [`OwnedStringFacts::moves_string_into_callee`] already answers a *direct* call to such
 /// a shim from its signature, on the grounds that a native's `AxleString`
 /// parameter is a borrowed view it copies out of when it retains anything.
 /// This applies the same reading one level deeper — to decide whether the

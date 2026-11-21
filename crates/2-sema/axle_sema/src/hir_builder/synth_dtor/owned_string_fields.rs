@@ -336,7 +336,7 @@ impl HirVisit for Scan<'_> {
             // (`print(self.name)`) does not disqualify a field.
             HirExprKind::Call(call) => {
                 for (i, arg) in call.args.iter().enumerate() {
-                    if self.facts.arg_is_moved(&call.target, i) {
+                    if self.facts.moves_string_into_callee(&call.target, i) {
                         self.note_escape(arg);
                     }
                 }

@@ -116,7 +116,7 @@ pub(super) fn disqualified_locals(
             // No inert-value table is in hand here, and `false` is the
             // conservative answer: every value is followed to what it reads.
             owns_nothing: &|_| false,
-            retains_arg: &|target, index| facts.arg_is_moved(target, index),
+            retains_arg: &|target, index| facts.moves_string_into_callee(target, index),
         },
     );
     struct Disqualifier<'a> {
@@ -209,13 +209,13 @@ pub(super) fn disqualified_locals(
             }
             // A candidate read whose value escapes into a longer-lived location
             // is dropped — an aggregate field value, a non-body-local lvalue, or
-            // a move into the callee ([`OwnedStringFacts::arg_is_moved`]).
+            // a move into the callee ([`OwnedStringFacts::moves_string_into_callee`]).
             match &expr.kind {
                 HirExprKind::Call(call) => {
                     for (i, arg) in call.args.iter().enumerate() {
                         if let HirExprKind::Local(LocalId(id)) = arg.kind {
                             if self.candidates.contains(&id)
-                                && self.facts.arg_is_moved(&call.target, i)
+                                && self.facts.moves_string_into_callee(&call.target, i)
                             {
                                 self.out.insert(id);
                             }
