@@ -119,6 +119,9 @@ impl Blocker {
             Blocker::HandleClassHasNoStorage => {
                 "nothing — a handle class has no storage a tier could hold"
             }
+            Blocker::TeardownHasNoDestructor => {
+                "give the class a destructor the arena can register, or accept the heap"
+            }
             Blocker::NothingToDo => "nothing — the pass had no opportunity in this program",
             Blocker::PassGatedOut => "enable the pass, or raise the optimisation level",
             Blocker::ProvenButNothingWouldUseIt => {

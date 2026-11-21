@@ -12,6 +12,7 @@ use axle_hir::{
     HirType,
 };
 
+use super::route::EscapeRoute;
 use super::walker::FrameWalker;
 
 impl FrameWalker<'_> {
@@ -24,7 +25,7 @@ impl FrameWalker<'_> {
             if self.facts.holders_of(&call.target, i).any()
                 || matches!(arg.ty, HirType::Function(_))
             {
-                self.mark_frame(arg);
+                self.mark_frame(arg, EscapeRoute::KeptByTheCallee);
             }
         }
     }
@@ -38,7 +39,7 @@ impl FrameWalker<'_> {
     /// escape, as it is for the stack pass.
     fn enter_allocation(&mut self, alloc: &HirExpr) {
         if self.facts.allocation_may_park_receiver(alloc) {
-            self.mark_frame(alloc);
+            self.mark_frame(alloc, EscapeRoute::ParkedByItsConstructor);
         }
         self.alloc_stack.push(alloc.id);
         for arg in self.facts.allocation_ctor_args(alloc) {
@@ -50,9 +51,9 @@ impl FrameWalker<'_> {
     /// boundary: an arena is per-frame, so another thread would read it after
     /// the frame resets. Mirror of the stack pass, which marks the same set.
     fn mark_launch_operands(&mut self, spawn: &HirSpawn) {
-        self.mark_frame(&spawn.call);
+        self.mark_frame(&spawn.call, EscapeRoute::CrossesToAnotherTask);
         for arg in spawn.launch_args() {
-            self.mark_frame(arg);
+            self.mark_frame(arg, EscapeRoute::CrossesToAnotherTask);
         }
     }
 }
@@ -65,7 +66,7 @@ impl HirVisit for FrameWalker<'_> {
         // so `let x = { …; new T() }` arena-promotes when `x` does not escape.
         if mem::replace(&mut self.is_fn_body_tail, false) {
             if let Some(tail) = &block.result {
-                self.mark_frame(tail);
+                self.mark_frame(tail, EscapeRoute::Returned);
             }
         }
         walk_hir_block(self, block);
@@ -73,16 +74,16 @@ impl HirVisit for FrameWalker<'_> {
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::Return(Some(e)) => self.mark_frame(e),
-            HirStmtKind::Throw(t) => self.mark_frame(&t.value),
+            HirStmtKind::Return(Some(e)) => self.mark_frame(e, EscapeRoute::Returned),
+            HirStmtKind::Throw(t) => self.mark_frame(&t.value, EscapeRoute::Thrown),
             HirStmtKind::SuperCall(sc) => {
                 for a in &sc.args {
-                    self.mark_frame(a);
+                    self.mark_frame(a, EscapeRoute::HandedToBaseConstructor);
                 }
             }
             // The allocator is handed the operand's address; an arena bump
             // pointer is not one it can take back.
-            HirStmtKind::Free(operand) => self.mark_frame(operand),
+            HirStmtKind::Free(operand) => self.mark_frame(operand, EscapeRoute::ReleasedByHand),
             // No frame-escape decision at this statement: the expressions they
             // hold are classified by `visit_expr` as the descent reaches them.
             HirStmtKind::VariableDecl(_)
@@ -125,7 +126,7 @@ impl HirVisit for FrameWalker<'_> {
         // parent expects, so every branch is marked; the classifier is shared
         // with the stack pass, so the two never diverge.
         if let Some(cf) = expr.as_control_flow() {
-            cf.for_each_branch(|b| self.mark_frame(b));
+            cf.for_each_branch(|b| self.mark_frame(b, EscapeRoute::BranchOfAConditionalValue));
         }
         match &expr.kind {
             HirExprKind::Call(c) => self.mark_retained_call_args(c),
@@ -169,7 +170,7 @@ impl HirVisit for FrameWalker<'_> {
             // buffer with libc `free`, which an arena pointer cannot undergo.
             HirExprKind::RefcountInc { inner, .. }
             | HirExprKind::RefcountDec { inner, .. }
-            | HirExprKind::ShareOwned(inner) => self.mark_frame(inner),
+            | HirExprKind::ShareOwned(inner) => self.mark_frame(inner, EscapeRoute::SharedOrCounted),
             // No per-node decision here: leaves and reads carry no allocation;
             // operators and casts flow operands through `walk_hir_expr`; the
             // conditional-value forms were marked by the `as_control_flow`

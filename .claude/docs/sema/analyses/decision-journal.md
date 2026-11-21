@@ -153,6 +153,27 @@ loop's bound). It is filed only for a loop whose *shape* qualified: a loop that
 was never a hoist candidate is not a missing premise, and reporting one for
 every loop in the program buries the refusals someone asked for.
 
+### The allocation tier
+
+`escape_promote` files one `AllocationTier` line per heap allocation it meets,
+for each of its two stages. The stack stage files `ProvenNonEscaping`, or the
+refusal `EscapesFrame` / `HandleClassHasNoStorage`. The arena stage then files
+its own verdict for every allocation the stack left on the heap, with a detail
+that starts with "the arena":
+
+| verdict | when |
+|---|---|
+| `ScopeEscapeOnly` | the value leaves its block but never its frame; the detail says whether a destructor is registered for the rewind |
+| `EscapesFrame` | the detail names the route that ruled the value out: returned, thrown, kept by a callee, kept by the object it is handed to, parked by its constructor, stored through a parameter or a pointer, stored into a place not tied to the frame, freed by its container's destructor, a branch of a conditional value, crossing to another task, shared or counted, reassigned into an escaping name, held by an escaping container |
+| `HandleClassHasNoStorage` | a stdlib handle class |
+| `TeardownHasNoDestructor` | the class's teardown does something and no destructor is named to register |
+
+The route is `EscapeRoute`
+(`crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/route.rs`): each rule of
+the frame-escape walk files its own, and an allocation keeps the first one met.
+One that escapes only through the reassignment seal or a container edge is
+filed as reassigned into an escaping name, or held by an escaping container.
+
 ### The refcount decisions
 
 Three passes decide what a `Shared<T>` costs, and all three file what they

@@ -195,4 +195,10 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     SynthesisedInBounds,
+
+    /// The value leaves the block that allocates it but never its frame, so
+    /// the frame's arena rewind is the last thing that can reach it.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    ScopeEscapeOnly,
 }

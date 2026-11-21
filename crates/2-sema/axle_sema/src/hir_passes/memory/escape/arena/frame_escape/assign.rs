@@ -2,6 +2,7 @@
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
+use super::route::EscapeRoute;
 use super::walker::FrameWalker;
 
 impl FrameWalker<'_> {
@@ -16,7 +17,9 @@ impl FrameWalker<'_> {
             HirLValue::Local(id) => self.record_local_reassign(*id, value),
             // Param storage outlives the frame; a Deref might point at a global
             // or heap region the caller can read.
-            HirLValue::Param(_) | HirLValue::Deref(_) => self.mark_frame(value),
+            HirLValue::Param(_) | HirLValue::Deref(_) => {
+                self.mark_frame(value, EscapeRoute::StoredOutsideTheFrame)
+            }
             HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
                 self.store_into_projection(receiver, value);
             }
@@ -40,13 +43,13 @@ impl FrameWalker<'_> {
     /// shape the arena promotion tracks.
     fn store_into_projection(&mut self, receiver: &HirExpr, value: &HirExpr) {
         let HirExprKind::Local(id) = &receiver.kind else {
-            return self.mark_frame(value);
+            return self.mark_frame(value, EscapeRoute::StoredIntoAnUnprovenPlace);
         };
         if !self.local_origins.contains_local(*id) {
-            return self.mark_frame(value);
+            return self.mark_frame(value, EscapeRoute::StoredIntoAnUnprovenPlace);
         }
         if value.ty.is_heap_owned_object() && !self.child_hosts.contains(id) {
-            return self.mark_frame(value);
+            return self.mark_frame(value, EscapeRoute::FreedByItsContainer);
         }
         self.add_local_dep(*id, value);
     }

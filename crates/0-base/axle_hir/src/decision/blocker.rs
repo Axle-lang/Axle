@@ -157,6 +157,9 @@ pub enum Blocker {
     /// A stdlib handle class has no struct to place anywhere: its value is a
     /// registry id an FFI call hands back, so no tier applies to it.
     HandleClassHasNoStorage,
+    /// The class's teardown does something and no destructor is named for it,
+    /// so a rewind of the arena would reclaim the storage without running it.
+    TeardownHasNoDestructor,
 
     // ── the tail-recursion family ─────────────────────────────────────────
     /// The function calls itself, but never in tail position: a caller frame

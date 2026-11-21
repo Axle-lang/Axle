@@ -101,14 +101,15 @@ mod tests {
     use axle_ast::Mutability;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
+    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir::{
         FunctionId, HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction,
         HirFunctionKind, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType,
-        HirTypeDef, LocalId, TypeId,
+        HirTypeDef, LocalId, Reason, TypeId,
     };
-
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+    use super::frame_escape::EscapeRoute;
     use super::*;
     use crate::hir_builder::synth_dtor;
 
@@ -792,5 +793,79 @@ mod tests {
             "an argument moved into an owned container must stay HeapAlloc; got {:?}",
             c.args[0].kind
         );
+    }
+
+    /// The arena's verdicts over `prog`, read off the decision journal.
+    fn arena_verdicts(prog: &mut HirProgram) -> Vec<Decision> {
+        let journal = recorder().expect("a fresh thread is not recording");
+        promote_like_the_pipeline(prog);
+        journal
+            .take()
+            .into_iter()
+            .filter(|d| d.subject == Subject::AllocationTier && d.detail.starts_with("the arena"))
+            .collect()
+    }
+
+    /// A refusal names the route that ruled the value out, so the journal says
+    /// why the arena did not take it.
+    #[test]
+    fn test_arena_journal_names_the_route_of_a_returned_allocation() {
+        let ty = TypeId::new(0);
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(heap_node(1, ty))),
+                sp(),
+            )],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        push_empty_class(&mut prog, 0, "T");
+        let verdicts = arena_verdicts(&mut prog);
+        let [verdict] = verdicts.as_slice() else {
+            panic!("one allocation, one verdict; got {verdicts:?}");
+        };
+        assert_eq!(verdict.node, Some(HirNodeId::new(1)));
+        assert_eq!(verdict.outcome, Outcome::Declined(Blocker::EscapesFrame));
+        assert!(verdict.detail.contains("returned"), "{}", verdict.detail);
+    }
+
+    /// A promotion is filed too, so a site the journal does not name is one the
+    /// arena never saw.
+    #[test]
+    fn test_arena_journal_files_a_taken_allocation() {
+        let ty = TypeId::new(0);
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(heap_node(1, ty)),
+                sp(),
+            )],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        push_empty_class(&mut prog, 0, "T");
+        let verdicts = arena_verdicts(&mut prog);
+        let [verdict] = verdicts.as_slice() else {
+            panic!("one allocation, one verdict; got {verdicts:?}");
+        };
+        assert_eq!(verdict.outcome, Outcome::Applied(Reason::ScopeEscapeOnly));
+    }
+
+    /// Each escape position files its own route: a thrown value and a handed-on
+    /// spawn are told apart from a returned one.
+    #[test]
+    fn test_arena_journal_routes_are_distinct_per_position() {
+        let routes = [
+            EscapeRoute::Returned,
+            EscapeRoute::Thrown,
+            EscapeRoute::KeptByTheCallee,
+            EscapeRoute::CrossesToAnotherTask,
+            EscapeRoute::StoredOutsideTheFrame,
+            EscapeRoute::FreedByItsContainer,
+            EscapeRoute::ReassignedIntoAnEscapingName,
+            EscapeRoute::HeldByAnEscapingContainer,
+        ];
+        let details: std::collections::HashSet<&str> =
+            routes.iter().map(|route| route.detail()).collect();
+        assert_eq!(details.len(), routes.len());
     }
 }
