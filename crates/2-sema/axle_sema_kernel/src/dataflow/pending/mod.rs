@@ -48,7 +48,7 @@ mod tests;
 pub use obligations::{ObligationId, OpenObligations, MAX_OBLIGATIONS};
 
 use super::lattice::Lattice;
-use super::worklist::{solve_forward, FixpointSpec, ForwardPlan};
+use super::worklist::{solve_forward, FixpointSpec, ForwardPlan, Solved};
 use crate::error::defaults;
 use crate::graph::build::BuiltCfg;
 
@@ -82,9 +82,20 @@ pub enum PendingRefusal {
         /// The offending id.
         obligation: ObligationId,
     },
-    /// The solve spent its budget before reaching a fixpoint, or a transfer
-    /// moved a state down the lattice.
+    /// The solve spent its budget before reaching a fixpoint.
     NotConverged,
+    /// A transfer moved a state down the lattice — a broken invariant of the
+    /// effects, reported apart from a budget so the fix is not a bigger budget.
+    NonMonotone {
+        /// The node whose state descended.
+        node: usize,
+    },
+    /// The solve holds no state for a node the graph records as an exit.
+    /// Reading the exit as settled would let a leak through, so it is refused.
+    MissingExitState {
+        /// The exit node with no state.
+        node: usize,
+    },
 }
 
 /// What the solve found at one node.
@@ -116,6 +127,42 @@ pub enum PendingVerdict {
 }
 
 impl PendingFlow {
+    /// Read the solved per-node `states` of `cfg`: what each checked exit still
+    /// owes, and where an obligation was opened while already open.
+    ///
+    /// # Errors
+    /// [`PendingRefusal::MissingExitState`] when a checked exit has no state — an
+    /// exit dropped from the answer would read as settled.
+    fn read<N: ObligationEffect>(
+        cfg: &BuiltCfg<N>,
+        states: &[Pending],
+    ) -> Result<PendingFlow, PendingRefusal> {
+        let mut at_exits = Vec::new();
+        for &node in cfg
+            .exits()
+            .iter()
+            .filter(|node| is_normal_exit(cfg, **node))
+        {
+            let state = states
+                .get(node)
+                .ok_or(PendingRefusal::MissingExitState { node })?;
+            at_exits.push(Found {
+                node,
+                obligations: state.open,
+            });
+        }
+        let reopened = states
+            .iter()
+            .enumerate()
+            .filter(|(_, state)| !state.reopened.is_empty())
+            .map(|(node, state)| Found {
+                node,
+                obligations: state.reopened,
+            })
+            .collect();
+        Ok(PendingFlow { at_exits, reopened })
+    }
+
     /// Whether every obligation in `obligations` is settled at every exit.
     ///
     /// An empty set is settled trivially: the caller supplies the obligations
@@ -175,6 +222,18 @@ struct Pending {
     reopened: OpenObligations,
 }
 
+impl Pending {
+    /// The states of a solve that reached a fixpoint; a capped or descending
+    /// solve is a refusal, never a partial answer.
+    fn converged(solved: Solved<Vec<Pending>>) -> Result<Vec<Pending>, PendingRefusal> {
+        match solved {
+            Solved::Converged { state, .. } => Ok(state),
+            Solved::Capped { .. } => Err(PendingRefusal::NotConverged),
+            Solved::NonMonotone { node, .. } => Err(PendingRefusal::NonMonotone { node }),
+        }
+    }
+}
+
 impl Lattice for Pending {
     fn bottom() -> Self {
         Self {
@@ -220,8 +279,9 @@ fn pass_through(masks: &NodeMasks, node: usize, entering: &Pending) -> Pending {
 /// Solve `cfg` and read what its exits still owe.
 ///
 /// # Errors
-/// [`PendingRefusal`]: an obligation too wide for the mask, or a solve that did
-/// not converge. Neither yields a partial answer.
+/// [`PendingRefusal`]: an obligation too wide for the mask, a solve that did not
+/// converge or whose transfer descended, or a checked exit with no state. None
+/// yields a partial answer.
 pub fn solve_pending<N: ObligationEffect>(
     cfg: &BuiltCfg<N>,
 ) -> Result<PendingFlow, PendingRefusal> {
@@ -244,30 +304,8 @@ pub fn solve_pending<N: ObligationEffect>(
             widen_delay: defaults::WIDEN_DELAY,
         },
     };
-    let solved = solve_forward(cfg, &plan)
-        .trusted()
-        .ok_or(PendingRefusal::NotConverged)?;
-    let at_exits = cfg
-        .exits()
-        .iter()
-        .filter(|node| is_normal_exit(cfg, **node))
-        .filter_map(|node| {
-            solved.get(*node).map(|state| Found {
-                node: *node,
-                obligations: state.open,
-            })
-        })
-        .collect();
-    let reopened = solved
-        .iter()
-        .enumerate()
-        .filter(|(_, state)| !state.reopened.is_empty())
-        .map(|(node, state)| Found {
-            node,
-            obligations: state.reopened,
-        })
-        .collect();
-    Ok(PendingFlow { at_exits, reopened })
+    let states = Pending::converged(solve_forward(cfg, &plan))?;
+    PendingFlow::read(cfg, &states)
 }
 
 fn is_normal_exit<N: ObligationEffect>(cfg: &BuiltCfg<N>, node: usize) -> bool {

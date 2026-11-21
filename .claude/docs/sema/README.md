@@ -67,7 +67,7 @@ Sema is organised as four sibling top-level modules: the heavy AST→HIR builder
 - `pass.rs` — the generic `Pipeline` / `PipelineEntry` scheduler. `Pipeline::try_new` is the sole constructor and rejects a table whose `requires` labels are unmet or duplicated, in every build profile.
 - `dataflow/` — the monotone-fixpoint engines:
   - least fixpoint: `grow_fixpoint` (whole-set predicate) and `propagate` (worklist over an edge relation);
-  - `forward_dataflow` family (plain / converged / widened);
+  - forward: `solve_forward` over a built CFG, and `forward_dataflow_widened` (delayed widening at loop headers);
   - greatest fixpoint: `refine_greatest_fixpoint`;
   - co-inductive: `assume_verify_loop_invariants`.
 

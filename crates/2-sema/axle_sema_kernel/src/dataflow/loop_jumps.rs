@@ -21,6 +21,8 @@
 //! The state type `S` and the per-frame payload `T` are the caller's; nothing
 //! here names an Axle type.
 
+use crate::error::KernelError;
+
 /// How control leaves a loop body early.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Jump {
@@ -68,6 +70,9 @@ impl<S, T: Default> Default for LoopFrame<S, T> {
 #[derive(Debug)]
 pub struct Suspended<S, T = ()> {
     frame: Option<LoopFrame<S, T>>,
+    /// How many frames the stack held once the suspended one was taken off — the
+    /// depth [`LoopJumps::resume`] must find again.
+    depth: usize,
 }
 
 /// The stack of loops a walk is inside, innermost last.
@@ -118,16 +123,33 @@ impl<S, T> LoopJumps<S, T> {
     /// Step out of the innermost loop for a part its own jumps are not written
     /// in; a jump recorded meanwhile reaches the enclosing loop.
     pub fn suspend(&mut self) -> Suspended<S, T> {
+        let frame = self.frames.pop();
         Suspended {
-            frame: self.frames.pop(),
+            frame,
+            depth: self.frames.len(),
         }
     }
 
     /// Step back into the loop a [`suspend`](Self::suspend) left.
-    pub fn resume(&mut self, suspended: Suspended<S, T>) {
+    ///
+    /// # Errors
+    /// [`KernelError::LoopFrameMismatch`] when the stack is not as deep as the
+    /// suspension left it — a part walked meanwhile opened a loop it did not
+    /// close, or closed one it did not open, so the frame would land under the
+    /// wrong loop. The stack is left as found and the suspended frame is
+    /// dropped with the refusal: a walk whose frames no longer balance bails.
+    pub fn resume(&mut self, suspended: Suspended<S, T>) -> Result<(), KernelError> {
+        let actual_depth = self.frames.len();
+        if actual_depth != suspended.depth {
+            return Err(KernelError::LoopFrameMismatch {
+                expected_depth: suspended.depth,
+                actual_depth,
+            });
+        }
         if let Some(frame) = suspended.frame {
             self.frames.push(frame);
         }
+        Ok(())
     }
 }
 
@@ -166,7 +188,7 @@ mod tests {
         jumps.open(());
         let suspended = jumps.suspend();
         assert_eq!(jumps.record(Jump::Break, FIRST), Recorded::InLoop);
-        jumps.resume(suspended);
+        assert_eq!(jumps.resume(suspended), Ok(()));
         assert_eq!(jumps.record(Jump::Break, SECOND), Recorded::InLoop);
         assert_eq!(jumps.close().expect("inner").breaks, vec![SECOND]);
         assert_eq!(jumps.close().expect("outer").breaks, vec![FIRST]);
@@ -181,7 +203,26 @@ mod tests {
             jumps.record(Jump::Continue, FIRST),
             Recorded::OutsideEveryLoop
         );
-        jumps.resume(suspended);
+        assert_eq!(jumps.resume(suspended), Ok(()));
         assert!(jumps.close().expect("frame").continues.is_empty());
+    }
+
+    /// Reddens if `resume` pushes without comparing depths: a loop opened while
+    /// suspended and left open would receive the suspended frame on top of it.
+    #[test]
+    fn test_resume_after_an_unbalanced_loop_is_refused_and_changes_nothing() {
+        let mut jumps: LoopJumps<u32> = LoopJumps::default();
+        jumps.open(());
+        let suspended = jumps.suspend();
+        jumps.open(());
+        assert_eq!(
+            jumps.resume(suspended),
+            Err(KernelError::LoopFrameMismatch {
+                expected_depth: 0,
+                actual_depth: 1
+            })
+        );
+        assert!(jumps.close().is_some(), "the opened loop is still there");
+        assert!(jumps.close().is_none(), "no suspended frame was pushed");
     }
 }

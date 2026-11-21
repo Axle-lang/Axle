@@ -17,6 +17,8 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::error::{defaults, KernelError};
+
 /// Reachability from `seeds` over a **bounded** universe: the ids are
 /// `0..universe`, and anything `successors` yields outside that range is
 /// dropped rather than followed.
@@ -87,6 +89,10 @@ where
 /// `O((universe + edges) · (h + 1))` for a lattice of height `h` — the caller's
 /// domain knowledge, exactly as in [`crate::dataflow::worklist::FixpointSpec`].
 ///
+/// A join that never settles is refused, not trusted: one node is re-expanded
+/// at most `cap.per_node` times ([`ExpansionCap::RECOMMENDED`] unless the
+/// caller knows its height), and past that the answer is an [`Unsettled`].
+///
 /// `join` must therefore be the **least upper bound** of its two arguments: a
 /// `join` that returns something below the true bound re-expands a node it
 /// should have settled, and one that returns something above it settles a node
@@ -102,52 +108,177 @@ where
 /// As in [`propagate_bounded`]: an out-of-universe id names nothing the caller
 /// can act on, so dropping it can only make the result smaller. Building the
 /// universe to cover every id `successors` can name stays the caller's job.
+///
+/// # Errors
+/// [`Unsettled`] when one node is re-expanded more than `cap.per_node` times —
+/// a join of unbounded height, or one that is not the least upper bound. It
+/// carries the refusal and the over-approximation a caller whose labels say
+/// what *may* happen can take instead.
 pub fn propagate_joined<L, F, I, J>(
     universe: usize,
     bottom: L,
     seeds: impl IntoIterator<Item = (u32, L)>,
     mut successors: F,
     mut join: J,
-) -> Vec<L>
+    cap: ExpansionCap,
+) -> Result<Vec<L>, Unsettled<L>>
 where
     L: Clone + PartialEq,
     F: FnMut(u32) -> I,
     I: IntoIterator<Item = u32>,
     J: FnMut(&L, &L) -> L,
 {
-    /// Join `incoming` into `id`'s label and enqueue it when that moved the
-    /// label. `bottom` is `join`'s identity, so a seed carrying `bottom`
-    /// enqueues nothing — a label below every other one carries no claim to
-    /// expand.
-    fn admit<L, J>(id: u32, incoming: L, labels: &mut [L], work: &mut VecDeque<u32>, join: &mut J)
-    where
-        L: Clone + PartialEq,
-        J: FnMut(&L, &L) -> L,
-    {
-        let Some(slot) = labels.get_mut(id as usize) else {
-            return;
-        };
-        let joined = join(slot, &incoming);
-        if joined != *slot {
-            *slot = joined;
-            work.push_back(id);
-        }
-    }
+    let seeds: Vec<(u32, L)> = seeds.into_iter().collect();
+    let run = run_joined(
+        universe,
+        bottom.clone(),
+        &seeds,
+        &mut successors,
+        &mut join,
+        cap,
+    );
+    let Some(refusal) = run.refusal.clone() else {
+        return Ok(run.labels);
+    };
+    let seed_ids = seeds.iter().map(|(id, _)| *id);
+    let reached = propagate_bounded(universe, seed_ids, &mut successors);
+    Err(Unsettled {
+        refusal,
+        over_approximation: run.coarse_answer(&reached, &bottom),
+    })
+}
 
-    let mut labels = vec![bottom; universe];
+/// A labelled propagation whose join did not settle under its cap.
+#[must_use = "an unsettled propagation is a refusal: take its over-approximation or bail"]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsettled<L> {
+    /// Why the run stopped: [`KernelError::NotConverged`], with the expansions
+    /// the node had spent as `rounds` and the cap as `budget`.
+    pub refusal: KernelError,
+    over_approximation: Vec<L>,
+}
+
+impl<L> Unsettled<L> {
+    /// Every node a seed reaches labelled with the join of every label the run
+    /// produced, the rest at `bottom`. It is above any label the join could
+    /// have settled on, so it is the answer for labels that say what *may*
+    /// happen; a must-analysis has no answer to take from it.
+    pub fn over_approximation(self) -> Vec<L> {
+        self.over_approximation
+    }
+}
+
+/// How often one node of a labelled propagation may be re-expanded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpansionCap {
+    /// Expansions of a single node before the run refuses.
+    pub per_node: u32,
+}
+
+impl ExpansionCap {
+    /// The cap [`defaults::JOINED_EXPANSIONS_PER_NODE`] recommends.
+    pub const RECOMMENDED: ExpansionCap = ExpansionCap {
+        per_node: defaults::JOINED_EXPANSIONS_PER_NODE,
+    };
+}
+
+/// What a labelled propagation left behind, refused or not.
+struct JoinedRun<L> {
+    /// The labels as of the end of the run — a truncated ascent when `refusal`
+    /// is set.
+    labels: Vec<L>,
+    /// The join of every label the run produced, the coarse bound a refused
+    /// run falls back to.
+    ceiling: L,
+    /// Why the run stopped early, when it did.
+    refusal: Option<KernelError>,
+}
+
+impl<L: Clone> JoinedRun<L> {
+    /// The answer of a refused run: every node in `reached` claims the
+    /// [`ceiling`](Self::ceiling), the rest stay at `bottom`. Over-approximates
+    /// any label the join could have produced, at the price of precision.
+    fn coarse_answer(&self, reached: &[bool], bottom: &L) -> Vec<L> {
+        reached
+            .iter()
+            .map(|&is_reached| match is_reached {
+                true => self.ceiling.clone(),
+                false => bottom.clone(),
+            })
+            .collect()
+    }
+}
+
+/// Join `incoming` into `id`'s label and enqueue it when that moved the label.
+/// `bottom` is `join`'s identity, so a seed carrying `bottom` enqueues nothing —
+/// a label below every other one carries no claim to expand.
+fn admit_label<L, J>(
+    id: u32,
+    incoming: L,
+    run: &mut JoinedRun<L>,
+    work: &mut VecDeque<u32>,
+    join: &mut J,
+) where
+    L: Clone + PartialEq,
+    J: FnMut(&L, &L) -> L,
+{
+    let Some(slot) = run.labels.get_mut(id as usize) else {
+        return;
+    };
+    let joined = join(slot, &incoming);
+    if joined != *slot {
+        run.ceiling = join(&run.ceiling, &joined);
+        *slot = joined;
+        work.push_back(id);
+    }
+}
+
+/// The labelled propagation itself, shared by the entry that answers coarsely
+/// and the one that refuses.
+fn run_joined<L, F, I, J>(
+    universe: usize,
+    bottom: L,
+    seeds: &[(u32, L)],
+    successors: &mut F,
+    join: &mut J,
+    cap: ExpansionCap,
+) -> JoinedRun<L>
+where
+    L: Clone + PartialEq,
+    F: FnMut(u32) -> I,
+    I: IntoIterator<Item = u32>,
+    J: FnMut(&L, &L) -> L,
+{
+    let mut run = JoinedRun {
+        labels: vec![bottom.clone(); universe],
+        ceiling: bottom,
+        refusal: None,
+    };
+    let mut expansions = vec![0u32; universe];
     let mut work: VecDeque<u32> = VecDeque::new();
     for (id, label) in seeds {
-        admit(id, label, &mut labels, &mut work, &mut join);
+        admit_label(*id, label.clone(), &mut run, &mut work, join);
     }
     while let Some(n) = work.pop_front() {
-        let Some(current) = labels.get(n as usize).cloned() else {
+        let Some(current) = run.labels.get(n as usize).cloned() else {
             continue;
         };
+        let Some(spent) = expansions.get_mut(n as usize) else {
+            continue;
+        };
+        if *spent >= cap.per_node {
+            run.refusal = Some(KernelError::NotConverged {
+                rounds: *spent,
+                budget: cap.per_node,
+            });
+            break;
+        }
+        *spent += 1;
         for m in successors(n) {
-            admit(m, current.clone(), &mut labels, &mut work, &mut join);
+            admit_label(m, current.clone(), &mut run, &mut work, join);
         }
     }
-    labels
+    run
 }
 
 /// The least set of `candidates` closed under `admits`, driven by the
@@ -275,6 +406,32 @@ mod tests {
         }
     }
 
+    /// [`propagate_joined`] under the recommended cap, for a join of finite
+    /// height, which always settles.
+    fn joined<L, F, I, J>(
+        universe: usize,
+        bottom: L,
+        seeds: impl IntoIterator<Item = (u32, L)>,
+        successors: F,
+        join: J,
+    ) -> Vec<L>
+    where
+        L: Clone + PartialEq + std::fmt::Debug,
+        F: FnMut(u32) -> I,
+        I: IntoIterator<Item = u32>,
+        J: FnMut(&L, &L) -> L,
+    {
+        propagate_joined(
+            universe,
+            bottom,
+            seeds,
+            successors,
+            join,
+            ExpansionCap::RECOMMENDED,
+        )
+        .expect("a join of finite height settles")
+    }
+
     /// The rescanning oracle for [`propagate_joined`]: recompute every node's
     /// label from its predecessors until a whole round moves nothing. Ignores
     /// the worklist entirely, which is exactly what makes it an oracle for one.
@@ -330,7 +487,7 @@ mod tests {
                             seeds.push((i, l));
                         }
                     }
-                    let got = propagate_joined(
+                    let got = joined(
                         3,
                         0u8,
                         seeds.iter().copied(),
@@ -353,7 +510,7 @@ mod tests {
         // must not settle a node the graph supports a stronger claim about. A
         // `join` that picked a side, or an engine that stopped at the first
         // label, answers `1` for node 2 where the graph says `2`.
-        let got = propagate_joined(
+        let got = joined(
             3,
             0u8,
             [(0u32, 1u8), (1, 2)],
@@ -365,7 +522,7 @@ mod tests {
 
     #[test]
     fn test_propagate_joined_leaves_an_unreached_node_at_bottom() {
-        let got = propagate_joined(
+        let got = joined(
             4,
             0u8,
             [(0u32, 2u8)],
@@ -386,7 +543,7 @@ mod tests {
         // The ascent guard is what terminates this, not the graph being
         // acyclic: a two-node cycle re-expands each end until the label stops
         // moving, and a caller's inheritance graph routinely has cycles.
-        let got = propagate_joined(2, 0u8, [(0u32, 2u8)], |n| vec![1 - n], |a, b| (*a).max(*b));
+        let got = joined(2, 0u8, [(0u32, 2u8)], |n| vec![1 - n], |a, b| (*a).max(*b));
         assert_eq!(got, vec![2, 2]);
     }
 
@@ -398,7 +555,7 @@ mod tests {
         // guard re-expands a node on every label that arrives, which on this
         // graph is unbounded.
         let calls = RefCell::new(Vec::new());
-        let got = propagate_joined(
+        let got = joined(
             3,
             0u8,
             [(0u32, 1u8), (0, 2)],
@@ -423,12 +580,57 @@ mod tests {
         }
     }
 
+    /// A join that never settles: every merge into a self-loop ascends by one.
+    fn ascending_join(a: &u64, b: &u64) -> u64 {
+        (*a).max(*b).saturating_add(1)
+    }
+
+    /// Reddens if the expansion cap is removed: the self-loop would re-expand
+    /// forever and the test would not return.
+    #[test]
+    fn test_propagate_joined_refuses_a_join_that_never_settles() {
+        let cap = ExpansionCap { per_node: 8 };
+        let got = propagate_joined(1, 0u64, [(0u32, 1u64)], |_| vec![0u32], ascending_join, cap);
+        let unsettled = got.expect_err("an unbounded join cannot settle");
+        assert_eq!(
+            unsettled.refusal,
+            KernelError::NotConverged {
+                rounds: 8,
+                budget: 8
+            }
+        );
+    }
+
+    /// The refusal still carries an answer a may-analysis can take: the reached
+    /// node claims the join of every label produced, never less than what the
+    /// run had already derived, and an unreached node stays at bottom.
+    #[test]
+    fn test_propagate_joined_unsettled_over_approximates_with_the_ceiling() {
+        let cap = ExpansionCap { per_node: 8 };
+        let got = propagate_joined(
+            2,
+            0u64,
+            [(0u32, 1u64)],
+            |n| if n == 0 { vec![0u32] } else { vec![] },
+            ascending_join,
+            cap,
+        );
+        let labels = got
+            .expect_err("an unbounded join cannot settle")
+            .over_approximation();
+        assert!(
+            labels[0] >= 8,
+            "the reached node carries the ceiling: {labels:?}"
+        );
+        assert_eq!(labels[1], 0, "a node no seed reaches stays at bottom");
+    }
+
     #[test]
     fn test_propagate_joined_ignores_a_seed_carrying_bottom() {
         // `bottom` is `join`'s identity, so a seed at `bottom` carries no claim
         // to expand — and enqueueing it would expand its whole subtree for
         // nothing. The successors of a bottom node stay at `bottom`.
-        let got = propagate_joined(
+        let got = joined(
             2,
             0u8,
             [(0u32, 0u8)],
@@ -446,7 +648,7 @@ mod tests {
 
     #[test]
     fn test_propagate_joined_drops_a_seed_outside_the_universe_instead_of_indexing_it() {
-        let got = propagate_joined(
+        let got = joined(
             2,
             0u8,
             [(5u32, 3u8), (0, 1)],
@@ -683,7 +885,7 @@ mod tests {
     #[test]
     fn test_propagate_joined_drops_a_successor_outside_the_universe_instead_of_indexing_it() {
         // A relation naming an id past the universe must not index the label table.
-        let got = propagate_joined(2, 0u8, [(0u32, 1u8)], |_| vec![7u32], |a, b| (*a).max(*b));
+        let got = joined(2, 0u8, [(0u32, 1u8)], |_| vec![7u32], |a, b| (*a).max(*b));
         assert_eq!(got, vec![1, 0]);
     }
 }

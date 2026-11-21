@@ -5,6 +5,7 @@ use super::*;
 use crate::dataflow;
 use crate::dataflow::{forward_dataflow_widened, grow_fixpoint, WidenedSolve};
 use crate::graph::build::{Frontier, LoopPlan, Shape, StructuredBuilder};
+use crate::graph::structured::Jump;
 
 /// A bounded counter lattice: ⊥ = 0, ⊤ = [`CAP`], join = max, height = `CAP`.
 /// Small enough that a whole solve can be reasoned about by hand.
@@ -65,7 +66,7 @@ fn chain(len: usize) -> BuiltCfg<&'static str> {
             .expect("a live frontier")
             .frontier();
     }
-    b.record_exits(&f);
+    b.record_exits(&f).expect("minted nodes");
     b.finish()
 }
 
@@ -94,7 +95,7 @@ fn statement_then_loop() -> BuiltCfg<&'static str> {
     let after = b
         .close_loop_with(opening.handle, &body)
         .expect("depths match");
-    b.record_exits(&after);
+    b.record_exits(&after).expect("minted nodes");
     b.finish()
 }
 
@@ -255,14 +256,18 @@ fn test_budget_is_the_lattice_bound_and_a_cap_only_ever_lowers_it() {
         latency_cap: None,
         widen_delay: 0,
     };
-    assert_eq!(uncapped.budget(10), 10 * 4 + 1);
+    let ten_chain = GraphSize {
+        nodes: 10,
+        edges: 9,
+    };
+    assert_eq!(uncapped.budget(ten_chain), 10 + 3 * 9 + 1);
 
     let capped = FixpointSpec {
         lattice_height: 3,
         latency_cap: Some(7),
         widen_delay: 0,
     };
-    assert_eq!(capped.budget(10), 7);
+    assert_eq!(capped.budget(ten_chain), 7);
 
     let generous = FixpointSpec {
         lattice_height: 3,
@@ -270,8 +275,8 @@ fn test_budget_is_the_lattice_bound_and_a_cap_only_ever_lowers_it() {
         widen_delay: 0,
     };
     assert_eq!(
-        generous.budget(10),
-        41,
+        generous.budget(ten_chain),
+        38,
         "a cap above the bound leaves the bound in place"
     );
 }
@@ -285,7 +290,7 @@ fn test_budget_of_a_height_zero_lattice_still_admits_one_pass_over_the_graph() {
         latency_cap: None,
         widen_delay: 0,
     };
-    assert_eq!(flat.budget(6), 7);
+    assert_eq!(flat.budget(GraphSize { nodes: 6, edges: 5 }), 7);
 
     let g = chain(6);
     let plan = ForwardPlan {
@@ -306,7 +311,11 @@ fn test_budget_saturates_instead_of_wrapping_on_an_enormous_graph() {
         latency_cap: None,
         widen_delay: 0,
     };
-    assert_eq!(enormous.budget(usize::MAX), u32::MAX);
+    let everything = GraphSize {
+        nodes: usize::MAX,
+        edges: usize::MAX,
+    };
+    assert_eq!(enormous.budget(everything), u32::MAX);
 }
 
 #[test]
@@ -504,7 +513,7 @@ fn loop_first() -> BuiltCfg<&'static str> {
     let after = b
         .close_loop_with(opening.handle, &body)
         .expect("depths match");
-    b.record_exits(&after);
+    b.record_exits(&after).expect("minted nodes");
     b.finish()
 }
 
@@ -805,6 +814,52 @@ fn test_solve_forward_capped_at_zero_rounds_returns_the_initial_state() {
         }
         other => panic!("expected a capped solve, got {other:?}"),
     }
+}
+
+/// A loop whose body continues from one arm and latches from the other, so the
+/// header has three predecessors. The graph's budget is derived from its edges
+/// as well as its nodes, and an uncapped solve over it must converge.
+#[test]
+fn test_solve_forward_converges_uncapped_over_a_loop_with_a_continue() {
+    let mut b: StructuredBuilder<&'static str> = StructuredBuilder::new();
+    let opening = b
+        .open_loop(
+            &Frontier::entry(),
+            LoopPlan {
+                header: "header",
+                guard_true: "assume c",
+                guard_false: "assume !c",
+                exit_join: "join",
+            },
+        )
+        .expect("live");
+    let arms = b.open_branch(&opening.body, "cond").expect("live");
+    let then_tail = b
+        .step(&arms.then_arm, Shape::Leaf { payload: "then" })
+        .expect("live")
+        .frontier();
+    b.step(&then_tail, Shape::Jump(Jump::Continue))
+        .expect("inside a loop");
+    let else_tail = b
+        .step(&arms.else_arm, Shape::Leaf { payload: "else" })
+        .expect("live")
+        .frontier();
+    let after = b
+        .close_loop_with(opening.handle, &else_tail)
+        .expect("depths match");
+    b.record_exits(&after).expect("minted nodes");
+    let g = b.finish();
+    assert!(g.edge_count() > g.node_count(), "fan-in outnumbers nodes");
+
+    let plan = ForwardPlan {
+        entry: Count(0),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: widen_to_top,
+        transfer: |_node: usize, s: &Count| Count((s.0 + 1).min(CAP)),
+        spec: spec(CAP, None),
+    };
+    assert!(solve_forward(&g, &plan).trusted().is_some());
 }
 
 #[test]

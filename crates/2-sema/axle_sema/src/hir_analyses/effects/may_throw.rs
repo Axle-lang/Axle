@@ -183,7 +183,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
             joined.union_assign(incoming);
             joined
         },
+        dataflow::ExpansionCap::RECOMMENDED,
     );
+    // An escape set says what *may* leave a function, so a join that did not
+    // settle is answered by its over-approximation, never by a smaller set.
+    let labels = labels.unwrap_or_else(dataflow::Unsettled::over_approximation);
 
     for (node, f) in program.functions.iter_mut().enumerate() {
         f.set_escapes(labels.get(node).cloned().unwrap_or_default());

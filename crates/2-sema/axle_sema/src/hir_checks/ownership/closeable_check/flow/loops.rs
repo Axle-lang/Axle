@@ -103,7 +103,9 @@ impl Walk<'_> {
     fn outside_the_loop(&mut self, part: &HirExpr) {
         let this_loop = self.loops.suspend();
         self.expr(part);
-        self.loops.resume(this_loop);
+        self.loops
+            .resume(this_loop)
+            .expect("a part walked outside its loop closes every loop it opens");
     }
 
     fn merge_continues(&mut self) {

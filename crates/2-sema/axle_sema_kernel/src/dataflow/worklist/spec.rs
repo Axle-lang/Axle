@@ -24,17 +24,33 @@ pub struct FixpointSpec {
     pub widen_delay: u32,
 }
 
+/// The size of the graph a solve runs over — the two counts its budget is
+/// derived from, named so neither is passed in the other's place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphSize {
+    /// The number of nodes.
+    pub nodes: usize,
+    /// The number of predecessor edges, counted with multiplicity.
+    pub edges: usize,
+}
+
 impl FixpointSpec {
-    /// Node re-evaluations this solve may perform: `nodes · (height + 1) + 1`,
+    /// Node re-evaluations this solve may perform: `nodes + height · edges + 1`,
     /// lowered to [`latency_cap`](Self::latency_cap) when one is set.
+    ///
+    /// Every node is evaluated once from the initial queue. After that a node is
+    /// queued only because a predecessor's state moved, a node's state moves at
+    /// most `height` times, and each move queues at most one entry per outgoing
+    /// edge — so the later evaluations number at most `height · edges`. The
+    /// final `+ 1` is the margin that keeps a converging solve clear of the cap.
     ///
     /// Saturating throughout — a graph large enough to overflow the count is a
     /// graph whose solve would be capped long before, and the cap is the
     /// conservative direction (it refuses, it does not truncate silently).
-    pub fn budget(&self, node_count: usize) -> u32 {
-        let per_node = u64::from(self.lattice_height).saturating_add(1);
-        let total = (node_count as u64)
-            .saturating_mul(per_node)
+    pub fn budget(&self, graph: GraphSize) -> u32 {
+        let ascents = u64::from(self.lattice_height).saturating_mul(graph.edges as u64);
+        let total = (graph.nodes as u64)
+            .saturating_add(ascents)
             .saturating_add(1);
         let theoretical = u32::try_from(total).unwrap_or(u32::MAX);
         match self.latency_cap {
@@ -121,21 +137,31 @@ mod tests {
         }
     }
 
-    /// The bound is a proof, not a margin: exactly `nodes · (height + 1) + 1`,
-    /// which is one re-evaluation past the `height + 1` states a node can hold —
-    /// the final one that changes nothing and ends the solve.
+    /// The graph's size, written once so a test names nodes and edges.
+    fn size(nodes: usize, edges: usize) -> GraphSize {
+        GraphSize { nodes, edges }
+    }
+
+    /// The bound counts edges, not just nodes: a node with several predecessors
+    /// is re-queued once per predecessor move. Reddens if the budget is derived
+    /// from the node count alone (the old `nodes · (height + 1) + 1`), which
+    /// undercounts as soon as edges outnumber nodes.
     #[test]
-    fn test_budget_is_one_past_the_ascents_a_monotone_solve_can_spend() {
-        assert_eq!(spec(3, None).budget(1), 5);
-        assert_eq!(spec(0, None).budget(4), 5);
-        assert_eq!(spec(7, None).budget(100), 801);
+    fn test_budget_counts_one_queue_entry_per_edge_per_ascent() {
+        assert_eq!(spec(3, None).budget(size(1, 0)), 2);
+        assert_eq!(spec(0, None).budget(size(4, 5)), 5);
+        assert_eq!(spec(7, None).budget(size(100, 150)), 1151);
+        assert!(
+            spec(2, None).budget(size(4, 12)) > 4 * (2 + 1) + 1,
+            "fan-in past the node count raises the bound"
+        );
     }
 
     /// An empty graph still gets its one re-evaluation, so a budget of zero
     /// never comes from the arithmetic — only from an explicit cap.
     #[test]
     fn test_budget_over_an_empty_graph_is_one_not_zero() {
-        assert_eq!(spec(5, None).budget(0), 1);
+        assert_eq!(spec(5, None).budget(size(0, 0)), 1);
     }
 
     /// A graph large enough to overflow the count saturates to `u32::MAX`
@@ -143,22 +169,28 @@ mod tests {
     /// solve is refused at the cap, never truncated into a wrong state.
     #[test]
     fn test_budget_saturates_rather_than_wrapping_on_a_huge_graph() {
-        assert_eq!(spec(u32::MAX, None).budget(usize::MAX), u32::MAX);
-        assert_eq!(spec(u32::MAX, None).budget(usize::MAX / 2), u32::MAX);
+        assert_eq!(
+            spec(u32::MAX, None).budget(size(usize::MAX, usize::MAX)),
+            u32::MAX
+        );
+        assert_eq!(
+            spec(u32::MAX, None).budget(size(usize::MAX / 2, usize::MAX / 2)),
+            u32::MAX
+        );
     }
 
     /// The theoretical bound is lowered to the cap when the cap is smaller —
     /// that is the whole of what a latency cap is for.
     #[test]
     fn test_latency_cap_lowers_the_budget_when_it_is_the_smaller_of_the_two() {
-        assert_eq!(spec(100, Some(10)).budget(100), 10);
+        assert_eq!(spec(100, Some(10)).budget(size(100, 100)), 10);
     }
 
     /// A cap larger than the bound changes nothing: past the bound, extra
     /// re-evaluations would only let a broken invariant run longer.
     #[test]
     fn test_latency_cap_above_the_bound_does_not_raise_it() {
-        assert_eq!(spec(3, Some(u32::MAX)).budget(1), 5);
+        assert_eq!(spec(3, Some(u32::MAX)).budget(size(1, 0)), 2);
     }
 
     /// A cap of zero is a refusal to spend anything, and it must reach the
@@ -166,7 +198,7 @@ mod tests {
     /// is already `Capped`.
     #[test]
     fn test_latency_cap_of_zero_admits_no_re_evaluation() {
-        assert_eq!(spec(3, Some(0)).budget(1000), 0);
+        assert_eq!(spec(3, Some(0)).budget(size(1000, 1000)), 0);
     }
 
     // `trusted` and `require` both consume the outcome, so each assertion is

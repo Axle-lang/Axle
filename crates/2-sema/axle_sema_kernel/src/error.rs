@@ -326,6 +326,16 @@ pub mod defaults {
     /// [`super::KernelError::NotConverged`], not a wrong answer.
     pub const WIDEN_DELAY: u32 = 16;
 
+    /// Re-expansions of one node a labelled propagation allows before it
+    /// refuses to continue.
+    ///
+    /// **Direction.** A join of finite height settles long before this, so
+    /// lowering it only risks refusing a legitimately tall lattice, whose
+    /// caller then takes the over-approximation (every reached node claims the
+    /// join of every label produced) or bails: less precision, never a missing
+    /// label. Raising it costs time on a join that never settles.
+    pub const JOINED_EXPANSIONS_PER_NODE: u32 = 4096;
+
     /// The "no immediate dominator computed" sentinel of a dominance fixpoint —
     /// a value no real dense node index can take.
     pub const NO_IDOM: usize = usize::MAX;

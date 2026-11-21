@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use super::spec::{FixpointSpec, Solved};
+use super::spec::{FixpointSpec, GraphSize, Solved};
 use crate::dataflow::lattice::Lattice;
 use crate::graph::build::BuiltCfg;
 
@@ -42,7 +42,8 @@ pub struct ForwardPlan<S, M, W, T> {
 /// # Termination
 /// Each re-evaluation either leaves the node's state alone — enqueuing nothing —
 /// or ascends it strictly, and a lattice of height `h` admits `h` ascents per
-/// node. So the queue drains within [`FixpointSpec::budget`] re-evaluations, and
+/// node, each queuing at most its out-edges. So the queue drains within
+/// [`FixpointSpec::budget`] re-evaluations (`nodes + h · edges + 1`), and
 /// exhausting that budget is reported rather than being run past.
 ///
 /// # An out-of-range predecessor
@@ -59,7 +60,10 @@ where
     T: Fn(usize, &S) -> S,
 {
     let n = cfg.node_count();
-    let budget = plan.spec.budget(n);
+    let budget = plan.spec.budget(GraphSize {
+        nodes: n,
+        edges: cfg.edge_count(),
+    });
     let preds = cfg.preds();
     let succ = cfg.succ();
     let widen_at = cfg.widen_at();

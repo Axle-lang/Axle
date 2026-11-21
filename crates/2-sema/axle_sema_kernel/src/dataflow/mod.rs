@@ -19,7 +19,7 @@
 //!   the state, the transfer, and the branch `meet`.
 //! - **Forward dataflow over an explicit control-flow graph** — a per-node
 //!   lattice state solved to a fixpoint over a predecessor adjacency
-//!   ([`forward_dataflow`]). The kernel owns the propagation and
+//!   ([`forward_dataflow_widened`]). The kernel owns the propagation and
 //!   convergence; the caller supplies the CFG shape (predecessor lists),
 //!   the entry state, the branch `meet`, and the per-node transfer. This is
 //!   the reusable foundation a flow-sensitive sema analysis rides instead
@@ -75,15 +75,15 @@ pub mod worklist;
 use std::collections::{HashSet, VecDeque};
 
 pub use forward::{
-    back_edge_targets, forward_dataflow, forward_dataflow_converged, forward_dataflow_widened,
-    in_state, in_state_from, meet_all, EdgeKind, ForwardSolve, WidenedSolve,
+    back_edge_targets, forward_dataflow_widened, in_state, in_state_from, meet_all, EdgeKind,
+    WidenedSolve,
 };
 pub use gfp::{refine_greatest_fixpoint, refine_greatest_fixpoint_batch};
 pub use loop_invariant::assume_verify_loop_invariants;
 pub use ordered::{walk_ordered, Order};
 pub use worklist::{
-    arriving_at, grow_worklist, propagate_bounded, propagate_joined, solve_forward, FixpointSpec,
-    ForwardPlan, Solved,
+    arriving_at, grow_worklist, propagate_bounded, propagate_joined, solve_forward, ExpansionCap,
+    FixpointSpec, ForwardPlan, GraphSize, Solved, Unsettled,
 };
 
 /// Least fixpoint of a monotone set-membership relation over `u32` node
@@ -267,10 +267,10 @@ impl<S> Fixpoint<S> {
     /// The state whatever the run reached, **including** the last widening of a
     /// cap-exhausted ascent.
     ///
-    /// Named for what it is so a caller cannot take a widening for a fixpoint: a
-    /// monotone analysis reads this and stays sound because a widening may miss
-    /// facts but never invents one, while a proof fixpoint reaches for
-    /// [`trusted`](Fixpoint::trusted) and discards the capped run.
+    /// Named for what it is so a caller cannot take a widening for a fixpoint.
+    /// A capped run is a sound over-approximation only when the step widens
+    /// upward, so a **must**-analysis reaches for [`trusted`](Fixpoint::trusted)
+    /// and treats non-convergence as a refusal.
     pub fn widened(self) -> S {
         self.state
     }
@@ -296,9 +296,11 @@ impl<S> Fixpoint<S> {
 /// step still returns (it merely converges to a state that depends on how
 /// many rounds it took).
 ///
-/// Hitting the cap without convergence is sound: the caller gets the last
-/// computed state — a widening that may miss information but never invents it —
-/// and `converged == false` so it can react (e.g. warn).
+/// Hitting the cap without convergence leaves the caller the last computed
+/// state and `converged == false`. That state is a truncated ascent: it
+/// over-approximates only for a step that widens upward, so a **must**-analysis
+/// treats non-convergence as a refusal ([`Fixpoint::trusted`]) and only an
+/// analysis that tolerates a partial answer reads [`Fixpoint::widened`].
 ///
 /// The kernel names no lattice detail: `S: PartialEq` is the only bound, and
 /// `step` carries all policy (the transfer, the branch `meet`, any per-round

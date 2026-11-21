@@ -2,11 +2,11 @@
 //! solver a sema analysis rides instead of hand-rolling its own forward walk,
 //! branch join and loop fixpoint.
 //!
-//! Three shapes, increasing in what the caller must supply:
-//! [`forward_dataflow`] (states only), [`forward_dataflow_converged`] (also the
-//! convergence flag, which a **must**-analysis needs before trusting anything),
-//! and [`forward_dataflow_widened`] (delayed widening, so an infinite-height
-//! lattice terminates by construction).
+//! One solver, [`forward_dataflow_widened`]: delayed widening at the loop
+//! headers, so an infinite-height lattice terminates by construction, and a
+//! [`Fixpoint`] that carries the convergence flag a **must**-analysis reads
+//! before trusting anything. Beside it, the building blocks a caller merging
+//! states itself shares: [`meet_all`], [`in_state_from`] and [`EdgeKind`].
 //!
 //! Language-agnostic (L0, R-09): the CFG is predecessor lists of bare `usize`,
 //! the state is a caller generic, and the meet / widen / transfer are closures.
@@ -14,7 +14,7 @@
 use std::borrow::Borrow;
 
 use crate::dataflow::lattice::Lattice;
-use crate::dataflow::{iterate_to_fixpoint, Fixpoint};
+use crate::dataflow::Fixpoint;
 
 /// Which predecessor edges an in-state reads — the one place the back-edge
 /// convention is spelled, so no caller re-derives it.
@@ -49,14 +49,18 @@ impl EdgeKind {
     }
 }
 
-/// The lattice meet of a set of states — [`Lattice::join`] folded from
-/// [`Lattice::bottom`], which is its identity. An empty slice is therefore ⊥,
-/// the correct reading of "no path contributes here". Owned states or
-/// references into a solver's state vector alike.
+/// The lattice meet of a set of states — [`Lattice::join`] folded from the
+/// first state, so a single input is returned as it is and no assumption is made
+/// about [`Lattice::bottom`] being a join identity (a `MapLattice` has no
+/// representable ⊥). An empty slice is ⊥, the reading of "no path contributes
+/// here". Owned states or references into a solver's state vector alike.
 pub fn meet_all<S: Lattice, B: Borrow<S>>(states: &[B]) -> S {
-    states
-        .iter()
-        .fold(S::bottom(), |acc, s| acc.join(s.borrow()))
+    match states.split_first() {
+        None => S::bottom(),
+        Some((first, rest)) => rest
+            .iter()
+            .fold(first.borrow().clone(), |acc, s| acc.join(s.borrow())),
+    }
 }
 
 /// The state arriving at `node`: the meet of every predecessor's out-state, or
@@ -102,121 +106,6 @@ pub fn in_state_from<S: Lattice>(
     }
 }
 
-/// Everything [`forward_dataflow`] solves over, named so no call site has to
-/// remember an argument order.
-pub struct ForwardSolve<'a, S, M, T> {
-    /// Predecessor lists; `preds[n]` feeds node `n`.
-    pub preds: &'a [Vec<usize>],
-    /// The state of a node with no predecessors.
-    pub entry: S,
-    /// The round-zero state of every node: the lattice bottom.
-    pub init: S,
-    /// Merge of the incoming predecessor out-states at a node.
-    pub meet: M,
-    /// Out-state of a node from its in-state.
-    pub transfer: T,
-    /// Round cap.
-    pub max_iters: u32,
-}
-
-/// A forward dataflow fixpoint over an explicit control-flow graph given by its
-/// predecessor adjacency. `preds[n]` lists the node indices whose **out**-state
-/// flows into node `n`; `preds.len()` is the node count and nodes are
-/// `0..preds.len()`. Returns the converged **out**-state of every node (index =
-/// node id): `out[n] = transfer(n, in[n])`.
-///
-/// # Method
-/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each
-/// round recomputes every node's out-state from the *previous* round's (so the
-/// result is independent of node numbering) until a round changes nothing or
-/// `max_iters` elapse.
-///
-/// `init` seeds round zero — the lattice bottom, so successive rounds
-/// only widen toward the fixpoint.
-///
-/// # Contract
-/// `meet` and `transfer` SHOULD be monotone for the result to be well-defined
-/// and order-independent, and `init` SHOULD be the lattice bottom.
-///
-/// Termination is *structural* (the round cap): a non-monotone caller still
-/// returns, at a state that depends on the round count.
-///
-/// Hitting `max_iters` without convergence is sound — the caller receives the
-/// last full-round widening, never a half-updated state.
-///
-/// `meet` is never called with an empty slice (a no-predecessor node takes
-/// `entry` directly).
-///
-/// A monotone lattice of height `h` converges within `h + 1` rounds, so
-/// `max_iters` need only exceed the height — `k * d + 1` for a per-key map
-/// lattice over `k` slots each of height `d`.
-///
-/// # An out-of-range predecessor contributes nothing
-/// A predecessor id that is not a node has no out-state to contribute, so it is
-/// dropped — the reading [`in_state_from`] gives it too, and both spellings of
-/// one malformed input must not diverge.
-///
-/// A node whose *every* listed predecessor is out of range keeps `init` (⊥),
-/// "nothing reaches here": the fail-closed answer a must-analysis needs, where
-/// `entry` would assert the function's entry facts at an arbitrary node.
-/// [`crate::graph::cfg::CfgGraph`] rejects such an id before it enters a
-/// predecessor list, so this is the second line, not the first.
-pub fn forward_dataflow<S, M, T>(solve: ForwardSolve<'_, S, M, T>) -> Vec<S>
-where
-    S: Clone + PartialEq,
-    M: Fn(&[S]) -> S,
-    T: Fn(usize, &S) -> S,
-{
-    forward_dataflow_converged(solve).widened()
-}
-
-/// [`forward_dataflow`] retaining the whole [`Fixpoint`] — the per-node
-/// out-states **plus** the `converged` flag and round count.
-///
-/// A **must**-analysis (one whose facts are only sound when the solve reached a
-/// fixpoint) reads [`Fixpoint::trusted`] to trust the result only when it
-/// converged: a solve capped out mid-widening must be discarded, not consumed.
-/// `forward_dataflow` is this with `widened`.
-pub fn forward_dataflow_converged<S, M, T>(solve: ForwardSolve<'_, S, M, T>) -> Fixpoint<Vec<S>>
-where
-    S: Clone + PartialEq,
-    M: Fn(&[S]) -> S,
-    T: Fn(usize, &S) -> S,
-{
-    let ForwardSolve {
-        preds,
-        entry,
-        init,
-        meet,
-        transfer,
-        max_iters,
-    } = solve;
-    let n = preds.len();
-    let seed_state = init.clone();
-    let seed = vec![init; n];
-    let round = |cur: &Vec<S>| -> Vec<S> {
-        (0..n)
-            .map(|node| {
-                let in_state = if preds[node].is_empty() {
-                    entry.clone()
-                } else {
-                    let pred_outs: Vec<S> = preds[node]
-                        .iter()
-                        .filter_map(|&p| cur.get(p).cloned())
-                        .collect();
-                    if pred_outs.is_empty() {
-                        seed_state.clone()
-                    } else {
-                        meet(&pred_outs)
-                    }
-                };
-                transfer(node, &in_state)
-            })
-            .collect()
-    };
-    iterate_to_fixpoint(seed, max_iters, round)
-}
-
 /// The nodes that are the target of a **back edge** — a predecessor whose index
 /// is `>= n`. In a structurally forward-numbered reducible CFG (a loop header
 /// is built, hence numbered, before its body, so the latch edge runs high →
@@ -256,14 +145,39 @@ pub struct WidenedSolve<'a, S, M, W, T> {
     pub max_iters: u32,
 }
 
-/// [`forward_dataflow_converged`] with **delayed widening** at the given nodes —
-/// a fixpoint that *terminates by construction* on an infinite-height lattice,
+/// A forward dataflow fixpoint over an explicit control-flow graph given by its
+/// predecessor adjacency, with **delayed widening** at the given nodes — a
+/// fixpoint that *terminates by construction* on an infinite-height lattice,
 /// instead of iterating on hope and reporting `converged == false` when a
 /// loosening chain never stabilises.
 ///
+/// `preds[n]` lists the node indices whose **out**-state flows into node `n`;
+/// `preds.len()` is the node count. The result holds the **out**-state of every
+/// node: `out[n] = transfer(n, in[n])`.
+///
+/// # A capped result is not a fixpoint
+///
+/// When `max_iters` elapse first, [`Fixpoint::converged`] is `false` and the
+/// states are a truncated ascent. Whether that is still usable depends on the
+/// caller: it over-approximates only for a step that widens upward, so a
+/// **must**-analysis treats non-convergence as a refusal and reads the states
+/// through [`Fixpoint::trusted`].
+///
+/// # An out-of-range predecessor contributes nothing
+///
+/// A predecessor id that is not a node has no out-state to contribute, so it is
+/// dropped — the reading [`in_state_from`] gives it too. A node whose *every*
+/// listed predecessor is out of range keeps `init` (⊥), "nothing reaches here":
+/// the fail-closed answer a must-analysis needs, where `entry` would assert the
+/// function's entry facts at an arbitrary node.
+/// [`crate::graph::cfg::CfgGraph`] rejects such an id before it enters a
+/// predecessor list, so this is the second line, not the first.
+///
+/// # Rounds
+///
 /// For the first `widen_delay` rounds the solve is the plain join fixpoint, so
 /// a loop that reaches its precise fixed point quickly (the overwhelming common
-/// case) is left **exactly** as `forward_dataflow_converged` would leave it.
+/// case) is left **exactly** as an unwidened solve would leave it.
 /// From round `widen_delay` on, each widening node's new out-state is
 /// `widen(prev_out, candidate)` rather than `candidate`: a bound that keeps
 /// loosening is forced up the lattice (a difference bound jumps straight to ⊤,
@@ -440,6 +354,19 @@ mod in_state_tests {
         assert_eq!(meet_all::<S, S>(&[]), Lifted::Unreached);
     }
 
+    /// Reddens if `meet_all` folds from `bottom()`: a `MapLattice` has no
+    /// representable ⊥, its `bottom()` is the all-⊤ map, and a single
+    /// constrained input would come back unconstrained.
+    #[test]
+    fn test_meet_all_of_a_single_map_state_is_that_state() {
+        use crate::dataflow::lattice::MapLattice;
+
+        let mut constrained: MapLattice<u8, Interval> = MapLattice::new();
+        constrained.set(1, Interval::constant(3));
+        let met = meet_all::<MapLattice<u8, Interval>, _>(std::slice::from_ref(&constrained));
+        assert_eq!(met, constrained);
+    }
+
     #[test]
     fn test_meet_all_drops_a_fact_not_proven_on_every_path() {
         // The must-analysis reading: only what both paths carry survives.
@@ -566,46 +493,6 @@ mod solver_tests {
     /// 0 → 1 (fine), and node 2 whose only listed predecessor is not a node.
     fn preds_with_a_fabricated_id() -> Vec<Vec<usize>> {
         vec![vec![], vec![0], vec![99]]
-    }
-
-    #[test]
-    fn test_forward_dataflow_out_of_range_predecessor_leaves_the_node_at_bottom() {
-        // `in_state_from` absorbs this input by design and says why; the solvers
-        // in the same file must not index it raw. The same malformed CFG must not
-        // be a value through one door and a process abort through the other.
-        let preds = preds_with_a_fabricated_id();
-        let out = forward_dataflow(ForwardSolve {
-            preds: &preds,
-            entry: facts(7),
-            init: Lifted::Unreached,
-            meet: meet_all,
-            transfer: |_, s: &S| s.clone(),
-            max_iters: 8,
-        });
-        assert_eq!(out[0], facts(7), "the real entry takes the entry seed");
-        assert_eq!(out[1], facts(7), "and it flows to its successor");
-        assert_eq!(
-            out[2],
-            Lifted::Unreached,
-            "a node reached only by a fabricated id stays at ⊥ — never the entry \
-             seed, which would assert the function's entry facts there"
-        );
-    }
-
-    #[test]
-    fn test_forward_dataflow_converged_still_converges_with_a_fabricated_id() {
-        // The dropped edge must not cost convergence: the remaining graph is a
-        // fixpoint like any other.
-        let preds = preds_with_a_fabricated_id();
-        let fx = forward_dataflow_converged(ForwardSolve {
-            preds: &preds,
-            entry: facts(7),
-            init: Lifted::Unreached,
-            meet: meet_all,
-            transfer: |_, s: &S| s.clone(),
-            max_iters: 8,
-        });
-        assert!(fx.converged);
     }
 
     #[test]
@@ -742,24 +629,32 @@ mod solver_tests {
     }
 
     #[test]
-    fn test_forward_dataflow_solves_a_diamond_by_meeting_both_arms() {
+    fn test_forward_dataflow_widened_solves_a_diamond_by_meeting_both_arms() {
         // The nominal shape, so the guard above is not read as the whole
         // contract: 0 → {1, 2} → 3, and the merge keeps only what both arms
         // carry.
         let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
-        let out = forward_dataflow(ForwardSolve {
+        let widen_at = back_edge_targets(&preds);
+        let fx = forward_dataflow_widened(WidenedSolve {
             preds: &preds,
             entry: facts(0),
             init: Lifted::Unreached,
-            meet: meet_all,
-            transfer: |node, s: &S| match node {
+            widen_at: &widen_at,
+            widen_delay: 1,
+            meet: |_, ins: &[(usize, &S)]| {
+                let states: Vec<&S> = ins.iter().map(|&(_, s)| s).collect();
+                meet_all(&states)
+            },
+            widen: |_, prev: &S, cand: &S| prev.widen(cand),
+            transfer: |node, s: S| match node {
                 1 => facts(1),
                 2 => facts(5),
-                _ => s.clone(),
+                _ => s,
             },
             max_iters: 8,
         });
-        assert_eq!(out[3], meet_all(&[facts(1), facts(5)]));
+        assert!(fx.converged);
+        assert_eq!(fx.state[3], meet_all(&[facts(1), facts(5)]));
     }
 
     #[test]
@@ -780,26 +675,6 @@ mod solver_tests {
             in_state_from(&preds, &out, &facts(99), 7, EdgeKind::Entry),
             facts(99)
         );
-    }
-
-    #[test]
-    fn test_forward_dataflow_never_hands_the_meet_an_empty_predecessor_slice() {
-        let preds = preds_with_a_fabricated_id();
-        let out = forward_dataflow(ForwardSolve {
-            preds: &preds,
-            entry: facts(7),
-            init: Lifted::Unreached,
-            meet: |states: &[S]| {
-                assert!(
-                    !states.is_empty(),
-                    "a node with no live predecessor takes the seed"
-                );
-                meet_all(states)
-            },
-            transfer: |_, s: &S| s.clone(),
-            max_iters: 8,
-        });
-        assert_eq!(out[2], Lifted::Unreached);
     }
 
     #[test]

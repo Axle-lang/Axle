@@ -9,7 +9,7 @@ what is the answer shaped as?
    │
    ├─ a set of ids closed under a rule ──▶ grow_fixpoint · grow_worklist
    ├─ a set reached along edges ─────────▶ propagate · propagate_bounded · propagate_joined
-   ├─ a state per CFG node, least, fwd ──▶ solve_forward · forward_dataflow[_converged|_widened]
+   ├─ a state per CFG node, least, fwd ──▶ solve_forward · forward_dataflow_widened
    ├─ "is every opened thing settled at every exit" ─▶ pending::solve_pending
    ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
    ├─ the same, each verdict an "all of" ─▶ conjunctive::Requirements
@@ -24,10 +24,10 @@ what is the answer shaped as?
 |---|---|---|---|---|
 | `grow_fixpoint` | least fixpoint of a membership predicate | at most `candidates.len()` productive rounds, whatever the predicate | `admits` monotone, so the result does not depend on order | `memory::returns_owned_string`, `relational::dataflow::nonneg` |
 | `propagate` / `propagate_bounded` | reachability over an edge relation | each node enqueued once, `O(nodes + edges)`; no budget to exhaust | the successor relation names ids of the universe (`propagate` does not filter them; `propagate_bounded` drops them) | `propagate`: `idioms::upsert_idiom::slot_preserving`, `layout::field_inline::gate`, `relational::graph::extract`, `relational::graph::cfg`; `propagate_bounded`: `memory::escape::seal`, `hir_passes::reach::reached` |
-| `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves; height bound | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_hir_facts::ownership::param::store_away`, `axle_hir_facts::call::writes` |
+| `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves, and at most `ExpansionCap` times: past it the answer is an `Unsettled` refusal, which carries the over-approximation (every reached node takes the join of every label produced) a may-analysis takes explicitly | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_hir_facts::ownership::param::store_away`, `axle_hir_facts::call::writes` |
 | `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
-| `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes · (height + 1) + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
-| `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over a 128-bit mask; a refusal is a value (`TooManyObligations`, `NotConverged`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; an `ObligationId` is dense and below `MAX_OBLIGATIONS`; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
+| `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes + height · edges + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
+| `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over a 128-bit mask; a refusal is a value (`TooManyObligations`, `NotConverged`, `NonMonotone`, `MissingExitState`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; an `ObligationId` is dense and below `MAX_OBLIGATIONS`; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters`; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
 | `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
@@ -138,7 +138,7 @@ as `Unique ⊑ Bottom ⊑ Aliased` — by **how much each forbids**, not by thei
 names — so ⊥ is `Unique`, the only state that admits a reclaim, and climbing
 means losing the right to reclaim. Its merge is the `max` of that order, and its
 transfer sets each touched slot to a constant, so both are monotone and the
-solve converges within `nodes · (2·slots + 1) + 1` re-evaluations.
+solve converges within `nodes + 2·slots · edges + 1` re-evaluations.
 
 ## `nodes_on_cycle` — recursion detector
 
@@ -161,8 +161,9 @@ A bounded monotone fixpoint over an arbitrary lattice `S: PartialEq`, folding
 `step` until a round leaves the state unchanged or the cap elapses. It returns a
 `Fixpoint` carrying the state, the round count and whether it converged; the state
 is read through `trusted()` for a proof, or `widened()` for a monotone walk that
-keeps a cap-exhausted widening. Hitting the cap is sound — the caller receives the
-last widening, never a half-updated state.
+keeps a cap-exhausted widening. Hitting the cap leaves a truncated ascent, never a
+half-updated state: it over-approximates only for a step that widens upward, so a
+**must**-analysis treats non-convergence as a refusal.
 
 **Every consumer must decide what an unconverged run means to it**, and say so
 where it rides the engine; reading the state as a proof without that decision is
@@ -203,33 +204,26 @@ missing is refused as `Unobserved`, a value: a lattice moved to another policy
 without its walker recording the new input fails loudly rather than starting the
 handler from the wrong state.
 
-## Forward dataflow family
+## `forward_dataflow_widened` — round-based forward solve
 
-### `forward_dataflow` — base solve
-
-A forward dataflow fixpoint over an explicit CFG given by predecessor adjacency:
+A forward dataflow fixpoint over an explicit CFG given by predecessor adjacency,
+with a caller-supplied widening at loop headers so a lattice of unbounded height
+still terminates. It returns a `Fixpoint` whose `converged` flag a must-analysis
+reads through `trusted()`: a capped run is a truncated ascent, never a result.
 
 ```
-forward_dataflow(ForwardSolve { preds, entry, init, meet, transfer, max_iters })
+forward_dataflow_widened(WidenedSolve { preds, entry, init, widen_at, widen_delay, meet, widen, transfer, max_iters })
   │
-  ├─ preds: predecessor lists (CFG shape; `CfgGraph::preds()` is the usual source)
-  ├─ entry: in-state at the entry block
-  ├─ init: per-block state initializer (ℤ, ⊤, …)
-  ├─ meet: branch merge (⊓)
+  ├─ preds: predecessor lists (CFG shape; `BuiltCfg::preds()` is the usual source)
+  ├─ entry: in-state at a node with no predecessors
+  ├─ init: round-zero state of every node (the lattice ⊥)
+  ├─ widen_at / widen_delay: where widening applies, and after how many rounds
+  ├─ meet: branch merge, told which predecessor each state came from
   ├─ transfer: per-node state transform
-  └─ max_iters: convergence cap
+  └─ max_iters: round cap
 ```
 
-Built on `iterate_to_fixpoint` with chaotic (Jacobi) round iteration so the
-result is independent of node numbering. The caller supplies the CFG shape, the
-entry in-state, the branch `meet`, and the per-node `transfer`; the kernel owns
-the solve. A monotone lattice of height `h` converges within `h + 1` rounds.
-
-### `forward_dataflow_converged` / `forward_dataflow_widened`
-
-The same solve with convergence flag surfaced, and the variant that applies a
-caller-supplied widening at loop headers so a lattice of unbounded height still
-terminates. The widened variant takes one `WidenedSolve` struct, so no call site
+The solver takes one `WidenedSolve` struct, so no call site
 spells nine positional arguments; it sweeps in place (Gauss–Seidel), lends the
 predecessor states to `meet` rather than copying them, hands `transfer` its
 in-state by value, and skips a node none of whose predecessors changed since it
@@ -291,7 +285,7 @@ result. The kernel states this contract explicitly in every interface.
 
 - `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — `grow_fixpoint`, `propagate`, `iterate_to_fixpoint`, `nodes_on_cycle`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` / `grow_worklist` (`sets.rs`).
-- `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs` — the `forward_dataflow` family.
+- `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs` — `forward_dataflow_widened` and the building blocks the forward solvers share (`meet_all`, `in_state_from`, `EdgeKind`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/gfp.rs` and `dataflow/loop_invariant.rs` — the downward drivers.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/handler_entry.rs` — `HandlerEntry`, `HandlerLattice`, `ProtectedBlock`.
 
@@ -309,6 +303,6 @@ result. The kernel states this contract explicitly in every interface.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `forward_dataflow`, `forward_dataflow_converged` | Built and tested; the only sema reader is `forward_dataflow_widened`, via `hir_analyses::bounds::relational::dataflow::flow`. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
+| `forward_dataflow_widened` | Built and tested; the only sema reader is `hir_analyses::bounds::relational::dataflow::flow`. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
 | `worklist::grow_worklist` | Built and tested; no reader in `axle_sema`, `axle_hir_facts` or `axle_codegen`. Its siblings `propagate_bounded` and `propagate_joined` have readers (see the table above). | An analysis that grows a set whose dependency edges are handed to the engine. |
 | A linear SCC decomposition for `nodes_on_cycle` on very large, dense graphs | Not built. The current search is one DFS per node. | A second strategy beside `nodes_on_cycle` in `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs`, chosen by the caller. |

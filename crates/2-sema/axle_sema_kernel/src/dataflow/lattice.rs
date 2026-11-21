@@ -4,8 +4,8 @@
 //!
 //! [`Lattice`] names the algebra a monotone analysis rides: a bottom, a top,
 //! a join, an order, and a widening. The solvers stay generic over it —
-//! [`crate::dataflow::forward_dataflow`] seeds every node with `V::bottom()`
-//! and folds with `V::join` / `V::widen` supplied as closures — so the domain
+//! [`crate::dataflow::forward_dataflow_widened`] seeds every node with
+//! `V::bottom()` and folds with `V::join` / `V::widen` supplied as closures — so the domain
 //! and the convergence loop compose instead of each analysis re-deriving both.
 //!
 //! [`MapLattice`] lifts a value domain to a per-key environment
@@ -40,6 +40,11 @@ use crate::interval::Interval;
 pub trait Lattice: Clone + PartialEq {
     /// The least element ⊥ — the most precise / most optimistic state, the
     /// seed a least-fixpoint iteration starts from.
+    ///
+    /// A domain with no representable ⊥ ([`MapLattice`]) answers its ⊤ here,
+    /// which claims nothing. An engine therefore never assumes `bottom` is the
+    /// identity of [`join`](Self::join) when it has a state to start from:
+    /// [`crate::dataflow::meet_all`] folds from its first input.
     fn bottom() -> Self;
 
     /// The greatest element ⊤ — the least precise state ("nothing proven").
@@ -272,7 +277,8 @@ impl<K: Ord + Clone, V: Lattice> Lattice for MapLattice<K, V> {
     /// values over the finitely many keys mentioned so far.
     ///
     /// Returning ⊤ here is the safe reading — it claims nothing — and it is
-    /// never what a reachability-sensitive solver wants as its seed.
+    /// **not** an identity of [`MapLattice::join`] (joining with ⊤ yields ⊤), so
+    /// it is never what a reachability-sensitive solver wants as its seed.
     ///
     /// Such a solver wraps this in [`Lifted`], which supplies a genuine ⊥
     /// *outside* the map and never calls this method.

@@ -17,7 +17,7 @@
 //!
 //! # Branch polarity via assume-nodes
 //! A guard proves different facts on its two edges (`if (i < n)` gives `i < n`
-//! in the then-arm, `i ≥ n` in the else-arm). [`forward_dataflow`] transfers
+//! in the then-arm, `i ≥ n` in the else-arm). The kernel's forward solve transfers
 //! per *node*, not per edge, so each branch gets a synthetic **assume-node**
 //! carrying the polarised guard — a node with the condition node as its sole
 //! predecessor. The loop header's true-edge assumption re-enters the body every

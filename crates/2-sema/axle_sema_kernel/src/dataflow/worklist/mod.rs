@@ -31,7 +31,8 @@
 //! # The budget is a fact, not a setting
 //!
 //! A monotone state over a lattice of height `h` can ascend at most `h` times
-//! per node, so `nodes · (h + 1) + 1` re-evaluations is a bound, not a guess
+//! per node, and each ascent queues at most one entry per outgoing edge, so
+//! `nodes + h · edges + 1` re-evaluations is a bound, not a guess
 //! ([`FixpointSpec::budget`]). A caller may lower it with
 //! [`FixpointSpec::latency_cap`] to bound latency, and lowering it turns a slow
 //! solve into [`Solved::Capped`] — never into a wrong answer.
@@ -54,8 +55,8 @@ pub mod sets;
 mod spec;
 
 pub use forward::{arriving_at, solve_forward, ForwardPlan};
-pub use sets::{grow_worklist, propagate_bounded, propagate_joined};
-pub use spec::{FixpointSpec, Solved};
+pub use sets::{grow_worklist, propagate_bounded, propagate_joined, ExpansionCap, Unsettled};
+pub use spec::{FixpointSpec, GraphSize, Solved};
 
 // `tests` reaches these through `use super::*`, and the solve they exercise is
 // assembled from all three: a lattice state over a built graph, refused with a

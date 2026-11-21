@@ -396,7 +396,7 @@ pub(in super::super) struct Walker<'a> {
     /// Flow-sensitive EXTRA reclaim sites (assignment-expression ids): stores
     /// where a local aliased elsewhere is nonetheless uniquely owned
     /// (`reclaim::local_reclaim::flow_extra_sites`, solved with the kernel
-    /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
+    /// `solve_forward`). Reclaimed like a floor local, keyed per store.
     pub(in super::super) reclaim_flow_sites: HashSet<HirNodeId>,
     /// Reassigned owned locals whose launches the frame awaits on every normal
     /// exit and whose every store displaces a value only they hold

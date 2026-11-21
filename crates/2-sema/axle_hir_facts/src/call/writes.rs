@@ -43,7 +43,7 @@ use axle_hir::{
     HirStmt, NodeEffect, ParamId, ParamPassing, StmtSideEffect, StoreShape,
 };
 
-use axle_sema_kernel::dataflow::propagate_joined;
+use axle_sema_kernel::dataflow::{propagate_joined, ExpansionCap, Unsettled};
 use axle_sema_kernel::graph::cfg::CfgError;
 
 use super::from_hir;
@@ -96,7 +96,9 @@ pub fn summarise(
         .collect();
 
     let callers = sites.graph.preds();
-    Ok(propagate_joined(
+    // A summary says what a call *may* write, so a join that did not settle is
+    // answered by its over-approximation, never by a smaller set.
+    let summaries = propagate_joined(
         program.functions.len(),
         CalleeWrites::Nothing,
         seeds,
@@ -110,7 +112,9 @@ pub fn summarise(
                 .collect::<Vec<_>>()
         },
         CalleeWrites::join,
-    ))
+        ExpansionCap::RECOMMENDED,
+    );
+    Ok(summaries.unwrap_or_else(Unsettled::over_approximation))
 }
 
 /// What a call whose target names no body may write in its caller's memory.

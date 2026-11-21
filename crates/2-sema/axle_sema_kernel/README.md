@@ -154,7 +154,7 @@ panic. Design: [`pass-scheduler.md`](../../../.claude/docs/overview/kernels/pass
 | `solve_forward` + `ForwardPlan` + `FixpointSpec` | upward | the general forward solve over a `BuiltCfg`: re-evaluates only what a change reached, under a **proved** budget |
 | `arriving_at` | — | the in-state a node is entered with, merged through the solve's own `meet` and the graph's `seeds` |
 | `iterate_to_fixpoint` → `Fixpoint` | upward | folds an arbitrary state under a caller step and a hard cap; reports whether it converged |
-| `forward_dataflow` / `forward_dataflow_converged` (one `ForwardSolve`) / `forward_dataflow_widened` (one `WidenedSolve`) | upward | per-node state over predecessor lists; the widened form applies delayed widening at loop headers, so an infinite-height lattice terminates by construction |
+| `forward_dataflow_widened` (one `WidenedSolve`) | upward | per-node state over predecessor lists, with delayed widening at loop headers, so an infinite-height lattice terminates by construction |
 | `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` | downward | refines a candidate set to its largest self-consistent subset |
 | `conjunctive::Requirements` | downward | the same largest subset when each verdict is "everything it needs holds": one propagation from the refuted nodes |
 | `assume_verify_loop_invariants` → `LoopInvariants` | downward | assume at the header, verify at the back edge, drop what does not survive |
@@ -359,7 +359,7 @@ the direction its conservativity runs written beside it.
 | **Refusal is a value** | Every engine that cannot answer returns `KernelError` (CONV-020); nothing panics on a malformed graph, table or store |
 | **Unproven is not violated** | A `false`, a `POS_INF` or a `None` from a query means "keep the check". Every conservative default errs towards keeping a guard, never towards removing one |
 | **Canonical ⊤** | `MapLattice` never stores ⊤, so `==` is a sound convergence test; `Dbc` inherits it |
-| **Determinism** | Key-ordered iteration, first-sight key interning, round-by-round relaxation, Jacobi rounds in `forward_dataflow`, and an explicit `Order` wherever the visit order is the answer: the same input yields the same answer, and a relaxation or a base forward solve does not depend on how the caller numbered its nodes or keys |
+| **Determinism** | Key-ordered iteration, first-sight key interning, round-by-round relaxation, rounds in `forward_dataflow_widened`, and an explicit `Order` wherever the visit order is the answer: the same input yields the same answer, and a relaxation or a base forward solve does not depend on how the caller numbered its nodes or keys |
 | **Budgets are arguments** | Hop budgets, iteration caps and widening delays are handed in; `error::defaults` recommends, the consumer decides. Exhausting a budget is reported (`HopBudgetExhausted`, `Capped`, `NotConverged`), never read as a fact |
 | **Ids come from the kernel** | `StructuredBuilder` mints every node id, `KeyIntern` every key, `Backings::intern` every backing — a caller never supplies the number it could get wrong |
 | **Invalidation is structural** | A pass declares what it destroys; the driver applies it. A pass has no hand to forget with |
