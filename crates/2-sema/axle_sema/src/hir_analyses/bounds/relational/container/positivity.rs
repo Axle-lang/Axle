@@ -44,7 +44,7 @@ use super::positivity_discharge::all_call_sites_discharge;
 use super::positivity_local::every_written_value;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
-use crate::hir_analyses::relational::domain::decompose::{is_self, peel_widening_int_cast};
+use crate::hir_analyses::relational::domain::decompose::is_self;
 use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::trace;
@@ -216,7 +216,7 @@ impl<'a> PosCtx<'a> {
 /// proven positive.
 ///
 /// A **value-preserving** integer cast is looked through first
-/// ([`peel_widening_int_cast`]): sema spells a method argument literal as a
+/// ([`HirExpr::peel_widening_int_casts`]): sema spells a method argument literal as a
 /// widening cast, so `__grow(32)` arrives with its argument as `32 as i64`. Left
 /// in place that cast makes `newCap >= 1` undischargeable, the field keeps no
 /// floor, and every masked index in the class keeps its check. The peel is sound
@@ -236,7 +236,7 @@ impl<'a> PosCtx<'a> {
 /// is one whose allocation trapped first: the value never reaches an access, and
 /// the invariant is exactly as strong as the container's own growth.
 pub(crate) fn expr_ge_one(e: &HirExpr, ctx: PosCtx<'_>) -> bool {
-    match &peel_widening_int_cast(e).kind {
+    match &e.peel_widening_int_casts().kind {
         HirExprKind::IntLiteral(k) => *k >= 1,
         HirExprKind::Field(fa) if is_self(&fa.receiver, ctx.receiver) => {
             ctx.positive.contains(&fa.index)

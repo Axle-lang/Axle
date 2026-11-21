@@ -190,12 +190,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, CmpOp, DataInit, FunctionId,
-        HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCmpBinary,
-        HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr,
-        HirLValue, HirLenSource, HirNewArray, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind,
-        HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId, ParamId,
-        RangeSignedness, ScalarSignedness, Stamped,
+        AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, CastKind, CmpOp, DataInit, FunctionId,
+        HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCastExpr,
+        HirCmpBinary, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr,
+        HirIndexExpr, HirLValue, HirLenSource, HirNewArray, HirNodeId, HirRangeBinary, HirStmt,
+        HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId,
+        ParamId, RangeSignedness, ScalarSignedness, Stamped,
     };
 
     use super::*;
@@ -942,6 +942,56 @@ mod tests {
         );
         scan(&mut block);
         assert_eq!(extract_data_init(&block.stmts[1]), Some(DataInit::Unzeroed));
+    }
+
+    /// `count as i64` over the `i32` binding the fill loop is bounded by.
+    fn count_cast_to(to: HirType, kind: CastKind) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            to.clone(),
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(local_expr(COUNT_LOCAL)),
+                to,
+                kind,
+                narrowing_fit: Default::default(),
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    /// `new i32[n as i64]` filled by `0..n`: the widening keeps the value the
+    /// loop bound is matched against, so the fill covers every slot.
+    #[test]
+    fn test_new_array_widened_count_full_fill_is_uninitialised() {
+        let count = count_cast_to(HirType::I64, CastKind::IntWidening);
+        let mut block = HirBlock::new(
+            vec![
+                decl_scalar(COUNT_LOCAL, lit_int(HEAP_N)),
+                decl(0, new_array_of(HirType::I32, count)),
+                for_of_zero_to(1, local_expr(COUNT_LOCAL), false, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[1]), Some(DataInit::Unzeroed));
+    }
+
+    /// `new i32[n as i8]` filled by `0..n`: the truncation may wrap, so the
+    /// buffer can hold fewer or more slots than the loop visits.
+    #[test]
+    fn test_new_array_truncated_count_keeps_zeroed() {
+        let count = count_cast_to(HirType::I8, CastKind::IntTruncation);
+        let mut block = HirBlock::new(
+            vec![
+                decl_scalar(COUNT_LOCAL, lit_int(HEAP_N)),
+                decl(0, new_array_of(HirType::I32, count)),
+                for_of_zero_to(1, local_expr(COUNT_LOCAL), false, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_ne!(extract_data_init(&block.stmts[1]), Some(DataInit::Unzeroed));
     }
 
     /// The same shape over a parameter, the commonest source of a count.

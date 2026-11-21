@@ -43,11 +43,35 @@ impl HirExpr {
     /// For a question about *which binding or field a value is read from*,
     /// where a conversion changes the width and not the source. A question
     /// about the value itself must not use it: a narrowing cast changes it
-    /// (the value-preserving subset is `decompose::peel_widening_int_cast`).
+    /// (the value-preserving subset is [`Self::peel_widening_int_casts`]).
     pub fn peel_casts(&self) -> &HirExpr {
         let mut expr = self;
         while let HirExprKind::Cast(cast) = &expr.kind {
             expr = &cast.expr;
+        }
+        expr
+    }
+
+    /// `self` with the **value-preserving** integer casts removed: those whose
+    /// source type fits in the target, so the value and its ordering are the
+    /// same on both sides (`i < (n as i64)` relates exactly `i` and `n`).
+    ///
+    /// A narrowing cast can wrap to a different, even negative, value, and a
+    /// same-width cast between a signed and an unsigned type changes everything
+    /// above the signed maximum; both are left in place. A reader that then
+    /// fails to recognise the operand drops a fact, which only keeps a check
+    /// or a zeroing: the safe direction.
+    pub fn peel_widening_int_casts(&self) -> &HirExpr {
+        let mut expr = self;
+        while let HirExprKind::Cast(cast) = &expr.kind {
+            let preserves_the_value = match (expr.ty.int_kind(), cast.expr.ty.int_kind()) {
+                (Some(outer), Some(inner)) => inner.fits_in(outer),
+                (None, _) | (_, None) => false,
+            };
+            match preserves_the_value {
+                true => expr = &cast.expr,
+                false => break,
+            }
         }
         expr
     }

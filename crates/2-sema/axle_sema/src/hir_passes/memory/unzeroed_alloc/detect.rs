@@ -83,7 +83,7 @@ pub(super) struct FillTarget {
 }
 
 /// Match `let local = new T[count]` over a plain scalar, for a literal or a
-/// bare-binding count. An owning element is left alone: storing into a slot
+/// bare-binding count, read through the casts that keep its value. An owning element is left alone: storing into a slot
 /// that was never written would release a garbage previous occupant.
 pub(super) fn decl_new_array_target(stmt: &HirStmt) -> Option<FillTarget> {
     let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
@@ -102,7 +102,9 @@ pub(super) fn decl_new_array_target(stmt: &HirStmt) -> Option<FillTarget> {
     let count = match m.count.as_int_literal() {
         Some(n) if n >= 0 => FillCount::Literal(n),
         Some(_) => return None,
-        None => FillCount::Binding(RootBinding::named_by(&m.count)?),
+        // `new T[n as i64]` counts what `n` does: a widening keeps the value the
+        // fill loop's bound `0..n` is matched against. A narrowing does not.
+        None => FillCount::Binding(RootBinding::named_by(m.count.peel_widening_int_casts())?),
     };
     Some(FillTarget {
         local: decl.local,

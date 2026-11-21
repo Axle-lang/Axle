@@ -241,7 +241,7 @@ reaches the discharge as `64 as i64`. Left in place, that `Cast` makes the
 argument unprovable. `cap >= 1` would then never be published, and every masked
 index in the class would keep its check.
 
-`expr_ge_one` therefore peels the cast with `decompose::peel_widening_int_cast`
+`expr_ge_one` therefore peels the cast with `HirExpr::peel_widening_int_casts`
 before matching. The peel applies only when the inner type fits the outer one:
 
 | Cast | Peeled? | Why |

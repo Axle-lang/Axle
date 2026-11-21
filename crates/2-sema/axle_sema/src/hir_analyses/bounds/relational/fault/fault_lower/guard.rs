@@ -20,7 +20,6 @@ use super::lower::{Binding, LenGuard, Lower};
 use super::recognise::BoundSpec;
 use super::splice::{binding, idx_binding};
 use crate::hir_analyses::relational::dataflow::read_solved::BRIDGED_INDEX_POSITION;
-use crate::hir_analyses::relational::domain::decompose::peel_widening_int_cast;
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 use crate::hir_analyses::relational::interproc::interface;
 
@@ -117,7 +116,7 @@ impl Lower<'_> {
             _ => return None,
         };
         let idx = binding(idx_e)?;
-        let bound_e = peel_widening_int_cast(call_e);
+        let bound_e = call_e.peel_widening_int_casts();
         // Interprocedural: `idx < Param(size_param)` with the entry-fact
         // `size_param <= Param(recv_param).size()` gives the strict
         // `idx < recv.size()` (the local guard supplies strictness, the entry-fact

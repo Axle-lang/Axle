@@ -19,7 +19,7 @@ use axle_hir::{
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::hir_analyses::relational::domain::decompose::{
-    is_self, operand_term, peel_widening_int_cast, place_of, term_binding,
+    is_self, operand_term, place_of, term_binding,
 };
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
@@ -206,7 +206,7 @@ pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term
     if let Some(t) = base_term(idx, recv) {
         return Some((t, 0));
     }
-    let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(idx).kind else {
+    let HirExprKind::ArithBinary(b) = &idx.peel_widening_int_casts().kind else {
         return None;
     };
     match b.op {
@@ -249,7 +249,7 @@ pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term
 /// Returns `(base, shift, off)`. Order is not normalised — the consumer must
 /// hold for *either* assignment, since `a[i + n]` and `a[n + i]` are one shape.
 pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term, Term, i128)> {
-    let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(idx).kind else {
+    let HirExprKind::ArithBinary(b) = &idx.peel_widening_int_casts().kind else {
         return None;
     };
     if !matches!(b.op, ArithOp::Add) {
@@ -283,7 +283,7 @@ pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
 /// queried — and a field term is coarse-stable: `KeyMap::kill_keys` drops it on a
 /// write to the field, and a call barrier drops every field relation.
 fn base_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
-    match &peel_widening_int_cast(e).kind {
+    match &e.peel_widening_int_casts().kind {
         HirExprKind::Local(id) => Some(Term::Local(id.0)),
         HirExprKind::Param(id) => Some(Term::Param(id.0)),
         HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::Field(f.index)),

@@ -23,8 +23,7 @@ use axle_sema_kernel::relational::{DiffKey, MaxBound};
 use super::interface;
 use super::size_effect::{LengthTable, SizeEffect, SizeEffects};
 use crate::hir_analyses::relational::domain::decompose::{
-    is_self, operand_affine, operand_term,
-    peel_widening_int_cast as peel_value_preserving_int_cast, place_of, GuardOutcome,
+    is_self, operand_affine, operand_term, place_of, GuardOutcome,
 };
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
@@ -123,7 +122,7 @@ impl<'a> SizeCtx<'a> {
     /// *narrowing* cast could truncate the size, so it is left in place and the
     /// call simply goes unrecognised (sound — an edge drops, never a false one).
     fn size_call_place(&self, e: &HirExpr) -> Option<Place> {
-        let e = peel_value_preserving_int_cast(e);
+        let e = e.peel_widening_int_casts();
         let HirExprKind::Call(c) = &e.kind else {
             return None;
         };
