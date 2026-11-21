@@ -217,7 +217,8 @@ impl std::error::Error for OrderError {}
 /// not forbid itself), the entry's own tier rule is checked, the label is
 /// inserted, and only then do the entry's `provides` join. A duplicate label
 /// therefore refuses *before* its `provides` are recorded — a rejected entry
-/// contributes nothing to the entries behind it.
+/// contributes nothing to the entries behind it. A provided label that is
+/// already available is the same duplicate.
 ///
 /// What is available is a label → [`PassTier`] map rather than a set, because
 /// the two tier rules ask about the tier of a label that already ran, and a
@@ -273,14 +274,12 @@ pub fn check_order(specs: impl IntoIterator<Item = OrderSpec>) -> Result<(), Ord
             return Err(OrderError::DuplicateLabel { label: spec.label });
         }
         for &provided in spec.provides {
-            // A label an optional pass announced stays optional however many
-            // later entries re-announce it: a mandatory `requires` must not be
-            // satisfied by a pass that can be left out.
-            let tier = match seen.get(provided) {
-                Some(PassTier::Optimise) => PassTier::Optimise,
-                _ => spec.tier,
-            };
-            seen.insert(provided, tier);
+            // A provided label that is already available is ambiguous for the
+            // same reason a duplicate entry label is, and re-tiering it would
+            // make the verdict depend on which entry came first.
+            if seen.insert(provided, spec.tier).is_some() {
+                return Err(OrderError::DuplicateLabel { label: provided });
+            }
         }
         if spec.tier == PassTier::Optimise && first_optimise.is_none() {
             first_optimise = Some(spec.label);
@@ -759,14 +758,28 @@ mod tests {
     /// depend on an optional rewrite.
     #[test]
     fn test_check_order_a_provides_relabelling_an_optional_label_does_not_launder_it() {
-        assert!(
+        assert_eq!(
             check_order([
                 tiered("fold", PassTier::Optimise, &[], &[], &[]),
                 spec("wrap", &[], &["fold"], &[]),
                 OrderSpec::requiring("late", &["fold"]),
-            ])
-            .is_err(),
+            ]),
+            Err(OrderError::DuplicateLabel { label: "fold" }),
             "a mandatory pass must not come to depend on an optional one by re-export"
+        );
+    }
+
+    /// Reddens if a provided label already available is re-inserted: the
+    /// optional wrapper would re-tier the mandatory `a` to optional and the
+    /// table would be accepted or refused by entry order alone.
+    #[test]
+    fn test_check_order_a_provides_naming_an_available_label_is_a_duplicate() {
+        assert_eq!(
+            check_order([
+                spec("a", &[], &[], &[]),
+                tiered("w", PassTier::Optimise, &[], &["a"], &[]),
+            ]),
+            Err(OrderError::DuplicateLabel { label: "a" })
         );
     }
 

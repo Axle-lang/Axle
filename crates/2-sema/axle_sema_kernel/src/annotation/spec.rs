@@ -6,7 +6,8 @@
 /// against, and what a reader gets back in a [`super::Resolved`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueShape {
-    /// `@<name>` — no argument.
+    /// `@<name>` — no argument. Written twice it still states one fact, so a
+    /// repeat is taken without a refusal.
     Marker,
     /// `@<name>(word)` — one bare word out of a closed set: an **axis**, one
     /// question answered by one value. Two different words on one site

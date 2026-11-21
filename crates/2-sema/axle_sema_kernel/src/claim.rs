@@ -19,6 +19,7 @@
 //! It names no Axle type: key and claimant are the caller's own (R-09).
 
 /// What a [`ClaimTable::claim`] found.
+#[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimOutcome<C> {
     /// Nobody held the key: the claimant is now its holder.
@@ -106,7 +107,7 @@ mod tests {
     #[test]
     fn test_claim_other_claimant_is_contested_and_does_not_displace() {
         let mut table: ClaimTable<&str, u32> = ClaimTable::new();
-        table.claim("run", FIRST);
+        assert!(table.claim("run", FIRST).is_granted());
         assert_eq!(
             table.claim("run", SECOND),
             ClaimOutcome::Contested { holder: FIRST }
@@ -117,7 +118,7 @@ mod tests {
     #[test]
     fn test_claim_same_claimant_twice_is_reaffirmed_not_contested() {
         let mut table: ClaimTable<&str, u32> = ClaimTable::new();
-        table.claim("run", FIRST);
+        assert!(table.claim("run", FIRST).is_granted());
         assert_eq!(table.claim("run", FIRST), ClaimOutcome::Reaffirmed);
     }
 
@@ -138,9 +139,9 @@ mod tests {
     #[test]
     fn test_iter_follows_first_claim_order() {
         let mut table: ClaimTable<&str, u32> = ClaimTable::new();
-        table.claim("b", FIRST);
-        table.claim("a", SECOND);
-        table.claim("b", SECOND);
+        assert!(table.claim("b", FIRST).is_granted());
+        assert!(table.claim("a", SECOND).is_granted());
+        assert!(!table.claim("b", SECOND).is_granted());
         assert_eq!(
             table.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
             vec!["b", "a"]
@@ -151,8 +152,8 @@ mod tests {
     fn test_later_contests_keep_naming_the_first_holder() {
         const THIRD: u32 = 3;
         let mut table: ClaimTable<&str, u32> = ClaimTable::new();
-        table.claim("run", FIRST);
-        table.claim("run", SECOND);
+        assert!(table.claim("run", FIRST).is_granted());
+        assert!(!table.claim("run", SECOND).is_granted());
         assert_eq!(
             table.claim("run", THIRD),
             ClaimOutcome::Contested { holder: FIRST }
@@ -163,7 +164,7 @@ mod tests {
     #[test]
     fn test_a_contest_on_one_key_leaves_every_other_key_open() {
         let mut table: ClaimTable<&str, u32> = ClaimTable::new();
-        table.claim("a", FIRST);
+        assert!(table.claim("a", FIRST).is_granted());
         assert!(!table.claim("a", SECOND).is_granted());
         assert!(
             table.claim("b", SECOND).is_granted(),
@@ -174,9 +175,9 @@ mod tests {
     #[test]
     fn test_iter_lists_each_key_once_under_its_first_holder() {
         let mut table: ClaimTable<&str, u32> = ClaimTable::new();
-        table.claim("a", FIRST);
-        table.claim("a", SECOND);
-        table.claim("b", SECOND);
+        assert!(table.claim("a", FIRST).is_granted());
+        assert!(!table.claim("a", SECOND).is_granted());
+        assert!(table.claim("b", SECOND).is_granted());
         let pairs: Vec<(&str, u32)> = table.iter().map(|(k, c)| (*k, *c)).collect();
         assert_eq!(pairs, vec![("a", FIRST), ("b", SECOND)]);
     }
@@ -184,7 +185,7 @@ mod tests {
     #[test]
     fn test_contest_on_an_unhashable_key_names_the_first_holder() {
         let mut table: ClaimTable<f64, u32> = ClaimTable::new();
-        table.claim(UNHASHABLE_KEY, FIRST);
+        assert!(table.claim(UNHASHABLE_KEY, FIRST).is_granted());
         assert_eq!(
             table.claim(UNHASHABLE_KEY, SECOND),
             ClaimOutcome::Contested { holder: FIRST }

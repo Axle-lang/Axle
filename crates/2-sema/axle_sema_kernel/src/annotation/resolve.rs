@@ -84,6 +84,7 @@ pub struct Resolution<'a, P, S: 'static> {
 }
 
 /// Resolves the annotations `written` on `site` against `registry`.
+#[must_use = "the refusals are the diagnostics; dropping them lets a malformed annotation pass"]
 pub fn resolve<'a, P: Copy, S: Copy + PartialEq>(
     registry: &Registry<S>,
     written: &[Written<'a, P>],
@@ -121,6 +122,8 @@ pub fn resolve<'a, P: Copy, S: Copy + PartialEq>(
     resolution
 }
 
+/// A marker states one fact, so a repeat adds nothing and is not a refusal;
+/// only an argument is, since a marker has none to give.
 fn take_marker<'a, P: Copy, S>(
     spec: &Spec<S>,
     w: &Written<'a, P>,
@@ -136,8 +139,9 @@ fn take_marker<'a, P: Copy, S>(
     }
 }
 
-/// A free annotation is taken once; a second one is taken too only when its
-/// values add up, and refused otherwise — the first stands.
+/// A free annotation is taken once. A repeat is refused under
+/// [`Repeat::Once`]; under [`Repeat::Accumulates`] it is accepted as written,
+/// since the annotation's own reader adds the occurrences up.
 fn take_free<'a, P: Copy, S>(
     spec: &Spec<S>,
     repeat: Repeat,

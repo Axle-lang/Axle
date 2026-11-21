@@ -21,8 +21,8 @@
 //!   [`pass::check_order`] (`requires`, `provides`, `forbids`, plus the two
 //!   [`pass::PassTier`] rules: an optional pass never precedes a verifier, and
 //!   nothing mandatory requires an optional pass) — declared order, timing,
-//!   gating, and the invalidation loop that repeats a rewrite to a fixpoint
-//!   under a budget.
+//!   gating, and one pass over the table that applies the caller's invalidation
+//!   after every row that reports a change.
 //! - [`dataflow`] — the monotone fixpoint engines and the [`Lattice`] interface
 //!   they compose with: [`dataflow::grow_fixpoint`] / [`dataflow::propagate`]
 //!   drive a growing set of node ids to its least fixpoint,

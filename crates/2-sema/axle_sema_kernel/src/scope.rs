@@ -145,11 +145,23 @@ impl<K: Eq + Hash, V> ScopeStack<K, V> {
     }
 
     /// Iterate every `(key, value)` binding, innermost frame first, so a
-    /// shadowing binding is yielded before the one it shadows. The shape a
-    /// consumer needs to reverse-index by value — recovering a key from a
-    /// payload it carries — stopping at the first match.
-    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
-        self.frames.iter().rev().flat_map(|frame| frame.iter())
+    /// shadowing binding is yielded before the one it shadows, and in ascending
+    /// key order within a frame. The shape a consumer needs to reverse-index by
+    /// value — recovering a key from a payload it carries — stopping at the
+    /// first match: the order is fixed, so two payloads that compare equal
+    /// always recover the same key.
+    ///
+    /// Each frame is sorted as it is reached, so a full walk costs
+    /// `O(n log n)` per frame.
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)>
+    where
+        K: Ord,
+    {
+        self.frames.iter().rev().flat_map(|frame| {
+            let mut bindings: Vec<(&K, &V)> = frame.iter().collect();
+            bindings.sort_by(|left, right| left.0.cmp(right.0));
+            bindings
+        })
     }
 }
 
@@ -275,6 +287,24 @@ mod tests {
         // one, so a first-match reverse lookup finds the live binding.
         let first = s.iter().find(|(k, _)| **k == 1).map(|(_, v)| *v);
         assert_eq!(first, Some("dog"));
+    }
+
+    /// Two stacks given the same bindings in opposite orders walk identically,
+    /// ascending by key within a frame. Reddens on a hash-order walk: each
+    /// `HashMap` seeds its own hasher, so the two orders would differ.
+    #[test]
+    fn test_iter_walks_a_frame_in_key_order_whatever_the_insertion_order() {
+        const BINDINGS: u32 = 64;
+        let mut ascending = ScopeStack::new();
+        let mut descending = ScopeStack::new();
+        for key in 0..BINDINGS {
+            ascending.insert(key, key);
+            descending.insert(BINDINGS - 1 - key, BINDINGS - 1 - key);
+        }
+        let walked: Vec<u32> = ascending.iter().map(|(key, _)| *key).collect();
+        let other: Vec<u32> = descending.iter().map(|(key, _)| *key).collect();
+        assert_eq!(walked, other);
+        assert_eq!(walked, (0..BINDINGS).collect::<Vec<_>>());
     }
 
     #[test]

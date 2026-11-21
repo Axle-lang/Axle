@@ -46,6 +46,7 @@ pub struct SourceTag(pub u16);
 ///
 /// The refusing variants name *why nothing decided*, which is the part a
 /// bare `false` destroys.
+#[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Why {
     /// The per-term interval store carried it, on this key.
@@ -101,6 +102,7 @@ pub enum Why {
 /// The value is what a caller acts on; the [`Why`] is what it reports. Keeping
 /// them in one type is what stops the justification from being *chosen* at the
 /// consumer — the alternative every hand-written "reason" field becomes.
+#[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Proven<T> {
     /// The answer.
