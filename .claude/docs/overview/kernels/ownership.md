@@ -39,7 +39,7 @@ Nothing goes red; the program double-frees.
 
 The shape that the ledger replaces is one registry per producer pair. In
 `drop_insertion` that would mean six registries, three withholding sets and a
-`deregister_cleanup` erasing a local from all six at once. Two shapes of such a
+hand-written door erasing a local from all six at once. Two shapes of such a
 design are held by samples: two locals reading one container field before it is
 reassigned (`tests/samples/compile_pass/memory/field_aliases_free_the_abandoned_buffer_once.axle`),
 and a reassignment between two owned-object locals
@@ -116,7 +116,7 @@ repoint(name, of)        name — and only name — reaches `of`'s storage from 
 ```
 
 plus `declare` (a name of its own, no origin yet), `withdraw` (retract a
-filing, leaving the backing claimable) and `rebind` (this name now reaches
+filing, leaving the backing claimable) and `rebind` (this name reaches
 *fresh* storage, leaving the old backing intact, with no origin until the store
 says what it placed).
 
@@ -178,7 +178,7 @@ filing was superseded, and nobody released it. `repoint` moves one name. The
 release does not travel with it: when the moved name held its old backing's
 release, that backing still exists under its other names and still owes
 exactly one, so the release passes to the first name still reaching it —
-reported as `Repointed::successor`, because the consumer must now emit it where
+reported as `Repointed::successor`, because the consumer must emit it where
 *that* name lives. When no name is left, the filing is withdrawn and the backing
 is reported `abandoned`: a release nothing names is a release nothing emits.
 
@@ -266,7 +266,8 @@ and it reads two ways, told apart by the origin: `unaccounted_acquired()` is
 storage this body obtained and nobody released — a leak by omission, the set a
 consumer should find empty; `unproven()` is storage nobody vouched for, where
 every claim was refused — the safe direction, and the list of facts a producer
-could still supply.
+could still supply. `drop_insertion` reads the same two sets off the closed
+floor, as `Closed::acquired()` and `Closed::unproven()`.
 
 **What the acquired set holds.** A shape whose release happens *elsewhere* is
 not in it as long as its producer says so: storage a `rebind` abandons, the
@@ -274,11 +275,12 @@ value a call hands back, an `own` parameter a body returns each file their decis
 `withhold`. What remains is storage a producer forgot to decide about.
 
 **Who asks.** `ReleaseLedger::close` turns the floor's two readings into a
-`Closed`, each backing named, and `drop_insertion` closes every body it walks
-— at `driver::run`, the one place a walk ends. The two readings are treated
+`Closed`, each backing named, and `drop_insertion` closes each body it walks
+in `FunctionRewriter::rewrite` (`drop_insertion/driver.rs`), once per body that is not a
+carried generic body. The two readings are treated
 apart (`drop_insertion::ledger::release_audit`):
 
-- a non-empty `acquired()` is **refused** with an internal error naming the
+- a non-empty `Closed::acquired()` is **refused** with an internal error naming the
   function. A release nobody filed is a leak no exit code shows, so the
   compiler says so instead of emitting it;
 - a non-empty `unproven()` is a trace behind `AXLE_OWNERSHIP_AUDIT`. It is the
@@ -289,6 +291,10 @@ apart (`drop_insertion::ledger::release_audit`):
 `self.f = new T[n]` the old allocation is abandoned under no name, and unless
 a surviving alias claims it, it is unaccounted. That is the reading a
 constructor's second store into one field needs.
+
+The `drop_insertion` walk calls neither of the next two doors: it files through
+`claim` and `alias` and closes through `close`. They are the kernel's answer for a
+producer that files as it goes.
 
 `ReleaseLedger::resource(name)` returns a `Resource` handle whose `claim` /
 `withhold` / `alias_of` / `rebind` are the same operations addressed **to the
@@ -354,7 +360,9 @@ nothing to release, while the owner it points into is released on the way out.
 binder points into (`bindings::borrow_alias`), and what a net-zero `Shared<T>`
 alias reads through (`bindings::net_zero_alias`). Every exit closes its set of
 kept bindings through the first by one door (`Walker::kept_at_exit`,
-`Walker::read_at_exit`).
+`Walker::read_at_exit`). The second only widens what an expression reads
+(`Walker::reads_through`): a binding whose release is due at an exit but which the
+expression names through a net-zero alias is still read by it.
 
 ## Where a release runs: the exit frames
 
@@ -387,13 +395,18 @@ slicing away from the consumer.
   exception leaves the body. Together the lists name every entry of every open
   frame exactly once. A site no handler receives withholds nothing, since
   `released` is then every frame.
+- **`retract(gone)`** removes every entry the predicate accepts from every open
+  frame and answers how many it removed. The walk takes it (`drop_scope_entry`)
+  where the ledger reports that a local stopped holding its backing's release, so
+  the frames and the ledger cannot disagree on what will be emitted.
 - **`FrameSerial`** names a block independently of depth: a sibling reopens at
   the same depth, so an entry decided away from its block
   (`register_in`) is filed against a serial, and refused when that block has
   closed.
 - **Refusals.** `ExitFault` names what the stack could not do — no frame open, a
   serial that names no open frame, a region left without having been entered,
-  a frame closed under a region still open — and the stack is left unchanged.
+  a frame closed under a region still open, every serial already handed out
+  (`SerialsExhausted`) — and the stack is left unchanged.
   A region's floor therefore never exceeds the depth, which is why no exit can
   be asked about a slice that does not exist.
 
@@ -450,20 +463,6 @@ Ridden by `drop_insertion::elements::unique_array_params`, which stamps
 | Item | State | Where it would plug in |
 |---|---|---|
 | A release decided but never emitted | Out of the ledger's sight: a backing that is `Claimed` or `Withheld` counts as decided, whether or not an exit then runs the release. | The exit frames (`ownership::exits`), which own the list each exit runs, and the allocation-balance marker on the run corpus. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `withhold_unaccounted(reason)` is the closing move of a walk that files as it goes | No production caller. Only kernel tests call it; the drop_insertion walk ends in `close` and never calls it | unwired | `crates/2-sema/axle_sema_kernel/src/ownership/resource.rs` `withhold_unaccounted`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` `FunctionRewriter` |
-| `ReleaseLedger::resource(name)` returns a `Resource` handle, "the shape a transition wants" | No production caller. drop_insertion files through `ReleaseLedger::claim` and `alias` directly | unwired | `crates/2-sema/axle_sema_kernel/src/ownership/resource.rs` `Resource`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs` `file_release_with` |
-| `unaccounted_acquired()` is "the set a consumer should find empty" | The production check reads `Closed::acquired()`. `unaccounted_acquired` has no caller outside the kernel | unwired | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release_audit.rs` `unreleased`; `crates/2-sema/axle_sema_kernel/src/ownership/close.rs` `Closed` |
-| `unproven()` is the list a consumer reports as "why is this not released" | The production audit reads `Closed::unproven()`. `ReleaseLedger::unproven` has no caller outside the kernel | unwired | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release_audit.rs` `report`; `crates/2-sema/axle_sema_kernel/src/ownership/close.rs` `Closed` |
-| drop_insertion closes every body it walks, "at `driver::run`" | The close (`Walker::close_releases`) sits in `FunctionRewriter::rewrite`, which `run` calls once per body; bodies with `carried_body` are skipped and never closed. The audit runs there too | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` `FunctionRewriter` |
-| The `ExitFrames` operation list (open, close, register, enter_loop, ...) | `ExitFrames::retract` removes entries from every open frame, and `drop_scope_entry` calls it. The list omits it | missing | `crates/2-sema/axle_sema_kernel/src/ownership/exits/frames.rs` `retract`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/stmt.rs` `drop_scope_entry` |
-| `ExitFault` names what the stack could not do: no frame open, serial not open, region not entered, frame closed under a region | Also `SerialsExhausted`, raised when every serial has been handed out | missing | `crates/2-sema/axle_sema_kernel/src/ownership/exits/fault.rs` `ExitFault` |
-| The second Reach (what a net-zero `Shared<T>` alias reads through) is named, but its use is not | `Walker::reads_through` widens an expression's reads by it, called from `walker_ops.rs` and `block_tail.rs`. `kept_at_exit` and `read_at_exit` close only the first (borrow alias) Reach and do not read it | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/net_zero_alias.rs` `reads_through` |
-
 
 ## The decision layer: `ownership::decide`
 

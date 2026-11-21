@@ -13,7 +13,7 @@
  machine::write_module ── MachineSource: Shared(pass machine) | Build{cpu, opt, reloc}
       │
       ▼
- axle_codegen_kernel::emit::verify_and_write   (Module::verify, then write_to_file)
+ axle_codegen_kernel::machine::verify_and_write (Module::verify, then write_to_file)
       │
       ▼
  scratch dir (TempBuildDir):  module.obj | module.<n>.obj | module.s
@@ -78,7 +78,7 @@ emit agree on CPU/features. The fresh-machine paths build their
 ### The backend is reached through one door, and that door verifies
 
 `machine.rs::write_module` is the only Axle-side caller of
-`axle_codegen_kernel::emit::verify_and_write`, which is the only place in either
+`axle_codegen_kernel::machine::verify_and_write`, which is the only place in either
 crate that reaches LLVM's own `write_to_file`. The kernel function verifies
 the module and *then* writes it, and returns the two durations rather than
 letting a caller run one without the other.
@@ -106,7 +106,7 @@ emit+link
 ├── obj-emit          LLVM turning the module into machine code
 │   ├── machine       build_machine — skipped on the machine-sharing path
 │   ├── verify        Module::verify at the shared choke point
-│   └── backend       emit::verify_and_write's write half
+│   └── backend       machine::verify_and_write's write half
 └── link              the link step: a subprocess on Unix, in-process LLD on Windows
 ```
 
@@ -181,7 +181,7 @@ opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
 - code model — not a parameter at all. Every machine is built `Small`, and a
   knob no caller varies is one whose other settings nothing checks.
 
-For reloc↔flag coherence, `axle_codegen_kernel::target::pin_reloc_flags`
+For reloc↔flag coherence, `axle_codegen_kernel::machine::pin_reloc_flags`
 stamps the `PIC Level` / `PIE Level` module flags (value `2`) for a PIC build
 and nothing for a static one; the stamp is idempotent across the repeated pins one
 compile performs, because a module flag is write-once and a second write is

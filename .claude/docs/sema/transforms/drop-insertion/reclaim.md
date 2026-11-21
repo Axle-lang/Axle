@@ -235,7 +235,7 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
    allocation or a call handing its result over: a call that may return its
    argument would be released as the value it just produced.
 
-   The statement after the store is parked in `Walker::store_epilogue`. The
+   The statement after the store is parked in the `store_epilogue` field of `Walker`. The
    statement walk splices it after the store; a store that is a block's tail
    makes `finalize_block_tail` run the store ahead of the frame's exit entries
    and put the release right behind it.
@@ -246,6 +246,8 @@ stores; the store a statement or a block's tail *is* is moved by
 its shape, not its id, so a nested store sharing the statement's id is still moved.
 
 ### One verdict for every path
+
+The reads of the stored value are answered in `reclaim/value_reads.rs`; the one walk the local reclaim reads is `reclaim/reclaim_scan.rs`.
 
 The walk visits a loop body or a branch once, so the verdict of step 2 is emitted
 once and must hold on every path to `s`'s exit, including the paths that skip the

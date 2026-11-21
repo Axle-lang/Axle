@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                239
     subject.rs                               124
-  expr/                                     7452  (46 fichiers)
+  expr/                                     7545  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -400,7 +400,7 @@ src/
     closure.rs                               178
     count_proof.rs                            75
     effect.rs                                148
-    evaluation.rs                            135
+    evaluation.rs                            204
     field_leaves.rs                           67
     field_write.rs                            79
     hand_off.rs                              115
@@ -408,7 +408,7 @@ src/
     mod.rs                                   609
     new_array.rs                             134
     place_root.rs                            173
-    predicates.rs                            306
+    predicates.rs                            330
     project.rs                               348
     projection_root.rs                        62
     pure_leaf.rs                              64
@@ -567,7 +567,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               367
-  ty/                                       4036  (23 fichiers)
+  ty/                                       4044  (23 fichiers)
     alias.rs                                 196
     dimension.rs                             268
     element_class.rs                         114
@@ -576,7 +576,7 @@ src/
     leaves.rs                                165
     mod.rs                                   315
     nullable.rs                               40
-    ownership.rs                              71
+    ownership.rs                              79
     param_abi.rs                              38
     peel.rs                                  448
     reach.rs                                  85

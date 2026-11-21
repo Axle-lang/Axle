@@ -38,7 +38,7 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
   filing against that storage is **refused** rather than created.
 - Aliases of one backing collapse onto it (`ReleaseLedger::alias`), so the
   release is filed once for every name that reaches the storage.
-- What a backing owes is a `ReleasePlan` (`drop_insertion/ledger/release.rs`), decided
+- What a backing owes is a `ReleasePlan` (`drop_insertion/ledger/release/plan.rs`), decided
   where the allocation is declared:
 
 | `ReleasePlan` | Storage | Release |
@@ -56,7 +56,7 @@ claim is granted. The plan is recorded whatever the verdict, first writer winnin
 because the consumer that performs another name's release needs the shape too.
 
 A dynamic `T[]` local whose `new T[k]` initialiser the frame holds (the tier
-`alloc_routing` stamps `StackAlloca`, asked through `allocates_in_frame`) files
+`alloc_routing` stamps `StackAlloca`, asked through `reclaimed_with_frame`) files
 **no** plan at all: the frame reclaims the slot, and the dispatcher free that
 `ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
 or measured" is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`, the
@@ -159,7 +159,7 @@ only reported, behind `AXLE_OWNERSHIP_AUDIT`.
 `Walker::handle_variable_decl` (`walk/decl.rs`) tries one shape per binding, in the
 order below; the first that matches files its release and ends the walk of that
 `let`. Two things happen to every `let` before any shape is asked: its innermost
-open block is recorded (`Walker::decl_scope`), because the binding that later
+open block is recorded (the `decl_scope` field of `Walker`), because the binding that later
 inherits an abandoned backing is the one that owed nothing here, and the owned-local
 cleanups active while the initialiser runs are snapshotted before this binding
 registers, so a throwing call in it unwinds them on the synthesized post-call edge.
@@ -318,6 +318,7 @@ the table which exits release the binding (`SiteDecisions::exits_owed`).
 | `bindings/drop_flags` | the same kind, `Conditional { flag }`; `HandedOn` when no door is recorded, the flag proving one | `FrameFlagged`: the flag settles it |
 | `bindings/departing` | the same kind, `FromStatement`; `HandedOn` when no door is recorded, the statement proving one | `Frame` until the statement |
 | escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
+| a launch whose argument handover is `Abandoned`: the handle is left open and nothing closes it (`bindings/departure_kinds`) | `Leaks { HandleAbandoned }` | `Leaked` |
 | a `share new` initialiser | `Counted` | `Counted` |
 | a stack object with a destructor, a branch of objects the frame releases | none | `Frame` (the arms keep their own decision, `FrameAfterJoin` for a joined arm) |
 | a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |
@@ -357,7 +358,7 @@ each file the verdict they conclude through `Walker::file_displaced_store`:
 | a name that still reads it, another name holding its release, a release behind the awaits of a launch, or the snapshot a split store hands a shared value to, holds it | `HandedOn` | `HandedOn` |
 | the field is not proven sole-held, the element place is not proven owned, or the local's new value may be the displaced one (`x ??= v`, `x = f(x)`) | `Leaks { DisplacedValueShared }` | `Leaked` |
 | the place cannot be read twice, the store is a block's value, whether an earlier store ran is unknown (a branch store, or a base field `super(..)` may have written), or a store into an alias set outside the name's block | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
-| `local_reclaim` did not prove the local the sole owner, the target is a parameter left on the caller's name or a place behind a pointer, a split store's snapshot was refused, or the element kind has no per-slot release | `Leaks { DisplacedOwnerUnproven }` | `Leaked` |
+| no other name holds the local's release and the new value survives it, the target is a parameter left on the caller's name or a place behind a pointer, a split store's snapshot was refused, or the element kind has no per-slot release | `Leaks { DisplacedOwnerUnproven }` | `Leaked` |
 
 The field reclaim's refusal (`Decline`), what the local reclaim read before its name moved,
 and the holder the ledger names for a target that holds no release of its own are read as a
@@ -426,9 +427,3 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
 - [`elements.md`](elements.md): the `ReclaimSlot` releases of element stores.
 - [`off-ledger.md`](off-ledger.md): `CancelFutureHandle` and the `HeapShared` exception.
 - [`../drop-insertion.md`](../drop-insertion.md): the index and the combined limits.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| A dynamic `T[]` local's `new T[k]` initialiser is asked through `allocates_in_frame` | No symbol `allocates_in_frame` exists; the frame-reclaim predicate is `reclaimed_with_frame` | stale | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/release_plan.rs`, `reclaimed_with_frame` |

@@ -201,6 +201,21 @@ This is what elides the append store `self.data[self.len] = v`. Its lower half i
 only once the window of `data.length` lets the shift keep the floor. Guarded by
 the IR test `relational_append_store_elides_once_the_length_fits_its_header`.
 
+### A counted step that cannot wrap
+
+A step `i += 1` keeps a counter non-negative only when the header that guards it
+proves `i` below the type's maximum. A `while (i < n)` whose body writes `i` only
+at the step, with `n` compared in `i`'s own width, qualifies: the step runs only
+after the header, so `i` is at most the maximum minus one.
+
+Any other write, or a bound in another width, leaves the step unproven and the
+counter's non-negativity unproven with it. `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/dataflow/guarded_steps.rs`
+(`GuardedSteps`) records the steps proven this way and `nonneg.rs` reads them.
+
+The proof is about the counter's own step, not about monotonicity. A counter that
+only increases may still wrap, so it is no licence to elide a signed division
+guard on a divisor.
+
 ## The closure steps
 
 Five recognisers turn a value-producing shape into an edge. The premises are not

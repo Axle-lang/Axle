@@ -179,8 +179,8 @@ and constructor-inlining gates see the class as owning before any proof exists.
 
 `drop_insertion` solves the plan over the transformed program and, before it rewrites a
 body, deletes from every destructor the candidates that plan does not prove
-(`synth_dtor::enum_teardown::prune`), then checks the teardowns left against the plan both
-ways (`TeardownClaims::verify`, the kernel's `FieldClaims`). A field the plan refuses keeps
+(`synth_dtor::enum_teardown::prune`, driven from `drop_insertion/program/enum_teardown_check.rs` in the driver prologue), then checks the teardowns left against the plan both
+ways (`TeardownClaims::verify`, the kernel's `FieldClaims`). A teardown the plan refutes after the pruning is an internal error at the destructor, reported before the first body is rewritten. A field the plan refuses keeps
 its payload unreleased, which leaks and never frees under a live copy: a whole-enum copy that
 leaves the function (`return self.s` whose call is bound, a copy handed on or stored), a store
 that does not move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum

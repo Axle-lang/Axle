@@ -33,6 +33,12 @@ These are *not* user-programming errors. The factories live in the sema crate,
 | `cleanup_local_type_missing` | a type or local table fell out of sync with a later pass |
 | `drop_insertion_scope_imbalance` / `drop_insertion_without_escape_verdict` / `pass_schedule_invalid` | per-block push/pop discipline, or pass-order discipline (drop insertion ran before escape analysis, or a schedule failed its `requires` validation), drifted |
 | `callee_returns_refinement_lost` | the call verdict `drop_insertion` re-solves with the taken-element refinement lost a hand-over the early table (read by `synth_dtor`, `object_sharing`, `result_alias`) proved |
+| `allocation_without_release_verdict` / `store_without_release_verdict` | `drop_insertion` left an allocation or a store with no release verdict |
+| `constructor_field_release_not_named` | a raising constructor releases a field its raising-path owner does not name |
+| `enum_teardown_not_sole` / `enum_teardown_missing` | the field plan and a destructor disagree on the sole holder of an enum payload |
+| `retention_unconverged` | the constructor retention solve does not converge; every verdict only climbs, so a refusal means the kernel lost that property |
+| `inheritance_clause_refused` | a class or exception clause finds its reserved slot is neither a class nor an exception: pre-registration and the clause pass disagree |
+| `reached_body_already_dropped` | a body the reach pruning dropped is reached by a call minted after pruning |
 | `drop_insertion_unreleased_storage` | a body acquires storage that no exit releases and no producer handed to another owner; `AXLE_OWNERSHIP_AUDIT` names the allocations |
 | `handle_store_not_cleared` | a store of a launch handle was not followed by the statement clearing it, so the exit cancel would abandon a task its new holder still awaits |
 | `suspension_graph_unbuildable` | the call graph the frame-suspension fact is derived from could not be built, so no `async fn` call can be checked (see [E0767](concurrency.md#e0767--the-async-reach)) |
@@ -55,7 +61,7 @@ declared in `crates/3-codegen/axle_codegen/src/error/mod.rs`:
 | Variant | Trigger |
 |---|---|
 | `LlvmError { message }` | LLVM's own refusal. The kernel's `IrError::Builder(message)` maps here. |
-| `EmitError { message }` | Module emission failure: the kernel's `emit::verify_and_write` door, bitcode serialisation, the link |
+| `EmitError { message }` | Module emission failure: the kernel's `machine::verify_and_write` door, bitcode serialisation, the link |
 | `Unsupported { feature }` | HIR variant accepted by sema but not yet lowered (the corresponding sema rejection is in the `E07xx` family, see [`unimplemented.md`](unimplemented.md)) |
 | `Internal { message }` | Invariant violation: a sema bug that slipped through, or a contract breach between codegen helpers. The kernel's `IrError::Shape` and `IrError::IllegalArgument` map here too (`From<IrError>`). |
 | `RuntimeLibNotFound { lib_name, searched }` | one of the four staticlibs a binary links (`binary::lib_lookup`'s `ARCHIVES` table) is missing from every searched location; detected before the module is produced, with the tried paths and `AXLE_LIB_DIR` named |

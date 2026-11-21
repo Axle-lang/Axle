@@ -105,6 +105,12 @@ about who releases.
 | a stdlib handle the frame names | `Abandoned` | stops closing it | nothing |
 | a value the target keeps (`own`, a parameter it stores, a constructor argument it parks), or anything else | `Lent` | unchanged | nothing |
 
+One plan per launch fixes the block's slot order: the target's arguments first,
+then each root the launch hands over, read in the same order by the thunk, the
+reclaim of a refused launch and the handed release. The plan is built in
+`concurrency/args_plan.rs` (`SpawnArgsPlan`, `RootSlot`), so the three cannot
+disagree on a slot.
+
 Which way each refusal runs:
 
 - **`Lent` leaves the release with the frame, or with nobody.** A launch

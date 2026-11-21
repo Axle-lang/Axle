@@ -42,8 +42,9 @@ program.
 A fact reaches codegen one of two ways, and the choice is not cosmetic.
 
 **On the node.** `axle_hir::verdict::*` holds the fact types as **total enums**
-the HIR node carries — one module per family: `abi`, `arith`, `class`, `ctor`,
-`div`, `escape`, `range`. They live in `axle_hir`
+the HIR node carries — one module per family: `abandoned`, `abi`, `arith`, `class`,
+`confinement`, `ctor`, `div`, `escape`, `last_drop`, `monitor`, `range`, `rethrow`,
+`return_claim`, `sharing`, `trait_release`, `writes`. They live in `axle_hir`
 because the HIR *is* the contract between the two crates: a classification
 written on the codegen side is a fact codegen derived (CONV-001 forbids it),
 and one written on the sema side with no carrier has to travel in a side table.
@@ -271,6 +272,7 @@ escape pass's handover stamp writes `HirSpawn::result_release`
 | struct result | classified by `release_of` | destructor | escape pass handover stamp |
 | handle result | `HandedRelease::Handle`, carrying the class's `__release` `FunctionId` resolved off `HirProgram::stdlib_handle_teardowns` | call to `__release` | escape pass handover stamp |
 | owned object result, entry proven sole owner but not of a fresh allocation (at least one path hands back an `own` parameter) | `HandedRelease::Object`, from `ReturnedStorage::SoleOwner`; a fresh object (`FreshAlloc`) is left to its `AsyncDropKind` | destructor then free | escape pass handover stamp |
+| `dyn Trait` result, under the same sole-owner-not-fresh proof as the object row | `HandedRelease::Trait`, carrying the trait's `TypeId` | the trait's tag dispatch (destructor, then free) | escape pass handover stamp |
 
 `release_of` is the one function an argument handed to a worker also reads.
 
@@ -414,6 +416,4 @@ over and release the payloads the match did not yield
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `axle_hir::verdict::*` holds one module per family: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` | Twelve modules: `confinement`, `last_drop`, `monitor`, `rethrow` and `sharing` are missing from the list | stale | `crates/0-base/axle_hir/src/verdict/mod.rs`, `FrameConfinement` |
 | The doors of the `HirLocal` analysis stamps sit in `program/model/analysis_doors.rs` | `HirLocal` and `HirParameter` doors (`set_refcount_pair_is_net_zero`, `set_binder_owns_payload`, `set_abi_attrs`) sit in `binding_doors.rs`; `HirFunction` ones in `function_methods.rs` | wrong | `crates/0-base/axle_hir/src/program/model/binding_doors.rs`, `set_binder_owns_payload` |
-| The `HirSpawn::result_release` shape table lists `T[]`, struct, handle and owned object | The walk also keeps `HandedRelease::Trait` (a `dyn Trait` result) under the same sole-owner-not-fresh proof as `Object` | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs`, `thread_result_walk` |

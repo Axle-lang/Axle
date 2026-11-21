@@ -41,7 +41,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 | `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
 | `HirFunction.result_alias` | `ResultAlias` | `result_alias` (pre-check, after `retention`), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`), `own_arg_temps` | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput` (a native the stdlib declares as returning a receiver field included); `Unread`, read as `AnyInput`, for a body no stamp reached |
-| `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
+| `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`hir_passes/memory/drop_insertion/program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
 | the block release of an allocation's `UnwindEdge`, read as `UnwindReplay::abandoned` | `AbandonedBlockRelease` | `abandoned_release` (analyses), through `UnwindEdge::set_abandoned_block_release`; never serialised | `alloc/heap.rs::lower_alloc` (through `AbandonedBlock::owed`) and the `spawn new` thunk (`ConstructorLaunch::abandoned`) | what the raised constructor edge releases of the block: `HeapFree`, `SharedRelease`, or `Withheld` (the default, a leak) |
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
@@ -305,7 +305,7 @@ block its allocation obtained, and the allocation frees it on the unwind edge on
 a `Contained` one; a constructor that parked `self` in a field, a collection or a
 callee that may keep it would otherwise leave a reference to freed memory. The verdict
 `HirFunction::unwind_owner` is decided from this retention and the field plan, so
-`drop_insertion` stamps it (`program/unwind_owners.rs`), not this pass.
+`drop_insertion` stamps it (`hir_passes/memory/drop_insertion/program/unwind_owners.rs`), not this pass.
 
 The walk is the capture walk `nocapture` already reads
 (`axle_hir_facts::ownership::param::capture`), relaxed at two positions:

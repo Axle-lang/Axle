@@ -249,11 +249,11 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 
 | Where | What the flag does |
 |---|---|
-| declaration | declared clear right after the `let`; the release is filed under the name's own backing, which the pre-walk's withholding no longer takes |
+| declaration | declared clear right after the `let`; the release is filed under the name's own backing: the pre-walk's withholding does not apply to a candidate |
 | a spine call of an expression statement or a block's tail that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
 | a call off the spine (a condition, `&&`, a ternary), or any call in a `let` initialiser or a `return` value | the argument `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the call is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
-| a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own. When another name still reaches the old value the store splits it instead, or the stored name parts from it (below) |
+| a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name then holds a value of its own. When another name still reaches the old value the store splits it instead, or the stored name parts from it (below) |
 | a store of any other value | the old value is released behind the flag the same way, then the flag is set, so the exit does not release a value another owner frees. A value that reads the name may be the old value itself, and leaves it unreleased (`Leaks { DisplacedValueShared }`) |
 | a `drop` of the name (`Walker::free_stmt`) | the flag is set before the release the `drop` emits, and the scope-exit release is not retracted: it reads the flag |
 

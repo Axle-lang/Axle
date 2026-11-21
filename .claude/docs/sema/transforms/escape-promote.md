@@ -102,10 +102,16 @@ when class `C`:
 - gives every owned-heap field a `new Child(pure args)` rhs, where `Child` has
   **no destructor at all**. A child that itself owns heap would leak its own
   children once it is promoted off the heap;
-- gives every plain-data field a pure-leaf rhs.
+- gives every plain-data field a pure-leaf rhs;
+- has at least one field;
+- has a constructor that `HirFunction::may_be_spliced_into_call_site` admits: a
+  body a pass may rewrite, which the author did not keep out of line
+  (`@inline(never)`, `@heat(cold)`, a `branch_outline` split).
 
 The un-inlined `C::__ctor` stays in the program, so an escaping `new C(...)`
-(returned, stored or thrown) still calls it.
+(returned, stored or thrown) still calls it. A site the gate refuses keeps
+`CtorDisposition::Invoked`, so codegen emits the call; a spliced site is stamped
+`CtorDisposition::InlinedAtSite`.
 
 A constructor that declares what it throws is spliced only into a container that
 does not escape. The question is asked of the bodies before the splice, through

@@ -200,7 +200,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 - Partial-move patterns on struct fields.
 - Closure-capture moves that conflict with later caller-side reads.
 
-`E0280` is retired and its slot is not reused. The walker's module comment calls it an alias of E0501, but no code path mints it. Use E0501 for the family.
+`E0280` is retired and its slot is not reused. No code path mints it. Use E0501 for the family.
 
 ## Current limits
 

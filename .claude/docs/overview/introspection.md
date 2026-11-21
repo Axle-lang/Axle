@@ -285,10 +285,3 @@ spot below is its blind spot too, and `axle_mcp` exposes no tool for it.
 | Why a sema pass refused, for passes outside the second tier | Not recorded. Only the second tier of passes reports refusal reasons. | `axle_hir` decision journal, one pass at a time. |
 | `why ir:` at optimisation levels above `-O0` | Not supported: SSA names do not survive the optimiser. | Lowering attribution in `axle_codegen`. |
 
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| "Ten allocator entries, not four" in the `--alloc-stats` redirect | The redirect table holds 11 allocator entries plus `__axle_exit`, 12 rows in all | wrong | `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` · `ALLOC_STATS_REDIRECTS` |
-| Redirect families are the libc four, the huge trio, the buffer grow, the string-pool pair, and the exit row | A further family, the exception free (`EXCEPTION_FREE` mapped to `STATS_EXCEPTION_FREE`), is in the table and in its doc comment, and the page does not name it | missing | `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` · `EXCEPTION_FREE`, `STATS_EXCEPTION_FREE` |
-

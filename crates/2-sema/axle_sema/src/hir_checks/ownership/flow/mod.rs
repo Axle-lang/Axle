@@ -40,7 +40,7 @@
 //! - **E0506** — use after `drop x`, or a `drop x` that does not cover every
 //!   path that leaves `x`.
 //!
-//! E0280 is an alias of E0501.
+//! E0280 is retired; no path here mints it and its code is not reused.
 //!
 //! E0507 (free in an unreachable branch) needs full reachability analysis,
 //! which this walk does not perform.

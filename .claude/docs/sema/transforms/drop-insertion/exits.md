@@ -32,7 +32,7 @@ list, and never slices the stack itself. See
 | `leaving_body` | `return` | every open frame, innermost first, each frame's entries newest first |
 | `leaving_loop` | `break`, `continue` | the frames opened since the innermost loop was entered; an error when no loop is open |
 | `raising` | a throwing site (a call, an allocation, an `await`, a launch) | the releases down to the floor of the innermost `try` that receives the raised class, and one `WithheldLevel` per enclosing `try`, innermost first |
-| `close` | the end of a block | pops the block's frame, so the block's entries are no longer offered to later exits |
+| `close` | the end of a block | pops the block's frame, so later exits are not offered the block's entries |
 
 A `for` update lies outside its own loop's jump scope: the walk reaches its blocks after the loop's frame has closed, so a `break` or `continue` written there asks for the loop around the `for`.
 
@@ -110,7 +110,7 @@ Every emitter of an exit batch goes through `Walker::batch`
    that frees a shared object. Two bindings that alias one `Shared<T>` allocation
    each hold a share, and only the last release in the batch can reach zero. A
    release whose root has a later release in the same batch is ruled out
-   (`Walker::ruled_out`). The mark is per batch, not per function, so a release
+   (the `ruled_out` field of `Walker`). The mark is per batch, not per function, so a release
    that an enclosing frame still holds is never counted.
 3. Its caller reads the cut batch's cleanup-set identity (`cleanup_set_of`). A batch
    of releases only shares an identity with its twins; a batch holding a `defer`

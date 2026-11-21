@@ -119,7 +119,7 @@ under `crates/2-sema/axle_sema/src/hir_analyses/bounds/` unless it starts with
 
 | File | Role |
 |---|---|
-| `crates/2-sema/axle_sema_kernel/src/relational/` | the difference-bound domain (L0): `mod.rs` (store, `query_diff`, `relax_from`), `graph.rs` and `graph/` (layout, walk, row), `rows.rs`, `zone.rs` (transfers), `summary.rs`, `step.rs`, `guarantee.rs`, `access_fact.rs`, `feasibility.rs`, `keys.rs`, plus `tests.rs` |
+| `crates/2-sema/axle_sema_kernel/src/relational/` | the difference-bound domain (L0): `mod.rs` (store, `query_diff`, `relax_from`), `graph.rs` and `graph/` (layout, walk, row), `rows.rs`, `zone.rs` (transfers), `summary.rs`, `step.rs`, `guarantee.rs`, `access_fact.rs`, `feasibility.rs`, `keys.rs`, `windows.rs` (the per-type integer windows, `TypeWindows`), `gated.rs` (premise-gated transfers: masks, quotients, extrema, clamps; see [`../../overview/kernels/domains.md`](../../overview/kernels/domains.md)), plus `tests.rs` |
 | `relational/run.rs` | the pass entry `run`: the phase sequence from program-wide inputs to the stamped elisions |
 | `relational/mod.rs` | the folder's wiring and re-export surface, plus the test probes |
 | `relational/methods.rs` | the program-wide `(class, method-slot) → FunctionId` table every phase resolves a `Method` call through |
