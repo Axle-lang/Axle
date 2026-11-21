@@ -1199,7 +1199,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              56507  (335 fichiers)
+  hir_passes/                              56539  (335 fichiers)
     mod.rs                                    59
     pipeline.rs                              276
     temp_local.rs                            137
@@ -1299,7 +1299,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                34969  (219 fichiers)
+    memory/                                35001  (219 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           129
       exception_message.rs                   323
@@ -1312,7 +1312,7 @@ src/
       refcount_balance.rs                    443
       result_alias.rs                        128
       retention.rs                            58
-      drop_insertion/                      24289  (147 fichiers)
+      drop_insertion/                      24321  (147 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            146
         exit_paths_tests.rs                  864  [test]
@@ -1320,7 +1320,7 @@ src/
         mod.rs                                92
         test_support.rs                      199  [test]
         tests.rs                            2045  [test]
-        bindings/                           6113  (31 fichiers)
+        bindings/                           6115  (31 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      255
           caller_owned_params.rs             157
@@ -1342,7 +1342,7 @@ src/
           parked_locals.rs                   269
           reclaimable_ty.rs                  103
           result_names.rs                    116
-          sole_use_temps.rs                  177
+          sole_use_temps.rs                  179
           split_store.rs                     295
           surrendered_scrutinees.rs           66
           transferred.rs                      90
@@ -1360,7 +1360,7 @@ src/
           sites.rs                           226
           store_sites.rs                      77
           table.rs                           112
-        elements/                           3236  (20 fichiers)
+        elements/                           3217  (20 fichiers)
           appearance_modes.rs                 50
           array_aliases.rs                    97
           binding_life.rs                    172
@@ -1368,7 +1368,7 @@ src/
           elem_disqualifier.rs               407
           elem_ownership.rs                  394
           element_reclaim.rs                 348
-          fresh_arrays.rs                    103
+          fresh_arrays.rs                     84
           mod.rs                              33
           owned_array_producers.rs           170
           param_elements.rs                   69
@@ -1418,7 +1418,7 @@ src/
             lookup.rs                         97
             plan.rs                           76
             vocab.rs                          85
-        program/                            2265  (13 fichiers)
+        program/                            2314  (13 fichiers)
           callee_returns.rs                  249
           closure_env.rs                     146
           collectors.rs                      155
@@ -1430,7 +1430,7 @@ src/
           program_facts.rs                   355
           program_facts_tests.rs             257
           program_tables.rs                  142
-          returns_fresh.rs                   438
+          returns_fresh.rs                   487
           unwind_owners.rs                    38
         reclaim/                            2762  (16 fichiers)
           alias_handoff.rs                    94
@@ -1727,11 +1727,11 @@ src/
     cursor.rs                                259
     mod.rs                                    31
     tests.rs                                 313  [test]
-  ownership/                                4742  (26 fichiers)
+  ownership/                                4785  (26 fichiers)
     clean_move_ins.rs                        327
     clean_move_ins_tests.rs                  120
     escape.rs                                104
-    index_only.rs                            229
+    index_only.rs                            272
     literal_block.rs                         100
     mod.rs                                    57
     rc.rs                                    409

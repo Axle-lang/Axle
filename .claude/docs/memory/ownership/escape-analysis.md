@@ -792,6 +792,20 @@ side. A transferred name keeps the stricter rule, no rewrite at all. Guards:
 `test_returns_fresh_list_built_by_consuming_itself_is_fresh` and
 `drop_releases::test_rebind_then_return_is_released_by_the_caller`.
 
+### A returned struct literal that carries a buffer
+
+`return SB { xs: xs, n: n }` hands the caller a value whose field is the local
+`xs`. The literal's freshness asks of each owning field whether it is storage
+the body obtained; a local qualifies on a return path when it is a buffer of
+scalars declared from a new allocation and every other use only indexes,
+measures or lends it, with this literal's one field the only place it leaves
+(`IndexOnlyLocals::lending_and_carried_out`, read through
+`returns_fresh::ReturnSources`). No `let` literal can name such a buffer, so the
+other readers of a literal's freshness are unchanged. Guards:
+`test_returns_fresh_literal_carrying_its_filled_buffer_is_fresh`, and the
+refusals for one buffer in two fields and for a literal bound before it is
+returned.
+
 ### A nullable result
 
 A `T | null` over a single-owner `T` is a single-owner return

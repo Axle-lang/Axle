@@ -26,8 +26,9 @@
 //! | the frame confinement stamp | `lending` | a lent buffer is reachable from its frame only, which is exactly what the stamp states |
 //! | the constant-count release plan | `of` | a buffer the stamp did not confine (its shape fits no slot) is a heap buffer whatever it was lent to, and a free the optimiser can see after a call that read it is not a free the plan may claim |
 //! | the fresh-buffer producer fact | `lending_and_returning` | a returned buffer leaves the frame, but only to the caller: nothing else names it, so no operand of the call can hold it |
+//! | the returned-literal freshness proof | `lending_and_carried_out` | a buffer carried out by one field of the returned struct literal goes to the caller inside that value, and nowhere else |
 //!
-//! The third door is the only one a returned local passes, so it never confines a
+//! The last two are the only doors a returned local passes, so neither confines a
 //! buffer to its frame: the stamp reads `lending`, where the `return` names it.
 //!
 //! `of` is therefore the stricter floor: a local it holds, `lending` holds too,
@@ -84,6 +85,15 @@ impl IndexOnlyLocals {
         Self::read(body, Some(facts), Returned::Passes)
     }
 
+    /// Read `body` once, as [`Self::lending`] does, and let a bare `x` pass when
+    /// it is a field of the struct literal a `return` hands back, the only field
+    /// of that literal naming `x`: the buffer goes to the caller inside that
+    /// value. A literal that names `x` twice would hand the caller two releases
+    /// of one buffer, so both fields name it.
+    pub fn lending_and_carried_out(body: &HirBlock, facts: &OwnershipFacts) -> Self {
+        Self::read(body, Some(facts), Returned::CarriedOut)
+    }
+
     fn read(body: &HirBlock, lender: Option<&OwnershipFacts>, returned: Returned) -> Self {
         let mut walk = NamedLocals {
             named: HashSet::new(),
@@ -108,13 +118,16 @@ impl IndexOnlyLocals {
     }
 }
 
-/// Whether the value of a bare `return x` names `x`.
+/// Whether what a `return` hands back names the locals it reads.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Returned {
     /// It does: the buffer leaves the frame.
     Names,
-    /// It does not: the caller is the one place the buffer goes.
+    /// A bare `return x` does not: the caller is the one place the buffer goes.
     Passes,
+    /// A bare `x` that is one field of a returned struct literal does not: the
+    /// caller receives the buffer inside that value.
+    CarriedOut,
 }
 
 /// The walk that collects [`IndexOnlyLocals::named`].
@@ -133,6 +146,30 @@ struct NamedLocals<'f> {
 impl<'f> NamedLocals<'f> {
     fn is_local(expr: &HirExpr) -> bool {
         matches!(expr.kind, HirExprKind::Local(_))
+    }
+
+    /// The value a `return` hands back, read under [`Returned::CarriedOut`]: a
+    /// field of a struct literal that is a bare local, and the only field of
+    /// that literal naming it, does not name it. Any other value is read whole.
+    fn visit_returned_literal(&mut self, value: &HirExpr) {
+        let HirExprKind::StructInit(literal) = &value.kind else {
+            return self.visit_expr(value);
+        };
+        let carried: Vec<LocalId> = literal
+            .fields
+            .iter()
+            .filter_map(|field| field.value.reads_local())
+            .collect();
+        for field in &literal.fields {
+            let carried_once = field
+                .value
+                .reads_local()
+                .is_some_and(|local| carried.iter().filter(|c| **c == local).count() == 1);
+            match carried_once {
+                true => {}
+                false => self.visit_expr(&field.value),
+            }
+        }
     }
 
     /// The facts to prove a loan against at this point of the walk.
@@ -166,9 +203,15 @@ impl HirVisit for NamedLocals<'_> {
     /// A `return` inside a launch returns from the task, which runs past the
     /// frame: its value is named like any other.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        let passes = self.returned == Returned::Passes && self.launches_open == 0;
-        match &stmt.kind {
-            HirStmtKind::Return(Some(value)) if passes && Self::is_local(value) => {}
+        let returned = match self.launches_open == 0 {
+            true => self.returned,
+            false => Returned::Names,
+        };
+        match (&stmt.kind, returned) {
+            (HirStmtKind::Return(Some(value)), Returned::Passes) if Self::is_local(value) => {}
+            (HirStmtKind::Return(Some(value)), Returned::CarriedOut) => {
+                self.visit_returned_literal(value)
+            }
             _ => walk_hir_stmt(self, stmt),
         }
     }
@@ -449,6 +492,65 @@ fn main() : i32 { return 0; }
         let facts = OwnershipFacts::build(&program);
         let (body, first) = body_and_local(&program, "aliased", "first");
         assert!(!IndexOnlyLocals::lending_and_returning(body, &facts).holds(first));
+    }
+
+    /// The fixture the carried-out door is asked of: one buffer per way a
+    /// returned struct literal can hold it.
+    const STRUCTS: &str = "struct SB {
+    pub xs : i64[];
+    pub n : i64;
+}
+struct Two {
+    pub a : i64[];
+    pub b : i64[];
+}
+fn carried(n : i64) : SB {
+    let mut xs = new i64[n];
+    for (i of 0..n) { xs[i] = i; }
+    return SB { xs: xs, n: n };
+}
+fn twice(n : i64) : Two {
+    let mut xs = new i64[n];
+    xs[0] = n;
+    return Two { a: xs, b: xs };
+}
+fn boundFirst(n : i64) : SB {
+    let mut xs = new i64[n];
+    xs[0] = n;
+    let s : SB = SB { xs: xs, n: n };
+    return s;
+}
+fn main() : i32 { return 0; }
+";
+
+    /// A buffer filled, then handed back as one field of the returned literal,
+    /// goes to the caller inside that value alone.
+    #[test]
+    fn test_carried_out_holds_a_buffer_one_returned_field_carries() {
+        let program = analyze_code(STRUCTS).expect("the structs fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let (body, xs) = body_and_local(&program, "carried", "xs");
+        assert!(IndexOnlyLocals::lending_and_carried_out(body, &facts).holds(xs));
+        assert!(!IndexOnlyLocals::lending(body, &facts).holds(xs));
+    }
+
+    /// Two fields of one literal naming the buffer would hand the caller two
+    /// releases of it.
+    #[test]
+    fn test_carried_out_names_a_buffer_two_fields_carry() {
+        let program = analyze_code(STRUCTS).expect("the structs fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let (body, xs) = body_and_local(&program, "twice", "xs");
+        assert!(!IndexOnlyLocals::lending_and_carried_out(body, &facts).holds(xs));
+    }
+
+    /// A literal bound to a name first is a second name for the buffer.
+    #[test]
+    fn test_carried_out_names_a_buffer_a_let_literal_carries() {
+        let program = analyze_code(STRUCTS).expect("the structs fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let (body, xs) = body_and_local(&program, "boundFirst", "xs");
+        assert!(!IndexOnlyLocals::lending_and_carried_out(body, &facts).holds(xs));
     }
 
     /// `lending` is the stricter floor: nothing it holds is refused by the

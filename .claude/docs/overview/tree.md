@@ -501,9 +501,9 @@ src/
       queries.rs                             413
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2159  (18 fichiers)
+  query/                                    2191  (18 fichiers)
     array_fill.rs                             98
-    binders.rs                                68
+    binders.rs                               100
     borrowed_return.rs                        66
     control_flow.rs                          304
     exception_coverage.rs                    114

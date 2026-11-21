@@ -36,11 +36,12 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
 use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirCallExpr, HirExpr, HirExprKind, HirFunction,
-    HirMatch, HirPattern, HirProgram, HirType, LocalId, ResultAlias,
+    collect_binding_writes, visitor, ArraySize, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+    HirFunction, HirMatch, HirPattern, HirProgram, HirType, LocalId, ResultAlias,
 };
 
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc_with;
+use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
+use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
@@ -246,6 +247,13 @@ fn returned_storage_under(
         callees.retains_arg(target, position)
     });
     let payload_binders = f.locals_stamped(|local| local.binder_owns_payload);
+    let carried = IndexOnlyLocals::lending_and_carried_out(&f.body, callees.facts);
+    let carried_out: HashSet<LocalId> = f
+        .body
+        .locals_declared_with_new_scalar_buffers()
+        .into_iter()
+        .filter(|local| carried.holds(*local))
+        .collect();
     let mut ctx = PathCtx {
         callees,
         temps,
@@ -253,6 +261,7 @@ fn returned_storage_under(
         written: &written_locals,
         parked: &parked,
         payload_binders: &payload_binders,
+        carried_out: &carried_out,
         fresh_locals: HashMap::new(),
     };
     // The locals that hold a proven value: declared from one and either never
@@ -303,6 +312,10 @@ pub(super) struct PathCtx<'a> {
     /// cleared for the arm, so a returned binder hands the payload out instead
     /// of aliasing what the local enum still releases.
     pub(super) payload_binders: &'a HashSet<LocalId>,
+    /// The scalar buffers a returned struct literal carries out: declared from a
+    /// new buffer, named by one field of that literal and otherwise only
+    /// indexed, measured or lent (`IndexOnlyLocals::lending_and_carried_out`).
+    pub(super) carried_out: &'a HashSet<LocalId>,
     /// The verdict of the value each local was declared from.
     pub(super) fresh_locals: HashMap<LocalId, ReturnedStorage>,
 }
@@ -315,6 +328,42 @@ impl PathCtx<'_> {
             temps: self.temps,
             callees: self.callees,
         }
+    }
+
+    /// What a return path asks a struct literal with: the sources every reader
+    /// shares, and the buffers the returned literal carries out.
+    ///
+    /// A carried-out buffer appears in no literal but the one a `return` hands
+    /// back, so the other readers of `path_storage` (a `let`, a store, an
+    /// argument) never meet one: the `let` that names it is a second name, and
+    /// leaves it out of the set.
+    fn return_sources(&self) -> ReturnSources<'_> {
+        ReturnSources {
+            shared: self.literal_sources(),
+            carried_out: self.carried_out,
+        }
+    }
+}
+
+/// The [`FreshTemps`] of a return path: [`LiteralSources`], and the buffers a
+/// returned literal carries out, whose own release the exit withholds because
+/// the literal names them, so the caller's release of the value is the one.
+struct ReturnSources<'a> {
+    shared: LiteralSources<'a>,
+    carried_out: &'a HashSet<LocalId>,
+}
+
+impl FreshTemps for ReturnSources<'_> {
+    fn is_sole_use_fresh(&self, local: u32) -> bool {
+        self.shared.is_sole_use_fresh(local) || self.carried_out.contains(&LocalId::new(local))
+    }
+
+    fn owns_nothing(&self, ty: &HirType) -> bool {
+        self.shared.owns_nothing(ty)
+    }
+
+    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
+        self.shared.call_hands_over(target)
     }
 }
 
@@ -336,7 +385,7 @@ impl PathCtx<'_> {
 /// exception.
 pub(super) fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = e.peel_transparent();
-    if is_fresh_owned_alloc_with(leaf, &ctx.literal_sources()) {
+    if is_fresh_owned_alloc_with(leaf, &ctx.return_sources()) {
         return ReturnedStorage::FreshAlloc;
     }
     match &leaf.kind {
@@ -1481,6 +1530,54 @@ fn main() : i32 { return 0; }
     #[test]
     fn test_returns_fresh_local_rewritten_from_a_field_view_is_not_fresh() {
         assert!(!verdict_of(LISTS, "rest").caller_solely_owns());
+    }
+
+    /// The returned struct literals the next tests ask about.
+    const STRUCTS: &str = "struct SB {
+    pub xs : i64[];
+    pub n : i64;
+}
+struct Two {
+    pub a : i64[];
+    pub b : i64[];
+}
+fn carried(n : i64) : SB {
+    let mut xs = new i64[n];
+    for (i of 0..n) { xs[i] = i; }
+    return SB { xs: xs, n: n };
+}
+fn twice(n : i64) : Two {
+    let mut xs = new i64[n];
+    xs[0] = n;
+    return Two { a: xs, b: xs };
+}
+fn boundFirst(n : i64) : SB {
+    let mut xs = new i64[n];
+    xs[0] = n;
+    let s : SB = SB { xs: xs, n: n };
+    return s;
+}
+fn main() : i32 { return 0; }
+";
+
+    /// A struct literal returning the buffer it filled hands the caller a value
+    /// it owns, buffer included.
+    #[test]
+    fn test_returns_fresh_literal_carrying_its_filled_buffer_is_fresh() {
+        assert!(verdict_of(STRUCTS, "carried").caller_solely_owns());
+    }
+
+    /// One buffer in two fields would be released twice by the caller.
+    #[test]
+    fn test_returns_fresh_literal_carrying_one_buffer_twice_is_not_fresh() {
+        assert!(!verdict_of(STRUCTS, "twice").caller_solely_owns());
+    }
+
+    /// The literal bound to a name before it is returned: the `let` is a second
+    /// name, so the verdict stays unproven.
+    #[test]
+    fn test_returns_fresh_literal_bound_before_return_is_not_fresh() {
+        assert!(!verdict_of(STRUCTS, "boundFirst").caller_solely_owns());
     }
 
     /// `T | null` is a single-owner return over a single-owner `T`, and only

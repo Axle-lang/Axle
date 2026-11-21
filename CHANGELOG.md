@@ -87,6 +87,10 @@ under **Breaking**.
   (`fn maybe(k) : Holder | null`) handed back an object nobody released, whether the caller bound
   it to a name or passed it straight to a parameter.
 
+- **A struct that returns the buffer it filled is released by its caller.** With
+  `let xs = new i64[n]; …; return SB { xs: xs, n: n };`, the caller never released the struct, and
+  every buffer leaked.
+
 - **A list built as `head = new Cell(t, head)` is released.** A function that accumulated a list
   that way and returned it handed its caller a list nobody released, element by element.
 

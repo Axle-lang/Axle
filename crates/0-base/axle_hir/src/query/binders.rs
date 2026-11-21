@@ -17,7 +17,9 @@ use std::slice;
 use crate::visitor::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_match_arm, walk_hir_stmt, HirVisit,
 };
-use crate::{HirBlock, HirCatchClause, HirForPattern, HirMatchArm, HirStmt, HirStmtKind, LocalId};
+use crate::{
+    HirBlock, HirCatchClause, HirExpr, HirForPattern, HirMatchArm, HirStmt, HirStmtKind, LocalId,
+};
 
 impl HirBlock {
     /// Every local this block binds, at any depth.
@@ -27,6 +29,36 @@ impl HirBlock {
         };
         walk_hir_block(&mut binders, self);
         binders.locals
+    }
+
+    /// The locals this block declares, at any depth, with a buffer of scalars
+    /// allocated at the declaration (`let out : i64[] = new i64[n];`).
+    ///
+    /// What the declaration says, and only that: a later store or a second name
+    /// is the caller's question, asked of the uses.
+    pub fn locals_declared_with_new_scalar_buffers(&self) -> HashSet<LocalId> {
+        let mut declared = NewScalarBuffers {
+            locals: HashSet::new(),
+        };
+        walk_hir_block(&mut declared, self);
+        declared.locals
+    }
+}
+
+/// The walk behind [`HirBlock::locals_declared_with_new_scalar_buffers`].
+struct NewScalarBuffers {
+    locals: HashSet<LocalId>,
+}
+
+impl HirVisit for NewScalarBuffers {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            let allocated = decl.init.as_ref().is_some_and(HirExpr::is_array_allocation);
+            if allocated && decl.ty.is_scalar_buffer() {
+                self.locals.insert(decl.local);
+            }
+        }
+        walk_hir_stmt(self, stmt);
     }
 }
 

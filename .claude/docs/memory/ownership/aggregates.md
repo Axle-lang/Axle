@@ -119,6 +119,15 @@ returned, stored or kept by a callee (`tests/samples/compile_pass/memory/struct_
 A literal that takes one field over and carries another owns neither: the field it took over has no releaser and
 leaks.
 
+When the literal is what a `return` hands back, the carried name leaves with it and its own release is withheld at
+that exit. The caller then releases the struct, buffers included, when the function is proven to hand back a value
+it owns (`returns_fresh`). A buffer of scalars proves it when it was allocated at its declaration, is named by one
+field of the returned literal only, and is otherwise only indexed, measured or lent:
+`fn makeSB(n) : SB { let xs = new i64[n]; …; return SB { xs: xs, n: n }; }`
+(`tests/samples/compile_pass/memory/struct_returned_with_its_filled_buffer_is_released.axle`). Two fields naming one
+buffer, or the literal bound to a name before it is returned, leave the function unproven: a leak, never two
+releases.
+
 ### An array of structs
 
 A slot of a `Buf[]` is the struct itself, not a pointer to one. Its teardown is therefore the struct's destructor on

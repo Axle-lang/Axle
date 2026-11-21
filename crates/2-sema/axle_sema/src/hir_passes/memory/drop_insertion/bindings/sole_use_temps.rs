@@ -102,7 +102,9 @@ impl FreshTemps for SoleUseTemps<'_> {
 ///
 /// The one [`FreshTemps`] the walker, the positions and the return paths ask a
 /// literal with, so a field the release of a `let` credits to the literal is
-/// the field its position sends into it.
+/// the field its position sends into it. A return path adds only the buffers a
+/// returned literal carries out, which no `let` literal can name
+/// (`returns_fresh::ReturnSources`).
 #[derive(Clone, Copy)]
 pub(in crate::hir_passes) struct LiteralSources<'a> {
     /// The `string` temps a literal may take a buffer over from.

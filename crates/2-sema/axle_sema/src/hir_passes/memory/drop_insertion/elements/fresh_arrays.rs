@@ -24,11 +24,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-    LocalId,
-};
+use axle_hir::{FunctionId, HirCallTarget, HirExprKind, HirFunction, HirProgram};
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -58,14 +54,13 @@ impl FreshArrayProducers {
         if !function.is_rewritable_body() || !function.return_type.is_scalar_buffer() {
             return false;
         }
-        let mut allocated = AllocatedLocals::default();
-        allocated.visit_block(&function.body);
+        let allocated = function.body.locals_declared_with_new_scalar_buffers();
         let only_indexed = IndexOnlyLocals::lending_and_returning(&function.body, facts);
         function.returns_every(|value| {
             let filled = matches!(
                 &value.kind,
                 HirExprKind::Local(local)
-                    if allocated.locals.contains(local) && only_indexed.holds(*local)
+                    if allocated.contains(local) && only_indexed.holds(*local)
             );
             filled || value.is_array_allocation()
         })
@@ -81,23 +76,6 @@ impl FreshArrayProducers {
         facts
             .resolve(target)
             .is_some_and(|fid| self.callees.contains(&FunctionId::new(fid)))
-    }
-}
-
-/// The locals of a body whose declaration allocates a new array buffer.
-#[derive(Default)]
-struct AllocatedLocals {
-    locals: HashSet<LocalId>,
-}
-
-impl HirVisit for AllocatedLocals {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if decl.init.as_ref().is_some_and(HirExpr::is_array_allocation) {
-                self.locals.insert(decl.local);
-            }
-        }
-        walk_hir_stmt(self, stmt);
     }
 }
 
