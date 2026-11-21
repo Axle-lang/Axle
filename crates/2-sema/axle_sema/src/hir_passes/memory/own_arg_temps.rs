@@ -23,8 +23,9 @@
 //! of a statement's expression: a bare expression statement, a `let`
 //! initialiser, a `return` operand, an `if` condition, and, below those, the
 //! operands of arithmetic, comparison and bitwise operations, a unary, a cast,
-//! the receiver of a field read, the value stored into a name, the arguments of
-//! a call, and the condition or left side of `?:`, `&&` and `||`. A block's value is a root position too, but only a call standing alone
+//! the receiver of a field read, the value of a store into a place reached
+//! without acting, the arguments of a call, and the condition or left side of
+//! `?:`, `&&` and `||`. A block's value is a root position too, but only a call standing alone
 //! there is lifted. The declarations land ahead of the statement, in the order
 //! the expression evaluated them (the walk is in `operands.rs`).
 //!
@@ -51,10 +52,12 @@
 //!   not;
 //! - a `while`, `do … while` or `for` condition, which runs every iteration where
 //!   a declaration ahead of the loop runs once;
-//! - the value stored into a field, an element or through a pointer, whose
-//!   place is evaluated first; an index, a `match` and every shape whose operand
-//!   order the walk does not model. A value stored into a name is walked: the
-//!   name is no place to compute.
+//! - the value stored through a pointer, or into a field or an element whose
+//!   place is computed by something that acts (a call, an index that is not a
+//!   name or a constant, a name whose address is taken); an index, a `match`
+//!   and every shape whose operand order the walk does not model. A value
+//!   stored into a name, or into a field or an element of one, is walked, and so
+//!   is the value of a compound store into a name whose address is not taken.
 //!
 //! The receiver of a method on a `Shared<T>` is a payload cast over the handle
 //! (`make().getVox(1)` reads `make() as Store`). The cast is a lent view and
@@ -160,9 +163,20 @@ impl Binder<'_> {
     /// already. A callee no stamp narrowed answers that it may: a temporary left
     /// unnamed leaks at worst, a view named twice is released twice.
     fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        owner.owes_release_for(arg)
-            && !self.facts.result_names_an_argument(arg)
-            && !self.lends_plain_data(arg)
+        let owed = owner.owes_release_for(arg) || self.owes_a_struct_value(owner, arg);
+        owed && !self.facts.result_names_an_argument(arg) && !self.lends_plain_data(arg)
+    }
+
+    /// Whether `arg` is a call result of a struct type whose fields own
+    /// storage, handed where nothing keeps it: its release is the struct's
+    /// destructor, filed against a name, and an unbound one has none. A
+    /// constructor keeps what it is handed, so a struct value passed to one is
+    /// the object's.
+    fn owes_a_struct_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
+        let is_call = matches!(arg.kind, HirExprKind::Call(_));
+        let owning_struct = matches!(arg.ty, HirType::User(id) if self.program.is_struct_type(id))
+            && !self.program.is_inert_value_ty(&arg.ty);
+        owner != ArgsOwner::Constructor && is_call && owning_struct
     }
 
     /// Whether `arg` lends a value that owns nothing by its address: a struct
@@ -642,6 +656,10 @@ mod tests {
     }
 
     fn lift(expr: &mut HirExpr) -> Vec<HirStmt> {
+        lift_with(expr, &AddressTaken::default())
+    }
+
+    fn lift_with(expr: &mut HirExpr, address_taken: &AddressTaken) -> Vec<HirStmt> {
         let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
         let program = HirProgram::new();
@@ -650,7 +668,7 @@ mod tests {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
-            address_taken: &AddressTaken::default(),
+            address_taken,
             program: &program,
         }
         .lift_operand(expr)
@@ -715,19 +733,67 @@ mod tests {
         assert_eq!(lift(&mut store).len(), 1);
     }
 
-    /// `h.n = make().size`: the place is evaluated before the value, so
-    /// nothing the value holds is lifted ahead of it.
-    #[test]
-    fn test_lift_operand_declines_the_value_stored_into_a_field() {
-        let place = HirLValue::Field {
-            receiver: Box::new(node(HirExprKind::Local(LocalId::new(1)), object_ty())),
+    /// `receiver.field#0` as a place.
+    fn field_place(receiver: HirExpr) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(receiver),
             index: 0,
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
-        };
+        }
+    }
+
+    /// `h.n = make().size`: the place reads `h` and nothing else, so the
+    /// value's call result is named ahead of the store.
+    #[test]
+    fn test_lift_operand_names_a_receiver_in_the_value_stored_into_a_field_of_a_name() {
+        let place = field_place(node(HirExprKind::Local(LocalId::new(1)), object_ty()));
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = assign_to(place, read);
+        assert_eq!(lift(&mut store).len(), 1);
+    }
+
+    /// `other().n = make().size`: computing the place calls `other`, which a
+    /// lifted `make()` would run before.
+    #[test]
+    fn test_lift_operand_declines_the_value_stored_into_a_field_of_a_call() {
+        let place = field_place(a_call(Vec::new(), object_ty()));
         let read = field_of(a_call(Vec::new(), object_ty()));
         let mut store = assign_to(place, read);
         assert!(lift(&mut store).is_empty());
+    }
+
+    fn compound_into(target: HirLValue, value: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+                target,
+                value: Box::new(value),
+            }),
+            HirType::Unit,
+        )
+    }
+
+    /// `n += make().size`: `n` is read first, and nothing the call does can
+    /// write it, so the call result is named ahead of the statement.
+    #[test]
+    fn test_lift_operand_names_a_receiver_in_a_compound_store_into_a_name() {
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = compound_into(HirLValue::Local(LocalId::new(0)), read);
+        assert_eq!(lift(&mut store).len(), 1);
+    }
+
+    /// The same store over a name whose address is taken: the lifted call
+    /// could write `n` through the pointer before the store reads it.
+    #[test]
+    fn test_lift_operand_declines_a_compound_store_into_an_address_taken_name() {
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = compound_into(HirLValue::Local(LocalId::new(0)), read);
+        let taken = AddressTaken {
+            locals: std::collections::HashSet::from([LocalId::new(0)]),
+            params: std::collections::HashSet::new(),
+        };
+        assert!(lift_with(&mut store, &taken).is_empty());
     }
 
     /// The temporaries `own_arg_temps` declared at the top of `function`.
@@ -761,6 +827,28 @@ fn main() : i32 { return chain() - 5; }
         )
         .expect("the fixture analyses");
         assert_eq!(own_temps(&program, "chain"), 0);
+    }
+
+    /// `makeSB(3).n` over a struct that holds a buffer: the call result owns
+    /// it, and only a name can release it.
+    #[test]
+    fn test_pipeline_owning_struct_call_result_read_through_a_field_is_named() {
+        let program = crate::tests::analyze_code(
+            "struct SB {
+    pub xs : i64[];
+    pub n : i64;
+}
+@inline(never)
+fn makeSB(n : i64) : SB { return SB { xs: new i64[n], n: n }; }
+fn read() : i64 {
+    let n : i64 = makeSB(3).n;
+    return n;
+}
+fn main() : i32 { return (read() - 3) as i32; }
+",
+        )
+        .expect("the fixture analyses");
+        assert_eq!(own_temps(&program, "read"), 1);
     }
 
     /// The same chain over a struct that holds a buffer: the inner result owns

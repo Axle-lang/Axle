@@ -37,6 +37,15 @@ struct Operand<'e> {
     handed_to: Option<ArgsOwner>,
 }
 
+/// Whether a store reads the place it writes before its value is evaluated.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TargetRead {
+    /// `x = v`: the value is evaluated, then stored.
+    Written,
+    /// `x += v`: the place is read, then the value evaluated, then stored.
+    ReadThenWritten,
+}
+
 /// What an operand leaves behind after its own lifts, for the operands after it.
 enum Residue {
     /// Nothing observable: a lifted value may pass it.
@@ -68,6 +77,34 @@ impl Residue {
 }
 
 impl Binder<'_> {
+    /// Whether the place `target` names is reached without acting, so a value
+    /// lifted ahead of the store runs before nothing it could observe: a name,
+    /// or a field or an element of a name at an index that is itself inert.
+    ///
+    /// A name whose address is taken is not inert: the lifted call can write it
+    /// through the pointer. Only a place the store reads first is asked about
+    /// its own name (`x += f()` reads `x`, `x = f()` does not); a field or an
+    /// element always reads its receiver, which is asked the same way.
+    fn place_is_inert(&self, target: &HirLValue, read: TargetRead) -> bool {
+        let unwritten_name =
+            |name: &HirExpr| name.is_binding_place() && !self.address_taken.is_read_by(name);
+        match target {
+            HirLValue::Local(local) => match read {
+                TargetRead::Written => true,
+                TargetRead::ReadThenWritten => !self.address_taken.locals.contains(local),
+            },
+            HirLValue::Param(param) => match read {
+                TargetRead::Written => true,
+                TargetRead::ReadThenWritten => !self.address_taken.params.contains(param),
+            },
+            HirLValue::Field { receiver, .. } => unwritten_name(receiver),
+            HirLValue::Index { receiver, idx, .. } => {
+                unwritten_name(receiver) && is_inert(idx) && !self.address_taken.is_read_by(idx)
+            }
+            HirLValue::Deref(_) | HirLValue::Error => false,
+        }
+    }
+
     /// Lift the owed arguments of a call or allocation, in argument order.
     pub(super) fn bind_args(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
         if Self::has_acting_callee(call) {
@@ -134,17 +171,16 @@ impl Binder<'_> {
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
                 self.name_field_receiver(&mut f.receiver)
             }
-            // A store into a name computes no place before its value, so the
-            // value is the statement's first evaluation. A field, an element or
-            // a pointer target evaluates its place first, in an order this walk
-            // does not model.
-            HirExprKind::Assign(a) => match a.target {
-                HirLValue::Local(_) | HirLValue::Param(_) => self.lift_operand(&mut a.value),
-                HirLValue::Field { .. }
-                | HirLValue::Index { .. }
-                | HirLValue::Deref(_)
-                | HirLValue::Error => Vec::new(),
+            HirExprKind::Assign(a) => match self.place_is_inert(&a.target, TargetRead::Written) {
+                true => self.lift_operand(&mut a.value),
+                false => Vec::new(),
             },
+            HirExprKind::Compound(c) => {
+                match self.place_is_inert(&c.target, TargetRead::ReadThenWritten) {
+                    true => self.lift_operand(&mut c.value),
+                    false => Vec::new(),
+                }
+            }
 
             // Shapes whose operand order or conditionality this walk does not
             // model: left whole, so what they hold is declined, not moved.
@@ -184,7 +220,6 @@ impl Binder<'_> {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Match(_)
             | HirExprKind::MatchType(_)
-            | HirExprKind::Compound(_)
             | HirExprKind::IncDec(_)
             | HirExprKind::ArrayLen(_)
             | HirExprKind::Deref(_)

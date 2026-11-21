@@ -100,6 +100,10 @@ under **Breaking**.
   released. Such a local is a view while it is read in place and nothing stores into the field
   under it.
 
+- **A call result read through a field releases the result in more places.** `got += make().tag`,
+  `h.tag = make().tag` and a struct result that owns a buffer (`makeSB(k).n`) released nothing the
+  call returned.
+
 - **A field read straight off a call result releases the result.** `let s = make().surface;`,
   `n = n + make().size` and `total(make().surface)` never released the object `make()` returned, nor anything it
   owned; the same held for `source.graph().surface` over a `Shared` result. The result is

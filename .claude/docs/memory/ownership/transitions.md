@@ -219,9 +219,16 @@ teardown releases it.
   runs `make()` first and nothing names the object, so `own_arg_temps` binds
   it and the read becomes a view into the bound name, released at the scope
   exit with everything it owns. A `Shared` receiver is a payload view over the
-  handle, and the handle is what is bound. The value stored into a name
-  (`n = n + make().size`) is walked the same way; a value stored into a field,
-  an element or through a pointer is not, since its place is evaluated first.
+  handle, and the handle is what is bound. The value of a store is walked the
+  same way when its place is reached without acting: a name
+  (`n = n + make().size`, `n += make().size` unless `n`'s address is taken), or
+  a field or an element of a name at an inert index (`h.tag = make().tag`). A
+  store through a pointer, or into a place a call or a non-trivial index
+  computes, is not: the place is evaluated first.
+- A **struct value that owns storage**, returned by a call and read through a
+  field (`makeSB(k).n`), is bound like an object: its release is the struct's
+  destructor, which only a name can be filed against. Handed to a constructor
+  it is the object's, and is not bound.
 - A **cast of a name** is the name's: `h as Holder`, the non-null view of a
   nullable `h` read inside `if (h != null)`, is not bound, since a second
   binding would file a second release beside `h`'s own. A cast of an unbound
