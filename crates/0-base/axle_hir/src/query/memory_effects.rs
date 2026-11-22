@@ -12,8 +12,8 @@ use crate::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue};
 /// The channels through which a block may change what a memory read answers.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryEffects {
-    /// A call, a `spawn`, an `await` or an address taken: anything may change
-    /// after it, through code the block does not show.
+    /// A call, a task hand-off or an address taken: anything may change after
+    /// it, through code the block does not show.
     pub opaque: bool,
     /// A store into a field.
     pub field_stores: bool,
@@ -82,11 +82,9 @@ impl HirVisit for MemoryEffects {
             ))
             | None => {}
         }
-        if let HirExprKind::Call(_)
-        | HirExprKind::Spawn(_)
-        | HirExprKind::Await(_)
-        | HirExprKind::AwaitTimeout(_) = expr.kind
-        {
+        let may_let_other_code_run =
+            matches!(expr.kind, HirExprKind::Call(_)) || expr.kind.hands_off_to_another_task();
+        if may_let_other_code_run {
             self.opaque = true;
         }
         walk_hir_expr(self, expr);
@@ -188,6 +186,16 @@ mod tests {
         let address = expr(HirExprKind::AddrOf(object()));
         assert!(block_of(call).memory_effects().opaque);
         assert!(block_of(address).memory_effects().opaque);
+    }
+
+    #[test]
+    fn test_memory_effects_a_task_registration_is_opaque() {
+        let registration = expr(HirExprKind::CoroCreate(crate::HirCoroCreate {
+            resume: FunctionId::new(0),
+            frame_type: TypeId::new(OWNER),
+            args: Vec::new(),
+        }));
+        assert!(block_of(registration).memory_effects().opaque);
     }
 
     #[test]
