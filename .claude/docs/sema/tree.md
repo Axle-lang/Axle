@@ -381,7 +381,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            44436  (313 fichiers)
+  hir_analyses/                            44421  (313 fichiers)
     mod.rs                                   146
     schedule.rs                              443
     schedule_bounds.rs                       132
@@ -419,7 +419,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                19730  (128 fichiers)
+    bounds/                                19715  (128 fichiers)
       bounds_dom.rs                          406
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -463,7 +463,7 @@ src/
           tests.rs                           832  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          14253  (91 fichiers)
+      relational/                          14238  (91 fichiers)
         methods.rs                            69
         mod.rs                               107
         run.rs                               258
@@ -517,10 +517,10 @@ src/
             entry.rs                         130
             mod.rs                            43
             receiver.rs                       52
-        graph/                              3003  (17 fichiers)
+        graph/                              3007  (17 fichiers)
           cfg.rs                             283
-          cfg_types.rs                       285
-          extract.rs                         404
+          cfg_types.rs                       283
+          extract.rs                         410
           field_barrier.rs                   221
           mod.rs                              16
           record.rs                          177
@@ -536,22 +536,22 @@ src/
             tests.rs                         540  [test]
             window_scan.rs                    82  [test]
             wire.rs                          121
-        interproc/                          2791  (13 fichiers)
+        interproc/                          2772  (13 fichiers)
           accessor_stamp.rs                  102
           interface.rs                       145
           mod.rs                              18
           sealed_callees.rs                  278
-          size_ctx.rs                        382
+          size_ctx.rs                        366
           whole_program.rs                    46
           size_effect/                       781  (3 fichiers)
             derive.rs                        335
             mod.rs                           316
             tracked.rs                       130
-          whole_program/                    1039  (4 fichiers)
+          whole_program/                    1036  (4 fichiers)
             fixpoint.rs                      445
-            keys.rs                          151
+            keys.rs                          152
             propose.rs                       249
-            sites.rs                         194
+            sites.rs                         190
         invariant/                          1747  (15 fichiers)
           class_derivation.rs                168
           class_invariant.rs                  74
@@ -749,7 +749,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             52914  (309 fichiers)
+  hir_builder/                             52984  (309 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -1027,7 +1027,7 @@ src/
           mod.rs                             255
           rewrite.rs                         395
           verify.rs                          176
-    stmt/                                   2891  (19 fichiers)
+    stmt/                                   2961  (19 fichiers)
       block.rs                               156
       defer.rs                                16
       destructure.rs                         166
@@ -1042,11 +1042,11 @@ src/
       super_call.rs                          177
       synchronized.rs                         94
       var_decl.rs                            288
-      loops/                                 828  (5 fichiers)
+      loops/                                 898  (5 fichiers)
         for_of_array.rs                      202
         for_of_iteration.rs                  278
         for_of_protocol.rs                   151
-        for_of_range_end.rs                  111
+        for_of_range_end.rs                  181
         synthetic.rs                          86
     synth_dtor/                             2919  (13 fichiers)
       enum_teardown.rs                       265
@@ -1613,7 +1613,7 @@ src/
       mod.rs                                 327
       ops.rs                                  45
       stmt.rs                                408
-  tests/                                   20642  (82 fichiers)  [test]
+  tests/                                   20643  (82 fichiers)  [test]
     accessor_coalesce.rs                     276
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1636,7 +1636,7 @@ src/
     for_of_iteration.rs                      407
     generic_application.rs                   539
     global_const_folding.rs                  292
-    guard_narrowing.rs                       105
+    guard_narrowing.rs                        76
     invariants.rs                            684
     local_generation.rs                      208
     local_nullability.rs                     402
@@ -1657,10 +1657,10 @@ src/
     pipeline_gating.rs                        64
     reach.rs                                 267
     reach_dependencies.rs                    205
-    relational_array_param_len.rs            142
+    relational_array_param_len.rs            153
     relational_class_invariant_stamp.rs      313
     relational_constructor_solves.rs         160
-    relational_consume.rs                    324
+    relational_consume.rs                    343
     relational_interproc.rs                  232
     relational_invariant.rs                  568
     relational_unsat_state.rs                 94
