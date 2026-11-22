@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-11-22
+
 ### Breaking
 
 - **`share x` needs a value the function owns whole (`E0521`).** `share` gives the object to a

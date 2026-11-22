@@ -8,7 +8,7 @@
 You write classes, generics and `match`; the compiler works out who owns every
 value, where it lives, and where it is released.**
 
-[![Version](https://img.shields.io/badge/version-0.22.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.23.0-informational.svg)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#-where-it-stands)
 [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#-quick-start)
