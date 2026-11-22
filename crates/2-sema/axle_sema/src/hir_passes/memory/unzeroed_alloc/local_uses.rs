@@ -156,6 +156,26 @@ pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: RootBinding) -> b
     f.found
 }
 
+/// `true` when `block` mutates `binding` in a statement or in its tail value,
+/// which lives outside `block.stmts`.
+pub(super) fn block_mutates_binding(block: &HirBlock, binding: RootBinding) -> bool {
+    let in_tail = match &block.result {
+        Some(tail) => expr_mutates_binding(tail, binding),
+        None => false,
+    };
+    stmts_mutate_binding(&block.stmts, binding) || in_tail
+}
+
+/// `true` when every iteration runs the whole of `body` once with `induction`
+/// holding the value its range gave it: nothing leaves early and nothing writes
+/// the induction, in a statement or in the tail value.
+///
+/// A skipped store or a rewritten index stops the range from proving that each
+/// index is visited exactly once.
+pub(super) fn block_runs_every_iteration_unchanged(body: &HirBlock, induction: LocalId) -> bool {
+    !block_can_divert(body) && !block_mutates_binding(body, RootBinding::Local(induction))
+}
+
 /// `true` when `expr` mutates `local` — the expression-level sibling of
 /// [`stmts_mutate_binding`], for a block's tail `result` value (which lives
 /// outside `body.stmts`). A for-of body whose tail expression rewrites the

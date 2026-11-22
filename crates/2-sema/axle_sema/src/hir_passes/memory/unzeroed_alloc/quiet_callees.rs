@@ -6,9 +6,9 @@
 //! mid-fill leaves the tail of the buffer as raw bytes a `catch` could read; a
 //! call that traps aborts the process and observes nothing.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirFunction, HirProgram};
+use axle_hir::{FunctionId, HirProgram};
 
 /// Every function of the program whose call returns normally or aborts: it
 /// declares no exception and is not a coroutine
@@ -25,15 +25,17 @@ impl QuietCallees {
     /// The quiet functions of `program`. An id carried by two entries is quiet
     /// only if both are, so a stale duplicate cannot vouch for a live callee.
     pub(super) fn collect(program: &HirProgram) -> Self {
-        let (quiet, loud): (Vec<&HirFunction>, Vec<&HirFunction>) = program
-            .functions
-            .iter()
-            .partition(|function| !function.may_raise_or_suspend());
-        let loud_ids: HashSet<FunctionId> = loud.iter().map(|function| function.id).collect();
-        let functions = quiet
-            .iter()
-            .map(|function| function.id)
-            .filter(|id| !loud_ids.contains(id))
+        let mut every_entry_quiet: HashMap<FunctionId, bool> = HashMap::new();
+        for function in &program.functions {
+            let quiet = !function.may_raise_or_suspend();
+            every_entry_quiet
+                .entry(function.id)
+                .and_modify(|all_quiet| *all_quiet &= quiet)
+                .or_insert(quiet);
+        }
+        let functions = every_entry_quiet
+            .into_iter()
+            .filter_map(|(id, all_quiet)| all_quiet.then_some(id))
             .collect();
         Self { functions }
     }
@@ -56,7 +58,7 @@ impl QuietCallees {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirType;
+    use axle_hir::{HirFunction, HirType};
 
     use super::*;
 
@@ -87,6 +89,17 @@ mod tests {
         let quiet = QuietCallees::collect(&program);
         assert!(!quiet.holds(throwing));
         assert!(!quiet.holds(suspending));
+    }
+
+    /// A stale quiet entry sharing the id of a throwing one cannot vouch for it.
+    #[test]
+    fn test_collect_an_id_carried_by_a_quiet_and_a_throwing_entry_is_not_quiet() {
+        let (mut program, [_, throwing, _]) = program_of_plain_throwing_and_async();
+        program.functions.push(HirFunction {
+            id: throwing,
+            ..HirFunction::default()
+        });
+        assert!(!QuietCallees::collect(&program).holds(throwing));
     }
 
     #[test]

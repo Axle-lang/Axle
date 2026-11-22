@@ -88,24 +88,12 @@ fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
         // dropped (`uninit_ok`), in which case the buffer is raw malloc.
         HirExprKind::ArrayRepeat {
             value, uninit_ok, ..
-        } => !*uninit_ok && is_zero_byte_literal_any(value),
+        } => !*uninit_ok && value.is_all_zero_bits(),
         // `new T[N]` is zeroed by the allocation itself (a `calloc` or a clear),
         // and its fill is not an `ArrayFill` this peephole could drop; only the
         // explicit `T[N](0)` repeat carries one, so a `NewArray` is left alone.
         _ => false,
     }
-}
-
-/// Zero-byte check that doesn't need to know the elem type — works
-/// against the post-array-idioms `ArrayFill.value` shape.
-fn is_zero_byte_literal_any(value: &HirExpr) -> bool {
-    matches!(
-        &value.kind,
-        HirExprKind::IntLiteral(0)
-            | HirExprKind::BoolLiteral(false)
-            | HirExprKind::CharLiteral('\0')
-            | HirExprKind::NullLiteral
-    )
 }
 
 /// `true` when `cur` is an `ArrayFill` whose bytes cover every element of

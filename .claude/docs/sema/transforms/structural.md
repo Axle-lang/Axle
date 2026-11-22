@@ -109,9 +109,23 @@ for (i of 0..1_000_000) {
 ```
 
 The fill loop does not have to be the very next statement. A guarded forward scan
-(`fill_loop_follows`) walks the rest of the block. It accepts a fill only if
+(`FillTarget::is_filled_by_a_following_loop`, run by `scan_block`) walks the rest of
+the block. It accepts a fill only if
 nothing in between reads or refers to the buffer, and nothing in between can
 leave the block early.
+
+The module is one responsibility per file, under `hir_passes/memory/unzeroed_alloc/`:
+
+| File | Holds |
+|---|---|
+| `target.rs` | `FillTarget` (the declaration whose zeroing a loop could replace, `FillTarget::declared_by`) and `FillCount` (its element count in the terms a loop bound is matched against) |
+| `store.rs` | `IndexedStore`: the top-level `buffer[index] = value;` every fill matcher reads, and `FillTarget::is_stored_once_by`, the one scan that finds exactly one such store; a `StoreIndexRule` says which index each fill accepts (the induction for one level, a row-major cell for the nest) |
+| `single_loop.rs` | the one-level fill, a `for` or a counted `while`, and `ZeroedLocals` (the counters known to start at `0`) |
+| `nest.rs` | the two-level fill over a literal `A * B` count |
+| `scan.rs` | the pass: `run`, `scan_block`, and the forward scan across the statements after a declaration |
+| `local_uses.rs` | the shared reference, divert and mutation scanners, riding `HirVisit` |
+| `quiet_callees.rs` | `QuietCallees`: the functions a stored value may call without losing the proof |
+| `tests.rs` | the pass's unit tests |
 
 The match is **narrow**. Each clause is a way the proof could fail:
 

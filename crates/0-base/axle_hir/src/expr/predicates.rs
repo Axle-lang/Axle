@@ -29,6 +29,12 @@ impl HirExpr {
         self.as_literal().and_then(LiteralRef::as_int)
     }
 
+    /// `true` when `self` is a literal whose value is all zero bits
+    /// ([`LiteralRef::is_all_zero_bits`]).
+    pub fn is_all_zero_bits(&self) -> bool {
+        self.as_literal().is_some_and(LiteralRef::is_all_zero_bits)
+    }
+
     /// `true` for a launch: a `spawn`, or a direct `async fn` call, either of
     /// which mints a fresh task row nothing else names.
     pub fn is_launch(&self) -> bool {
@@ -234,7 +240,7 @@ impl HirExpr {
     /// deny-lint and defaults to "not provably read-only" until a
     /// maintainer classifies it.
     pub fn is_read_only_expr(&self) -> bool {
-        self.is_read_only_given(&|_| false)
+        self.is_read_only_but_for_quiet_calls(&|_| false)
     }
 
     /// [`Self::is_read_only_expr`] over an expression that may also hold calls:
@@ -247,14 +253,11 @@ impl HirExpr {
     /// the shape rules of the read-only whitelist are all that remain. Any other
     /// call shape — a method (an override may run), a trait dispatch, a builtin,
     /// an indirect or imported callee — has no single body to ask, and refuses.
+    ///
+    /// The whitelist walk itself: [`Self::is_read_only_expr`] is this with no
+    /// callee vouched for.
     pub fn is_read_only_but_for_quiet_calls(&self, is_quiet: &dyn Fn(FunctionId) -> bool) -> bool {
-        self.is_read_only_given(is_quiet)
-    }
-
-    /// The whitelist walk behind both public forms; `is_quiet` decides the
-    /// direct calls the walk accepts.
-    fn is_read_only_given(&self, is_quiet: &dyn Fn(FunctionId) -> bool) -> bool {
-        let read_only = |expr: &HirExpr| expr.is_read_only_given(is_quiet);
+        let read_only = |expr: &HirExpr| expr.is_read_only_but_for_quiet_calls(is_quiet);
         match &self.kind {
             // Architecturally a hint: it moves a line between cache levels and
             // stores nothing, so a body holding one is still read-only.
