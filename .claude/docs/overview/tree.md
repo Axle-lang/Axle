@@ -369,7 +369,7 @@ src/
 src/
   analysis.rs                                120
   ids.rs                                     441
-  lib.rs                                     194
+  lib.rs                                     195
   naming.rs                                   60
   ops.rs                                     224
   pattern.rs                                 182
@@ -445,7 +445,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           211
-  program/                                  7880  (54 fichiers)
+  program/                                  7944  (55 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -453,7 +453,7 @@ src/
     fingerprint.rs                           446
     hir_program.rs                           434
     invariants.rs                            240
-    mod.rs                                    73
+    mod.rs                                    74
     facts/                                   325  (6 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
@@ -492,7 +492,7 @@ src/
       type_def_accessors.rs                  196
       upsert.rs                               88
       value_type.rs                          362
-    query/                                  1350  (11 fichiers)
+    query/                                  1413  (12 fichiers)
       accessor.rs                             77
       binding_queries.rs                     116
       call_resolve.rs                        230
@@ -500,7 +500,8 @@ src/
       function_scan.rs                        40
       hierarchy.rs                           155
       launch_storage.rs                       30
-      mod.rs                                  17
+      mod.rs                                  18
+      native_result.rs                        62
       queries.rs                             413
       spelled_names.rs                        31
       trait_queries.rs                       112

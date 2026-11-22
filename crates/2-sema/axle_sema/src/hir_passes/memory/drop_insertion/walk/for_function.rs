@@ -98,7 +98,6 @@ impl<'a> Walker<'a> {
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
         let rebound_locals = f.body.binding_writes().locals;
-        let _call_moves = tables.call_moves();
         let MovedLocals {
             all: mut moved_out,
             rebindable: rebindable_moves,

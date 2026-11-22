@@ -23,7 +23,7 @@ use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, TypeId};
 
 use super::call_moves::CallMoves;
-use super::departure_doors::DepartureDoors;
+use super::departure_doors::{DepartureDoors, Door};
 use super::door_tally::{DoorReach, DoorTally, ObjectTeardown};
 
 mod walk;
@@ -48,9 +48,9 @@ pub(in super::super) struct MovedLocals {
     /// of these doors though its name is not in [`Self::all`]: the transition
     /// withholds it, and a flag answers for that too.
     pub(in super::super) flaggable: HashSet<LocalId>,
-    /// How many doors each name leaves by: the departures the walk must reach
-    /// for a name it flags.
-    pub(in super::super) doors: HashMap<LocalId, usize>,
+    /// How many times each door is passed: the departures the walk must reach,
+    /// door by door, for a name it flags.
+    pub(in super::super) doors: HashMap<Door, usize>,
 }
 
 /// Collect every local that is *moved out* of its scope — passed to an

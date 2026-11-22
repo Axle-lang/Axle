@@ -118,7 +118,7 @@ impl<'a> Walker<'a> {
     /// Count `door` as reached and, when its name has a flag, set it at the
     /// door's operand in `node`.
     fn mark_door_in_place(&mut self, node: &mut HirExpr, door: Door) {
-        self.drop_flags.door_marks_mut().note_reached(door.local);
+        self.drop_flags.door_marks_mut().note_reached(door);
         let Some(mark) = self.departure_mark_of(door.local) else {
             return;
         };

@@ -46,7 +46,7 @@ use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirVariabl
 
 use axle_sema_kernel::ownership::{BackingId, ReleaseLedger};
 
-use super::departure_doors::DepartureDoors;
+use super::departure_doors::{DepartureDoors, Door};
 use super::door_marks::DoorMarks;
 use super::flag_candidates::{flag_candidates, Departures};
 use super::owner_set::OwnerSet;
@@ -59,8 +59,8 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 pub(in super::super) struct FlagInputs<'a> {
     /// The doors a local leaves by.
     pub(in super::super) doors: DepartureDoors<'a>,
-    /// How many doors each local leaves by, as the planner counted them.
-    pub(in super::super) door_counts: &'a HashMap<LocalId, usize>,
+    /// How many times each door is passed, as the planner counted them.
+    pub(in super::super) door_counts: &'a HashMap<Door, usize>,
     /// What a callee leaves its caller: which call results are storage the
     /// binding they initialise solely owns.
     pub(in super::super) results: CalleeReturns<'a>,
@@ -388,7 +388,7 @@ impl Walker<'_> {
         }
         let mut marks: Vec<DepartureMark> = Vec::new();
         for door in self.tables.departure_doors().covered_on_spine(expr) {
-            self.drop_flags.door_marks_mut().note_reached(door.local);
+            self.drop_flags.door_marks_mut().note_reached(door);
             if let Some(mark) = self.departure_mark_of(door.local) {
                 if !marks.contains(&mark) {
                     marks.push(mark);

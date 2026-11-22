@@ -31,7 +31,7 @@ use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId, TypeId};
 use super::call_moves::{self, CallMoves};
 
 /// Which operand slot of a node a value leaves through.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum DoorSlot {
     /// Argument `i` of a call whose callee keeps it.
     CallArg(usize),
@@ -62,7 +62,7 @@ pub(in super::super) enum Markable {
 }
 
 /// One way a local leaves at one node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) struct Door {
     /// The operand slot it leaves through.
     pub(in super::super) slot: DoorSlot,

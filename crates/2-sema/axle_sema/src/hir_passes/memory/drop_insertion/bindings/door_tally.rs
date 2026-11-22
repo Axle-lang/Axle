@@ -39,6 +39,8 @@ pub(in super::super) enum DoorReach {
 pub(in super::super) struct DoorTally {
     /// Every markable door each local leaves by.
     every: HashMap<LocalId, usize>,
+    /// The same doors, each by its slot: what the walk must reach one by one.
+    by_door: HashMap<Door, usize>,
     /// The doors of [`Self::every`] the walk reaches in place.
     marked: HashMap<LocalId, usize>,
     /// The locals leaving by a door no flag can answer for.
@@ -60,6 +62,7 @@ impl DoorTally {
             match (object, door.markable()) {
                 (ObjectTeardown::Runs, Markable::InPlace) => {
                     *self.every.entry(door.local).or_default() += 1;
+                    *self.by_door.entry(door).or_default() += 1;
                     if reach == DoorReach::Marked {
                         *self.marked.entry(door.local).or_default() += 1;
                     }
@@ -81,9 +84,9 @@ impl DoorTally {
             .collect()
     }
 
-    /// How many doors each name leaves by, once the body is read.
-    pub(in super::super) fn into_counts(self) -> HashMap<LocalId, usize> {
-        self.every
+    /// How many times each door is passed, once the body is read.
+    pub(in super::super) fn into_counts(self) -> HashMap<Door, usize> {
+        self.by_door
     }
 }
 
@@ -107,7 +110,9 @@ mod tests {
             DoorReach::Marked,
         );
         assert!(tally.flaggable().contains(&NAME));
-        assert_eq!(tally.into_counts().get(&NAME), Some(&2));
+        let counts = tally.into_counts();
+        assert_eq!(counts.get(&door(DoorSlot::StoredValue)), Some(&1));
+        assert_eq!(counts.get(&door(DoorSlot::CallArg(0))), Some(&1));
     }
 
     #[test]

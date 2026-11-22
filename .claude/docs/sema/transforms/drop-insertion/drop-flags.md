@@ -91,10 +91,10 @@ wrapper, as the withholding it lifts is. The planner and the walk both read this
   the exit releasing what the new holder releases. The candidate scan refuses every member that
   leaves at all and is not flaggable;
 - the walk marks every door it reaches (`Walker::flag_moves_before`, `bindings::flag_in_place`)
-  and counts it (`bindings::door_marks`). At the end of the body, a flagged name whose planned
-  doors the walk did not all reach is an internal error (`E0001`,
-  `drop_flag_door_unreached`): an unmarked door is a value its new holder and the exit both
-  release.
+  and records it by its name and operand slot (`bindings::door_marks`). At the end of the body,
+  a flagged name whose doors the walk did not reach exactly as planned, door by door, is an
+  internal error (`E0001`, `drop_flag_door_unreached`): an unmarked door is a value its new
+  holder and the exit both release, and a door marked twice must not stand for it.
 
 ```
 let a = new T();        let __moved$a = false;     // right after the declaration
