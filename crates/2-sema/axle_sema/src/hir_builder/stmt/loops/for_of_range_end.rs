@@ -20,105 +20,31 @@
 //! | End | Stays in place when the body |
 //! |---|---|
 //! | a function of bindings ([`HirExpr::is_function_of_bindings`]): literals, constants, names, arithmetic, the length of an array held in a name | writes none of the names it reads |
-//! | a field read or the length of an array held in a field ([`HirExpr::is_relocatable_operand`]) | also stores into no field, calls nothing, awaits nothing and takes no address |
+//! | a field read or the length of an array held in a field ([`HirExpr::is_relocatable_operand`]) | also stores into no field, stores through no pointer, calls nothing, awaits nothing and takes no address |
 //! | one that reads an element | also stores into no element |
 //!
-//! When the end is bound and the start is not such a value, the start is bound
-//! first, so the two keep the order they were written in.
+//! A store into an array element cannot change a field, so a field end over a
+//! body that fills an array stays in place; a store through a pointer can land
+//! on either.
+//!
+//! When the end is bound, the start is bound first unless it is a literal:
+//! evaluating the end may change what the start reads (a call that writes a
+//! global, a store through a pointer), and the two keep the order they were
+//! written in.
 
-use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    collect_binding_writes, naming, ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt,
-    LocalId, ParamId,
-};
+use axle_hir::{naming, HirBlock, HirExpr, HirExprKind, HirStmt};
 
 use super::synthetic::LoopLocal;
 use crate::hir_builder::ctx::LowerCtx;
-
-/// Every local and parameter an expression reads.
-#[derive(Default)]
-struct BindingReads {
-    locals: HashSet<LocalId>,
-    params: HashSet<ParamId>,
-}
-
-impl HirVisit for BindingReads {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            self.locals.insert(id);
-        }
-        if let HirExprKind::Param(id) = expr.kind {
-            self.params.insert(id);
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
-/// What a loop body does that could change a value read from memory.
-#[derive(Default)]
-struct MemoryEffects {
-    /// A call, a `spawn`, an `await` or an address taken: anything may change
-    /// after it.
-    opaque: bool,
-    /// A store into a field.
-    field_stores: bool,
-    /// A store into an element, or through a pointer.
-    element_stores: bool,
-}
-
-impl HirVisit for MemoryEffects {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match expr.kind.write() {
-            Some(ExprWrite::Place(HirLValue::Field { .. })) => self.field_stores = true,
-            Some(ExprWrite::Place(HirLValue::Index { .. } | HirLValue::Deref(_))) => {
-                self.element_stores = true
-            }
-            Some(ExprWrite::AddrOf(_)) => self.opaque = true,
-            Some(ExprWrite::Place(
-                HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error,
-            ))
-            | None => {}
-        }
-        if let HirExprKind::Call(_)
-        | HirExprKind::Spawn(_)
-        | HirExprKind::Await(_)
-        | HirExprKind::AwaitTimeout(_) = expr.kind
-        {
-            self.opaque = true;
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
-/// Whether an expression reads an array element.
-#[derive(Default)]
-struct ElementReads {
-    found: bool,
-}
-
-impl HirVisit for ElementReads {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Index(_) | HirExprKind::Deref(_) = expr.kind {
-            self.found = true;
-        }
-        walk_hir_expr(self, expr);
-    }
-}
 
 /// `true` when `end` answers the same on every evaluation of the loop header:
 /// `body` writes none of the names it reads, and, for an end that reads memory,
 /// nothing in `body` can change what it reads.
 fn end_is_fixed_during(end: &HirExpr, body: &HirBlock) -> bool {
-    let mut reads = BindingReads::default();
-    reads.visit_expr(end);
-    let writes = collect_binding_writes(body);
-    let names_kept =
-        reads.locals.is_disjoint(&writes.locals) && reads.params.is_disjoint(&writes.params);
-    if !names_kept {
+    if !end.binding_reads().is_disjoint_from(&body.binding_writes()) {
         return false;
     }
     if end.is_function_of_bindings() {
@@ -127,12 +53,12 @@ fn end_is_fixed_during(end: &HirExpr, body: &HirBlock) -> bool {
     if !end.is_relocatable_operand() {
         return false;
     }
-    let mut effects = MemoryEffects::default();
-    effects.visit_block(body);
-    let mut elements = ElementReads::default();
-    elements.visit_expr(end);
-    let memory_kept = !effects.opaque && !effects.field_stores;
-    memory_kept && !(elements.found && effects.element_stores)
+    let effects = body.memory_effects();
+    let what_it_reads_may_change = match end.reads_an_element() {
+        true => effects.may_rewrite_a_field() || effects.may_rewrite_an_element(),
+        false => effects.may_rewrite_a_field(),
+    };
+    !what_it_reads_may_change
 }
 
 /// Move `slot`'s expression into a fresh immutable local named `name`, leave a
@@ -162,7 +88,8 @@ pub(super) fn bind_range_end_once(
         return Vec::new();
     }
     let mut declarations = Vec::new();
-    if !range.lo.is_function_of_bindings() {
+    let start_reads_nothing = range.lo.as_int_literal().is_some();
+    if !start_reads_nothing {
         declarations.push(bind_once(
             ctx,
             naming::FOR_RANGE_START_LOCAL,
@@ -183,7 +110,7 @@ pub(super) fn bind_range_end_once(
 mod tests {
     use axle_hir::{
         FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue,
-        HirRangeBinary, HirStmtKind, HirType, RangeSignedness, TypeId,
+        HirRangeBinary, HirStmtKind, HirType, LocalId, RangeSignedness, TypeId,
     };
 
     use super::*;
@@ -370,5 +297,79 @@ mod tests {
         let declarations = bind_range_end_once(&mut ctx, &mut iterable, &body, sp());
         assert_eq!(declarations.len(), 1);
         assert!(matches!(end_of(&iterable), HirExprKind::Local(_)));
+    }
+
+    /// A local the fixtures store through or into.
+    const STORED: u32 = 9;
+
+    /// A body whose only statement stores `0` into `target`.
+    fn body_storing_into(ctx: &mut LowerCtx, target: HirLValue) -> HirBlock {
+        let value = expr(ctx, HirExprKind::IntLiteral(0));
+        let store = expr(
+            ctx,
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        );
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(store), sp())],
+            sp(),
+        )
+    }
+
+    /// Reddens when only the end is bound ahead of a named start: the end is
+    /// then evaluated first, and a call in it can change what the start reads.
+    #[test]
+    fn test_bind_range_end_once_binds_a_named_start_ahead_of_a_call_end() {
+        let mut ctx = LowerCtx::new();
+        let start = expr(&mut ctx, HirExprKind::Local(LocalId::new(BOUND)));
+        let end = call(&mut ctx);
+        let mut iterable = range(&mut ctx, start, end);
+        let body = HirBlock::new(Vec::new(), sp());
+        let declarations = bind_range_end_once(&mut ctx, &mut iterable, &body, sp());
+        assert_eq!(
+            declarations.len(),
+            2,
+            "the start is bound first, then the end"
+        );
+    }
+
+    /// Reddens when a field end stays in place over a body that stores through
+    /// a pointer: the pointer may land on the field.
+    #[test]
+    fn test_bind_range_end_once_binds_a_field_end_when_the_body_stores_through_a_pointer() {
+        let mut ctx = LowerCtx::new();
+        let field = field_end(&mut ctx);
+        let zero = expr(&mut ctx, HirExprKind::IntLiteral(0));
+        let mut iterable = range(&mut ctx, zero, field);
+        let pointer = expr(&mut ctx, HirExprKind::Local(LocalId::new(STORED)));
+        let body = body_storing_into(&mut ctx, HirLValue::Deref(Box::new(pointer)));
+        let declarations = bind_range_end_once(&mut ctx, &mut iterable, &body, sp());
+        assert_eq!(declarations.len(), 1);
+        assert!(matches!(end_of(&iterable), HirExprKind::Local(_)));
+    }
+
+    /// An array store cannot change a field: the growth copy's
+    /// `for (i of 0..self.len) next[i] = data[i]` keeps its end in place, which
+    /// the realloc recogniser reads.
+    #[test]
+    fn test_bind_range_end_once_leaves_a_field_end_over_an_array_fill() {
+        let mut ctx = LowerCtx::new();
+        let field = field_end(&mut ctx);
+        let zero = expr(&mut ctx, HirExprKind::IntLiteral(0));
+        let mut iterable = range(&mut ctx, zero, field);
+        let buffer = expr(&mut ctx, HirExprKind::Local(LocalId::new(STORED)));
+        let index = expr(&mut ctx, HirExprKind::IntLiteral(0));
+        let element = HirLValue::Index {
+            receiver: Box::new(buffer),
+            idx: Box::new(index),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+            bytes: Default::default(),
+        };
+        let body = body_storing_into(&mut ctx, element);
+        assert!(bind_range_end_once(&mut ctx, &mut iterable, &body, sp()).is_empty());
     }
 }

@@ -36,7 +36,20 @@ desugared into one from an array — and an iteration protocol reaches it as a
 `while`. Rejecting the rest at sema time gives the user a pointed diagnostic
 with the iterable's span instead of a spanless `CodegenError::Unsupported`.
 
-**The end of a written range is read once.** `hir_builder::stmt::loops::for_of_range_end` runs after the body is lowered. When `hi` is not a function of bindings (`HirExpr::is_function_of_bindings`), or reads a local or parameter the body writes, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. The start is bound first when it is not itself a function of bindings, so the two keep their written order. A literal, a constant, an unwritten name, arithmetic over those and the length of an array held in a name stay in place, because the bounds proofs and trip-count analyses read that shape.
+**The end of a written range is read once.** `hir_builder::stmt::loops::for_of_range_end` runs after the body is lowered. When `end_is_fixed_during` cannot prove the body leaves the end unchanged, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. A shape that stays in place is the shape the bounds proofs and trip-count analyses read.
+
+The contract of `end_is_fixed_during`: every end first requires that the body writes none of the names it reads (`HirExpr::binding_reads` against `HirBlock::binding_writes`). Past that:
+
+| End shape | Stays in place when the body |
+|---|---|
+| a function of bindings (`HirExpr::is_function_of_bindings`): literal, constant, name, arithmetic, the length of an array held in a name | writes none of the names it reads |
+| a field read, or the length of an array held in a field (`HirExpr::is_relocatable_operand`) | also stores into no field, stores through no pointer, calls nothing, awaits nothing, spawns nothing and takes no address (`MemoryEffects::may_rewrite_a_field`) |
+| the same, reading an element (`HirExpr::reads_an_element`) | also stores into no element (`MemoryEffects::may_rewrite_an_element`) |
+| any other shape (a call, a method result, a read through a pointer) | never: it is bound |
+
+A store into an array element cannot change a field, so a field end over a body that fills an array stays in place; a store through a pointer can land on a field or an element, so it refuses both.
+
+The start follows the end. When the end is bound, the start is bound first unless it is an integer literal, because evaluating the end may change what the start reads (a call that writes a global, a store through a pointer) and the two keep their written order.
 
 ## How does `for … of` iterate a class?
 
