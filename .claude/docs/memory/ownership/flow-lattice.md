@@ -159,7 +159,8 @@ jump, is E0505 at the next turn.
 A `catch` is entered from any point its protected block can raise, so its entry
 state is the join of the states at those points. That is the lattice's handler
 policy, `HandlerEntry::JoinOfRaisingSites`, stated once on `State` and read
-through the kernel's `handler_entry` door
+through the kernel's `ProtectedBlock::join_of_raising_sites` door, which a
+lattice of another policy cannot call
 ([`dataflow.md`](../../overview/kernels/dataflow.md#handler_entry--where-a-handler-starts)).
 The raising sites are a `throw` statement, and every
 expression `axle_hir_facts::cfg::unwind` names as a raising site (a call, an

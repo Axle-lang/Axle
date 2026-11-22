@@ -102,7 +102,7 @@ resource open.
 | `do … while` | the body runs once before the test |
 | `match`, `match type`, `?:`, `&&` / `\|\|`, `??` | each arm or operand is a branch; the branches join. A `match type` has no scrutinee value, so its arms start from the entry state |
 | a block in value position | a nested block, with its own exits |
-| `try` / `catch` | the protected block is walked on the path of its normal completion; a handler starts from the entry state with every release the block makes applied — `Path`'s handler policy, `HandlerEntry::AfterEveryRelease`, read through the kernel's `handler_entry` door. It errs toward accepting, see [Not modelled](#not-modelled) |
+| `try` / `catch` | the protected block is walked on the path of its normal completion; a handler starts from the entry state with every release the block makes applied — `Path`'s handler policy, `HandlerEntry::AfterEveryRelease`, read through the kernel's `ProtectedBlock::after_every_release` door. It errs toward accepting, see [Not modelled](#not-modelled) |
 | `finally` | the releases it makes count, unconditionally, at every exit of the `try` it belongs to (the HIR does not splice a `finally` into them), and the block is walked once more after the join |
 | `async { … }` | its releases count wherever they run: the walk cannot order the block against its surroundings |
 | `throw`, a call stamped never-returning | the path ends without a verdict |

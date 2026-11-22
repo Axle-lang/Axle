@@ -134,7 +134,7 @@ new HIR variant that introduces a join must be wired here or it breaks the build
 E0010). Beyond `If` and the loops, the joins covered are: `TryCatch` (each catch
 handler is played from the pre-try state, since a throw may precede any try
 assignment — `MustAssigned`'s handler policy, `HandlerEntry::StartOfTheBlock`,
-read through the kernel's `handler_entry` door; the join keeps only locals assigned on every falling-through path,
+read through the kernel's `ProtectedBlock::start_of_the_block` door; the join keeps only locals assigned on every falling-through path,
 then `finally` threads straight over it), the `Ternary` / `Match` value forms (a `match` joins over its arms only: lowering refuses a `match` that does not cover its scrutinee, so every `Match` the walk meets is exhaustive and no path skips the arms; an arm that exits leaves the join),
 and the short-circuit forms `LogicBinary` (`a && b` / `a || b`) and
 `NullCoalesce` (`a ?? b`) — their rhs is conditional, so it is played as a branch

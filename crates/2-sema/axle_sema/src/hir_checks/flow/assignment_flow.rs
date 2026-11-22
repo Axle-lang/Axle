@@ -186,14 +186,7 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
     /// Each handler starts where [`MustAssigned`]'s handler policy says, the
     /// state before the `try`.
     fn visit_try(&mut self, attempt: &axle_hir::HirTryCatchStmt) {
-        let observed = ProtectedBlock {
-            before: self.assigned.clone(),
-            raising_sites: None,
-            after_every_release: None,
-        };
-        let handler_entry = observed
-            .handler_entry()
-            .expect("the assignment flow needs no observation of a protected block");
+        let handler_entry = ProtectedBlock::start_of_the_block(self.assigned.clone());
         let try_state = self.run_branch(|s| s.visit_scope(&attempt.try_block));
         let mut survivors = Vec::new();
         if !attempt.try_block.leaves_join() {

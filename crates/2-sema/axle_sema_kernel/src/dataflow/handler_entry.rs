@@ -86,6 +86,40 @@ impl<S: HandlerLattice> ProtectedBlock<S> {
     }
 }
 
+/// The three policy doors, for a walk that holds exactly the observation its
+/// lattice's policy reads. A lattice whose policy is another one fails to
+/// compile, so no walk can reach a refusal at run time.
+impl<S: HandlerLattice> ProtectedBlock<S> {
+    /// The handlers' entry of a lattice that starts them at the block's start.
+    #[must_use = "a handler walked from another state answers a different question"]
+    pub fn start_of_the_block(before: S) -> S {
+        const {
+            assert!(matches!(S::HANDLER_ENTRY, HandlerEntry::StartOfTheBlock));
+        }
+        before
+    }
+
+    /// The handlers' entry of a lattice that reads the state with every
+    /// release of the block applied.
+    #[must_use = "a handler walked from another state answers a different question"]
+    pub fn after_every_release(released: S) -> S {
+        const {
+            assert!(matches!(S::HANDLER_ENTRY, HandlerEntry::AfterEveryRelease));
+        }
+        released
+    }
+
+    /// The handlers' entry of a lattice that merges the states at the points
+    /// of the block that can raise; `before` when no point can.
+    #[must_use = "a handler walked from another state answers a different question"]
+    pub fn join_of_raising_sites(before: S, raising_sites: Vec<S>) -> S {
+        const {
+            assert!(matches!(S::HANDLER_ENTRY, HandlerEntry::JoinOfRaisingSites));
+        }
+        S::merge(raising_sites).unwrap_or(before)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +234,32 @@ mod tests {
         assert_eq!(
             block.handler_entry(),
             Ok(AfterReleases { held: vec![RAISED] })
+        );
+    }
+
+    #[test]
+    fn test_handler_entry_doors_agree_with_the_general_door() {
+        let sites = vec![
+            AtRaises {
+                held: vec![BEFORE, RAISED],
+            },
+            AtRaises { held: vec![RAISED] },
+        ];
+        let general = ProtectedBlock {
+            before: AtRaises { held: vec![BEFORE] },
+            raising_sites: Some(sites.clone()),
+            after_every_release: None,
+        }
+        .handler_entry();
+        let door = ProtectedBlock::join_of_raising_sites(AtRaises { held: vec![BEFORE] }, sites);
+        assert_eq!(general, Ok(door));
+        assert_eq!(
+            ProtectedBlock::start_of_the_block(AtStart { held: vec![BEFORE] }),
+            AtStart { held: vec![BEFORE] }
+        );
+        assert_eq!(
+            ProtectedBlock::after_every_release(AfterReleases { held: vec![RAISED] }),
+            AfterReleases { held: vec![RAISED] }
         );
     }
 

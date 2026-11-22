@@ -217,7 +217,7 @@ polluting the lhs-succeeded path.
 A `catch` is not a sibling arm of the `try`: it is entered from any point the
 protected block can raise, so its entry state is the **join of the states at
 those raising sites** (the lattice's handler policy, stated on `State` and read
-through the kernel's `handler_entry` door) — every `throw`, and every node the unwind-edge predicate
+through the kernel's `ProtectedBlock::join_of_raising_sites` door) — every `throw`, and every node the unwind-edge predicate
 (`axle_hir_facts::cfg::unwind`) names as able to leave the frame, plus the base
 constructor a `super(...)` runs. A call or an allocation is a raising site only
 when its callee declares a `!` set (see

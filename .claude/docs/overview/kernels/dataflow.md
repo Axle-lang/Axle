@@ -224,6 +224,13 @@ missing is refused as `Unobserved`, a value: a lattice moved to another policy
 without its walker recording the new input fails loudly rather than starting the
 handler from the wrong state.
 
+A check that knows its lattice's policy calls the door named for it instead:
+`ProtectedBlock::start_of_the_block`, `after_every_release` or
+`join_of_raising_sites`. Each takes exactly the observation its policy reads and
+cannot refuse; a `const` assertion on `HANDLER_ENTRY` makes calling it for a
+lattice with another policy a compile error, so the three checks hold no
+`expect` on a refusal.
+
 ## `forward_dataflow_widened` — round-based forward solve
 
 A forward dataflow fixpoint over an explicit CFG given by predecessor adjacency,

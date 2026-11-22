@@ -270,14 +270,7 @@ impl<'a> Walk<'a> {
         for resource in &released_in_try {
             after_every_release.release(*resource);
         }
-        let observed = ProtectedBlock {
-            before: self.path.clone(),
-            raising_sites: None,
-            after_every_release: Some(after_every_release),
-        };
-        let handler_entry = observed
-            .handler_entry()
-            .expect("the Closeable walk applies every release of a protected block");
+        let handler_entry = ProtectedBlock::after_every_release(after_every_release);
         let guarded_by_finally = released_in_finally.is_some();
         if let Some(releases) = released_in_finally {
             self.finally_releases.push(releases);

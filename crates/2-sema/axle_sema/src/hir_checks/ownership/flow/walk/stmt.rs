@@ -156,14 +156,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 // whatever handler encloses it.
                 t.note_raise_sites(&raises);
             } else {
-                let observed = ProtectedBlock {
-                    before: entry,
-                    raising_sites: Some(raises),
-                    after_every_release: None,
-                };
-                let handler_entry = observed
-                    .handler_entry()
-                    .expect("the ownership walk records every raising site of a protected block");
+                let handler_entry = ProtectedBlock::join_of_raising_sites(entry, raises);
                 for c in &tc.catches {
                     let mut catch_state = handler_entry.clone();
                     walk_scoped_block(t, &c.body, &mut catch_state);
