@@ -106,8 +106,8 @@ variant named, no `_`.
 **Why**: a codegen cache that re-stores HIR data reopens the drift channel; the
 fact is read off `HirLocal` via `cg.current_local(id)`.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/functions/emit_body.rs`
-reads `owns_ffi_string` / `static_buf_count` directly off the `HirLocal`.
+**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/read/local.rs`
+reads `owns_ffi_string` directly off the `HirLocal` through `cg.current_local(id)`.
 
 **❌**: `struct EmitState { nonneg_locals: HashSet<u32>, … }`.
 

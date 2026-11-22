@@ -122,10 +122,9 @@ Which way each refusal runs:
   `AllocEscape::EscapesToJoinedTasks` ([below](#the-frame-releases-after-it-awaits))
   and the frame releases it. Anything else — a local named after the launch
   that fails one of those, a launch through an alias, a reassigned local — is
-  released by nobody: a leak, never a second release. This covers a projection
-  whose root fails any condition of the `RootTransferred` row (`spawn work(j.ds)`
-  with `j` read afterwards lends `j`, and is released by the frame when the
-  conditions above hold).
+  released by nobody: a leak, never a second release. A projection whose root
+  fails any condition of the `RootTransferred` row (`spawn work(j.ds)` with `j`
+  read afterwards) lends `j`, and this bullet decides who releases `j`.
 - **An `own` parameter used anywhere else in the body leaks.** The frame
   withholds an `own` parameter handed to any launch, so a launch that is not its
   only appearance (or sits in a loop) leaves the release with nobody: a leak,

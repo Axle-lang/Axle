@@ -134,8 +134,8 @@ one side left.
 |---|---|
 | `break` | the loop's exit, joined with the header state the test's false arm leaves |
 | `continue` | the loop's latch, joined with the body's fall-through before the `for` update runs |
-
 | `return` | out of the function: nothing joins it |
+| `throw` | the handlers of the innermost enclosing `try`, as one of its raising sites, or out of the function |
 
 The loop is the innermost one whose body holds the jump: the collector is
 open around the body alone, so a jump written in a test or an update reaches the
