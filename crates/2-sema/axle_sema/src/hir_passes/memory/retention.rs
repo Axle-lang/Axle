@@ -28,24 +28,24 @@ use axle_hir_facts::ownership::param::receiver::ReceiverWalk;
 use axle_sema_kernel::ownership::decide::Unconverged;
 use axle_sema_kernel::pass::Changed;
 
-use crate::SemanticError;
+use crate::{error, SemanticError};
 
 /// Stamp every constructor's receiver retention; one the walk cannot read is
 /// [`Retention::Unread`](axle_sema_kernel::ownership::decide::Retention::Unread).
 ///
 /// A refused solve stamps nothing and reports an internal error at the first
-/// constructor, so the program is rejected before any reader trusts a default.
+/// constructor (the program start when there is none), so the program is
+/// rejected before any reader trusts a default.
 pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) -> Changed {
     let retentions = match ReceiverWalk::of(program).solve() {
         Ok(retentions) => retentions,
         Err(Unconverged { rounds }) => {
-            let at = program.functions.iter().find(|f| f.is_constructor());
-            if let Some(constructor) = at {
-                errors.push(SemanticError::retention_unconverged(
-                    rounds,
-                    constructor.span,
-                ));
-            }
+            let at = program
+                .functions
+                .iter()
+                .find(|f| f.is_constructor())
+                .map_or_else(error::program_start_span, |constructor| constructor.span);
+            errors.push(SemanticError::retention_unconverged(rounds, at));
             return Changed::No;
         }
     };
@@ -76,6 +76,18 @@ mod tests {
             .iter()
             .find(|f| f.is_constructor() && f.name == name)
             .expect("the fixture declares the constructor")
+    }
+
+    /// The fixtures park the receiver on purpose and may earn ownership
+    /// diagnostics, but never the pass's own refusal: that would leave the
+    /// stamps below as defaults read as answers.
+    fn assert_no_internal_refusal(refused: &[SemanticError]) {
+        let internal: Vec<&str> = refused
+            .iter()
+            .map(|error| error.message.as_str())
+            .filter(|message| message.starts_with("internal:"))
+            .collect();
+        assert!(internal.is_empty(), "{internal:?}");
     }
 
     /// The retention stamp on the constructor of `class`.
@@ -124,7 +136,8 @@ fn main() : i32 { let g = new Gauge(1); return g.level; }
     /// and an unrelated constructor of the same program stays contained.
     #[test]
     fn test_retention_self_passed_to_a_parking_call_kept_at_callee() {
-        let (program, _refused) = analyze_code_recovering(ESCAPES_THROUGH_A_CALL);
+        let (program, refused) = analyze_code_recovering(ESCAPES_THROUGH_A_CALL);
+        assert_no_internal_refusal(&refused);
         assert_eq!(
             retention_of(&program, "Node"),
             Retention::Kept { at: KeptAt::Callee }
@@ -282,7 +295,8 @@ fn main() : i32 { return 0; }
     /// A constructor that parks `self` in a field of an argument keeps it there.
     #[test]
     fn test_retention_ctor_stores_self_in_arg_field_kept_at_field() {
-        let (program, _refused) = analyze_code_recovering(STORED_IN_AN_ARGUMENT);
+        let (program, refused) = analyze_code_recovering(STORED_IN_AN_ARGUMENT);
+        assert_no_internal_refusal(&refused);
         assert_eq!(
             retention_of(&program, "Node"),
             Retention::Kept { at: KeptAt::Field }
@@ -345,7 +359,8 @@ fn main() : i32 { return 0; }
     /// verdict follows the chain, not the spelling of the derived body.
     #[test]
     fn test_retention_super_into_a_keeper_kept() {
-        let (program, _refused) = analyze_code_recovering(SUPER_INTO_A_KEEPER);
+        let (program, refused) = analyze_code_recovering(SUPER_INTO_A_KEEPER);
+        assert_no_internal_refusal(&refused);
         assert!(matches!(
             retention_of(&program, "Base"),
             Retention::Kept { .. }
