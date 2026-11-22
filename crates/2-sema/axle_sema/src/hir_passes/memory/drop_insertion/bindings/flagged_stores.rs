@@ -42,8 +42,9 @@ use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_leaked_site, displaced_released_site,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
-use crate::hir_passes::memory::drop_insertion::walk::site_decision::{DisplacedStore, PASS_NAME};
+use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
 impl Walker<'_> {
     /// Order the release of the value `store` displaces, and the flag update,

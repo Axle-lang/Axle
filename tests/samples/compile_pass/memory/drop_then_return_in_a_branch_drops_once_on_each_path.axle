@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 11
+// An explicit drop in a branch that returns: the object is released once on that path and once on the other.
+
+class Log { pub n : i32 = 0; }
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+fn scenario(log : Shared<Log>, c : bool) : i32 {
+    let a : Node = new Node(1, log);
+    if (c) { drop a; return 0; }
+    return 0;
+}
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log, true);
+    let d1 : i32 = log.n;
+    scenario(log, false);
+    let d2 : i32 = log.n - d1;
+    return d1 * 10 + d2;
+}

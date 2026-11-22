@@ -82,6 +82,10 @@ pub enum DepartureKind<T> {
     Dropped,
     /// Shared under a count: the last drop releases.
     Counted,
+    /// An owned value that becomes counted storage at this door (`share x`):
+    /// from the door on the count releases it, and on a path that skips the
+    /// door the frame still owns it.
+    IntoCount,
     /// Returned by a join, the frame releasing after it.
     Join {
         /// The join that returns it.

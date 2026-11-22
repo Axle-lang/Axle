@@ -4,15 +4,23 @@
 //!
 //! Such a store gives the name a value of its own on the paths that run it
 //! and leaves it on the shared value on the others, so no walk position says
-//! which value the name holds at a later exit. The member is served when it
-//! never takes part in what decides that: it never leaves, no exit value
-//! names a member of its set, and every store into it delivers storage this
-//! body owns. Then the shared value is released by a name that never leaves
-//! it, and the member's own values by a flag of their own, clear exactly when
-//! the name holds one (`bindings::split_store`). An array whose slots own
-//! storage is left out: the name that holds the shared value is not the
-//! proven owner of its slots, so its release would free the buffer and leave
-//! them.
+//! which value the name holds at a later exit. The shared value is released by
+//! a name that never leaves it, and the member's own values by a flag of their
+//! own, clear exactly when the name holds one (`bindings::split_store`). Where
+//! the member leaves, the mark reads that flag to set the flag of the value
+//! that leaves (`Walker::value_selected_mark`).
+//!
+//! The member is served when every store into it delivers storage this body
+//! owns, no exit value names storage of its set, and it leaves only through
+//! doors the walk marks, never by a `drop` and never inside a value the exit's
+//! releases may run ahead of (a returned value other than a primitive, a thrown
+//! one): a mark there would run after the release it decides. An array whose
+//! slots own storage is left out: the name that holds the shared value is not
+//! the proven owner of its slots, so its release would free the buffer and
+//! leave them.
+//!
+//! In an `async` body a member stored into in the owner's own block parts too,
+//! where any other body splits the value (`Scan::with_parted`).
 //!
 //! Entry: the facts the scan gathered in visit order. Exit: whether a member
 //! parts from its set's value.
@@ -37,6 +45,11 @@ pub(super) struct PartingFacts {
     foreign_stores: HashSet<LocalId>,
     /// The locals an exit value that may name storage mentions.
     named_by_an_exit: HashSet<LocalId>,
+    /// The locals a value the exit's releases may run ahead of mentions: a
+    /// returned value other than a primitive, which `Walker::handle_return`
+    /// evaluates ahead of them, and a thrown one. A block's tail is always
+    /// evaluated into a temporary first.
+    read_after_the_releases: HashSet<LocalId>,
     /// The `let`s of an array whose slots own storage.
     slot_owning: HashSet<LocalId>,
 }
@@ -75,6 +88,40 @@ impl PartingFacts {
             self.named_by_an_exit.extend(value.locals_mentioned());
         }
     }
+
+    /// `value` is returned, or thrown when `exit` says so: the exit's releases
+    /// may run before it is evaluated.
+    pub(super) fn note_value_leaving_by(&mut self, value: &HirExpr, exit: ValueExit) {
+        let after_the_releases = match exit {
+            ValueExit::Return => !value.ty.is_value_primitive(),
+            ValueExit::Throw => true,
+        };
+        if after_the_releases {
+            self.read_after_the_releases
+                .extend(value.locals_mentioned());
+        }
+    }
+}
+
+/// Where the release of one value may sit over its life.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReleaseSlot {
+    /// A body whose frame this walk owns: the release may pass from one name
+    /// to another, as the split of a shared value hands it to a snapshot.
+    MayMove,
+    /// An `async` body: a cancel tears the frame down through a descriptor
+    /// fixed at compile time, which names one frame slot per value, so the
+    /// release stays with the name that holds it from the declaration on.
+    StaysPut,
+}
+
+/// The statement a value leaves the frame by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ValueExit {
+    /// A `return`.
+    Return,
+    /// A `throw`.
+    Throw,
 }
 
 impl Scan<'_> {
@@ -97,9 +144,13 @@ impl Scan<'_> {
         let Some(first_store) = facts.first_store_at.get(&member) else {
             return false;
         };
-        let stays = !departures.all.contains(&member)
-            && !self.dropped_at.contains_key(&member)
-            && !self.call_moves_anywhere.contains_key(&member);
+        let leaves = departures.all.contains(&member) || self.moves_anywhere.contains_key(&member);
+        let marked_before_the_releases = match leaves {
+            true => !facts.read_after_the_releases.contains(&member),
+            false => true,
+        };
+        let leaves_by_doors_alone =
+            marked_before_the_releases && !self.dropped_at.contains_key(&member);
         let copied_before = set.aliases.iter().all(|alias| {
             let in_the_owners_block = self.declared_at.get(alias) == Some(&owner_depth);
             let earlier = facts
@@ -112,7 +163,7 @@ impl Scan<'_> {
         let kept_by_no_exit = set
             .members()
             .all(|named| !facts.named_by_an_exit.contains(&named));
-        stays
+        leaves_by_doors_alone
             && copied_before
             && unjoined
             && kept_by_no_exit
@@ -142,8 +193,15 @@ impl Scan<'_> {
         set.has_aliases() && stored && departs && !self.parting.slot_owning.contains(&set.owner)
     }
 
-    /// `set` with the members that part from its value, among those the split
-    /// does not serve.
+    /// `set` with the members that part from its value: among those the split
+    /// does not serve and, in an `async` body, among every member stored into.
+    ///
+    /// A split hands the old value's release from the name to a snapshot at
+    /// the store, so before it the value sits in the name's frame slot and
+    /// after it in the snapshot's, and a cancel's teardown names one slot per
+    /// value. Parting hands the release to the hidden name at the declaration,
+    /// before any suspension, where it stays. A member parting refuses keeps
+    /// the split, as it does in any other body.
     pub(super) fn with_parted(&self, mut set: OwnerSet, departures: Departures<'_>) -> OwnerSet {
         let Some(owner_depth) = self.declared_at.get(&set.owner).copied() else {
             return set;
@@ -154,7 +212,10 @@ impl Scan<'_> {
         set.parted = set
             .members()
             .filter(|member| self.stores.contains_key(member))
-            .filter(|member| !self.store_splits_the_value(*member, owner_depth))
+            .filter(|member| match self.release_slot {
+                ReleaseSlot::StaysPut => true,
+                ReleaseSlot::MayMove => !self.store_splits_the_value(*member, owner_depth),
+            })
             .filter(|member| self.parts_from_the_value(&set, *member, owner_depth, departures))
             .collect();
         set

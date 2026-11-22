@@ -100,6 +100,52 @@ fn test_result_alias_input_names_that_argument_only() {
     assert_eq!(named(&facts, &call, &owned()), vec![OWNED_AT]);
 }
 
+/// A chain of calls each handing back its argument whole names the argument
+/// at the chain's root: the binding of `b.setEnv(k, v).setDirectory(d)` is a
+/// second name of `b`, not of the inner call, and joins `b`'s release.
+#[test]
+fn test_result_alias_input_chain_names_the_argument_at_its_root() {
+    let (facts, callee) = facts_with_callee(Some(ResultAlias::Input { index: OWNED_AT }));
+    let inner = HirExpr::new(
+        HirNodeId::new(2),
+        Span::dummy(),
+        owned(),
+        HirExprKind::Call(call(HirCallTarget::Function(callee))),
+    );
+    let outer = HirCallExpr {
+        target: HirCallTarget::Function(callee),
+        args: vec![local(3, HirType::I64), inner],
+        callee_span: Span::dummy(),
+        effect: Default::default(),
+    };
+    let named = facts.arguments_named_by_result(&outer, &owned());
+    let root = LocalId::new(OWNED_AT as u32);
+    assert!(
+        matches!(named.as_slice(), [arg] if matches!(arg.kind, HirExprKind::Local(id) if id == root)),
+        "the chain names its root argument, got {named:?}"
+    );
+}
+
+/// The control: a chain whose inner call hands back something less than one
+/// argument whole stops there, and the inner call is what is named.
+#[test]
+fn test_result_alias_input_chain_stops_at_a_call_that_is_not_its_argument() {
+    let (facts, callee) = facts_with_callee(Some(ResultAlias::Input { index: OWNED_AT }));
+    let fresh = HirExpr::new(
+        HirNodeId::new(2),
+        Span::dummy(),
+        owned(),
+        HirExprKind::Call(call(HirCallTarget::Constructor(TypeId::new(CLASS)))),
+    );
+    let outer = HirCallExpr {
+        target: HirCallTarget::Function(callee),
+        args: vec![local(3, HirType::I64), fresh],
+        callee_span: Span::dummy(),
+        effect: Default::default(),
+    };
+    assert_eq!(named(&facts, &outer, &owned()), vec![OWNED_AT]);
+}
+
 /// A function value may be any function, so it is read as naming every
 /// argument it could.
 #[test]

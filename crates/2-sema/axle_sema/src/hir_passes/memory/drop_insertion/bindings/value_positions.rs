@@ -10,9 +10,9 @@
 //!
 //! A position forwards through what only carries a value: a cast, the arms of a
 //! branch, the tail of a block, either side of a `??`, the place a `*&` names,
-//! the arguments a call's result may be, and the fields a struct literal does
-//! not take over. Every other expression gives its operands no position, and an
-//! operand with none states no departure.
+//! the arguments a call's result may be (an awaited call's too), and the
+//! fields a struct literal does not take over. Every other expression gives its
+//! operands no position, and an operand with none states no departure.
 //!
 //! The walk keys what it has placed by the node's address, never by its id:
 //! every node no minter issued carries `HirNodeId::SYNTHETIC`, so two of them
@@ -176,20 +176,23 @@ impl PositionScan<'_> {
         }
     }
 
-    /// Where argument `index` of `call` goes when the call keeps it: the
-    /// reading the escape analysis took, so a door it saw is a door stated.
+    /// Where argument `index` of `call` goes when the call keeps it, read from
+    /// the one answer to who holds it ([`CallMoves::argument_holders`]) that the
+    /// caller's withheld release reads too.
     fn kept_argument_kind(&self, call: &HirExpr, index: usize) -> Option<DepartureKind<HirNodeId>> {
-        if self.facts.calls.keeps_argument(call, index) {
-            return Some(DepartureKind::OwnParam);
-        }
-        let HirExprKind::Call(payload) = &call.kind else {
-            return None;
-        };
-        let holders = self.facts.calls.facts.holders_of(&payload.target, index);
-        match (holders.container, holders.callee || holders.coroutine_frame) {
-            (true, _) => Some(DepartureKind::Container),
-            (false, true) => Some(DepartureKind::OwnParam),
+        let holders = self.facts.calls.argument_holders(call, index);
+        match (holders.callee || holders.coroutine_frame, holders.container) {
+            (true, _) => Some(DepartureKind::OwnParam),
+            (false, true) => Some(DepartureKind::Container),
             (false, false) => None,
+        }
+    }
+
+    /// The arguments the result of the awaited call may be go where the awaited
+    /// value goes, as they do for the same call written without the `await`.
+    fn place_awaited_arguments(&mut self, awaited: &HirExpr, here: Option<&ValuePosition>) {
+        for arg in self.facts.results.arguments_named_by(awaited) {
+            self.forward(arg, here);
         }
     }
 
@@ -319,6 +322,7 @@ impl HirVisit for PositionScan<'_> {
                 }
             }
             HirExprKind::Call(_) => self.place_call_arguments(expr, here),
+            HirExprKind::Await(_) => self.place_awaited_arguments(expr, here),
             HirExprKind::Assign(assign) => {
                 let position = match &assign.target {
                     HirLValue::Local(local) => Some(ValuePosition::Local(*local)),
@@ -353,8 +357,10 @@ impl HirVisit for PositionScan<'_> {
             HirExprKind::ArrayRepeat { value, .. } => {
                 self.place(value, ValuePosition::Departs(DepartureKind::Container));
             }
+            // The operand was owned until here, and is counted from here: a
+            // `share` on some paths leaves the frame owning it on the others.
             HirExprKind::ShareOwned(inner) => {
-                self.place(inner, ValuePosition::Departs(DepartureKind::Counted));
+                self.place(inner, ValuePosition::Departs(DepartureKind::IntoCount));
             }
             HirExprKind::Spawn(spawn) => {
                 let launched: &HirExpr = &spawn.call;
@@ -421,7 +427,6 @@ impl HirVisit for PositionScan<'_> {
             | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)

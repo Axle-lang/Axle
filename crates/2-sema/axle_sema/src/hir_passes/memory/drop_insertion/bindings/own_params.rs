@@ -34,13 +34,14 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
-use axle_hir::visitor::{self, HirVisitMut};
 use axle_hir::{
-    naming, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
+    naming, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
+    NodeBuilder, ParamId, ParamRename, TypeId,
 };
 
-use axle_hir_facts::ownership::param::capture::{self, CapturePolicy, MatchOverParam};
+use axle_hir_facts::ownership::param::capture::{
+    self, CapturePolicy, InteriorAddress, MatchOverParam,
+};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::Origin;
 
@@ -68,8 +69,8 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 /// reads as handed on, which withholds, which leaks. The other direction
 /// double-frees.
 ///
-/// The one position the policy relaxes is `let b = xs`, and the ledger is what
-/// pays for it: a second name is `alias`d onto the backing, and a backing
+/// The policy relaxes `let b = xs` and `&xs[i]` ([`captured_by_body`]), and the
+/// ledger is what pays for it: a second name is `alias`d onto the backing, and a backing
 /// carries at most one release, so a re-bind cannot *become* a second releaser.
 /// Counting it as a hand-off protected nothing and hid the parameter from the
 /// only producer that could file for it — which is why `let c = b; return c.v;`
@@ -148,6 +149,13 @@ fn owned_param_verdicts(
 /// An argument a proven non-retaining parameter lends is a read, not a
 /// hand-off: counting it as one withheld the release of every value the body
 /// so much as passed to a getter — a trait method's receiver included.
+///
+/// An element or field address (`&xs[0] as ptr`) is a read too. A parameter
+/// left clean is named through its entry binding, so the pointer is an alias
+/// of that binding like a local's element address: an exit handing it out
+/// keeps the storage, any other exit releases it after the pointer's last
+/// read. Counting it as a hand-off withheld the release on every path, and
+/// nothing else released it.
 pub(super) fn captured_by_body(
     f: &HirFunction,
     facts: &OwnershipFacts,
@@ -160,6 +168,7 @@ pub(super) fn captured_by_body(
             arg_is_read_through: &|arg| !facts.retains_arg(arg.target, arg.slot),
             decl_rebind_is_alias: true,
             match_over_param: matches,
+            interior_address: InteriorAddress::FollowedByTheLedger,
             ..CapturePolicy::default()
         },
     )
@@ -217,6 +226,14 @@ pub(in super::super) struct RetargetedParam {
 }
 
 impl Walker<'_> {
+    /// The transfer is the acquisition: `own` handed the storage in, so the
+    /// parameter's backing is this body's to release, and every name that
+    /// reaches it — the entry binding first — inherits that. The one place an
+    /// `own` parameter's origin is stated, whichever binding adopts it.
+    pub(in super::super) fn originate_transferred_param(&mut self, param: ParamId) {
+        self.releases
+            .originate(Backed::Param(param), Origin::Acquired);
+    }
     /// File every `own` parameter's verdict against its backing, and return the
     /// entry bindings the claimed ones need.
     ///
@@ -262,11 +279,7 @@ impl Walker<'_> {
                 self.sole_object_owners.insert(local);
             }
 
-            // The transfer is the acquisition: `own` handed the storage in, so
-            // the parameter's backing is this body's to release, and every
-            // name that reaches it — the entry binding first — inherits that.
-            self.releases
-                .originate(Backed::Param(p.id), Origin::Acquired);
+            self.originate_transferred_param(p.id);
 
             // No claim against the parameter itself: the entry binding below is
             // a declaration, and the declaration path files the claim through
@@ -315,14 +328,22 @@ impl Walker<'_> {
     /// which is what makes "the body hands this parameter on" a statement about
     /// what the author wrote. The retarget runs before the splice, so the
     /// bindings' own `Param` initialisers stay the one reading of each slot.
+    /// A parameter handed on along some paths only already has its binding
+    /// (`bindings::own_param_binding`) and is only filed here.
     pub(in super::super) fn enter_body(&mut self, f: &mut HirFunction) {
-        let owned_params = owned_param_verdicts(
+        // A parameter bound before the plan is read through its binding alone,
+        // so the verdict below would read it as never handed on.
+        let bound = self.adopt_bound_params(f);
+        let owned_params: Vec<OwnedParam> = owned_param_verdicts(
             f,
-            self.trait_ids,
-            self.value_destructors,
-            self.owning_enums,
-            self.exit_retention.facts,
-        );
+            self.tables.trait_ids,
+            self.tables.value_destructors,
+            self.tables.owning_enums,
+            self.tables.exit_retention.facts,
+        )
+        .into_iter()
+        .filter(|p| !bound.contains(&p.id))
+        .collect();
         let mut entry = self.file_owned_params(&owned_params);
         self.bind_caller_owned_params(f, &mut entry);
         let through_binding: HashMap<ParamId, LocalId> = entry
@@ -333,7 +354,11 @@ impl Walker<'_> {
             .map(|r| (r.param, r.binding))
             .collect();
         let receiver = f.receiver_param();
-        retarget_params(&mut f.body, receiver, through_binding);
+        ParamRename {
+            onto: &through_binding,
+            receiver,
+        }
+        .apply(&mut f.body);
         f.body.stmts.splice(0..0, entry.stmts);
         self.reclaim_retargeted_params(f, &entry.retargeted);
     }
@@ -347,63 +372,19 @@ impl Walker<'_> {
             return;
         }
         let reclaim = ReclaimInputs {
-            facts: self.exit_retention.facts,
-            returns_owned_fresh: self.returns_owned_fresh,
+            facts: self.tables.exit_retention.facts,
+            returns_owned_fresh: self.tables.returns_owned_fresh,
             moved_out: &self.moved_out,
             types: ReclaimableTypes {
-                value_destructors: self.value_destructors,
-                traits: self.trait_ids,
-                owning_enums: self.owning_enums,
+                value_destructors: self.tables.value_destructors,
+                traits: self.tables.trait_ids,
+                owning_enums: self.tables.owning_enums,
             },
         };
         self.reclaim_locals
             .extend(reclaim.eligible_retargeted_params(f, retargeted));
         self.rebound_locals
             .extend(retargeted.iter().map(|r| r.binding));
-    }
-}
-
-/// Rewrite every read and store of a parameter in `onto` into one of its entry
-/// binding. Run before the entry bindings are spliced in, so their own `Param`
-/// initialisers are the one reading of the slot left.
-pub(in super::super) fn retarget_params(
-    body: &mut HirBlock,
-    receiver: Option<ParamId>,
-    onto: HashMap<ParamId, LocalId>,
-) {
-    if onto.is_empty() {
-        return;
-    }
-    Retarget { receiver, onto }.visit_block(body);
-}
-
-/// `receiver` is the parameter `self` stands for: a `self` read is a read of
-/// that parameter, so it moves onto the entry binding with the rest.
-struct Retarget {
-    receiver: Option<ParamId>,
-    onto: HashMap<ParamId, LocalId>,
-}
-
-impl HirVisitMut for Retarget {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        let named = match expr.kind {
-            HirExprKind::Param(p) => Some(p),
-            HirExprKind::SelfExpr => self.receiver,
-            _ => None,
-        };
-        if let Some(local) = named.and_then(|p| self.onto.get(&p)) {
-            expr.kind = HirExprKind::Local(*local);
-        }
-        visitor::walk_hir_expr_mut(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
-        if let HirLValue::Param(p) = lvalue {
-            if let Some(local) = self.onto.get(p) {
-                *lvalue = HirLValue::Local(*local);
-            }
-        }
-        visitor::walk_hir_lvalue_mut(self, lvalue);
     }
 }
 
@@ -428,20 +409,83 @@ mod tests {
 }
 ";
 
+    /// `true` for a release statement, whatever the type released.
+    fn is_release(kind: &HirStmtKind) -> bool {
+        matches!(
+            kind,
+            HirStmtKind::FreeArray { .. }
+                | HirStmtKind::DropArray { .. }
+                | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::StackDtor { .. }
+                | HirStmtKind::DropTraitObject { .. }
+                | HirStmtKind::DropEnumPayload { .. }
+        )
+    }
+
     /// How many release statements the function `name` carries, whatever the
     /// type released.
     fn releases_in(program: &HirProgram, name: &str) -> usize {
+        tests::count_stmts(program, name, is_release)
+    }
+
+    /// How many `if (..) { release }` guards the function `name` carries.
+    fn guarded_releases_in(program: &HirProgram, name: &str) -> usize {
         tests::count_stmts(program, name, |kind| {
-            matches!(
-                kind,
-                HirStmtKind::FreeArray { .. }
-                    | HirStmtKind::DropArray { .. }
-                    | HirStmtKind::DropOwnedObject { .. }
-                    | HirStmtKind::StackDtor { .. }
-                    | HirStmtKind::DropTraitObject { .. }
-                    | HirStmtKind::DropEnumPayload { .. }
-            )
+            let HirStmtKind::If(guard) = kind else {
+                return false;
+            };
+            guard.else_arm.is_none()
+                && matches!(guard.then_block.stmts.as_slice(), [only] if is_release(&only.kind))
         })
+    }
+
+    /// An `own` parameter handed on along one path only is bound before the
+    /// drop flags are planned: the path that skips the hand-off releases it,
+    /// behind the flag the hand-off sets, and no release runs unguarded.
+    #[test]
+    fn test_own_param_handed_on_in_a_branch_is_released_on_the_other_path() {
+        let program = tests::analyze_code_uninlined(
+            "fn sink(own xs : i64[]) : i64 {
+    return xs[0];
+}
+fn maybeSink(own xs : i64[], n : i64) : i64 {
+    if (n > 0) {
+        return sink(xs);
+    }
+    return 0;
+}
+",
+        );
+        let releases = releases_in(&program, "maybeSink");
+        assert!(
+            releases >= 1,
+            "the path that skips `sink` releases the buffer"
+        );
+        assert_eq!(
+            guarded_releases_in(&program, "maybeSink"),
+            releases,
+            "every release reads the flag the hand-off sets"
+        );
+    }
+
+    /// A parameter also handed on by a `return` keeps the withholding: the
+    /// returned value is no door a flag marks.
+    #[test]
+    fn test_own_param_returned_on_one_path_and_handed_on_on_another_is_withheld() {
+        let program = tests::analyze_code_uninlined(
+            "fn sink(own xs : i64[]) : i64 {
+    return xs[0];
+}
+fn sinkOrBack(own xs : i64[], n : i64) : i64[] {
+    if (n > 0) {
+        sink(xs);
+        return new i64[1];
+    }
+    return xs;
+}
+",
+        );
+        assert_eq!(releases_in(&program, "sinkOrBack"), 0);
     }
 
     /// An `own` array parameter the body only reads is claimed by the callee and
@@ -670,6 +714,38 @@ fn identity(own xs : i64[], skipped : i64) : i64[] {
         );
         assert_eq!(releases_in(&program, "passBack"), 0);
         assert_eq!(releases_in(&program, "firstOf"), 0);
+    }
+
+    /// An `own` array whose element address is taken and read before the exit is
+    /// released by the callee, as the same body on a local array is.
+    #[test]
+    fn test_own_array_param_element_address_read_before_exit_is_released() {
+        let program = tests::analyze_code_uninlined(
+            "fn firstThrough(own xs : i64[]) : i64 {
+    unsafe {
+        let base : ptr = &xs[0] as ptr;
+        let q : ptr<i64> = base as ptr<i64>;
+        return *q;
+    }
+}
+",
+        );
+        assert_eq!(releases_in(&program, "firstThrough"), 1);
+    }
+
+    /// The same address handed out keeps the array: the pointer names it.
+    #[test]
+    fn test_own_array_param_element_address_returned_keeps_the_array() {
+        let program = tests::analyze_code_uninlined(
+            "fn addressOf(own xs : i64[]) : ptr {
+    unsafe {
+        let base : ptr = &xs[0] as ptr;
+        return base;
+    }
+}
+",
+        );
+        assert_eq!(releases_in(&program, "addressOf"), 0);
     }
 
     /// A parameter bound to a second name can be read through it, so it is spared

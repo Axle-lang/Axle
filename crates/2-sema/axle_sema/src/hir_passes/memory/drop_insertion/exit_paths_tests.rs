@@ -21,10 +21,11 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirStmt,
-    HirStmtKind, LocalId,
+    naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
+    HirStmt, HirStmtKind, LocalId,
 };
 
+use super::test_support::flagged_names;
 use crate::tests::analyze_code_uninlined;
 use crate::tests::user_fn;
 
@@ -808,10 +809,11 @@ fn after(n : i64, c : bool) : i64 {
     );
 }
 
-/// An `own` parameter the body hands on is released by nobody in the callee:
-/// the arm that forwards it leaves nothing behind for this frame to free.
+/// An `own` parameter the body hands on along one arm only is released by the
+/// callee on that arm and by this frame on the other: the forwarding arm frees
+/// it only behind the flag its departure set, so nothing is freed twice.
 #[test]
-fn test_handed_on_own_parameter_is_not_released_by_its_callee() {
+fn test_handed_on_own_parameter_is_released_only_behind_its_flag() {
     let program = analyze_code_uninlined(
         "
 fn consume(own xs : i64[]) : i64 {
@@ -827,9 +829,21 @@ fn pick(own xs : i64[], c : bool) : i64 {
 ",
     );
     let f = user_fn(&program, "pick");
+    let mut unguarded = Releases::default();
+    first_if(f)
+        .then_block
+        .stmts
+        .iter()
+        .filter(|stmt| !matches!(stmt.kind, HirStmtKind::If(_)))
+        .for_each(|stmt| unguarded.visit_stmt(stmt));
     assert!(
-        releases_in(&first_if(f).then_block).is_empty(),
-        "the forwarding arm must not free the storage it handed to `consume`"
+        unguarded.locals.is_empty(),
+        "the forwarding arm frees nothing outside the guard of the flag it set"
+    );
+    assert_eq!(
+        flagged_names(f),
+        vec![naming::owned_param_binding_name("xs")],
+        "the parameter's binding carries the flag that tells the two arms apart"
     );
 }
 

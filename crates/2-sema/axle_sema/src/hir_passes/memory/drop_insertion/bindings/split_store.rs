@@ -44,9 +44,24 @@
 //! if (!__moved$a)  { release(held); }    // the shared value, under its flag
 //! ```
 //!
-//! The member never leaves and no exit value names its set (the scan's
-//! proof), so nothing but its own stores reads or writes its own flag, and
-//! the guarded release at each store frees what an earlier store gave it.
+//! The own flag is clear exactly when the member holds a value of its own:
+//! its stores clear it, and the guarded release at each store frees what an
+//! earlier store gave it. Where the member leaves, which value leaves is a
+//! fact of the path, so the mark there reads the own flag to choose:
+//!
+//! ```text
+//! if (!__moved$a2) { __moved$a2 = true; } else { __moved$a = true; }
+//! eat(a);
+//! ```
+//!
+//! No exit value names storage of the set and no exit's releases run before
+//! the departure's mark (the scan's proof), so every release reads the flag
+//! of the value it frees.
+//!
+//! An `async` body parts a member even when the split could serve it: a
+//! cancel's teardown names one frame slot per value, and the split moves the
+//! old value's release from the name's slot to the snapshot's at the store,
+//! while parting hands it to the hidden name at the declaration.
 //!
 //! Entry: the store, after the walk stamped its raising sites with the name
 //! still on the old value. Exit: the snapshot and the new flag are declared in
@@ -82,6 +97,20 @@ pub(in super::super) struct PartedMembers {
     /// The flag each parted member declared: clear exactly when the name holds
     /// a value of its own.
     own_flags: HashMap<LocalId, LocalId>,
+    /// The flag of the shared value, per parted member: the one the member
+    /// reached at its declaration.
+    shared_flags: HashMap<LocalId, LocalId>,
+}
+
+/// What a departure through a name sets, written where the value leaves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in super::super) enum DepartureMark {
+    /// `flag = true;`: the name reaches one value, whose flag this is.
+    Flag(LocalId),
+    /// `if (!own) { own = true; } else { shared = true; }`: the name parts
+    /// from its set's value, and which of the two it holds when it leaves is a
+    /// fact of the path ([`Walker::value_selected_mark`]).
+    ValueSelected { own: LocalId, shared: LocalId },
 }
 
 impl PartedMembers {
@@ -94,7 +123,28 @@ impl PartedMembers {
         Self {
             owners,
             own_flags: HashMap::new(),
+            shared_flags: HashMap::new(),
         }
+    }
+
+    /// The mark a departure of `local` sets when `local` parts from its set's
+    /// value.
+    ///
+    /// The own flag is clear exactly when the member holds a value of its own
+    /// that has not left: a store clears it, a departure sets it, and the flow
+    /// check (E0501, E0505) refuses a read of the member between a departure
+    /// and the next store. So at a departure a clear own flag means the
+    /// member's own value leaves, and a set one that the shared value does.
+    /// A hole in that check would let a departure read a member that holds
+    /// nothing: the mark would then set the shared flag, and the shared value
+    /// would leak.
+    fn departure_mark_of(&self, local: LocalId) -> Option<DepartureMark> {
+        let own = self.own_flags.get(&local)?;
+        let shared = self.shared_flags.get(&local)?;
+        Some(DepartureMark::ValueSelected {
+            own: *own,
+            shared: *shared,
+        })
     }
 
     /// `true` when `local` parts from its set's value.
@@ -203,8 +253,35 @@ impl Walker<'_> {
             }
         }
         if self.drop_flags.parted().contains(local) {
+            let shared = self.flag_of(local);
             let own = self.declare_flag(local, FlagState::Set, span, out);
-            self.drop_flags.parted_mut().own_flags.insert(local, own);
+            let parted = self.drop_flags.parted_mut();
+            parted.own_flags.insert(local, own);
+            if let Some(shared) = shared {
+                parted.shared_flags.insert(local, shared);
+            }
+        }
+    }
+
+    /// What a departure of `local` sets, when it carries a flag.
+    pub(in super::super) fn departure_mark_of(&self, local: LocalId) -> Option<DepartureMark> {
+        self.drop_flags
+            .parted()
+            .departure_mark_of(local)
+            .or_else(|| self.flag_of(local).map(DepartureMark::Flag))
+    }
+
+    /// The statement that sets `mark`.
+    pub(in super::super) fn departure_mark_stmt(
+        &mut self,
+        mark: DepartureMark,
+        span: Span,
+    ) -> HirStmt {
+        match mark {
+            DepartureMark::Flag(flag) => self.departure_mark(flag, span),
+            DepartureMark::ValueSelected { own, shared } => {
+                self.value_selected_mark(own, shared, span)
+            }
         }
     }
 

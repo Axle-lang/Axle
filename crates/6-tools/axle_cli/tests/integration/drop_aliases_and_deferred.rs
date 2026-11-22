@@ -206,3 +206,19 @@ fn scenario(log : Shared<Log>) : void {
 "#,
     );
 }
+
+#[test]
+fn test_drop_in_a_defer_after_a_reassignment_releases_both() {
+    assert_drop_count(
+        "drop_in_a_defer_after_a_reassignment_releases_both",
+        2,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    a = new Node(2, log);
+    defer { drop a; }
+    let x : i32 = a.v;
+}
+"#,
+    );
+}

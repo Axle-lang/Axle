@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // std/net — a write larger than one native transfer crosses the socket whole.
 //
 // `SocketOutputStream.writeBytes` splits the buffer into 65536-byte native

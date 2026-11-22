@@ -8,7 +8,8 @@
 //! releases what that owner releases too.
 //!
 //! Entry: a function body and the callee fact "keeps its argument". Exit: the
-//! locals and parameters named anywhere but as the plain operand of a `return`,
+//! locals and parameters named anywhere but as the plain operand of a `return`
+//! (seen through the casts that keep the object, a nullable widening among them),
 //! the base of an index, a field access or a `.length`, a base of a bulk array
 //! statement (the loop it replaced indexed it), a `let` that only renames
 //! them, the operand of a `drop` (which ends the block rather than handing it
@@ -113,14 +114,22 @@ impl Scan<'_> {
     /// An operand the function hands to its caller: a bare name, or a value
     /// block whose tail is one, is returned rather than parked. The block's
     /// statements still run through the scan.
+    ///
+    /// The name is read through the casts that keep its object: `return l`
+    /// into a `T | null` return is `l` wrapped in a nullable widening, and it
+    /// hands the caller the same block. Only the returned operand reads through
+    /// them; an argument or a rename keeps reading the bare name.
     fn visit_returned(&mut self, value: &HirExpr) {
+        let returned_name = |operand: &HirExpr| Name::of(operand.peel_object_casts());
         match &value.kind {
-            HirExprKind::Block(block) if block.result.as_deref().and_then(Name::of).is_some() => {
+            HirExprKind::Block(block)
+                if block.result.as_deref().and_then(returned_name).is_some() =>
+            {
                 for stmt in &block.stmts {
                     self.visit_stmt(stmt);
                 }
             }
-            _ if Name::of(value).is_some() => {}
+            _ if returned_name(value).is_some() => {}
             _ => self.visit_expr(value),
         }
     }
@@ -667,6 +676,10 @@ fn rebuildIgnoring(n : i64) : Tally | null {
     }
     return head;
 }
+fn widened(v : i64) : Cell | null {
+    let l : Cell = new Cell(v, null);
+    return l;
+}
 fn main() : i32 { return 0; }
 ";
 
@@ -708,5 +721,12 @@ fn main() : i32 { return 0; }
     #[test]
     fn test_parked_locals_a_name_built_into_another_name_is_parked() {
         assert!(parks("handOff", "head"));
+    }
+
+    /// `return l` into a `Cell | null` return is `l` under a nullable widening:
+    /// the cast keeps the object, so the name is handed back, not parked.
+    #[test]
+    fn test_parked_locals_a_name_returned_through_a_nullable_widening_is_not_parked() {
+        assert!(!parks("widened", "l"));
     }
 }

@@ -87,10 +87,14 @@ fn exclusive_owner<L: Clone + PartialEq, T: Clone + PartialEq>(
 /// A conditional departure leaves the frame owing the release on the other
 /// paths, which is a flag-guarded exit, and one that starts at a statement
 /// leaves the frame owning the value until it; a counted or joined or declared-leaked
-/// value is answered by what it is, whichever paths reach it.
+/// value is answered by what it is, whichever paths reach it. A value that
+/// becomes counted at a door is a transfer like any other: born counted, a
+/// value has no path on which the frame owns it, but one shared at a door
+/// does on every path that skips the door.
 fn departure_owner<L: Clone, T: Clone>(departure: &Departure<L, T>) -> ReleaseOwner<L, T> {
     match &departure.kind {
         DepartureKind::Counted => ReleaseOwner::Counted,
+        DepartureKind::IntoCount => on_reach(&departure.reach, ReleaseOwner::Counted),
         DepartureKind::Join { join } => ReleaseOwner::FrameAfterJoin { join: join.clone() },
         DepartureKind::Leaks { reason } => ReleaseOwner::Leaked { reason: *reason },
         DepartureKind::Launch => on_reach(&departure.reach, ReleaseOwner::Task),

@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{HirFunction, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups};
 
+use super::bindings::own_param_binding::PartialHandOffBinder;
 use super::bindings::reclaimable_ty::ReclaimableTypes;
 use super::decision::sites::AllocationSites;
 use super::decision::store_sites::StoreSites;
@@ -108,6 +109,12 @@ impl FunctionRewriter<'_> {
         // Every fact is asked of a declaration's initialiser, and a `let a : T[];`
         // has none until the first store is folded into it.
         first_store::fold_into_declarations(&mut f.body);
+        // Before any per-body fact: a parameter handed on along some paths
+        // only becomes a local the flag plan reads like any other.
+        PartialHandOffBinder {
+            tables: self.tables,
+        }
+        .bind_in(f, &mut self.ids);
         let sites = AllocationSites::of(&f.body);
         let stores = StoreSites::of(
             &f.body,
@@ -130,6 +137,7 @@ impl FunctionRewriter<'_> {
         if !walker.exits.is_settled() {
             walker.report_drift();
         }
+        walker.check_door_marks();
         walker.audit_hand_overs(f);
         walker.check_written_fields(f);
         // The ledger's floor — never *no* release — is a property of the walk and

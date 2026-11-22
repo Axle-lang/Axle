@@ -22,7 +22,7 @@ pub(super) struct StatementCopy {
     pub(super) store: CopyStore,
     /// The block depth the statement sits at.
     pub(super) depth: usize,
-    /// How many calls had moved the target before the statement.
+    /// How many doors had moved the target before the statement.
     pub(super) target_moves_before: usize,
 }
 
@@ -77,11 +77,7 @@ impl Scan<'_> {
         let Some(source) = self.results.local_that_is(&assign.value) else {
             return;
         };
-        let target_moves_before = self
-            .call_moves_anywhere
-            .get(target)
-            .copied()
-            .unwrap_or_default();
+        let target_moves_before = self.moves_anywhere.get(target).copied().unwrap_or_default();
         self.statement_copies.push(StatementCopy {
             store: CopyStore {
                 target: *target,

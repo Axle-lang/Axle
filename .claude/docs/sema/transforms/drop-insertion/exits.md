@@ -138,6 +138,47 @@ The block-tail mirror, `block_tail::hoist_result_past_decs`, applies the same ru
 to a single block frame. The tail rules are on
 [`match-and-value-blocks.md`](match-and-value-blocks.md#value-position-blocks).
 
+### A returned object taken out of its container
+
+Before the three shapes, a `return` may take its object out of the container that
+holds it, so the container's release no longer reaches it and the exit keeps nothing
+for it. The value is bound to a temporary, the place is emptied, and the temporary is
+returned:
+
+| The value | The container | The rule |
+|---|---|---|
+| `arr[i]` at a stable object slot | an array whose teardown walks its slots | `elements::taken_element` ([elements.md](elements.md#a-returned-element)) |
+| `b.leaf`, or `t` after `let t = b.leaf;` | a holder declared `new C(..)` | `fields::taken_field` |
+
+A field is taken out only when nothing else can reach the holder or the object, and
+nothing can read the emptied field:
+
+1. the holder is never bound again, and appears only as the receiver of a field read
+   or of a store into a field: no call, alias or move;
+2. its class's teardown is the synthesised field release, base chain included
+   (`Finalization::FieldRelease`), so no user `drop()` reads the field;
+3. the field is read once and never stored into, and the name is read once and never
+   bound again;
+4. the value is an object, and the function is not an `async fn`.
+
+```
+let b : Branch = new Branch(new Leaf(5));
+let t : Leaf = b.leaf;
+let __ret = t;          // the object, bound
+b.leaf = null;          // the destructor skips the field
+release(b);
+return __ret;           // the caller owns it alone
+```
+
+`program::returns_fresh` reads the same answer to make the caller the owner: a path
+that takes its object out is `SoleOwner`. The walk answers over the body
+`walk::first_store` folded, which only turns stores into declarations, so every path
+`returns_fresh` proves is one the walk empties; one it did not prove leaks the
+object, never releases it twice
+(`tests/samples/compile_pass/memory/field_returned_out_of_a_released_holder.axle`).
+A name relayed into a second one, a holder handed to a call, and a getter call kept
+as a call keep the holder alive instead, and leak it.
+
 ## The throw path
 
 `Walker::handle_throw` (`walk/throw_exit.rs`) asks the frames for `raising` with the

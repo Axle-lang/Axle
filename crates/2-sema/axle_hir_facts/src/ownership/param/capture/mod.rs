@@ -54,6 +54,12 @@
 //! *callee* — keep a `readonly` on the `memcpy` destination it feeds, and
 //! `readonly ∩ writeonly` is `memory(none)`: permission to delete the copy.
 //!
+//! The one consumer that may read `&p.f` / `&p[i]` as a read of the place is
+//! `drop_insertion` ([`InteriorAddress::FollowedByTheLedger`]): it names the
+//! parameter through an entry binding, and the pointer is then followed by
+//! that binding's release exactly as for a local's element address. `&p`
+//! stays an escape under every policy.
+//!
 //! Entry: a lowered function body plus its receiver id (`self`, when the
 //! function is a method / constructor). Exit: the set of `ParamId.0` whose
 //! pointer escapes the frame.
@@ -96,10 +102,10 @@ pub struct PassedArgument<'a> {
     pub call_value: &'a HirType,
 }
 
-/// What a consumer can prove about two positions the default walk refuses to
+/// What a consumer can prove about the positions the default walk refuses to
 /// let go of.
 ///
-/// Both default to the strict answer, and both are a *proof obligation on the
+/// Each defaults to the strict answer, and each is a *proof obligation on the
 /// consumer*: the walk is the sound over-approximation every clean bit rests
 /// on, so relaxing a position is only correct when the consumer has a structure
 /// that makes the relaxed case safe by construction.
@@ -110,8 +116,9 @@ pub struct CapturePolicy<'a> {
     pub arg_is_read_through: ArgIsReadThrough<'a>,
     /// How `&p.f` — an address inside what parameter `p` points at — handed
     /// to a call [`Self::arg_is_read_through`] clears is counted. Defaults to
-    /// [`LentPlaceAddress::CountsAsTaken`], which is what `nocapture` and the
-    /// `drop_insertion` hand-off set are built on.
+    /// [`LentPlaceAddress::CountsAsTaken`], which is what `nocapture` is built
+    /// on. (`drop_insertion` reads every such address as its place, through
+    /// [`Self::interior_address`].)
     ///
     /// A consumer that answers [`LentPlaceAddress::IsRead`] owns the proof that
     /// its read-through verdict holds for any pointer into the parameter, not
@@ -149,6 +156,28 @@ pub struct CapturePolicy<'a> {
     /// check that refuses it (E0502 does, for a parameter the pass does not take
     /// over).
     pub match_over_param: MatchOverParam,
+    /// What `&p.f` / `&p[i]` — an address inside what parameter `p` points at,
+    /// in any position — does to `p`. Defaults to handing it on, which is what
+    /// `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on:
+    /// nothing at the node bounds what the receiver of the pointer does.
+    ///
+    /// A consumer that answers [`InteriorAddress::FollowedByTheLedger`] owns
+    /// the proof that the pointer is followed after the walk. `drop_insertion`
+    /// does: a parameter this walk leaves clean is named through an entry
+    /// binding, and every name the pointer reaches is an alias of that binding,
+    /// so an exit that hands the pointer out keeps the storage and one that
+    /// does not releases it after the last read. `&p`, the address of the
+    /// parameter's own slot, is not covered.
+    pub interior_address: InteriorAddress,
+}
+
+/// What [`CapturePolicy::interior_address`] makes of `&p.f` / `&p[i]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteriorAddress {
+    /// The pointer may be kept anywhere: the parameter is captured.
+    HandsItOn,
+    /// The pointer is a read of the place; the consumer follows where it goes.
+    FollowedByTheLedger,
 }
 
 /// How [`CapturePolicy::lent_place_address`] treats `&p.f` handed to a call
@@ -184,6 +213,7 @@ impl Default for CapturePolicy<'_> {
             decl_rebind_is_alias: false,
             super_call_is_read_through: &|_| false,
             match_over_param: MatchOverParam::HandsItOn,
+            interior_address: InteriorAddress::HandsItOn,
         }
     }
 }
@@ -757,7 +787,7 @@ mod tests {
     }
 
     /// Without the policy the same address is taken, which is what `nocapture`
-    /// and the `drop_insertion` hand-off set read.
+    /// reads.
     #[test]
     fn test_captured_params_lent_place_address_is_taken_by_default() {
         let arg = addr_of(field(param(0)));
@@ -778,6 +808,49 @@ mod tests {
             LentPlaceAddress::IsRead
         )
         .contains(&0));
+    }
+
+    /// [`captured`] under `InteriorAddress::FollowedByTheLedger`, every other
+    /// position strict.
+    fn followed(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashSet<u32> {
+        let mut block = HirBlock::new(stmts, sp());
+        block.result = result.map(Box::new);
+        captured_params_policy(
+            &block,
+            None,
+            CapturePolicy {
+                interior_address: InteriorAddress::FollowedByTheLedger,
+                ..CapturePolicy::default()
+            },
+        )
+    }
+
+    /// `let l0 = &p0[p1] as ptr;` and `f(&p0.f)`: under the policy the element
+    /// and field addresses are reads of their places, bound or passed alike.
+    #[test]
+    fn test_captured_params_interior_address_is_read_when_the_ledger_follows_it() {
+        let bound = decl(0, cast(addr_of(index(param(0), param(1)))));
+        let passed = expr_stmt(call_with(vec![addr_of(field(param(0)))]));
+        let returned = addr_of(index(param(0), param(1)));
+        let captured = followed(vec![bound, passed], Some(returned));
+        assert!(captured.is_empty(), "nothing is captured: {captured:?}");
+    }
+
+    /// `&p0` is the parameter's own slot, not a place inside what it points at:
+    /// the policy leaves it taken.
+    #[test]
+    fn test_captured_params_slot_address_is_taken_when_the_ledger_follows_interiors() {
+        let captured = followed(vec![decl(0, cast(addr_of(param(0))))], None);
+        assert!(captured.contains(&0));
+    }
+
+    /// The place is still walked: a parameter the index hands to a call leaks
+    /// through that call, and the addressed parameter stays clean.
+    #[test]
+    fn test_captured_params_interior_address_followed_still_walks_its_operands() {
+        let arg = addr_of(index(param(0), param(1)));
+        let captured = followed(vec![expr_stmt(call_with(vec![arg, param(1)]))], None);
+        assert_eq!(captured, HashSet::from([1]));
     }
 
     fn channels(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashMap<u32, CaptureChannel> {

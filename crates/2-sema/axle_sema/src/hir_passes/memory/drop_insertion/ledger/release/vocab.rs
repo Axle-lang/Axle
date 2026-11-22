@@ -74,6 +74,24 @@ pub(in crate::hir_passes::memory::drop_insertion) enum Withheld {
     DisplacedFieldValue(Decline),
 }
 
+impl Withheld {
+    /// `true` for a withholding a drop flag can stand in for: the value leaves
+    /// through a door the walk marks (`bindings::departure_doors`) — a move to
+    /// a new holder, or an `own → Shared` transition at a `share` — so on the
+    /// paths that skip the door the frame still owes the release, and the flag
+    /// says which path ran. Every other reason names a releaser the flag cannot
+    /// see, and keeps the release withheld.
+    pub(in crate::hir_passes::memory::drop_insertion) fn is_answered_by_a_flag(self) -> bool {
+        match self {
+            Withheld::MovedOut | Withheld::TransitionConsumed => true,
+            Withheld::ReleasedByHand
+            | Withheld::HandleIndexEscaped
+            | Withheld::CallerOwned
+            | Withheld::DisplacedFieldValue(_) => false,
+        }
+    }
+}
+
 /// One local that read a container field, and the block it was declared in.
 ///
 /// The block travels with it because the release it may later be handed is owed

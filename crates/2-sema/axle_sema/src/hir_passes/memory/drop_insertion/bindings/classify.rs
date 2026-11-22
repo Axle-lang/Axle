@@ -27,13 +27,13 @@ impl Walker<'_> {
     /// `true` when `id` names a heap class — not an inline struct/enum and not
     /// a stdlib handle, whose value is a registry index.
     pub(in super::super) fn is_heap_class(&self, id: TypeId) -> bool {
-        axle_hir::ty::is_heap_class(self.types, self.handle_classes, id)
+        axle_hir::ty::is_heap_class(self.tables.types, self.tables.handle_classes, id)
     }
 
     /// The release a single-heap-object binding owes, answered against this
     /// program's trait set — the one fact the binding's type cannot carry.
     pub(in super::super) fn owned_object_drop(&self, ty: &HirType) -> Option<OwnedObjectDrop> {
-        owned_object::owned_object_drop(ty, |id| self.trait_ids.contains(&id))
+        owned_object::owned_object_drop(ty, |id| self.tables.trait_ids.contains(&id))
     }
 
     /// Returns the class [`TypeId`] if `decl.init` is a `StackAlloc` of a class
@@ -57,7 +57,7 @@ impl Walker<'_> {
         if self.rebound_locals.contains(&decl.local) {
             return None;
         }
-        if self.destructors.contains(&alloc.ty) {
+        if self.tables.destructors.contains(&alloc.ty) {
             Some(alloc.ty)
         } else {
             None
@@ -100,7 +100,8 @@ impl Walker<'_> {
         let HirType::User(tid) = &decl.ty else {
             return None;
         };
-        (self.struct_values.contains(tid) && self.destructors.contains(tid)).then_some(*tid)
+        (self.tables.struct_values.contains(tid) && self.tables.destructors.contains(tid))
+            .then_some(*tid)
     }
 
     /// Per-slot cleanup for a local `T[]`'s element type, resolved
@@ -140,14 +141,15 @@ impl Walker<'_> {
         ArrayElementCleanup::classify_with_facts(
             elem,
             ElementClassFacts {
-                has_dtor: |class| self.destructors.contains(&class),
-                is_trait: |id| self.trait_ids.contains(&id),
+                has_dtor: |class| self.tables.destructors.contains(&class),
+                is_trait: |id| self.tables.trait_ids.contains(&id),
                 is_heap_class: |id| self.is_heap_class(id),
-                is_struct_value: |id| self.struct_values.contains(&id),
+                is_struct_value: |id| self.tables.struct_values.contains(&id),
             },
             ElementOwnership {
                 strings: slots,
                 objects: slots,
+                buffers: slots,
             },
         )
     }

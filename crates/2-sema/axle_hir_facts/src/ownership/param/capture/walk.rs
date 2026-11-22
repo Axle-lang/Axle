@@ -13,7 +13,8 @@ use axle_hir::{
 };
 
 use super::{
-    place_root, CaptureChannel, CapturePolicy, LentPlaceAddress, MatchOverParam, PassedArgument,
+    place_root, CaptureChannel, CapturePolicy, InteriorAddress, LentPlaceAddress, MatchOverParam,
+    PassedArgument,
 };
 
 /// One body walk collecting the parameter ids whose reference escapes — the
@@ -96,6 +97,34 @@ impl ParamCaptureWalk<'_> {
             }
         }
         self.read_use(arg)
+    }
+
+    /// The address-of node `expr`, which takes the address of `place`.
+    ///
+    /// `&p.f` / `&p[i]` mints an interior pointer carrying the parameter's
+    /// provenance and hands it out. It is not a load-through: nothing is read
+    /// here, an address is produced, and whoever receives it may write through
+    /// it or retain it past the call. Intercepting before the generic descent
+    /// is the point — the `Field` / `Index` arms would absorb the receiver as a
+    /// read and leave the parameter provably clean, which it is not.
+    ///
+    /// Under [`InteriorAddress::FollowedByTheLedger`] the consumer follows the
+    /// pointer itself, so an interior address is the read of its place; `&p`
+    /// is the parameter's own slot and is still taken.
+    fn address_of(&mut self, expr: &HirExpr, place: &HirExpr) {
+        let followed = match self.policy.interior_address {
+            InteriorAddress::FollowedByTheLedger => true,
+            InteriorAddress::HandsItOn => false,
+        };
+        if followed && !self.is_bare_param(place) {
+            return self.read_use(place);
+        }
+        if let Some(p) = place_root(place, self.self_id) {
+            self.capture(p, CaptureChannel::AddressTaken);
+        }
+        // Descend regardless: `&p[q]` also leaks `q` if `q` is itself a
+        // parameter reference in a leaking position.
+        walk_hir_expr(self, expr);
     }
 
     /// `e` is used in a load-through / comparison position: dereferencing or
@@ -222,21 +251,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
                     }
                 }
             }
-            // `&p.f` / `&p[i]` mints an INTERIOR pointer carrying the
-            // parameter's provenance and hands it out. It is not a
-            // load-through: nothing is read here, an address is produced, and
-            // whoever receives it may write through it or retain it past the
-            // call. Intercepting before the generic descent is the point — the
-            // `Field` / `Index` arms below would absorb the receiver as a read
-            // and leave the parameter provably clean, which it is not.
-            K::AddrOf(inner) => {
-                if let Some(p) = place_root(inner, self.self_id) {
-                    self.capture(p, CaptureChannel::AddressTaken);
-                }
-                // Descend regardless: `&p[q]` also leaks `q` if `q` is itself a
-                // parameter reference in a leaking position.
-                walk_hir_expr(self, expr);
-            }
+            K::AddrOf(inner) => self.address_of(expr, inner),
             // The parameter ends up inside the value being built or in the place
             // assigned to.
             K::EnumCtor { .. }

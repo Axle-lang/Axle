@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A three-level hierarchy reaching a *grandparent*-typed `T | null` slot, in
 // every position where a value is stored into one: binding, argument,
 // constructor argument, setter, and a return flowing back into a binding. Each

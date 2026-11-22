@@ -285,6 +285,31 @@ fn test_decide_join_counted_and_declared_leak_answer_by_kind() {
     );
 }
 
+/// An owned value shared at a door on some paths is the frame's on the others,
+/// behind the flag; shared on every path it is the count's. A value born
+/// counted stays the count's whatever the reach.
+#[test]
+fn test_decide_into_count_on_some_paths_frame_flagged() {
+    let shared_on_some_paths = decide(&site(
+        Escape::Escapes,
+        vec![conditional(DepartureKind::IntoCount)],
+    ));
+    assert_eq!(
+        shared_on_some_paths.normal,
+        Owner::FrameFlagged { flag: FLAG }
+    );
+    let shared_always = decide(&site(
+        Escape::Escapes,
+        vec![always(DepartureKind::IntoCount)],
+    ));
+    assert_eq!(shared_always.normal, Owner::Counted);
+    let shared_later = decide(&site(
+        Escape::Escapes,
+        vec![from_statement(DepartureKind::IntoCount)],
+    ));
+    assert_eq!(shared_later.normal, Owner::Frame);
+}
+
 fn departure_kinds() -> Vec<DepartureKind<&'static str>> {
     let mut kinds = vec![
         DepartureKind::Launch,
@@ -294,6 +319,7 @@ fn departure_kinds() -> Vec<DepartureKind<&'static str>> {
         DepartureKind::HandedOn,
         DepartureKind::Dropped,
         DepartureKind::Counted,
+        DepartureKind::IntoCount,
         DepartureKind::Join { join: JOIN },
     ];
     kinds.extend(ALL_LEAKS.map(|reason| DepartureKind::Leaks { reason }));
@@ -323,7 +349,8 @@ fn arm_key(kind: &DepartureKind<&'static str>) -> String {
         | DepartureKind::Container
         | DepartureKind::Field
         | DepartureKind::HandedOn
-        | DepartureKind::Dropped => "flagged".to_string(),
+        | DepartureKind::Dropped
+        | DepartureKind::IntoCount => "flagged".to_string(),
         other => format!("{other:?}"),
     }
 }

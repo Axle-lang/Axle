@@ -9,7 +9,7 @@ store after a move or a `drop` gives a name a value nobody releases. One definit
 fresh storage and one flag per value keep the three readers that ask the question in step.
 
 **How to read it.** `drop_insertion::bindings::{fresh_storage, drop_flags, flag_candidates,
-flagged_stores, split_store, owner_set}` own the mechanism; the statements they produce are
+flagged_stores, split_store, owner_set, own_param_binding}` own the mechanism; the statements they produce are
 ordinary HIR that codegen transcribes. The user-facing `drop` and the stores that re-arm a
 release after one are in [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md).
 
@@ -52,12 +52,49 @@ names it. No reader re-matches `HirExprKind` for this question.
 
 ## Drop flags
 
-A move under a branch leaves the scope exit unable to tell which path ran. A local that owns
-fresh storage (an allocation, or a call's handed-over result) and leaves **only** as an `own` argument of a call the walk reads in place, on some paths only,
-carries a **drop flag**: a boolean local the walk mints beside the
-binding (`drop_insertion::bindings::drop_flags`, named `__moved$<id>` through
-`naming::moved_flag_temp`). The decision is sema's and the result is ordinary HIR, so codegen
-transcribes it.
+A departure under a branch leaves the scope exit unable to tell which path ran. A local that
+owns fresh storage (an allocation, a call's handed-over result, or the storage an `own`
+parameter transferred, below) and leaves **only** through
+doors the walk marks in place, on some paths only, carries a **drop flag**: a boolean local the
+walk mints beside the binding (`drop_insertion::bindings::drop_flags`, named `__moved$<id>`
+through `naming::moved_flag_temp`). The decision is sema's and the result is ordinary HIR, so
+codegen transcribes it.
+
+### The doors
+
+A **door** is an operand slot a value leaves its frame through. One table lists them,
+`drop_insertion::bindings::departure_doors` (`DepartureDoors::at`), read off the node alone:
+
+| Door (`DoorSlot`) | Where | Marked |
+|---|---|---|
+| `CallArg(i)` | argument `i` of a call that keeps it (`CallMoves::argument_holders`, sync and async) | yes |
+| `CtorArg(i)` | argument `i` of `new C(..)` the constructor parks, `C` a class a teardown releases | yes |
+| `StoredValue` | the value of a store into a field, an array slot or through a pointer | yes |
+| `EnumPayload(i)` | payload `i` of an enum constructor | yes |
+| `SharedOperand` | the operand of `share`, which becomes counted storage there | yes |
+| `LaunchedCallee`, `LaunchArg(i)` | what a `spawn` hands its task | never: the name carries no flag |
+
+A strong-refcounted constructor argument or enum payload is co-owned, not moved, and is no
+door. An operand is read through its casts and never through a block (`named_at_the_door`):
+the walk rewrites a value block before it reaches the statement holding it, so a block's tail
+is no name it can mark, and the flag declared inside the block is out of scope at the door.
+Such a departure stays a move, withheld body-wide. A `share` operand is read through every
+wrapper, as the withholding it lifts is. The planner and the walk both read this table, which is the point of it:
+
+- the planner (`bindings::moved_out` through `bindings::door_tally`, then
+  `bindings::flag_candidates`) counts each name's doors, and makes a name flaggable only when
+  every door is marked and none sits in a deferred body, a closure, an `async` block or a launch;
+  a constructor door whose object this body never tears down (`MovedOutCollector::teardown_will_run`)
+  refuses the name a flag, since the table lists the door while nothing walks through it. A
+  departure `moved_out` reads where the table lists no door for the name (a value read through a
+  block tail or `*&`) refuses it a flag too: the walk sets nothing there, so a flag would leave
+  the exit releasing what the new holder releases. The candidate scan refuses every member that
+  leaves at all and is not flaggable;
+- the walk marks every door it reaches (`Walker::flag_moves_before`, `bindings::flag_in_place`)
+  and counts it (`bindings::door_marks`). At the end of the body, a flagged name whose planned
+  doors the walk did not all reach is an internal error (`E0001`,
+  `drop_flag_door_unreached`): an unmarked door is a value its new holder and the exit both
+  release.
 
 ```
 let a = new T();        let __moved$a = false;     // right after the declaration
@@ -68,11 +105,12 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | Where | What the flag does |
 |---|---|
 | declaration | declared clear right after the `let`; the release is filed under the name's own backing: the pre-walk's withholding does not apply to a candidate |
-| a spine call of an expression statement or a block's tail that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
-| a call off the spine (a condition, `&&`, a ternary), or any call in a `let` initialiser or a `return` value | the argument `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the call is reached |
+| a door on the spine of an expression statement or a block's tail (a call, a store) | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
+| a door off the spine (a condition, `&&`, a ternary), or any door in a `let` initialiser or a `return` value | the operand `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the door is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
 | a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name then holds a value of its own. When another name still reaches the old value the store splits it instead, or the stored name parts from it (below) |
 | a store of any other value | the old value is released behind the flag the same way, then the flag is set, so the exit does not release a value another owner frees. A value that reads the name may be the old value itself, and leaves it unreleased (`Leaks { DisplacedValueShared }`) |
+| a door of a member that parts from its set's value (below) | the mark reads the member's own flag to choose which flag to set: `if (!own) { own = true; } else { shared = true; }` (`Walker::value_selected_mark`) |
 | a `drop` of the name (`Walker::free_stmt`) | the flag is set before the release the `drop` emits, and the scope-exit release is not retracted: it reads the flag |
 
 `drop_insertion::bindings::flag_candidates` reads the body before the walk. What qualifies a
@@ -80,17 +118,25 @@ binding is that it **solely owns** the storage its initialiser delivers, not how
 initialiser is spelled: a bare `new T(..)` / `new T[n]`, or a call whose callee provably hands
 its result over (`CalleeReturns::hands_over`, the proof `let m = make();` is released under).
 A call that may return an alias of an argument or of a field delivers storage someone else
-owns, so its binding is no candidate. A local qualifies when it is such a `let`, its move is conditional, never leaves except through such a call, and has
-every store as a statement of its own or a block's tail. The walk asks the same ownership
+owns, so its binding is no candidate. A local qualifies when it is such a `let`, its departure is
+conditional, it never leaves except through a marked door, and it has every store as a
+statement of its own or a block's tail. The walk asks the same ownership
 question again at the declaration (`Walker::flag_intent`), so a pre-walk answer that was too
 generous costs a withholding, never a release.
 
-A move is conditional when it sits in another block than the declaration, or off the spine of
-its statement. The spine is what runs whenever the statement runs: an expression statement or
-a block's tail, a `let` initialiser, a `return` value, through a store's value, a call's
-arguments and both operands of an arithmetic, comparison, bitwise or unary operator
-(`CallMoves::spine_moves`). `let r = eat(a);` or `return eat(a);` in the declaring block always moves `a`: no
-flag, and the declaration withholds the release, so the caller files none.
+A departure is conditional when it sits in another block than the declaration, or off the spine
+of its statement. The spine is what runs whenever the statement runs: an expression statement or
+a block's tail, a `let` initialiser, a `return` value, through a store's value and the store
+itself, a call's arguments, a constructor's arguments, an enum payload, a `share` operand, the
+future an `await` waits on, and both operands of an arithmetic, comparison, bitwise or unary
+operator (`DepartureDoors::on_spine`). `let r = eat(a);`, `let h = new Holder(a);` or
+`return await take(a);` in the declaring block always moves `a`: no flag, and the declaration
+withholds the release, so the caller files none.
+
+A loop body is another block, so `refill`, which parks `buf` in an object each turn and then
+refills it, flags `buf`: the store into the object's field sets the flag, the refill releases
+the value it displaces behind it (nothing, since the object took it) and clears it, and the exit
+releases the last buffer.
 
 A flag belongs to a **value**, the ledger backing it was minted for, not to a name:
 `DropFlags` keys it by `BackingId`, and a name reads the flag of the backing it reaches at that
@@ -102,7 +148,7 @@ declaration joins the owner's backing (`ReleaseLedger::alias`), so it reads the 
 **One flag for the value**, set by the move of any name that reaches it, read by the one
 release the ledger files for the backing. The pre-walk groups such names into an `OwnerSet`
 only to prove the conditions below; the set carries no identity. It is a candidate only when
-every departure of every member is a statement-spine call and every store into a member is one
+every departure of every member is a marked door and every store into a member is one
 the walk can order: statements of the owner's own block (a split, below), or the stores of a
 member that parts from the value (further below). A chain `let c = b;` is the same set.
 
@@ -164,18 +210,43 @@ if (!__moved$a)  { release(held); }              // the shared value, under its 
 | the member's declaration | declares the member's own flag, set: the name holds no value of its own |
 | each store into the member | releases the previous value behind the own flag (nothing on the paths that never stored), moves the name to a fresh backing that answers to the own flag, files its release in the member's block, and clears the flag |
 | a move of another member | sets the shared value's flag, which guards `held` |
+| a move of the member itself | sets the flag of the value it holds, chosen at run time by the own flag (below) |
 
-The member parts only when nothing it does depends on which value it holds:
+Which value the member holds when it leaves is a fact of the path, so the mark at its door reads
+the member's own flag to choose:
+
+```
+if (!__moved$a2) { __moved$a2 = true; } else { __moved$a = true; }
+eat(a);
+```
+
+The own flag is clear exactly when the member holds a value of its own that has not left: a store
+clears it, a departure sets it, and the ownership flow check (E0501, E0505) refuses a read of the
+member between a departure and the next store. A clear own flag at a door therefore means the
+member's own value leaves, and a set one that the shared value does. A hole in that check would let
+a door read a member that holds nothing; the mark would then set the shared flag, and the shared
+value would leak. The mark's sets go through `Walker::flag_assignment`, so the shared flag is a
+`LocalRole::DropFlag` from then on.
+
+The member parts only when every release reads the flag of the value it frees:
 
 | Condition | Why |
 |---|---|
-| the member never leaves: no move, no `drop`, no other departure | a move after the branch would set the flag of the value it holds on one path and not the other |
+| the member leaves only through doors the walk marks, never by a `drop` | a `drop` withdraws the release it reaches, which is one value's on one path and the other's on the other |
+| a member that leaves is not read by a returned value other than a primitive, nor by a thrown value | `Walker::handle_return` may emit the exit's releases before such a value is evaluated, so its door's mark would run after the release of `held` it decides; a primitive value is evaluated first, and a block's tail always is |
 | no exit value that may name storage mentions a member of the set | the exit keeps a name, and on one path the name is the value `held` releases |
 | every alias is a `let` of the owner's block written before the first store | a copy made after it, or made again by a loop, could name either value |
 | every store delivers storage this body owns, and the set has no join | the own flag states only "a value of its own", which a foreign value or a join is not |
 | the type is not an array whose slots own storage | `held` is not the proven owner of the slots |
 
 A member that fails one keeps the set unflagged, and its stores leak.
+
+In an `async fn` a member stored into in the owner's own block parts too, where any other body
+splits the value (`Scan::with_parted`, `ReleaseSlot::StaysPut`). A cancel's teardown names one
+frame slot per value; the split hands the old value's release from the name's slot to the
+snapshot's at the store, so a cancel before the store finds a slot the descriptor cannot list,
+while parting hands the release to `held` at the declaration, before any suspension. A member
+parting refuses keeps the split.
 
 The flag is declared beside the owner, so every member must be declared in the owner's block or
 inside it. A value block hides the other direction: `let words = ["ab", "cd"];` lowers to
@@ -241,24 +312,70 @@ What still leaks, never frees twice:
 
 - a name that is not a candidate (the list above): the value leaks on the path that did not
   move it;
-- a call argument that raises before the callee is entered: the flag is already set, so the
-  name's value leaks on that path;
+- an operand that raises before its door takes it (a later argument of the same call, a
+  constructor that raises after parking the argument, whose unwind releases the fields it
+  wrote): the flag is already set, so the name's value leaks on that path, or is released by
+  the object;
+- a name leaving through a launch, or through a door inside a deferred body, a closure or an
+  `async` block: it carries no flag and keeps the body-wide withholding;
+- an `own` parameter also handed on by a position that is no marked door (a `return`, a
+  `throw`, a capture, `&p`, a launch), written by the body, of an `async fn`, or an array whose
+  slots own storage: it keeps the body-wide withholding (below);
 - a store of a value this body does not own into a name no other name shares: the displaced
   value leaks;
-- a member stored into under a branch or in a loop that also leaves, that an exit value names,
-  that a later copy names, or whose slots own storage: the set keeps no flag;
+- a member stored into under a branch or in a loop that is dropped, that leaves inside a value
+  the exit's releases may run ahead of, that an exit value naming storage names, that a later copy
+  names, or whose slots own storage: the set keeps no flag;
 - the slots of an owning-element array a split hands to its snapshot: the snapshot is not the
   proven sole owner of the slots, so its release frees the buffer and leaves them.
+
+### An `own` parameter handed on along some paths
+
+`fn f(own a : Node, c : i32) { if (c > 5) { return eat(a); } return 0; }` owes `a` on the path
+that skips `eat`. A flag belongs to a local and is planned over the untouched body, while the
+entry binding a claimed parameter is released through is written later (`Walker::enter_body`). So
+`drop_insertion::bindings::own_param_binding` binds such a parameter first, right after the
+declarations are folded and before any per-body fact is read:
+
+```
+let __owned_a = a;                         // LocalRole::TransferredParam
+if (c > 5) { return eat(__owned_a); }
+```
+
+The binding is then an ordinary flagged local: the candidate scan reads its role as owned storage,
+`Walker::flag_intent` mints its flag (`Walker::adopted_params` answers for the transfer), and
+`Walker::adopt_bound_params` files the transfer against the parameter's backing instead of
+minting a second binding.
+
+A parameter is bound only when every position that hands it on is a door the walk marks, which is
+asked of a copy of the body: bound there, every door of the binding must be one the walk marks
+(`MovedLocals::flaggable`), and with those doors taken out the capture walk
+(`captured_params_policy`) must no longer find the parameter handed on. Any other position the
+capture walk lists keeps the withholding, which leaks and never frees twice. An element or field
+address (`&a.f`, `&xs[i]`) is not such a position: under this pass's policy it is a read of its
+place, followed by the binding's release like a local's. The binding is
+written for a dynamic array whose slots own no storage or an owned object, never written by the
+body, outside a receiver and an `async fn`.
 
 A binding of an `async fn` is planned like any other. The flag is a body local, so the
 frame rewrite (`async_lowering`) gives it a field beside the binding: it survives a suspension, and
 every guard that reads it, in the statement stream or on an unwind edge, addresses that field.
 
-A flag every set of which is written right before the statement the value leaves at (a move into a
-callee, a `drop`) is stamped `LocalRole::DepartureFlag`; any other set (a name given a value it does
+A flag every set of which is written right before the statement the value leaves at (a door, a
+`drop`) is stamped `LocalRole::DepartureFlag`; any other set (a name given a value it does
 not own, a `finally` drop settled ahead of the `try`) stamps it `LocalRole::DropFlag`. The coroutine
 teardown clears a departure flag's slots where it is set, so the release it guards stays on the
 descriptor; the rules are in [`../../../concurrency/async-world.md`](../../../concurrency/async-world.md).
+
+### A field a struct literal carried
+
+A flag can stand for a field rather than a name. A struct literal that carries a field for its own
+owner empties it before the struct's destructor runs, and a later store of a fresh object into that
+field takes it over. `walk::carried_fields` declares the field's flag set with the struct, clears it
+after a store that takes the field over, sets it after any other store, and reads it at each exit
+before emptying the field. Declared set, the flag is a `LocalRole::DropFlag`, and it guards a store
+of `null`, never a release. The table of cases is in
+[`aggregates.md`](../../../memory/ownership/aggregates.md#who-releases-the-value).
 
 ## See also
 

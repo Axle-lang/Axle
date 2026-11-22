@@ -19,9 +19,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::visitor::HirVisit;
+use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, TypeId};
+
 use super::call_moves::CallMoves;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId};
+use super::departure_doors::DepartureDoors;
+use super::door_tally::{DoorReach, DoorTally, ObjectTeardown};
+
+mod walk;
 
 /// The locals a body gives away, split by how they leave.
 #[derive(Debug, Default)]
@@ -35,11 +40,17 @@ pub(in super::super) struct MovedLocals {
     /// afterwards can be given its release back (`bindings::hand_release`);
     /// a departure the walk cannot see would release that value twice.
     pub(in super::super) rebindable: HashSet<LocalId>,
-    /// The locals of [`Self::all`] that leave **only** as a call argument, each
-    /// in code the walk reads in place: on a spine or off it, but never inside
-    /// a deferred body. A drop flag can mark every such departure where it
-    /// happens (`bindings::flag_in_place`).
+    /// The locals that leave **only** through doors the walk can mark
+    /// (`bindings::departure_doors`), each in code the walk reads in place: on
+    /// a spine or off it, but never inside a deferred body, a closure, an
+    /// `async` block or a launch. A drop flag can mark every such departure
+    /// where it happens (`bindings::flag_in_place`). A `share` operand is one
+    /// of these doors though its name is not in [`Self::all`]: the transition
+    /// withholds it, and a flag answers for that too.
     pub(in super::super) flaggable: HashSet<LocalId>,
+    /// How many doors each name leaves by: the departures the walk must reach
+    /// for a name it flags.
+    pub(in super::super) doors: HashMap<LocalId, usize>,
 }
 
 /// Collect every local that is *moved out* of its scope — passed to an
@@ -57,17 +68,25 @@ pub(in super::super) struct MovedLocals {
 /// conservatively treated as a move, which at worst leaks (memory-safe).
 pub(in super::super) fn collect_moved_out(
     body: &HirBlock,
-    calls: CallMoves<'_>,
-    teardown: TeardownFacts<'_>,
+    doors: DepartureDoors<'_>,
+    rebound_locals: &HashSet<LocalId>,
 ) -> MovedLocals {
+    let teardown = TeardownFacts {
+        destructors: doors.destructors,
+        rebound_locals,
+    };
     let mut v = MovedOutCollector {
         moved: HashSet::new(),
         moved_beyond_calls: HashSet::new(),
         call_departures: HashMap::new(),
-        seen_call_departures: HashMap::new(),
         spine_departures: HashMap::new(),
+        doors_left_by: DoorTally::default(),
+        doors_here: HashSet::new(),
+        unlisted: HashSet::new(),
         unseen_depth: 0,
-        calls,
+        opaque_depth: 0,
+        calls: doors.calls,
+        doors,
         teardown,
         declaring: None,
     };
@@ -79,14 +98,14 @@ pub(in super::super) fn collect_moved_out(
 /// read from the same tables `release::lookup::stack_dtor_class` reads so the move
 /// set and the teardown registration cannot disagree.
 #[derive(Clone, Copy)]
-pub(in super::super) struct TeardownFacts<'a> {
+struct TeardownFacts<'a> {
     /// Classes that have a destructor registered. A class without one releases
     /// no field, so nothing takes over an argument parked in it.
-    pub(in super::super) destructors: &'a HashSet<TypeId>,
+    destructors: &'a HashSet<TypeId>,
     /// Locals the body writes after their declaration. A teardown is
     /// registered against the *local*, and `classify` withholds it for a
     /// rebound one — so nothing releases what that object holds either.
-    pub(in super::super) rebound_locals: &'a HashSet<LocalId>,
+    rebound_locals: &'a HashSet<LocalId>,
 }
 
 struct MovedOutCollector<'a> {
@@ -95,15 +114,27 @@ struct MovedOutCollector<'a> {
     moved_beyond_calls: HashSet<LocalId>,
     /// How many call-argument departures each local has in the whole body.
     call_departures: HashMap<LocalId, usize>,
-    /// How many of those sit outside every deferred body.
-    seen_call_departures: HashMap<LocalId, usize>,
     /// How many of those sit on the spine of a statement the walk reads.
     spine_departures: HashMap<LocalId, usize>,
+    /// The doors each local leaves by, as the walk will mark them.
+    doors_left_by: DoorTally,
+    /// The locals the door table lists at the node being closed.
+    doors_here: HashSet<LocalId>,
+    /// The locals that leave somewhere the door table lists no door: read
+    /// through a block, an `&` or a `*` the table does not peel. The walk
+    /// sets no flag there, so such a name carries none.
+    unlisted: HashSet<LocalId>,
     /// How deep the visit is inside a statement the drop-insertion walk does
     /// not read in place (a deferred one, scheduled onto the exits instead): a
     /// departure there is counted but never on a spine.
     unseen_depth: usize,
+    /// How deep the visit is inside an expression whose body runs apart from
+    /// the statement holding it (a closure, an `async` block, a launch), where
+    /// no mark of this frame can stand before a door.
+    opaque_depth: usize,
     calls: CallMoves<'a>,
+    /// The doors a drop flag is planned and marked from.
+    doors: DepartureDoors<'a>,
     teardown: TeardownFacts<'a>,
     /// The local this allocation is being bound to, when the site is a
     /// declaration's initialiser.
@@ -111,28 +142,63 @@ struct MovedOutCollector<'a> {
 }
 
 impl MovedOutCollector<'_> {
-    /// Close the visit: the moved set, and the part of it only calls move.
+    /// Close the visit: the moved set, the part of it only calls on a spine
+    /// move, and the names every door of which the walk marks.
     fn finish(self) -> MovedLocals {
-        let only_by_calls = |counted: &HashMap<LocalId, usize>| -> HashSet<LocalId> {
-            self.moved
-                .iter()
-                .copied()
-                .filter(|local| !self.moved_beyond_calls.contains(local))
-                .filter(|local| self.call_departures.get(local) == counted.get(local))
-                .collect()
-        };
-        let rebindable = only_by_calls(&self.spine_departures);
-        let flaggable = only_by_calls(&self.seen_call_departures);
+        let rebindable = self
+            .moved
+            .iter()
+            .copied()
+            .filter(|local| !self.moved_beyond_calls.contains(local))
+            .filter(|local| self.call_departures.get(local) == self.spine_departures.get(local))
+            .collect();
+        let flaggable = self
+            .doors_left_by
+            .flaggable()
+            .into_iter()
+            .filter(|local| !self.unlisted.contains(local))
+            .collect();
         MovedLocals {
+            flaggable,
+            doors: self.doors_left_by.into_counts(),
             all: self.moved,
             rebindable,
-            flaggable,
+        }
+    }
+
+    /// Count the doors at `node`, read from the one table the walk marks from.
+    ///
+    /// A constructor whose object this body never tears down takes nothing
+    /// over ([`Self::teardown_will_run`]), so its arguments do not leave; the
+    /// table, which reads the node alone, still lists them, and a flag on such
+    /// a name would be set at a door nothing walks through. The name is refused
+    /// a flag instead.
+    fn count_doors(&mut self, node: &HirExpr) {
+        let object = match node.allocation_ctor_type() {
+            Some(class) if !self.teardown_will_run(class) => ObjectTeardown::Never,
+            Some(_) | None => ObjectTeardown::Runs,
+        };
+        let reach = match (self.unseen_depth, self.opaque_depth) {
+            (0, 0) => DoorReach::Marked,
+            _ => DoorReach::Unmarked,
+        };
+        let doors = self.doors.at(node);
+        self.doors_here = doors.iter().map(|door| door.local).collect();
+        self.doors_left_by.note(doors, object, reach);
+    }
+
+    /// Record that `local` leaves at the node being closed, and refuse it a
+    /// flag when the door table lists no door for it there.
+    fn note_departure(&mut self, local: LocalId) {
+        self.moved.insert(local);
+        if !self.doors_here.contains(&local) {
+            self.unlisted.insert(local);
         }
     }
 
     /// Record a departure that is not a call argument.
     fn move_beyond_calls(&mut self, local: LocalId) {
-        self.moved.insert(local);
+        self.note_departure(local);
         self.moved_beyond_calls.insert(local);
     }
 
@@ -198,207 +264,6 @@ impl MovedOutCollector<'_> {
     }
 }
 
-impl HirVisit for MovedOutCollector<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            let outer = self.declaring.replace(d.local);
-            walk_hir_stmt(self, stmt);
-            self.declaring = outer;
-            return;
-        }
-        if let HirStmtKind::Expression(expr) = &stmt.kind {
-            self.count_spine(expr);
-        }
-        // A deferred statement is scheduled onto the exits, not walked where it
-        // is written.
-        let deferred = matches!(stmt.kind, HirStmtKind::Defer(_));
-        if deferred {
-            self.unseen_depth += 1;
-        }
-        walk_hir_stmt(self, stmt);
-        if deferred {
-            self.unseen_depth -= 1;
-        }
-    }
-
-    /// A block's tail is a statement the walk reads too: a store parked there is
-    /// lifted into the statement list, and any other tail is noted in place.
-    fn visit_block(&mut self, block: &HirBlock) {
-        if let Some(result) = &block.result {
-            self.count_spine(result);
-        }
-        walk_hir_block(self, block);
-    }
-
-    /// Rebinding a local (`h = new Holder(..)`) allocates into the same slot a
-    /// declaration would, so the site must answer the teardown question about
-    /// that local too. Mirrors [`Self::visit_stmt`]; the default `visit_expr`
-    /// contract (walk, then fire the post hook) is reproduced by hand because
-    /// overriding it takes ownership of both halves.
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Assign(a) = &expr.kind {
-            if let HirLValue::Local(id) = &a.target {
-                let outer = self.declaring.replace(*id);
-                walk_hir_expr(self, expr);
-                self.declaring = outer;
-                self.visit_expr_post(expr);
-                return;
-            }
-        }
-        walk_hir_expr(self, expr);
-        self.visit_expr_post(expr);
-    }
-
-    fn visit_expr_post(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Prefetch(_) => {}
-            HirExprKind::Call(_) => {
-                for id in self.calls.moved_arguments(expr) {
-                    self.moved.insert(id);
-                    *self.call_departures.entry(id).or_default() += 1;
-                    if self.unseen_depth == 0 {
-                        *self.seen_call_departures.entry(id).or_default() += 1;
-                    }
-                }
-            }
-
-            // `new Class(args)` at any tier: a value parameter parked in a field
-            // outlives the call, so a scope-exit free of the source would
-            // double-free — the `own`-argument rule, independent of where the
-            // object lives.
-            HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::ArenaAlloc(_) => self.note_ctor_args(expr),
-
-            // An argument handed to the task (or left open for it) is the
-            // worker's to release; codegen reads the same stamp.
-            HirExprKind::Spawn(spawn) => {
-                if let HirExprKind::Local(id) = spawn.call.kind {
-                    self.move_beyond_calls(id);
-                }
-                for (index, arg) in spawn.launch_args().iter().enumerate() {
-                    let handover = spawn.arg_handover(index);
-                    if let HirExprKind::Local(id) = arg.kind {
-                        if handover.frame_gives_up() {
-                            self.move_beyond_calls(id);
-                        }
-                    }
-                }
-            }
-
-            // A local moved into an enum payload is owned by the enum value and
-            // released by its `DropEnumPayload`; the escape pass keeps it
-            // heap-resident, so a scope-exit free of the source would
-            // double-free.
-            //
-            // Exception — a strong-refcounted (`Shared`) payload is co-owned,
-            // not moved: `refcount_balance` raises an inc at this `EnumCtor` and
-            // the source keeps its dec, balanced against the enum's
-            // `DropEnumPayload`; marking it moved leaks.
-            HirExprKind::EnumCtor { payload, .. } => {
-                for arg in payload {
-                    if let HirExprKind::Local(id) = arg.kind {
-                        if !arg.ty.is_strong_refcounted() {
-                            self.move_beyond_calls(id);
-                        }
-                    }
-                }
-            }
-
-            // A local stored into a place that outlives the binding (a field,
-            // an array slot, through a pointer) is owned by that location; the
-            // escape pass keeps it heap-resident, so a scope-exit free here too
-            // would double-free.
-            HirExprKind::Assign(a)
-                if matches!(
-                    a.target,
-                    HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-                ) =>
-            {
-                // Seen through the wrappers that name the same storage: a buffer
-                // stored into a `T | null` field arrives as `a as T | null`, and
-                // reading only a bare local left the scope releasing storage the
-                // field's owner releases too.
-                if let Some(id) = a.value.peel_to_local() {
-                    self.move_beyond_calls(id);
-                }
-            }
-
-            // Not an ownership-transferring position for a source local, so a
-            // scope-exit free stays correct. Enumerated (not `_`) so a new
-            // variant that moves a local outliving its binding breaks this
-            // match.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::NewArray(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            // A `Closure` literal copies its scalar captures into a fresh
-            // environment rather than adopting a source local's storage;
-            // `EnvCapture` reads the env in a hoisted body. Neither moves a
-            // source local out of this scope.
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => {}
-        }
-    }
-}
-
 #[cfg(test)]
 mod support {
     use axle_hir::{HirFunction, HirProgram};
@@ -421,6 +286,9 @@ mod support {
 
 #[cfg(test)]
 mod ctor_arg_tests {
+    use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt};
+    use axle_hir::{HirStmt, HirStmtKind};
+
     use super::support::moved_out_of;
     use super::*;
     use crate::tests;
@@ -586,6 +454,7 @@ fn main() : i32 {
 #[cfg(test)]
 mod call_site_tests {
     use super::support::{moved_locals_of, moved_out_of};
+    use crate::hir_passes::memory::drop_insertion::test_support::flagged_names;
     use crate::tests;
 
     /// The names of the locals of `function` in `source` that the move collector
@@ -685,6 +554,50 @@ fn park(mut s : Keeper) : i64 {{
 "
         );
         assert!(rebindable_names(&source, "park").is_empty());
+    }
+
+    /// The names of the locals of `function` in `source` the pass flagged.
+    fn flagged_names_in(source: &str, function: &str) -> Vec<String> {
+        let program = tests::analyze_code_uninlined(source);
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture declares the function");
+        flagged_names(f)
+    }
+
+    /// A store into a field is a door the walk marks like a call argument:
+    /// a name parked in a field under a branch can carry a flag. A door in a
+    /// deferred body is one the walk never reads in place, so it cannot.
+    #[test]
+    fn test_collect_moved_out_a_local_parked_in_a_field_under_a_branch_is_flaggable() {
+        let keeper = "class Keeper {
+    pub(file) data : i64[] | null;
+
+    constructor() {}
+}
+";
+        let parked = format!(
+            "{keeper}fn park(mut s : Keeper, n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 6;
+    if (n > 0) {{ s.data = a; }}
+    return 0;
+}}
+"
+        );
+        assert_eq!(flagged_names_in(&parked, "park"), vec!["a".to_string()]);
+        let deferred = format!(
+            "{OWN_SINK}fn park(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 6;
+    defer {{ sink(a); }}
+    return 0;
+}}
+"
+        );
+        assert!(flagged_names_in(&deferred, "park").is_empty());
     }
 
     /// An `own` parameter takes the buffer its caller passed, so the caller's

@@ -6,7 +6,7 @@ use axle_hir::{naming, LocalId};
 
 use super::{flag_candidates, Departures};
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
-use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;
+use crate::hir_passes::memory::drop_insertion::test_support::{flagged_names, with_program_tables};
 use crate::tests;
 
 /// The callee every case hands its argument to.
@@ -30,7 +30,12 @@ fn candidate_names(source: &str) -> Vec<String> {
             all: &moved.all,
             flaggable: &moved.flaggable,
         };
-        flag_candidates(f, tables.call_moves(), tables.callee_returns(), departures)
+        flag_candidates(
+            f,
+            tables.departure_doors(),
+            tables.callee_returns(),
+            departures,
+        )
     });
     let members: HashSet<LocalId> = found.iter().flat_map(OwnerSet::members).collect();
     f.locals
@@ -39,6 +44,21 @@ fn candidate_names(source: &str) -> Vec<String> {
         .filter(|local| !naming::is_compiler_temporary(&local.name))
         .map(|local| local.name.clone())
         .collect()
+}
+
+/// The names of the locals of `caller` the pass gave a flag.
+///
+/// A move off the spine is marked by wrapping the door's operand, so the body
+/// the pass left no longer names the local at that door: the scan, which reads
+/// the body as it enters the pass, is asked through the flag it decided.
+fn flagged_caller_names(source: &str) -> Vec<String> {
+    let program = tests::analyze_code_uninlined(source);
+    let caller = program
+        .functions
+        .iter()
+        .find(|f| f.name == "caller")
+        .expect("the fixture declares `caller`");
+    flagged_names(caller)
 }
 
 /// A move in a branch of the declaring block is conditional: the case a flag
@@ -134,7 +154,7 @@ fn caller(n : i64) : i64 {{
 }}
 "
     );
-    assert_eq!(candidate_names(&source), vec!["a".to_string()]);
+    assert_eq!(flagged_caller_names(&source), vec!["a".to_string()]);
 }
 
 /// A call whose callee returns a fresh array is storage the body solely

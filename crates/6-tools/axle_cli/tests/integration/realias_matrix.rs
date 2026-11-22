@@ -232,13 +232,12 @@ fn main() : i32 {
 
 /// A reassignment over an array whose elements are themselves buffers.
 ///
-/// A `T[][]` is the one owning-element shape where the outer buffer does **not**
-/// release its elements: an inner pointer may be aliased, borrowed or owned
-/// elsewhere, so they are the author's to free — the contract
-/// `memory/array_of_arrays_inner_buffers_freed_once.axle` states and depends on.
-/// So the inner buffers are freed here by hand, which is what the language asks
-/// for, and the case is then exact: six allocations, six releases, across a
-/// store that moves one of the two outer names.
+/// The outer buffer releases its inner ones only when the element proof shows
+/// it is the one route to them, and `a = c` re-binds a name to storage that
+/// proof never examined: neither outer array is proven, and the inner buffers
+/// stay the author's to free. So they are freed here by hand, and the case is
+/// then exact: six allocations, six releases, across a store that moves one of
+/// the two outer names.
 ///
 /// Both halves are load-bearing. The outer buffers must keep one releaser each
 /// across the store, and the by-hand releases of the inner ones must survive it
@@ -270,6 +269,27 @@ fn main() : i32 {
 "#,
         "realias_array_of_arrays",
         6,
+    );
+}
+
+/// The same array of arrays with no reassignment and no hand release: every
+/// slot is filled with a fresh buffer and only read or written through, so the
+/// outer buffer is proven the one route to its inner ones and its teardown
+/// releases them — three allocations, three releases.
+#[test]
+fn test_array_of_arrays_owned_by_its_outer_buffer_releases_every_inner_one() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    let mut a : i32[][] = new i32[][2];
+    a[0] = new i32[4];
+    a[1] = new i32[4];
+    a[0][0] = 1;
+    return a[0][0] - 1;
+}
+"#,
+        "array_of_arrays_owned_by_its_outer",
+        3,
     );
 }
 

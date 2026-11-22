@@ -1,20 +1,20 @@
 //! The one walk over the untouched body that gathers, per local, what the
 //! drop-flag clauses read, and the verdict that reads it.
 //!
-//! Entry: the body, with the call-move reading. Exit: the owner sets every
-//! clause accepts.
+//! Entry: the body, with the door table the walk marks from. Exit: the owner
+//! sets every clause accepts.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    HirVariableDecl, LocalId,
+    HirVariableDecl, LocalId, LocalRole,
 };
 
 use super::joins::{CopyStore, StatementCopy};
-use super::parted::PartingFacts;
-use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
+use super::parted::{PartingFacts, ReleaseSlot, ValueExit};
+use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
 use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -24,21 +24,26 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeRe
 pub(in crate::hir_passes::memory::drop_insertion) struct Departures<'a> {
     /// Every local some departure takes out of its scope.
     pub(in crate::hir_passes::memory::drop_insertion) all: &'a HashSet<LocalId>,
-    /// The locals that leave only as a call argument, in code the walk reads in
-    /// place (`bindings::moved_out::MovedLocals::flaggable`).
+    /// The locals that leave only through doors the walk marks, in code it
+    /// reads in place (`bindings::moved_out::MovedLocals::flaggable`).
     pub(in crate::hir_passes::memory::drop_insertion) flaggable: &'a HashSet<LocalId>,
 }
 
 /// The owner sets of `f`'s body a drop flag can serve.
 pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
     f: &HirFunction,
-    calls: CallMoves<'_>,
+    doors: DepartureDoors<'_>,
     results: CalleeReturns<'_>,
     departures: Departures<'_>,
 ) -> Vec<OwnerSet> {
     let mut scan = Scan {
-        calls,
+        doors,
         results,
+        transferred: f.locals_stamped(|local| local.role == LocalRole::TransferredParam),
+        release_slot: match f.is_async {
+            true => ReleaseSlot::StaysPut,
+            false => ReleaseSlot::MayMove,
+        },
         depth: 0,
         declared_at: HashMap::new(),
         acquired: Vec::new(),
@@ -47,7 +52,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         moved_at: HashMap::new(),
         dropped_at: HashMap::new(),
         spine_moves: HashMap::new(),
-        call_moves_anywhere: HashMap::new(),
+        moves_anywhere: HashMap::new(),
         entangled: HashSet::new(),
         copy_stores: Vec::new(),
         statement_copies: Vec::new(),
@@ -62,10 +67,19 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
 
 /// What one walk over the body gathers, per local.
 pub(super) struct Scan<'a> {
-    pub(super) calls: CallMoves<'a>,
+    /// The doors a local leaves by, read as the walk marks them.
+    pub(super) doors: DepartureDoors<'a>,
     /// What a callee leaves the caller: whether a call's result is storage the
     /// binding solely owns.
     pub(super) results: CalleeReturns<'a>,
+    /// The bindings of `own` parameters handed on along some paths only
+    /// (`bindings::own_param_binding`): storage the caller transferred, which
+    /// the binding releases as it would an allocation of its own.
+    pub(super) transferred: HashSet<LocalId>,
+    /// Whether a value's release may move between names, which decides
+    /// whether a member stored in the owner's block splits the value or parts
+    /// from it.
+    pub(super) release_slot: ReleaseSlot,
     /// How many blocks deep the visit is; the body is the first.
     pub(super) depth: usize,
     /// The block depth each `let` was written at.
@@ -78,15 +92,15 @@ pub(super) struct Scan<'a> {
     /// The locals a `for` header declares: a join never covers one, since the
     /// header's binding lives across the iterations the store sits in.
     pub(super) loop_inits: HashSet<LocalId>,
-    /// The block depths a call on a statement's spine moves each local from.
+    /// The block depths a door on a statement's spine moves each local from.
     pub(super) moved_at: HashMap<LocalId, HashSet<usize>>,
     /// The block depths a `drop` of each local is written at.
     pub(super) dropped_at: HashMap<LocalId, HashSet<usize>>,
-    /// How many spine calls move each local.
+    /// How many spine doors move each local.
     pub(super) spine_moves: HashMap<LocalId, usize>,
-    /// How many calls anywhere move each local: more than on the spine is a
-    /// move under a condition, a short-circuit or an initialiser.
-    pub(super) call_moves_anywhere: HashMap<LocalId, usize>,
+    /// How many doors anywhere move each local: more than on the spine is a
+    /// move under a condition or a short-circuit.
+    pub(super) moves_anywhere: HashMap<LocalId, usize>,
     /// The locals moved by the statement that also stores into them.
     pub(super) entangled: HashSet<LocalId>,
     /// Every store of a name into a local, wherever it sits.
@@ -191,7 +205,7 @@ impl Scan<'_> {
                 && !self.entangled.contains(&member)
                 && !entangled_by_copies.contains(&member)
                 && self.stores.get(&member) == self.statement_stores.get(&member)
-                && (!departures.all.contains(&member) || departures.flaggable.contains(&member))
+                && self.leaves_only_through_marked_doors(member, departures)
                 && (!set.has_aliases()
                     || set.joined.contains(&member)
                     || self.store_splits_the_value(member, *owner_depth)
@@ -201,7 +215,7 @@ impl Scan<'_> {
             depths.is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
         };
         let moved_somewhere_else = set.members().any(|member| {
-            let off_spine = self.call_moves_anywhere.get(&member) != self.spine_moves.get(&member);
+            let off_spine = self.moves_anywhere.get(&member) != self.spine_moves.get(&member);
             off_spine
                 || leaves_at_another_depth(self.moved_at.get(&member))
                 || leaves_at_another_depth(self.dropped_at.get(&member))
@@ -211,6 +225,26 @@ impl Scan<'_> {
         every_member_is_sound
             && self.drops_leave_the_set_alone(set)
             && (moved_somewhere_else || judged_by_the_set_it_joins || a_store_parts_the_names)
+    }
+
+    /// `true` when `member` never leaves, or leaves only through doors the walk
+    /// marks.
+    ///
+    /// Asked of the doors this scan counted as well as of the moves the
+    /// collector recorded: the table lists a door off the node alone, so a
+    /// constructor argument whose object is never torn down is a door here and
+    /// no move there. The collector refuses such a name a flag, and the scan
+    /// must too, or the walk sets a flag at a door nothing walks through.
+    fn leaves_only_through_marked_doors(
+        &self,
+        member: LocalId,
+        departures: Departures<'_>,
+    ) -> bool {
+        let leaves = departures.all.contains(&member) || self.moves_anywhere.contains_key(&member);
+        match leaves {
+            true => departures.flaggable.contains(&member),
+            false => true,
+        }
     }
 
     /// `true` when no store into `member` displaces a value the rest of its set
@@ -255,7 +289,7 @@ impl Scan<'_> {
         let Some(init) = &decl.init else {
             return;
         };
-        if self.delivers_owned_storage(init) {
+        if self.delivers_owned_storage(init) || self.transferred.contains(&decl.local) {
             self.acquired.push(decl.local);
         }
         if let Some(source) = self.results.local_named_by(init) {
@@ -316,9 +350,14 @@ impl Scan<'_> {
     /// statement holding it runs: an expression statement, a block's tail, a
     /// `let` initialiser or a `return` value. A move there is unconditional at
     /// its depth; counting it off the spine would flag a value that always
-    /// leaves, and file a caller release the callee already owns.
+    /// leaves, and file a caller release the new holder already owns.
     fn note_spine_moves(&mut self, expr: &HirExpr) -> Vec<LocalId> {
-        let moved = self.calls.spine_moves(expr);
+        let moved: Vec<LocalId> = self
+            .doors
+            .on_spine(expr)
+            .into_iter()
+            .map(|door| door.local)
+            .collect();
         for local in &moved {
             self.moved_at.entry(*local).or_default().insert(self.depth);
             *self.spine_moves.entry(*local).or_default() += 1;
@@ -355,6 +394,11 @@ impl HirVisit for Scan<'_> {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.note_spine_moves(value);
             self.parting.note_exit_value(value);
+            self.parting.note_value_leaving_by(value, ValueExit::Return);
+        }
+        if let HirStmtKind::Throw(thrown) = &stmt.kind {
+            self.parting
+                .note_value_leaving_by(&thrown.value, ValueExit::Throw);
         }
         walk_hir_stmt(self, stmt);
     }
@@ -372,8 +416,8 @@ impl HirVisit for Scan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        for local in self.calls.moved_arguments(expr) {
-            *self.call_moves_anywhere.entry(local).or_default() += 1;
+        for door in self.doors.at(expr) {
+            *self.moves_anywhere.entry(door.local).or_default() += 1;
         }
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(target) = &assign.target {

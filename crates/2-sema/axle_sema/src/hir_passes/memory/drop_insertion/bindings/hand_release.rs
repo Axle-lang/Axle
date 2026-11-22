@@ -159,7 +159,7 @@ impl Walker<'_> {
     /// snapshot is taken, so a raise in the call never releases a value the
     /// callee took.
     pub(in super::super) fn note_own_moves(&mut self, expr: &HirExpr) {
-        for local in self.call_moves.spine_moves(expr) {
+        for local in self.tables.call_moves().spine_moves(expr) {
             // A flagged name is answered by its flag, whichever path moved it.
             if !self.rebindable_moves.contains(&local) || self.flag_of(local).is_some() {
                 continue;

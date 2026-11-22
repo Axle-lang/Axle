@@ -52,6 +52,11 @@ impl OwnershipFacts {
     /// after the stamp, a slot with no body). An argument holding no pointer is
     /// never one.
     ///
+    /// The one argument a precise verdict names is followed down a chain of
+    /// such calls (`whole_value`): `b.setEnv(k, v).setDirectory(d)`
+    /// names `b`, not the inner call, so a binding of the chain joins `b`
+    /// rather than reading as a second owner of it.
+    ///
     /// The one answer the escape walk, the release side and the naming of
     /// owned argument temporaries read, so a result one of them follows back to
     /// an argument the others cannot read as unrelated. Listing too many costs
@@ -73,7 +78,7 @@ impl OwnershipFacts {
         let named: Vec<&HirExpr> = match self.result_alias(&call.target) {
             ResultAlias::NoInput => Vec::new(),
             ResultAlias::Input { index } => match call.args.get(index) {
-                Some(arg) => vec![arg],
+                Some(arg) => vec![self.whole_value(arg)],
                 None => call.args.iter().collect(),
             },
             ResultAlias::AnyInput | ResultAlias::Unread => call.args.iter().collect(),
@@ -92,6 +97,26 @@ impl OwnershipFacts {
             return false;
         };
         !self.arguments_named_by_result(call, &value.ty).is_empty()
+    }
+
+    /// The expression `value` is, whole: `value` itself, or — while it is a
+    /// call whose result is exactly one of its arguments — that argument.
+    ///
+    /// Each step descends into a sub-expression, so the walk ends. A call
+    /// whose result is anything less than one argument whole stops it: that
+    /// call is what the value is.
+    fn whole_value<'e>(&self, value: &'e HirExpr) -> &'e HirExpr {
+        let mut current = value;
+        while let HirExprKind::Call(call) = &current.peel_transparent().kind {
+            let Some(index) = self.result_alias(&call.target).whole_input() else {
+                break;
+            };
+            let Some(argument) = call.args.get(index) else {
+                break;
+            };
+            current = argument;
+        }
+        current
     }
 
     fn stamped_alias(&self, function: FunctionId) -> ResultAlias {

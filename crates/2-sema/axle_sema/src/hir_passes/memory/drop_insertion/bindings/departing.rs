@@ -38,6 +38,14 @@
 //! coroutine in the statement, whose body may name the binding after the
 //! statement ends — the call inside `spawn f(t)` lends `t` to nobody.
 //!
+//! An `async` call never lends here, and for an object that agrees with the
+//! release side's door
+//! ([`CallMoves::argument_holders`](super::call_moves::CallMoves::argument_holders)):
+//! the door strikes the coroutine frame of an object only when the awaited
+//! value may name it, and a value that may name it is not a loan either. Asked
+//! of the call's own `Future` type, which names no storage, the door would read
+//! a loan where the awaiter holds a view.
+//!
 //! Entry: the untouched body. Exit: the candidates, and a watch the walk
 //! consults before each statement of each block.
 
@@ -404,7 +412,7 @@ impl Walker<'_> {
     /// of this block the statement may hand on, so no exit at or after it
     /// releases a value somebody else now holds.
     pub(in super::super) fn release_leaving_bindings_before(&mut self, stmt: &HirStmt) {
-        let facts = self.exit_retention.facts;
+        let facts = self.tables.exit_retention.facts;
         for local in self.departure_watch.leaving_in_stmt(stmt, facts) {
             self.withdraw_release(local, Withheld::MovedOut);
         }
@@ -412,7 +420,7 @@ impl Walker<'_> {
 
     /// [`Self::release_leaving_bindings_before`] for a block's tail.
     pub(in super::super) fn release_leaving_bindings_before_tail(&mut self, tail: &HirExpr) {
-        let facts = self.exit_retention.facts;
+        let facts = self.tables.exit_retention.facts;
         for local in self.departure_watch.leaving_in_expr(tail, facts) {
             self.withdraw_release(local, Withheld::MovedOut);
         }

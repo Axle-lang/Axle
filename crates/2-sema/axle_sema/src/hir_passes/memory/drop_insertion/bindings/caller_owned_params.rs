@@ -58,7 +58,11 @@ impl Walker<'_> {
             return;
         }
         let written = f.body.binding_writes().params;
-        let captured = captured_by_body(f, self.exit_retention.facts, MatchOverParam::HandsItOn);
+        let captured = captured_by_body(
+            f,
+            self.tables.exit_retention.facts,
+            MatchOverParam::HandsItOn,
+        );
         let surrendered = SurrenderedScrutinees::of(f);
         let receiver = f.receiver_param();
         for p in &f.params {

@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// An owned value handed to `share` on some paths only becomes counted storage
+// there, released by its last handle, and stays the local's on the others,
+// released at its scope's exit. Each object is released exactly once.
+//
+// exit codes: 1 a value released twice or never · 2 the wrong value read
+
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+fn once(log : Shared<Log>, take : bool) : i32 {
+    let a : Node = new Node(4, log);
+    let mut r : i32 = 0;
+    if (take) {
+        let s : Shared<Node> = share a;
+        r = s.v;
+    }
+    return r;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let read : i32 = once(log, true) + once(log, false);
+    if (log.n != 2) {
+        return 1;
+    }
+    if (read != 4) {
+        return 2;
+    }
+    return 0;
+}

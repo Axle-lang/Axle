@@ -10,7 +10,7 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
+    naming, HirAssignExpr, HirBlock, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, LocalRole, NodeBuilder, UnaryOp,
 };
 
@@ -75,7 +75,7 @@ impl Walker<'_> {
     }
 
     /// `flag = true;` written right before the statement the guarded value
-    /// leaves its names at — a move into a callee, a `drop`. The async teardown
+    /// leaves its names at — a door (`bindings::departure_doors`), a `drop`. The async teardown
     /// clears the value's frame slots there (`async_lowering::departure_hoist`).
     pub(in super::super) fn departure_mark(&mut self, flag: LocalId, span: Span) -> HirStmt {
         self.flag_store(flag, FlagState::Set, span)
@@ -115,20 +115,51 @@ impl Walker<'_> {
         release: HirStmt,
         span: Span,
     ) -> HirStmt {
-        let read = self.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
-        let condition = self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::Unary(HirUnaryExpr {
-                op: UnaryOp::LogicalNot,
-                operand: Box::new(read),
-            }),
-        );
+        let condition = self.flag_is_clear(flag, span);
         let guard = HirIfStmt {
             condition,
             then_block: HirBlock::new(vec![release], span),
             else_arm: None,
         };
         HirStmt::new(HirStmtKind::If(guard), span)
+    }
+
+    /// `if (!own) { own = true; } else { shared = true; }`, written where a
+    /// member parting from its set's value leaves (`bindings::split_store`).
+    ///
+    /// `own` is clear exactly when the member holds a value of its own, so the
+    /// value leaving is that one when `own` is clear and the shared one
+    /// otherwise: the mark sets the flag of the value that leaves. Both sets
+    /// go through [`Self::flag_assignment`], since a set under a condition
+    /// does not mark the shared value leaving at every run of the statement
+    /// that follows.
+    pub(in super::super) fn value_selected_mark(
+        &mut self,
+        own: LocalId,
+        shared: LocalId,
+        span: Span,
+    ) -> HirStmt {
+        let condition = self.flag_is_clear(own, span);
+        let own_leaves = self.flag_assignment(own, FlagState::Set, span);
+        let shared_leaves = self.flag_assignment(shared, FlagState::Set, span);
+        let choice = HirIfStmt {
+            condition,
+            then_block: HirBlock::new(vec![own_leaves], span),
+            else_arm: Some(HirElse::Block(HirBlock::new(vec![shared_leaves], span))),
+        };
+        HirStmt::new(HirStmtKind::If(choice), span)
+    }
+
+    /// `!flag`.
+    fn flag_is_clear(&mut self, flag: LocalId, span: Span) -> HirExpr {
+        let read = self.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
+        self.build_expr(
+            span,
+            HirType::Bool,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::LogicalNot,
+                operand: Box::new(read),
+            }),
+        )
     }
 }

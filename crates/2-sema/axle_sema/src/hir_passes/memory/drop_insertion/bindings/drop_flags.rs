@@ -1,8 +1,10 @@
-//! Drop flags: a local handed to a callee on some paths only still releases on
-//! the others.
+//! Drop flags: a local that leaves its frame on some paths only still releases
+//! on the others.
 //!
-//! A name passed to an `own` parameter is released by the callee, so its
-//! scope-exit release must not run on that path. When the move sits under a
+//! A name that leaves through a door (`bindings::departure_doors`) — an `own`
+//! argument, a constructor argument, a store into a field, a slot or through a
+//! pointer, an enum payload, a `share` — is released by its new holder, so its
+//! scope-exit release must not run on that path. When the door sits under a
 //! branch the release has to run on the path that skipped it, and which path ran
 //! is a fact only the program knows. The walk therefore mints a boolean local
 //! beside the binding and states the fact in ordinary HIR:
@@ -18,6 +20,11 @@
 //! past the call would otherwise find the flag clear and release a value that is
 //! gone. A raise ahead of the call, in an argument, leaves the flag set over a
 //! value nobody took, which leaks and never frees twice.
+//!
+//! The planner and the walk read one door table, and the walk counts the doors
+//! of each flagged name it reaches: a door planned and never reached would
+//! leave the flag clear while the value leaves, so the pass refuses the body
+//! with an internal error rather than emit it (`Walker::check_door_marks`).
 //!
 //! A store into the name displaces the value it held, which only a clear flag
 //! lets the store release (`bindings::flagged_stores`). Every release the pass
@@ -39,18 +46,21 @@ use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirVariabl
 
 use axle_sema_kernel::ownership::{BackingId, ReleaseLedger};
 
-use super::call_moves::CallMoves;
+use super::departure_doors::DepartureDoors;
+use super::door_marks::DoorMarks;
 use super::flag_candidates::{flag_candidates, Departures};
 use super::owner_set::OwnerSet;
-use super::split_store::PartedMembers;
+use super::split_store::{DepartureMark, PartedMembers};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// What the pre-walk knows when it plans the flags of one body.
 pub(in super::super) struct FlagInputs<'a> {
-    /// What a call keeps of its arguments.
-    pub(in super::super) calls: CallMoves<'a>,
+    /// The doors a local leaves by.
+    pub(in super::super) doors: DepartureDoors<'a>,
+    /// How many doors each local leaves by, as the planner counted them.
+    pub(in super::super) door_counts: &'a HashMap<LocalId, usize>,
     /// What a callee leaves its caller: which call results are storage the
     /// binding they initialise solely owns.
     pub(in super::super) results: CalleeReturns<'a>,
@@ -107,6 +117,8 @@ pub(in super::super) struct DropFlags {
     minted: BTreeMap<BackingId, LocalId>,
     /// The members that part from their set's value (`bindings::split_store`).
     parted: PartedMembers,
+    /// The doors of the members, planned and reached.
+    door_marks: DoorMarks,
 }
 
 impl DropFlags {
@@ -118,7 +130,7 @@ impl DropFlags {
     /// addresses that field.
     pub(in super::super) fn planned(f: &HirFunction, inputs: FlagInputs<'_>) -> Self {
         let sets = OwnerSet::keep_joined_pairs(
-            flag_candidates(f, inputs.calls, inputs.results, inputs.departures)
+            flag_candidates(f, inputs.doors, inputs.results, inputs.departures)
                 .into_iter()
                 .filter(|set| {
                     set.members()
@@ -140,8 +152,19 @@ impl DropFlags {
             aliases,
             joins,
             minted: BTreeMap::new(),
+            door_marks: DoorMarks::planned(&sets, inputs.door_counts),
             parted: PartedMembers::of(&sets),
         }
+    }
+
+    /// The doors of the members, planned and reached.
+    pub(in super::super) fn door_marks(&self) -> &DoorMarks {
+        &self.door_marks
+    }
+
+    /// The doors of the members, for the walk counting the ones it reaches.
+    pub(in super::super) fn door_marks_mut(&mut self) -> &mut DoorMarks {
+        &mut self.door_marks
     }
 
     /// The members that part from their set's value.
@@ -154,16 +177,14 @@ impl DropFlags {
         &mut self.parted
     }
 
-    /// `withheld` without the moves a flag answers for.
+    /// `withheld` without the departures a flag answers for.
     pub(in super::super) fn without_flagged_moves(
         &self,
         withheld: Vec<(LocalId, Withheld)>,
     ) -> Vec<(LocalId, Withheld)> {
         withheld
             .into_iter()
-            .filter(|(local, reason)| {
-                !(self.is_member(*local) && matches!(reason, Withheld::MovedOut))
-            })
+            .filter(|(local, reason)| !(self.is_member(*local) && reason.is_answered_by_a_flag()))
             .collect()
     }
 
@@ -216,14 +237,14 @@ impl DropFlags {
 }
 
 impl FlagInputs<'_> {
-    /// `true` when nothing else claims `member`: no withholding but a move takes
-    /// its release away. A `drop` is answered by the candidate scan, which reads
-    /// where it sits.
+    /// `true` when nothing else claims `member`: no withholding but one a flag
+    /// answers for takes its release away. A `drop` is answered by the
+    /// candidate scan, which reads where it sits.
     fn leaves_the_flag_alone(&self, member: LocalId) -> bool {
         !self
             .withheld
             .iter()
-            .any(|(named, reason)| *named == member && !matches!(reason, Withheld::MovedOut))
+            .any(|(named, reason)| *named == member && !reason.is_answered_by_a_flag())
     }
 }
 
@@ -233,7 +254,9 @@ impl Walker<'_> {
     /// Asked of the initialiser and the type rather than of the shape the
     /// pre-walk saw: the flagged release frees the value the name holds, so the
     /// value must be storage this body obtained and the type one a release
-    /// frees.
+    /// frees. The binding of an `own` parameter holds storage the caller
+    /// transferred (`bindings::own_param_binding`), which this body obtained
+    /// as surely as an allocation.
     pub(in super::super) fn flag_intent(&self, decl: &HirVariableDecl) -> FlagIntent {
         let local = decl.local;
         if self.drop_flags.is_alias(local) {
@@ -242,10 +265,11 @@ impl Walker<'_> {
         if !self.drop_flags.is_candidate(local) {
             return FlagIntent::NoFlag;
         }
-        let fresh = decl
-            .init
-            .as_ref()
-            .is_some_and(|init| self.stored_value_is_owned(init));
+        let fresh = self.adopted_params.contains(&local)
+            || decl
+                .init
+                .as_ref()
+                .is_some_and(|init| self.stored_value_is_owned(init));
         let owns_storage = self.local_tys.get(&local).is_some_and(|ty| {
             ty.peel_nullable().is_dynamic_array() || self.owned_object_drop(ty).is_some()
         });
@@ -268,12 +292,22 @@ impl Walker<'_> {
             FlagIntent::Withhold(local) => self.withhold_moved(local),
             FlagIntent::Mint(local) => {
                 self.mint_flag_or_withhold(local, span, out);
+                self.enrol_if_flagged(local);
                 self.settle_parting(local, span, out);
             }
             FlagIntent::Join(alias) => {
                 self.join_flag_or_withhold(alias);
+                self.enrol_if_flagged(alias);
                 self.settle_parting(alias, span, out);
             }
+        }
+    }
+
+    /// Hold the walk to every door of `local` once its declaration gave it a
+    /// flag: from here on, a door the walk does not reach is a release twice.
+    fn enrol_if_flagged(&mut self, local: LocalId) {
+        if self.flag_of(local).is_some() {
+            self.drop_flags.door_marks_mut().enrol(local);
         }
     }
 
@@ -339,8 +373,11 @@ impl Walker<'_> {
         self.drop_scope_entry(local);
     }
 
-    /// The statements that set the flag of each enrolled local `expr` hands to a
-    /// callee on its spine, to run ahead of the statement that holds `expr`.
+    /// The statements that set the flag of each enrolled local leaving through
+    /// a door on the spine of `expr`, to run ahead of the statement that holds
+    /// `expr`. Every door of the spine whose node the mark covers is counted as
+    /// reached ([`DepartureDoors::covered_on_spine`]); the others are marked
+    /// in place (`bindings::flag_in_place`).
     pub(in super::super) fn flag_moves_before(
         &mut self,
         expr: &HirExpr,
@@ -349,17 +386,18 @@ impl Walker<'_> {
         if self.drop_flags.is_idle() {
             return Vec::new();
         }
-        let mut flags: Vec<LocalId> = Vec::new();
-        for local in self.call_moves.spine_moves(expr) {
-            if let Some(flag) = self.flag_of(local) {
-                if !flags.contains(&flag) {
-                    flags.push(flag);
+        let mut marks: Vec<DepartureMark> = Vec::new();
+        for door in self.tables.departure_doors().covered_on_spine(expr) {
+            self.drop_flags.door_marks_mut().note_reached(door.local);
+            if let Some(mark) = self.departure_mark_of(door.local) {
+                if !marks.contains(&mark) {
+                    marks.push(mark);
                 }
             }
         }
-        flags
+        marks
             .into_iter()
-            .map(|flag| self.departure_mark(flag, span))
+            .map(|mark| self.departure_mark_stmt(mark, span))
             .collect()
     }
 
@@ -381,7 +419,7 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{HirFunction, HirStmtKind};
+    use axle_hir::{HirBlock, HirElse, HirFunction, HirStmtKind, LocalRole};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::with_walker;
@@ -676,24 +714,13 @@ fn caller(n : i64) : i64 {
         assert_eq!(flags.len(), 2, "the shared value's flag and `a`'s own");
     }
 
-    /// The shapes a name stored into under a branch cannot part in: its own
-    /// departure, an exit value that may name the set, a copy made after the
-    /// store, an array whose slots own storage. Each would let a release read
-    /// the wrong value's flag, so the set keeps no flag and leaks.
+    /// The shapes a name stored into under a branch cannot part in: an exit
+    /// value that may name the set, a copy made after the store, an array
+    /// whose slots own storage. Each would let a release read the wrong
+    /// value's flag, so the set keeps no flag and leaks.
     #[test]
     fn test_drop_flag_is_not_minted_for_a_member_stored_in_a_branch_that_cannot_part() {
         let cases = [
-            (
-                "the stored name leaves",
-                "fn caller(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
-    let b : i64[] = a;
-    if (n > 0) { sink(b); return 0; }
-    if (n > 1) { a = new i64[2]; }
-    sink(a);
-    return 0;
-}",
-            ),
             (
                 "an exit value names the set",
                 "fn caller(n : i64) : i64[] {
@@ -736,6 +763,128 @@ fn caller(n : i64) : i64 {
             .map(|(shape, _)| *shape)
             .collect();
         assert!(flagged.is_empty(), "flagged: {flagged:?}");
+    }
+
+    /// The flags each `if (!own) { own = true; } else { shared = true; }` of a
+    /// body sets, as `(own, shared)`.
+    #[derive(Default)]
+    struct ValueSelected {
+        marks: Vec<(LocalId, LocalId)>,
+    }
+
+    /// The flag `block` sets when it is that store alone.
+    fn flag_set_by(block: &HirBlock) -> Option<LocalId> {
+        let [only] = block.stmts.as_slice() else {
+            return None;
+        };
+        let HirStmtKind::Expression(expr) = &only.kind else {
+            return None;
+        };
+        let HirExprKind::Assign(assign) = &expr.kind else {
+            return None;
+        };
+        let (HirLValue::Local(flag), Some(true)) = (&assign.target, literal_bool(&assign.value))
+        else {
+            return None;
+        };
+        Some(*flag)
+    }
+
+    impl HirVisit for ValueSelected {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::If(choice) = &stmt.kind {
+                if let Some(HirElse::Block(otherwise)) = &choice.else_arm {
+                    let own = flag_set_by(&choice.then_block);
+                    if let (Some(own), Some(shared)) = (own, flag_set_by(otherwise)) {
+                        self.marks.push((own, shared));
+                    }
+                }
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+
+    /// A member stored into under a branch, then leaving: it parts from the
+    /// shared value, and the mark where it leaves reads its own flag to set
+    /// it when the member holds a value of its own, the shared value's flag
+    /// otherwise.
+    #[test]
+    fn test_drop_flag_parted_member_departure_sets_the_flag_of_the_value_it_holds() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    let mut b : i64[] = a;
+    b[0] = 1;
+    if (n > 1) {{ a = new i64[2]; }}
+    sink(a);
+    return 0;
+}}
+"
+        ));
+        let f = user_fn(&program, "caller");
+        let mut selected = ValueSelected::default();
+        selected.visit_block(&f.body);
+        let [(own, shared)] = selected.marks[..] else {
+            panic!(
+                "one departure, one value-selected mark: {:?}",
+                selected.marks
+            );
+        };
+        assert_ne!(own, shared, "the member's own flag and the shared value's");
+        let flags = flags_of(f);
+        assert!(
+            flags.contains(&own) && flags.contains(&shared),
+            "both are drop flags: {flags:?}"
+        );
+    }
+
+    /// How many drop flags of `f` are no departure flag: a parted member's own
+    /// flag, declared set, is one.
+    fn flags_not_marking_a_departure(f: &HirFunction) -> usize {
+        f.locals
+            .iter()
+            .filter(|local| local.name.starts_with("__moved$"))
+            .filter(|local| local.role == LocalRole::DropFlag)
+            .count()
+    }
+
+    /// A member stored into by a statement of the owner's block, the other
+    /// name handed on after it.
+    fn stored_in_the_owners_block(prefix: &str, wait: &str) -> String {
+        format!(
+            "{SINK}{prefix}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+{wait}    a = new i64[2];
+    a[0] = 2;
+    if (n > 0) {{ sink(b); }}
+    return a[0];
+}}
+"
+        )
+    }
+
+    /// A store into a member in the owner's own block splits the shared value
+    /// in a body whose frame the walk owns, and parts the member from it in an
+    /// `async fn`, where a cancel's teardown names one slot per value.
+    #[test]
+    fn test_drop_flag_a_member_stored_in_the_owners_block_parts_only_in_an_async_fn() {
+        let split = tests::analyze_code_uninlined(&stored_in_the_owners_block("", ""));
+        assert_eq!(
+            flags_not_marking_a_departure(user_fn(&split, "caller")),
+            0,
+            "the split's flags each mark a departure"
+        );
+        let parted = tests::analyze_code_uninlined(&stored_in_the_owners_block(
+            "async ",
+            "    await Async::sleep(1);\n",
+        ));
+        assert_eq!(
+            flags_not_marking_a_departure(user_fn(&parted, "caller")),
+            1,
+            "the member's own flag, declared set"
+        );
     }
 
     /// An `async fn` gives a name of a shared value a second value under a
@@ -813,6 +962,44 @@ fn caller(n : i64) : i64 {
                 "the displaced value and the stored one each release behind the flag"
             );
         }
+    }
+
+    /// A buffer parked in an object built each turn of a loop, then refilled:
+    /// the object's field is a door like a call argument. One flag, set where
+    /// the buffer is parked and cleared by the store that refills it, and the
+    /// last buffer, which no object took, released behind it at the exit.
+    #[test]
+    fn test_drop_flag_is_set_at_a_field_store_door_in_a_loop() {
+        let program = tests::analyze_code_uninlined(
+            "class Bytes {
+    pub data : i8[];
+    pub size : i64;
+    constructor(own data : i8[], size : i64) { self.data = data; self.size = size; }
+}
+fn refill(n : i64) : i64 {
+    let mut buf : i8[] = new i8[4];
+    for (k of 0..n) {
+        let held : Bytes = new Bytes(buf, k);
+        buf = new i8[8];
+    }
+    return buf.length;
+}
+",
+        );
+        let f = user_fn(&program, "refill");
+        let flags = flags_of(f);
+        assert_eq!(flags.len(), 1, "one value at a time, one flag");
+        let mut shape = Shape::default();
+        shape.visit_block(&f.body);
+        assert_eq!(
+            shape.flag_stores,
+            vec![(flags[0], true), (flags[0], false)],
+            "set where the object takes the buffer, cleared by the refill"
+        );
+        assert!(
+            shape.guarded_releases >= 1,
+            "the buffer left in the name is released behind the flag"
+        );
     }
 
     /// The slots the backing-keyed case below names.
