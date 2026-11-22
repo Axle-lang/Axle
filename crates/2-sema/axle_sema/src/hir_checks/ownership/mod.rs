@@ -7,6 +7,7 @@ pub mod borrow_escape;
 pub mod closeable_check;
 pub mod flow;
 pub mod launch_borrow;
+mod loop_size;
 pub mod mut_struct;
 pub mod mutate;
 mod place_aliases;

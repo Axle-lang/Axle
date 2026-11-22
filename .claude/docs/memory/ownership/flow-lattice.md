@@ -17,7 +17,7 @@ binding is an error.
 
 ## Where it lives
 
-`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`, cap 8) rides the shared L0 engine `axle_sema_kernel::dataflow::iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
+`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`) rides the shared L0 door `axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`, built on `iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
 
 ## The lattice
 
@@ -205,9 +205,11 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 ## Current limits
 
 - **Branch-aware**, not value-aware : conditions are not evaluated symbolically.
-- **Loops** converge within 8 rounds (`MAX_LOOP_ITERS`) over the whole cycle —
-  test, body, latch. A cap hit widens to the last state, which may miss a
-  diagnostic but never invents one.
+- **Loops** converge over the whole cycle — test, body, latch — within a turn
+  bound argued from the lattice (`State::loop_ascent_steps`). The join is a
+  *may* join, so a walk cut short holds less consumption than the program
+  reaches and would accept a use after a move: a walk that meets the bound is
+  refused as a typed internal error at the loop, never kept.
 - **Exception classes are not matched to clauses** when a handler's entry is
   joined: a raise inside a nested `try` with clauses is treated as answered by
   them, so a class no clause of that `try` covers is not carried to the handler
@@ -226,7 +228,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 |---|---|---|
 | E0503, E0507, E0508 | Reserved, never minted. | A walk that counts `RefcountInc` / `RefcountDec` nodes, which exist only after this walk. |
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
-| Loop fixpoint cap | A loop cycle that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a cycle needs it, with a sample that proves the need. |
+| Loop fixpoint bound | The bound is per loop: a strict step per binding state, per consuming site and per dependency edge the loop can add, so a settled walk never meets it. A walk that does is an internal error at the loop; the state after it falls back to the entry state. It can reject a valid program and cannot accept an invalid one. | Tighten `State::loop_ascent_steps` only with an argument for the smaller height. |
 | Exception classes vs `catch` clauses | A nested `try` with clauses is taken to answer everything its protected block raises, so a class it does not cover is not forwarded to the enclosing handler. | Match each raising site's class against the clauses, once the walk reads the same throws sets `may_throw` does. |
 
 ## Uncabled / Unwired

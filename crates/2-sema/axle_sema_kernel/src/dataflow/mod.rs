@@ -42,6 +42,10 @@
 //! - **Handler entry** ([`handler_entry`]) — which state a `catch` starts from,
 //!   stated once per lattice as the policy its question calls for, and built
 //!   from what the walk of the protected block observed.
+//! - **Loop cycle** ([`loop_cycle`]) — the turn cap of a loop header's fixpoint,
+//!   argued from the caller's lattice height, and a verdict that is a settled
+//!   state or a refusal carrying the entry state back, never a truncated ascent
+//!   kept as an answer.
 //! - **Loop jumps** ([`loop_jumps`]) — the stack of enclosing loops and the state at
 //!   each `break` / `continue` of the innermost one, shared by the three flow walks
 //!   that join those states at a loop's exit and latch.
@@ -64,6 +68,7 @@ pub mod forward;
 pub mod gfp;
 pub mod handler_entry;
 pub mod lattice;
+pub mod loop_cycle;
 pub mod loop_invariant;
 pub mod loop_jumps;
 pub mod must_assigned;

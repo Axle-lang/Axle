@@ -184,7 +184,7 @@ exceptions.
 | `closeable_check/resource.rs` | `Resource`, the `Obligation` lattice (`Held` is ⊤, `Released` is ⊥) and `Path`, which lifts a `MapLattice` of them with the kernel's `Lifted` reachability |
 | `closeable_check/release.rs` | what counts as a release (`ReleaseRules`), and the lenient scan used where a path cannot be followed |
 | `closeable_check/flow.rs` | the walk: frames, exits, statements, `try` / `catch` / `finally` |
-| `closeable_check/flow/loops.rs` | loops, walked through the kernel's `iterate_to_fixpoint`, and the `break` / `continue` exits |
+| `closeable_check/flow/loops.rs` | loops, walked through the kernel's `settle_loop_cycle` (a `TurnBound` argued from the number of owed resources; an unsettled cycle is a `CycleVerdict` refusal, never a truncated state), and the `break` / `continue` exits |
 | `closeable_check/flow/expressions.rs` | the control flow an expression hides (`match`, `?:`, `&&`, `??`, a value-position block) and the releases an expression makes |
 
 ## Not modelled

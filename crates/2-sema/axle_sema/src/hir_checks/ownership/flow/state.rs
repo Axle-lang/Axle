@@ -19,6 +19,14 @@ use super::field_chain::FieldChain;
 pub(super) use super::binding_state::{BindingKey, BindingState};
 use crate::error::SemanticError;
 
+/// Strict upward steps one binding makes in the join order: absent to present,
+/// owned to borrowed, borrowed to maybe-consumed, maybe-consumed to
+/// maybe-dropped.
+const BINDING_STATE_STEPS: usize = 4;
+
+/// Times the reachability flag changes along an ascent.
+const REACH_FLIPS: usize = 1;
+
 /// Whether control can reach the point a [`State`] describes.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
@@ -155,6 +163,24 @@ impl State {
             )
             | (BindingKey::Local(_) | BindingKey::Param(_) | BindingKey::Element { .. }, _) => None,
         })
+    }
+
+    /// An upper bound on the strict steps a loop header's state climbs while the
+    /// loop holds `cycle_nodes` statements and expressions.
+    ///
+    /// A binding's state moves up at most [`BINDING_STATE_STEPS`] times, its
+    /// span only ever moves earlier — once per site that can consume it — and a
+    /// key joins the map once. Every key is an entry key or is named by an
+    /// expression of the loop. The dependency relation adds at most one edge per
+    /// pair of keys, and the reachability flag flips once. A settled walk never
+    /// meets the bound, so overshooting only costs the time of a walk that
+    /// would be refused anyway.
+    pub(super) fn loop_ascent_steps(&self, cycle_nodes: usize) -> usize {
+        let keys = self.binds.len().saturating_add(cycle_nodes);
+        let per_key = BINDING_STATE_STEPS.saturating_add(cycle_nodes);
+        keys.saturating_mul(per_key)
+            .saturating_add(keys.saturating_mul(keys))
+            .saturating_add(REACH_FLIPS)
     }
 
     /// Branch join over every key present on either side.
@@ -621,6 +647,22 @@ mod tests {
 
     fn at(start: u32) -> Span {
         Span::new(start, start + 1)
+    }
+
+    /// The turn bound grows with the loop and with what the header already
+    /// tracks, so a longer body is never given the turns of a shorter one.
+    #[test]
+    fn test_loop_ascent_steps_grows_with_the_loop_and_the_tracked_bindings() {
+        let empty = State::default();
+        assert!(empty.loop_ascent_steps(10) > empty.loop_ascent_steps(1));
+        let mut tracked = State::default();
+        tracked.set(BindingKey::Local(LocalId::new(0)), BindingState::LiveOwned);
+        assert!(tracked.loop_ascent_steps(10) > empty.loop_ascent_steps(10));
+    }
+
+    #[test]
+    fn test_loop_ascent_steps_saturates_on_an_enormous_loop() {
+        assert_eq!(State::default().loop_ascent_steps(usize::MAX), usize::MAX);
     }
 
     /// Both branches consume the same binding at distinct call sites.

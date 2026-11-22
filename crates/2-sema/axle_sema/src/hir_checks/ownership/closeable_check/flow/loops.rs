@@ -12,20 +12,25 @@ use std::mem;
 use axle_hir::HirExpr;
 use axle_hir_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
 use axle_sema_kernel::dataflow;
+use axle_sema_kernel::dataflow::loop_cycle::{CycleVerdict, TurnBound};
 use axle_sema_kernel::dataflow::loop_jumps::{Jump, Recorded};
 
 use super::{Path, Walk};
 
-/// Turns beyond one per owed resource that a header may need: the turn that
-/// introduces the resources the body declares, and the turn that confirms
-/// nothing moved.
+/// Steps beyond one per owed resource that a header may climb: the turn that
+/// introduces the resources the body declares.
 ///
-/// The header state only ascends a finite-height must-lattice: an owed
-/// resource flips from `Released` to `Held` at most once, and nothing flips
-/// back. A header therefore stabilises within `owed + LOOP_TURN_MARGIN` turns.
-/// A run cut short anyway keeps an ascent of states some execution really
-/// reaches at the header, so it can miss a refusal and never invents one.
-const LOOP_TURN_MARGIN: u32 = 2;
+/// The header state ascends a finite-height lattice: an owed resource flips
+/// from `Released` to `Held` at most once, and nothing flips back. A header
+/// therefore stabilises within `owed + INTRODUCING_STEPS` steps.
+///
+/// A walk that does not is refused: every owed resource is reported unreleased
+/// and the path falls back to the loop's entry. That is the lattice's top —
+/// "held" on every resource — so it can refuse a program that releases
+/// everything, and it can never accept one that leaks. A truncated ascent kept
+/// instead would hold fewer resources than a path really reaches, and a leak
+/// would pass.
+const INTRODUCING_STEPS: usize = 1;
 
 /// Where a loop's frames and handlers start: a jump out of it must release what
 /// the loop opened above these and nothing below.
@@ -45,14 +50,19 @@ impl Walk<'_> {
             handler_floor: self.finally_releases.len(),
         });
         let entry = self.path.clone();
-        let turn_cap = self.loop_turn_cap();
-        let header = dataflow::iterate_to_fixpoint(entry, turn_cap, |header| {
+        let bound = self.loop_turn_bound();
+        let verdict = dataflow::loop_cycle::settle_loop_cycle(entry, bound, |header| {
             self.path = header.clone();
             self.turn(&shape);
             header.join(&self.path)
-        })
-        .widened();
-        self.path = header;
+        });
+        self.path = match verdict {
+            CycleVerdict::Settled(header) => header,
+            CycleVerdict::Unsettled(unsettled) => {
+                self.unreleased.extend(self.owed.keys().copied());
+                unsettled.entry
+            }
+        };
         match shape.order {
             TestOrder::BeforeBody => {
                 if let Some(test) = shape.test {
@@ -75,11 +85,10 @@ impl Walk<'_> {
     }
 
     /// The turns a loop header is allowed, derived from the height of the
-    /// lattice it ascends; saturating, so a huge count still yields a bound.
-    fn loop_turn_cap(&self) -> u32 {
-        u32::try_from(self.owed.len())
-            .unwrap_or(u32::MAX)
-            .saturating_add(LOOP_TURN_MARGIN)
+    /// lattice it ascends: one step per owed resource and the turn that
+    /// introduces what the body declares.
+    fn loop_turn_bound(&self) -> TurnBound {
+        TurnBound::for_ascent(self.owed.len().saturating_add(INTRODUCING_STEPS))
     }
 
     /// One trip around the cycle, ending at the state the back edge carries.

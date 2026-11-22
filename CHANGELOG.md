@@ -99,6 +99,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **A loop that passes a borrowed field along a long chain of copies is checked to the end.**
+  The ownership checks walked a loop body at most eight times; a field alias handed down more
+  links than that, or two aliases swapped each iteration, could reach a call that moves it
+  without the error being reported. Such a program is now refused with the error it owes
+  (`E0765` for a receiver field moved through the alias), and a swap of two aliases compiles
+  as before.
 - **A bounds check is no longer dropped after a store through another name.** From `-O1` up,
   a proven `i < b.size()` or `i < b.data.length` survived a store that changed it through an
   alias (`let q = b; q.len = 0`), a field path (`h.bag.len = 0`), a pointer (`*p = 0`), the

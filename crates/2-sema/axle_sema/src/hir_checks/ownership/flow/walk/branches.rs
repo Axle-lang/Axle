@@ -1,28 +1,24 @@
 //! Loop fixpoint for the ownership walker.
 //!
 //! `walk_loop_fixpoint` iterates a loop's **cycle** — the header test, the
-//! body, the latch — together until the binding lattice converges (cap of 8
-//! turns), so the header is a node of the cycle rather than a prologue walked
-//! once. `collect_block_locals` is the support visitor that lets the fixpoint
+//! body, the latch — together until the binding lattice converges (within a
+//! bound argued from the loop's size), so the header is a node of the cycle
+//! rather than a prologue walked once. `collect_block_locals` is the support visitor that lets the fixpoint
 //! forget body-local bindings between iterations so a fresh `let b = …` rebind
 //! does not smear iter N's terminal state into iter N+1's entry.
-
-use std::env;
 
 use axle_hir::{HirBlock, HirStmt, HirStmtKind, LocalId};
 use axle_hir_facts::cfg::loop_parts::{LoopParts, TestOrder};
 
 use axle_sema_kernel::dataflow;
+use axle_sema_kernel::dataflow::loop_cycle::{CycleVerdict, TurnBound};
 
 use super::expr::walk_expr;
 use super::walk_block;
+use crate::error::SemanticError;
 use crate::hir_checks::ownership::flow::state::{dedupe_errors_from, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
-
-/// When set, logs a stderr note if the ownership flow lattice hits the
-/// fixpoint cap without converging (some E05xx diagnostics may then be
-/// missed). Off by default — a diagnostics aid, not part of the contract.
-const DEBUG_FIXPOINT_ENV: &str = "AXLE_DEBUG_OWNERSHIP_FIXPOINT";
+use crate::hir_checks::ownership::loop_size::LoopSize;
 
 /// Walk one loop as the cycle it is: the test and the body are **re-evaluated
 /// together** until the binding lattice stabilises.
@@ -55,13 +51,17 @@ const DEBUG_FIXPOINT_ENV: &str = "AXLE_DEBUG_OWNERSHIP_FIXPOINT";
 /// out, joined in with the body-locals forgotten: a path that consumed a binding
 /// and broke leaves the loop with it consumed, and never reaches the latch.
 ///
-/// # The cap widens, and only widens
+/// # The cap is argued, and a refusal is loud
 ///
-/// Hard cap of `MAX_LOOP_ITERS = 8` so a malformed lattice can never spin the
-/// analyser. Every state the fixpoint holds is the post-state of a turn it
-/// actually walked — the entry state joined with those — so a cap hit hands
-/// back a state the program really reaches at the header, and can only miss a
-/// diagnostic the extra turns would have raised. It never invents one.
+/// The join is a **may** join: the header state climbs from "readable" toward
+/// "maybe consumed", so a walk cut short holds *less* consumption than the
+/// program reaches, and a later use of a moved binding would be accepted. The
+/// turn bound is therefore derived from the height of the binding lattice and
+/// the size of the loop ([`State::loop_ascent_steps`]), large enough that a
+/// settled walk never meets it. A walk that still does is refused as a typed
+/// internal error at the loop's span, never kept as an answer: the state the
+/// code after the loop reads falls back to the entry state, and the compile
+/// fails, which can reject a valid program and cannot accept an invalid one.
 ///
 /// **Diagnostic dedup**: a use-after-free inside the loop fires the same
 /// `(code, span)` once per iteration. We snapshot `errors.len()` before
@@ -79,8 +79,8 @@ const DEBUG_FIXPOINT_ENV: &str = "AXLE_DEBUG_OWNERSHIP_FIXPOINT";
 /// Hoisting `leave_scope` into `walk_block`'s tail must keep that ordering, or
 /// the deferred walk would observe a forgotten state.
 pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, state: &mut State) {
-    const MAX_LOOP_ITERS: u32 = 8;
     let errors_before = t.errors.len();
+    let bound = TurnBound::for_ascent(state.loop_ascent_steps(LoopSize::of_parts(&cycle)));
     // Body-introduced `let` bindings are scope-local to one iteration: a
     // `let b = make_box(); consume(b);` rebinds `b` each turn, so iter N's
     // `Consumed` must not leak into iter N+1 via the meet. Collect the
@@ -93,7 +93,7 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
     // side effect, deduped below.
     let mut exits: Vec<State> = Vec::new();
     let mut tested_exit: Option<State> = None;
-    let outcome = dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |header| {
+    let outcome = dataflow::loop_cycle::settle_loop_cycle(state.clone(), bound, |header| {
         let mut next = header.clone();
         // The scope encloses the body alone: a jump written in the test or the
         // update leaves the enclosing loop (`LoopParts`).
@@ -127,12 +127,19 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
         }
         latch.meet(header)
     });
-    // Hitting the cap is sound: the lattice widens to the last computed state,
-    // which may miss a diagnostic but never reports a false one, so the walk
-    // keeps that widening. `widened` names it as such, so the read is never a
-    // `state` taken behind an unconverged flag.
-    let (converged, iterations) = (outcome.converged, outcome.iterations);
-    let header_exit = outcome.widened();
+    let header_exit = match outcome {
+        CycleVerdict::Settled(header) => header,
+        CycleVerdict::Unsettled(unsettled) => {
+            t.errors.push(SemanticError::ownership_loop_unsettled(
+                "ownership flow",
+                unsettled.turns,
+                cycle.body.span,
+            ));
+            *state = unsettled.entry;
+            dedupe_errors_from(t.errors, errors_before);
+            return;
+        }
+    };
     let mut exit = match cycle.order {
         TestOrder::BeforeBody => {
             let mut exit = header_exit;
@@ -148,15 +155,6 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
         exit = exit.meet(broken);
     }
     *state = exit;
-    // `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1` logs to stderr so a user can confirm
-    // whether the cap ever fires.
-    if !converged && iterations == MAX_LOOP_ITERS && env::var_os(DEBUG_FIXPOINT_ENV).is_some() {
-        eprintln!(
-            "axle: ownership flow lattice widened after {} iterations \
-             on a loop at {:?}; some E05xx diagnostics may be missed",
-            MAX_LOOP_ITERS, cycle.body.span
-        );
-    }
     dedupe_errors_from(t.errors, errors_before);
 }
 

@@ -110,7 +110,7 @@ impl HirVisit for Scan {
                 .init
                 .as_ref()
                 .and_then(|init| self.place_named_by(init));
-            self.aliases.rebind(decl.local, place);
+            self.aliases.rebind(decl.local, place.into_iter().collect());
         }
         self.walk_tracked_stmt(stmt);
     }
@@ -121,7 +121,7 @@ impl HirVisit for Scan {
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         match lvalue {
-            HirLValue::Local(id) => self.aliases.rebind(*id, None),
+            HirLValue::Local(id) => self.aliases.rebind(*id, Vec::new()),
             HirLValue::Field {
                 receiver,
                 origin,

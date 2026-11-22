@@ -38,6 +38,14 @@ impl SemanticError {
     );
 
     def_error!(
+        ownership_loop_unsettled(walk: &str, turns: u32) = E0001,
+        "internal: the {walk} walk of this loop was still changing after {turns} \
+         turns, more than its body and its lattice allow; a use of a moved or \
+         released binding could be accepted past this point. This is a compiler \
+         bug — please report it"
+    );
+
+    def_error!(
         drop_insertion_scope_imbalance() = E0001,
         "internal: drop_insertion observed an empty scope stack at a \
          pop / last_mut site where one was expected; the per-block push / \

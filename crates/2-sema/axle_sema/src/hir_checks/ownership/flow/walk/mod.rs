@@ -1,7 +1,7 @@
 //! Recursive walker — drives the lattice through statements and
 //! expressions. Branch joins (`if` / `Ternary`) clone
 //! the state per arm and `meet` the results; a loop is iterated as the cycle
-//! it is (header test, body, latch) to a fixpoint with a hard cap of 8 turns;
+//! it is (header test, body, latch) to a fixpoint within a turn bound argued from the loop's size;
 //! a handler is entered from the join of its `try`'s raising sites.
 //!
 //! Split across siblings so each visitor stays under a single

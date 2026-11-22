@@ -79,7 +79,7 @@ do not depend on each other.
 | Module | Holds | Main public entry points |
 |---|---|---|
 | [`pass`](src/pass.rs) | the pass driver and the ordering walk it validates against | `Pipeline`, `PipelineEntry`, `ScheduledPass`, `Changed`, `PassTier`, `check_order` |
-| [`dataflow`](src/dataflow/mod.rs) | the fixpoint engines and the lattice interface they are generic over | `Lattice`, `MapLattice`, `Lifted`, `grow_fixpoint`, `propagate`, `solve_forward`, `forward_dataflow_widened`, `WidenedSolve`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
+| [`dataflow`](src/dataflow/mod.rs) | the fixpoint engines and the lattice interface they are generic over | `Lattice`, `MapLattice`, `Lifted`, `grow_fixpoint`, `propagate`, `solve_forward`, `forward_dataflow_widened`, `WidenedSolve`, `loop_cycle::{settle_loop_cycle, TurnBound, CycleVerdict}`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
 | [`graph`](src/graph/mod.rs) | control-flow graphs and the dominance oracle | `StructuredBuilder`, `BuiltCfg`, `CfgGraph`, `StructuredCfg`, `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`, `walk_chain` |
 | [`interval`](src/interval/mod.rs) | the integer interval domain | `Interval`, `NEG_INF`, `POS_INF` |
 | [`relational`](src/relational/mod.rs) | the difference-bound (zone) domain and its transfers | `Dbc`, `DiffKey`, `MaxBound`, `query_diff`, `relax_from`, `Graph`, `KeyIntern`, `SENTINEL_KEY` |
@@ -154,6 +154,7 @@ panic. Design: [`pass-scheduler.md`](../../../.claude/docs/overview/kernels/pass
 | `solve_forward` + `ForwardPlan` + `FixpointSpec` | upward | the general forward solve over a `BuiltCfg`: re-evaluates only what a change reached, under a **proved** budget |
 | `arriving_at` | — | the in-state a node is entered with, merged through the solve's own `meet` and the graph's `seeds` |
 | `iterate_to_fixpoint` → `Fixpoint` | upward | folds an arbitrary state under a caller step and a hard cap; reports whether it converged |
+| `loop_cycle::settle_loop_cycle` (`TurnBound`, `CycleVerdict`) | upward | a loop header's state walked to its fixpoint under a cap argued from the lattice height and the loop size; an unsettled walk is a `#[must_use]` value that hands the entry state back, never a truncated ascent |
 | `forward_dataflow_widened` (one `WidenedSolve`) | upward | per-node state over predecessor lists, with delayed widening at loop headers, so an infinite-height lattice terminates by construction |
 | `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` | downward | refines a candidate set to its largest self-consistent subset |
 | `conjunctive::Requirements` | downward | the same largest subset when each verdict is "everything it needs holds": one propagation from the refuted nodes |
@@ -371,7 +372,8 @@ the direction its conservativity runs written beside it.
 | `axle_sema`'s analysis / check / transform tables | `pass::Pipeline` |
 | `returns_owned_string`, `relational::dataflow::nonneg` | `dataflow::grow_fixpoint` |
 | `may_throw` | `dataflow::propagate` — taint along inverse call edges |
-| the ownership flow analysis, `nonneg_params` | `dataflow::iterate_to_fixpoint` |
+| `nonneg_params` | `dataflow::iterate_to_fixpoint` |
+| the ownership flow, alias and closeable loop walks | `dataflow::loop_cycle::settle_loop_cycle` (a `TurnBound` argued from the lattice height and the loop size; a `#[must_use] CycleVerdict` that refuses as a value) |
 | `hir_analyses::range` | `interval` over the `dataflow` solvers |
 | `hir_analyses::relational` | `graph` + `relational` + `bounds`; its per-function CFG solve and whole-program greatest fixpoint are policy over exactly these parts |
 | `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
@@ -429,5 +431,5 @@ cargo test -p axle_sema_kernel
 | [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) | the workspace and where L0 sits in it |
 | [`sema/analyses/value-range.md`](../../../.claude/docs/sema/analyses/value-range.md) | the range analysis riding `interval` |
 | [`sema/analyses/relational.md`](../../../.claude/docs/sema/analyses/relational.md) | the relational analysis riding `graph` + `relational` + `bounds` |
-| [`memory/ownership/flow-lattice.md`](../../../.claude/docs/memory/ownership/flow-lattice.md) | the ownership flow analysis riding `iterate_to_fixpoint` |
+| [`memory/ownership/flow-lattice.md`](../../../.claude/docs/memory/ownership/flow-lattice.md) | the ownership flow analysis, its loop walks settling through `settle_loop_cycle` |
 | [`sema/pipeline/overview.md`](../../../.claude/docs/sema/pipeline/overview.md) | the Axle tables that ride `Pipeline` |

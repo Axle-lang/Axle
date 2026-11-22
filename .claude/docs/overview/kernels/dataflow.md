@@ -13,7 +13,7 @@ what is the answer shaped as?
    ├─ "is every opened thing settled at every exit" ─▶ pending::solve_pending
    ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
    ├─ the same, each verdict an "all of" ─▶ conjunctive::Requirements
-   ├─ a state folded round by round ─────▶ iterate_to_fixpoint
+   ├─ a state folded round by round ─────▶ iterate_to_fixpoint · loop_cycle::settle_loop_cycle
    ├─ the state a `catch` starts from ───▶ handler_entry::ProtectedBlock::handler_entry
    └─ which nodes lie on a cycle ────────▶ nodes_on_cycle
 ```
@@ -29,6 +29,7 @@ what is the answer shaped as?
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes + height · edges + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
 | `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over a 128-bit mask; a refusal is a value (`TooManyObligations`, `NotConverged`, `NonMonotone`, `MissingExitState`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; an `ObligationId` is dense and below `MAX_OBLIGATIONS`; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters`; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
+| `loop_cycle::settle_loop_cycle` | a loop header's state walked to its fixpoint | the cap is a `TurnBound` argued from the lattice height and the loop size; an unsettled walk is a `#[must_use] CycleVerdict::Unsettled` that hands the untouched entry back | the ascent steps given to `TurnBound::for_ascent` are an honest bound; `step` is monotone | `hir_checks::ownership::flow`, `hir_checks::ownership::place_aliases`, `hir_checks::ownership::closeable_check` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
 | `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
 | `conjunctive::Requirements` | largest self-consistent subset when a candidate holds iff everything it needs holds | one propagation from the refuted nodes, `O(nodes + edges)`; a need outside the universe refutes its node | every need of a node is posted: an omitted edge lets a node hold unchecked | `hir_passes::nullability` (`body_reading`, `param_nullability`) |
@@ -178,11 +179,30 @@ short of an optimisation, never short of a correct result":
 | `inline_trivial::inline_to_fixpoint` (`hir_passes/dispatch/inline_trivial/mod.rs`) | rounds that substituted something | `max_rounds` | Each substitution is a semantics-preserving rewrite on its own, so a call site stays un-open-coded: a folded shape is lost, never a wrong program. |
 
 A consumer whose state is a lattice value answers the same question in its own
-terms. The place-alias tracker the escape checks share
-(`hir_checks/ownership/place_aliases.rs`, `AliasWalk::walk_turns`) folds the
-bindings a loop turn leaves, capped at `MAX_ALIAS_TURNS`: past it the last turn's
-bindings stand, which can miss an alias a longer chain of copies carries and so
-miss an E0765, E0509 or E0513, never invent one.
+terms, and a **may**-analysis must not read `widened()`: its join climbs toward
+"consumed" or "aliased", so a truncated ascent holds less than the program
+reaches and a later use is accepted. The three ownership loop walks ride
+`loop_cycle` instead.
+
+## `loop_cycle` — a loop header's fixpoint, refused as a value
+
+`settle_loop_cycle(entry, TurnBound, step)` runs `iterate_to_fixpoint` and answers
+a `#[must_use]` `CycleVerdict`: `Settled(state)` for a fixpoint, or
+`Unsettled { entry, last, turns }`, which hands the untouched entry back and
+names the truncated last state only so a refusal can be built from it. There is
+no way to read the last state as an answer.
+
+`TurnBound::for_ascent(steps)` is the cap: the caller states how many strict
+steps its header state can climb (a lattice height times the size of the loop),
+and the door adds the confirming turn, saturating. A bound is an argument, not a
+guess, so a settled walk never meets it and an `Unsettled` means the argument was
+wrong.
+
+| Consumer | Steps argued from | An `Unsettled` means |
+|---|---|---|
+| ownership flow, `walk_loop_fixpoint` | binding-state height, consuming sites, dependency edges (`State::loop_ascent_steps`) | a typed internal error at the loop; the state falls back to the entry |
+| `place_aliases`, `AliasWalk::walk_turns` | nodes × (places held or named + the writes' two steps) (`Bindings::ascent_steps`); the may-reading is a growing set of places per local, so a rotation settles | entry bindings with the turns' places added and every written local ambiguous, plus an internal error where the check has a sink |
+| Closeable `loops.rs` | one step per owed resource plus one | every owed resource reported unreleased, path back at the entry: the lattice's top, which can refuse a valid program and cannot accept a leak |
 
 ## `handler_entry` — where a handler starts
 
@@ -285,6 +305,7 @@ result. The kernel states this contract explicitly in every interface.
 
 - `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — `grow_fixpoint`, `propagate`, `iterate_to_fixpoint`, `nodes_on_cycle`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` / `grow_worklist` (`sets.rs`).
+- `crates/2-sema/axle_sema_kernel/src/dataflow/loop_cycle.rs` — `settle_loop_cycle`, `TurnBound`, `CycleVerdict`, `Unsettled`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs` — `forward_dataflow_widened` and the building blocks the forward solvers share (`meet_all`, `in_state_from`, `EdgeKind`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/gfp.rs` and `dataflow/loop_invariant.rs` — the downward drivers.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/handler_entry.rs` — `HandlerEntry`, `HandlerLattice`, `ProtectedBlock`.

@@ -36,6 +36,7 @@ These are *not* user-programming errors. The factories live in the sema crate,
 | `allocation_without_release_verdict` / `store_without_release_verdict` | `drop_insertion` left an allocation or a store with no release verdict |
 | `constructor_field_release_not_named` | a raising constructor releases a field its raising-path owner does not name |
 | `enum_teardown_not_sole` / `enum_teardown_missing` | the field plan and a destructor disagree on the sole holder of an enum payload |
+| `ownership_loop_unsettled` | an ownership loop walk (`flow`, `place_aliases` or the closeable check) did not settle within its argued `TurnBound`: the loop's state was still changing after more turns than its body and lattice allow, so the walk refuses instead of accepting a use of a moved or released binding on a truncated ascent |
 | `retention_unconverged` | the constructor retention solve does not converge; every verdict only climbs, so a refusal means the kernel lost that property |
 | `inheritance_clause_refused` | a class or exception clause finds its reserved slot is neither a class nor an exception: pre-registration and the clause pass disagree |
 | `reached_body_already_dropped` | a body the reach pruning dropped is reached by a call minted after pruning |

@@ -48,7 +48,7 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::escape;
 
-use super::place_aliases::{AliasWalk, PlaceAliases};
+use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -142,37 +142,63 @@ struct BorrowEscapeVisitor<'a> {
 }
 
 impl BorrowEscapeVisitor<'_> {
-    /// The borrow `expr` carries: a tracked binding, or an owning field read out
-    /// of one. A value copied out of a borrow carries none.
-    fn carried(&self, expr: &HirExpr) -> Option<Carried> {
-        match expr.as_place()? {
+    /// Every borrow `expr` may carry: a tracked binding, or an owning field read
+    /// out of one. A local bound to several borrows carries each of them. A
+    /// value copied out of a borrow carries none.
+    fn carried(&self, expr: &HirExpr) -> Vec<Carried> {
+        let Some(place) = expr.as_place() else {
+            return Vec::new();
+        };
+        match place {
             // Intermediate fields of any type: `m.inner` still addresses `m`'s storage.
             PlaceRef::Field(_) | PlaceRef::SafeField(_) => {
-                let borrow_root = |root: PlaceRef<'_>| self.borrow_name(root);
-                let name = field_path(self.program, expr, &borrow_root)?;
-                self.owns_storage(&expr.ty).then_some(Carried {
-                    name,
-                    shape: BorrowShape::OwnedField,
-                })
+                if !self.owns_storage(&expr.ty) {
+                    return Vec::new();
+                }
+                let names = each_candidate(self.borrow_locals.widest(), |candidate| {
+                    let borrow_root = |root: PlaceRef<'_>| self.borrow_name(root, candidate);
+                    field_path(self.program, expr, &borrow_root)
+                });
+                names
+                    .into_iter()
+                    .map(|name| Carried {
+                        name,
+                        shape: BorrowShape::OwnedField,
+                    })
+                    .collect()
             }
-            PlaceRef::Param(id) => self.borrow_params.get(&id.0).map(|name| Carried {
-                name: name.clone(),
-                shape: BorrowShape::Binding,
-            }),
-            PlaceRef::Local(id) => self.borrow_locals.get(*id).cloned(),
+            PlaceRef::Param(id) => self
+                .borrow_params
+                .get(&id.0)
+                .map(|name| Carried {
+                    name: name.clone(),
+                    shape: BorrowShape::Binding,
+                })
+                .into_iter()
+                .collect(),
+            PlaceRef::Local(id) => self.borrow_locals.places(*id).to_vec(),
             PlaceRef::Global(_)
             | PlaceRef::ScopedPath { .. }
             | PlaceRef::SelfExpr
             | PlaceRef::Index(_)
-            | PlaceRef::TupleAccess { .. } => None,
+            | PlaceRef::TupleAccess { .. } => Vec::new(),
         }
     }
 
-    /// The name of the tracked borrow `root` is, or `None`.
-    fn borrow_name(&self, root: PlaceRef<'_>) -> Option<String> {
+    /// The name of the tracked borrow `root` is, or `None`. A local that may
+    /// carry several borrows answers with its `candidate`th.
+    fn borrow_name(&self, root: PlaceRef<'_>, candidate: usize) -> Option<String> {
         match root {
-            PlaceRef::Param(id) => self.borrow_params.get(&id.0).cloned(),
-            PlaceRef::Local(id) => self.borrow_locals.get(*id).map(|c| c.name.clone()),
+            PlaceRef::Param(id) => self
+                .borrow_params
+                .get(&id.0)
+                .filter(|_| candidate == 0)
+                .cloned(),
+            PlaceRef::Local(id) => self
+                .borrow_locals
+                .places(*id)
+                .get(candidate)
+                .map(|carried| carried.name.clone()),
             PlaceRef::Field(_)
             | PlaceRef::SafeField(_)
             | PlaceRef::Global(_)
@@ -202,20 +228,20 @@ impl BorrowEscapeVisitor<'_> {
 
     /// Push E0513 when `expr` carries a tracked borrow escaping through `via`.
     /// A store refuses either shape; a return, the binding only.
+    /// Each borrow the value may carry is judged on its own.
     fn flag_if_borrow(&mut self, expr: &HirExpr, via: &'static str, position: Position) {
-        let Some(carried) = self.carried(expr) else {
-            return;
-        };
-        let error = match (position, carried.shape) {
-            (_, BorrowShape::Binding) => {
-                SemanticError::borrow_escapes_owner(&carried.name, via, expr.span)
-            }
-            (Position::Store, BorrowShape::OwnedField) => {
-                SemanticError::owned_field_of_borrow_escapes(&carried.name, via, expr.span)
-            }
-            (Position::Return, BorrowShape::OwnedField) => return,
-        };
-        self.errors.push(error);
+        for carried in self.carried(expr) {
+            let error = match (position, carried.shape) {
+                (_, BorrowShape::Binding) => {
+                    SemanticError::borrow_escapes_owner(&carried.name, via, expr.span)
+                }
+                (Position::Store, BorrowShape::OwnedField) => {
+                    SemanticError::owned_field_of_borrow_escapes(&carried.name, via, expr.span)
+                }
+                (Position::Return, BorrowShape::OwnedField) => continue,
+            };
+            self.errors.push(error);
+        }
     }
 
     /// The return entry. A value-position conditional or block makes each
@@ -257,7 +283,11 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         match &stmt.kind {
             // A local aliasing a borrow joins the tracked set.
             HirStmtKind::VariableDecl(decl) => {
-                let carried = decl.init.as_ref().and_then(|init| self.carried(init));
+                let carried = decl
+                    .init
+                    .as_ref()
+                    .map(|init| self.carried(init))
+                    .unwrap_or_default();
                 self.borrow_locals.rebind(decl.local, carried);
             }
             // Through `flag_returned_value` so each branch of a conditional is caught.

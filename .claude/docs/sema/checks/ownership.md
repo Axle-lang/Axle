@@ -230,8 +230,12 @@ handler's entry, and a bare `try`/`finally` hands them on.
 
 Loops (`while` / `do-while` / `for` / `for-of`) converge the binding lattice
 over the **cycle** — the header test, the body and the latch — until the state
-stabilises, a bounded fixpoint (cap 8) driven by the shared L0 engine
-`axle_sema_kernel::dataflow::iterate_to_fixpoint`. The header is a node of the
+stabilises, a bounded fixpoint driven by the shared L0 door
+`axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`. The turn bound is
+argued from the height of the binding lattice and the size of the loop, and a
+walk that still meets it is a typed internal error at the loop, not a state kept
+(see [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md),
+*Current limits*). The header is a node of the
 cycle, so the test is re-walked on the state the previous turn left and a
 consume the body performed surfaces there; a `for`'s update runs at the latch,
 where the language puts it; and the state after the loop is the header with the
@@ -274,7 +278,7 @@ ways:
 
 | Reading | Readers | Asks | Errs toward |
 |---|---|---|---|
-| may (`PlaceAliases::get`) | the three escape checks | which place the local may name here | refusing |
+| may (`PlaceAliases::places`) | the three escape checks | every place the local may name here | refusing |
 | sole (`PlaceAliases::sole_place`) | `field_aliases` | which place every write so far bound it to | accepting |
 
 A rebinding to anything else clears the may-reading only when it runs on every
@@ -284,11 +288,29 @@ refusing — a local rebound on every arm keeps its alias past the join — and 
 toward the double free a missed alias is.
 
 A loop body is walked turn by turn (`AliasWalk::walk_turns`, on the kernel's
-`iterate_to_fixpoint`) until the bindings a turn leaves are the ones it started
-from. An alias bound at the end of the body is therefore seen by an escape at its
-start, which the next turn runs. A refusal found on two turns is reported once.
-Past the cap of eight turns the last turn's bindings stand, which can miss a
-chain of locals longer than the cap, never invent an alias.
+`loop_cycle::settle_loop_cycle`) until the bindings a turn leaves are the ones it
+started from. An alias bound at the end of the body is therefore seen by an escape
+at its start, which the next turn runs. A refusal found on two turns is reported
+once.
+
+The may-reading is a **set of places per local**, not one place. A write on a path
+that cannot be skipped replaces the set; inside a branch, a loop or a handler it
+only adds to it, and a rebinding to anything else leaves it. A single place per
+local cannot settle a rotation (`let t = a; a = b; b = t;` over two locals bound
+to different fields hands every turn a different place) and would drop a place
+bound on one arm when another arm binds a different one. A set only grows, so every
+turn is monotone over a finite set, and each check asks about every place a local
+may name: `receiver_move` and `launch_borrow` refuse once per site, naming the
+first; `borrow_escape` judges each carried borrow on its own, so a binding and an
+owned field of it are not merged into whichever was written last.
+
+The turn bound is argued from that: at most one local changes per node of the
+loop, a set grows by the places held at entry and those the nodes name, and the
+writes climb two steps (`Bindings::ascent_steps`). A walk that does not settle is
+therefore a bug in the argument, and it is refused rather than truncated: the
+bindings fall back to the entry ones with every place the turns bound added and
+every local the loop wrote made ambiguous, and a check that has a diagnostic sink
+reports an internal error at the loop.
 
 A `match` payload binder is such a field: it projects a slot of the scrutinee's
 inline union, and the scrutinee's tag-keyed `DropEnumPayload` still releases it.

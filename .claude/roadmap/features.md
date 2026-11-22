@@ -2804,21 +2804,22 @@ Les cas où la propriété ou le recyclage d'un champ ne suit pas encore le flot
 
 The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
 `Unique`/`Aliased` lattice on the kernel engine
-`axle_sema_kernel::dataflow::forward_dataflow` over a HIR→CFG,
+`axle_sema_kernel::dataflow::solve_forward` over a HIR→CFG,
 `drop_insertion::local_cfg` / `local_flow`). Two follow-ups remain:
 - The **field** reclaim (`drop_insertion::field_plan`) is still
   flow-insensitive (whole-program disqualification). A flow-sensitive field
-  version could ride the same `forward_dataflow` + a whole-program CFG.
-- The ownership `flow` walker (`hir_checks/ownership/flow/walk/`), which
-  hand-rolls its own forward-lattice + branch-`meet` + loop fixpoint, is the
-  natural second consumer of `forward_dataflow` — migrating it consolidates
-  sema's dataflow on the one kernel engine.
+  version could ride the same `solve_forward` + a whole-program CFG.
+- The ownership `flow` walker (`hir_checks/ownership/flow/walk/`) settles its
+  loops through the kernel's `dataflow::loop_cycle`, but still hand-rolls its
+  forward lattice and its branch `meet`. It is the natural second consumer of
+  `solve_forward` — migrating it consolidates sema's dataflow on the one
+  kernel engine.
 - **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs` (module `field_plan`, déclaré dans `mod.rs`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs` (`eligible_reassigned_locals`) pour le côté local, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/`.
 - **Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Local reclaim > The floor »).
-- **Ce qui bloque** : la reprise flow-sensible des champs demande un CFG de programme entier ; le noyau `axle_sema_kernel::dataflow::forward_dataflow` existe déjà.
+- **Ce qui bloque** : la reprise flow-sensible des champs demande un CFG de programme entier ; le noyau `axle_sema_kernel::dataflow::solve_forward` existe déjà.
 - **Garde** : un `compile_pass` de réaffectation de champ `Shared` suivie d'un rebranchement conditionnel, avec compte de libérations.
 - **Taille** : M (champ) ; M (migration du walker `flow`).
-- **Dépendances** : aucune hors `forward_dataflow`.
+- **Dépendances** : aucune hors `solve_forward`.
 
 ---
 
