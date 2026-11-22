@@ -43,7 +43,7 @@ The contract of `end_is_fixed_during`: every end first requires that the body wr
 | End shape | Stays in place when the body |
 |---|---|
 | a function of bindings (`HirExpr::is_function_of_bindings`): literal, constant, name, arithmetic, the length of an array held in a name | writes none of the names it reads |
-| a field read, or the length of an array held in a field (`HirExpr::is_relocatable_operand`) | also stores into no field, stores through no pointer, calls nothing, awaits nothing, spawns nothing and takes no address (`MemoryEffects::may_rewrite_a_field`) |
+| a field read, or the length of an array held in a field (`HirExpr::is_relocatable_operand`) | also stores into no field, stores through no pointer, takes no address and runs no code it does not show — no call, constructor, release, task-runtime entry or base constructor, as `NodeEffect` and `HirStmtKind::side_effect` classify them (`MemoryEffects::may_rewrite_a_field`) |
 | the same, reading an element (`HirExpr::reads_an_element`) | also stores into no element (`MemoryEffects::may_rewrite_an_element`) |
 | any other shape (a call, a method result, a read through a pointer) | never: it is bound |
 

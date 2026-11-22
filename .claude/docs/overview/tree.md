@@ -501,7 +501,7 @@ src/
       queries.rs                             413
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2799  (23 fichiers)
+  query/                                    2829  (23 fichiers)
     array_fill.rs                             98
     binders.rs                               100
     borrowed_return.rs                        66
@@ -515,7 +515,7 @@ src/
     indices.rs                               160
     local_collect.rs                         372
     local_mentions.rs                         55
-    memory_effects.rs                         93
+    memory_effects.rs                        123
     mod.rs                                    32
     place_peel.rs                            144
     probes.rs                                 73

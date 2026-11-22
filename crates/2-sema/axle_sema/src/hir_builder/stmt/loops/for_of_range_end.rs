@@ -20,7 +20,7 @@
 //! | End | Stays in place when the body |
 //! |---|---|
 //! | a function of bindings ([`HirExpr::is_function_of_bindings`]): literals, constants, names, arithmetic, the length of an array held in a name | writes none of the names it reads |
-//! | a field read or the length of an array held in a field ([`HirExpr::is_relocatable_operand`]) | also stores into no field, stores through no pointer, calls nothing, awaits nothing and takes no address |
+//! | a field read or the length of an array held in a field ([`HirExpr::is_relocatable_operand`]) | also stores into no field, stores through no pointer, takes no address and runs no code it does not show: no call, constructor, release, task-runtime entry or base constructor |
 //! | one that reads an element | also stores into no element |
 //!
 //! A store into an array element cannot change a field, so a field end over a
@@ -371,5 +371,42 @@ mod tests {
         };
         let body = body_storing_into(&mut ctx, element);
         assert!(bind_range_end_once(&mut ctx, &mut iterable, &body, sp()).is_empty());
+    }
+
+    /// A constructor that shrinks the field the loop is bounded by: no `Call`
+    /// node names it, yet it runs on every iteration.
+    const CONSTRUCTOR_SHRINKS_THE_END: &str = "class Counter {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+class Shrinker {
+    pub seen : i32;
+    constructor(c : Counter) { c.n = 1; self.seen = c.n; }
+}
+fn main() : i32 {
+    let c = new Counter(5);
+    let mut turns = 0;
+    for (i of 0..c.n) {
+        let s = new Shrinker(c);
+        turns = turns + s.seen;
+    }
+    return turns;
+}";
+
+    /// Reddens when a field end stays in place over a body whose constructor
+    /// can rewrite the field: the end would be read again after it shrank.
+    #[test]
+    fn test_bind_range_end_once_binds_a_field_end_when_the_body_constructs() {
+        let program =
+            crate::tests::analyze_code(CONSTRUCTOR_SHRINKS_THE_END).expect("the fixture analyses");
+        let main = program
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("the fixture declares `main`");
+        assert!(main
+            .locals
+            .iter()
+            .any(|local| local.name == naming::FOR_RANGE_END_LOCAL));
     }
 }

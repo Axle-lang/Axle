@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 5
+// The end of `for (i of 0..c.n)` is fixed when the loop starts, even when the
+// body allocates an object whose constructor rewrites `c.n`. A constructor is
+// a call the source does not spell as one: the loop must not read the field
+// again after it ran.
+//
+// Five turns, each adding the `1` the constructor stored. Reading the end
+// again after the first turn would stop the loop at one.
+
+class Counter {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+class Shrinker {
+    pub seen : i32;
+    constructor(c : Counter) {
+        c.n = 1;
+        self.seen = c.n;
+    }
+}
+
+fn main() : i32 {
+    let c = new Counter(5);
+    let mut turns = 0;
+    for (i of 0..c.n) {
+        let s = new Shrinker(c);
+        turns = turns + s.seen;
+    }
+    return turns;
+}

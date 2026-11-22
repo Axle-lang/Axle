@@ -2,18 +2,28 @@
 //! once so a consumer deciding "is this read still the same after that code?"
 //! does not re-declare a visitor that sorts stores its own way.
 //!
-//! Entry: any [`HirBlock`]. Exit: a [`MemoryEffects`] naming the three channels
+//! Entry: any [`HirBlock`]. Exit: a [`MemoryEffects`] naming the channels
 //! through which a load can go stale. The summary is a fact about the shape of
 //! the code; whether a particular read is affected is the caller's decision.
+//!
+//! Which nodes run code the block does not show is read off the two shared
+//! classifications, [`HirExprKind::effect`] and
+//! [`HirStmtKind::side_effect`](crate::HirStmtKind::side_effect),
+//! never listed here: a third list is the one that forgets a constructor or a
+//! release.
 
-use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use crate::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue};
+use crate::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use crate::{
+    ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, NodeEffect, StmtSideEffect,
+};
 
 /// The channels through which a block may change what a memory read answers.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryEffects {
-    /// A call, a task hand-off or an address taken: anything may change after
-    /// it, through code the block does not show.
+    /// Code the block does not show runs here — a call, a constructor, a
+    /// release that may run a destructor, a task-runtime entry, a base
+    /// constructor, a monitor — or an address is taken: anything may change
+    /// after it.
     pub opaque: bool,
     /// A store into a field.
     pub field_stores: bool,
@@ -70,22 +80,42 @@ impl HirVisit for ElementReads {
     }
 }
 
-impl HirVisit for MemoryEffects {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match expr.kind.write() {
-            Some(ExprWrite::Place(HirLValue::Field { .. })) => self.field_stores = true,
-            Some(ExprWrite::Place(HirLValue::Index { .. })) => self.element_stores = true,
-            Some(ExprWrite::Place(HirLValue::Deref(_))) => self.pointer_stores = true,
-            Some(ExprWrite::AddrOf(_)) => self.opaque = true,
-            Some(ExprWrite::Place(
-                HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error,
-            ))
-            | None => {}
+impl MemoryEffects {
+    /// Record a store into `place` on the channel it can change.
+    fn note_store(&mut self, place: &HirLValue) {
+        match place {
+            HirLValue::Field { .. } => self.field_stores = true,
+            HirLValue::Index { .. } => self.element_stores = true,
+            HirLValue::Deref(_) => self.pointer_stores = true,
+            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         }
-        let may_let_other_code_run =
-            matches!(expr.kind, HirExprKind::Call(_)) || expr.kind.hands_off_to_another_task();
-        if may_let_other_code_run {
-            self.opaque = true;
+    }
+}
+
+impl HirVisit for MemoryEffects {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        match stmt.kind.side_effect() {
+            StmtSideEffect::Releases
+            | StmtSideEffect::RunsBaseConstructor
+            | StmtSideEffect::Synchronizes => self.opaque = true,
+            StmtSideEffect::WritesElements { .. } => self.element_stores = true,
+            StmtSideEffect::ThroughItsExpressions => {}
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match expr.kind.effect() {
+            NodeEffect::Call(_)
+            | NodeEffect::Construct
+            | NodeEffect::Release
+            | NodeEffect::TaskRuntime
+            | NodeEffect::AddressOf(_) => self.opaque = true,
+            NodeEffect::Write => match expr.kind.write() {
+                Some(ExprWrite::Place(place)) => self.note_store(place),
+                Some(ExprWrite::AddrOf(_)) | None => {}
+            },
+            NodeEffect::ReadIndirect | NodeEffect::ReadField | NodeEffect::Pure => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -186,6 +216,18 @@ mod tests {
         let address = expr(HirExprKind::AddrOf(object()));
         assert!(block_of(call).memory_effects().opaque);
         assert!(block_of(address).memory_effects().opaque);
+    }
+
+    /// A teardown statement has no `Call` node, yet it can run a destructor
+    /// that stores anywhere.
+    #[test]
+    fn test_memory_effects_a_release_statement_is_opaque() {
+        let release = HirBlock {
+            stmts: vec![HirStmt::new(HirStmtKind::Free(*object()), Span::dummy())],
+            result: None,
+            span: Span::dummy(),
+        };
+        assert!(release.memory_effects().opaque);
     }
 
     #[test]
