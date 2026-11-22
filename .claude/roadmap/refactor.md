@@ -2941,3 +2941,74 @@ portage ; les tests du noyau sur l'élargissement portés vers `solve_forward`.
 
 **Taille** : M.
 
+
+### §844 — L'échappement lit l'intérieur de `drop_insertion`, une passe qui tourne après lui 🟡
+
+La ligne `escape_analyse` (pré-vérifications) importe `drop_insertion::CallMoves`,
+`drop_insertion::TakenFields`, `drop_insertion::program::returns_fresh` et
+`drop_insertion::program::callee_returns::TraitDispatch` ; `hir_analyses::memory` réexporte
+`drop_insertion::{CalleeReturns, ProgramCallees}`. Les deux lignes lisent donc les mêmes preuves,
+ce qui est voulu, mais une ligne amont dépend des modules internes d'une passe aval : il a fallu
+élargir leur visibilité, et la recette des tables de résultats est écrite deux fois
+(`escape/result_tables.rs` et `drop_insertion/program/program_facts.rs`), à deux fenêtres
+différentes du pipeline.
+
+**Repro** : aucun symptôme ; une dépendance qui remonte le pipeline.
+
+**Piste** : sortir dans un module neutre de `hir_passes/memory/` (ou `hir_analyses/memory/`) ce que
+les deux lignes lisent : `CallMoves` et sa marche d'épine, `returns_fresh` avec les preuves qu'il
+compose (`parked_locals`, `sole_use_temps`, `transferred`, `taken_element`, `fresh_locals`,
+`path_verdict`), `TakenFields`, et un seul constructeur des tables de résultats appelé par les deux
+lignes. `drop_insertion` et `escape` n'importent alors plus l'un de l'autre.
+
+**Garde** : une grille `check_*.sh` qui refuse `drop_insertion::` sous `escape/` et sous
+`hir_analyses/`, avec `escape/result_tables.rs` dans sa fixture de rejet ; les suites `escape` et
+`drop_insertion` inchangées.
+
+**Taille** : L.
+
+### §845 — L'échappement et `drop_insertion` rayent le cadre de coroutine sur deux conditions 🟡
+
+`drop_insertion` raye le cadre d'une coroutine comme détenteur d'un argument dès que le résultat ne
+peut pas emprunter les arguments et que l'argument n'est pas copié
+(`CallMoves::argument_holders`). L'échappement ne le raye que pour un appel qu'un `await` consomme
+sur place (`EscapeCollector::mark_call_argument`, `awaited_in_place`). Sur un appel `async` non
+attendu sur place dont le résultat peut emprunter un argument, l'échappement estampille `Escapes`
+(quelqu'un d'autre libère) pendant que `drop_insertion` dépose la libération de l'appelant et
+qu'`async_lowering` ne dépose rien pour le cadre. La sûreté tient alors au refus
+`async_check::lent_launch`, qu'aucune des deux passes ne voit.
+
+**Repro** : aucun symptôme connu ; la forme est refusée en aval.
+
+**Piste** : un verdict posé sur le nœud d'appel par l'échappement (qui détient l'argument une fois
+l'appel rendu), lu par `drop_insertion` et `async_lowering`, à la place des deux lectures.
+
+**Garde** : un test qui construit l'appel non attendu sur place et lit le même verdict des deux
+côtés.
+
+**Taille** : M.
+
+### §846 — Des faits de `drop_insertion` calculés à deux fenêtres du pipeline 🟡
+
+Trois questions sont posées deux fois sur des corps qui ont changé entre-temps :
+
+| Fait | Première lecture | Seconde lecture |
+|---|---|---|
+| `TakenFields` | `returns_fresh` et l'échappement, sur le corps brut | la marche, après le repli `first_store` et `own_param_binding` |
+| `SoleUseTemps` / `LiteralTakeover` | le plan de champs, sur le corps non replié | la marche (`carried_fields`, `value_positions`) |
+| tables de résultats (`returns_fresh`, chaînes, `CalleeVerdicts`) | `escape/result_tables.rs` | `program_facts.rs`, après `own_arg_temps`, `rebound_shared_params`, `refcount_balance` |
+
+Aujourd'hui chaque écart penche vers la fuite (le repli n'ajoute que de la fraîcheur), mais rien ne
+l'impose. `own_param_binding` juge en outre chaque paramètre sur une copie de la fonction où il est
+seul lié, puis lie tous les admis à la fois.
+
+**Repro** : aucun symptôme connu.
+
+**Piste** : replier les premiers stockages sur tout le programme avant `ProgramFacts`, puis calculer
+une fois par fonction, dans `ProgramTables`, ce que les deux fenêtres lisent ; à défaut, un test de
+corpus qui compare les deux lectures. Après `own_param_binding`, refuser (E0001) un corps dont un
+`TransferredParam` n'appartient à aucun ensemble planifié.
+
+**Garde** : le test de corpus qui compare les deux lectures de chaque fait.
+
+**Taille** : L.

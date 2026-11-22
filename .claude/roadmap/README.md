@@ -459,6 +459,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§821` | `ScopeStack::iter` trie chaque cadre à chaque appel | [`refactor.md`](refactor.md) |
 | `§822` | `Graph::of` abandonne en silence une arête dont une extrémité n'est pas numérotée | [`refactor.md`](refactor.md) |
 | `§823` | Deux solveurs avant dans le noyau : `solve_forward` et `forward_dataflow_widened` | [`refactor.md`](refactor.md) |
+| `§844` | L'échappement lit l'intérieur de `drop_insertion`, une passe qui tourne après lui | [`refactor.md`](refactor.md) |
+| `§845` | L'échappement et `drop_insertion` rayent le cadre de coroutine sur deux conditions | [`refactor.md`](refactor.md) |
+| `§846` | Des faits de `drop_insertion` calculés à deux fenêtres du pipeline | [`refactor.md`](refactor.md) |
 | `§638` | Les noyaux vectoriels `sinf` / `cosf` sont proposés sans regarder l'architecture de la cible | [`refactor.md`](refactor.md) |
 | `§639` | `copy` d'une chaîne partage la source en silence quand le builtin de clonage manque | [`refactor.md`](refactor.md) |
 | `§648` | Le choix d'abaissement d'un appel vit dans l'ordre d'une chaîne `if let` du codegen | [`refactor.md`](refactor.md) |
