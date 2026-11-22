@@ -7,6 +7,7 @@
 
 pub mod id_refresh;
 pub mod node_builder;
+pub mod param_rename;
 pub mod splice;
 pub mod type_id_rewrite;
 
@@ -15,5 +16,6 @@ pub use id_refresh::{
     refresh_subtree_ids_mapped, NodeIdRemap,
 };
 pub use node_builder::NodeBuilder;
+pub use param_rename::ParamRename;
 pub use splice::{splice_expr, splice_stmts, LeafAction, LocalRename, PositionalArgs, SpliceMap};
 pub use type_id_rewrite::HirTypeIdRewrite;

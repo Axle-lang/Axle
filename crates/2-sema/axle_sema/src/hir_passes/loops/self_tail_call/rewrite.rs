@@ -18,11 +18,10 @@ use std::collections::HashMap;
 
 use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt,
     HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder,
-    NodeIdAllocator, ParamId,
+    NodeIdAllocator, ParamId, ParamRename,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -54,11 +53,15 @@ impl Tre<'_> {
             .fresh(|_| "tre.tmp".to_string(), ty.clone(), span)
     }
 
-    /// Replace every `Param` read / write whose id is in [`Self::map`]
-    /// with its shadow `Local`, in place across the whole block.
+    /// Move every read, store and closure capture of a parameter in
+    /// [`Self::map`] onto its shadow `Local`, in place across the whole block:
+    /// a closure built on a later turn captures the turn's argument.
     pub(super) fn swap_params(&mut self, body: &mut HirBlock) {
-        let mut swap = ParamSwap { map: &self.map };
-        swap.visit_block(body);
+        ParamRename {
+            onto: &self.map,
+            receiver: None,
+        }
+        .apply(body);
     }
 
     /// Expand the rewritable tail self-returns in `stmts`, returning the
@@ -274,31 +277,4 @@ pub(super) fn is_tail_self(e: &HirExpr, self_id: FunctionId, arity: usize) -> bo
         }
     }
     false
-}
-
-/// Visitor that swaps `Param` for its shadow `Local` everywhere.
-struct ParamSwap<'m> {
-    map: &'m HashMap<ParamId, LocalId>,
-}
-
-impl HirVisitMut for ParamSwap<'_> {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if let HirExprKind::Param(p) = expr.kind {
-            if let Some(local) = self.map.get(&p) {
-                expr.kind = HirExprKind::Local(*local);
-                return;
-            }
-        }
-        walk_hir_expr_mut(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
-        if let HirLValue::Param(p) = lvalue {
-            if let Some(local) = self.map.get(p) {
-                *lvalue = HirLValue::Local(*local);
-                return;
-            }
-        }
-        walk_hir_lvalue_mut(self, lvalue);
-    }
 }
