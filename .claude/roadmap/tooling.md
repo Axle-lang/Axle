@@ -3150,3 +3150,23 @@ adresse sans écoute garantie (port réservé par le test, ou `127.0.0.1` d'un a
 boucle sous Linux), ou sérialiser les tests réseau du binaire.
 
 **Garde** : le test vert 50 fois de suite sous `cargo test -p axle_stdlib --lib` en parallèle.
+
+### §825 — Cent soixante-dix-huit liens rustdoc internes ne résolvent pas, et aucune porte ne le voit 🟡
+
+`cargo doc -p axle_hir -p axle_sema -p axle_hir_facts -p axle_sema_kernel --no-deps
+--document-private-items` imprime 178 `warning: unresolved link` (2026-11-22). `axle_doccheck`
+résout les chemins cités d'un commentaire, pas ses liens rustdoc entre crochets : un lien vers une
+méthode supprimée (`CtorFieldInit::report_missing`, corrigé) ou un champ déplacé
+(`HirProgram::sharing_witnesses`, corrigé) passe toutes les portes.
+
+| Exemple | Où |
+|---|---|
+| `HirProgram::nonneg_values`, `extend_nonneg_values`, `loop_guard_ranges` | `axle_sema` |
+| `MAX_INHERITANCE_DEPTH`, `is_assignable`, `ProvenRange::ProvenButInert` | `axle_sema` |
+
+**Correctif visé** : corriger les 178, puis faire de `RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links"
+cargo doc --no-deps --document-private-items` une ligne de la définition de done et de la CI.
+
+**Garde** : la ligne CI, vue rouge sur un lien cassé exprès.
+
+**Taille** : M.

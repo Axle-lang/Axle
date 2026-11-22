@@ -448,6 +448,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§633` | La hiérarchie des classes et la recherche des archives sont chacune dérivées deux fois | [`refactor.md`](refactor.md) |
 | `§634` | Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts | [`tooling.md`](tooling.md) |
 | `§771` | Le test réseau du port fermé échoue quand un autre test reprend le port | [`tooling.md`](tooling.md) |
+| `§825` | Cent soixante-dix-huit liens rustdoc internes ne résolvent pas, et aucune porte ne le voit | [`tooling.md`](tooling.md) |
 | `§635` | Le démontage d'un `T[N]` de structs émet une instruction par case, sans plafond | [`refactor.md`](refactor.md) |
 | `§780` | Les deux marches d'apparitions d'`elements/` portent chacune leur table de lignes | [`refactor.md`](refactor.md) |
 | `§781` | `clean_move_in_locals` est re-dérivé par trois lecteurs de `drop_insertion` | [`refactor.md`](refactor.md) |
@@ -475,6 +476,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§671` | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | [`perf.md`](perf.md) |
 | `§672` | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | [`perf.md`](perf.md) |
 | `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
+| `§826` | Le traçage des blocs `Shared<T>` relie le traqueur de diagnostic à chaque programme | [`perf.md`](perf.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |
 
