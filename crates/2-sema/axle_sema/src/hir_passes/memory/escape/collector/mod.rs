@@ -7,25 +7,31 @@
 //! This module owns the state and the escape rules — *what* escapes;
 //! [`walk`] owns the exhaustive per-variant descent that decides *where* each
 //! rule applies (a new `HirExprKind` breaks the build there, which is the
-//! point), and [`super::seal`] owns the alias fixpoint that closes over the
+//! point); [`reassign`] records the edge a local rebound after its declaration
+//! leaves, and [`super::seal`] owns the alias fixpoint that closes over the
 //! reassignment edges both promotion stages record.
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
+use std::ptr;
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId, TypeId};
+use axle_hir::{
+    AggregateFlow, HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType, LocalId, TypeId,
+};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::seal::ReassignSource;
 use super::OriginMap;
+use crate::hir_passes::memory::drop_insertion::{CallMoves, TakenFields};
 
 mod entry;
+mod reassign;
 mod walk;
 
 use entry::LaunchArguments;
 pub(in crate::hir_passes::memory::escape) use entry::{
-    collect_escaped_block, escapes_beyond_launches, EscapeSets,
+    collect_escaped_block, escapes_beyond_launches, EscapeBody, EscapeSets,
 };
 
 struct EscapeCollector<'a> {
@@ -49,9 +55,19 @@ struct EscapeCollector<'a> {
     /// written at a *deeper* depth than it was declared at is written
     /// from inside a loop it outlives — see [`Self::outlives_iteration`].
     decl_loop_depth: HashMap<LocalId, u32>,
+    /// The calls an `await` consumes where they are made, by address: the walk
+    /// is read-only, so each payload stays where it was found, and a node id
+    /// may be shared by synthesised nodes.
+    awaited_in_place: HashSet<*const HirCallExpr>,
     facts: &'a OwnershipFacts,
+    /// Who holds a call argument once the call returns, as `drop_insertion`
+    /// reads it.
+    calls: CallMoves<'a>,
     /// The classes whose objects run a destructor when they die.
     torn_down: &'a HashSet<TypeId>,
+    /// The fields this body's returns take out of a holder it releases: such a
+    /// return hands out the object and leaves the holder in the frame.
+    taken: &'a TakenFields,
     local_origins: &'a OriginMap<'a>,
     launches: LaunchArguments,
 }
@@ -63,6 +79,17 @@ impl<'a> EscapeCollector<'a> {
     /// origin too — without this, `let p = new T(); return p;`
     /// would let `StackPromoter` rewrite the `HeapAlloc` even though
     /// its pointer escapes the frame.
+    /// A returned value escapes, unless it is an object the return takes out
+    /// of its holder's field: the field is emptied before the holder dies, so
+    /// the holder stays, and the object came in through a constructor argument
+    /// the callee keeps.
+    fn mark_returned(&mut self, expr: &HirExpr) {
+        if self.taken.takes_out(expr) {
+            return;
+        }
+        self.mark_if_heap(expr);
+    }
+
     fn mark_if_heap(&mut self, expr: &HirExpr) {
         // The same notion of "the same place" the release side uses: `*&p` and a
         // block ending in `p` escape what `p` does.
@@ -92,6 +119,13 @@ impl<'a> EscapeCollector<'a> {
         if let Some(cf) = expr.as_control_flow() {
             cf.for_each_branch(|arm| self.mark_if_heap(arm));
         }
+        // A literal that leaves takes every value it carries with it.
+        if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
+            for operand in operands {
+                self.mark_if_heap(operand);
+            }
+            return;
+        }
         match &expr.kind {
             HirExprKind::HeapAlloc(_) => {
                 self.escaped.insert(expr.id);
@@ -106,8 +140,9 @@ impl<'a> EscapeCollector<'a> {
             }
             HirExprKind::Cast(c) => self.mark_reaching_allocs(&c.expr),
             // A result that may be an argument escapes that argument with it:
-            // `return a.me()` hands `a` out.
-            HirExprKind::Call(_) => {
+            // `return a.me()` hands `a` out, and `return await view(h)` hands
+            // out what `view`'s value names of `h`.
+            HirExprKind::Call(_) | HirExprKind::Await(_) => {
                 for arg in self.local_origins.arguments_named_by(expr) {
                     self.mark_reaching_allocs(arg);
                 }
@@ -123,13 +158,44 @@ impl<'a> EscapeCollector<'a> {
                 self.escaped_locals.insert(*id);
             }
             HirExprKind::AddrOf(inner) => self.mark_reaching_allocs(inner),
-            // A literal that leaves takes every value it carries with it.
-            HirExprKind::StructInit(literal) => {
-                for field in &literal.fields {
-                    self.mark_if_heap(&field.value);
-                }
-            }
             _ => {}
+        }
+    }
+
+    /// Escape argument `index` of `call_expr` when a party holds it past the
+    /// call.
+    ///
+    /// An `async` callee's coroutine frame is such a party, unless the release
+    /// side's door strikes it ([`CallMoves::argument_holders`]): the awaited
+    /// value may name the argument, so the frame files no drop for it and the
+    /// caller releases it. That reading is sound only for a call an `await`
+    /// consumes where it is made, which the caller outlives. A future stored,
+    /// returned, passed on or awaited later may still be read by its frame
+    /// after the caller's release, so the frame stays a holder there.
+    ///
+    /// The argument the caller keeps stays off the stack rather than confined:
+    /// the frame reads it through its address across a suspension, and should
+    /// the release side read the frame as taking it over after all, the block
+    /// it releases is one the allocator owns.
+    fn mark_call_argument(&mut self, call_expr: &HirExpr, call: &HirCallExpr, index: usize) {
+        let Some(arg) = call.args.get(index) else {
+            return;
+        };
+        if !self.facts.holders_of(&call.target, index).any() {
+            return;
+        }
+        let awaited_in_place = self.awaited_in_place.contains(&ptr::from_ref(call));
+        let nobody_holds = !self.calls.argument_holders(call_expr, index).any();
+        match awaited_in_place && nobody_holds {
+            true => self.pinning_off_the_stack(|collector| collector.mark_if_heap(arg)),
+            false => self.mark_if_heap(arg),
+        }
+    }
+
+    /// Record the call `awaited` consumes, when its value is that call's.
+    fn note_awaited_in_place(&mut self, awaited: &HirExpr) {
+        if let Some(result) = awaited.produced_by_call() {
+            self.awaited_in_place.insert(ptr::from_ref(result.call));
         }
     }
 
@@ -159,47 +225,6 @@ impl<'a> EscapeCollector<'a> {
         }
     }
 
-    /// Record a reassignment `target = rhs` to a local slot. The RHS's
-    /// heap origin (or its alias source local) is remembered so
-    /// [`super::seal::seal`] can let escape flow from an escaping `target`
-    /// back to the alloc it holds — the path `local_origins` cannot see
-    /// because it only maps `VariableDecl` inits, never later `Assign`s.
-    fn record_local_reassign(&mut self, target: &HirLValue, rhs: &HirExpr) {
-        // A parameter slot is not tracked through `local_origins`, so what it is
-        // handed may leave through the parameter itself (`return p`) with no edge
-        // to follow: the value stays off the frame.
-        if let HirLValue::Param(_) = target {
-            self.mark_if_heap(rhs);
-        }
-        // A write to a slot that outlives the iteration performing it
-        // publishes the value to the NEXT iteration, so the allocation
-        // must survive its own iteration — see
-        // [`Self::outlives_iteration`] for why stack promotion cannot.
-        if self.outlives_iteration(target) {
-            self.pinning_off_the_stack(|collector| {
-                collector.mark_if_heap(rhs);
-                collector.keep_declaration_with_stores(target, rhs);
-            });
-        }
-        let Some(target_local) = target.as_local() else {
-            return;
-        };
-        // An object with a destructor stored into a reassigned slot is released
-        // object by object — each superseded one at its overwrite, the last at
-        // scope exit — and that is the heap path's release. A frame slot is
-        // torn down once, over whatever it holds last, so both the declaration
-        // and the stored value stay off the stack.
-        if self.is_torn_down(rhs) {
-            self.pinning_off_the_stack(|collector| {
-                collector.mark_if_heap(rhs);
-                collector.keep_declaration_with_stores(target, rhs);
-            });
-        }
-        for source in reassign_sources(rhs, self.facts) {
-            self.reassigns.push((target_local, source));
-        }
-    }
-
     /// Run `mark` with every allocation and slot it marks recorded as kept off
     /// the stack, not as escaping.
     ///
@@ -217,181 +242,11 @@ impl<'a> EscapeCollector<'a> {
             .extend(mem::replace(&mut self.escaped_locals, escaped_locals));
     }
 
-    /// `true` when `value` is an object whose class runs a destructor when it dies.
-    fn is_torn_down(&self, value: &HirExpr) -> bool {
-        value
-            .ty
-            .peel_class_id()
-            .is_some_and(|class| self.torn_down.contains(&class))
-    }
-
-    /// Keep the allocation a slot was declared with off the stack when an
-    /// allocation is stored into the slot from a loop it outlives, or when an
-    /// object with a destructor is.
-    ///
-    /// Such a store stays off the stack ([`Self::outlives_iteration`],
-    /// [`Self::is_torn_down`]), and a reassigned local's release is planned
-    /// from its declaration's tier.
-    ///
-    /// A declaration value left alone on the stack beside heap-tier stores is
-    /// then neither reclaimed at the overwrite nor destroyed at scope exit; one
-    /// tier for every value the slot holds lets the later stages release them
-    /// alike. The cost is a stack promotion the declaration could have had.
-    ///
-    /// The store need not be a fresh `new`: `prev = cur` hands the slot the
-    /// allocation `cur` was declared with, which the caller has just escaped,
-    /// so the declaration must follow it.
-    fn keep_declaration_with_stores(&mut self, target: &HirLValue, rhs: &HirExpr) {
-        let HirLValue::Local(slot) = target else {
-            return;
-        };
-        let stores_allocation = reassign_sources(rhs, self.facts)
-            .iter()
-            .any(|source| self.source_holds_allocation(source));
-        if stores_allocation {
-            self.escaped
-                .extend(self.local_origins.origins_of_local(*slot));
-        }
-    }
-
-    /// `true` when a reassignment source hands the slot an allocation: a fresh
-    /// one, or an alias of a local declared with one. An alias of a value no
-    /// allocation leads to (a parameter, a call result) carries nothing to
-    /// keep a tier with.
-    fn source_holds_allocation(&self, source: &ReassignSource) -> bool {
-        match source {
-            ReassignSource::Origin(_) => true,
-            ReassignSource::Alias(local) => !self.local_origins.origins_of_local(*local).is_empty(),
-        }
-    }
-
-    /// `true` when `target` names a slot that stays live across loop
-    /// iterations while the write itself happens *inside* that loop: a
-    /// parameter (frame-scoped by definition), or a local declared
-    /// outside the innermost enclosing loop.
-    ///
-    /// Such a write hands the value to a later iteration, so each `new`
-    /// the loop runs must land at a distinct address. Stack promotion
-    /// cannot honour that: it gives the whole loop ONE reused
-    /// entry-block alloca, which the next iteration re-initialises
-    /// (`store zeroinitializer` + constructor) before the reader loads
-    /// through the outer slot — the reader then observes the writer's
-    /// re-initialised object instead of the one it was handed. Keeping
-    /// the allocation heap/arena-resident restores one address per
-    /// `new`.
-    ///
-    /// A slot declared *at* the current loop's own depth is re-created
-    /// every iteration and never read by the next one, so it stays
-    /// promotable — the common `let cur = new T(); use(cur);` body must
-    /// not be dragged onto the heap by this rule.
-    ///
-    /// A slot with no recorded declaration is treated as outer (conservative:
-    /// at worst a heap allocation that could have been a stack one).
-    fn outlives_iteration(&self, target: &HirLValue) -> bool {
-        if self.loop_depth == 0 {
-            return false;
-        }
-        match target {
-            HirLValue::Param(_) => true,
-            HirLValue::Local(id) => self
-                .decl_loop_depth
-                .get(id)
-                .is_none_or(|depth| *depth < self.loop_depth),
-            // A store through a field, an element or a pointer is not a slot
-            // write: the walk escapes its value outright, so no iteration
-            // question arises. Enumerated so a new lvalue naming a frame slot
-            // cannot land here by default and skip the escape a loop write
-            // needs.
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => false,
-        }
-    }
-
     /// Pin `local`'s declaring loop depth. The first record wins: a
     /// slot is declared once, and the C-style `for` init is pinned at
     /// the enclosing depth before the descent revisits it inside the
     /// loop (see [`HirVisit::visit_stmt`]).
     fn record_decl_scope(&mut self, local: LocalId) {
         self.decl_loop_depth.entry(local).or_insert(self.loop_depth);
-    }
-}
-
-/// Classify the RHS of `target = rhs` for reassignment escape tracking: each
-/// directly-materialised `HeapAlloc` (peeling `Cast` / `AddrOf`), each alias of
-/// another local, and each value reaching a known `let`-origin. Empty for a RHS
-/// that carries no heap value to track.
-///
-/// A conditional RHS contributes the sources of every arm — `q = c ? new A() :
-/// new B()` records both edges, because `q` holds whichever ran and an escaping
-/// `q` escapes them both. Recording none would drop the edge the walk no longer
-/// gets from marking every arm unconditionally.
-///
-/// A value-position block yields its tail, so `q = { …; p }` is peeled to the
-/// same edge `q = p` would record. Peeling it can only add an escape edge,
-/// which keeps an allocation heap-resident that might have been promotable —
-/// the direction that costs a tier; not peeling it drops the edge entirely
-/// and promotes an allocation whose pointer left through `q`.
-///
-/// A field / element read peels to its receiver for the same reason and by the
-/// same rule as [`EscapeCollector::mark_if_heap`] and `OriginMap`
-/// (`super::peel_escape_receiver`): `q = c.child; return q;` hands out a
-/// pointer the container owns, so the edge recorded is the container's. The
-/// three classifiers must answer alike here — the reassignment form is the one
-/// `local_origins` cannot see, and a peel missing only on this path leaves the
-/// container stack-promoted while its child's address escapes.
-///
-/// A strong handle read through a pure projection carries its own count
-/// (`HirExpr::is_counted_projection`), so it records no edge to its container.
-fn reassign_sources(rhs: &HirExpr, facts: &OwnershipFacts) -> Vec<ReassignSource> {
-    let mut sources = Vec::new();
-    if !rhs.is_counted_projection() {
-        collect_reassign_sources(rhs, facts, &mut sources);
-    }
-    sources
-}
-
-/// The walk under [`reassign_sources`]: receivers are peeled to their
-/// container without being asked about their own count; each conditional arm
-/// is asked about its own.
-fn collect_reassign_sources(
-    rhs: &HirExpr,
-    facts: &OwnershipFacts,
-    sources: &mut Vec<ReassignSource>,
-) {
-    if let Some(recv) = super::peel_escape_receiver(rhs) {
-        return collect_reassign_sources(recv, facts, sources);
-    }
-    match &rhs.kind {
-        HirExprKind::HeapAlloc(_) | HirExprKind::Closure(_) => {
-            sources.push(ReassignSource::Origin(rhs.id));
-        }
-        HirExprKind::Cast(c) => collect_reassign_sources(&c.expr, facts, sources),
-        HirExprKind::AddrOf(inner) => collect_reassign_sources(inner, facts, sources),
-        HirExprKind::Block(b) => {
-            if let Some(tail) = b.result.as_deref() {
-                collect_reassign_sources(tail, facts, sources);
-            }
-        }
-        HirExprKind::Local(id) => sources.push(ReassignSource::Alias(*id)),
-        HirExprKind::Call(call) => {
-            for arg in facts.arguments_named_by_result(call, &rhs.ty) {
-                collect_reassign_sources(arg, facts, sources);
-            }
-        }
-        HirExprKind::Ternary(_)
-        | HirExprKind::Match(_)
-        | HirExprKind::MatchType(_)
-        | HirExprKind::NullCoalesce(_) => {
-            if let Some(cf) = rhs.as_control_flow() {
-                cf.for_each_branch(|arm| {
-                    if !arm.is_counted_projection() {
-                        collect_reassign_sources(arm, facts, sources);
-                    }
-                });
-            }
-        }
-        _ => {}
     }
 }

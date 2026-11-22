@@ -220,6 +220,7 @@ mod accessor_coalesce;
 mod arena_placement;
 mod arena_spliced_children;
 mod array_literal_element_width;
+mod async_argument_release;
 mod async_handle_move;
 mod auto_vectorize_const_global_bound;
 mod bound_locals;

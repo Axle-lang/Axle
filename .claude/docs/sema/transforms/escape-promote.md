@@ -250,10 +250,14 @@ Whether a callee keeps an argument is answered by the shared
 It has two entry points that matter here:
 
 - `holders_of` answers for a call argument, joined over the bodies of a trait
-  slot, and `retains_arg_async` is its projection the escape walkers read. An
-  `async` callee retains **every** argument, because the arguments move into a
-  heap coroutine frame; `lends_arg` is the stricter projection a frame-bounded
-  placement trusts, and a stdlib build's trait slots never lend.
+  slot, and the escape walkers read it whole. An `async` callee retains
+  **every** argument, because the arguments move into a heap coroutine frame;
+  `lends_arg` is the stricter projection a frame-bounded placement trusts, and a
+  stdlib build's trait slots never lend. The stack walk alone asks one more
+  question, of a call an `await` consumes where it is made: whether the release
+  side's door (`CallMoves::argument_holders`) strikes the frame, which leaves
+  the argument with its caller, frame-owned and off the stack
+  ([escape analysis](../../memory/ownership/escape-analysis.md)).
 - `allocation_ctor_args` answers for the value arguments of a
   `new Class(...)` allocation. A constructor has no static call target, so the
   site's resolved constructor (`HirExpr::allocation_ctor_fid`) is the subject:

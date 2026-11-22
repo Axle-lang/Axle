@@ -16,6 +16,8 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use super::future_fields::FutureFieldLaunches;
+
 /// `true` when the value a launch resolves to may name storage one of its
 /// arguments owns, so no argument is handed over to it — `fn child(h : Holder)
 /// : Node { return h.n; }`. The result is read at its own type, so a `Future<T>`
@@ -48,6 +50,10 @@ pub(crate) struct CalleeVerdicts {
     /// Functions whose body never hands a value back — no valued `return`,
     /// no tail — so a launch of one has nothing it could alias.
     no_value: HashSet<u32>,
+    /// The `Future<T>` fields every store into which is a proven launch: what
+    /// a handle read from a field is trusted under. Empty until
+    /// [`Self::with_future_field_launches`] fills it, which proves nothing.
+    future_fields: FutureFieldLaunches,
 }
 
 impl CalleeVerdicts {
@@ -65,7 +71,31 @@ impl CalleeVerdicts {
             sole_owner,
             future_minters: ids(&|f| mints_owned_future(program, f)),
             no_value: ids(&never_returns_a_value),
+            future_fields: FutureFieldLaunches::default(),
         }
+    }
+
+    /// These verdicts, plus the fact that a handle read from a `Future<T>` field
+    /// resolves to a value its awaiter owns whenever every store into the field
+    /// is a proven launch.
+    ///
+    /// The stores are judged under the verdicts as they stand, without the
+    /// field fact, so a handle copied from one field into another is not
+    /// proven. A pass whose frame and caller must agree on a field's await
+    /// builds its verdicts through this, so they read one answer.
+    pub(crate) fn with_future_field_launches(
+        mut self,
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        strings: &OwnedStringProducers,
+    ) -> Self {
+        let proofs = ResultProofs {
+            ownership,
+            strings,
+            callees: &self,
+        };
+        self.future_fields = FutureFieldLaunches::compute(program, proofs);
+        self
     }
 
     /// The verdicts read off the `returns_fresh_alloc` stamps `drop_insertion`
@@ -223,14 +253,17 @@ impl ResultProofs<'_> {
             }
             HirExprKind::Index(index) => self.summarise(&index.receiver, out),
             HirExprKind::Local(local) => out.locals.push(*local),
+            // A handle held in a field is the one its stores put there.
+            HirExprKind::Field(field) => {
+                out.launches_proven &= self.callees.future_fields.proven(field);
+            }
             // A fresh buffer holds no handle until a store, recorded on its own.
             HirExprKind::NewArray(_) => {}
-            // A handle from anywhere else — a parameter, a field, a call that
-            // returns one — names no launch this function can see.
+            // A handle from anywhere else — a parameter, a call that returns
+            // one — names no launch this function can see.
             HirExprKind::Prefetch(_)
             | HirExprKind::Param(_)
             | HirExprKind::SelfExpr
-            | HirExprKind::Field(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Deref(_)
             | HirExprKind::ArrayLen(_)

@@ -19,7 +19,9 @@ use std::collections::HashSet;
 use axle_hir::{HirNodeId, HirProgram};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use super::collector::collect_escaped_block;
+use super::collector::{collect_escaped_block, EscapeBody};
+use super::result_tables::ResultTables;
+use crate::hir_passes::memory::drop_insertion::TakenFields;
 
 /// The `HeapAlloc` nodes, across every body a pass may rewrite, whose value
 /// outlives the scope that allocated it.
@@ -30,10 +32,19 @@ use super::collector::collect_escaped_block;
 pub(in crate::hir_passes) fn escaping_allocations(program: &HirProgram) -> HashSet<HirNodeId> {
     let facts = OwnershipFacts::build(program);
     let torn_down = program.destructor_classes();
+    let results = ResultTables::of(program, &facts);
+    let calls = results.call_moves(&facts, &program.stdlib_handle_teardowns);
     program
         .functions
         .iter()
         .filter(|function| function.is_rewritable_body())
-        .flat_map(|function| collect_escaped_block(&function.body, &facts, &torn_down).escapes)
+        .flat_map(|function| {
+            let taken = TakenFields::of(function, &program.types);
+            let body = EscapeBody {
+                block: &function.body,
+                taken: &taken,
+            };
+            collect_escaped_block(body, calls, &torn_down).escapes
+        })
         .collect()
 }

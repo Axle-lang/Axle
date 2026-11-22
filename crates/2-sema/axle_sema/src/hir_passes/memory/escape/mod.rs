@@ -11,7 +11,10 @@
 //!
 //! An allocation passed as a call or constructor argument stays promotable
 //! unless the callee keeps it — the retention facts answer `own`, an `async`
-//! frame, or a body that parks the value past the call. That reading holds only
+//! frame, or a body that parks the value past the call. The `async` frame is
+//! read through the door `drop_insertion` files releases from
+//! (`CallMoves::argument_holders`), so an argument an awaited call leaves with
+//! its caller is stamped as the caller's. That reading holds only
 //! because a `Borrowed` / `Mutable` parameter's referent **does not survive the
 //! call**. Survival, not immutability, is what it turns on: `Borrowed`,
 //! `Mutable` and `own` share one axis (`OwnershipKind`), and a callee may write
@@ -48,6 +51,8 @@ mod conditional_tests;
 mod escaping_allocations;
 mod frame_confinement;
 mod handover;
+#[cfg(test)]
+mod kept_aggregate_tests;
 mod origin;
 mod overwritten_fields;
 mod owned_arena;
@@ -57,6 +62,7 @@ mod owned_util;
 #[cfg(test)]
 mod parked_receiver_tests;
 mod promoter;
+mod result_tables;
 mod seal;
 mod stamp;
 #[cfg(test)]
@@ -68,10 +74,13 @@ use axle_hir::{HirExprKind, HirProgram, HirVisitMut};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use arena::promote_arena_allocations;
-use collector::collect_escaped_block;
+use collector::{collect_escaped_block, EscapeBody};
 use frame_confinement::stamp_frame_confinement;
 use promoter::StackPromoter;
+use result_tables::ResultTables;
 use stamp::EscapeStamper;
+
+use crate::hir_passes::memory::drop_insertion::TakenFields;
 
 pub(in crate::hir_passes) use escaping_allocations::escaping_allocations;
 /// The `let`-init origin map both escape walkers key their reassignment
@@ -150,20 +159,36 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
     let torn_down = program.destructor_classes();
+    let results = ResultTables::of(program, &facts);
     {
         let HirProgram {
-            functions, lambdas, ..
+            functions,
+            lambdas,
+            stdlib_handle_teardowns,
+            types,
+            ..
         } = &mut *program;
+        let calls = results.call_moves(&facts, &*stdlib_handle_teardowns);
         for function in functions.iter_mut() {
-            let sets = collect_escaped_block(&function.body, &facts, &torn_down);
+            let taken = TakenFields::of(function, types);
+            let body = EscapeBody {
+                block: &function.body,
+                taken: &taken,
+            };
+            let sets = collect_escaped_block(body, calls, &torn_down);
             EscapeStamper::new(sets).visit_block(&mut function.body);
         }
+        let none_taken = TakenFields::default();
         for lambda in lambdas.iter_mut() {
-            let sets = collect_escaped_block(&lambda.body, &facts, &torn_down);
+            let body = EscapeBody {
+                block: &lambda.body,
+                taken: &none_taken,
+            };
+            let sets = collect_escaped_block(body, calls, &torn_down);
             EscapeStamper::new(sets).visit_block(&mut lambda.body);
         }
     }
-    handover::stamp_handovers(program, &facts, &torn_down);
+    handover::stamp_handovers(program, &facts, &torn_down, &results);
     stamp_frame_confinement(program);
 }
 

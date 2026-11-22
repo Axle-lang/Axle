@@ -168,6 +168,9 @@ impl Binder<'_> {
             HirExprKind::Ternary(c) => self.lift_operand(&mut c.cond),
             HirExprKind::Unary(u) => self.lift_operand(&mut u.operand),
             HirExprKind::Cast(c) => self.lift_operand(&mut c.expr),
+            // The awaited call's arguments are evaluated ahead of the `await`,
+            // whatever the handle's owner does with them after.
+            HirExprKind::Await(awaited) => self.lift_operand(&mut awaited.future),
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
                 self.name_field_receiver(&mut f.receiver)
             }
@@ -233,7 +236,6 @@ impl Binder<'_> {
             | HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)

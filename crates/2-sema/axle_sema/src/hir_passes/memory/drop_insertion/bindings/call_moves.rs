@@ -6,31 +6,40 @@
 //! back after the move ([`super::hand_release`]). Both ask this type, so the
 //! set one withholds is exactly the set the other may re-arm.
 //!
+//! Two more readers ask the same door: the departure positions
+//! ([`super::value_positions`]) for the holders of an argument
+//! ([`CallMoves::argument_holders`]), and the door table a drop flag is planned
+//! and marked from ([`super::departure_doors`]), for a call argument as one door
+//! among the others a value leaves by.
+//!
+//! One reader sits outside the pass: the escape walk, which asks
+//! [`CallMoves::argument_holders`] whether an awaited call's coroutine frame
+//! takes an argument over, so the verdict it stamps on the argument's
+//! allocation and the release this pass files for it read one answer.
+//!
 //! Entry: a `Call` expression, as the author wrote it. Exit: the locals passed
 //! in a position the callee keeps — conservative towards leaking, because an
 //! unknown callee counts as keeping its argument.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType, LocalId, TypeId,
-};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirType, LocalId, TypeId};
+use axle_hir_facts::ownership::retention::{ArgumentHolders, OwnershipFacts};
 
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 
 /// The program tables that say whether a call keeps an argument past its return.
 #[derive(Clone, Copy)]
-pub(in super::super) struct CallMoves<'a> {
+pub(in crate::hir_passes::memory) struct CallMoves<'a> {
     /// Callee parameter ownership, and call-target resolution.
-    pub(in super::super) facts: &'a OwnershipFacts,
+    pub(in crate::hir_passes::memory) facts: &'a OwnershipFacts,
     /// What a call's result hands its consumer — read to tell an `async`
     /// argument the frame takes over from one it leaves with the caller.
-    pub(in super::super) results: ResultProofs<'a>,
+    pub(in crate::hir_passes::memory) results: ResultProofs<'a>,
     /// The classes whose instances are a registry index rather than storage
     /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]). Passing one is a
     /// copy of that index, so no argument position moves it.
-    pub(in super::super) handle_classes: &'a HashMap<TypeId, FunctionId>,
+    pub(in crate::hir_passes::memory) handle_classes: &'a HashMap<TypeId, FunctionId>,
 }
 
 impl CallMoves<'_> {
@@ -38,17 +47,6 @@ impl CallMoves<'_> {
     /// names a local and that the callee keeps. Empty when `call` is not a
     /// call.
     pub(in super::super) fn moved_arguments(&self, call: &HirExpr) -> Vec<LocalId> {
-        self.moved_argument_positions(call)
-            .into_iter()
-            .map(|(_, local)| local)
-            .collect()
-    }
-
-    /// [`Self::moved_arguments`] with the position each local is passed at.
-    pub(in super::super) fn moved_argument_positions(
-        &self,
-        call: &HirExpr,
-    ) -> Vec<(usize, LocalId)> {
         let HirExprKind::Call(c) = &call.kind else {
             return Vec::new();
         };
@@ -56,7 +54,7 @@ impl CallMoves<'_> {
             .iter()
             .enumerate()
             .filter(|(index, _)| self.keeps_argument(call, *index))
-            .filter_map(|(index, arg)| arg.peel_to_local().map(|local| (index, local)))
+            .filter_map(|(_, arg)| arg.peel_to_local())
             .collect()
     }
 
@@ -64,21 +62,52 @@ impl CallMoves<'_> {
     /// that argument is; `false` when `call` is not a call or has no such
     /// argument.
     pub(in super::super) fn keeps_argument(&self, call: &HirExpr, index: usize) -> bool {
-        let HirExprKind::Call(c) = &call.kind else {
-            return false;
-        };
-        c.args
-            .get(index)
-            .is_some_and(|arg| self.call_keeps_arg(call, &c.target, index, &arg.ty))
+        let holders = self.argument_holders(call, index);
+        holders.callee || holders.coroutine_frame
     }
 
-    /// The call nodes on the spine of `expr` ([`Self::spine_moves`]).
-    pub(in super::super) fn spine_calls(&self, expr: &HirExpr) -> HashSet<HirNodeId> {
-        let mut calls = HashSet::new();
-        for_each_spine_call(expr, &mut |call| {
-            calls.insert(call.id);
-        });
-        calls
+    /// The parties that hold argument `index` of `call` once it returns: the
+    /// one door for "does this call keep the argument", which a release and a
+    /// departure both read, so the caller that withholds a release and the
+    /// position that states a departure cannot disagree.
+    ///
+    /// It is [`OwnershipFacts::holders_of`] with the coroutine frame struck
+    /// when the frame does not take the argument over:
+    ///
+    /// - a strong-refcounted argument is co-owned and a handle class is an
+    ///   `i64` registry index, so what the frame captures is a copy of a
+    ///   scalar: the storage gained no owner and the caller lost none. Reading
+    ///   it as moved gives the slot to nobody;
+    /// - an `async` callee whose result may name storage an argument owns
+    ///   takes that argument over no more than a sync one does, since the frame
+    ///   would release the object under the alias it resolved to. The frame
+    ///   files no drop for it
+    ///   ([`crate::hir_passes::concurrency::async_lowering`] reads the same
+    ///   predicate), so the caller keeps and releases it.
+    ///
+    /// A parameter the callee declares `own`, or parks, is held by the callee
+    /// whatever the frame does, sync or async. A frame struck without a proof
+    /// would leave two releases of one object, a frame kept without one leaks
+    /// it, so the strike is made on the two proofs above and nowhere else.
+    pub(in crate::hir_passes::memory) fn argument_holders(
+        &self,
+        call: &HirExpr,
+        index: usize,
+    ) -> ArgumentHolders {
+        let HirExprKind::Call(c) = &call.kind else {
+            return ArgumentHolders::NONE;
+        };
+        let Some(arg) = c.args.get(index) else {
+            return ArgumentHolders::NONE;
+        };
+        let holders = self.facts.holders_of(&c.target, index);
+        let copied = arg.ty.is_strong_refcounted() || self.is_handle_class(&arg.ty);
+        let frame_takes_over =
+            holders.coroutine_frame && !copied && !self.results.result_may_borrow_arguments(call);
+        ArgumentHolders {
+            coroutine_frame: frame_takes_over,
+            ..holders
+        }
     }
 
     /// The locals handed over by a call that `expr` evaluates unconditionally:
@@ -90,8 +119,8 @@ impl CallMoves<'_> {
     /// statement does not fix.
     pub(in super::super) fn spine_moves(&self, expr: &HirExpr) -> Vec<LocalId> {
         let mut moved = Vec::new();
-        for_each_spine_call(expr, &mut |call| {
-            moved.extend(self.moved_arguments(call));
+        for_each_spine_node(expr, &mut |node| {
+            moved.extend(self.moved_arguments(node));
         });
         moved
     }
@@ -102,84 +131,77 @@ impl CallMoves<'_> {
         ty.sole_owned_class_id()
             .is_some_and(|id| self.handle_classes.contains_key(&id))
     }
-
-    /// `true` when the call through `target` keeps argument `index`, of type
-    /// `ty`, past the call: a sync `own` param, or a param of an `async` callee
-    /// captured by value into the coroutine frame the `Future` owns. The async
-    /// capture is [`OwnershipFacts::retains_arg_async`], the reading the escape
-    /// pass takes; below, the frame is shown not to take over the argument when
-    /// its result may name it.
-    ///
-    /// Two kinds answer the narrower `retains_arg` instead, because what the
-    /// frame captures is a **copy of a scalar**: the storage behind it gained
-    /// no owner and the caller lost none. A strong-refcounted argument is
-    /// co-owned; a handle class is an `i64` registry index. Reading either as
-    /// moved gives the slot to nobody — the caller withholds, the callee never
-    /// adopts.
-    ///
-    /// An `async` callee whose result may name storage an argument owns takes
-    /// that argument over no more than a sync one does: the frame would release
-    /// the object under the alias it resolved to. The argument stays with the
-    /// caller — the frame files no drop for it
-    /// ([`crate::hir_passes::concurrency::async_lowering`] reads the same
-    /// predicate) — so the caller must not withhold its release here.
-    ///
-    /// The refinement touches the **async-only** capture alone. A parameter the
-    /// callee declares `own` keeps its argument as it always did, sync or async
-    /// (`retains_arg` is the rung that says so), because the callee's body
-    /// releases what it took.
-    fn call_keeps_arg(
-        &self,
-        call: &HirExpr,
-        target: &HirCallTarget,
-        index: usize,
-        ty: &HirType,
-    ) -> bool {
-        if ty.is_strong_refcounted() || self.is_handle_class(ty) {
-            return self.facts.retains_arg(target, index);
-        }
-        let kept = self.facts.retains_arg_async(target, index);
-        if !kept || self.facts.retains_arg(target, index) {
-            return kept;
-        }
-        !self.results.result_may_borrow_arguments(call)
-    }
 }
 
-/// Visit each call on the spine of `expr`, arguments before the call that
-/// takes them: the one shape [`CallMoves::spine_moves`] and
-/// [`CallMoves::spine_calls`] both follow, so the walk's mark ahead of a
-/// statement and the mark at an argument never claim the same call.
+/// Visit each node on the spine of `expr` that a value can leave by — a call,
+/// a store, an allocation, an enum constructor, a `share` — operands before
+/// the node that takes them: the one shape
+/// [`CallMoves::spine_moves`] and the door table's spine
+/// ([`super::departure_doors::DepartureDoors::spine_nodes`]) both follow, so
+/// the walk's mark ahead of a statement and the mark at an operand never claim
+/// the same door.
 ///
-/// An operator that is not a short-circuit evaluates both operands whenever it
-/// runs, so `take(c) + 1` moves `c` as surely as `take(c)` does.
+/// A store runs whenever its statement does, after its value. An operator that
+/// is not a short-circuit evaluates both operands whenever it runs, so
+/// `take(c) + 1` moves `c` as surely as `take(c)` does. So does an allocation
+/// with its constructor's arguments, an enum constructor with its payload, a
+/// `share` with its operand, and an `await` with the future it waits on:
+/// `let h = new Holder(a);` hands `a` over whenever it runs.
 ///
 /// Every other kind ends the spine: a short-circuit, a branch, a loop body or a
-/// deferred body runs on some paths only, and a leaf holds no call. The match
+/// deferred body runs on some paths only, and a leaf holds no door. The match
 /// names every kind, so a new one must choose a side before it compiles — a kind
 /// wrongly left off the spine leaks, one wrongly put on it double-frees.
-fn for_each_spine_call(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
+pub(super) fn for_each_spine_node(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
     match &expr.kind {
-        HirExprKind::Assign(assign) => for_each_spine_call(&assign.value, visit),
+        HirExprKind::Assign(assign) => {
+            for_each_spine_node(&assign.value, visit);
+            visit(expr);
+        }
         HirExprKind::Call(call) => {
             for arg in &call.args {
-                for_each_spine_call(arg, visit);
+                for_each_spine_node(arg, visit);
             }
             visit(expr);
         }
         HirExprKind::ArithBinary(binary) => {
-            for_each_spine_call(&binary.lhs, visit);
-            for_each_spine_call(&binary.rhs, visit);
+            for_each_spine_node(&binary.lhs, visit);
+            for_each_spine_node(&binary.rhs, visit);
         }
         HirExprKind::CmpBinary(binary) => {
-            for_each_spine_call(&binary.lhs, visit);
-            for_each_spine_call(&binary.rhs, visit);
+            for_each_spine_node(&binary.lhs, visit);
+            for_each_spine_node(&binary.rhs, visit);
         }
         HirExprKind::BitBinary(binary) => {
-            for_each_spine_call(&binary.lhs, visit);
-            for_each_spine_call(&binary.rhs, visit);
+            for_each_spine_node(&binary.lhs, visit);
+            for_each_spine_node(&binary.rhs, visit);
         }
-        HirExprKind::Unary(unary) => for_each_spine_call(&unary.operand, visit),
+        HirExprKind::Unary(unary) => for_each_spine_node(&unary.operand, visit),
+        HirExprKind::StackAlloc(alloc)
+        | HirExprKind::HeapAlloc(alloc)
+        | HirExprKind::SharedAlloc(alloc) => {
+            for arg in &alloc.args {
+                for_each_spine_node(arg, visit);
+            }
+            visit(expr);
+        }
+        HirExprKind::ArenaAlloc(alloc) => {
+            for arg in &alloc.args {
+                for_each_spine_node(arg, visit);
+            }
+            visit(expr);
+        }
+        HirExprKind::EnumCtor { payload, .. } => {
+            for value in payload {
+                for_each_spine_node(value, visit);
+            }
+            visit(expr);
+        }
+        HirExprKind::ShareOwned(inner) => {
+            for_each_spine_node(inner, visit);
+            visit(expr);
+        }
+        HirExprKind::Await(awaited) => for_each_spine_node(&awaited.future, visit),
         HirExprKind::IntLiteral(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
@@ -194,15 +216,10 @@ fn for_each_spine_call(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
         | HirExprKind::Index(_)
         | HirExprKind::ArrayLen(_)
         | HirExprKind::ScopedPath { .. }
-        | HirExprKind::EnumCtor { .. }
         | HirExprKind::SelfExpr
         | HirExprKind::LogicBinary(_)
         | HirExprKind::RangeBinary(_)
         | HirExprKind::StringConcat { .. }
-        | HirExprKind::StackAlloc(_)
-        | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::HeapAlloc(_)
-        | HirExprKind::SharedAlloc(_)
         | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
@@ -222,7 +239,6 @@ fn for_each_spine_call(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
         | HirExprKind::AddrOf(_)
         | HirExprKind::RefcountInc { .. }
         | HirExprKind::RefcountDec { .. }
-        | HirExprKind::ShareOwned(_)
         | HirExprKind::TryUnwrapShared(_)
         | HirExprKind::Downgrade(_)
         | HirExprKind::UpgradeWeak(_)
@@ -232,7 +248,6 @@ fn for_each_spine_call(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Spawn(_)
         | HirExprKind::AsyncBlock(_)
-        | HirExprKind::Await(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::AwaitTimeout(_)

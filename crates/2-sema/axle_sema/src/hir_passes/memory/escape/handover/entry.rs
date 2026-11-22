@@ -13,7 +13,6 @@ use axle_hir::{
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::appearances;
 use super::binding::BlockScope;
@@ -21,16 +20,17 @@ use super::fate::FateTables;
 use super::joined_tasks;
 use super::last_use::FunctionFacts;
 use super::stamp;
-use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
-use crate::hir_passes::memory::escape::collector::escapes_beyond_launches;
+use crate::hir_analyses::memory::launch_result::AwaitedValues;
+use crate::hir_passes::memory::drop_insertion::TakenFields;
+use crate::hir_passes::memory::escape::collector::{escapes_beyond_launches, EscapeBody};
+use crate::hir_passes::memory::escape::result_tables::ResultTables;
 
 /// Write the handover of every launch in every function of `program`.
 ///
 /// The tables are read from the program before its bodies are borrowed
 /// mutably; the handle-class set is reached through a split borrow of the
-/// same program, a field no body rewrite touches.
+/// same program, a field no body rewrite touches. `results` are the tables the
+/// escape walk read, so a launch and an awaited call are judged under one proof.
 ///
 /// `returns_owned_string` has not run yet at this point, so the string
 /// producers know only the native shims: an awaited `string` from a user
@@ -39,16 +39,9 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     program: &mut HirProgram,
     ownership: &OwnershipFacts,
     torn_down: &HashSet<TypeId>,
+    results: &ResultTables,
 ) {
-    let dispatch = TraitDispatch::of(program);
-    let returns_fresh = returns_fresh::compute(program, ownership, &dispatch);
-    let strings = OwnedStringProducers::build(program);
-    let callees = CalleeVerdicts::new(program, returns_fresh::sole_owner_fids(&returns_fresh));
-    let proofs = ResultProofs {
-        ownership,
-        strings: &strings,
-        callees: &callees,
-    };
+    let proofs = results.proofs(ownership);
     let destructors: HashSet<TypeId> = TypeIndices::compute(program)
         .destructors
         .keys()
@@ -61,11 +54,13 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
         functions,
         stdlib_handle_classes,
         stdlib_handle_teardowns,
+        types,
         ..
     } = &mut *program;
+    let calls = results.call_moves(ownership, &*stdlib_handle_teardowns);
     let tables = FateTables {
         ownership,
-        returns_fresh: &returns_fresh,
+        returns_fresh: &results.returns_fresh,
         destructors: &destructors,
         classes: &classes,
         structs: &structs,
@@ -77,7 +72,12 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     for function in functions.iter_mut() {
         let cx = function_facts(function, &tables);
         stamp::stamp_block(&mut function.body, BlockScope::Once, &cx);
-        let beyond = escapes_beyond_launches(&function.body, ownership, torn_down);
+        let taken = TakenFields::of(function, types);
+        let body = EscapeBody {
+            block: &function.body,
+            taken: &taken,
+        };
+        let beyond = escapes_beyond_launches(body, calls, torn_down);
         joined_tasks::stamp_joined_launches(function, &cx, &beyond);
     }
 }

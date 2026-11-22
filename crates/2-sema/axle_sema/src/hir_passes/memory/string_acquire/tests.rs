@@ -327,3 +327,42 @@ fn test_acquire_copies_a_string_returned_out_of_an_owned_array_only() {
     assert_eq!(Copies::in_user_fn(&program, "from_local"), ONE_COPY);
     assert_eq!(Copies::in_user_fn(&program, "from_borrowed"), NO_COPY);
 }
+
+const RETURNED_THROUGH_ALIASES: &str = "fn from_local_alias() : string {
+    let words : string[] = [\"ab\", \"cd\"];
+    let w : string[] = words;
+    return w[0];
+}
+fn from_alias_chain() : string {
+    let words : string[] = [\"ab\", \"cd\"];
+    let w : string[] = words;
+    let v : string[] = w;
+    return v[1];
+}
+fn from_owned_alias(own words : string[]) : string {
+    let w : string[] = words;
+    return w[0];
+}
+fn from_borrowed_alias(words : string[]) : string {
+    let w : string[] = words;
+    return w[0];
+}
+fn main() : i32 { return 0; }
+";
+
+/// A second name on an array the frame releases reads the same slots, so a
+/// `string` returned through it leaves as a copy too, however many names it
+/// passed through. The control names a borrowed array, whose slots are the
+/// caller's.
+#[test]
+fn test_acquire_copies_a_string_returned_through_an_alias_of_an_owned_array() {
+    let program = analysed(RETURNED_THROUGH_ALIASES);
+    assert_eq!(Copies::in_user_fn(&program, "from_local_alias"), ONE_COPY);
+    assert_eq!(Copies::in_user_fn(&program, "from_alias_chain"), ONE_COPY);
+    assert_eq!(Copies::in_user_fn(&program, "from_owned_alias"), ONE_COPY);
+    assert_eq!(
+        Copies::in_user_fn(&program, "from_borrowed_alias"),
+        NO_COPY,
+        "a name on the caller's array reads the caller's storage"
+    );
+}

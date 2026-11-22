@@ -47,7 +47,7 @@ still releases, and every release site below refuses it.
 
 | Site | Released when |
 |---|---|
-| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, an `async fn` call, or a local every write of which is one. A handle from a parameter, a field or a call proves nothing. |
+| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, an `async fn` call, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
 | an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
 | the array an `await all` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
 | an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
@@ -56,6 +56,26 @@ still releases, and every release site below refuses it.
 
 Each refusal is a leak: the value stays with whoever made it, or with nobody. It is
 never a second release.
+
+### A handle held in a field
+
+A `Future<T>` field is proven when it is written somewhere and every store into it, anywhere
+in the program, is a handle the storing function proves a launch (`FutureFieldLaunches`,
+`launch_result/future_fields.rs`). The awaiter of `holder.f` then owns the value as the
+launcher of a local handle does. One consumption: a `Future` is consumed once (E0510), and the
+holder's exit cancel of a handle already consumed releases nothing, so the awaiter is the only
+releaser.
+
+| Doubt | Answer |
+|---|---|
+| a store from a parameter, a field, a call, a compound update or an address taken | the field is unproven |
+| a class somebody extends (its field key is the receiver's static type) | unproven |
+| a class whose layout is not written here, or an async frame (the runtime fills it) | unproven |
+| a field nothing stores into | unproven |
+
+The fact rides on `CalleeVerdicts`, attached by `with_future_field_launches` where the frame
+and its caller must agree: `drop_insertion`'s program facts and the escape handover, which
+both read it through `AwaitedValues`. Other readers keep the older answer, a leak.
 
 ## The value a `Thread` entry returns
 

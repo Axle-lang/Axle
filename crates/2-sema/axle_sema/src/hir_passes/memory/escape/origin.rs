@@ -94,16 +94,21 @@ impl<'f> OriginMap<'f> {
     }
 
     /// The arguments whose allocations the value of `expr` may hold when it is
-    /// a call: the one door every escape walk reads, so a result followed back
-    /// to its arguments by one walk is followed by all of them.
+    /// a call's result: the one door every escape walk reads, so a result
+    /// followed back to its arguments by one walk is followed by all of them.
+    ///
+    /// An `await` of a call is that call's result, read at the awaited type
+    /// ([`HirExpr::produced_by_call`]): the `Future` handle names no storage,
+    /// and the view the awaiter holds would read as a value of its own.
     pub(in crate::hir_passes) fn arguments_named_by<'e>(
         &self,
         expr: &'e HirExpr,
     ) -> Vec<&'e HirExpr> {
-        let HirExprKind::Call(call) = &expr.kind else {
+        let Some(result) = expr.produced_by_call() else {
             return Vec::new();
         };
-        self.facts.arguments_named_by_result(call, &expr.ty)
+        self.facts
+            .arguments_named_by_result(result.call, result.read_at)
     }
 
     /// `true` when `local_id` was recorded as pointing at a known
@@ -159,8 +164,9 @@ impl<'f> OriginMap<'f> {
             }
             HirExprKind::Cast(c) => self.collect_reached(&c.expr, found),
             // A result that may be an argument holds that argument's
-            // allocation: `let b = a.me()` returns `a` under a second name.
-            HirExprKind::Call(_) => {
+            // allocation: `let b = a.me()` returns `a` under a second name,
+            // and `let n = await view(h)` a view of `h`.
+            HirExprKind::Call(_) | HirExprKind::Await(_) => {
                 for arg in self.arguments_named_by(expr) {
                     self.collect_reached(arg, found);
                 }

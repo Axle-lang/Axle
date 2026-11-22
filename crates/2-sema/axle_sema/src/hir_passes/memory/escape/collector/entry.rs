@@ -1,8 +1,11 @@
 //! The doors of the escape walk: one run over a body, answered as the sets the
 //! stamp reads.
 //!
-//! Entry: a body and the program's retention facts. Exit: the sealed sets, with
-//! the alias fixpoint of [`super::super::seal`] already applied. The walk is
+//! Entry: a body with the fields its returns take out of a holder
+//! ([`EscapeBody`]), and the door that says who holds a call argument once the
+//! call returns ([`CallMoves`], the one `drop_insertion` files its releases
+//! from). Exit: the sealed sets, with the alias fixpoint of
+//! [`super::super::seal`] already applied. The walk is
 //! read-only and runs once per question, so asking a second one — what escapes
 //! for a reason other than a launch — costs a second pass and shares nothing.
 
@@ -11,9 +14,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirNodeId, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-
 use super::EscapeCollector;
+use crate::hir_passes::memory::drop_insertion::{CallMoves, TakenFields};
 use crate::hir_passes::memory::escape::seal::{seal, SealPlan};
 use crate::hir_passes::memory::escape::{OriginMap, OriginVariants};
 
@@ -43,11 +45,11 @@ pub(in crate::hir_passes::memory::escape) enum LaunchArguments {
 ///
 /// `torn_down` names the classes whose objects run a destructor when they die.
 pub(in crate::hir_passes::memory::escape) fn collect_escaped_block(
-    block: &HirBlock,
-    facts: &OwnershipFacts,
+    body: EscapeBody<'_>,
+    calls: CallMoves<'_>,
     torn_down: &HashSet<TypeId>,
 ) -> EscapeSets {
-    collect_escaped_block_with(block, facts, torn_down, LaunchArguments::Escape)
+    collect_escaped_block_with(body, calls, torn_down, LaunchArguments::Escape)
 }
 
 /// The allocations that escape for a reason other than a launch.
@@ -56,20 +58,31 @@ pub(in crate::hir_passes::memory::escape) fn collect_escaped_block(
 /// through the tasks launched on it: the set a frame that awaits every one of
 /// them may still release.
 pub(in crate::hir_passes::memory::escape) fn escapes_beyond_launches(
-    block: &HirBlock,
-    facts: &OwnershipFacts,
+    body: EscapeBody<'_>,
+    calls: CallMoves<'_>,
     torn_down: &HashSet<TypeId>,
 ) -> HashSet<HirNodeId> {
-    collect_escaped_block_with(block, facts, torn_down, LaunchArguments::Ignored).escapes
+    collect_escaped_block_with(body, calls, torn_down, LaunchArguments::Ignored).escapes
+}
+
+/// One body the escape walk reads, with the fields its returns take out of a
+/// holder the body releases. A lambda's are none: its returns are read as
+/// escaping whatever they reach.
+#[derive(Clone, Copy)]
+pub(in crate::hir_passes::memory::escape) struct EscapeBody<'a> {
+    /// The statements walked.
+    pub(in crate::hir_passes::memory::escape) block: &'a HirBlock,
+    /// The fields a `return` of the body hands out of their holder.
+    pub(in crate::hir_passes::memory::escape) taken: &'a TakenFields,
 }
 
 fn collect_escaped_block_with(
-    block: &HirBlock,
-    facts: &OwnershipFacts,
+    body: EscapeBody<'_>,
+    calls: CallMoves<'_>,
     torn_down: &HashSet<TypeId>,
     launches: LaunchArguments,
 ) -> EscapeSets {
-    let local_origins = OriginMap::build(block, OriginVariants::HeapOnly, facts);
+    let local_origins = OriginMap::build(body.block, OriginVariants::HeapOnly, calls.facts);
     let mut collector = EscapeCollector {
         escaped: HashSet::new(),
         escaped_locals: HashSet::new(),
@@ -78,12 +91,15 @@ fn collect_escaped_block_with(
         reassigns: Vec::new(),
         loop_depth: 0,
         decl_loop_depth: HashMap::new(),
-        facts,
+        awaited_in_place: HashSet::new(),
+        facts: calls.facts,
+        calls,
         torn_down,
+        taken: body.taken,
         local_origins: &local_origins,
         launches,
     };
-    collector.visit_block(block);
+    collector.visit_block(body.block);
     let escapes = seal(SealPlan {
         escaped_locals: collector.escaped_locals,
         escaped_allocs: collector.escaped,

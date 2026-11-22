@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A `string` returned through a second name on an array the function owns
+// leaves as a copy, and the array is released.
+//
+// `w` and `v` name the buffer `words` built; the slot they read still belongs
+// to that buffer. Handed out as it is, the array could not be released without
+// freeing the returned string, so it was kept and leaked. The later array in
+// `main` reuses whatever a wrongly freed slot left behind, so a release of the
+// returned string itself reads back as a wrong exit.
+fn pick(n : i32) : string {
+    let words : string[] = ["ab" + n.toString(), "cd" + n.toString()];
+    let w : string[] = words;
+    return w[0];
+}
+
+fn pick_through_two(n : i32) : string {
+    let words : string[] = ["ef" + n.toString(), "gh" + n.toString()];
+    let w : string[] = words;
+    let v : string[] = w;
+    return v[1];
+}
+
+fn main() : i32 {
+    let a : string = pick(7);
+    let b : string = pick_through_two(8);
+    let junk : string[] = ["zzzzzz" + (8).toString(), "yyyyyy" + (9).toString()];
+    if (a != "ab7") { return 1; }
+    if (b != "gh8") { return 2; }
+    if (junk[0] != "zzzzzz8") { return 3; }
+    return 0;
+}

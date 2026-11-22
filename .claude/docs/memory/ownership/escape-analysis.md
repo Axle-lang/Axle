@@ -90,14 +90,24 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
 - Returned from the function (return / throw payload) or a block tail
 - Passed to a callee whose parameter could retain it: an `own` param, an
   unknown target (a constructor / builtin / vector / lambda / import, with
-  no static `HirParameter` list), or **any** argument of an `async` callee
+  no static `HirParameter` list), or an argument of an `async` callee
   (moved into the heap coroutine frame the caller's `Future<T>` owns). The
-  decision is `OwnershipFacts::retains_arg_async` — a borrow / `mut` param
+  decision is `OwnershipFacts::holders_of` — a borrow / `mut` param
   of a known synchronous callee does not retain, **unless the callee's body
   writes it somewhere that outlives the call**. A builtin has no parameter
   list either, but its table row declares whether it keeps an argument
   (`BuiltinEffect::arguments`, an explicit `ArgumentUse::Lends` or `Keeps`
   on every row, never a default by omission), and that row is the answer
+- …except an argument of a call an `await` consumes where it is made, whose
+  coroutine frame the release side's door (`CallMoves::argument_holders`)
+  strikes because the awaited value may name the argument. The frame then
+  files no drop for it and the caller releases it, so it is stamped
+  `OutlivesItsSlot`: the caller's, kept off the stack because the frame reads
+  it through its address across a suspension. A future stored, returned,
+  passed on or awaited later keeps the argument `Escapes`, since the frame may
+  read it after the caller's release. The door is the one `drop_insertion`
+  files its releases from, built over the same result tables
+  (`escape::result_tables`), so the stamp and the release read one answer
 - Stored in a struct field by an assignment, or taken over by a `StructInit`.
   A literal takes a field over when the value was obtained at the literal
   (`field_value_is_fresh`, asked with `NoTemps`): it releases that field with
@@ -212,7 +222,8 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   above: `keep_declaration_with_stores` keeps `prev`'s declaration off the stack
   when the alias's origins are allocations (`source_holds_allocation`). A call result
   that may name one of its arguments (`OwnershipFacts::arguments_named_by_result`)
-  is an alias of that argument. A parameter, or a call result that names none,
+  is an alias of that argument, and so is an `await` of such a call, read at the
+  awaited type (`HirExpr::produced_by_call`). A parameter, or a call result that names none,
   carries nothing to follow and leaves the declaration promotable.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`
@@ -328,6 +339,19 @@ Constructor arguments follow the constructor's own ownership. A
 (`axle_hir_facts::ownership::retention`). A retained argument, an `own`
 parameter the constructor stores in a field, is marked frame-escaping. Any
 other argument is tied to its container instead.
+
+A retained argument escapes with **everything it carries**. An enum value or a
+struct literal built at the call stores its operands
+(`HirExpr::aggregate_flow`, `AggregateFlow::Stores`), and the walk that collects
+the allocations a value reaches descends into them. So
+`new Other(Slot::Full(new Node(..)))` and
+`new Holder(Pair { s: Slot::Full(new Node(..)), k: 2 })` keep the `Node` on the
+heap, where the kept object's destructor frees it. Tied to the container
+instead, the `Node` would join the arena beside a stack-promoted object, and
+the destructor would hand an arena block to `libc::free`.
+
+The stack walk (`mark_reaching_allocs`) reads the same door, so a struct
+literal and an enum value that leave take their operands along in both passes.
 
 `FrameWalker` (`arena/frame_escape/`) decides which allocations must stay
 heap-resident (`collect_frame_escape`). A field/index store
