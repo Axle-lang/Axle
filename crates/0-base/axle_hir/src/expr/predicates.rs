@@ -174,6 +174,11 @@ impl HirExpr {
         }
     }
 
+    /// The local this expression writes, when it writes a bare local.
+    pub fn written_local(&self) -> Option<LocalId> {
+        self.lvalue_write_target().and_then(HirLValue::as_local)
+    }
+
     /// `true` iff `self` is a side-effect-free arithmetic / read tree over
     /// literals, scalar globals, locals, params and `self`. The accepted shape
     /// is recursive over `Unary` / `ArithBinary` / `CmpBinary` / `BitBinary`
@@ -800,10 +805,7 @@ mod tests {
     #[test]
     fn test_lvalue_write_target_assign_returns_target() {
         let e = assign_to_local(2);
-        assert_eq!(
-            e.lvalue_write_target().and_then(HirLValue::as_local),
-            Some(LocalId::new(2))
-        );
+        assert_eq!(e.written_local(), Some(LocalId::new(2)));
     }
 
     #[test]

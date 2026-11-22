@@ -10,8 +10,8 @@ use std::collections::HashSet;
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{
-    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, LocalId, ParamId,
-    RootBinding, WriteReach,
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirStmt, LocalId, ParamId, RootBinding,
+    WriteReach,
 };
 
 /// Tracks whether a specific local binding escapes the block being walked.
@@ -20,7 +20,7 @@ struct Escape {
     escapes: bool,
 }
 /// Where a read of the tracked binding sits inside one expression node.
-/// A **total, infallible** classification: [`Escape::classify`] maps every
+/// A **total, infallible** classification: [`Escape::read_of_binding`] maps every
 /// `HirExprKind` to exactly one variant and cannot panic, so the walker
 /// reasons over these four cases instead of the whole HIR surface.
 enum BoundRead<'a> {
@@ -41,10 +41,10 @@ impl Escape {
     fn is_binding(&self, expr: &HirExpr) -> bool {
         matches!(&expr.kind, HirExprKind::Local(id) if *id == self.binding)
     }
-    /// Classify `expr` against the tracked binding. Total and infallible —
+    /// How `expr` reads the tracked binding. Total and infallible —
     /// enumerated with no `_`, so a new `HirExprKind` must be classified
     /// here rather than silently defaulting (CONV-003/028).
-    fn classify<'a>(&self, expr: &'a HirExpr) -> BoundRead<'a> {
+    fn read_of_binding<'a>(&self, expr: &'a HirExpr) -> BoundRead<'a> {
         match &expr.kind {
             // The address is a place expression that may name the binding, so the
             // walk descends into it. This asks about *escape*, and a prefetch is
@@ -135,7 +135,7 @@ impl HirVisit for Escape {
         // `escapes` moves false → true monotonically, so continuing the
         // walk after it is set only re-confirms it — the final value is
         // the same with or without an early-out.
-        match self.classify(expr) {
+        match self.read_of_binding(expr) {
             BoundRead::Whole => self.escapes = true,
             BoundRead::Field => {}
             BoundRead::Indexed(idx) => self.visit_expr(idx),
@@ -252,7 +252,7 @@ impl HirBlock {
         }
         impl HirVisit for Writes {
             fn visit_expr(&mut self, expr: &HirExpr) {
-                if let Some(id) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+                if let Some(id) = expr.written_local() {
                     self.locals.insert(id);
                 }
                 walk_hir_expr(self, expr);
@@ -356,9 +356,9 @@ pub struct BindingWrites {
 }
 
 impl BindingWrites {
-    /// `true` when `binding` is among the names written.
-    pub fn contains(&self, binding: RootBinding) -> bool {
-        match binding {
+    /// `true` when `root` is among the names written.
+    pub fn contains(&self, root: RootBinding) -> bool {
+        match root {
             RootBinding::Local(id) => self.locals.contains(&id),
             RootBinding::Param(id) => self.params.contains(&id),
         }
@@ -377,7 +377,7 @@ mod tests {
     use super::*;
     use crate::expr::HirFieldExpr;
     use crate::ids::TypeId;
-    use crate::{HirAssignExpr, HirNodeId, HirStmtKind, HirType};
+    use crate::{HirAssignExpr, HirLValue, HirNodeId, HirStmtKind, HirType};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)

@@ -46,8 +46,9 @@ pub enum AllocEscape {
     /// The value dies with its frame, so the frame owes its release, but a
     /// frame slot cannot hold it: a later iteration or a later value of the
     /// local that holds it still reads it after a stack promotion would have
-    /// reused that storage, or the object runs a destructor at an overwrite the
-    /// slot's single teardown cannot honour.
+    /// reused that storage, the object runs a destructor at an overwrite the
+    /// slot's single teardown cannot honour, or an awaited call's coroutine
+    /// frame reads it through its address while its caller keeps it.
     ///
     /// Told apart from [`Self::Escapes`] because the two answer the release
     /// question oppositely: an escaping value is released by whoever it escaped

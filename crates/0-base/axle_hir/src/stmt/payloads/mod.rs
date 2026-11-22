@@ -1,6 +1,6 @@
 //! Payload structs and small enums carried by `HirStmtKind` variants, one file per
 //! statement family. Adding a statement shape touches its family file for the data and
-//! `stmt/mod.rs` for the discriminant.
+//! `stmt/kind.rs` for the discriminant.
 //!
 //! Exit invariant: every payload is re-exported here, so a caller names a payload
 //! through `stmt::payloads` or directly through `stmt`.

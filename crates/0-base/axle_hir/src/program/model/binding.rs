@@ -383,6 +383,17 @@ pub enum LocalRole {
     /// Any other drop flag: some set says a name holds a value it does not own,
     /// or is written ahead of the statement the value leaves at.
     DropFlag,
+    /// The index a `for (v of arr)` desugar walks the array with. Its loop's
+    /// end is the length of the array the element read follows, so the end is
+    /// read with that array at each test and never fixed at entry: a body that
+    /// rebinds the array would otherwise run the element read past its end.
+    ArrayWalkIndex,
+    /// The binding an `own` parameter is read through when the body hands it
+    /// on along some paths only, each time through a door a drop flag can
+    /// mark. It is written before `drop_insertion` plans its flags, so the
+    /// plan reads the storage the caller transferred as owned storage this
+    /// binding releases, and flags it as it flags any other local.
+    TransferredParam,
 }
 
 /// Offset that marks a span as carrying no source position; `Span`'s display
