@@ -450,6 +450,12 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§635` | Le démontage d'un `T[N]` de structs émet une instruction par case, sans plafond | [`refactor.md`](refactor.md) |
 | `§780` | Les deux marches d'apparitions d'`elements/` portent chacune leur table de lignes | [`refactor.md`](refactor.md) |
 | `§781` | `clean_move_in_locals` est re-dérivé par trois lecteurs de `drop_insertion` | [`refactor.md`](refactor.md) |
+| `§818` | Le point fixe de `purity` est écrit à la main, et sa sortie au plafond est muette | [`refactor.md`](refactor.md) |
+| `§819` | La règle « un décalage se prend modulo la largeur » est dérivée deux fois | [`refactor.md`](refactor.md) |
+| `§820` | `ExitFrames` tient trois piles parallèles que rien ne lie | [`refactor.md`](refactor.md) |
+| `§821` | `ScopeStack::iter` trie chaque cadre à chaque appel | [`refactor.md`](refactor.md) |
+| `§822` | `Graph::of` abandonne en silence une arête dont une extrémité n'est pas numérotée | [`refactor.md`](refactor.md) |
+| `§823` | Deux solveurs avant dans le noyau : `solve_forward` et `forward_dataflow_widened` | [`refactor.md`](refactor.md) |
 | `§638` | Les noyaux vectoriels `sinf` / `cosf` sont proposés sans regarder l'architecture de la cible | [`refactor.md`](refactor.md) |
 | `§639` | `copy` d'une chaîne partage la source en silence quand le builtin de clonage manque | [`refactor.md`](refactor.md) |
 | `§648` | Le choix d'abaissement d'un appel vit dans l'ordre d'une chaîne `if let` du codegen | [`refactor.md`](refactor.md) |

@@ -2619,7 +2619,8 @@ Relevé à la relecture de la branche, sans rien changer.
 |---|---|---|
 | « cette expression est le local `id` » encore écrit à la main, hors de `HirExpr::is_local` | `axle_hir_facts/ownership/index_only.rs` (`NamedLocals::is_local` : tout local, sans identifiant, un autre contrat) ; `bounds_redundancy/access.rs` (`as_local`, qui rend l'identifiant) | deux contrats à nommer, ou à laisser en l'état |
 | l'étendue héritée d'un nœud synthétisé, encore écrite à la main dans `async_lowering/mod.rs` (`synth`) et `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, déjà utilisé par les autres passes |
-| « cette expression mentionne le local » en quatre visiteurs, qui ne comptent pas tous les captures et les cibles d'écriture | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `unzeroed_alloc/local_uses.rs`, `auto_vectorize/reduce.rs` (`expr_reads_local`) | choisir un contrat, puis une seule porte ; `HirExpr::local_reads` existe déjà |
+| « cette expression mentionne le local » en six visiteurs, qui ne comptent pas tous les captures et les cibles d'écriture | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `fault_lower/recognise.rs` (`mentions_local`), `drop_insertion/walk/first_store.rs` (`mentions_local`), `auto_vectorize/reduce.rs` (`expr_reads_local`), `unzeroed_alloc/local_uses.rs` | choisir un contrat, puis une seule porte ; `HirExpr::local_reads` et `HirExpr::binding_writes` existent déjà |
+| `unzeroed_alloc/local_uses.rs` pose deux questions sans les nommer : `LocalUseFinder` (`expr_references_local`, `stmt_references_local`) compte une cible d'écriture comme une mention, `BindingMutationFinder` (`stmts_mutate_binding`, `expr_mutates_binding`, `block_mutates_binding`) lit les écritures enracinées dans la liaison (champ, élément) | `crates/2-sema/axle_sema/src/hir_passes/memory/unzeroed_alloc/local_uses.rs` | deux portes nommées dans `axle_hir` (une mention qui inclut les cibles, une écriture enracinée), puis migrer |
 | quatre requêtes qui ne sont pas de la résolution d'appel | `axle_hir/src/program/query/call_resolve.rs` : `value_type_trait_closure`, `ctor_fid_by_class`, `fn_id_by_name`, `resolve_value_method_fid` | les ranger avec `implemented_trait_closure` et les requêtes de classe |
 | noms | `is_inert_value_ty` et `is_inert_value_type` (une lettre d'écart), `VectorElem::is_signed` (vrai pour un flottant), `VectorShape::new` (constructeur positionnel) | à renommer ; un littéral pour `VectorShape` |
 | le littéral `HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)` répété dans les tests | `axle_hir/src/expr/predicates.rs` | l'aide `expr_of` que les tests de `call_target.rs` ont déjà |
@@ -2823,3 +2824,119 @@ toute réécriture, `walk/for_function.rs` lit le corps au moment de la marche.
 construction de la table et la marche ne doit pas changer le verdict).
 
 **Taille** : S.
+
+### §818 — Le point fixe de `purity` est écrit à la main, et sa sortie au plafond est muette 🟡
+
+`hir_analyses/effects/purity.rs` (`run`) itère `classify_function` sur tous les corps jusqu'à ce
+qu'un tour ne change rien, au plus `functions.len() + 1` tours, en mettant la table à jour en place
+(Gauss-Seidel) : un appelant classé après son appelé dans le même tour lit déjà la nouvelle entrée.
+Le plafond est argumenté par la plus longue chaîne d'appels, mais rien ne le vérifie : si l'argument
+tombe (un pas non monotone), la boucle sort au plafond et `program.purity` reçoit une table
+partielle, sans que personne le sache. Le noyau n'a qu'un point fixe tour par tour
+(`dataflow::iterate_to_fixpoint`) ; il lui manque la variante en place.
+
+**Repro** : aucun symptôme connu ; le défaut est l'absence de verdict à la sortie.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/effects/purity.rs` (`run`, `classify_function`) ;
+`crates/2-sema/axle_sema_kernel/src/dataflow/` pour un moteur en place qui rende un verdict
+`#[must_use]` (convergé ou plafonné).
+
+**Garde** : un test du noyau où un pas non monotone atteint le plafond et rend le refus ; dans
+`purity`, une sortie au plafond qui retombe sur `PurityInfo::default()` pour chaque fonction, vue
+rouge sans le correctif.
+
+**Taille** : S.
+
+### §819 — La règle « un décalage se prend modulo la largeur » est dérivée deux fois 🟢
+
+Le constructeur HIR insère le masque `n & (largeur - 1)` sur le compte d'un décalage
+(`hir_builder/expr/binary/shift_count.rs`), et la couche d'intervalles le redérive
+(`Interval::shift_count_in`, `axle_sema_kernel/src/interval/bitwise.rs`, appelé par
+`axle_hir_facts/src/int/transfers.rs`). Après le transfert du `&`, le compte masqué est déjà dans
+`[0, largeur - 1]`. Le transfert de `bit_binary` calcule aussi `shift_count` pour `&`, `|` et `^`, où
+il ne sert pas. À vérifier d'abord : tout décalage qui atteint la couche d'intervalles porte-t-il le
+masque (corps reconstruits, stdlib précompilée, nœuds synthétisés) ? Si oui, une source suffit ;
+sinon la seconde est une défense à nommer comme telle.
+
+**Repro** : aucun symptôme ; deux énoncés d'un même fait.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/binary/shift_count.rs`,
+`crates/2-sema/axle_sema_kernel/src/interval/bitwise.rs` (`shift_count_in`),
+`crates/2-sema/axle_hir_facts/src/int/transfers.rs` (`bit_binary`).
+
+**Garde** : les tests d'intervalle des décalages et un test `range` sur `x << n` dont `n` dépasse la
+largeur.
+
+**Taille** : S.
+
+### §820 — `ExitFrames` tient trois piles parallèles que rien ne lie 🟡
+
+`axle_sema_kernel/src/ownership/exits/frames.rs` garde `loops: Vec<usize>`,
+`handlers: Vec<Handler<H>>` et `regions: Vec<Region>`, poussées et dépilées ensemble par
+`enter_loop`, `enter_handler`, `leave_loop`, `leave_handler` (`exits/leave.rs`). Un appel qui oublie
+l'une d'elles les désaccorde sans que rien ne le dise. Une seule pile de `(Region, plancher)`, dont
+les deux autres se déduisent, rend le désaccord impossible.
+
+**Repro** : aucun symptôme ; une même structure d'imbrication écrite trois fois.
+
+**Où** : `crates/2-sema/axle_sema_kernel/src/ownership/exits/frames.rs`, `exits/leave.rs`.
+
+**Garde** : les tests de `exits` (sorties croisées refusées, `LoopFrameMismatch`) inchangés, et un
+test où une entrée sans sortie assortie est refusée comme valeur.
+
+**Taille** : S.
+
+### §821 — `ScopeStack::iter` trie chaque cadre à chaque appel 🟢
+
+`axle_sema_kernel/src/scope.rs` (`iter`) collecte puis trie les liaisons de chaque cadre à chaque
+appel, pour rendre un ordre de clés stable. Le codegen l'appelle
+(`axle_codegen/src/hir_codegen/ctx/scope_stacks.rs`, `emit_state.rs`). À mesurer d'abord : ces
+appels sont-ils sur un chemin par instruction ? Si oui, garder l'ordre dans le stockage (une
+`BTreeMap` par cadre) ou donner à la recherche inverse son propre accès ordonné.
+
+**Repro** : aucun symptôme mesuré ; un tri `O(n log n)` par cadre et par appel.
+
+**Où** : `crates/2-sema/axle_sema_kernel/src/scope.rs` (`ScopeStack::iter`) ;
+`crates/3-codegen/axle_codegen/src/hir_codegen/ctx/scope_stacks.rs`.
+
+**Garde** : les tests de `scope.rs` sur l'ordre des clés ; le temps de compilation de `blockland`
+avant et après.
+
+**Taille** : S.
+
+### §822 — `Graph::of` abandonne en silence une arête dont une extrémité n'est pas numérotée 🟡
+
+`axle_sema_kernel/src/relational/graph/layout.rs` (`Graph::of` et `out_edge_offsets`) passe une arête
+dont `endpoints_of` ne trouve pas les deux nœuds (`continue`). Retirer une contrainte rend les
+distances plus lâches, donc la réponse reste sûre, mais personne n'apprend qu'une contrainte a été
+perdue : un défaut de numérotation devient une élision manquée sans trace. Il faut compter les
+arêtes abandonnées sur le `Graph` et faire répondre `relax` par un refus quand le compte n'est pas
+nul, ou prouver qu'aucune arête ne peut manquer sa numérotation.
+
+**Repro** : aucun symptôme connu.
+
+**Où** : `crates/2-sema/axle_sema_kernel/src/relational/graph/layout.rs` (`Graph::of`,
+`Numbering::endpoints_of`, `out_edge_offsets`).
+
+**Garde** : un test du noyau qui construit un `Dbc` dont une clé échappe à la numérotation et voit le
+refus.
+
+**Taille** : S.
+
+### §823 — Deux solveurs avant dans le noyau : `solve_forward` et `forward_dataflow_widened` 🟡
+
+Le noyau garde le solveur par liste de travail (`dataflow::solve_forward`) et un solveur par tours
+avec élargissement (`forward_dataflow_widened`, `dataflow/forward.rs`), dont le seul appelant de
+production est le relationnel (`bounds/relational/dataflow/flow.rs`, `run_dataflow`). Deux moteurs
+pour une même question doivent rester d'accord sur la convergence, l'élargissement et le refus.
+Porter `flow.rs` sur `solve_forward` (avec son élargissement) et supprimer le solveur par tours.
+
+**Repro** : aucun symptôme ; un second moteur à garder juste.
+
+**Où** : `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs` (`forward_dataflow_widened`),
+`crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/dataflow/flow.rs`.
+
+**Garde** : les suites relationnelles et l'inventaire `bench_check_inventory` inchangés après le
+portage ; les tests du noyau sur l'élargissement portés vers `solve_forward`.
+
+**Taille** : M.
