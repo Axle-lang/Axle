@@ -71,6 +71,14 @@ under **Breaking**.
 
 ### Changed
 
+- **A plain `new` put into a `Shared<T>` slot is `E0034` everywhere.** The diagnostic, with its
+  `share new` hint, was raised at a `let` and a `return` only. A store, an argument, a struct
+  field, an enum payload and a `super(...)` argument now give it too, where they gave a generic
+  type mismatch.
+
+- **A `break` or `continue` in a loop's test, update or `for` init belongs to the enclosing
+  loop.** With no enclosing loop it is refused with `E0008` / `E0013`; it used to pass unflagged.
+
 - **A buffer filled by a two-level loop nest is no longer zeroed first.**
   `for (y of 0..H) { for (x of 0..W) { buf[y * W + x] = … } }` over a `new T[H * W]` (or
   `buf[i]` through a `let i = y * W + x;`) writes every cell exactly once, so the allocation skips
@@ -78,10 +86,8 @@ under **Breaking**.
 
 - **Appending to a growable buffer no longer checks its index.** The store
   `self.data[self.len] = v` behind `ArrayList.add`, and the same shape in a user class with a
-  doubling grow helper, is proven in range on both sides and runs without a bounds check. The
-  compiler now knows every integer stays inside its type and every array length fits its
-  header, so `len = len + 1` under `len < cap` keeps `len ≥ 0`. Five shipped benchmarks lose
-  one or two bounds checks each.
+  doubling grow helper, is proven in range on both sides and runs without a bounds check. Five
+  shipped benchmarks lose one or two bounds checks each.
 
 - **An assignment before every `break` survives the loop.** A local assigned before each
   `break` of a `while (true)` or `for (;;)`, or in a `do … while` body before its test and its
@@ -308,9 +314,6 @@ under **Breaking**.
 - **A binding the body re-initialises is readable by a `do … while` test.** The ownership check
   read the test before the body, so `do { a = new Node(); } while (a.v < 3);` after `a` had been
   handed away was refused with `E0501`.
-- **A plain `new` into a `Shared<T>` slot gets the `share new` hint everywhere.** `E0034` was raised
-  at a `let` and a `return` only; a store, an argument, a struct field, an enum payload and a
-  `super(...)` argument now give the same diagnostic instead of a generic type mismatch.
 - **An exception thrown by a struct, enum or primitive behind a trait is no longer lost.** When a
   trait had a class implementer that never throws and a value-type implementer that does, the call
   through the trait was taken as unable to raise, so the caller's `catch` never saw the exception.
@@ -432,17 +435,15 @@ under **Breaking**.
   scope's exit or the next replacement. The http client's read loops no longer leak a buffer per
   growth.
 - **A heap object whose constructor raises is freed**, unless the constructor stored `self`
-  somewhere before raising (then it is left, as before). Fields the constructor set before raising
-  are not released.
+  somewhere before raising (then it is left, as it was). The fields the constructor wrote as
+  statements of its own body are released with it, as the entry above says; a field written
+  inside a branch, a loop or a `try` leaks.
 - **A `share new` whose constructor raises releases its block**, under the same condition as a
   heap object (the constructor kept no copy of `self`).
 - **`new C(f())` no longer leaks when `f()` raises.** The arguments of a construction are now
-  evaluated before its memory is taken, so a raising argument leaves nothing behind. The memory of
-  a nested `new A(new B())` is taken in the order `B`, `A`; no program can observe it.
+  evaluated before its memory is taken, so a raising argument leaves nothing behind.
 - **A constructor that declares what it throws is released when it raises, wherever its object
-  goes.** An object that outlives the function keeps the constructor call, which frees what the
-  constructor built; one confined to the function is merged into its `let` site as before and
-  keeps its stack and arena placement.
+  goes.**
 - **A caught exception's message kept in a `string | null` local is released.**
 - **An object or buffer passed to an `own` parameter on one path only is released on the other.**
   `let a = new Node(1); if (c) { eat(a); }` leaked `a` when `c` was false, and a later

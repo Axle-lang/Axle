@@ -124,7 +124,7 @@ The post-call poll depends on the shape, not on a proof:
 
 ## Calling convention
 
-A callee sema stamped `CallConvention::Fast` (`hir_analyses::call_convention`: a
+A callee sema stamped `CallConvention::Fast` (`hir_analyses::abi::call_convention`: a
 free function no native symbol, `extern "C"` export, entry point or taken address
 exposes) carries `fastcc`, on an internal body, on its declaration **and** on every
 direct call site, both gated by the same `is_fastcc_eligible` predicate

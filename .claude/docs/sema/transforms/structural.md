@@ -139,6 +139,17 @@ The match is **narrow**. Each clause is a way the proof could fail:
 | Aliasing | The buffer is not aliased | Its address is taken |
 | Divert | Nothing in the body can `break`, `continue`, `return` or `throw` | Any of those before the store |
 
+The matcher also refuses on the allocation and on what sits between it and the loop:
+
+| Refusal | Why |
+|---|---|
+| A store whose value calls a function that may raise or suspend, or one with no single body | the tail of the buffer would stay raw for a `catch` to read |
+| The buffer passed to a call (or otherwise referenced) before the fill | the callee could read a slot nobody wrote yet |
+| A null fill (`T[N](null)`) | a buffer of pointers: a slot nobody wrote would read as a pointer |
+| An owning element (`new T[n]` of objects, strings, `Shared<T>`) | the store releases the slot's previous occupant, which would be garbage |
+| A count rewritten between the allocation and the loop, or whose address is taken | the loop would then cover a different count than the buffer holds |
+| A statement between them that can leave the block early | the fill would not run to the end |
+
 The nest matcher (`unzeroed_alloc/nest.rs`) rests on `(o, n) ↦ o * B + n` being
 a bijection from `[0, A) × [0, B)` onto `[0, A * B)`: with the inner store run
 once per inner iteration and nothing else touching the buffer, every cell is

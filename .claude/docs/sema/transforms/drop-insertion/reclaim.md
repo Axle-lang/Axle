@@ -313,7 +313,11 @@ when all of these hold:
   collector gives), an aggregate operand (struct, array, tuple, enum payload,
   concat slot), a retaining constructor argument or the operand a `share`
   consumes, stated once in `reclaim/aliasing.rs` and read by both stages;
-- every assigned value is a direct fresh allocation of a tier the free matches.
+- every assigned value owns what it holds: a direct fresh allocation, a `null` (which
+  supersedes a value without taking one), or a call whose callee hands its result over
+  (`owns_result`, `caller_solely_owns`);
+- no assigned value is a huge-tier (mmap) allocation, since the free would use the wrong
+  allocator for it (`wrong_tier_def`).
 
 The move predicates are shared with `field_plan` through
 `axle_hir_facts::ownership::reclaim`.
@@ -453,9 +457,3 @@ accumulator withholds it like any other — and the returned copy.
 - [`ledger.md`](ledger.md): the filing door, `BeforeFieldStore` and the reassignment rules these releases use.
 - [`elements.md`](elements.md): the element store, the other place a store reclaims.
 - [`../drop-insertion.md`](../drop-insertion.md): the index and the combined limits.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The floor admits a local whose every assigned value is "a direct fresh allocation of a tier the free matches" | The floor gate is `!non_fresh_def`, which also admits a `null` store and a call whose callee hands its result over (`owns_result`, `caller_solely_owns`). The tier check (`wrong_tier_def`) is the only extra condition | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs`: `note_assigned`, `floor_of` |

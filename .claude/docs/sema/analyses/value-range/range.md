@@ -340,9 +340,9 @@ back:
 | `continue` in `do-while` | the state the guard is evaluated on | the guard |
 | `break` | the post-loop state (`run_loop`, with the entry and the body exit) | — |
 
-> **Unverified:** the frame structure (`jumps.rs`: one frame per loop body, a `try` with
-> `finally` replaying its jumps) is confirmed, and the C-style `for` row matches the `jumps.rs`
-> module doc. The `do-while` guard row is not confirmed against `jumps.rs`.
+The three `continue` rows are one mechanism: `exec_loop_body` returns the body's fall-through
+joined with every `continue` as `next_step`, and `interp.rs` evaluates the update (`for`) or the
+guard (`do-while`) on that state.
 
 A `try` with a `finally` opens a frame of its own. A jump that leaves it runs the `finally`
 first, so the frame's jumps are replayed through the `finally` body (unstamped) and only then

@@ -85,8 +85,9 @@ The only durable output is `BoundsCheckPolicy::Elided`, on the same
 `HirIndexExpr.check` / `HirLValue::Index.check` field [`range`](range.md) and
 [`bounds-dom`](bounds-dom.md) write; codegen reads it at
 `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` unchanged. The
-pass reads `index_signedness`'s stamp rather than recomputing it, so the two stay
-one proof. It only ever writes `Elided` — an un-run pass, or any access it cannot
+pass asks `relational::proven_nonneg_locals` for its non-negative locals, the door
+that unions `index_signedness`'s literal seeds with the relational proof, so every
+consumer shares one proof. It only ever writes `Elided` — an un-run pass, or any access it cannot
 prove covered, keeps the conservative guard.
 
 Every access the walk considered files one verdict in the decision journal: the

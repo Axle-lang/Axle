@@ -196,9 +196,9 @@ a callee drains).
 
 A handle reached through a field, a call result or a collection is named by
 no binding; consuming it twice is left to the runtime, which raises
-`IllegalStateException` at the second.
+`IllegalStateException` at the second (`axle_await` and `axle_coro_await`,
+`concurrency/carrier/drive.rs`).
 
-> **Unverified:** the `IllegalStateException` class raised at the second consumption was not confirmed by an excerpt from `concurrency/carrier/drive.rs`; the message text is not pinned by this page.
 
 ### Flow sensitivity
 

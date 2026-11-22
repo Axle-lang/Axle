@@ -283,6 +283,7 @@ to `s[i] << 1` upstream would leave the loop scalar.
 **only on a dividend proven ≥ 0**: an unsigned dividend (answered by its
 type), a non-negative literal, or a local `relational::proven_nonneg_locals`
 proves under `NonnegPremise::ValuesOnly`: a proof that holds on every run. The
+division premise is values-only, and loop counters are refused on purpose. The
 bounds elisions also accept a loop counter stepped by a small constant, on the
 premise that no run steps it past its type's top; this pass does not, because
 `+` wraps and a counter started near the top is negative after one step

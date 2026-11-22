@@ -247,7 +247,7 @@ walk. Each one carries its reason (`Withheld`, in `ledger/release/vocab.rs`):
    a `drop` (see [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md)). A local
    owning fresh storage (an allocation, or a call's handed-over result) and moved only
    under a branch is not withheld: it carries a drop flag
-   (`bindings/drop_flags`, same page) and its release is filed and guarded by the flag.
+   (`bindings/drop_flags`, [`drop-flags.md`](drop-flags.md)) and its release is filed and guarded by the flag.
    A local owning fresh storage that leaves later in its own block is not withheld for
    the whole body either: see [the frame owns it until it leaves](#the-frame-owns-it-until-it-leaves);
 2. **released by hand**: a `drop local` the author wrote. A second release of the

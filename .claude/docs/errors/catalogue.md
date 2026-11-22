@@ -52,7 +52,7 @@ and keeps no variant.
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |
 | `E0005` | Unhandled exception | live | `error/msg/exception.rs`, `hir_checks/exceptions/exception_check.rs` |
 | `E0006` | Wrong number of arguments | live | `error/msg/access.rs`, `error/msg/concurrency.rs` |
-| `E0008` | Break outside loop | live | `error/msg/flow.rs` |
+| `E0008` | Break outside loop (a jump in a loop's own test, update or `for` init belongs to the enclosing loop) | live | `error/msg/flow.rs` |
 | `E0009` | Missing return value (bare `return;` in a non-void function) | live | `error/msg/flow.rs` |
 | `E0010` | Read of a possibly-uninitialized local (definite-assignment) | live | `error/msg/flow.rs` |
 | `E0011` | An `@<name>` on a declaration, method, or field is not in the closed vocabulary `hir_builder::annotation` maintains, an axis annotation (`@float`, `@heat`, `@layout`) carries no value or one outside its closed set, or a `@link` names a field it does not have | live | `error/msg/annotation.rs` |

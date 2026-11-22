@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Escape regression (F1): a heap object passed by the default `borrow`
+// Escape regression: a heap object passed by the default `borrow`
 // convention to an `async fn` is moved into the persistent coroutine
 // frame, which outlives the synchronous return of the call site. Escape
 // promotion runs before async lowering, so the call is still a plain

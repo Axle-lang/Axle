@@ -158,7 +158,10 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   itself an origin (its heap environment escapes exactly like a `HeapAlloc`,
   so `let f = <closure>; return f` reaches the closure node through the
   binding). It records that origin only at the `VariableDecl` (`let q = p`),
-  never at a later `Assign`. The stack pass builds it with `OriginVariants::HeapOnly` (only
+  never at a later `Assign`. A `VariableDecl` whose init holds no pointer
+  (`let t = b.n` over a number or a truth value, `HirType::holds_no_pointer`) records
+  none: it reads `b`'s field without keeping `b`'s allocation, so returning `t`
+  does not escape `b`. The stack pass builds it with `OriginVariants::HeapOnly` (only
   `HeapAlloc` is an origin at that stage); the arena pass rebuilds it with
   `OriginVariants::AllFour` (a `HeapAlloc` may already have been rewritten
   to `StackAlloc`). So a value

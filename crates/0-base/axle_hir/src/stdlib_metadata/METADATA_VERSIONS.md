@@ -99,8 +99,8 @@ moving, and v22 then cites this one as its precedent.
 ## v22
 
 `HirFunction::nonneg_locals` — the proven-non-negative local set,
-stamped by `index_signedness` and read by the three passes that used to
-rebuild it. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
+stamped by `index_signedness` for the introspection tools; the analyses
+ask `relational::proven_nonneg_locals`, which recomputes it over the body in hand. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
 format is unchanged; the bump follows v21's precedent because the canary in
 `axle_stdlib`'s `ffi_symbols` suite watches `size_of` — a deliberately
 conservative proxy that cannot tell a skipped field from a carried one, and
@@ -1433,7 +1433,9 @@ byte). Every `size_of` entry is unchanged: the bool sat in padding, and the
 **What changed:** `HirNewArray` loses `runtime_check: ArrayCountCheck`, between `strategy`
 and the skipped `count_ceiling`; both are replaced by `count_proof: Box<ArrayCountProof>`,
 not serialised, the shape `ArrayRepeat` now carries too (its `count_proof` is boxed, and
-stays skipped).
+stays skipped). `ArrayRepeat` also holds `data_init: DataInit`, `#[serde(skip)]` like its
+`count_proof`: it moves no byte, and a carried repeat arrives `Zeroed` and is re-stamped by
+`alloc_routing`.
 
 **Why the bytes move:** every `new T[n]` in a carried body wrote its sign-guard variant
 index after its strategy; it writes nothing there now, so every later field of the node

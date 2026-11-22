@@ -125,7 +125,8 @@ poisons the literals beside it. The window is the assignment's target type,
 checked per store, and the negation of a floor's `-c` is a checked negation.
 
 The walk visits `body.result` and applies the receiver test of `rebound_fields`:
-self, a self-alias, or any bare binding. The later address-escape and
+any receiver (self, a self-alias, a bare binding or a field path), except one typed
+against a class that shares no object with the walked one. The later address-escape and
 external-write gates still withdraw edges as before.
 
 Guarded by `relational_literal_reset_{covered,uncovered}.axle`, read by
@@ -529,7 +530,8 @@ step, so the free step proves nothing such a consumer may act on. Guarded by
 `tests/samples/compile_pass/integers/wrapped_counter_divides_with_signed_rounding.axle`
 and `test_nonneg_locals_values_only_refuses_every_self_induction`.
 
-The door recomputes both engines over the body it is handed. `strength_reduce` runs
+The door, `relational::proven_nonneg_locals` (`bounds/relational/dataflow/nonneg.rs`),
+recomputes both engines over the body it is handed. `strength_reduce` runs
 before `index_signedness` stamps `HirFunction::nonneg_locals`, and the others run
 after rewrites, so a stamp read there would be either absent or stale.
 
@@ -569,8 +571,9 @@ shared walk, `container::field_write`:
 consumer that taints per statement or arm. The walk counts every store form:
 `=`, `op=`, and `++` / `--`, classified once by `write()` in
 `axle_hir/src/expr/writes.rs`. It applies through `self`, through a proven
-self-alias (`let r = self; r.F = …`), and through any bare local or parameter, which
-may be an unseen alias or another instance whose invariant is assumed. The
+self-alias (`let r = self; r.F = …`), through any bare local or parameter, and through
+a field path (`h.ring.F = …`); each may be an unseen alias or another instance whose
+invariant is assumed. The
 receiver test is the one `rebound_fields` applies.
 
 A recognition that read only `self.F = …` would accept

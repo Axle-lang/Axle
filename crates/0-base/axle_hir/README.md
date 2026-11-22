@@ -76,11 +76,13 @@ visitor of its own:
 | the bare local or parameter an expression names | `RootBinding::named_by` |
 | whether an expression, or a literal, is the all-zero bit pattern | `HirExpr::is_all_zero_bits`, `LiteralRef::is_all_zero_bits` |
 
-**The guards a program keeps are asked of the program.** Every inventory over the
-bodies codegen emits rides one walk, `HirProgram::walk_emitted_bodies`
+**The guards a program keeps are asked of the program.** Every program-wide inventory
+of the guards over the bodies codegen emits rides one walk, `HirProgram::walk_emitted_bodies`
 (`query/emitted_bodies.rs`), which hands each node to a `BodyInventory` with a
 `BodyPosition` (the function and the loops around the node) and skips template
-bodies. Each guard kind answers from the stamp that decides it:
+bodies. The block-level queries above (`binding_writes`, `field_slot_writes`,
+`memory_effects`) answer for one block and do not ride it. Each guard kind answers
+from the stamp that decides it:
 
 | Question | Door |
 |---|---|
