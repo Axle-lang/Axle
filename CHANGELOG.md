@@ -15,6 +15,38 @@ under **Breaking**.
 
 ### Breaking
 
+- **`share x` needs a value the function owns whole (`E0521`).** `share` gives the object to a
+  counted handle that releases it, so nothing else may still release it. Sharing a parameter the
+  function only borrows (`fn lend(n : Node, …) { r.keep = share n; }`), a `self` / `mut self`
+  receiver, a field (`share o.child`), an element (`share xs[0]`) or a local naming one of them
+  compiled and released the object twice at run time. These are refused.
+
+  Migration: declare the parameter `own n : Node` (or the receiver `own self`) so the function owns
+  what it shares, or create the object counted from the start with `share new Node(…)` and store
+  the `Shared<Node>` where the field or element was.
+
+- **`unshare s` needs a reference the function holds (`E0521`).** `unshare` releases the reference
+  it is given, whether or not it recovers the object. A `Shared<T>` parameter holds its caller's
+  reference (`own s : Shared<T>` included: the caller's handle stays live), and a field
+  (`unshare h.s`) or an element (`unshare xs[0]`) holds its container's. Each compiled and released
+  that reference twice, aborting on a strong-count underflow or freeing the object under a live
+  handle. These are refused.
+
+  Migration: unshare the handle where it is held, in the caller, or copy it into a local first
+  (`let mine = s; let o = unshare mine;`). The copy holds a count of its own, so its `unshare` is
+  accepted and answers `null` while the parameter's caller, the object or the array still holds
+  the handle. `own` on the parameter does not change this.
+
+- **A field handed over through a local is refused like the field itself (`E0502`).** `let c =
+  h.n;` names the object the field holds, so passing `c` to an `own` parameter or an `own`
+  constructor parameter, or storing it into another object's field, gives `h.n` a second owner
+  while `h` still releases it. `take(h.n)` was already refused; `let c = h.n; take(c)` compiled and
+  the object was never released. It is refused at `c`. An enum field read this way is refused when
+  handed to an `own` parameter; handed to an `own` constructor parameter it still compiles.
+
+  Migration: the direct form is refused too, so restructure: keep the value in its holder and read
+  it there, hand over the whole holder, or give the new owner a value of its own.
+
 - **The end of `for (i of lo..hi)` is evaluated once, when the loop starts.** The start already
   was, and so is a computed array iterable. `hi` used to be read again on every pass, so a call in
   it ran each iteration (`for (i of 0..queue.size())`), and a body that shrank a variable or a
@@ -71,6 +103,15 @@ under **Breaking**.
 
 ### Changed
 
+- **An array of arrays releases its inner buffers.** A local `T[][]` whose slots are each filled
+  with a fresh `new U[n]` (or a call that hands its buffer over), and are otherwise only read or
+  written through (`grid[i][j]`, `grid[i].length`, `grid[i][j] = v`), now frees every inner
+  buffer when it is released, and frees the one a store overwrites. Before, the inner buffers
+  leaked unless each was freed with `drop grid[i]`. Any other use of a row — bound to another
+  name, stored elsewhere, handed to a function that keeps it, or the whole array re-bound — still
+  leaves the rows to the author, as does a `T[][]` class field or enum payload. A `drop grid[i]`
+  empties its slot, so existing hand releases keep working and are never repeated.
+
 - **A plain `new` put into a `Shared<T>` slot is `E0034` everywhere.** The diagnostic, with its
   `share new` hint, was raised at a `let` and a `return` only. A store, an argument, a struct
   field, an enum payload and a `super(...)` argument now give it too, where they gave a generic
@@ -108,6 +149,90 @@ under **Breaking**.
 
 ### Fixed
 
+- **A value stored into a `Shared<T>` parameter is released.**
+  `fn take(s : Shared<Node>) : i32 { s = share new Node(9); return s.v; }` never released the new
+  `Node`: the parameter holds its caller's reference, and nothing released what the callee put in
+  its place. The callee now releases each value it stores into the parameter, at the next store
+  or when it returns, on every path, including a store inside a branch or a loop. Returning the
+  parameter hands its value to the caller, and the caller's own value is still released once, by
+  the caller.
+- **An `own` parameter whose element or field address is taken under `unsafe` is released.**
+  `fn find(own xs : i32[]) : i32 { unsafe { let base : ptr = &xs[0] as ptr; … } }` never
+  released `xs`: taking the address counted as handing the array on, so neither the caller nor
+  the callee freed it. The callee now treats the pointer as it does for a local array: the
+  parameter is released once the pointer's last read is done, and kept when the pointer itself is
+  returned. As for a local, a pointer stored into a field or an element does not keep the
+  parameter alive, so it must not be used after the function returns.
+- **An enum or a struct literal handed to an `own` constructor parameter no longer crashes.**
+  `let o = new Other(Slot::Full(new Node(1)));`, with `constructor(own s : Slot)`, crashed when
+  `o` was released: the `Node` was placed in the function's arena, and `Other`'s destructor then
+  released it as an ordinary allocation. The same happened to an object inside a struct literal
+  (`new Holder(Pair { n: new Node(1), k: 2 })` with `own p : Pair`). What the kept value carries
+  now stays an ordinary allocation, released once by the object's destructor.
+- **A struct literal that takes one field and carries another releases the field it took.**
+  `let two = Two { a: new Node(1), b: named };` released neither field: `named` keeps its own
+  release, and the `Node` built for `a` was never released. The struct's destructor now runs
+  over the fields the literal took, with `b` emptied first.
+- **A store into a field a struct literal carried no longer frees the value twice.**
+  `let mut two = Two { a: new Node(1), b: named }; two.b = new Node(2);` released `named`'s value
+  at the store while `named` released it again at the end of its scope, and the program crashed.
+  The store now releases nothing it displaces, and the new `Node` it puts in `b` is released by
+  the struct's destructor, also when the store runs on one path only. A buffer or a `string`
+  stored the same way, or a second object stored into the same field, is still not released.
+- **An object returned out of a field of a local object is released by the caller.**
+  `fn leafOf() : Leaf { let b = new Branch(new Leaf(5)); let t = b.leaf; return t; }`, or
+  `return b.leaf;`, kept `b` alive for the object it handed out, so neither `b` nor the `Leaf`
+  was ever released. The field is now emptied before `b` is released, and the caller owns the
+  `Leaf`. A holder passed to a call, a name copied into a second one, or a class with its own
+  `drop()` keeps the holder alive as before.
+- **An index under `for (i of 0..xs.length)` traps when the loop rebinds `xs`.**
+  `for (i of 0..xs.length) { s = s + xs[i]; xs = ys; }` with a shorter `ys` read past the end
+  of `ys` with no trap: the loop counts to the length `xs` had on entry, and `xs[i]` carried no
+  bounds check. A body that may rebind the array it counts over, by name or through its
+  address, now keeps the check, and `xs[1]` stops the program with
+  `index 1 out of bounds for length 1`.
+- **A value handed on along one path only is released on the others.** A local stored into a
+  field or an array slot, parked by a constructor (`if (c) { let b = new Box(a); … }`), put in
+  an enum payload, or turned into a `Shared<T>` with `share` under a condition was released by
+  nobody on the path that skipped it; only a move into an `own` parameter was followed. Each of
+  these now releases the value on the paths that keep it. A buffer parked in an object built on
+  every turn of a loop and then refilled (`let held = new Bytes(buf, k); buf = new i8[8];`)
+  releases the last buffer at the end of the function.
+- **An `own` parameter handed on along one path only is released on the others.**
+  `fn f(own a : Node, c : i32) : i32 { if (c > 5) { return eat(a); } return 0; }` released `a`
+  on neither path, so the `Node` leaked whenever `eat` was skipped. A parameter handed on only by
+  calls, constructors, stores, enum payloads or `share` is now released on the paths that keep it.
+- **A name given a value of its own on some paths, then handed on, releases each value once.**
+  `let b = a; if (c) { a = new Node(2); } eat(a);` left the value `a` and `b` shared unreleased:
+  which value `a` hands on depends on the path. The compiler now records which one left, and
+  releases the other at the end of the function.
+- **A cancelled `async fn` releases the value a name stored into after a wait was copied from.**
+  `let b = a; await Async::sleep(n); a = new Node(2);` cancelled at the wait leaked the first
+  `Node`, on every path or with the store under a branch.
+- **A `drop` in a `defer` after a reassignment releases both values.**
+  `let mut a = new T(1); a = new T(2); defer { drop a; }` released only the second value. A
+  reassignment written in the same block, before the `defer`, now releases the value it replaces.
+- **A local returned into a nullable return type is released by the caller.**
+  `fn make() : T | null { let l = new T(); return l; }` left the returned object unreleased.
+- **A scratch buffer read through a pointer in a returned value is released.**
+  `let p = bufferPtr(store); return stringFromBytesRaw(p as ptr, n);` copied the bytes and never
+  released `store`; `std::text::version`'s prerelease and build accessors leaked the same way.
+- **A builder method's result bound to a name no longer frees the builder twice.**
+  `let c = b.addArg("x").setDirectory(d);` on a `ProcessBuilder` made `c` a second owner of
+  `b`'s handle, and the program crashed when both went out of scope. The same reading let
+  `return sb.append(x)` keep `sb` in the frame it was returned from, so the caller read a
+  released `StringBuilder`. A name bound to a stdlib method that hands its receiver back is
+  now the receiver under a second name, released once.
+- **A value awaited through a `Future` field is released.** `let p = await holder.f` left the
+  task's result unreleased even when every store into `f` was a `spawn` or an `async fn` call:
+  the result's destructor never ran and its memory was lost. The field now counts as a launch
+  handle when each store into it is one; a store from a parameter, a field, a call or an address
+  taken still leaves the result with its producer, as before.
+- **An argument of an awaited `async fn` that returns a view of it is released.**
+  `let n = await view(h);`, with `async fn view(h : Holder) : Node { …; return h.node; }`, left
+  both `h` and its node allocated, and so did `await view(new Holder(…))`. The caller now
+  releases the argument at the end of its scope, as it does for the same call made without
+  `async`. A future stored and awaited later still leaves the argument unreleased.
 - **A loop that passes a borrowed field along a long chain of copies is checked to the end.**
   The ownership checks walked a loop body at most eight times; a field alias handed down more
   links than that, or two aliases swapped each iteration, could reach a call that moves it
@@ -289,6 +414,10 @@ under **Breaking**.
   `fn pick(own words : string[]) : string { return words[0]; }`, and the same `return` out of a
   local array literal, left the whole array unreleased. The returned string is now a copy and
   the array is released.
+
+- **A `string` returned through a second name on an owned array no longer keeps the array alive.**
+  `let w : string[] = words; return w[0];` left `words` unreleased where `return words[0];` did
+  not. The returned string is now a copy through any chain of names, and the array is released.
 
 - **A string-array literal handed to an `own` parameter compiles at `-O 2`.**
   `let words : string[] = ["ab", "cd"]; take(words);` stopped at `-O 2` with an internal codegen
