@@ -156,6 +156,12 @@ permission) the platform does not distinguish.
 | `inheritIO()` | `() : ProcessBuilder` |
 | `start()` (handle 0 on spawn failure) | `() : Process ! IOException` |
 
+The four setters are Axle bodies: each calls a private `void` native that edits
+the builder (`__addArg`, `__setDirectory`, `__setEnv`, `__inheritIO`), then
+`return self`. The build exports that verdict, so `let c = b.addArg(x);` makes
+`c` a second name for `b`, and the builder is released once, at the exit of
+whichever name owns it.
+
 ### `class Process : Closeable`
 
 | Method | Signature | Throws |

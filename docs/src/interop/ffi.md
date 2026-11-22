@@ -439,6 +439,13 @@ address as the typed pointer you need:
 - `libc_free(raw)` releases it — pair every `malloc` with exactly one
   `free`, on every path.
 
+An element address taken from an Axle array (`(&xs[0]) as ptr`, as in the
+`qsort` call above) is valid only while the array is. The array is released
+at the end of the function that owns it — a local, or an `own` parameter —
+after the pointer's last read there. Returning the pointer keeps the array
+(it is then never released); storing it into a field or another array does
+not, so such a pointer must not be read once that function has returned.
+
 ## A complete example — allocate, fill, read, free
 
 This program allocates room for three `f64`, writes into the block

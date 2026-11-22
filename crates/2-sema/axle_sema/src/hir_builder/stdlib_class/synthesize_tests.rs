@@ -74,6 +74,7 @@ fn meta(fields: &[(&str, HirTypeRef)], methods: Vec<Method>) -> StdlibMetadata {
             kept_params: Vec::new(),
             param_ownership: Vec::new(),
             wait: Wait::Returns,
+            returned_argument: None,
         })
         .collect();
     let class = HirClassExport {

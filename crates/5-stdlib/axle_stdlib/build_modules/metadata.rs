@@ -130,6 +130,12 @@ pub(crate) fn build_stdlib_metadata(
                     kept_params: ownership.exported_keeps(f),
                     param_ownership: f.params.iter().map(|p| p.ownership).collect(),
                     wait: agreed_wait(frames, f, own, path),
+                    // What this build's solve proved of the body it compiled,
+                    // for the consumer that receives it bodiless. A native's
+                    // Rust body is unread, so its own stamp is the fresh
+                    // reading: a method that hands its receiver back is an
+                    // Axle body ending in `return self`.
+                    returned_argument: f.result_alias.whole_input(),
                 }
             })
             .collect();

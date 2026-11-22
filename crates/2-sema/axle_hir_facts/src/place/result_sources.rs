@@ -27,7 +27,7 @@
 //! storage**, [`Containment::Inside`]. A consumer that refuses on this relation
 //! therefore refuses a little more than the program does, never less. A
 //! bodiless native is taken to return a fresh value unless the stdlib declares
-//! it returns a borrowed field.
+//! it returns one of its arguments whole, or a borrowed field.
 //!
 //! # Who reads it
 //!
@@ -122,10 +122,8 @@ impl ResultSources {
             rows: TraitRows::of(program),
         };
         for f in program.functions.iter().filter(|f| f.is_native) {
-            if program.stdlib_opaque_returns.contains(&f.id) {
-                sources
-                    .summaries
-                    .insert(f.id, opaque_native_summary(program, f));
+            if let Some(summary) = declared_native_summary(program, f) {
+                sources.summaries.insert(f.id, summary);
             }
         }
         let bodies: Vec<&HirFunction> = program
@@ -214,6 +212,18 @@ impl ResultSources {
         }
         union
     }
+}
+
+/// What the stdlib declares a native's result is, when it declares more than
+/// a fresh value: one of its arguments whole, or a borrowed field.
+fn declared_native_summary(program: &HirProgram, native: &HirFunction) -> Option<Summary> {
+    if let Some(&position) = program.stdlib_returned_arguments.get(&native.id) {
+        return Some(Summary::from([(position, Containment::Whole)]));
+    }
+    program
+        .stdlib_opaque_returns
+        .contains(&native.id)
+        .then(|| opaque_native_summary(program, native))
 }
 
 /// A native the stdlib declares returns a borrowed field names every argument

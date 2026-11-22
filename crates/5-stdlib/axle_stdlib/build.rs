@@ -1198,6 +1198,10 @@ fn function_export(
         kept_params: Vec::new(),
         param_ownership: Vec::new(),
         wait: binding.wait,
+        // A body's `return self` is solved on the lowered HIR in
+        // `build_modules::metadata`, which supersedes this; the AST alone
+        // proves nothing, and `None` is the fresh reading.
+        returned_argument: None,
     }
 }
 

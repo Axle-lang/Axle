@@ -1451,3 +1451,43 @@ both guards, and the consuming compile's `alloc_routing` and
 **Snapshot:** every `size_of` entry is unchanged: one box replaces another and a one-byte
 field goes, so neither payload grows, and neither is the largest expression variant. Only
 the version moves.
+
+## 87 — a result that is one of its arguments crosses
+
+**What changed:** `HirFunctionExport` gains `returned_argument: Option<usize>`, appended
+after `wait`: the argument position a function's result is, whole — the
+`ResultAlias::Input` the build solved for a body. A native's Rust body is unread, so a
+native carries `None`.
+
+**Why the bytes move:** an option appended to every function entry. Bincode is
+positional, so every entry after the first in a stale v86 blob would be read one field
+out of place.
+
+**What the mis-decode would have cost:** every export after the first decoded off its
+position, silently. No `#[serde(default)]` helps: bincode reports no missing field.
+
+**Why the field exists.** A consumer receives a stdlib method bodiless, and a bodiless
+result read as fresh. `ProcessBuilder::addArg` and `StringBuilder::append` are Axle
+bodies ending in `return self`: read as fresh, `let c = b.addArg(x);` made `c` a second
+owner and the builder's registry slot was released twice, and `return sb.append(x)` left
+`sb` in the frame it escaped. Consumed by `stdlib_class::native_fn` and
+`stdlib_class::free_function`, into `HirProgram::stdlib_returned_arguments`, which
+`result_alias` states to the solve as that input.
+
+**Snapshot:** `HirFunctionExport` grows by one `Option<usize>` (960 → 976). Every other
+`size_of` entry, and `EXPECTED_ENCODED`, is unchanged: no carried HIR type moves.
+
+## 88 — `ArrayElementCleanup` gains the inner-buffer release
+
+**What changed:** `ArrayElementCleanup` gains `FreeBuffer`, appended after `ValueDtor`:
+the per-slot release of a `T[][]` whose every live slot is a buffer of its own, named
+only under the new `ElementOwnership::buffers` evidence (not serialised).
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append
+leaves every index already written where it was, so a blob an 87 reader produced decodes
+identically. `ArrayElementCleanup` rides `FreeArray` and `ReclaimSlot` in carried bodies,
+and the append is what keeps that true.
+
+**What the mis-decode would have cost:** nothing — the case 68 already named. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. A unit variant moves no `size_of`, so the snapshot is unchanged.

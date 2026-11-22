@@ -13,13 +13,16 @@
 //! own, answers [`ResultAlias::NoInput`] from the returns-fresh verdict the
 //! release side already reads, so the two cannot disagree on a fresh result.
 //!
-//! A native's body is compiled elsewhere, so its verdict is the stdlib's
-//! declaration: [`ResultAlias::AnyInput`] for one the build that compiled it
-//! flagged as handing back a field of its receiver
-//! (`HirProgram::stdlib_opaque_returns`), [`ResultAlias::NoInput`] for any other,
-//! whose result the stdlib contract makes fresh. Left `Unread`, a reader would
-//! take every native as naming its arguments, and withhold the release of every
-//! handle and object a native mints.
+//! A native's body is compiled elsewhere, so its verdict is what the build
+//! that compiled it exported: [`ResultAlias::Input`] for a stdlib body that
+//! build solved as handing an argument back whole
+//! (`HirProgram::stdlib_returned_arguments` — `return self`),
+//! [`ResultAlias::AnyInput`] for one the build that compiled it flagged as
+//! handing back a field of its receiver (`HirProgram::stdlib_opaque_returns`),
+//! [`ResultAlias::NoInput`] for any other, whose result the stdlib contract
+//! makes fresh. Left `Unread`, a reader would take every native as naming its
+//! arguments, and withhold the release of every handle and object a native
+//! mints.
 //!
 //! Its own pre-check row, right after `retention` (whose constructor verdicts
 //! the returns-fresh proof reads) and before any inliner rewrites a body, so
@@ -64,11 +67,16 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-/// What a native states to the solve, from the stdlib's declaration: a result
-/// the build that compiled its body flagged as a field of its receiver is a
-/// path the walk can say nothing about; any other is fresh, the contract
-/// `ResultSources` and the string passes read too.
+/// What a native states to the solve, from the stdlib's export: a result that
+/// is one of its arguments whole (a body the stdlib build solved as
+/// `return self`) is that input; a result the build
+/// flagged as a field of its receiver is a path the walk can say nothing
+/// about; any other is fresh, the contract `ResultSources` and the string
+/// passes read too.
 fn native_shape(program: &HirProgram, native: &HirFunction) -> ReturnShape<FunctionId> {
+    if let Some(&index) = program.stdlib_returned_arguments.get(&native.id) {
+        return ReturnShape::Paths(vec![ReturnSource::Input { index }]);
+    }
     match program.stdlib_opaque_returns.contains(&native.id) {
         true => ReturnShape::Paths(vec![ReturnSource::Unread]),
         false => ReturnShape::Owned,
@@ -187,9 +195,12 @@ fn main() : i32 {
         assert_eq!(alias_of(&program, "either"), ResultAlias::AnyInput);
     }
 
-    /// The verdict `run` leaves on a native returning an owned object, the
-    /// stdlib declaring it as handing back a field of its receiver or not.
-    fn native_verdict(declared_borrowed: bool) -> ResultAlias {
+    /// A method's receiver is its argument at this position.
+    const RECEIVER: usize = 0;
+
+    /// The verdict `run` leaves on a native returning an owned object, after
+    /// `declare` states what the stdlib says of its result.
+    fn native_verdict(declare: impl FnOnce(&mut HirProgram, FunctionId)) -> ResultAlias {
         use axle_hir::{HirType, TypeId};
 
         let mut program = HirProgram::new();
@@ -199,9 +210,7 @@ fn main() : i32 {
             is_native: true,
             ..Default::default()
         });
-        if declared_borrowed {
-            program.stdlib_opaque_returns.insert(native);
-        }
+        declare(&mut program, native);
         run(&mut program);
         program.functions[native.0 as usize].result_alias
     }
@@ -211,13 +220,28 @@ fn main() : i32 {
     /// the field the object still owns.
     #[test]
     fn test_result_alias_native_declared_borrowed_any_input() {
-        assert_eq!(native_verdict(true), ResultAlias::AnyInput);
+        let verdict = native_verdict(|program, native| {
+            program.stdlib_opaque_returns.insert(native);
+        });
+        assert_eq!(verdict, ResultAlias::AnyInput);
+    }
+
+    /// A bodiless stdlib method whose body the stdlib build solved as
+    /// `return self` names that receiver, as a visible `return self` does:
+    /// read as fresh, the binding of its result is a second owner and the
+    /// receiver is released twice.
+    #[test]
+    fn test_result_alias_native_exported_returning_its_receiver_names_input_zero() {
+        let verdict = native_verdict(|program, native| {
+            program.stdlib_returned_arguments.insert(native, RECEIVER);
+        });
+        assert_eq!(verdict, ResultAlias::Input { index: RECEIVER });
     }
 
     /// The control: any other native result is fresh by the stdlib contract,
     /// so the handle or object it mints is its caller's to release.
     #[test]
     fn test_result_alias_native_undeclared_no_input() {
-        assert_eq!(native_verdict(false), ResultAlias::NoInput);
+        assert_eq!(native_verdict(|_, _| {}), ResultAlias::NoInput);
     }
 }

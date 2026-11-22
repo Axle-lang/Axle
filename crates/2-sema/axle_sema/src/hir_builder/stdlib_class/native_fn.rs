@@ -185,6 +185,11 @@ pub(super) fn synthesise_native_fn(
         if export.returns_borrowed_field {
             ctx.program.stdlib_opaque_returns.insert(fid);
         }
+        // Bodiless here too, so a fluent method's `return self` would read as a
+        // fresh result and a second owner of its receiver.
+        if let Some(position) = export.returned_argument {
+            ctx.program.stdlib_returned_arguments.insert(fid, position);
+        }
         fid
     })
 }

@@ -74,7 +74,10 @@ impl OwnedStringProducers {
 /// compiled into `stdlib.bc`. The malloc contract belongs to the first only, so
 /// the second is excluded via
 /// [`HirProgram::stdlib_opaque_returns`] — which is where the reason,
-/// and which way the exclusion errs, is written down.
+/// and which way the exclusion errs, is written down — and so is a function
+/// handing one of its arguments back whole
+/// ([`HirProgram::stdlib_returned_arguments`]): its result is the caller's own
+/// buffer, which a fresh reading would free under it.
 pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
     program
         .functions
@@ -83,6 +86,7 @@ pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
             f.is_native
                 && matches!(f.return_type, HirType::String)
                 && !program.stdlib_opaque_returns.contains(&f.id)
+                && !program.stdlib_returned_arguments.contains_key(&f.id)
         })
         .map(|f| f.id.0)
         .collect()

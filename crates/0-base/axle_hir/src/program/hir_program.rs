@@ -111,6 +111,20 @@ pub struct HirProgram {
     /// Populated by `stdlib_class::native_fn` from
     /// `HirFunctionExport::returns_borrowed_field`.
     pub stdlib_opaque_returns: HashSet<FunctionId>,
+    /// Stdlib functions whose result is, whole, the argument at this position
+    /// (a method's receiver is `0`): an Axle body the stdlib build solved as
+    /// handing one back (`StringBuilder::append` and the `ProcessBuilder`
+    /// setters are `return self`).
+    ///
+    /// The function reaches this compilation bodiless, and a bodiless result
+    /// reads as fresh: `let c = b.addArg(x)` would make `c` a second owner of
+    /// `b` and release the builder twice. An entry makes the result alias that
+    /// argument, exactly as a visible `return self` does.
+    ///
+    /// Direction: absence is the fresh reading. Populated by
+    /// `stdlib_class::native_fn` and `stdlib_class::free_function` from
+    /// `HirFunctionExport::returned_argument`.
+    pub stdlib_returned_arguments: HashMap<FunctionId, usize>,
     /// Functions a call to which **re-raises an exception its producer
     /// captured** (`Thread.join` re-stashes whatever the body threw). The
     /// declared `!` set cannot carry it: the raise is *dynamic*. `may_throw`

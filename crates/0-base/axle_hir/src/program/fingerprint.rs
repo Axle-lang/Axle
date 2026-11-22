@@ -99,6 +99,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         type_modules,
         stdlib_handle_teardowns,
         stdlib_opaque_returns,
+        stdlib_returned_arguments,
         reraises_captured_exception,
         stdlib_exception_classes,
         // The id allocator's high-water mark. Minting an id is not a decision,
@@ -169,6 +170,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(type_modules, h);
     unordered(stdlib_handle_teardowns, h);
     unordered(stdlib_opaque_returns, h);
+    unordered(stdlib_returned_arguments, h);
     // A lowering fact that feeds `may_throw`, so it is hashed like one: a
     // verb's registration moves the seed set, and that moves every caller's
     // poll.

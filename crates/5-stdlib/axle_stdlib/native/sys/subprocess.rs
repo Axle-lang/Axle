@@ -7,8 +7,9 @@
 //! about a process this one *started*.
 //!
 //! `ProcessBuilder` accumulates command, argv, environment and working
-//! directory; each chain method returns the same handle so
-//! `pb.addArg(a).addArg(b)` reads as one expression. `start()` hands that
+//! directory. The shims here only edit it; the chain is the Axle setters'
+//! `return self`, so `pb.addArg(a).addArg(b)` reads as one expression and the
+//! build exports each setter as handing its receiver back. `start()` hands that
 //! configuration to [`spawn`] and registers a fresh `Process` bound to the
 //! child.
 //!
@@ -104,31 +105,27 @@ fn __axle_stdlib_process_ProcessBuilder_new(command: AxleString) -> i64 {
     })
 }
 
-/// Apply `edit` to the builder behind `handle` and hand the same handle back,
-/// which is what makes the chain methods chain. A dead handle is a silent
-/// no-op: the chain returns it unchanged and `start()` is where the invalid
-/// handle is reported, once.
-fn edit_builder(handle: i64, edit: impl FnOnce(&mut ProcessBuilderState)) -> i64 {
+/// Apply `edit` to the builder behind `handle`. The chain itself is the Axle
+/// setter's `return self`, so the shim answers nothing: a handle it handed back
+/// would read, to a consumer of the bodiless native, as a fresh one. A dead
+/// handle is a silent no-op; `start()` is where the invalid handle is
+/// reported, once.
+fn edit_builder(handle: i64, edit: impl FnOnce(&mut ProcessBuilderState)) {
     handles::with_mut::<ProcessBuilderState, ()>(handle, edit);
-    handle
 }
 
 #[axle_native]
-fn __axle_stdlib_process_ProcessBuilder_addArg(handle: i64, arg: AxleString) -> i64 {
+fn __axle_stdlib_process_ProcessBuilder___addArg(handle: i64, arg: AxleString) {
     edit_builder(handle, |state| state.args.push(arg.as_str().to_string()))
 }
 
 #[axle_native]
-fn __axle_stdlib_process_ProcessBuilder_setDirectory(handle: i64, dir: AxleString) -> i64 {
+fn __axle_stdlib_process_ProcessBuilder___setDirectory(handle: i64, dir: AxleString) {
     edit_builder(handle, |state| state.cwd = Some(dir.as_str().to_string()))
 }
 
 #[axle_native]
-fn __axle_stdlib_process_ProcessBuilder_setEnv(
-    handle: i64,
-    key: AxleString,
-    value: AxleString,
-) -> i64 {
+fn __axle_stdlib_process_ProcessBuilder___setEnv(handle: i64, key: AxleString, value: AxleString) {
     edit_builder(handle, |state| {
         state
             .env
@@ -137,7 +134,7 @@ fn __axle_stdlib_process_ProcessBuilder_setEnv(
 }
 
 #[axle_native]
-fn __axle_stdlib_process_ProcessBuilder_inheritIO(handle: i64) -> i64 {
+fn __axle_stdlib_process_ProcessBuilder___inheritIO(handle: i64) {
     edit_builder(handle, |state| state.stdio = Stdio::Inherit)
 }
 
@@ -377,8 +374,8 @@ mod tests {
     fn builder_for(script: &str) -> i64 {
         let (command, flag) = shell();
         let handle = __axle_stdlib_process_ProcessBuilder_new(axle(command));
-        __axle_stdlib_process_ProcessBuilder_addArg(handle, axle(flag));
-        __axle_stdlib_process_ProcessBuilder_addArg(handle, axle(script));
+        __axle_stdlib_process_ProcessBuilder___addArg(handle, axle(flag));
+        __axle_stdlib_process_ProcessBuilder___addArg(handle, axle(script));
         handle
     }
 
@@ -515,7 +512,7 @@ mod tests {
     fn direct_builder(program: &str, args: &[&str]) -> i64 {
         let handle = __axle_stdlib_process_ProcessBuilder_new(axle(program));
         for arg in args {
-            __axle_stdlib_process_ProcessBuilder_addArg(handle, axle(arg));
+            __axle_stdlib_process_ProcessBuilder___addArg(handle, axle(arg));
         }
         handle
     }
@@ -640,7 +637,7 @@ mod tests {
         #[cfg(unix)]
         let script = "echo $AXLE_BUILDER_TEST_VAR";
         let builder = builder_for(script);
-        __axle_stdlib_process_ProcessBuilder_setEnv(
+        __axle_stdlib_process_ProcessBuilder___setEnv(
             builder,
             axle("AXLE_BUILDER_TEST_VAR"),
             axle("from-the-builder"),

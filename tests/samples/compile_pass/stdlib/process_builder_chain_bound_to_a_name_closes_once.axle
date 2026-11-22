@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 3
+// A `ProcessBuilder` setter hands back the builder itself, not a new one, so a
+// name bound to its result is a second name for the same handle. Read as a
+// fresh result, that name owned a release of its own and the builder's
+// registry slot was handed back twice on the way out: the program died before
+// `main` returned.
+//
+// No process is started — the release happens at scope exit whether or not a
+// child ever ran — so the sample runs the same on every target.
+use std::sys::process::ProcessBuilder;
+
+/** One setter, its result bound. */
+fn bound_once() : i32 {
+    let b : ProcessBuilder = new ProcessBuilder("axle-never-started");
+    let c : ProcessBuilder = b.setEnv("AXLE_SAMPLE", "1");
+    return 1;
+}
+
+/** A chain of setters, its result bound: the name is still `b`'s. */
+fn bound_chain() : i32 {
+    let b : ProcessBuilder = new ProcessBuilder("axle-never-started");
+    let c : ProcessBuilder = b.setEnv("AXLE_SAMPLE", "1").setDirectory(".").addArg("x");
+    return 1;
+}
+
+/** A chain on a builder nothing else names: the binding is its only owner. */
+fn bound_fresh_chain() : i32 {
+    let c : ProcessBuilder = new ProcessBuilder("axle-never-started").addArg("x").inheritIO();
+    return 1;
+}
+
+fn main() : i32 {
+    return bound_once() + bound_chain() + bound_fresh_chain();
+}

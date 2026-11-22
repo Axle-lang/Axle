@@ -51,6 +51,15 @@ impl ResultAlias {
             false => ResultAlias::AnyInput,
         }
     }
+
+    /// The input position the result is, whole, on every return path: the one
+    /// verdict a caller can join to a name rather than withhold around.
+    pub fn whole_input(self) -> Option<usize> {
+        match self {
+            ResultAlias::Input { index } => Some(index),
+            ResultAlias::Unread | ResultAlias::AnyInput | ResultAlias::NoInput => None,
+        }
+    }
 }
 
 /// What one return path of a function yields.
@@ -276,5 +285,22 @@ mod tests {
         let solved = table(vec![(1, ReturnShape::Owned)]);
         assert_eq!(solved.get(&1), ResultAlias::NoInput);
         assert_eq!(solved.get(&9), ResultAlias::Unread);
+    }
+
+    /// Only a precise verdict names an input whole; the three others name none
+    /// a caller may join to.
+    #[test]
+    fn test_result_alias_whole_input_only_for_a_precise_verdict() {
+        assert_eq!(
+            ResultAlias::Input { index: RECEIVER }.whole_input(),
+            Some(RECEIVER)
+        );
+        for verdict in [
+            ResultAlias::Unread,
+            ResultAlias::AnyInput,
+            ResultAlias::NoInput,
+        ] {
+            assert_eq!(verdict.whole_input(), None, "{verdict:?}");
+        }
     }
 }
