@@ -35,9 +35,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
-use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirFunction, HirProgram, HirType, LocalId,
-};
+use axle_hir::{visitor, ArraySize, HirFunction, HirProgram, HirType, LocalId};
 
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -52,7 +50,7 @@ use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenEle
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::fresh_locals::FreshLocals;
-use super::return_path::{path_storage, PathCtx};
+use super::path_verdict::{path_storage, PathCtx};
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///
@@ -238,9 +236,9 @@ fn returned_storage_under(
     let BindingWrites {
         locals: written_locals,
         params: written_params,
-    } = collect_binding_writes(&f.body);
+    } = f.body.binding_writes();
     let transferred = Transferred::of(f, &written_locals, &written_params);
-    let parked = ParkedLocals::of(&f.body, &|target, position| {
+    let parked = ParkedLocals::of(&f.body, callees.facts, &|target, position| {
         callees.retains_arg(target, position)
     });
     let payload_binders = f.locals_stamped(|local| local.binder_owns_payload);

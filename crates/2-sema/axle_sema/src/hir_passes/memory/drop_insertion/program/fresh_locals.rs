@@ -11,11 +11,11 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_local_reads, record_binding_write, HirExpr, HirExprKind, HirLValue, HirStmt,
-    HirStmtKind, LocalId, MutationRef,
+    record_binding_write, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+    MutationRef,
 };
 
-use super::return_path::{path_storage, PathCtx};
+use super::path_verdict::{path_storage, PathCtx};
 use super::returns_fresh::ReturnedStorage;
 
 /// Collects the locals that hold a proven value at every `return`:
@@ -97,7 +97,7 @@ fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> Returned
             | HirExprKind::SelfExpr
             | HirExprKind::Match(_)
     );
-    let reads_itself = collect_local_reads(value).contains(&local);
+    let reads_itself = value.local_reads().contains(&local);
     if names_storage || (reads_itself && !moves_itself_into_a_new_object(leaf, local, ctx)) {
         return ReturnedStorage::Unproven;
     }
@@ -115,9 +115,8 @@ fn moves_itself_into_a_new_object(allocation: &HirExpr, local: LocalId, ctx: &Pa
     let arguments = ctx.callees.facts.allocation_ctor_args(allocation);
     let mut takes_it = false;
     for argument in arguments {
-        let reads_it = collect_local_reads(argument.value).contains(&local);
-        let is_the_bare_name = argument.value.reads_local() == Some(local);
-        match (reads_it, is_the_bare_name && argument.consumes()) {
+        let reads_it = argument.value.local_reads().contains(&local);
+        match (reads_it, argument.consumes_local(local)) {
             (false, _) => {}
             (true, true) => takes_it = true,
             (true, false) => return false,

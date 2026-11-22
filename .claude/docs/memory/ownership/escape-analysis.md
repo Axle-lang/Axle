@@ -784,6 +784,12 @@ inside the new cell, so the store leaves `a` holding one object nothing else
 names (`fresh_locals::moves_itself_into_a_new_object`). That is how a list is
 accumulated, and the caller then releases all of it.
 
+`parked_locals` asks the same question at the same door: a name rebuilt as
+`name = new C(.., name, ..)` is not parked only when the constructor consumes
+that argument (`ConstructorArgument::consumes_local`). A constructor that takes
+it without consuming it leaves the old value named by the new object and by the
+caller, so the name is parked.
+
 A compound write, `++`, an address taken, a store from a parameter, another
 local or a `match`, and any other self-reading value (`a = new Node(a.next)`)
 leave the function `Unproven`: the caller then registers no release, the leak
@@ -800,7 +806,7 @@ the body obtained; a local qualifies on a return path when it is a buffer of
 scalars declared from a new allocation and every other use only indexes,
 measures or lends it, with this literal's one field the only place it leaves
 (`IndexOnlyLocals::lending_and_carried_out`, read through
-`return_path::ReturnSources`). No `let` literal can name such a buffer, so the
+`path_verdict::ReturnSources`). No `let` literal can name such a buffer, so the
 other readers of a literal's freshness are unchanged. Guards:
 `test_returns_fresh_literal_carrying_its_filled_buffer_is_fresh`, and the
 refusals for one buffer in two fields and for a literal bound before it is

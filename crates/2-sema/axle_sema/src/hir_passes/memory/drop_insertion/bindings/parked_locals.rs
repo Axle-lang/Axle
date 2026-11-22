@@ -13,8 +13,9 @@
 //! statement (the loop it replaced indexed it), a `let` that only renames
 //! them, the operand of a `drop` (which ends the block rather than handing it
 //! on, unless a rename gives the block a second name), an argument the
-//! callee provably does not keep, or an argument of a new object stored back
-//! under the same name (`head = new Cell(t, head)`). A rename joins its two
+//! callee provably does not keep, or an argument a constructor takes when its
+//! new object is stored back under the same name (`head = new Cell(t, head)`).
+//! A rename joins its two
 //! names to one verdict, so a buffer parked through a second name is parked.
 //!
 //! Which way it errs: every shape not listed counts as parking, which withholds
@@ -29,6 +30,7 @@ use axle_hir::{
     CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     LocalId, ParamId,
 };
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Whether the callee keeps the argument at a position past the call.
 pub(in super::super) type RetainsArgument<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
@@ -56,9 +58,14 @@ pub(in super::super) struct ParkedLocals {
 
 impl ParkedLocals {
     /// The names `body` parks, asking `retains` about every argument that is a
-    /// bare name.
-    pub(in super::super) fn of(body: &HirBlock, retains: RetainsArgument<'_>) -> Self {
+    /// bare name and `facts` what each constructor does with its arguments.
+    pub(in super::super) fn of(
+        body: &HirBlock,
+        facts: &OwnershipFacts,
+        retains: RetainsArgument<'_>,
+    ) -> Self {
         let mut scan = Scan {
+            facts,
             retains,
             parked: HashSet::new(),
             renames: Vec::new(),
@@ -94,6 +101,7 @@ struct Rename {
 }
 
 struct Scan<'a> {
+    facts: &'a OwnershipFacts,
     retains: RetainsArgument<'a>,
     parked: HashSet<Name>,
     renames: Vec<Rename>,
@@ -117,19 +125,22 @@ impl Scan<'_> {
         }
     }
 
-    /// `name = new C(.., name, ..)`: the object the old value goes into is
-    /// stored back under the same name, so the name stays the only holder of
-    /// both, whatever the constructor does with its argument. Any other read of
-    /// the name inside the value parks it as usual, and a value that is not a
-    /// new object is read whole.
+    /// `name = new C(.., name, ..)` with a constructor that takes the argument:
+    /// the object the old value goes into is stored back under the same name, so
+    /// the name stays the only holder of both. A constructor that does not take
+    /// it leaves the binding live beside the new object, and any other read of
+    /// the name inside the value parks it as usual. A value that is not a new
+    /// object is read whole.
     fn visit_stored_into_itself(&mut self, target: LocalId, value: &HirExpr) {
-        let Some(arguments) = value.peel_transparent().allocation_args() else {
-            return self.visit_expr(value);
-        };
-        for argument in arguments {
-            match Name::of(argument) == Some(Name::Local(target)) {
+        let allocation = value.peel_transparent();
+        if allocation.allocation_args().is_none() {
+            self.visit_expr(value);
+            return;
+        }
+        for argument in self.facts.allocation_ctor_args(allocation) {
+            match argument.consumes_local(target) {
                 true => {}
-                false => self.visit_expr(argument),
+                false => self.visit_expr(argument.value),
             }
         }
     }
@@ -273,7 +284,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArrayBulkMode, BulkBounds, CallEffect, FunctionId, HirArrayCopyStmt, HirAssignExpr,
-        HirCallExpr, HirNodeId, HirRangeBinary, HirType, HirVariableDecl, TypeId,
+        HirCallExpr, HirNodeId, HirProgram, HirRangeBinary, HirType, HirVariableDecl, TypeId,
     };
 
     use super::*;
@@ -362,7 +373,8 @@ mod tests {
 
     fn parked(stmts: Vec<HirStmt>, retains: bool) -> ParkedLocals {
         let body = HirBlock::new(stmts, sp());
-        ParkedLocals::of(&body, &|_, _| retains)
+        let facts = OwnershipFacts::build(&HirProgram::new());
+        ParkedLocals::of(&body, &facts, &|_, _| retains)
     }
 
     /// The local only returned is not parked: the shape the verdict exists for.
@@ -640,6 +652,21 @@ fn handOff(n : i64) : Cell | null {
     let other : Cell | null = new Cell(n, head);
     return other;
 }
+class Tally {
+    pub v : i64;
+    pub next : Tally | null;
+    constructor(v : i64, next : Tally | null) {
+        self.v = v;
+        self.next = null;
+    }
+}
+fn rebuildIgnoring(n : i64) : Tally | null {
+    let mut head : Tally | null = null;
+    for (i of 0..n) {
+        head = new Tally(i, head);
+    }
+    return head;
+}
 fn main() : i32 { return 0; }
 ";
 
@@ -658,7 +685,8 @@ fn main() : i32 { return 0; }
             .find(|l| l.name == name)
             .unwrap_or_else(|| panic!("`{function}` declares `{name}`"))
             .id;
-        ParkedLocals::of(&f.body, &|_, _| true).contains(local)
+        let facts = OwnershipFacts::build(&program);
+        ParkedLocals::of(&f.body, &facts, &|_, _| true).contains(local)
     }
 
     /// `head = new Cell(i, head)` puts the old list in the new cell and the
@@ -666,6 +694,13 @@ fn main() : i32 { return 0; }
     #[test]
     fn test_parked_locals_a_name_rebuilt_around_itself_is_not_parked() {
         assert!(!parks("build", "head"));
+    }
+
+    /// A constructor that ignores the argument leaves the old value live beside
+    /// the new object, so the name is parked.
+    #[test]
+    fn test_parked_locals_a_name_rebuilt_by_a_constructor_that_ignores_it_is_parked() {
+        assert!(parks("rebuildIgnoring", "head"));
     }
 
     /// Built into an object stored under another name, the list has a second

@@ -28,7 +28,7 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::{
-    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram,
+    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram, LocalId,
 };
 
 use axle_sema_kernel::ownership::decide::{ResultAlias, Retention};
@@ -121,6 +121,13 @@ impl ConstructorArgument<'_> {
     /// call returns.
     pub fn consumes(self) -> bool {
         self.keep == Keep::Sole
+    }
+
+    /// The argument is exactly the bare name `local` and the constructor takes
+    /// it: the binding is dead once the constructor returns, so a store of the
+    /// new object back under `local` leaves one holder.
+    pub fn consumes_local(self, local: LocalId) -> bool {
+        self.value.reads_local() == Some(local) && self.consumes()
     }
 }
 
