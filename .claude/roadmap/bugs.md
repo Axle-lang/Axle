@@ -165,7 +165,7 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 Un message d'exception lu, relayé ou reconstruit (`e.message` dans un autre `throw`, une vue du message liée à un local, lue dans une lambda), ou une exception levée par une fonction de la stdlib avec un message emprunté, laisse un tampon ou l'objet d'exception sans libération. Les échantillons qui lèvent en boucle fuient une allocation par tour.
 
-**Repro** : les 15 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 7 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased`, par exemple
 `concurrency/async_catch_reads_exception_field.axle`, `concurrency/async_throw_with_a_borrowed_message_then_cancel.axle`, `concurrency/await_all_throws_first.axle`, `concurrency/thread_entry_throws_a_borrowed_message.axle`, `exceptions/catch_rethrows_its_message_in_another_exception.axle`, `exceptions/caught_exception_message_reads_field_zero.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
@@ -219,7 +219,7 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 Une chaîne clé ou élément copiée dans une `HashMap`, un `HashSet` ou une `ArrayList`, un élément lu puis conservé pendant qu'un appel le déplace, un tableau de tableaux ré-aliasé : une des copies reste sans libération.
 
-**Repro** : les 6 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 10 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: a string or an element shared with a container is not released`, par exemple
 `memory/element_read_kept_across_a_displacing_call.axle`, `memory/element_read_kept_across_a_loop_that_displaces.axle`, `memory/element_read_kept_for_a_deferred_read.axle`, `memory/owned_class_element_aliased_between_buffers.axle`, `memory/shared_array_element_balanced.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
@@ -1274,5 +1274,58 @@ verte se garde comme échantillon. Les chemins sont sous `crates/2-sema/`.
 
 **Garde** : chaque sonde devient un échantillon `compile_pass` (ou `compile_fail`) tenu par le
 balayage d'équilibre ; un défaut confirmé reçoit sa propre entrée et sort de ce tableau.
+
+**Taille** : S par sonde.
+
+### §827 — La fin d'un `for (i of 0..n)` est relue quand le corps écrit `n` à travers un pointeur 🔴
+
+La règle publique (`docs/src/language/tour.md`) fixe le nombre de tours à l'entrée. `end_is_fixed_during`
+(`crates/2-sema/axle_sema/src/hir_builder/stmt/loops/for_of_range_end.rs`) laisse en place une fin
+qui ne lit que des noms tant que le corps n'écrit aucun de ces noms ; une écriture à travers un
+pointeur n'écrit aucun nom, et le constructeur de HIR ne sait pas quels locaux ont leur adresse prise.
+
+```axle
+fn main() : i32 {
+    let mut n : i32 = 5;          // `let n` immuable : même résultat
+    let mut p = &n;
+    let mut turns = 0;
+    for (i of 0..n) {
+        unsafe { *p = 1; }
+        turns = turns + 1;
+    }
+    return turns;                 // 1, attendu 5
+}
+```
+
+Le même chemin passe par un appel qui écrit à travers un pointeur reçu plus tôt.
+
+**Pistes** : un fait « adresse prise » par local tenu sur toute la fonction (une adresse prise plus
+loin dans une boucle englobante compte aussi), consulté par `end_is_fixed_during` quand le corps
+écrit par pointeur ou appelle ; ou lier toute fin qui lit un local quand le corps le peut, au prix
+des formes que lisent les preuves de bornes (à mesurer sur l'inventaire des benchs).
+
+**Garde** : l'échantillon ci-dessus en `compile_pass`, `EXPECTED_EXIT: 5`.
+
+**Taille** : M.
+
+### §829 — Soupçons de la seconde relecture de la branche, à sonder 🟡
+
+Relevés par la relecture et laissés par les correcteurs faute de preuve. La sonde de la dernière
+colonne tranche ; une sonde verte devient un échantillon.
+
+| Soupçon | Où | Sonde |
+|---|---|---|
+| un appel qui se gare (`@wait(parks)`) n'est pas une barrière de champ pour une garde relationnelle | `hir_analyses/bounds/relational/graph/field_barrier.rs` (`is_barrier`) | une garde sur `self.len` à travers `ch.receive()` pendant qu'une autre tâche réécrit `len` par un `Shared` |
+| `Overwrite::AnyField` garde `Term::Len` | `hir_analyses/bounds/relational/` | un stockage par pointeur brut dans l'en-tête d'un tableau dynamique, puis une garde sur sa longueur |
+| une clause d'héritage refusée est résolue une seconde fois | `hir_builder/type_def/class_inherit.rs` (`inheritance_of`) | une classe dont la clause est refusée : un diagnostic attendu, pas deux |
+| `call_keeps_arg` et `kept_call_args` divergent pour un appelé `async` | `drop_insertion/bindings/value_positions.rs`, `call_moves.rs` | un `async fn` qui rend une vue de son argument, lancé avec un local nommé et avec `new T()` : équilibre attendu |
+| `flow_extra_sites` ne filtre plus `moved_out` | `drop_insertion/reclaim/local_reclaim.rs` | `consume(a)` dans une branche, puis `a` réaffecté et lu après la jonction |
+| la rétention de sortie ne tient plus un paramètre `own` adopté | `drop_insertion/walk/exit_retention.rs` (`held_with`) | `fn f(own p: T[]) { g(p); return; }` où `g` garde le tableau |
+| un `drop` explicite puis `return` attend une seconde libération gardée par drapeau, reconnue au préfixe du nom | `drop_insertion/exit_paths_tests.rs` | `let a = new T(); if (c) { drop a; } return 0;` |
+| la règle d'échappement de `StructInit` est dite par deux portes aux prédicats différents | `hir_passes/memory/escape/collector/` | un littéral de struct qui capture une allocation rendue |
+| une fonction native qui rend son receveur reçoit `NoInput` | `hir_passes/memory/result_alias.rs` | une méthode native de la bibliothèque standard qui rend `self` |
+| le refus `Borrows` n'existe que sur la porte de décrément | `hir_codegen/alloc/refcount/dec.rs`, `inc.rs` | un incrément sur un paramètre emprunté |
+
+Les chemins sont sous `crates/2-sema/axle_sema/src/` sauf `hir_codegen` (`crates/3-codegen/axle_codegen/src/`).
 
 **Taille** : S par sonde.
