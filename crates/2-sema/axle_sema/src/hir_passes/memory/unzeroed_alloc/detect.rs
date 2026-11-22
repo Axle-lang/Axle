@@ -43,6 +43,14 @@ impl FillCount {
         }
     }
 
+    /// The element count when it is a literal, `None` for a binding.
+    pub(super) fn literal(self) -> Option<i128> {
+        match self {
+            Self::Literal(count) => Some(count),
+            Self::Binding(_) => None,
+        }
+    }
+
     /// `true` when `range` visits exactly the indices `0..count`. A literal
     /// count accepts `0..N` and `0..=N-1`; a binding accepts only `0..n`, since
     /// `n - 1` is not a bare read.

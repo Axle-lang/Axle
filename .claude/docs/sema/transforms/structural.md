@@ -120,9 +120,16 @@ The match is **narrow**. Each clause is a way the proof could fail:
 | Store | Top-level `local[idx] = rhs`, with `rhs` read-only, not reading `local`, and every call in it a direct call to a function that declares no exception and is not `async` | A store nested under a condition, or any other statement touching `local`; a callee that may raise or suspend; a method, trait, builtin, indirect or imported callee |
 | Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` for a literal count; `for (idx of 0..n)` for a bare-binding count | A range that covers a different count, or `0..=n-1` over a binding |
 | Counted `while` | `while (i < N)` where `i` starts at `0` and steps by `1` | A counter that starts elsewhere, is rewritten before the loop, or has another bound |
+| Two-level nest | `for (o of 0..A) { for (n of 0..B) { buf[o * B + n] = rhs } }` over a literal count `A * B`, the index spelled out in either operand order or read from an immutable `let` holding it, in a type that represents every cell index | A stride other than `B`, a product other than the count, a store under a condition, a mutable alias, either induction written, a `break` / `continue` / `return` / `throw` in either body, any other statement of the outer body touching the buffer |
 | Induction | Written only by its own step | Mutated in the body, or its address taken |
 | Aliasing | The buffer is not aliased | Its address is taken |
 | Divert | Nothing in the body can `break`, `continue`, `return` or `throw` | Any of those before the store |
+
+The nest matcher (`unzeroed_alloc/nest.rs`) rests on `(o, n) ↦ o * B + n` being
+a bijection from `[0, A) × [0, B)` onto `[0, A * B)`: with the inner store run
+once per inner iteration and nothing else touching the buffer, every cell is
+written once before the nest ends. The extents are integer literals, which is
+what a `const` reads as once constants are folded.
 
 The callee clause asks one question, whether evaluating the stored value can
 leave the iteration. A callee that raises would leave the tail of the buffer raw

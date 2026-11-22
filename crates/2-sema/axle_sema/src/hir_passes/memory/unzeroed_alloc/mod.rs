@@ -22,14 +22,19 @@
 //! process and observes nothing. A method, trait dispatch, builtin, indirect or
 //! imported callee names no single body to ask, so it keeps the zero-fill.
 //!
+//! A two-level nest `for (o of 0..A) { for (n of 0..B) { buf[o * B + n] = … } }`
+//! over `A * B` elements is matched too ([`nest`]): the index is a bijection
+//! onto the buffer, and the same body clauses hold for both levels.
+//!
 //! A `new T[n]` of owning elements is never matched: the store into a slot
 //! nobody wrote would release a garbage previous occupant.
 //!
 //! A correctness pass first and a perf pass second: one false positive exposes
 //! uninitialised memory to the program.
 //!
-//! Submodules: [`detect`] (the matcher), [`local_uses`] (the unaliased-buffer
-//! check), [`quiet_callees`] (the callees a store may call).
+//! Submodules: [`detect`] (the matcher), [`nest`] (the two-level matcher),
+//! [`local_uses`] (the unaliased-buffer check), [`quiet_callees`] (the callees a
+//! store may call).
 //!
 //! `uninit_ok` and `data_init` are stamps the allocator reads, written through
 //! `HirStmt::set_declared_array_uninit_ok` by this pass (and, for `uninit_ok`,
@@ -42,6 +47,7 @@
 
 mod detect;
 mod local_uses;
+mod nest;
 mod quiet_callees;
 
 use std::collections::HashSet;
@@ -59,6 +65,7 @@ use detect::{
     FillTarget,
 };
 use local_uses::{stmt_can_divert, stmt_references_local, stmts_mutate_binding};
+use nest::nest_writes_all;
 use quiet_callees::QuietCallees;
 
 /// Public entry: scan every function body and flip `uninit_ok` on
@@ -162,6 +169,7 @@ fn fill_loop_follows(
     let mut zeroed: HashSet<LocalId> = HashSet::new();
     for stmt in rest {
         if for_loop_writes_all(stmt, array, quiet)
+            || nest_writes_all(stmt, array, quiet)
             || while_loop_writes_all(stmt, array, &zeroed, addr_taken, quiet)
         {
             return true;
@@ -1610,5 +1618,248 @@ mod tests {
         );
         scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    // ---- two-level nests -------------------------------------------------
+
+    /// Outer extent of every nest fixture; `ROWS * COLUMNS` is `HEAP_N`.
+    const ROWS: i128 = 200;
+    /// Inner extent, and the stride of a well-formed row-major index.
+    const COLUMNS: i128 = 100;
+    /// The outer induction, the inner induction and the index alias.
+    const ROW_LOCAL: u32 = 1;
+    const COLUMN_LOCAL: u32 = 3;
+    const ALIAS_LOCAL: u32 = 4;
+
+    /// `lhs op rhs` over `ty`.
+    fn arith_of(op: ArithOp, lhs: HirExpr, rhs: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ty.clone(),
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                signedness: ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: ty,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// `row * stride + column` over `ty`.
+    fn cell_index_over(stride: i128, ty: HirType) -> HirExpr {
+        let row_start = arith_of(
+            ArithOp::Mul,
+            local_expr(ROW_LOCAL),
+            lit_int(stride),
+            ty.clone(),
+        );
+        arith_of(ArithOp::Add, row_start, local_expr(COLUMN_LOCAL), ty)
+    }
+
+    fn cell_index(stride: i128) -> HirExpr {
+        cell_index_over(stride, HirType::I32)
+    }
+
+    /// `for (row of 0..rows) { for (column of 0..columns) inner }` plus whatever
+    /// `outer_extra` puts ahead of the inner loop in the outer body.
+    fn nest_of(
+        rows: i128,
+        columns: i128,
+        outer_extra: Vec<HirStmt>,
+        inner: Vec<HirStmt>,
+    ) -> HirStmt {
+        let mut outer = outer_extra;
+        outer.push(for_of_zero_to_n(
+            COLUMN_LOCAL,
+            columns,
+            HirBlock::new(inner, sp()),
+        ));
+        for_of_zero_to_n(ROW_LOCAL, rows, HirBlock::new(outer, sp()))
+    }
+
+    /// `let alias = <init>;` over an immutable or mutable binding.
+    fn alias_decl(init: HirExpr, mutability: Mutability) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(ALIAS_LOCAL),
+                name: "alias".to_string(),
+                ty: HirType::I32,
+                init: Some(init),
+                mutability,
+            }),
+            sp(),
+        )
+    }
+
+    /// The buffer decl followed by `nest`, scanned.
+    fn flag_after_nest(nest: HirStmt) -> Option<bool> {
+        let mut block = HirBlock::new(vec![decl(0, array_repeat_zero(HEAP_N)), nest], sp());
+        scan(&mut block);
+        extract_uninit_ok(&block.stmts[0])
+    }
+
+    /// `buf[row * COLUMNS + column] = 7` over every cell, once.
+    #[test]
+    fn test_unzeroed_alloc_full_cover_nest_flips_flag() {
+        let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
+        assert_eq!(flag_after_nest(nest), Some(true));
+    }
+
+    /// `column + COLUMNS * row` names the same cells.
+    #[test]
+    fn test_unzeroed_alloc_nest_swapped_operands_flips_flag() {
+        let row_start = arith_of(
+            ArithOp::Mul,
+            lit_int(COLUMNS),
+            local_expr(ROW_LOCAL),
+            HirType::I32,
+        );
+        let index = arith_of(
+            ArithOp::Add,
+            local_expr(COLUMN_LOCAL),
+            row_start,
+            HirType::I32,
+        );
+        let nest = nest_of(
+            ROWS,
+            COLUMNS,
+            Vec::new(),
+            vec![store_arr_at(0, index, lit_int(7))],
+        );
+        assert_eq!(flag_after_nest(nest), Some(true));
+    }
+
+    /// `let alias = row * COLUMNS + column; buf[alias] = 7;` is the same store.
+    #[test]
+    fn test_unzeroed_alloc_nest_through_immutable_alias_flips_flag() {
+        let inner = vec![
+            alias_decl(cell_index(COLUMNS), Mutability::Immutable),
+            store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
+        ];
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
+        assert_eq!(flag_after_nest(nest), Some(true));
+    }
+
+    /// A mutable alias can be rewritten between its declaration and the store.
+    #[test]
+    fn test_unzeroed_alloc_nest_through_mutable_alias_keeps_calloc() {
+        let inner = vec![
+            alias_decl(cell_index(COLUMNS), Mutability::Mutable),
+            store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
+        ];
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// An alias for a different expression is not the cell index.
+    #[test]
+    fn test_unzeroed_alloc_nest_through_alias_of_another_index_keeps_calloc() {
+        let inner = vec![
+            alias_decl(cell_index(COLUMNS + 1), Mutability::Immutable),
+            store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
+        ];
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// The nest covers `ROWS * (COLUMNS - 1)` cells, not the buffer's count.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_wrong_count_keeps_calloc() {
+        let store = store_arr_at(0, cell_index(COLUMNS - 1), lit_int(7));
+        let nest = nest_of(ROWS, COLUMNS - 1, Vec::new(), vec![store]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// A stride other than the inner extent overlaps rows and skips cells.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_stride_below_extent_keeps_calloc() {
+        const SHORT_STRIDE: i128 = 4;
+        let store = store_arr_at(0, cell_index(SHORT_STRIDE), lit_int(7));
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// A store under a condition may not run on every iteration.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_conditional_store_keeps_calloc() {
+        let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![if_true(store)]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// Rewriting the outer induction from the outer body breaks the bijection.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_mutated_outer_induction_keeps_calloc() {
+        let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
+        let nest = nest_of(ROWS, COLUMNS, vec![incr_idx(ROW_LOCAL)], vec![store]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// Rewriting the inner induction does the same one level down.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_mutated_inner_induction_keeps_calloc() {
+        let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
+        let nest = nest_of(
+            ROWS,
+            COLUMNS,
+            Vec::new(),
+            vec![store, incr_idx(COLUMN_LOCAL)],
+        );
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// A `break` in the inner body can skip the rest of a row.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_break_keeps_calloc() {
+        let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
+        let leave = HirStmt::new(HirStmtKind::Break, sp());
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store, leave]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// A second statement of the outer body reading the buffer sees raw cells.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_outer_read_keeps_calloc() {
+        let read = HirStmt::new(HirStmtKind::Expression(index_read_of(0)), sp());
+        let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
+        let nest = nest_of(ROWS, COLUMNS, vec![read], vec![store]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// An index type too narrow for the cell count wraps, so rows collide.
+    #[test]
+    fn test_unzeroed_alloc_nest_with_index_too_narrow_keeps_calloc() {
+        let store = store_arr_at(0, cell_index_over(COLUMNS, HirType::I8), lit_int(7));
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// The stored value must still be read-only: a call outside the quiet set
+    /// may raise mid-fill.
+    #[test]
+    fn test_unzeroed_alloc_nest_store_through_loud_call_keeps_calloc() {
+        let store = store_arr_at(0, cell_index(COLUMNS), direct_call_on_index());
+        let nest = nest_of(ROWS, COLUMNS, Vec::new(), vec![store]);
+        assert_eq!(flag_after_nest(nest), Some(false));
+    }
+
+    /// A `new T[A * B]` filled by the nest drops its clearing pass.
+    #[test]
+    fn test_new_array_nest_full_fill_is_uninitialised() {
+        let store = store_arr_at(0, cell_index(COLUMNS), lit_int(7));
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, new_array_of(HirType::I32, lit_int(HEAP_N))),
+                nest_of(ROWS, COLUMNS, Vec::new(), vec![store]),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[0]), Some(DataInit::Unzeroed));
     }
 }

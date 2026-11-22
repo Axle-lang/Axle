@@ -68,6 +68,11 @@ under **Breaking**.
   one or two bounds checks each.
 
 - **An assignment before every `break` survives the loop.** A local assigned before each
+- **A buffer filled by a two-level loop nest is no longer zeroed first.**
+  `for (y of 0..H) { for (x of 0..W) { buf[y * W + x] = … } }` over a `new T[H * W]` (or
+  `buf[i]` through a `let i = y * W + x;`) writes every cell exactly once, so the allocation skips
+  its zero-fill, as it already did for a single fill loop.
+
   `break` of a `while (true)` or `for (;;)`, or in a `do … while` body before its test and its
   `break`, was refused with `E0010` when read after the loop, and a constructor field assigned the
   same way with `E0740`; both now compile.
