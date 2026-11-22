@@ -250,7 +250,7 @@ fn dying_string_locals(f: &HirFunction) -> HashSet<LocalId> {
         count: HashMap::new(),
     };
     visitor::walk_hir_function(&mut reads, f);
-    let written = axle_hir::collect_local_writes(&f.body);
+    let written = f.body.local_writes();
     f.locals
         .iter()
         .filter(|l| matches!(l.ty, HirType::String))

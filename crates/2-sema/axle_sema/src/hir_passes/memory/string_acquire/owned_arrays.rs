@@ -19,8 +19,8 @@ use std::collections::HashSet;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, ArraySize, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
-    HirType, LocalId, ParamId, StorageOrigin,
+    ArraySize, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+    StorageOrigin,
 };
 
 /// The `string[]` bindings of one function whose slots the frame releases.
@@ -38,7 +38,7 @@ impl OwnedStringArrays {
             .filter(|p| p.ownership == OwnershipKind::Owned && is_string_array(&p.ty))
             .map(|p| p.id)
             .collect();
-        let rebound = collect_binding_writes(&f.body).locals;
+        let rebound = f.body.binding_writes().locals;
         let mut scan = FreshArrayDecls {
             locals: HashSet::new(),
         };

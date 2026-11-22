@@ -18,8 +18,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, ParamId};
+use axle_hir::{HirBlock, HirFunction, ParamId};
 
 use crate::hir_analyses::relational::container::field_write::{
     for_each_self_field_write, FieldOwner,
@@ -35,33 +34,10 @@ use crate::hir_analyses::relational::container::field_write::{
 /// (`external_write.rs`) and internal-barrier (`extract.rs`) paths, which this
 /// scan was the last to omit.
 pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
-    struct AddressTaken {
-        fields: HashSet<u32>,
-    }
-    impl HirVisit for AddressTaken {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::AddrOf(inner) = &e.kind {
-                if let HirExprKind::Field(fa) = &inner.kind {
-                    self.fields.insert(fa.index);
-                }
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut escaped = HashSet::new();
-    for f in fns {
-        let mut walk = AddressTaken {
-            fields: HashSet::new(),
-        };
-        for stmt in &f.body.stmts {
-            walk_hir_stmt(&mut walk, stmt);
-        }
-        if let Some(result) = &f.body.result {
-            walk.visit_expr(result);
-        }
-        escaped.extend(walk.fields);
-    }
-    escaped
+    fns.iter()
+        .flat_map(|f| f.body.field_slot_writes().addressed)
+        .map(|slot| slot.index)
+        .collect()
 }
 
 /// The subset of `fields` that `body` **rebinds** (`self.<idx> = …`,

@@ -33,7 +33,7 @@
 //!
 //! "Which locals does a body re-bind?" is not among them: that walk derives no
 //! place and needs nothing above the HIR, so it lives below this crate, once, as
-//! [`axle_hir::collect_binding_writes`] — the one answer `counts` and every
+//! [`axle_hir::HirBlock::binding_writes`] — the one answer `counts` and every
 //! `axle_sema` reader project.
 //!
 //! # Which way it errs

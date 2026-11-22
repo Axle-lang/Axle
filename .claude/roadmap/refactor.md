@@ -2574,7 +2574,7 @@ Relevé à la relecture de la branche, sans rien changer aux preuves.
 | Constat | Où | Piste |
 |---|---|---|
 | le `Walker` a une cinquantaine de champs, dont seize sont des références déjà tenues par `ProgramTables` | `walk/walker.rs`, `walk/for_function.rs` | garder `ProgramTables` entier dans le `Walker` (`self.tables.x`) |
-| `collect_binding_writes` marche le corps deux fois par fonction | `for_function.rs` et `IndexOnlyLocals::of` | passer l'ensemble déjà calculé |
+| `binding_writes` marche le corps deux fois par fonction | `for_function.rs` et `IndexOnlyLocals::of` | passer l'ensemble déjà calculé |
 | trois analyses sont vides sans `await` ni lancement, trois autres sans local tableau ou chaîne | `AwaitedValues::of`, `HandleStores::of`, `abandoned_future_handles`, `sole_object_owners`, `LocalElementOwners::of`, `StringAccumulators::of` | un relevé de forme du corps, et chaque analyse sautée quand il la dit vide |
 | `returns_fresh::compute` refait à chaque tour quatre calculs qui ne lisent pas les verdicts | `program/returns_fresh.rs` | les sortir de la boucle, comme `temps` |
 | `OwnedStringProducers` est construit trois fois dans la passe | `program_facts.rs`, `returns_fresh.rs`, `OwnedStringFacts` | un accesseur sur `OwnedStringFacts` |
@@ -2619,7 +2619,7 @@ Relevé à la relecture de la branche, sans rien changer.
 |---|---|---|
 | « cette expression est le local `id` » encore écrit à la main, hors de `HirExpr::is_local` | `axle_hir_facts/ownership/index_only.rs` (`NamedLocals::is_local` : tout local, sans identifiant, un autre contrat) ; `bounds_redundancy/access.rs` (`as_local`, qui rend l'identifiant) | deux contrats à nommer, ou à laisser en l'état |
 | l'étendue héritée d'un nœud synthétisé, encore écrite à la main dans `async_lowering/mod.rs` (`synth`) et `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, déjà utilisé par les autres passes |
-| « cette expression mentionne le local » en quatre visiteurs, qui ne comptent pas tous les captures et les cibles d'écriture | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `unzeroed_alloc/local_uses.rs`, `auto_vectorize/reduce.rs` (`expr_reads_local`) | choisir un contrat, puis une seule porte ; `axle_hir::collect_local_reads` existe déjà |
+| « cette expression mentionne le local » en quatre visiteurs, qui ne comptent pas tous les captures et les cibles d'écriture | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `unzeroed_alloc/local_uses.rs`, `auto_vectorize/reduce.rs` (`expr_reads_local`) | choisir un contrat, puis une seule porte ; `HirExpr::local_reads` existe déjà |
 | quatre requêtes qui ne sont pas de la résolution d'appel | `axle_hir/src/program/query/call_resolve.rs` : `value_type_trait_closure`, `ctor_fid_by_class`, `fn_id_by_name`, `resolve_value_method_fid` | les ranger avec `implemented_trait_closure` et les requêtes de classe |
 | noms | `is_inert_value_ty` et `is_inert_value_type` (une lettre d'écart), `VectorElem::is_signed` (vrai pour un flottant), `VectorShape::new` (constructeur positionnel) | à renommer ; un littéral pour `VectorShape` |
 | le littéral `HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)` répété dans les tests | `axle_hir/src/expr/predicates.rs` | l'aide `expr_of` que les tests de `call_target.rs` ont déjà |

@@ -409,7 +409,7 @@ mod support {
     /// `collect_moved_out` over one function, under the tables the pass
     /// computes for `program`.
     pub(super) fn moved_locals_of(program: &HirProgram, f: &HirFunction) -> MovedLocals {
-        let rebound_locals = axle_hir::collect_binding_writes(&f.body).locals;
+        let rebound_locals = f.body.binding_writes().locals;
         with_program_tables(program, |tables| tables.moved_locals(f, &rebound_locals))
     }
 

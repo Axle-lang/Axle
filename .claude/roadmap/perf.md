@@ -1842,11 +1842,11 @@ diverger.
 |---|---|---|
 | les fonctions nommées comme valeur | `enumerated_calls::functions_used_as_values`, `memory::address_taken`, `reach::references` | une seule lecture, que les trois filtrent |
 | les appels directs groupés par appelé | `nonneg_params::CallSites`, `interproc_fault::collect_call_sites`, `nullability::body_reading` | une table d'appels dans `axle_hir_facts::call` |
-| les paramètres réécrits, plus les captures par emprunt | `bounds::range::collect::collect_rewritten_params` | `axle_hir::collect_binding_writes`, une fois que `HirExprKind::write` sait classer une capture par emprunt |
+| les paramètres réécrits, plus les captures par emprunt | `bounds::range::collect::collect_rewritten_params` | `HirBlock::binding_writes`, une fois que `HirExprKind::write` sait classer une capture par emprunt |
 
 Le dernier cas tient à un trou : `CaptureMode::Borrow` existe, aucune passe ne le
 produit, et `HirExprKind::write` ne le compte pas comme une écriture. Le jour où un
-abaissement le produit, tous les lecteurs de `collect_binding_writes` le manquent.
+abaissement le produit, tous les lecteurs de `binding_writes` le manquent.
 
 **Repro.** Lire les trois fichiers de chaque ligne : même visiteur, même condition.
 

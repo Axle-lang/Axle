@@ -17,9 +17,11 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, ParamId};
+use axle_hir::{
+    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, ParamId, RootBinding,
+};
 
-use super::extract::{is_bare_binding, is_self_or_alias, self_alias_locals};
+use super::extract::{is_self_or_alias, self_alias_locals};
 use crate::hir_analyses::relational::methods::MethodTable;
 
 /// The stamped no-write proof a call's field barrier is lifted by.
@@ -184,7 +186,7 @@ impl FieldBarrierScan<'_> {
         }
         call.args.iter().any(|arg| {
             is_self_or_alias(arg, self.self_aliases, self.recv)
-                || (is_bare_binding(arg) && arg.ty.is_escapable_ref())
+                || (RootBinding::named_by(arg).is_some() && arg.ty.is_escapable_ref())
         })
     }
 
@@ -561,7 +563,7 @@ mod tests {
     }
 
     /// A bare `Local` of a reference type is a possible alias, exactly as a bare
-    /// `Param` is. Reddens when `is_bare_binding` admits only parameters.
+    /// `Param` is. Reddens when the bare-binding test admits only parameters.
     #[test]
     fn test_field_barrier_bare_handle_local_argument_is_a_barrier() {
         let call = self_alias_call(handle_local(7));

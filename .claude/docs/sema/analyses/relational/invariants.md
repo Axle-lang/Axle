@@ -639,11 +639,11 @@ The transfer is one of five pieces:
 
    **Soundness gate:** Axle permits reassigning a non-`mut` parameter. Both guarded
    discharges therefore drop a guard whose term is reassigned in the method
-   (`extract::reassigned_terms`). Otherwise the guard would prove `q_old > cap`,
-   not the value passed. Guarded by `test_grow_precondition_rejects_reassigned_guard_term`.
+   (`Term::reassigned_in`, read off `HirBlock::binding_writes`). Otherwise the
+   guard would prove `q_old > cap`, not the value passed. Guarded by `test_grow_precondition_rejects_reassigned_guard_term`.
 
 **End to end.** Piece 4 verifies `len <= cap`, and the consumption side elides the
-check. `binding_term` and `len_term_of` carry the self-rooted `Field(i)` and
+check. `Term::named_by` and `len_term_of` carry the self-rooted `Field(i)` and
 `FieldLen(i)` terms, together with their place-rooted `PlaceField` and
 `PlaceFieldLen` generalisations. A guard `i < self.len`, or `i < arr.count` on a
 parameter or local, seeds `i − Field(len) ≤ −1`. The kernel `close_over` composes

@@ -19,8 +19,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::{
-    collect_binding_writes, AllocEscape, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId,
-    HirVisitMut, LaunchJoins, LocalId,
+    AllocEscape, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirVisitMut, LaunchJoins,
+    LocalId,
 };
 
 use axle_hir_facts::cfg::descent::descend;
@@ -92,7 +92,7 @@ fn joined_launches(
         allocations: HashSet::new(),
         locals: HashSet::new(),
     };
-    let rebound = collect_binding_writes(body).locals;
+    let rebound = body.binding_writes().locals;
     let survey = Survey::of(body, cx, &rebound);
     let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
     let allocations = allocation_candidates(&survey, &origins, beyond);

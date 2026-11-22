@@ -722,7 +722,7 @@ onto its entry binding:
   exit releases the last.
 
 Which parameters are written — a store to the slot, or its address handed out —
-is `axle_hir::collect_binding_writes`' answer, the same scan `returns_fresh`
+is `HirBlock::binding_writes`' answer, the same scan `returns_fresh`
 reads.
 
 

@@ -18,8 +18,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    collect_binding_writes, CallerElements, HirFunction, HirNodeId, HirType, LocalId,
-    NodeIdAllocator, ParamId, PointerNullability, UnwindCleanups,
+    CallerElements, HirFunction, HirNodeId, HirType, LocalId, NodeIdAllocator, ParamId,
+    PointerNullability, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
@@ -95,7 +95,7 @@ impl<'a> Walker<'a> {
         // answer. A local already given away (an `own` argument, a store into an
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
-        let rebound_locals = collect_binding_writes(&f.body).locals;
+        let rebound_locals = f.body.binding_writes().locals;
         let call_moves = tables.call_moves();
         let MovedLocals {
             all: mut moved_out,

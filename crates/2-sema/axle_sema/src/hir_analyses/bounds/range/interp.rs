@@ -263,7 +263,7 @@ fn exec_for_loop(ctx: &RangeCtx, fl: &mut HirForLoopStmt, mut env: Env, mode: Ra
 /// variable to its range on every round.
 fn exec_for_of(ctx: &RangeCtx, fo: &mut HirForOfStmt, mut env: Env, mode: RangeMode) -> Env {
     eval(ctx, &mut env, &mut fo.iterable, mode);
-    let written = axle_hir::collect_binding_writes(&fo.body).locals;
+    let written = fo.body.binding_writes().locals;
     let induction = induction_seed(ctx, &env, &fo.pattern, &fo.iterable, &written);
     run_loop(ctx, env, induction, mode, |c, e, s| {
         exec_loop_body(c, || exec_block(c, &mut fo.body, e, s))

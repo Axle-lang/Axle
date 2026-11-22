@@ -4,9 +4,7 @@
 //! `lower` — these carry no state and are shared with the invalidation module.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind};
-
-use super::lower::Binding;
+use axle_hir::{HirExpr, HirExprKind, RootBinding};
 
 /// Substitute `self ↦ recv`, `Param(p) ↦ args[p]` throughout `e`. `args` is the
 /// call's full argument list, receiver first, so `Param(0)` lands on `recv`.
@@ -43,29 +41,19 @@ impl HirVisitMut for Actuals<'_> {
     }
 }
 
-/// The binding `e` names directly (`Local`/`Param`), if any.
-///
-/// A `SelfExpr` is deliberately **not** a `Binding`: the guard path keys a
-/// receiver on a `Local` or a `Param` — the container a guard names is one the
-/// caller bound or was handed. A method's own `self` reads as a `SelfExpr`, so a
-/// same-class `self.get(i)` under `i < self.size()` matches neither the direct
-/// nor the interprocedural guard and stays the checked call: a missed elision,
-/// never a wrong one.
-pub(super) fn binding(e: &HirExpr) -> Option<Binding> {
-    match &e.kind {
-        HirExprKind::Local(id) => Some(Binding::Local(*id)),
-        HirExprKind::Param(id) => Some(Binding::Param(*id)),
-        _ => None,
-    }
-}
-
 /// The binding an index actual reduces to — a bare binding, or a binding under
 /// exactly one cast (`i as TP`). A nested cast is rejected (returns `None`): its
 /// inner conversion could change the value before the width gate can reason
 /// about it, so it is never dischargeable.
-pub(super) fn idx_binding(e: &HirExpr) -> Option<Binding> {
+///
+/// A `SelfExpr` names no binding: the guard path keys a receiver on a `Local` or
+/// a `Param` — the container a guard names is one the caller bound or was handed.
+/// A method's own `self` reads as a `SelfExpr`, so a same-class `self.get(i)`
+/// under `i < self.size()` matches neither the direct nor the interprocedural
+/// guard and stays the checked call: a missed elision, never a wrong one.
+pub(super) fn idx_binding(e: &HirExpr) -> Option<RootBinding> {
     match &e.kind {
-        HirExprKind::Cast(cast) => binding(&cast.expr),
-        _ => binding(e),
+        HirExprKind::Cast(cast) => RootBinding::named_by(&cast.expr),
+        _ => RootBinding::named_by(e),
     }
 }

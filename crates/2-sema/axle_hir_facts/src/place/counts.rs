@@ -27,14 +27,14 @@
 //! Refusing a count that was in fact stable costs a compile-time length: the
 //! consumer falls back to the runtime header it would have used anyway, or
 //! leaves the loop scalar. Admitting a stale one un-guards a real overrun.
-//! Every write form therefore counts, through [`collect_binding_writes`], whose
+//! Every write form therefore counts, through [`HirBlock::binding_writes`], whose
 //! "which expressions write" answer is [`axle_hir::HirExprKind::write`]'s
 //! exhaustive match, so a new place kind breaks that build rather than reading
 //! here as "not a write".
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{collect_binding_writes, HirBlock, HirLocal, LocalId};
+use axle_hir::{HirBlock, HirLocal, LocalId};
 
 /// What a body may conclude about one local's element count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ impl BufferCounts {
         declared.extend(more);
         let rebound = match declared.is_empty() {
             true => HashSet::new(),
-            false => collect_binding_writes(body).locals,
+            false => body.binding_writes().locals,
         };
         Self { declared, rebound }
     }

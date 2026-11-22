@@ -8,11 +8,12 @@
 //! lives one layer up in [`super::decompose`]; this file only defines the terms
 //! those edges are stated over and the interning table that keys them.
 
+use std::collections::HashSet;
 use std::iter;
 
 use axle_common::limits;
 
-use axle_hir::FieldSlot;
+use axle_hir::{FieldSlot, HirBlock, HirExpr, RootBinding};
 
 use axle_sema_kernel::relational::KeyIntern;
 
@@ -61,6 +62,57 @@ pub(crate) enum Term {
     /// unknown call drops them). The bridge an interprocedural `i < size ≤
     /// recv.size()` fact rides.
     ContainerSize(Place),
+}
+
+impl From<RootBinding> for Term {
+    fn from(binding: RootBinding) -> Term {
+        match binding {
+            RootBinding::Local(id) => Term::Local(id.0),
+            RootBinding::Param(id) => Term::Param(id.0),
+        }
+    }
+}
+
+impl From<RootBinding> for Place {
+    fn from(binding: RootBinding) -> Place {
+        match binding {
+            RootBinding::Local(id) => Place::Local(id.0),
+            RootBinding::Param(id) => Place::Param(id.0),
+        }
+    }
+}
+
+impl Place {
+    /// The binding `expr` is, when it is a bare `Local` / `Param` read and
+    /// nothing else: a field, an array length or any compound operand is not a
+    /// place an array length or a container size belongs to.
+    pub(crate) fn named_by(expr: &HirExpr) -> Option<Place> {
+        RootBinding::named_by(expr).map(Place::from)
+    }
+}
+
+impl Term {
+    /// A bare `Local` / `Param` read as a term, and `None` for anything else —
+    /// the one mapping the container guards' `q > self.field` recognisers read
+    /// their `q` through.
+    pub(crate) fn named_by(expr: &HirExpr) -> Option<Term> {
+        RootBinding::named_by(expr).map(Term::from)
+    }
+
+    /// The bare-binding terms (`Local` / `Param`) that appear as a mutation target
+    /// (`=`, `op=`, `++` / `--`) **or whose address is taken** (`&q`) anywhere in
+    /// `body`. A guard `q > self.f` is only trustworthy at a *later* call `M(q)`
+    /// when `q` is **not** in this set: Axle permits reassigning a non-`mut`
+    /// param, and once `&q` escapes to a pointer `p`, a later `*p = …` can change
+    /// `q` between the guard and the call — either way breaking the `q`-value
+    /// identity a guarded discharge relies on. Used by both the positivity and
+    /// grow-precondition Pattern-B discharges.
+    pub(crate) fn reassigned_in(body: &HirBlock) -> HashSet<Term> {
+        let writes = body.binding_writes();
+        let locals = writes.locals.iter().map(|id| Term::Local(id.0));
+        let params = writes.params.iter().map(|id| Term::Param(id.0));
+        locals.chain(params).collect()
+    }
 }
 
 /// The binding an array length belongs to — a bare local or parameter. A

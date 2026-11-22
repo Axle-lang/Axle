@@ -139,8 +139,8 @@ pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
 pub use query::trip_count::const_trip_count;
 pub use query::{
-    collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
-    value_escapes_block,
+    record_binding_write, value_escapes_block, BindingReads, BindingWrites, FieldSlotWrites,
+    MemoryEffects,
 };
 pub use stamp::{PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;

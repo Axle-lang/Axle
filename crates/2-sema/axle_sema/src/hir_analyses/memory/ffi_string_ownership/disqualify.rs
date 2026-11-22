@@ -31,7 +31,7 @@ use super::facts::OwnedStringFacts;
 /// flag leaks the buffer instead — a leak is safe, a dangling pointer
 /// is not, so the conservative direction is always to drop.
 fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut HashSet<u32>) {
-    for id in axle_hir::collect_local_reads(expr) {
+    for id in expr.local_reads() {
         if candidates.contains(&id.0) {
             out.insert(id.0);
         }

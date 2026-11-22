@@ -51,9 +51,8 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirLocal, HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, LocalId,
-    ParamId, PlaceRef,
+    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
+    HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId, PlaceRef,
 };
 use axle_hir_facts::ownership::param::keep::Keep;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
@@ -182,7 +181,7 @@ struct SurrenderedScrutinees {
 impl SurrenderedScrutinees {
     fn of(f: &HirFunction, facts: &OwnershipFacts) -> Self {
         let reads = ParamReads::collect(&f.body);
-        let written = collect_binding_writes(&f.body).params;
+        let written = f.body.binding_writes().params;
         let params = f
             .params
             .iter()

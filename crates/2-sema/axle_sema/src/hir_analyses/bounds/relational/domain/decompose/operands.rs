@@ -6,7 +6,7 @@
 //! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
 //! dispatches over all expression kinds, so none can hide a new one.
 
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, ParamId};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, ParamId, RootBinding};
 
 use axle_sema_kernel::relational::Extremum;
 
@@ -208,12 +208,14 @@ fn scaled_term(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
 /// A bare tracked term — a binding, `self.field`, or a `.length`, with no
 /// offset. Not a literal (which is `(Zero, k)` via [`operand_affine`]).
 fn bare_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
-    match &e.peel_widening_int_casts().kind {
-        HirExprKind::Local(id) => Some(Term::Local(id.0)),
-        HirExprKind::Param(id) => Some(Term::Param(id.0)),
+    let peeled = e.peel_widening_int_casts();
+    if let Some(binding) = RootBinding::named_by(peeled) {
+        return Some(Term::from(binding));
+    }
+    match &peeled.kind {
         HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::Field(f.index)),
         // A field of an arbitrary bare place (`arr.count`) — the place-rooted term.
-        HirExprKind::Field(f) => place_of(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
+        HirExprKind::Field(f) => Place::named_by(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
         HirExprKind::ArrayLen(l) => len_term_of(&l.receiver, recv),
         _ => None,
     }
@@ -281,8 +283,10 @@ pub(crate) fn len_term_of(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
         HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::FieldLen(f.index)),
         // A buffer field of an arbitrary bare place (`arr.data`) — its length is
         // the place-rooted `PlaceFieldLen`, so `arr.data[i]` becomes trackable.
-        HirExprKind::Field(f) => place_of(&f.receiver).map(|p| Term::PlaceFieldLen(p, f.index)),
-        _ => place_of(e).map(Term::Len),
+        HirExprKind::Field(f) => {
+            Place::named_by(&f.receiver).map(|p| Term::PlaceFieldLen(p, f.index))
+        }
+        _ => Place::named_by(e).map(Term::Len),
     }
 }
 
@@ -304,16 +308,6 @@ fn int_lit(e: &HirExpr) -> Option<i128> {
 pub(crate) fn operand_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
     match operand_affine(e, recv) {
         Some((t, 0)) => Some(t),
-        _ => None,
-    }
-}
-
-/// The bare binding an array-length receiver names, or `None` for a field /
-/// call / index receiver (whose length key would not be coarse-stable).
-pub(crate) fn place_of(e: &HirExpr) -> Option<Place> {
-    match &e.kind {
-        HirExprKind::Local(id) => Some(Place::Local(id.0)),
-        HirExprKind::Param(id) => Some(Place::Param(id.0)),
         _ => None,
     }
 }

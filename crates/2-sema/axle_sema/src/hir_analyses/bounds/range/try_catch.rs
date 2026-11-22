@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{collect_binding_writes, HirTryCatchStmt, LocalId};
+use axle_hir::{HirTryCatchStmt, LocalId};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -40,7 +40,7 @@ pub(super) fn exec_try_catch(
     env: Env,
     mode: RangeMode,
 ) -> Env {
-    let mut written = collect_binding_writes(&tc.try_block).locals;
+    let mut written = tc.try_block.binding_writes().locals;
     let thrown = forget(&env, &written);
     let (merged, jumps) = collect_jumps(ctx, || {
         let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), mode);
@@ -55,7 +55,7 @@ pub(super) fn exec_try_catch(
         return merged;
     };
     for clause in &tc.catches {
-        written.extend(collect_binding_writes(&clause.body).locals);
+        written.extend(clause.body.binding_writes().locals);
     }
     let escaped = forget(&env, &written);
     forward_through_finally(ctx, jumps, |state| {

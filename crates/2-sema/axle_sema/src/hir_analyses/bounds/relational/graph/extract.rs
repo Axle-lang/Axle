@@ -14,14 +14,12 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, ExprWrite, FieldSlot, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    ParamId,
+    ParamId, RootBinding,
 };
 
 use axle_sema_kernel::dataflow::propagate;
 
-use crate::hir_analyses::relational::domain::decompose::{
-    is_self, operand_term, place_of, term_binding,
-};
+use crate::hir_analyses::relational::domain::decompose::{is_self, operand_term, term_binding};
 use crate::hir_analyses::relational::domain::terms::{Overwrite, Place, Term};
 
 /// The `LocalId`s (as `u32`) that may alias `self` — a local bound
@@ -130,75 +128,6 @@ pub(crate) fn is_self_or_alias(e: &HirExpr, aliases: &HashSet<u32>, recv: Option
     is_self(e, recv) || is_self_alias(e, aliases)
 }
 
-/// `true` when `e` is a bare `Local`/`Param` — a receiver that could alias `self`
-/// (an unseen alias) or be *another instance of the same class*. A field store
-/// through one must be treated as a **kill** of that field's relation even when
-/// it is not a proven self-alias: the class invariant is assumed for every
-/// instance, so a store that breaks it on any instance makes it untrustworthy.
-pub(crate) fn is_bare_binding(e: &HirExpr) -> bool {
-    matches!(&e.kind, HirExprKind::Local(_) | HirExprKind::Param(_))
-}
-
-/// The bare-binding terms (`Local` / `Param`) that appear as a mutation target
-/// (`=`, `op=`, `++` / `--`) **or whose address is taken** (`&q`) anywhere in
-/// `body`. A guard `q > self.f` is only trustworthy at a *later* call `M(q)` when
-/// `q` is **not** in this set: Axle permits reassigning a non-`mut` param, and
-/// once `&q` escapes to a pointer `p`, a later `*p = …` can change `q` between
-/// the guard and the call — either way breaking the `q`-value identity a guarded
-/// discharge relies on. Used by both the positivity and grow-precondition
-/// Pattern-B discharges.
-pub(crate) fn reassigned_terms(body: &HirBlock) -> HashSet<Term> {
-    let mut walk = ReassignedTerms::default();
-    walk_hir_block(&mut walk, body);
-    walk.terms
-}
-
-#[derive(Default)]
-struct ReassignedTerms {
-    terms: HashSet<Term>,
-}
-
-impl ReassignedTerms {
-    fn note_target(&mut self, target: &HirLValue) {
-        match target {
-            HirLValue::Local(id) => {
-                self.terms.insert(Term::Local(id.0));
-            }
-            HirLValue::Param(id) => {
-                self.terms.insert(Term::Param(id.0));
-            }
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => {}
-        }
-    }
-
-    fn note_operand(&mut self, operand: &HirExpr) {
-        match &operand.kind {
-            HirExprKind::Local(id) => {
-                self.terms.insert(Term::Local(id.0));
-            }
-            HirExprKind::Param(id) => {
-                self.terms.insert(Term::Param(id.0));
-            }
-            _ => {}
-        }
-    }
-}
-
-impl HirVisit for ReassignedTerms {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        match e.kind.write() {
-            Some(ExprWrite::Place(target)) => self.note_target(target),
-            // `&q`: `q`'s value can change through the resulting pointer.
-            Some(ExprWrite::AddrOf(operand)) => self.note_operand(operand),
-            None => {}
-        }
-        walk_hir_expr(self, e);
-    }
-}
-
 /// The affine form `base + off` of an index expression, over a bare binding
 /// base (`a[i]` → `(i, 0)`, `a[i + 2]` → `(i, 2)`, `a[i - 1]` → `(i, -1)`), or
 /// `None` for any other shape (a call, a nested index, `k * i`). Mirrors
@@ -290,11 +219,13 @@ pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
 /// queried — and a field term is coarse-stable: `KeyMap::kill_keys` drops it on a
 /// write to the field, and a call barrier drops every field relation.
 fn base_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
-    match &e.peel_widening_int_casts().kind {
-        HirExprKind::Local(id) => Some(Term::Local(id.0)),
-        HirExprKind::Param(id) => Some(Term::Param(id.0)),
+    let peeled = e.peel_widening_int_casts();
+    if let Some(binding) = RootBinding::named_by(peeled) {
+        return Some(Term::from(binding));
+    }
+    match &peeled.kind {
         HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::Field(f.index)),
-        HirExprKind::Field(f) => place_of(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
+        HirExprKind::Field(f) => Place::named_by(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
         _ => None,
     }
 }

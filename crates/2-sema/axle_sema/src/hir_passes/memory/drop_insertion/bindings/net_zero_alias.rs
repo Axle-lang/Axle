@@ -19,7 +19,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{collect_local_reads, HirExpr, HirFunction, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirExpr, HirFunction, HirStmt, HirStmtKind, LocalId};
 
 use axle_sema_kernel::ownership::Reach;
 
@@ -47,7 +47,7 @@ impl HirVisit for Declarations<'_> {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = &decl.init {
                 if self.net_zero.contains(&decl.local) {
-                    self.sources.record(decl.local, collect_local_reads(init));
+                    self.sources.record(decl.local, init.local_reads());
                 }
             }
         }

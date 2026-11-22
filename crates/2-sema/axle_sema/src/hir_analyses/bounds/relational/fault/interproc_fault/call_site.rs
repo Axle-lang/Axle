@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{visitor, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram};
+use axle_hir::{visitor, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, RootBinding};
 
 use axle_sema_kernel::relational::{tighten, Dbc, DiffKey};
 
@@ -91,26 +91,23 @@ impl CallArgs {
         accessors: &HashSet<FunctionId>,
         table: &MethodTable,
     ) -> bool {
-        let (Some(size_arg), Some(recv_arg)) =
+        let (Some(size_arg), Some(container)) =
             (self.args.get(size_param), self.args.get(recv_param))
         else {
             return false;
         };
-        let HirExprKind::Call(c) = &size_arg.kind else {
+        let HirExprKind::Call(size_call) = &size_arg.kind else {
             return false;
         };
-        let Some(fid) = table.callee(c) else {
-            return false;
-        };
-        if !accessors.contains(&fid) {
+        let calls_a_length_accessor = table
+            .callee(size_call)
+            .is_some_and(|callee| accessors.contains(&callee));
+        if !calls_a_length_accessor {
             return false;
         }
-        // The accessor's receiver (arg 0) must be the same bare binding as the
-        // container actual.
-        matches!(
-            (c.args.first().and_then(bare_binding), bare_binding(recv_arg)),
-            (Some(a), Some(b)) if a == b
-        )
+        let accessor_receiver = size_call.args.first().and_then(RootBinding::named_by);
+        let container_binding = RootBinding::named_by(container);
+        container_binding.is_some() && accessor_receiver == container_binding
     }
 }
 
@@ -145,14 +142,5 @@ pub(super) fn collect_call_sites(
         if let Some(r) = &f.body.result {
             scan.visit_expr(r);
         }
-    }
-}
-
-/// The `(Local|Param, id)` a bare binding names, as a stable comparison key.
-fn bare_binding(e: &HirExpr) -> Option<(u8, u32)> {
-    match &e.kind {
-        HirExprKind::Local(id) => Some((0, id.0)),
-        HirExprKind::Param(id) => Some((1, id.0)),
-        _ => None,
     }
 }

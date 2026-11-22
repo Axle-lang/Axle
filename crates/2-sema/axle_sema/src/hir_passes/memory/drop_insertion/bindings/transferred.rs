@@ -33,7 +33,7 @@ pub(in super::super) struct Transferred {
 
 impl Transferred {
     /// The transferred names of `f`, given the locals and parameters its body
-    /// writes (`axle_hir::collect_binding_writes`).
+    /// writes (`axle_hir::HirBlock::binding_writes`).
     pub(in super::super) fn of(
         f: &HirFunction,
         written_locals: &HashSet<LocalId>,
@@ -90,8 +90,6 @@ impl HirVisit for TransferredLocals<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::collect_binding_writes;
-
     use axle_hir::naming;
 
     use super::*;
@@ -106,7 +104,7 @@ mod tests {
             .iter()
             .find(|f| f.name.ends_with(function))
             .expect("the fixture declares the function");
-        let writes = collect_binding_writes(&f.body);
+        let writes = f.body.binding_writes();
         let transferred = Transferred::of(f, &writes.locals, &writes.params);
         let params: Vec<String> = f
             .params

@@ -11,10 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ExprWrite, FieldSlot, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, TypeId,
-};
+use axle_hir::{FieldSlot, HirBlock, HirProgram, TypeId};
 
 /// Every field store in the program, read once and asked once per class.
 ///
@@ -88,32 +85,5 @@ impl FieldWrites {
 /// is treated as a write. An element store through the field (`self.keys[i] = v`,
 /// a `HirLValue::Index`) is not a rebind and is ignored.
 fn collect_stores(body: &HirBlock, out: &mut HashSet<FieldSlot>) {
-    struct StoredFields<'a> {
-        out: &'a mut HashSet<FieldSlot>,
-    }
-    impl HirVisit for StoredFields<'_> {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let Some(ExprWrite::Place(HirLValue::Field { origin, index, .. })) = e.kind.write() {
-                self.out.insert(FieldSlot {
-                    origin: *origin,
-                    index: *index,
-                });
-            }
-            // `&obj.<field>` — an address escape that could store through the
-            // field later; conservatively a rebind of the field's class.
-            if let HirExprKind::AddrOf(inner) = &e.kind {
-                if let HirExprKind::Field(fa) = &inner.kind {
-                    self.out.insert(fa.slot());
-                }
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut walk = StoredFields { out };
-    for s in &body.stmts {
-        walk_hir_stmt(&mut walk, s);
-    }
-    if let Some(r) = &body.result {
-        walk.visit_expr(r);
-    }
+    out.extend(body.field_slot_writes().all());
 }

@@ -143,7 +143,7 @@ which runs the shape end to end.
 ### The re-binding scan, and why it is shared
 
 The re-binding question is answered by the shared scan
-`axle_hir::collect_binding_writes`, the same one `const_fold` uses before it
+`HirBlock::binding_writes`, the same one `const_fold` uses before it
 propagates an immutable `let` as the constant it means. Both readers fail
 identically: a value substituted, or a length assumed, that the running program
 does not hold. So the scan lives in one place and rides `HirVisit`, whose descent
@@ -396,7 +396,7 @@ The door answers the same at every point of the pipeline. A transform running
 before every analysis and an analysis running after it read one answer, and no
 pass has to repair the field first.
 
-The scan is `axle_hir::collect_binding_writes`, the one `len_source` and
+The scan is `HirBlock::binding_writes`, the one `len_source` and
 `const_fold` use. Its `write` classification is exhaustive, so a new place kind
 breaks the build rather than reading as "not a write". Refusing a count that was
 in fact stable costs a compile-time length; trusting a stale one un-guards a real

@@ -157,7 +157,7 @@ Four questions that look like syntax and are not.
   whose serial `index → load → store` dependence an unroll factor exists to
   overlap.
 - `counts::BufferCounts::trusted` projects `HirLocal::static_buf_count` over the
-  locals `axle_hir::collect_binding_writes` does not report — the bindings a
+  locals `HirBlock::binding_writes` does not report — the bindings a
   body never re-binds, whose count therefore still names the buffer they hold.
   The analysis that clears the field runs after every transform, so a transform
   proving a range against a count reads this map instead of the field.
@@ -169,7 +169,7 @@ receiver, with the `(root, field)` key a place is addressed by.
 
 The "which locals does a body re-bind" walk itself derives no place and needs
 nothing above the HIR, so it lives below this crate, once, as
-`axle_hir::collect_binding_writes` — riding `HirVisit` and its exhaustive
+`HirBlock::binding_writes` — riding `HirVisit` and its exhaustive
 `write` enumeration.
 
 ### `ownership/` — who owns a value, who keeps it, who may release it

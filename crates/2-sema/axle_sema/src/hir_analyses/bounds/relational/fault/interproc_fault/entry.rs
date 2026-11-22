@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{collect_binding_writes, FunctionId, HirFunction, HirProgram};
+use axle_hir::{FunctionId, HirFunction, HirProgram};
 
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
 
@@ -122,7 +122,8 @@ fn keys_the_body_invalidates(f: &HirFunction, effects: &SizeEffects) -> Vec<u32>
 /// may be consumed. The set is `axle_hir`'s binding-write answer, the one every
 /// "may this binding be treated as fixed" question reads.
 fn mutated_or_addressed_params(f: &HirFunction) -> HashSet<u32> {
-    collect_binding_writes(&f.body)
+    f.body
+        .binding_writes()
         .params
         .into_iter()
         .map(|param| param.0)

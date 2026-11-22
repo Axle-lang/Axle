@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, ParamId, TypeId, TypeIndices,
+    HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    LocalId, ParamId, TypeId, TypeIndices,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -99,7 +99,7 @@ fn type_ids(program: &HirProgram, kind: impl Fn(&HirTypeDef) -> bool) -> HashSet
 /// (`axle_hir_facts::ownership::rc::classify_init`) is asked against one, the
 /// same shape `drop_insertion` hands it.
 fn function_facts<'a>(f: &HirFunction, tables: &'a FateTables<'a>) -> FunctionFacts<'a> {
-    let rebound = collect_binding_writes(&f.body).locals;
+    let rebound = f.body.binding_writes().locals;
     let awaited = AwaitedValues::of(f, tables.results);
     let mut decls = ObtainedDecls {
         tables,

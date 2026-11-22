@@ -36,8 +36,8 @@ use std::collections::{HashMap, HashSet};
 use axle_common::Mutability;
 use axle_hir::visitor::{self, HirVisitMut};
 use axle_hir::{
-    collect_binding_writes, naming, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
+    naming, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::param::capture::{self, CapturePolicy, MatchOverParam};
@@ -101,7 +101,7 @@ fn owned_param_verdicts(
 ) -> Vec<OwnedParam> {
     let captured = captured_by_body(f, facts, MatchOverParam::HandsItOn);
     let captured_past_matches = captured_by_body(f, facts, MatchOverParam::ReadsTheTag);
-    let written = collect_binding_writes(&f.body).params;
+    let written = f.body.binding_writes().params;
     let surrendered = SurrenderedScrutinees::of(f);
     let is_owning_enum =
         |ty: &HirType| matches!(ty, HirType::User(id) if owning_enums.contains(id));

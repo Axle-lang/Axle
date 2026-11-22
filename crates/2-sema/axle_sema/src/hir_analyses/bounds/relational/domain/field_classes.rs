@@ -17,8 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{ExprWrite, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, TypeId};
+use axle_hir::{HirFunction, HirProgram, TypeId};
 
 use super::terms::Place;
 use super::ty_facts::class_of;
@@ -59,12 +58,13 @@ impl FieldClasses {
         let places: HashMap<Place, TypeId> = params.chain(locals).collect();
         let receiver = function.kind.class();
         let held: HashSet<TypeId> = places.values().copied().chain(receiver).collect();
-        let mut stores = StoreClasses {
-            origins: HashSet::new(),
-        };
-        stores.visit_block(&function.body);
-        let unrelated = stores
-            .origins
+        let origins: HashSet<TypeId> = function
+            .body
+            .field_slot_writes()
+            .all()
+            .map(|slot| slot.origin)
+            .collect();
+        let unrelated = origins
             .iter()
             .flat_map(|&origin| held.iter().map(move |&class| (origin, class)))
             .filter(|&(origin, class)| !program.may_be_one_object(origin, class))
@@ -84,29 +84,6 @@ impl FieldClasses {
             Rooting::Place(place) => self.places.get(&place).copied(),
         };
         class.is_none_or(|class| !self.unrelated.contains(&(origin, class)))
-    }
-}
-
-/// The classes every field store and every field address of a body is typed
-/// against.
-struct StoreClasses {
-    origins: HashSet<TypeId>,
-}
-
-impl HirVisit for StoreClasses {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        match e.kind.write() {
-            Some(ExprWrite::Place(HirLValue::Field { origin, .. })) => {
-                self.origins.insert(*origin);
-            }
-            Some(ExprWrite::AddrOf(inner)) => {
-                if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &inner.kind {
-                    self.origins.insert(f.origin);
-                }
-            }
-            Some(ExprWrite::Place(_)) | None => {}
-        }
-        walk_hir_expr(self, e);
     }
 }
 

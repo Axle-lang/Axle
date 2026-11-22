@@ -368,7 +368,7 @@ impl Cfg<'_> {
         let BindingWrites {
             locals: written_locals,
             params: written_params,
-        } = axle_hir::collect_binding_writes(&fs.body);
+        } = fs.body.binding_writes();
         if written_locals.contains(v) {
             return Payload::default();
         }

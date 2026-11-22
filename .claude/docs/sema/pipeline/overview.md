@@ -329,7 +329,7 @@ rewritten.
 A **named** producer is handed over too, when three conditions hold together: the
 binding is declared in the *same block* from a producer, is read exactly once in
 the whole function (closure captures counted, via
-`collect_local_reads`'s `visit_capture_source`), and is never rewritten. So
+`HirExpr::local_reads`'s `visit_capture_source`), and is never rewritten. So
 `let k = build(); m.put(k, v);` allocates once, where a name that is read again
 after the call still gets the copy. The same-block test is the load-bearing one:
 read-once counts syntax, not executions, so a declaration hoisted out of the loop

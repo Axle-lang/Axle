@@ -3,8 +3,11 @@
 //!
 //! Two channels, both conservative by construction — a missed kill is an
 //! out-of-bounds read, an extra one only keeps a checked call:
-//! - [`assigned_bindings`]: the index / receiver bindings the subtree writes or
-//!   takes the address of;
+//! - `binding_writes`: the index / receiver bindings the subtree writes or takes
+//!   the address of — an assignment, compound assignment or `++` / `--` target, or
+//!   a binding whose address leaves (`&x` can alias a later mutation). A loop
+//!   header or `if` condition is evaluated before the sub-block it dominates, so
+//!   its writes drop a guard from that sub-block's base too;
 //! - [`invalidates_all_guards`]: a mutation the binding level cannot see — a call
 //!   that may shrink a container, a store through a field or pointer, or a hand-off
 //!   to code running concurrently.
@@ -20,74 +23,11 @@ use axle_hir::{
     ExprWrite, FunctionId, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
 
-use super::lower::{Binding, LenGuard, Lower};
-use super::splice::binding;
+use super::lower::{LenGuard, Lower};
 use crate::hir_analyses::relational::methods::MethodTable;
 
-/// The bindings a statement's whole subtree may write — the target of an
-/// assignment / compound-assignment / `++`/`--`, and any binding whose address
-/// it takes (`&x` can alias a later mutation). A guard mentioning any of these
-/// is dropped for what follows, so a loop-header guard is never trusted past
-/// the increment that invalidates it.
-///
-/// Conservative by construction: an address-of or an assignment on *any* path
-/// drops the guard, never the reverse.
-pub(super) fn assigned_bindings(s: &HirStmt) -> HashSet<Binding> {
-    let mut written = WrittenBindings::default();
-    walk_hir_stmt(&mut written, s);
-    written.bindings
-}
-
-/// The bindings an expression subtree may write — the header twin of
-/// [`assigned_bindings`].
-///
-/// An `if` condition, a `synchronized` lock or a loop header is evaluated
-/// *before* the sub-block it dominates, so a header that rebinds the index /
-/// receiver a guard names must drop that guard from the sub-block's base,
-/// exactly as a writing sibling statement does for the statements that follow
-/// it.
-pub(super) fn expression_assigned_bindings(e: &HirExpr) -> HashSet<Binding> {
-    let mut written = WrittenBindings::default();
-    written.visit_expr(e);
-    written.bindings
-}
-
-/// The scan behind [`assigned_bindings`] and [`expression_assigned_bindings`].
-#[derive(Default)]
-struct WrittenBindings {
-    bindings: HashSet<Binding>,
-}
-
-impl HirVisit for WrittenBindings {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        match e.kind.write() {
-            Some(ExprWrite::Place(HirLValue::Local(id))) => {
-                self.bindings.insert(Binding::Local(*id));
-            }
-            Some(ExprWrite::Place(HirLValue::Param(id))) => {
-                self.bindings.insert(Binding::Param(*id));
-            }
-            Some(ExprWrite::AddrOf(inner)) => {
-                if let Some(b) = binding(inner) {
-                    self.bindings.insert(b);
-                }
-            }
-            // A store through a field, an element or a pointer rebinds no
-            // name; the channel that sees it is `invalidates_all_guards`.
-            Some(ExprWrite::Place(
-                HirLValue::Field { .. }
-                | HirLValue::Index { .. }
-                | HirLValue::Deref(_)
-                | HirLValue::Error,
-            ))
-            | None => {}
-        }
-        walk_hir_expr(self, e);
-    }
-}
-
 /// `true` when `s`'s subtree may change *some* container's length through a
-/// channel the binding-level [`assigned_bindings`] kill cannot see — so **every**
+/// channel the binding-level kill (`binding_writes`) cannot see — so **every**
 /// length-guard in force must be dropped, not just the ones naming a reassigned
 /// binding.
 ///
@@ -242,10 +182,8 @@ impl Lower<'_> {
             guards.clear();
             return;
         }
-        let killed = assigned_bindings(s);
-        if !killed.is_empty() {
-            guards.retain(|g| !killed.contains(&g.idx) && !killed.contains(&g.recv));
-        }
+        let killed = s.binding_writes();
+        guards.retain(|g| !killed.contains(g.idx) && !killed.contains(g.recv));
     }
 
     /// [`Self::retain_surviving`] for a *header* expression: drop from `guards`
@@ -262,10 +200,8 @@ impl Lower<'_> {
             guards.clear();
             return;
         }
-        let killed = expression_assigned_bindings(e);
-        if !killed.is_empty() {
-            guards.retain(|g| !killed.contains(&g.idx) && !killed.contains(&g.recv));
-        }
+        let killed = e.binding_writes();
+        guards.retain(|g| !killed.contains(g.idx) && !killed.contains(g.recv));
     }
 }
 
@@ -278,7 +214,7 @@ mod tests {
         AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock,
         HirCallTarget, HirCoroCreate, HirIncDecExpr, HirJoinCreate, HirLenSource, HirNodeId,
         HirSpawn, HirSuperCall, HirType, IncDecOp, IndexSignedness, LocalId, NodeIdAllocator,
-        ParamId, SpawnRuntime, Stamped, TypeId,
+        ParamId, RootBinding, SpawnRuntime, Stamped, TypeId,
     };
     use axle_sema_kernel::relational::Dbc;
 
@@ -396,7 +332,9 @@ mod tests {
         assert!(kills_all(&stmt_of(inc(field))));
         let local = stmt_of(inc(HirLValue::Local(LocalId::new(3))));
         assert!(!kills_all(&local));
-        assert!(assigned_bindings(&local).contains(&Binding::Local(LocalId::new(3))));
+        assert!(local
+            .binding_writes()
+            .contains(RootBinding::Local(LocalId::new(3))));
     }
 
     /// Taking an address hands out a write the walk cannot follow, so the operand
@@ -406,9 +344,11 @@ mod tests {
         let s = stmt_of(HirExprKind::AddrOf(Box::new(expr(HirExprKind::Local(
             LocalId::new(5),
         )))));
-        assert!(assigned_bindings(&s).contains(&Binding::Local(LocalId::new(5))));
+        assert!(s
+            .binding_writes()
+            .contains(RootBinding::Local(LocalId::new(5))));
         let read = stmt_of(HirExprKind::Local(LocalId::new(5)));
-        assert!(assigned_bindings(&read).is_empty());
+        assert!(read.binding_writes().is_empty());
     }
 
     fn local(id: u32) -> HirExpr {
@@ -494,8 +434,8 @@ mod tests {
     /// The dominating fact `idx < recv.size()`, with both sides as locals.
     fn len_guard(idx: u32, recv: u32) -> LenGuard {
         LenGuard {
-            idx: Binding::Local(LocalId::new(idx)),
-            recv: Binding::Local(LocalId::new(recv)),
+            idx: RootBinding::Local(LocalId::new(idx)),
+            recv: RootBinding::Local(LocalId::new(recv)),
             class: TypeId::new(1),
             field: 1,
             len_bits: 64,
@@ -596,14 +536,16 @@ mod tests {
     }
 
     /// A store to a parameter rebinds that parameter, so it is reported as a write
-    /// to `Binding::Param`. Reddens when the `Param` lvalue arm is dropped.
+    /// to `RootBinding::Param`. Reddens when the `Param` lvalue arm is dropped.
     #[test]
     fn test_assigned_bindings_param_store_writes_the_param() {
         let s = stmt_of(assign(
             HirLValue::Param(ParamId::new(1)),
             expr(HirExprKind::IntLiteral(0)),
         ));
-        assert!(assigned_bindings(&s).contains(&Binding::Param(ParamId::new(1))));
+        assert!(s
+            .binding_writes()
+            .contains(RootBinding::Param(ParamId::new(1))));
     }
 
     /// A write nested in a call argument happens before the call, so it counts as
@@ -621,7 +563,9 @@ mod tests {
             callee_span: Span::dummy(),
             effect: Default::default(),
         }));
-        assert!(assigned_bindings(&stmt_of_expr(call)).contains(&Binding::Local(LocalId::new(9))));
+        assert!(stmt_of_expr(call)
+            .binding_writes()
+            .contains(RootBinding::Local(LocalId::new(9))));
     }
 
     /// An element store writes no binding: the receiver and index are only read.
@@ -629,7 +573,7 @@ mod tests {
     #[test]
     fn test_assigned_bindings_element_store_writes_no_binding() {
         let s = stmt_of(assign(element_target(), expr(HirExprKind::IntLiteral(1))));
-        assert!(assigned_bindings(&s).is_empty());
+        assert!(s.binding_writes().is_empty());
     }
 
     /// An `if` condition that assigns a local is evaluated before the arm it
@@ -641,7 +585,9 @@ mod tests {
             HirLValue::Local(LocalId::new(4)),
             expr(HirExprKind::IntLiteral(1)),
         ));
-        assert!(expression_assigned_bindings(&header).contains(&Binding::Local(LocalId::new(4))));
+        assert!(header
+            .binding_writes()
+            .contains(RootBinding::Local(LocalId::new(4))));
     }
 
     /// The header twin of the kill: a field store in an `if` condition drops every
@@ -685,7 +631,7 @@ mod tests {
                 1,
                 "only the guard on the rewritten index dies"
             );
-            assert!(matches!(guards[0].idx, Binding::Local(l) if l.0 == 3));
+            assert!(matches!(guards[0].idx, RootBinding::Local(l) if l.0 == 3));
         });
     }
 

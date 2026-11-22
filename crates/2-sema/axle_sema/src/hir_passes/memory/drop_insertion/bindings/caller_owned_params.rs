@@ -30,8 +30,8 @@
 
 use axle_common::{Mutability, OwnershipKind};
 use axle_hir::{
-    collect_binding_writes, naming, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
-    HirStmtKind, HirVariableDecl, LocalId, NodeBuilder,
+    naming, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirVariableDecl,
+    LocalId, NodeBuilder,
 };
 use axle_hir_facts::ownership::param::capture::MatchOverParam;
 use axle_sema_kernel::ownership::decide::LeakReason;
@@ -57,7 +57,7 @@ impl Walker<'_> {
         if f.is_async {
             return;
         }
-        let written = collect_binding_writes(&f.body).params;
+        let written = f.body.binding_writes().params;
         let captured = captured_by_body(f, self.exit_retention.facts, MatchOverParam::HandsItOn);
         let surrendered = SurrenderedScrutinees::of(f);
         let receiver = f.receiver_param();

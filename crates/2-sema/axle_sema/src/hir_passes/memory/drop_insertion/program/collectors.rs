@@ -56,7 +56,7 @@ pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
 
 /// Collect every `LocalId` referenced (read) anywhere inside `expr`.
 pub(in super::super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
-    axle_hir::collect_local_reads(expr)
+    expr.local_reads()
 }
 
 /// The **name** an expression ultimately reads, when it names one

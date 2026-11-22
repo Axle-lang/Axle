@@ -29,8 +29,7 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    collect_local_reads, HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt,
-    HirStmtKind, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
 };
 
 use super::alias::peel_local;
@@ -113,7 +112,7 @@ fn touched_locals(
     let roots: [Option<LocalId>; 2] = match &bulk.kind {
         HirStmtKind::ArrayFill(f) => {
             extend_range_reads(&mut touched, &f.range);
-            touched.extend(collect_local_reads(&f.value));
+            touched.extend(f.value.local_reads());
             [peel_local(&f.dst), None]
         }
         HirStmtKind::ArrayCopy(c) => {
@@ -136,7 +135,7 @@ fn touched_locals(
 /// the bulk op, so a sibling write to one of them changes its extent.
 fn extend_range_reads(touched: &mut HashSet<LocalId>, range: &HirRangeBinary) {
     for bound in [&range.lo, &range.hi] {
-        touched.extend(collect_local_reads(bound));
+        touched.extend(bound.local_reads());
     }
 }
 

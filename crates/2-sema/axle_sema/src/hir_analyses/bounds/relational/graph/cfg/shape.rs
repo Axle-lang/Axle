@@ -8,7 +8,6 @@
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, ParamId};
 
-use crate::hir_analyses::relational::domain::decompose;
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::graph::cfg_types::{CsEffect, PendingCall};
 use crate::hir_analyses::relational::interproc::size_ctx::SizeCtx;
@@ -41,8 +40,7 @@ impl HirVisit for CallEffectScan<'_> {
             let effs = self.ctx.call_effects(c, self.keys);
             self.out.extend(effs);
             for arg in &c.args {
-                let (Some(place), Some(cap)) =
-                    (decompose::place_of(arg), self.ctx.size_ceiling(arg))
+                let (Some(place), Some(cap)) = (Place::named_by(arg), self.ctx.size_ceiling(arg))
                 else {
                     continue;
                 };

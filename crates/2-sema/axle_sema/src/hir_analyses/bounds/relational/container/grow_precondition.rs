@@ -34,12 +34,11 @@ use axle_hir::{
     HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, ParamId, TypeId,
 };
 
-use super::bare_term::binding_term;
 use super::field_write::{FieldOwner, SelfFieldWrites};
 use super::grow::{scaled_self_field, GrowHelper};
 use crate::hir_analyses::relational::domain::decompose::is_self;
 use crate::hir_analyses::relational::domain::terms::Term;
-use crate::hir_analyses::relational::graph::extract::{reassigned_terms, self_alias_locals};
+use crate::hir_analyses::relational::graph::extract::self_alias_locals;
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -110,7 +109,7 @@ fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowSc
         // A `q > self.cap` guard is trustworthy only if `q` is unrebound in this
         // method (Axle allows reassigning a non-`mut` param).
         d.receiver = f.receiver_param();
-        d.reassigned = reassigned_terms(&f.body);
+        d.reassigned = Term::reassigned_in(&f.body);
         d.aliases = self_alias_locals(&f.body, d.receiver);
         d.count_seen(&f.body);
         d.block(&f.body, &[], Rebind::Untouched);
@@ -265,7 +264,7 @@ impl Discharge<'_> {
             return true;
         }
         // Pattern B (guarded): `arg = q`, a bare local/param proven `q > self.field`.
-        if let Some(t) = binding_term(arg) {
+        if let Some(t) = Term::named_by(arg) {
             return guards.contains(&t);
         }
         false
@@ -278,8 +277,8 @@ impl Discharge<'_> {
             return None;
         };
         match b.op {
-            CmpOp::Greater => binding_term(&b.lhs).filter(|_| self.is_self_field(&b.rhs)),
-            CmpOp::Less => binding_term(&b.rhs).filter(|_| self.is_self_field(&b.lhs)),
+            CmpOp::Greater => Term::named_by(&b.lhs).filter(|_| self.is_self_field(&b.rhs)),
+            CmpOp::Less => Term::named_by(&b.rhs).filter(|_| self.is_self_field(&b.lhs)),
             _ => None,
         }
     }

@@ -23,7 +23,7 @@ fn candidate_names(source: &str) -> Vec<String> {
         .iter()
         .find(|f| f.name == "caller")
         .expect("the fixture declares `caller`");
-    let rebound_locals = axle_hir::collect_binding_writes(&f.body).locals;
+    let rebound_locals = f.body.binding_writes().locals;
     let found = with_program_tables(&program, |tables| {
         let moved = tables.moved_locals(f, &rebound_locals);
         let departures = Departures {

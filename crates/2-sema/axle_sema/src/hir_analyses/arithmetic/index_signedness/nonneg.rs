@@ -24,7 +24,7 @@ use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDN
 /// `let x = <lit≥0>` or a `for x of <lit≥0>..hi` induction) AND is never
 /// written afterwards — any `Assign` / `Compound` / `IncDec` / `&x` poisons
 /// the proof (this pass does not track value flow). The write set is the
-/// shared binding-write set ([`axle_hir::collect_binding_writes`], which
+/// shared binding-write set ([`axle_hir::HirBlock::binding_writes`], which
 /// records bare-local targets — including one nested in an lvalue index
 /// such as `arr[i = -1]` — plus address-of); this pass only adds the seed
 /// scan and the demotion.
@@ -38,7 +38,7 @@ use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDN
 /// write is safe and refuses them all. That argument belongs to the deposit and
 /// stays here: the reader is given a floor, not a story about how it survived.
 pub(crate) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
-    let written = axle_hir::collect_binding_writes(body).locals;
+    let written = body.binding_writes().locals;
     let mut seeds = NonNegSeeds {
         nonneg: HashSet::new(),
     };
