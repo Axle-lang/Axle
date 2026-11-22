@@ -231,6 +231,8 @@ impl<'a> SizeCtx<'a> {
                     own: idx.and_then(|(t, _)| keys.intern(t)),
                     own_via_narrowing_peel: idx.is_some_and(|(_, peeled)| peeled),
                     container_size: place_of(arg).and_then(|p| keys.intern(Term::ContainerSize(p))),
+                    len: place_of(arg).and_then(|p| keys.get(Term::Len(p))),
+                    constant: arg.peel_widening_int_casts().as_int_literal(),
                 }
             })
             .collect();

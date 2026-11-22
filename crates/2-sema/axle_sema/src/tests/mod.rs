@@ -212,6 +212,7 @@ mod param_passing;
 mod pipeline_gating;
 mod reach;
 mod reach_dependencies;
+mod relational_array_param_len;
 mod relational_class_invariant_stamp;
 mod relational_constructor_solves;
 mod relational_consume;

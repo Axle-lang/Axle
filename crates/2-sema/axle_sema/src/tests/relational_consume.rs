@@ -18,7 +18,7 @@
 //! (`x & mask` is only bounded when `mask >= 0`).
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram, PassId};
 
 use super::{analyze_code, analyze_code_without_transforms};
 use crate::Transform;
@@ -31,12 +31,31 @@ use crate::Transform;
 /// is a substring of `unguardedProbe`, so a `contains` match could land on the
 /// wrong function — and pick which one by iteration order.
 pub(super) fn elided_in(program: &HirProgram, needle: &str) -> usize {
-    struct Count(usize);
+    elided_by_in(program, needle, None)
+}
+
+/// [`elided_in`] restricted to the accesses `relational` elided. A loop's
+/// precheck also stamps its accesses `Elided`, and traps before the loop runs:
+/// a count of every elision cannot tell a relation that proved too much from a
+/// guard that moved.
+pub(super) fn relationally_elided_in(program: &HirProgram, needle: &str) -> usize {
+    elided_by_in(program, needle, Some(PassId::Relational))
+}
+
+/// The `Elided` index accesses of the function `needle` names, by `pass` alone
+/// when one is given.
+fn elided_by_in(program: &HirProgram, needle: &str, pass: Option<PassId>) -> usize {
+    struct Count {
+        found: usize,
+        pass: Option<PassId>,
+    }
     impl HirVisit for Count {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::Index(i) = &e.kind {
-                if matches!(i.check.value, BoundsCheckPolicy::Elided) {
-                    self.0 += 1;
+                let elided = matches!(i.check.value, BoundsCheckPolicy::Elided);
+                let by_the_pass = self.pass.is_none_or(|pass| i.check.by == pass);
+                if elided && by_the_pass {
+                    self.found += 1;
                 }
             }
             walk_hir_expr(self, e);
@@ -47,14 +66,14 @@ pub(super) fn elided_in(program: &HirProgram, needle: &str) -> usize {
         .iter_user_functions()
         .find(|f| f.name == needle || f.name.ends_with(&suffix))
         .unwrap_or_else(|| panic!("no user function named `{needle}` or ending `{suffix}`"));
-    let mut c = Count(0);
+    let mut c = Count { found: 0, pass };
     for stmt in &f.body.stmts {
         walk_hir_stmt(&mut c, stmt);
     }
     if let Some(result) = &f.body.result {
         c.visit_expr(result);
     }
-    c.0
+    c.found
 }
 
 /// A `mask == cap - 1`, `buf.length == cap` container: `guardedProbe` bounds its

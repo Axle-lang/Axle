@@ -13,10 +13,13 @@ use axle_common::limits;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval::POS_INF;
-use axle_sema_kernel::relational::{loosest_guarantee, query_diff, DiffKey, MaxBound};
+use axle_sema_kernel::relational::{
+    loosest_guarantee, query_diff, Dbc, DiffKey, MaxBound, SENTINEL_KEY,
+};
 
 use super::fixpoint::{in_state_of, Assumed, Round, Unit};
-use super::keys::{interface_basis, site_key};
+use super::keys::{entry_basis, site_key};
+use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::interproc::interface;
 
 /// Every recorded call site of `callee` across the program, with the
@@ -25,6 +28,29 @@ pub(super) struct SiteRef {
     caller: usize,
     node: usize,
     keys: HashMap<u32, u32>,
+    /// Canonical parameter keys the site passes an integer literal for.
+    constants: HashMap<u32, i128>,
+}
+
+/// What a call site binds one canonical interface key to.
+#[derive(Clone, Copy)]
+enum SiteOperand {
+    /// A term the caller keeps a key for: its relations live in the caller's state.
+    Key(u32),
+    /// An integer literal: the formal is this value at every entry through the
+    /// site, and relates to a key as that key relates to κ0.
+    Constant(i128),
+}
+
+impl SiteRef {
+    /// What the site binds `canonical` to. A literal wins over a key: it is the
+    /// exact value, where a key only names a term whose relations are looked up.
+    fn operand(&self, canonical: u32) -> Option<SiteOperand> {
+        match self.constants.get(&canonical) {
+            Some(&value) => Some(SiteOperand::Constant(value)),
+            None => self.keys.get(&canonical).map(|&key| SiteOperand::Key(key)),
+        }
+    }
 }
 
 /// The recorded sites of `callee`, or none when it is not [`Unit::sealed`]: a
@@ -42,13 +68,22 @@ pub(super) fn call_sites_of(units: &[Unit], callee: &Unit) -> Vec<SiteRef> {
             .iter()
             .filter(|c| c.callee == callee.fid)
         {
-            let keys = (0..interface::canonical_key_bound(callee.param_count))
+            let canonical = 0..interface::canonical_key_bound(callee.param_count);
+            let keys = canonical
+                .clone()
                 .filter_map(|c| site_key(cs, c).map(|l| (c, l)))
+                .collect();
+            let constants = canonical
+                .filter_map(|c| match interface::canonical_term(c) {
+                    Term::Param(i) => cs.args.get(i as usize)?.constant.map(|v| (c, v)),
+                    _ => None,
+                })
                 .collect();
             out.push(SiteRef {
                 caller,
                 node: cs.node,
                 keys,
+                constants,
             });
         }
     }
@@ -66,14 +101,31 @@ pub(super) fn site_bound(
     lo: u32,
 ) -> Option<i128> {
     let (entry, states) = round.states[site.caller].as_ref()?;
-    let (h, l) = (*site.keys.get(&hi)?, *site.keys.get(&lo)?);
-    if h == l {
-        return None;
-    }
+    let (h, l) = (site.operand(hi)?, site.operand(lo)?);
     let Lifted::Facts(d) = in_state_of(&units[site.caller], states, entry, site.node) else {
         return None;
     };
-    let c = query_diff(&d, h, l, limits::REL_MAX_HOPS);
+    match (h, l) {
+        (SiteOperand::Key(h), SiteOperand::Key(l)) if h == l => None,
+        (SiteOperand::Key(h), SiteOperand::Key(l)) => finite_bound(&d, h, l),
+        // `v − l` is `v + (κ0 − l)`.
+        (SiteOperand::Constant(v), SiteOperand::Key(l)) => {
+            finite_bound(&d, SENTINEL_KEY, l)?.checked_add(v)
+        }
+        // `h − v` is `(h − κ0) − v`.
+        (SiteOperand::Key(h), SiteOperand::Constant(v)) => {
+            finite_bound(&d, h, SENTINEL_KEY)?.checked_sub(v)
+        }
+        // Two literals relate by their values alone, no fact about the caller's
+        // state, and never what an entry fact is asked for.
+        (SiteOperand::Constant(_), SiteOperand::Constant(_)) => None,
+    }
+}
+
+/// The tightest finite bound `d` puts on `hi − lo`, or `None` when the two are
+/// unrelated.
+fn finite_bound(d: &Dbc, hi: u32, lo: u32) -> Option<i128> {
+    let c = query_diff(d, hi, lo, limits::REL_MAX_HOPS);
     (c < POS_INF).then_some(c)
 }
 
@@ -113,7 +165,7 @@ pub(super) fn granted_entry_facts(units: &[Unit], round: &Round) -> Vec<Vec<(Dif
             if sites.is_empty() {
                 return Vec::new();
             }
-            let basis = interface_basis(unit);
+            let basis = entry_basis(unit);
             let mut out = Vec::new();
             for &(hi, hi_local) in &basis {
                 for &(lo, lo_local) in &basis {

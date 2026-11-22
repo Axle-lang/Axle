@@ -5,7 +5,10 @@
 // `sum_first` call, and it folds `sum_first`'s `h.get(i) ?? 0` box.
 // Paired with `relational_size_guard_narrowed_uncovered` (the identical guard
 // through a narrowing `as i8`). Both run in bounds (n = 2 <= 3).
+// `n` reaches `outer` through `argc()`, which no analysis can read: a literal
+// count would be bound at the only call site and prove the read on its own.
 use std::collections::ArrayList;
+use std::sys::process::argc;
 
 fn sum_first(h : ArrayList<i64>, n : i64) : i64 {
     let mut total : i64 = 0;
@@ -29,5 +32,5 @@ fn main() : i32 {
     w.add(10);
     w.add(20);
     w.add(30);
-    return outer(w, 2) as i32;
+    return outer(w, (argc() + 1) as i64) as i32;
 }

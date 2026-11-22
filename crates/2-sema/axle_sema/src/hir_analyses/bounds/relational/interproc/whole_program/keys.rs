@@ -23,9 +23,10 @@ use crate::hir_analyses::relational::interproc::interface;
 /// or `None` when the actual is not something the caller can name.
 ///
 /// The whole formal↔actual correspondence: κ0 is shared, a formal parameter maps
-/// to the actual's own term, a formal's size to the actual's size. A formal
-/// *length* is not carried (the site records no key for it), so relations over
-/// one simply do not cross — sound, since a dropped relation proves less.
+/// to the actual's own term, a formal's size to the actual's size, and a
+/// formal's length to the actual's length when the caller tracks one. A formal
+/// with no caller key does not cross — sound, since a dropped relation proves
+/// less.
 pub(super) fn site_key(cs: &CallSiteRec, canonical: u32) -> Option<u32> {
     if canonical == 0 {
         return Some(0);
@@ -35,6 +36,7 @@ pub(super) fn site_key(cs: &CallSiteRec, canonical: u32) -> Option<u32> {
         terms::Term::ContainerSize(terms::Place::Param(i)) => {
             cs.args.get(i as usize)?.container_size
         }
+        terms::Term::Len(terms::Place::Param(i)) => cs.args.get(i as usize)?.len,
         // A callee's `self.<f>` is the caller's `<receiver>.<f>`: the same
         // storage under two spellings, which is exactly what a canonical key
         // exists to bridge. `None` when the caller holds no key for it — the
@@ -77,6 +79,25 @@ pub(super) fn interface_basis(unit: &Unit) -> Vec<(u32, u32)> {
             if let (Some(c), Some(l)) = (interface::canonical_key(term), unit.scan.keys.get(term)) {
                 out.push((c, l));
             }
+        }
+    }
+    out
+}
+
+/// [`interface_basis`] plus the length of every array parameter the unit
+/// tracks: the keys an **entry** fact may name.
+///
+/// A length is an entry fact only. The buffer a formal names at entry is the
+/// actual's, so its length is the actual's; at exit the formal may name another
+/// buffer (`a = b` in the body), and a summary over it would be instantiated on
+/// the caller's actual. The exit summary and the proposals keep
+/// [`interface_basis`].
+pub(super) fn entry_basis(unit: &Unit) -> Vec<(u32, u32)> {
+    let mut out = interface_basis(unit);
+    for i in 0..unit.param_count as u32 {
+        let term = terms::Term::Len(terms::Place::Param(i));
+        if let (Some(c), Some(l)) = (interface::canonical_key(term), unit.scan.keys.get(term)) {
+            out.push((c, l));
         }
     }
     out

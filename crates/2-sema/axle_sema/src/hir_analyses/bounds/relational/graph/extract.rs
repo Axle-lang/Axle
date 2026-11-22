@@ -203,9 +203,15 @@ impl HirVisit for ReassignedTerms {
 /// base (`a[i]` → `(i, 0)`, `a[i + 2]` → `(i, 2)`, `a[i - 1]` → `(i, -1)`), or
 /// `None` for any other shape (a call, a nested index, `k * i`). Mirrors
 /// `bounds_redundancy::access::affine_of` — an unmodelled index is untracked.
+///
+/// A literal index `a[7]` is `κ0 + 7`: its upper half is a fact about the
+/// length alone, which a caller can supply when the buffer is a parameter.
 pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
     if let Some(t) = base_term(idx, recv) {
         return Some((t, 0));
+    }
+    if let Some(k) = int_lit(idx.peel_widening_int_casts()) {
+        return Some((Term::Zero, k));
     }
     let HirExprKind::ArithBinary(b) = &idx.peel_widening_int_casts().kind else {
         return None;
@@ -459,6 +465,12 @@ mod tests {
             affine_index(&arith(ArithOp::Sub, local(1), lit(1)), None),
             Some((Term::Local(1), -1))
         );
+    }
+
+    #[test]
+    fn test_affine_index_literal_is_an_offset_from_zero() {
+        assert_eq!(affine_index(&lit(7), None), Some((Term::Zero, 7)));
+        assert_eq!(affine_index(&lit(-1), None), Some((Term::Zero, -1)));
     }
 
     #[test]

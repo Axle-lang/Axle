@@ -40,6 +40,30 @@ retargetable `i < recv.size()`.
   body of f:  if (i < n) { r.get(i) }    ──▶   i < n  ∘  n ≤ size(r)   ⇒  guard discharged
 ```
 
+### What a call site binds
+
+**A site binds each canonical key to a caller key, or to a literal** (`whole_program/keys.rs`
+`site_key`, `whole_program/sites.rs` `SiteRef::operand`):
+
+| Canonical key | Bound to | Note |
+|---|---|---|
+| κ0 | κ0 | shared |
+| `Param(i)` | the actual's own key, or its value when the actual is an integer literal | a literal relates to a key as that key relates to κ0: `v − l` is `v + (κ0 − l)` |
+| `ContainerSize(Param(i))` | the actual's size key | |
+| `Len(Param(i))` | the actual's `Len` key, read with `keys.get` | only a length the caller already tracks (`let a = new T[n]` seeds it); a call site interns no key |
+| `Field(f)` / `FieldLen(f)` | the receiver's field keys | |
+
+**A length is an entry fact, never an exit one.** `entry_basis` adds each array parameter's
+`Len` to `interface_basis` for the granted entry facts only. At entry the formal names the
+actual's buffer; at exit it may name another (`a = b` in the body), so a summary over its length
+would be instantiated on the caller's actual. The exit summary and the proposals keep
+`interface_basis`.
+
+Guard: `crates/2-sema/axle_sema/src/tests/relational_array_param_len.rs` — a callee reading
+`a[7]` elides when every site passes a buffer of at least 8, keeps its guard when one site passes
+a shorter or an unknown one or when the callee rebinds `a`, and a literal count equal to the length
+bounds `for (i of 0..n) a[i]`.
+
 The store is general on purpose. It carries a relation over canonical interface
 keys and nothing else. The sema-side length accessor that the size-effect
 recognition produces (`LengthAccessor`: the class, the size field and its bit

@@ -36,6 +36,13 @@ pub(crate) struct ArgKeys {
     pub(crate) own_via_narrowing_peel: bool,
     /// The key of `ContainerSize(arg)` when the argument is a bare place.
     pub(crate) container_size: Option<u32>,
+    /// The key of `Len(arg)` when the argument is a bare place whose length the
+    /// caller already tracks — read, never interned, so a call site adds no key
+    /// to the caller's space.
+    pub(crate) len: Option<u32>,
+    /// The argument's value when it is an integer literal (seen through widening
+    /// casts): a formal bound to it relates to any key as that key relates to κ0.
+    pub(crate) constant: Option<i128>,
 }
 
 /// A resolved call recorded while its node's payload is assembled, before the

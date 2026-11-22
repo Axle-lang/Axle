@@ -59,6 +59,7 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 | **Merges** — a relation both arms of a branch establish | a per-edge join drops a relation held in two spellings | the forward must-dataflow meets predecessor states by intersection (`meet_states` in `relational/dataflow/flow.rs`). The `ArrayList` `size <= cap` tier is a class invariant, not a merge: see [`relational/invariants.md`](relational/invariants.md) |
 | **Clamped indices** — `arr[(e).min(w - 1).max(0)]` under `w <= arr.length` | the clamped value is a call result, and the interval of `e` says nothing about `w` | the `min` / `max` call is stamped with its identity, each operand bounds the result, and `close_clamps` orders the two bounds against the state |
 | **Variable AND-masks** — `arr[i & self.mask]` against a runtime buffer | `bounds::infer` handles only a *constant* `a & C` | `close_masks`, fed by the class invariants |
+| **A literal index into a parameter's buffer** — `a[7]` in a callee whose every caller passes at least 8 cells | `range` reads no length for a parameter | the index is `κ0 + 7`, so its upper half is `κ0 − len ≤ −8`, an entry fact every site grants ([`interprocedural.md`](relational/interprocedural.md#what-a-call-site-binds)) |
 | **Container class invariants** — the SwissTable `self.keys[h & self.mask]` | needs the non-local `mask == cap - 1 ∧ keys.length == cap ∧ cap >= 1`, spanning the constructor, the grow method and the accessor | the invariant tier infers, verifies and spends it |
 
 ---

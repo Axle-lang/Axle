@@ -5,7 +5,12 @@
 // what may be claimed about it — an offset of unknown sign, an inner sum that
 // overflows on the way to an in-range index, an induction plus a literal, an
 // induction minus a literal, and a count minus an induction.
-// Every loop must read exactly the elements the source names.
+// Every loop must read exactly the elements the source names. The counts and
+// offsets reach each function scaled by `argc()`, which no analysis can read:
+// a literal at the only call site would prove the access on its own and the
+// loop would carry no precheck to read the operands' signs from.
+use std::sys::process::argc;
+
 fn window(a : i32[], d : i32, n : i32) : i32 {
     let mut s : i32 = 0;
     for (i of 1..n) {
@@ -47,23 +52,24 @@ fn mirrored(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
+    let one : i32 = argc();
     let mut a : i32[] = new i32[16];
     for (k of 0..16) {
         a[k] = k;
     }
-    if (window(a, -1, 16) != 105) {
+    if (window(a, -one, 16 * one) != 105) {
         return 1;
     }
-    if (wrapped(a, 16, 2147483647) != 120) {
+    if (wrapped(a, 16 * one, 2147483647 * one) != 120) {
         return 2;
     }
-    if (shifted(a, 15) != 120) {
+    if (shifted(a, 15 * one) != 120) {
         return 3;
     }
-    if (backward(a, 16) != 105) {
+    if (backward(a, 16 * one) != 105) {
         return 4;
     }
-    if (mirrored(a, 16) != 120) {
+    if (mirrored(a, 16 * one) != 120) {
         return 5;
     }
     return 0;

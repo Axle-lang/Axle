@@ -72,7 +72,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§753` | Le nettoyage de la revue du diff de `fix/ledger-sweep` n'est pas fini | [`refactor.md`](refactor.md) |
 | `§792` | Ce que la revue de `hir_checks`, `codegen`, `lint` et `cli/tests` a laissé | [`refactor.md`](refactor.md) |
 | `§798` | Ce que la lecture HIR/IR de blockland a laissé : `-O1`, TBAA de l'en-tête, `huge_free`, `unzeroed_alloc`, appels non liés, emplacement de retour (`§798`–`§803`) | [`perf.md`](perf.md) |
-| `§804` | Ce que la lecture IR des benchs a laissé : contenu des tableaux, faits de l'appelant, champs, relations, signe des divisions, inlining `-O1`, zéros, collections, borne atomique, diagnostic de `reserve`, `sinCos`, gardes hors `Index` (`§804`–`§816`) | [`perf.md`](perf.md) |
+| `§804` | Ce que la lecture IR des benchs a laissé : contenu des tableaux, faits de l'appelant, champs, relations, signe des divisions, inlining `-O1`, zéros, collections, borne atomique, diagnostic de `reserve`, `sinCos`, gardes hors `Index`, exactitude d'un index prouvé sans precheck (`§804`–`§817`) | [`perf.md`](perf.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |
