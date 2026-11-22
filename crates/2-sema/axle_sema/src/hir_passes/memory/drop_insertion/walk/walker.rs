@@ -23,16 +23,15 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    CleanupSetId, FunctionId, HirFunction, HirNodeId, HirStmt, HirType, HirTypeDef, LocalId,
-    NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId, UnwindCleanups,
+    CleanupSetId, HirFunction, HirNodeId, HirStmt, HirType, LocalId, NodeBuilder, NodeIdAllocator,
+    ParamId, PointerNullability, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_kernel::ownership::{ExitFrames, Reach, ReleaseLedger};
 
-use super::exit_retention::ExitRetention;
+use super::carried_fields::NamedFieldStores;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
-use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departing::{
     DepartingLocals, DepartureWatch,
 };
@@ -43,23 +42,19 @@ use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
 };
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
-use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
-    FieldElementOwners, LocalElementOwners,
-};
-use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
-use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
-use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Raised, TryFrame};
+use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 use crate::hir_passes::LocalMinter;
 
 /// Whether the value of the block the walk is about to enter is read.
@@ -87,6 +82,9 @@ impl BlockPosition {
 }
 
 pub(in super::super) struct Walker<'a> {
+    /// The program-wide tables the pass computed once: the facts every body
+    /// is read against, borrowed here rather than copied field by field.
+    pub(in super::super) tables: ProgramTables<'a>,
     pub(in super::super) ids: &'a mut NodeIdAllocator,
     /// The receiver's parameter id, when this function has one — what makes
     /// `self` resolve to the same [`Backed::Param`] name as the parameter it
@@ -123,8 +121,7 @@ pub(in super::super) struct Walker<'a> {
     /// [`BlockPosition`]. Read and reset at that entry, so a block nested in a
     /// statement position never inherits the value position of the one around it.
     pub(in super::super) block_position: BlockPosition,
-    /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
-    /// cleanup shape.
+    /// `LocalId → type` lookup used by `emit_dec` to pick each binding's cleanup shape.
     ///
     /// A map (not a `Vec`) so the emit-time lookup is O(1) rather than a linear
     /// scan per dec (O(n²) over a function's decs).
@@ -159,24 +156,13 @@ pub(in super::super) struct Walker<'a> {
     /// one unwind arm for both.
     pub(in super::super) unwind_sets: HashMap<Vec<LocalId>, CleanupSetId>,
     pub(in super::super) errors: &'a mut Vec<SemanticError>,
-    /// Span anchoring `cleanup_local_type_missing` diagnostics when
-    /// the per-function local-type table loses a binding registered
-    /// in the scope stack. Defends against a pre-pass drift ; never
-    /// fires in a sema-clean compilation.
+    /// Span anchoring `cleanup_local_type_missing` diagnostics when the per-function local-type
+    /// table loses a binding registered in the scope stack. Defends against a pre-pass drift;
+    /// never fires in a sema-clean compilation.
     pub(in super::super) fn_span: Span,
-    /// Per-`FunctionId.0` declared `throws` classes — what a call to that
-    /// function can raise.
-    ///
-    /// Read to ask the question above of a call site, where the `throw`
-    /// statement reads its own stamp instead.
-    pub(super) declared_throws: &'a [Raised],
-    /// The program's type table — read for the `base` chain that says whether
-    /// a `catch` clause receives a raised class (`unwind::unwind_reach`).
-    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
-    /// Stores whose superseded buffer was handed to a name that still reaches
-    /// it, or whose reclaim stands down. The reclaim before such a store is
-    /// skipped: the buffer has a releaser, and the name that has it reads the
-    /// buffer below the store.
+    /// Stores whose superseded buffer was handed to a name that still reaches it, or whose reclaim
+    /// stands down. The reclaim before such a store is skipped: the buffer has a releaser, and the
+    /// name that has it reads the buffer below the store.
     pub(in super::super) handed_on: HashSet<HirNodeId>,
     /// The release of the value a store into a local displaces, owed right
     /// after that store: the old value was copied into a temp before the store
@@ -205,9 +191,6 @@ pub(in super::super) struct Walker<'a> {
     pub(in super::super) hand_released: HashMap<LocalId, HandRelease>,
     /// Every local some `drop` of the body names, read before the walk.
     pub(in super::super) dropped_by_hand: DroppedLocals,
-    /// What a call keeps of its arguments: the one reading the pre-walk that
-    /// withheld the moved names used, so the walk notes exactly those moves.
-    pub(in super::super) call_moves: CallMoves<'a>,
     /// The locals that leave only as an argument of a call on a statement's
     /// spine (`MovedLocals::rebindable`): the ones a store after the move may
     /// give a release back to.
@@ -237,19 +220,10 @@ pub(in super::super) struct Walker<'a> {
     /// Reassigning `self.f` displaces that buffer, so the alias is offered its
     /// release, owed at its own scope exit (`field_store`).
     pub(in super::super) field_aliases: HashMap<(PlaceRoot, u32), FieldReaders>,
-    /// The fields whose displaced values are proven safe to release before a
-    /// store.
-    pub(in super::super) field_plan: &'a FieldPlan,
     /// Whether a field holds a value before a store, in this function.
     pub(in super::super) field_stores: FieldStoreRule,
     /// The fields this constructor releases when it raises after writing them.
     pub(in super::super) written_fields: WrittenFields,
-    /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`.
-    /// A `let` of a handle class in this map registers a scope-exit
-    /// `CloseStdlibHandle`; one absent from it is left un-closed (a leak,
-    /// never a double-free). The resolved id is copied onto the emitted
-    /// statement so codegen needs no second lookup.
-    pub(in super::super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
     /// The scalar `Future<T>` locals a launch minted that this frame may owe a
     /// cancel: the handles **no** path reads, and the handles whose only reads
     /// are stores into a place ([`Self::handle_stores`]). A `let` of one
@@ -274,12 +248,6 @@ pub(in super::super) struct Walker<'a> {
     /// clearing the local, so the exit cancel reaches only a handle still owned
     /// here.
     pub(in super::super) handle_stores: HandleStores,
-    /// Class `TypeId`s that own a user destructor. Read at array
-    /// cleanup classification time to decide between
-    /// `RefcountDec` (for `Shared<U>` elements) and
-    /// `DtorThenFree(class)` (for `User<class>` elements with
-    /// `~class()`).
-    pub(in super::super) destructors: &'a HashSet<TypeId>,
     /// Every local the body assigns to after its declaration.
     ///
     /// A scope-exit destructor is registered against a **local**, but codegen
@@ -297,25 +265,10 @@ pub(in super::super) struct Walker<'a> {
     /// passes promoted their whole owned graph off the heap). `walk::decl`
     /// files no `StackDtor` release for these.
     pub(super) dtor_elided_containers: HashSet<LocalId>,
-    /// Enum `TypeId`s with at least one owning (`string`) payload field. A
-    /// local of such an enum owes a scope-exit `DropEnumPayload`.
-    pub(in super::super) owning_enums: &'a HashSet<TypeId>,
-    /// Every `TypeId` that names a struct. A struct local *is* its storage, so
-    /// its `StackDtor` is handed the local's address; a class local already
-    /// holds a pointer and its read is the operand.
-    pub(in super::super) struct_values: &'a HashSet<TypeId>,
-    /// Every `TypeId` that names a trait. A trait-typed binding is a bare
-    /// object pointer whose concrete class is known only at run time, so its
-    /// teardown is a dispatch over the trait's implementers rather than a
-    /// destructor call.
-    pub(in super::super) trait_ids: &'a HashSet<TypeId>,
-    /// Every stdlib class whose value is a registry index. An array slot of one
-    /// holds a number, so the element walk must never free it.
-    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
-    /// The struct types that carry a teardown. Such a local is reclaimable
-    /// too: the local is the storage, so a re-assignment overwrites its fields
-    /// and what they held loses its last name at that store.
-    pub(in super::super) value_destructors: &'a HashSet<TypeId>,
+    /// The fields stored into by naming their local, which a carried field's flag follows.
+    pub(super) named_field_stores: NamedFieldStores,
+    /// The object fields a `return` takes out of a holder it releases (`fields::taken_field`).
+    pub(in super::super) taken_fields: TakenFields,
     /// The locals whose release the caller keeps because the body hands them on
     /// — kept for the entry bindings of [`Self::enter_body`], which asks the
     /// reclaim scan the same question over the body once they exist.
@@ -341,40 +294,6 @@ pub(in super::super) struct Walker<'a> {
     /// `HeapShared<T>` is deliberately absent — its discipline is
     /// exactly-*balanced*, not exactly-*once*; see the `release` module.
     pub(in super::super) releases: ReleaseLedger<Backed, ReleasePlan, Withheld>,
-    /// `returns_owned_fresh[fid.0]` — what a call to that function leaves the
-    /// caller holding. Gates the `Call`-init `DropOwnedObject` registration so a
-    /// returned alias (`return this` builder chaining) is never double-freed.
-    /// Only the *sole ownership* half is read here; the stronger `FreshAlloc`
-    /// half is codegen's, and is what stamps `noalias`.
-    pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
-    /// The bodies a call through a trait-typed receiver may run — read beside
-    /// `returns_owned_fresh` so such a call is judged by the join over its
-    /// implementers rather than as an unresolved target.
-    pub(in super::super) trait_dispatch: &'a TraitDispatch,
-    /// `returns_owned_closure[fid.0]` — `Some(layout)` when that function
-    /// returns a fresh heap-env closure on every path. Gates the `Call`-init
-    /// `DropClosureEnv` registration for a `let g = make(...)` binding so the
-    /// caller frees the environment once at scope exit, and carries the
-    /// env-field layout so the teardown releases each co-owned `Shared<T>`.
-    pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
-    /// The program's callee facts and what licenses pruning a call's operands
-    /// from an exit.
-    ///
-    /// `facts` is the shared callee argument-ownership table
-    /// (resolution + per-param ownership) the escape passes read too: it lets
-    /// the `Return` handler tell a borrowed argument (which the callee cannot
-    /// hand back) from one that may alias the returned value, and resolves a
-    /// `Call`-init method receiver to its `FunctionId` so
-    /// [`Self::call_returns_fresh_owned`] can consult `returns_owned_fresh`.
-    pub(in super::super) exit_retention: ExitRetention<'a>,
-    /// `FunctionId.0` of every bodiless function — a shim, or a stdlib method
-    /// compiled into `stdlib.bc`. Read with [`Self::opaque_returns`] by
-    /// `acquisition_of` to tell a shim minting a handle from a method handing
-    /// one back off its receiver.
-    pub(in super::super) native_fns: &'a HashSet<u32>,
-    /// `FunctionId.0` of every stdlib method whose body returns a receiver
-    /// field ([`axle_hir::HirProgram::stdlib_opaque_returns`]).
-    pub(in super::super) opaque_returns: &'a HashSet<u32>,
     /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
     /// by the `Call` expression's `HirNodeId`. Written by
     /// [`Self::stamp_throwing_calls`]; stamped onto the raising nodes it
@@ -430,9 +349,6 @@ pub(in super::super) struct Walker<'a> {
     /// written, never read — the stricter evidence an element store needs,
     /// because the release it emits runs mid-scope (`elements::element_reclaim`).
     pub(in super::super) element_reclaim_locals: LocalElementOwners,
-    /// The `T[]` fields whose element slots are only ever written, never read,
-    /// by the same proof one level out (`elements::element_reclaim`).
-    pub(in super::super) element_fields: &'a FieldElementOwners,
     /// Which awaited values this frame owns: those whose launch is proven to
     /// hand its result over, followed through the function's locals. A
     /// result awaited from a launch nothing proves may be an alias its real

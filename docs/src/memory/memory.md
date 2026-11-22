@@ -507,6 +507,25 @@ buffer is released at the end of its scope like any owner, or earlier with
 `new T[n]` is the heap buffer. A fixed-size array whose length is part of its
 type (`i32[4]`) is a different thing: it lives inline, with no allocation.
 
+### Arrays of arrays
+
+A `T[][]` holds buffers. When its slots are filled with fresh buffers and only
+read or written through (`grid[i][j]`, `grid[i].length`), it releases every
+inner buffer with itself:
+
+```axle
+let mut grid : f64[][] = new f64[][rows];
+for (i of 0..rows) {
+    grid[i] = new f64[cols];   // released with `grid`, no `drop` needed
+}
+grid[0][0] = 1.5;
+```
+
+If a row escapes — kept in another name, stored elsewhere, handed to a function
+that keeps it, or the whole array re-bound — the compiler cannot tell who else
+holds it, so the rows are yours to release with `drop grid[i]`. A `drop grid[i]`
+empties its slot, so it never collides with the array's own release.
+
 ### Skipping the clearing: `new unzeroed`
 
 Zeroing is what makes a buffer safe to read, and it costs a pass over memory the
@@ -582,7 +601,17 @@ the branch still releases the buffer at its scope exit. A `return` written
 `drop` releases it for the exits after. The same holds for a `drop` written in
 a `defer` or a `finally` of the block that declared the variable: an exit taken
 before the `defer` (or before the `try`) still releases it, and the exits after
-leave the release to the deferred body.
+leave the release to the deferred body. Reassigning the variable before the
+`defer`, in that same block, is fine: the reassignment releases the old value,
+and the deferred `drop` the last one.
+
+**Handing a value on, on one path only.** A local passed to an `own`
+parameter, stored into a field or an array slot, parked by a constructor
+(`new Box(a)`), put in an enum payload, or turned into a `Shared<T>` with
+`share`, on some paths only, is released by its scope on the other paths. So is
+an `own` parameter the function hands on that way, and a variable given a value
+of its own on some paths before it is handed on. The compiler records which path
+handed which value on; each value is released exactly once.
 
 **Releasing on one path: `x = null`.** A variable that may be released early
 says so in its type. A `T | null` owns what it holds while it is not null, and

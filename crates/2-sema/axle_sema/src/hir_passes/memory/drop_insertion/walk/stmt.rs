@@ -270,6 +270,7 @@ impl Walker<'_> {
                 // store has run, so the value it is replaced by reads a live
                 // buffer and a raise inside it leaves the field untouched.
                 let mut displaced_field_release = None;
+                let mut carried_flag_write = None;
                 let mut displaced_local_release = Vec::new();
                 let around = match &mut other {
                     HirStmtKind::Expression(e) => {
@@ -292,6 +293,7 @@ impl Walker<'_> {
                         self.rearm_caller_owned_store(e);
                         displaced_local_release = mem::take(&mut self.store_epilogue);
                         displaced_field_release = self.handle_field_store(e, out);
+                        carried_flag_write = self.carried_flag_after_store(e, span);
                         self.file_written_field_release(e);
                         self.reclaim_element_store(e, span, out);
                         self.around_hand_over(e, span)
@@ -309,6 +311,7 @@ impl Walker<'_> {
                 visitor::walk_stmt_rewrite(self, HirStmt::new(other, span), out);
                 out.extend(displaced_local_release);
                 out.extend(displaced_field_release);
+                out.extend(carried_flag_write);
                 out.extend(around.after);
             }
         }

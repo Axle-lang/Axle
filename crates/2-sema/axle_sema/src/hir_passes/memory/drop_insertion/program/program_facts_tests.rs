@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction,
-    HirFunctionKind, HirLValue, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, HirVariableDecl, LocalId, LocalRole, ParamId, TypeId,
+    AccessBytes, FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFieldExpr,
+    HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, HirVariableDecl, LocalId, LocalRole, ParamId, TypeId,
 };
 
 use super::ProgramFacts;
@@ -254,4 +254,26 @@ fn test_program_facts_early_table_proves_no_hand_over_of_a_taken_element() {
         !early.function_hands_over(pick),
         "the early table proves less"
     );
+}
+
+/// A stdlib function whose result is one of its arguments, whole, mints no
+/// handle, as one handing back a receiver field does not: both are left out of
+/// what a handle-typed call result is acquired from.
+#[test]
+fn test_program_facts_a_returned_argument_is_no_minted_result() {
+    const FLUENT: u32 = 3;
+    const FIELD_VIEW: u32 = 4;
+    let mut program = HirProgram::new();
+    program
+        .stdlib_returned_arguments
+        .insert(FunctionId::new(FLUENT), 0);
+    program
+        .stdlib_opaque_returns
+        .insert(FunctionId::new(FIELD_VIEW));
+    let facts = ProgramFacts::of(&program);
+    let unminted = facts
+        .tables(&program.types, &program.stdlib_handle_teardowns)
+        .unminted_returns
+        .clone();
+    assert_eq!(unminted, HashSet::from([FLUENT, FIELD_VIEW]));
 }

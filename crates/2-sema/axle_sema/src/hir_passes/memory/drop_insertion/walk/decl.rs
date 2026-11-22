@@ -37,9 +37,7 @@ use crate::hir_analyses::alloc_routing::{
 };
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
-
-/// The pass a broken-invariant diagnostic names.
-const PASS_NAME: &str = "drop_insertion";
+use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
 impl Walker<'_> {
     /// Register the scope-exit cleanup a `VariableDecl` contributes (if any)
@@ -116,16 +114,14 @@ impl Walker<'_> {
         }
 
         // A struct value whose fields own heap storage: the frame reclaims the
-        // value, so the `StackDtor` releases only the fields' buffers. Filed
-        // through the one door, so a copy of another struct comes back `Held`
-        // rather than freed twice.
+        // value, so the `StackDtor` releases only the fields' buffers — those
+        // its literal took, when it carries others (`walk::carried_fields`).
+        // Filed through the one door, so a copy of another struct comes back
+        // `Held` rather than freed twice.
         if let Some(struct_id) = self.struct_value_with_dtor(&decl) {
-            self.file_release(
-                decl.local,
-                decl.init.as_ref(),
-                ReleasePlan::StackDtor(struct_id),
-            );
+            let flags = self.file_struct_value_release(&decl, struct_id, span);
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            out.extend(flags);
             return;
         }
 
@@ -181,7 +177,7 @@ impl Walker<'_> {
         // but the inline value is a single owner: a re-bind or a projection
         // must not register a second drop of the same payload.
         if let HirType::User(enum_id) = &decl.ty {
-            if self.owning_enums.contains(enum_id) {
+            if self.tables.owning_enums.contains(enum_id) {
                 self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                 return;
@@ -193,7 +189,7 @@ impl Walker<'_> {
         // would `Box`-reconstruct and free it twice. A handle moved out (an
         // `own` param, a store, a return) is the withheld case.
         if let HirType::User(handle_id) = &decl.ty {
-            if self.handle_teardowns.contains_key(handle_id) {
+            if self.tables.handle_teardowns.contains_key(handle_id) {
                 self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                 return;
@@ -388,6 +384,7 @@ impl Walker<'_> {
             return;
         }
         let sources: Vec<LocalId> = self
+            .tables
             .exit_retention
             .locals_kept_by(init)
             .into_iter()

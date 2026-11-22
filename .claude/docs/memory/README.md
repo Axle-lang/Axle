@@ -142,7 +142,7 @@ Each point below is an invariant the memory subsystem keeps end to end.
   |---|---|
   | `HirExprKind::RefcountDec` | `HeapShared` |
   | `HirStmtKind::Free` | a dynamic `T[]` or heap object, by libc `free` |
-  | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `ValueDtor(struct)`, `FreeString`, `WeakDec`, `TraitObject(trait)`, `None`) |
+  | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `ValueDtor(struct)`, `FreeString`, `FreeBuffer`, `WeakDec`, `TraitObject(trait)`, `None`) |
   | `HirStmtKind::StringFree` | an owned string |
   | `HirStmtKind::StackDtor` | a stack-promoted class with a `drop()`; a struct local whose fields hold storage, over its address; each slot of a `T[N]` of such structs |
   | `HirStmtKind::DropOwnedObject` | dtor, then free, on an owned heap object |

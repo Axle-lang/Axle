@@ -40,9 +40,11 @@ impl Walker<'_> {
     /// 4. a store the caller-owned parameter bookkeeping may give a release to;
     /// 5. a store that supersedes a shared handle, a shared field or an owned
     ///    field, whose old value is released;
-    /// 6. a store that gives a handle away and clears it.
+    /// 6. a store into a field a struct literal carried, whose flag follows it
+    ///    (`walk::carried_fields`);
+    /// 7. a store that gives a handle away and clears it.
     ///
-    /// Each owes its release after the store's unwind snapshot, so none can be
+    /// Each owes a statement after the store's unwind snapshot, so none can be
     /// left in the block's tail.
     fn store_owes_an_epilogue(&self, store: &HirExpr) -> bool {
         self.string_accumulators.store_target(store).is_some()
@@ -52,6 +54,7 @@ impl Walker<'_> {
             || self.superseding_shared_store(store).is_some()
             || self.superseded_shared_field(store).is_some()
             || self.displaces_owned_field_value(store)
+            || self.writes_a_flagged_carried_field(store)
             || self.handle_stores.surrounds(store)
     }
 }
@@ -135,6 +138,7 @@ impl HirStmtRewrite for Walker<'_> {
             self.defuse_realiased_assigns(result);
             self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
             self.flagged_store(result, tail_span, &mut rewritten);
+            self.carry_before_block_value_store(result, tail_span, &mut rewritten);
             self.handle_block_value_field_store(result, &mut rewritten);
             // A statement block's tail is discarded, so an element store parked
             // there owes the same release the statement arm emits. A value
@@ -151,13 +155,18 @@ impl HirStmtRewrite for Walker<'_> {
         self.block_position = position;
     }
 
+    /// A store that supersedes a counted value takes a path of its own, which
+    /// still marks the doors on its spine ahead of it: a flagged name leaving
+    /// there is a door the planner counted.
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             if let Some(local) = self.superseding_shared_store(expr) {
+                out.extend(self.flag_moves_before(expr, stmt.span));
                 self.release_superseded_shared(local, stmt, out);
                 return;
             }
             if let Some(held) = self.superseded_shared_field(expr) {
+                out.extend(self.flag_moves_before(expr, stmt.span));
                 self.release_superseded_shared_field(held, stmt, out);
                 return;
             }

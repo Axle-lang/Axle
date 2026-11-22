@@ -91,8 +91,9 @@ pub(in super::super) struct ProgramFacts {
     unique_array_params: UniqueArrayParams,
     /// Functions with no body in this compilation.
     native_fns: HashSet<u32>,
-    /// Stdlib methods whose body hands back a receiver field.
-    opaque_returns: HashSet<u32>,
+    /// Stdlib functions whose result the call did not mint: a receiver field
+    /// handed back, or one of the arguments, whole.
+    unminted_returns: HashSet<u32>,
     /// Methods that answer a handle's registry index as a bare `i64`: the
     /// holder is out of reach of any name, so the scope withholds the release.
     raw_index_fns: HashSet<u32>,
@@ -138,7 +139,8 @@ impl ProgramFacts {
         let callees = CalleeVerdicts::new(
             program,
             returns_fresh::sole_owner_fids(&returns_owned_fresh),
-        );
+        )
+        .with_future_field_launches(program, ownership, &strings);
         let results = ResultProofs {
             ownership,
             strings: &strings,
@@ -198,6 +200,7 @@ impl ProgramFacts {
             returns_owned_fresh: &returns_owned_fresh,
             dispatch: &trait_dispatch,
             clean_move_ins: &clean_move_ins,
+            strings: &strings,
         });
         let element_fields = FieldElementOwners::of(
             ElementProofInputs {
@@ -226,7 +229,12 @@ impl ProgramFacts {
             owned_arrays,
             unique_array_params,
             native_fns: function_ids(&|f| f.is_native),
-            opaque_returns: program.stdlib_opaque_returns.iter().map(|f| f.0).collect(),
+            unminted_returns: program
+                .stdlib_opaque_returns
+                .iter()
+                .chain(program.stdlib_returned_arguments.keys())
+                .map(|f| f.0)
+                .collect(),
 
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.
@@ -336,7 +344,7 @@ impl ProgramFacts {
             returns_owned_fresh: &self.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,
-            opaque_returns: &self.opaque_returns,
+            unminted_returns: &self.unminted_returns,
             raw_index_fns: &self.raw_index_fns,
             declared_throws: &self.declared_throws,
             types,

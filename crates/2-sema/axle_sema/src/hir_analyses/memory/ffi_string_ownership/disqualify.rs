@@ -202,7 +202,7 @@ pub(super) fn disqualified_locals(
             }
             // A write to a candidate local through any mutation form
             // disqualifies it from FFI-string ownership.
-            if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+            if let Some(LocalId(id)) = expr.written_local() {
                 if self.candidates.contains(&id) {
                     self.out.insert(id);
                 }

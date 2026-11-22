@@ -168,18 +168,20 @@ impl CalleeReturns<'_> {
     ///
     /// A handed-over result is the caller's whatever the stamp says: the
     /// returns-fresh verdict is solved over the program as it stands here, and
-    /// a function synthesised after the stamp carries none.
+    /// a function synthesised after the stamp carries none. An `await` of a
+    /// call is that call's result ([`HirExpr::produced_by_call`]).
     pub(in crate::hir_passes) fn arguments_named_by<'e>(
         &self,
         expr: &'e HirExpr,
     ) -> Vec<&'e HirExpr> {
-        let HirExprKind::Call(call) = &expr.peel_transparent().kind else {
+        let Some(result) = expr.produced_by_call() else {
             return Vec::new();
         };
-        if self.hands_over(&call.target) {
+        if self.hands_over(&result.call.target) {
             return Vec::new();
         }
-        self.facts.arguments_named_by_result(call, &expr.ty)
+        self.facts
+            .arguments_named_by_result(result.call, result.read_at)
     }
 
     /// The local a binding initialised by `init` names a second time: `init`

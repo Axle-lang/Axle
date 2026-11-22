@@ -41,7 +41,7 @@ explained. It is not always a statement about removability. The four
 canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`) are gated
 by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit
 upstream of a verifier is that skipping them moves no diagnostic, which
-`axle_sema/tests/transform_independence.rs` holds. `param_passing`, `retention`, `result_alias`,
+`axle_sema/tests/transform_independence.rs` holds. `param_passing`, `for_of_range_end`, `retention`, `result_alias`,
 `factory_inline`, `ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
 and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
 intact for the span index, also switches off `inline_trivial`, `ctor_inline`,
@@ -51,16 +51,17 @@ list is in [`../pipeline/config.md`](../pipeline/config.md)).
 | Order | Pass | Module | Role |
 |---|---|---|---|
 | 0 | `param_passing` | `dispatch/param_passing/` | **Stamps** `HirParameter::passing` from the signature (a `mut` struct parameter is `ByAddress`) and rewrites each argument bound to such a parameter into `&place`, the shape a struct `mut self` receiver has. Mandatory and on in the LSP preset: the checks after it read the stamp and the lent address. See [`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md) |
-| 1 | `const_fold` | `numeric/const_fold.rs` | Fold pure literal arithmetic (`2 + 3` → `5`, `!true` → `false`). Declares the drop plan when a fold makes an allocation's count or fill constant |
-| 2 | `peephole` | `numeric/peephole.rs` | Expression-level rewrites: `x + 0`, `x * 1`, `x == x`, and similar. **Skipped by LSP** |
-| 3 | `abs_idiom` | `numeric/abs_idiom.rs` | Statement pair: `v = e % c; if v < 0 { v = -v; }` becomes one `abs(e % c)` call. Shares the `peephole` toggle. **Skipped by LSP** |
-| 4 | `array_idioms` | `idioms/array_idioms/` | `for i { a[i] = c }` becomes `ArrayFill`; `for i { dst[i] = src[i] }` becomes `ArrayCopy`; `a[i + d] = a[i + s]` becomes `ArrayMove`. Shares the `peephole` toggle. **Skipped by LSP** |
-| 5 | `retention` | `memory/retention.rs` | **Stamps** `HirFunction::receiver_retention`: whether each constructor keeps a copy of the object it builds. Before the two inliners, so escape analysis and the raising-constructor release read one verdict taken over the bodies as written. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#retention) |
-| 6 | `result_alias` | `memory/result_alias.rs` | **Stamps** `HirFunction::result_alias`: which argument each function's result names. Requires `retention`, whose constructor verdicts the returns-fresh proof reads; before the inliners for the same reason. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#the-result-alias) |
-| 7 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
-| 8 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site (`self` becomes the local receiver), so `escape_promote` can promote the owned children. A constructor that declares what it throws is spliced only into a container that does not escape (the call owns the release edge of one that does). See [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
-| 9 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
-| 10 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
+| 1 | `for_of_range_end` | `loops/for_of_range_end.rs` | Binds the end of a range `for-of` to an immutable `$for_range_end` local ahead of the loop (the start too, unless a literal) when a second evaluation could answer differently. Here and not in the HIR builder, because the rule reads which bindings the whole function hands the address of; after `param_passing`, whose lent `&place` arguments belong to that set. Mandatory and on in the LSP preset. See [`../checks/range-and-double-await.md`](../checks/range-and-double-await.md) |
+| 2 | `const_fold` | `numeric/const_fold.rs` | Fold pure literal arithmetic (`2 + 3` → `5`, `!true` → `false`). Declares the drop plan when a fold makes an allocation's count or fill constant |
+| 3 | `peephole` | `numeric/peephole.rs` | Expression-level rewrites: `x + 0`, `x * 1`, `x == x`, and similar. **Skipped by LSP** |
+| 4 | `abs_idiom` | `numeric/abs_idiom.rs` | Statement pair: `v = e % c; if v < 0 { v = -v; }` becomes one `abs(e % c)` call. Shares the `peephole` toggle. **Skipped by LSP** |
+| 5 | `array_idioms` | `idioms/array_idioms/` | `for i { a[i] = c }` becomes `ArrayFill`; `for i { dst[i] = src[i] }` becomes `ArrayCopy`; `a[i + d] = a[i + s]` becomes `ArrayMove`. Shares the `peephole` toggle. **Skipped by LSP** |
+| 6 | `retention` | `memory/retention.rs` | **Stamps** `HirFunction::receiver_retention`: whether each constructor keeps a copy of the object it builds. Before the two inliners, so escape analysis and the raising-constructor release read one verdict taken over the bodies as written. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#retention) |
+| 7 | `result_alias` | `memory/result_alias.rs` | **Stamps** `HirFunction::result_alias`: which argument each function's result names. Requires `retention`, whose constructor verdicts the returns-fresh proof reads; before the inliners for the same reason. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#the-result-alias) |
+| 8 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
+| 9 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site (`self` becomes the local receiver), so `escape_promote` can promote the owned children. A constructor that declares what it throws is spliced only into a container that does not escape (the call owns the release edge of one that does). See [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
+| 10 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
+| 11 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
 
 The `escape_analyse` / `escape_promote` split is deliberate. The stamp is the
 fact `drop_insertion` needs, and it runs at every level. The promotion acts on
@@ -73,7 +74,7 @@ memset / memcpy recognition.
 
 ## Interleaved with safety walkers
 
-These seven are rows of the blocking-check schedule
+These eight are rows of the blocking-check schedule
 (`hir_builder/pipeline/checks_schedule.rs`), not of the transform tables. They
 are not `TransformsToggle` fields: their check-table gate is `always`, so they
 run at every level and no caller can disable one.
@@ -81,6 +82,7 @@ run at every level and no caller can disable one.
 | Pass | Module | Position | Role |
 |---|---|---|---|
 | `payload_binder_move` | `memory/payload_binder_move.rs` | Before `ownership` | Stamps `HirLocal::binder_owns_payload` on a `match` payload binder handed to a new owner and `payload_moved_out` on its enum scrutinee, so the ownership check, `drop_insertion` and the match lowering agree on one releaser. See [`../analyses/lowering-stamps.md`](../analyses/lowering-stamps.md#a-match-payload-binder-that-owns-the-payload). |
+| `rebound_shared_params` | `memory/rebound_shared_params.rs` | After `ownership`, before `param_rc_convention` | Moves a `Shared<T>` parameter the body stores into onto an entry binding (`let mut s = s;`), retargeting every read, store and closure capture, so the alias increment, the displaced-count release and the scope-exit release a local gets reach it. The binding's copy is a capture, so `param_rc_convention` keeps the parameter `Consumes`. Native, async, carried and unreached bodies are left alone. See [`shared-refcount.md`](../../memory/tiers/shared-refcount.md#a-parameter-the-callee-stores-into). |
 | `param_rc_convention` | `memory/param_rc_convention.rs` | After `ownership`, before `refcount_balance` | Stamps the per-parameter `Shared<T>` calling convention (`Consumes` by default, `Borrows` where proven). `refcount_balance` reads it to skip the co-ownership `RefcountInc` of a `Borrows` slot. |
 | `local_nullability` | `nullability/local_nullability.rs` | After `ownership`, before `refcount_balance` | Stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. It runs before `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard. See [`local-nullability.md`](local-nullability.md). |
 | `refcount_balance` | `memory/refcount_balance.rs` | After `ownership::check`, before `drop_insertion` | Inserts `RefcountInc` at every alias site of a `HeapShared` binding: `let q = p`, `q = p`, a co-owning store into a field or element, an `EnumCtor` payload, a struct literal field, and a `return` of a parameter or projection. A returned local moves its own count. A plain call argument is a borrow and gets none. Pairs with the per-scope `RefcountDec` that `drop_insertion` emits. Alias sites inside a value-position block are reached through `visitor::rewrite_value_blocks`. |
@@ -117,9 +119,11 @@ exhausts the stack, so it runs at `-O0` too.
 
 Per-row constraints beyond the table:
 
-- Pre-check: `escape_analyse` requires `ctor_inline` (a verdict taken before the
-  constructor's stores are spliced in is about another program), `escape_promote`
-  requires `escape_analyse`.
+- Pre-check: `for_of_range_end` requires `param_passing` (the address-taken
+  set it reads holds the `&place` arguments that pass lends), `escape_analyse`
+  requires `ctor_inline` (a verdict taken before the constructor's stores are
+  spliced in is about another program), `escape_promote` requires
+  `escape_analyse`.
 - Post-check: `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`;
   `peephole_cleanup` requires `const_fold_cleanup`; `licm` requires
   `peephole_cleanup`; `cse` requires `licm`; `dce` requires `licm` and `cse`;
@@ -151,17 +155,21 @@ read would make a diagnostic depend on the optimisation level. The escape
 *fact* is a separate row (`escape_analyse`) that stamps `AllocEscape` and
 rewrites nothing.
 
+`for_of_range_end` precedes them for another reason: it narrows nothing, it
+fixes what a loop means. Every check, and every row after it, must judge the
+loop the program runs, with its end read once.
+
 ```text
   pre-check transforms          blocking checks (safety walkers)         post-check transforms
   only NARROW value shapes  ──▶ decide on what the user actually  ──▶    may surface new shapes
   the walkers analyse against   wrote: ownership / exception /            the walkers never saw
                                 flow / ... (checks_schedule.rs)
         │                               │                                       │
-   const_fold, peephole,          ownership::check (E0281...),           inline_trivial (substitutes
-   abs_idiom, array_idioms,       own_arg_temps, param_rc_convention,    a callee body, may expose
-   factory_inline, ctor_inline,   refcount_balance, drop_insertion,      consume/borrow the Call hid),
-   escape_analyse, escape_promote exception_check, ...                   self_tail_call, licm, cse, dce,
-                                                                         branch_outline, unzeroed_alloc,
+   for_of_range_end,              ownership::check (E0281...),           inline_trivial (substitutes
+   const_fold, peephole,          own_arg_temps, param_rc_convention,    a callee body, may expose
+   abs_idiom, array_idioms,       refcount_balance, drop_insertion,      consume/borrow the Call hid),
+   factory_inline, ctor_inline,   exception_check, ...                   self_tail_call, licm, cse, dce,
+   escape_analyse, escape_promote                                        branch_outline, unzeroed_alloc,
                                                                          monotonic_break, auto_vectorize,
                                                                          gather_prefetch, strength_reduce,
                                                                          ptr_offset, slot_class

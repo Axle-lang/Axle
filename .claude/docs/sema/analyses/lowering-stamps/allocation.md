@@ -322,10 +322,12 @@ release it.
 
 The address of a place inside the receiver is lent the same way: `self.spot.root()`
 on a struct field hands the method `&self.spot`, a pointer into the object, exactly
-as `self.fill(i)` hands it `self`. Only this walk clears that address; `nocapture`
-and the `drop_insertion` hand-off set still count it as taken
-(`CapturePolicy::lent_place_address`: `LentPlaceAddress::CountsAsTaken` for them,
-`IsRead` for this walk).
+as `self.fill(i)` hands it `self`. This walk clears that address when it is lent to a
+call; `nocapture` still counts it as taken (`CapturePolicy::lent_place_address`:
+`LentPlaceAddress::CountsAsTaken` there, `IsRead` for this walk). The
+`drop_insertion` hand-off set reads every interior address as its place, wherever it
+goes (`CapturePolicy::interior_address`, in
+[`abi.md`](abi.md#param_ref_attrs)).
 
 The value half asks about the object's address, not about storage its fields own,
 which is why it is not `lends_arg`'s question:
@@ -378,7 +380,7 @@ result that escapes escapes the receiver.
 | Verdict | When | What a caller reads |
 |---|---|---|
 | `NoInput` | the returns-fresh proof says the caller owns the result alone, or the result carries no storage; any other native, whose result the stdlib contract makes fresh | no argument |
-| `Input { index }` | every return path is the receiver or one borrowed parameter, whole, or a call whose verdict maps to it | that argument: the binding is its second name |
+| `Input { index }` | every return path is the receiver or one borrowed parameter, whole, or a call whose verdict maps to it; a bodiless stdlib function whose body the stdlib build solved as handing that argument back (`stdlib_returned_arguments`) | that argument: the binding is its second name |
 | `AnyInput` | a body the solve read and could not narrow (a returned field, two parameters on two paths); a native the stdlib declares as returning a field of its receiver (`stdlib_opaque_returns`) | every argument holding a pointer |
 | `Unread` | a body no stamp reached: an `async` machine, a function synthesised after the stamp | every argument holding a pointer, as `AnyInput` |
 
@@ -387,14 +389,41 @@ ownership kernel's `ResultAliasTable` solves them over the call graph, from `Any
 down, so every round is a sound answer. A `string` result is left to the
 string-ownership passes, and a strong-refcounted one carries its own count.
 
+A stdlib function reaches a program bodiless, so its verdict comes from the build that
+compiled it, on `HirFunctionExport::returned_argument`:
+
+| The stdlib function | What the export carries | What the consumer states to the solve |
+|---|---|---|
+| an Axle body the build solved as `Input` (`StringBuilder::append` and the `ProcessBuilder` setters are `return self`) | that position | `Input { index }` |
+| a native, whose Rust body the build cannot read | nothing | the fresh reading above (`NoInput`, or `AnyInput` for `stdlib_opaque_returns`) |
+| any other | nothing | the fresh reading above |
+
+So a stdlib method that hands its receiver back is written as an Axle body, never as a
+native returning the receiver: a handle class edits itself through a `void` native the
+body calls, then `return self` (`ProcessBuilder::addArg` over `__addArg`).
+
+`stdlib_class` files the position on `HirProgram::stdlib_returned_arguments`, which
+`result_alias`, `ResultSources` and the owned-string producers read. Without it, a
+binding of a fluent call is a second owner: `let c = b.addArg(x);` would release the
+builder's handle twice, and `return sb.append(x)` would keep `sb` in the frame it
+escapes.
+
+A precise verdict is followed down a chain (`OwnershipFacts::arguments_named_by_result`):
+`b.setEnv(k, v).setDirectory(d)` names `b`, so the binding joins `b` rather than the
+unnamed inner call. A call in the chain that is anything less than one argument whole
+stops it.
+
 `OwnershipFacts::result_alias` answers per call target, so every reader gets the same
 verdict for one call. A function value (`Indirect`) is `AnyInput`, since it may be any
 function. A constructor, a builtin and an extern (`Import`) are `NoInput`: they
 allocate, compute or return a raw address, and run no body that hands back a view.
 Naming too many arguments costs a tier or a leak, and naming too few frees one value
 twice, so every unknown answers on the leak side. Guarded by the door's tests
-(`axle_hir_facts` `ownership/retention/aliases/tests.rs`) and by
-`test_result_alias_native_declared_borrowed_any_input`.
+(`axle_hir_facts` `ownership/retention/aliases/tests.rs`), by
+`test_result_alias_native_declared_borrowed_any_input` and
+`test_result_alias_native_declared_returning_its_receiver_names_input_zero`, and end to
+end by `tests/samples/compile_pass/stdlib/process_builder_chain_bound_to_a_name_closes_once.axle`
+and `tests/samples/compile_pass/stdlib/text/string_builder_returned_through_append_outlives_its_frame.axle`.
 
 | Reader | Behaviour |
 |---|---|

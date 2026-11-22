@@ -58,7 +58,7 @@ const UNBALANCED_MARKER: &str = "// ALLOC_UNBALANCED:";
 /// The inventory of known leaks, as a number that only goes down: a change
 /// that fixes a family lowers it by the samples it unmarks, and a change that
 /// needs to raise it is adding a leak to the corpus and has to say so here.
-const UNBALANCED_CEILING: usize = 54;
+const UNBALANCED_CEILING: usize = 48;
 
 /// A floor on how many samples the sweep must count an allocation in.
 ///

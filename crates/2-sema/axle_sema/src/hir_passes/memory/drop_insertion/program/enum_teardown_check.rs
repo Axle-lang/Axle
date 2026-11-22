@@ -25,7 +25,7 @@ use crate::hir_builder::synth_dtor::enum_teardown::{proven_teardowns, prune, Tea
 use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
-use crate::hir_passes::memory::drop_insertion::walk::site_decision::PASS_NAME;
+use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
 /// What a diagnostic calls a field index its holder does not declare.
 const UNNAMED_FIELD: &str = "<undeclared field>";

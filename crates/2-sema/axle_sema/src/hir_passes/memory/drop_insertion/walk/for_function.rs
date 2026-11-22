@@ -26,6 +26,7 @@ use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 
 use axle_sema_kernel::ownership::ExitFrames;
 
+use super::carried_fields::NamedFieldStores;
 use super::walker::{BlockPosition, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
@@ -47,6 +48,7 @@ use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAli
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
@@ -96,11 +98,12 @@ impl<'a> Walker<'a> {
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
         let rebound_locals = f.body.binding_writes().locals;
-        let call_moves = tables.call_moves();
+        let _call_moves = tables.call_moves();
         let MovedLocals {
             all: mut moved_out,
             rebindable: rebindable_moves,
             flaggable: mut flaggable_moves,
+            doors: door_counts,
         } = tables.moved_locals(f, &rebound_locals);
         let taken_along = withheld_through_results(&f.body, tables.callee_returns(), &moved_out);
         moved_out.extend(taken_along.withheld);
@@ -124,7 +127,8 @@ impl<'a> Walker<'a> {
         let drop_flags = DropFlags::planned(
             f,
             FlagInputs {
-                calls: call_moves,
+                doors: tables.departure_doors(),
+                door_counts: &door_counts,
                 results: tables.callee_returns(),
                 departures: Departures {
                     all: &moved_out,
@@ -200,6 +204,7 @@ impl<'a> Walker<'a> {
         let sole_use_temps = tables.sole_use_temps(f);
         let departures = BodyDepartures::of(f, tables.position_facts(), &sole_use_temps);
         Walker {
+            tables,
             ids,
             exits: ExitFrames::new(),
             block_position: BlockPosition::of_body(f),
@@ -221,15 +226,10 @@ impl<'a> Walker<'a> {
             shared_roots,
             ruled_out: HashSet::new(),
             unwind_sets: HashMap::new(),
-            declared_throws: tables.declared_throws,
-            types: tables.types,
-            trait_ids: tables.trait_ids,
-            handle_classes: tables.handle_classes,
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
             hand_released: HashMap::new(),
             dropped_by_hand,
-            call_moves,
             rebindable_moves,
             drop_flags,
             departures,
@@ -240,18 +240,13 @@ impl<'a> Walker<'a> {
             store_epilogue: Vec::new(),
             borrow_aliases,
             field_aliases: HashMap::new(),
-            field_plan: tables.field_plan,
             field_stores: FieldStoreRule::for_function(f),
             written_fields: WrittenFields::of(f),
-            handle_teardowns: tables.handle_teardowns,
             abandoned_futures,
             in_async_body: f.is_async,
             handle_stores,
-            destructors: tables.destructors,
             index_only: IndexOnlyLocals::of(&f.body),
             rebound_locals,
-            owning_enums: tables.owning_enums,
-            struct_values: tables.struct_values,
             sole_use_temps,
 
             // Seeded past every existing id so a hoisted return temp (the
@@ -259,12 +254,6 @@ impl<'a> Walker<'a> {
             // body already uses.
             minter: LocalMinter::for_function(f),
             releases: withheld_ledger(f, &released_by_name),
-            returns_owned_fresh: tables.returns_owned_fresh,
-            trait_dispatch: tables.trait_dispatch,
-            returns_owned_closure: tables.returns_owned_closure,
-            exit_retention: retention,
-            native_fns: tables.native_fns,
-            opaque_returns: tables.opaque_returns,
             unwind_stamps,
             reclaim_locals,
             reclaim_after_tasks,
@@ -280,10 +269,10 @@ impl<'a> Walker<'a> {
             sole_object_owners,
             sole_object_params,
             element_reclaim_locals,
-            element_fields: tables.element_fields,
             awaited,
             moved_out,
-            value_destructors: tables.value_destructors,
+            named_field_stores: NamedFieldStores::of(&f.body),
+            taken_fields: TakenFields::of(f, tables.types),
         }
     }
 }

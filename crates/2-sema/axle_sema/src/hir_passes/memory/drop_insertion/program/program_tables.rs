@@ -23,9 +23,8 @@ use super::closure_env::ClosureEnvDrop;
 use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
-use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
-    collect_moved_out, MovedLocals, TeardownFacts,
-};
+use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
+use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{self, MovedLocals};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
@@ -82,9 +81,11 @@ pub(in super::super) struct ProgramTables<'a> {
     /// The program's type table, for the `base` chain that says which `catch`
     /// clause receives which raised class (`unwind::unwind_reach`).
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
-    /// `FunctionId.0` of every stdlib method whose body hands back a receiver
-    /// field ([`axle_hir::HirProgram::stdlib_opaque_returns`]).
-    pub(in super::super) opaque_returns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every stdlib function whose result the call did not
+    /// mint: a receiver field it hands back
+    /// ([`axle_hir::HirProgram::stdlib_opaque_returns`]), or an argument whole
+    /// ([`axle_hir::HirProgram::stdlib_returned_arguments`]).
+    pub(in super::super) unminted_returns: &'a HashSet<u32>,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
     /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
@@ -101,6 +102,14 @@ impl<'a> ProgramTables<'a> {
             facts: self.exit_retention.facts,
             results: self.results,
             handle_classes: self.handle_teardowns,
+        }
+    }
+
+    /// The doors a drop flag is planned and marked from, under these tables.
+    pub(in super::super) fn departure_doors(&self) -> DepartureDoors<'a> {
+        DepartureDoors {
+            calls: self.call_moves(),
+            destructors: self.destructors,
         }
     }
 
@@ -133,10 +142,6 @@ impl<'a> ProgramTables<'a> {
         f: &HirFunction,
         rebound_locals: &HashSet<LocalId>,
     ) -> MovedLocals {
-        let teardown = TeardownFacts {
-            destructors: self.destructors,
-            rebound_locals,
-        };
-        collect_moved_out(&f.body, self.call_moves(), teardown)
+        moved_out::collect_moved_out(&f.body, self.departure_doors(), rebound_locals)
     }
 }

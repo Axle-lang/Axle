@@ -176,6 +176,13 @@ impl StatementWriter<'_> {
                             id.0
                         );
                     }
+                    ArrayElementCleanup::FreeBuffer => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [free_buffer];",
+                            expr_to_str(self.program, ptr)
+                        );
+                    }
                 }
             }
             HirStmtKind::ReclaimSlot { place, cleanup } => {
@@ -188,6 +195,7 @@ impl StatementWriter<'_> {
                     ArrayElementCleanup::WeakDec => "weak_dec",
                     ArrayElementCleanup::TraitObject(_) => "trait_object",
                     ArrayElementCleanup::ValueDtor(_) => "value_dtor",
+                    ArrayElementCleanup::FreeBuffer => "free_buffer",
                 };
                 let _ = writeln!(
                     self.out,

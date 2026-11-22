@@ -13,7 +13,8 @@
 //! closure literal, an awaited result whose launch is proven to hand it over);
 //! a call proven to hand back solely-owned storage (the `returns_fresh`
 //! verdict, or a native minting a stdlib handle no shim can hand back
-//! borrowed — `stdlib_opaque_returns`); an `own` parameter's entry binding.
+//! borrowed and did not hand back an argument — `stdlib_opaque_returns`,
+//! `stdlib_returned_arguments`); an `own` parameter's entry binding.
 //!
 //! A projection out of a container is **held** — the container releases it,
 //! a name here claims it only to say so.
@@ -70,9 +71,9 @@ impl Walker<'_> {
         LiteralSources {
             temps: &self.sole_use_temps,
             callees: CalleeReturns {
-                facts: self.exit_retention.facts,
-                proven: self.returns_owned_fresh,
-                dispatch: self.trait_dispatch,
+                facts: self.tables.exit_retention.facts,
+                proven: self.tables.returns_owned_fresh,
+                dispatch: self.tables.trait_dispatch,
             },
         }
     }
@@ -190,10 +191,12 @@ impl Walker<'_> {
     }
 
     /// `true` when `target` is a bodiless shim handing back a stdlib handle
-    /// class — a registry index the runtime minted for this call. A shim
-    /// cannot hand back a borrowed handle; an Axle-bodied stdlib method that
-    /// returns one of its receiver's fields is what `stdlib_opaque_returns`
-    /// names, and is excluded.
+    /// class — a registry index the runtime minted for this call. A stdlib
+    /// function whose result it did not mint is excluded: one returning a
+    /// field of its receiver (`stdlib_opaque_returns`), and one returning an
+    /// argument whole, a fluent setter's receiver (`stdlib_returned_arguments`),
+    /// the fact the result-alias reading of the same call states. Counting
+    /// either as minted would give a handle already owned a second releaser.
     ///
     /// Asked of the **call's** type, which is where a class return carries its
     /// `own` wrapper: `srv.accept() : Socket` reaches here as `own Socket`
@@ -203,14 +206,16 @@ impl Walker<'_> {
         let Some(id) = ty.sole_owned_class_id() else {
             return false;
         };
-        if !self.handle_teardowns.contains_key(&id) {
+        if !self.tables.handle_teardowns.contains_key(&id) {
             return false;
         }
-        self.exit_retention
+        self.tables
+            .exit_retention
             .facts
             .resolve(target)
             .is_some_and(|fid| {
-                self.native_fns.contains(&fid) && !self.opaque_returns.contains(&fid)
+                self.tables.native_fns.contains(&fid)
+                    && !self.tables.unminted_returns.contains(&fid)
             })
     }
 }

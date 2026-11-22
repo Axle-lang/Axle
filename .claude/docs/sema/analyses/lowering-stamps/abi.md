@@ -125,6 +125,26 @@ constructor writes its fields through. The walk therefore captures the
 receiver on the statement itself: the fact is that the pointer reaches a
 callee.
 
+**An interior address.** `&p.f` and `&p[i]` capture `p` under the default
+policy: nothing at the node bounds what the receiver of the pointer does with
+it, and `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on
+that answer. One consumer relaxes it. `drop_insertion`'s hand-off set
+(`own_params::captured_by_body`) sets `CapturePolicy::interior_address` to
+`InteriorAddress::FollowedByTheLedger`, under which the address is a read of
+its place, wherever it goes.
+
+The proof is the consumer's. A parameter the walk leaves clean is named through
+an entry binding, so the pointer is an alias of that binding exactly as a
+local's element address is, and the exit releases follow it:
+
+| The pointer | The `own` parameter |
+|---|---|
+| read before the exit (`return *q`) | released after the read |
+| handed out (`return base`, a call whose value may name it) | kept: never released, a leak |
+| stored into a field or an element (`h.p = &xs[0]`) | released at the exit; the stored pointer dangles, as for a local |
+
+`&p`, the address of the parameter's own slot, is taken under every policy.
+
 ## `load_abi_attrs`
 
 Stamps the `!nonnull` and `!dereferenceable` facts for loads. Two load paths

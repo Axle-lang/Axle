@@ -207,7 +207,7 @@ impl HirVisit for Scan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(local) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+        if let Some(local) = expr.written_local() {
             self.usage_of(local).writes += 1;
         }
         if let HirExprKind::Local(local) = &expr.kind {

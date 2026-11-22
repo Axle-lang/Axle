@@ -86,7 +86,15 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
+/// Who holds a call argument once the call returns: the door the escape walk
+/// reads too, so the verdict it stamps and the release filed here agree.
+pub(in crate::hir_passes::memory) use bindings::call_moves::CallMoves;
 /// The pass entry point: insert every scope-exit cleanup this program owes.
 pub use driver::run;
+
+/// The pass's name: its row in the check schedule, and the pass a
+/// broken-invariant diagnostic of it names.
+pub(crate) const PASS_NAME: &str = "drop_insertion";
+pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
 /// The callee verdicts the destructor synthesis reads before this pass runs.
 pub(crate) use program::callee_returns::{CalleeReturns, ProgramCallees};

@@ -106,7 +106,7 @@ impl Walker<'_> {
     /// the local still names what it was bound to: a rebound or container-elided
     /// local would run it over storage another declaration made.
     fn stack_branch_plan(&self, decl: &HirVariableDecl, class: TypeId) -> Option<ReleasePlan> {
-        let owes_destructor = self.destructors.contains(&class)
+        let owes_destructor = self.tables.destructors.contains(&class)
             && !self.rebound_locals.contains(&decl.local)
             && !self.dtor_elided_containers.contains(&decl.local);
         owes_destructor.then_some(ReleasePlan::StackDtor(class))

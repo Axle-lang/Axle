@@ -70,6 +70,12 @@ hands its result over, or an `own` parameter the body names exactly once (the ca
 gave it up, and a second mention would be a second holder; `fields/own_param_moves.rs`).
 Any doubt leaks, and nothing is double-freed.
 
+A struct literal writes its fields too. A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
+holds a value its own name keeps releasing, so the literal disqualifies it: a later `two.b = V` releases nothing it
+displaces. Which fields a literal carries is `reclaim::LiteralTakeover`, asked with the temps the release side asks
+the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
+write never becomes a candidate.
+
 ### A field holding an enum
 
 An enum field whose payload owns a resource (`enum Slot { Empty, Full(Node) }`) is a
@@ -132,7 +138,9 @@ both gathered by the field walk:
   (a call that names no body, a function value or lambda, a launch, a suspension,
   a `synchronized` body, an address taken, a `super` call, a constructor the site
   does not resolve, a method call on a class some other class extends). A callee
-  that is a native shim stores no Axle field.
+  that is a native shim that returns stores no Axle field; one declared
+  `@wait(parks)` counts as a store of every field, since the task it parks lets
+  another one store while the view is held.
 
 A held view whose function reaches no store of the field leaves it eligible, so
 the displaced buffer is released; any doubt keeps the field disqualified and the
@@ -161,7 +169,7 @@ buffer is then overwritten), and no pass tracks a move at element granularity.
 
 - When the field's element cleanup would release a slot the move already handed on
   (`ArrayElementCleanup::releases_a_moved_element`: `FreeString`, `DtorThenFree`,
-  `TraitObject`, `ValueDtor`, and `WeakDec`, whose move has no matching increment), the reclaim
+  `TraitObject`, `ValueDtor`, `FreeBuffer`, and `WeakDec`, whose move has no matching increment), the reclaim
   asks `elements::element_reclaim::FieldElementOwners::never_read` — the same
   written-never-read scan `element_reclaim` uses.
 - A field whose slots nothing reads anywhere in the program keeps the walk.

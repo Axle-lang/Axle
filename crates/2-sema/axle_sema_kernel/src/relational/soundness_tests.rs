@@ -6,6 +6,10 @@
 //! program can reach; one valuation too few lets a consumer drop a bounds
 //! check that was protecting a real access, and nothing goes red.
 //!
+//! A bound a query answers is judged twice: against the valuations, and, since
+//! the window holds no model that reaches a bound past three (or past six
+//! between two keys), against the exact shortest path of the store.
+//!
 //! So every primitive is confronted with the valuations themselves: thousands
 //! of stores drawn from a fixed-seed generator, over four keys whose values
 //! range over a small window, each result checked against every valuation it
@@ -160,9 +164,10 @@ fn with(v: &Valuation, key: u32, value: i128) -> Valuation {
     out
 }
 
-/// Whether the edges hold a cycle of negative weight: an exact
-/// Floyd–Warshall over the four keys, independent of the hop budget.
-fn has_negative_cycle(d: &Dbc) -> bool {
+/// Every shortest path between two keys: an exact Floyd–Warshall over the four
+/// keys, independent of the hop budget. `dist[lo][hi]` bounds `hi − lo`, and
+/// [`POS_INF`] means no path connects them.
+fn shortest_paths(d: &Dbc) -> [[i128; KEYS]; KEYS] {
     let mut dist = [[POS_INF; KEYS]; KEYS];
     for (i, row) in dist.iter_mut().enumerate() {
         row[i] = 0;
@@ -181,7 +186,33 @@ fn has_negative_cycle(d: &Dbc) -> bool {
             }
         }
     }
+    dist
+}
+
+/// Whether the edges hold a cycle of negative weight.
+fn has_negative_cycle(d: &Dbc) -> bool {
+    let dist = shortest_paths(d);
     (0..KEYS).any(|i| dist[i][i] < 0)
+}
+
+/// The tightest bound `d` entails on `hi − lo`, [`POS_INF`] when it entails
+/// none, and `None` when `d` is contradictory (a bound is then arbitrary). A
+/// difference store over the integers is satisfiable exactly when it holds no
+/// negative cycle, and the shortest path is attained by a model, so this is
+/// the exact answer the enumeration of models only approximates inside its
+/// window.
+fn exact_bound(d: &Dbc, hi: u32, lo: u32) -> Option<i128> {
+    let dist = shortest_paths(d);
+    match (0..KEYS).any(|i| dist[i][i] < 0) {
+        true => None,
+        false => Some(dist[lo as usize][hi as usize]),
+    }
+}
+
+/// Whether `answer` as a bound on `hi − lo` undercuts what `d` entails: some
+/// model reaches `exact_bound`, so a smaller answer is false of it.
+fn is_too_tight(d: &Dbc, hi: u32, lo: u32, answer: i128) -> bool {
+    exact_bound(d, hi, lo).is_some_and(|exact| answer < exact)
 }
 
 /// Run `check` over [`STORES`] random stores.
@@ -207,6 +238,10 @@ fn test_query_diff_bounds_every_model_under_every_budget() {
             for lo in 0..KEYS as u32 {
                 for hops in SHORT_HOPS {
                     let q = query_diff(d, hi, lo, hops);
+                    assert!(
+                        !is_too_tight(d, hi, lo, q),
+                        "{d:?}: {hi} - {lo} <= {q} undercuts the shortest path at {hops} hops"
+                    );
                     for v in &admitted {
                         assert!(
                             v[hi as usize] - v[lo as usize] <= q,
@@ -228,6 +263,7 @@ fn test_query_diff_bound_proves_only_what_every_model_keeps() {
             for lo in 0..KEYS as u32 {
                 match query_diff_bound(d, hi, lo, HOPS) {
                     DiffBound::Proven(c) => {
+                        assert!(!is_too_tight(d, hi, lo, c), "{d:?}: {hi} - {lo} <= {c}");
                         for v in &admitted {
                             assert!(v[hi as usize] - v[lo as usize] <= c, "{d:?} {v:?}");
                         }
@@ -241,6 +277,79 @@ fn test_query_diff_bound_proves_only_what_every_model_keeps() {
             }
         }
     });
+}
+
+/// The bound a query proves on `hi − lo`, between two tracked keys or between
+/// a key and κ0, reaches the shortest path however far from zero that is: the
+/// window of the enumeration cannot hide an answer that is too tight.
+#[test]
+fn test_query_diff_never_undercuts_the_shortest_path() {
+    let mut beyond_the_window = 0;
+    for_each_store(|_, d| {
+        for hi in 0..KEYS as u32 {
+            for lo in 0..KEYS as u32 {
+                let Some(exact) = exact_bound(d, hi, lo) else {
+                    continue;
+                };
+                if exact != POS_INF && exact.abs() > WINDOW {
+                    beyond_the_window += 1;
+                }
+                for hops in SHORT_HOPS {
+                    let q = query_diff(d, hi, lo, hops);
+                    assert!(q >= exact, "{d:?}: {hi} - {lo} <= {q}, entailed {exact}");
+                }
+                if let DiffBound::Proven(c) = query_diff_bound(d, hi, lo, HOPS) {
+                    assert!(
+                        c >= exact,
+                        "{d:?}: {hi} - {lo} proven {c}, entailed {exact}"
+                    );
+                }
+            }
+        }
+    });
+    assert!(
+        beyond_the_window > 0,
+        "no sampled bound lies past the enumeration window"
+    );
+}
+
+/// A single edge past the window: the answer 3 for `v1 − κ0 ≤ 4` is false, and
+/// no model inside the window can say so.
+#[test]
+fn test_query_diff_keeps_a_bound_past_the_window() {
+    const EDGE_BOUND: i128 = 4;
+    let mut d = Dbc::new();
+    tighten(&mut d, DiffKey::new(1, 0), EDGE_BOUND);
+    const { assert!(EDGE_BOUND > WINDOW) };
+    assert!(models(&d).iter().all(|v| v[1] - v[0] < EDGE_BOUND));
+    assert!(is_too_tight(&d, 1, 0, EDGE_BOUND - 1));
+    assert!(query_diff(&d, 1, 0, HOPS) >= EDGE_BOUND);
+}
+
+/// The property is not vacuous: a store whose true bound is 5, across two
+/// edges, is answered soundly by the engine and caught when the answer is
+/// weakened by one.
+#[test]
+fn test_is_too_tight_catches_an_answer_weakened_by_one() {
+    const FIRST: i128 = 2;
+    const SECOND: i128 = 3;
+    const CHAINED: i128 = FIRST + SECOND;
+    let mut d = Dbc::new();
+    tighten(&mut d, DiffKey::new(1, 0), FIRST);
+    tighten(&mut d, DiffKey::new(2, 1), SECOND);
+    assert_eq!(exact_bound(&d, 2, 0), Some(CHAINED));
+    let answer = query_diff(&d, 2, 0, HOPS);
+    assert!(
+        !is_too_tight(&d, 2, 0, answer),
+        "the engine answered {answer}"
+    );
+    assert!(is_too_tight(&d, 2, 0, answer.min(CHAINED) - 1));
+    assert!(is_too_tight(&d, 2, 0, CHAINED - 1));
+    assert!(!is_too_tight(&d, 2, 0, CHAINED));
+    let mut contradictory = d.clone();
+    tighten(&mut contradictory, DiffKey::new(0, 2), -CHAINED - 1);
+    assert_eq!(exact_bound(&contradictory, 2, 0), None);
+    assert!(!is_too_tight(&contradictory, 2, 0, i128::MIN));
 }
 
 /// The contradiction test never fires on a store with a model.

@@ -25,7 +25,7 @@ impl Walker<'_> {
         &self,
         ty: &HirType,
     ) -> Option<InlineValueElements> {
-        InlineValueElements::of(ty, self.destructors, self.types)
+        InlineValueElements::of(ty, self.tables.destructors, self.tables.types)
     }
 
     /// One statement running every slot's destructor, first slot first.

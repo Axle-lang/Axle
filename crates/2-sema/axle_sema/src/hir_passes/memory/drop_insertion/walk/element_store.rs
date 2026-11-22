@@ -45,7 +45,8 @@ use axle_diagnostics::Span;
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     refresh_subtree_ids, AccessBytes, ArrayElementCleanup, ElementOwnership, HirExpr, HirExprKind,
-    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder, TypeId,
+    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder,
+    SlotOwnership, TypeId,
 };
 use axle_sema_kernel::ownership::decide::LeakReason;
 
@@ -91,7 +92,9 @@ impl Walker<'_> {
         // A `dyn Trait[]` needs the array's own dispatch; a `Shared<U>[]` slot
         // owes a decrement, which is the balance of the count its store took.
         // The stored value's type is the fallback when the receiver spells no
-        // element.
+        // element. The evidence granted here names the shape only: the reclaim
+        // proof below is what licenses the release, for an inner buffer as for
+        // an object.
         let slot_ty = slot_element_type(&receiver.ty)
             .cloned()
             .unwrap_or_else(|| value_ty.clone());
@@ -100,12 +103,15 @@ impl Walker<'_> {
             None => ArrayElementCleanup::classify_with_facts(
                 &slot_ty,
                 ElementClassFacts {
-                    has_dtor: |class| self.destructors.contains(&class),
-                    is_trait: |id| self.trait_ids.contains(&id),
+                    has_dtor: |class| self.tables.destructors.contains(&class),
+                    is_trait: |id| self.tables.trait_ids.contains(&id),
                     is_heap_class: |id| self.is_heap_class(id),
-                    is_struct_value: |id| self.struct_values.contains(&id),
+                    is_struct_value: |id| self.tables.struct_values.contains(&id),
                 },
-                ElementOwnership::owns_objects(),
+                ElementOwnership {
+                    buffers: SlotOwnership::Owned,
+                    ..ElementOwnership::owns_objects()
+                },
             ),
         };
         if !matches!(
@@ -115,6 +121,7 @@ impl Walker<'_> {
                 | ArrayElementCleanup::RefcountDec(..)
                 | ArrayElementCleanup::WeakDec
                 | ArrayElementCleanup::ValueDtor(_)
+                | ArrayElementCleanup::FreeBuffer
         ) {
             // The per-slot walk has no release for this element kind.
             return self.leave_displaced_element(store_site, LeakReason::DisplacedOwnerUnproven);
@@ -180,14 +187,17 @@ impl Walker<'_> {
     fn slot_trait_id(&self, receiver: &HirExpr) -> Option<TypeId> {
         slot_element_type(&receiver.ty)
             .and_then(HirType::peel_class_id)
-            .filter(|id| self.trait_ids.contains(id))
+            .filter(|id| self.tables.trait_ids.contains(id))
     }
 
     /// `true` when the reclaim proof cleared the array place `receiver` names.
     fn element_place_owned(&self, receiver: &HirExpr) -> bool {
         match &receiver.peel_transparent().kind {
             HirExprKind::Local(id) => self.element_reclaim_locals.owns(*id),
-            HirExprKind::Field(field) => self.element_fields.owns_field(field.origin, field.index),
+            HirExprKind::Field(field) => self
+                .tables
+                .element_fields
+                .owns_field(field.origin, field.index),
             _ => false,
         }
     }

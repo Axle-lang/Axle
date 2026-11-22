@@ -264,12 +264,13 @@ impl Walker<'_> {
     /// Whether the block's value must run before its frame's exit entries:
     /// a `defer` may reach anything; a `Unit` value costs no temp and may read
     /// a raw address into a freed buffer; any value may read a released
-    /// binding; a scalar may read one through a borrow alias.
+    /// binding, directly or through a borrow alias of its owner (the read set
+    /// is closed as `reads_freeable_owning_binding` closes it for a `return`).
     fn tail_must_run_first(&self, block: &HirBlock) -> bool {
         let (Some(result), Some(frame)) = (&block.result, self.exits.innermost_entries()) else {
             return false;
         };
-        let read = self.reads_through(result);
+        let read = self.held_with(self.reads_through(result));
         let reads_something = !read.is_empty();
         let released: Vec<LocalId> = frame
             .iter()

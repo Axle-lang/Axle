@@ -65,7 +65,7 @@ impl ExitRetention<'_> {
 impl Walker<'_> {
     /// `seed` closed over the owners its names point into
     /// (`bindings::borrow_alias`).
-    fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
+    pub(super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
         self.borrow_aliases.close(&mut seed);
         seed
     }
@@ -73,7 +73,7 @@ impl Walker<'_> {
     /// The bindings an exit handing out `value` must not release: the ones the
     /// value may name storage of.
     pub(in super::super) fn kept_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
-        self.held_with(self.exit_retention.locals_kept_by(value))
+        self.held_with(self.tables.exit_retention.locals_kept_by(value))
     }
 
     /// The bindings a `return` handing out `value` must not release.

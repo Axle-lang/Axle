@@ -249,7 +249,7 @@ impl HirVisit for CleanCollect<'_> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         // A reassignment `b = …` gives b a second definition.
-        if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+        if let Some(LocalId(id)) = expr.written_local() {
             self.multi_def.insert(id);
         }
         // Any other reading of a temp a slot already took names storage the

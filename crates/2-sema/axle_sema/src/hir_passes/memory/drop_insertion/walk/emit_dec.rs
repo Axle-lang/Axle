@@ -12,6 +12,7 @@ use axle_hir::{
     HirType, LastDrop, LocalId, NodeBuilder, PointerNullability,
 };
 
+use super::carried_fields::StructPlace;
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::program::owned_object::OwnedObjectKind;
@@ -53,7 +54,7 @@ impl Walker<'_> {
         // fields by tag at scope exit. The enum is an inline value — no
         // allocation to free, just the embedded resources.
         if let HirType::User(enum_id) = &local_ty {
-            if self.owning_enums.contains(enum_id) {
+            if self.tables.owning_enums.contains(enum_id) {
                 return HirStmt::new(
                     HirStmtKind::DropEnumPayload {
                         local: snapshot,
@@ -103,7 +104,7 @@ impl Walker<'_> {
         // `stdlib_handle_teardowns` and copied here, so codegen emits one FFI
         // call.
         if let HirType::User(handle_id) = &local_ty {
-            if let Some(&teardown) = self.handle_teardowns.get(handle_id) {
+            if let Some(&teardown) = self.tables.handle_teardowns.get(handle_id) {
                 return HirStmt::new(
                     HirStmtKind::CloseStdlibHandle {
                         handle: inner,
@@ -167,13 +168,29 @@ impl Walker<'_> {
             // Every destructor's `self` is a pointer. A class local already
             // holds one; a struct local *is* the storage, so it passes its
             // address — reading it would hand the teardown a copy.
-            let ptr = if matches!(&local_ty, HirType::User(id) if self.struct_values.contains(id)) {
+            let ptr = if matches!(&local_ty, HirType::User(id) if self.tables.struct_values.contains(id))
+            {
                 let addr = HirType::HeapOwned(Box::new(local_ty.clone()));
                 self.build_expr(span, addr, HirExprKind::AddrOf(Box::new(inner)))
             } else {
                 inner
             };
-            return HirStmt::new(HirStmtKind::StackDtor { class, ptr }, span);
+            let dtor = HirStmt::new(HirStmtKind::StackDtor { class, ptr }, span);
+
+            // A struct whose literal carried fields for their own owners
+            // empties them first, so the destructor releases only what it took.
+            let carried = self.stack_dtor_carried(local);
+            return match carried.is_empty() {
+                true => dtor,
+                false => {
+                    let place = StructPlace {
+                        local: snapshot,
+                        ty: local_ty,
+                        class,
+                    };
+                    self.carried_cleared_before(&place, &carried, dtor, span)
+                }
+            };
         }
 
         // Filed only for a binding the element proof cleared (`walk::decl`).
@@ -194,10 +211,10 @@ impl Walker<'_> {
                 let element_cleanup = ArrayElementCleanup::classify_with_facts(
                     elem,
                     ElementClassFacts {
-                        has_dtor: |class| self.destructors.contains(&class),
-                        is_trait: |id| self.trait_ids.contains(&id),
+                        has_dtor: |class| self.tables.destructors.contains(&class),
+                        is_trait: |id| self.tables.trait_ids.contains(&id),
                         is_heap_class: |id| self.is_heap_class(id),
-                        is_struct_value: |id| self.struct_values.contains(&id),
+                        is_struct_value: |id| self.tables.struct_values.contains(&id),
                     },
                     ElementOwnership::owns_objects(),
                 );

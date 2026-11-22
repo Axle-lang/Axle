@@ -6,6 +6,9 @@
 
 pub(super) mod block_tail;
 pub(super) mod branch_owner;
+pub(super) mod carried_fields;
+#[cfg(test)]
+mod carried_fields_tests;
 pub(super) mod decl;
 pub(super) mod element_store;
 pub(super) mod emit_dec;

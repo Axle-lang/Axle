@@ -157,6 +157,13 @@ children buffer) go through one door, `axle_runtime::module_release`, which tell
 the counting shims of each; one counts it only for a block they counted out. An
 ordinary build pays one relaxed load there.
 
+Some blocks are runtime-internal and are **counted at neither end**: the
+coroutine and spawn-argument frames (`axle_spawn_args_alloc` / `_free`) and the
+arena blob of each execution context (`axle_arena_blob_alloc` / `_free`). The
+blob is a per-context cache held until its context is dropped, and the main
+thread's frame drops its own only at process end, after the tally is written;
+counted, it would read as a leak the program does not have.
+
 The authoritative list is
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds
 complete. Each of the last three families is listed because an entry left out

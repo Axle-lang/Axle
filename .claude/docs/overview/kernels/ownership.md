@@ -478,7 +478,11 @@ the constructor may raise, one for the raising path.
 value, a thrown one, a place the frame does not reclaim. It is stated only by a producer
 that proved it; a value nobody records a door for states no departure, and an escaping one
 is refused. `DepartureKind::Dropped` is a `drop` the program writes, which releases the value
-where it is written (`ReleaseOwner::Dropped`). `DepartureReach::FromStatement`
+where it is written (`ReleaseOwner::Dropped`). `DepartureKind::IntoCount` is an owned value
+that becomes counted storage at its door (`share x`): a transfer like the others, so the count
+owns it on the paths through the door and the frame, behind a flag, on the paths that skip
+it. `DepartureKind::Counted` is a value born counted (`share new`), the count's on every path,
+whatever the reach. `DepartureReach::FromStatement`
 is a departure at a statement of the frame's own block, the frame owning the value until
 it. `LeakReason::EscapeUnproven` is the declared leak of a site no escape verdict reached;
 `StoredOffTheDeclaringBlock` the value written into a name under a branch or a loop, where
@@ -500,7 +504,7 @@ sequence are two rules for one value.
 | a value a store displaces (`Escape::Displaced`), `None` | `StoreReclaims`; a departure or a declared leak answers as for an allocation |
 | `None`, confined or outlives its slot | `Frame` |
 | `None`, escapes | `Unproven { NoRuleClaimed }` |
-| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`, `Dropped`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it (the statement is the transfer, so the kind's owner takes the value there and no later exit of the frame releases it) |
+| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`, `Dropped`, `Counted` for `IntoCount`; `Counted` for a value born counted, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it (the statement is the transfer, so the kind's owner takes the value there and no later exit of the frame releases it) |
 | `Exclusive { flag, arms }` | each arm decided as a conditional departure; the shared owner when every arm agrees (transfers all leave `FrameFlagged`), else `Unproven { MixedArms }` |
 | `Stacked`, two or more on one path | `Unproven { TwoRulesClaimed }` |
 

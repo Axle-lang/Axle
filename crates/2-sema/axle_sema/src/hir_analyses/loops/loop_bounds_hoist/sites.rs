@@ -163,19 +163,6 @@ struct Access<'a> {
     extent: u32,
 }
 
-/// Whether `kind` holds code that runs at another time than its statement.
-fn runs_elsewhere(kind: &HirExprKind) -> bool {
-    matches!(
-        kind,
-        HirExprKind::Lambda(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-    )
-}
-
 impl HirVisit for SiteWalk<'_, '_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if matches!(stmt.kind, HirStmtKind::Defer(_)) {
@@ -185,7 +172,7 @@ impl HirVisit for SiteWalk<'_, '_, '_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if runs_elsewhere(&expr.kind) {
+        if expr.kind.runs_apart_from_its_statement() {
             return;
         }
         match &expr.kind {

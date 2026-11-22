@@ -28,6 +28,7 @@ use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
+use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
 /// The store a displaced value is the verdict of.
 #[derive(Clone, Copy)]
@@ -86,9 +87,6 @@ impl SiteLocator<'_> {
             .unwrap_or(self.function)
     }
 }
-
-/// The pass a broken-invariant diagnostic names.
-pub(in super::super) const PASS_NAME: &str = "drop_insertion";
 
 impl Walker<'_> {
     /// What the producers proved about the heap allocation `site` that

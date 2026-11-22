@@ -60,7 +60,7 @@ impl Walker<'_> {
     /// one place every unwind edge and `throw` reads its list from, so a release
     /// owed at normal exits only cannot reach one.
     pub(super) fn raise_of(&self, raised: &Raised) -> Raise<CleanupEntry> {
-        let types = self.types;
+        let types = self.tables.types;
         let mut raise = self.exits.raising(|frame| frame.receives(raised, types));
         let runs_on_unwind = |entry: &CleanupEntry| entry.exit_paths().runs_on(ExitEdge::Raising);
         raise.released.retain(runs_on_unwind);
@@ -240,8 +240,8 @@ impl Walker<'_> {
     /// nothing.
     pub(super) fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
         target
-            .and_then(|t| self.exit_retention.facts.resolve(&t))
-            .and_then(|fid| self.declared_throws.get(fid as usize))
+            .and_then(|t| self.tables.exit_retention.facts.resolve(&t))
+            .and_then(|fid| self.tables.declared_throws.get(fid as usize))
             .cloned()
             .unwrap_or(Raised::Unknown)
     }
@@ -335,13 +335,16 @@ impl Walker<'_> {
     /// the returned call. Such a binding is freeable, but only once the
     /// value is evaluated, so its presence drives the return-value hoist.
     ///
-    /// A net-zero alias counts as a read of the binding it stands for.
+    /// A net-zero alias counts as a read of the binding it stands for, and so
+    /// does a borrow alias of the owner it points into: the read set closes
+    /// over the same relation `escaping` was closed over, so a scratch reached
+    /// through `bufferPtr(store)` is seen here as it is spared there.
     pub(super) fn reads_freeable_owning_binding(
         &self,
         expr: &HirExpr,
         escaping: &HashSet<LocalId>,
     ) -> bool {
-        let read = self.reads_through(expr);
+        let read = self.held_with(self.reads_through(expr));
         self.exits
             .entries()
             .filter_map(CleanupEntry::released_local)
@@ -370,9 +373,9 @@ impl Walker<'_> {
     /// walk holds.
     pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'_> {
         CalleeReturns {
-            facts: self.exit_retention.facts,
-            proven: self.returns_owned_fresh,
-            dispatch: self.trait_dispatch,
+            facts: self.tables.exit_retention.facts,
+            proven: self.tables.returns_owned_fresh,
+            dispatch: self.tables.trait_dispatch,
         }
     }
 
@@ -398,8 +401,8 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init?.kind else {
             return None;
         };
-        let fid = self.exit_retention.facts.resolve(&call.target)?;
-        self.returns_owned_closure.get(fid as usize)?.clone()
+        let fid = self.tables.exit_retention.facts.resolve(&call.target)?;
+        self.tables.returns_owned_closure.get(fid as usize)?.clone()
     }
 }
 

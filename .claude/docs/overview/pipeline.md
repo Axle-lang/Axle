@@ -215,6 +215,7 @@ The HIR-level passes that run by default:
 | Pass | Role |
 |---|---|
 | `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address) and lends the caller's place to such a parameter as `&argument` |
+| `for_of_range_end` | Binds the end of a range `for-of` to a local read once, ahead of the loop, where a body write, a store through a pointer or a call could change it — the language's rule that a range is evaluated when its loop starts |
 | `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local algebraic rewrites in `hir_passes/numeric/peephole.rs` (for example `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`) |
 | `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` by a power of two → logical shift / mask only on a dividend proven `≥ 0` on every run; otherwise they stay, for the signed rounding asymmetry |

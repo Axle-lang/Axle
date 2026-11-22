@@ -174,7 +174,7 @@ impl Walker<'_> {
         let hole = self.build_expr(span, ty.clone(), HirExprKind::Error);
         let computed = mem::replace(value, hole);
         self.stamp_throwing_calls(&computed, span);
-        let mut kept = self.exit_retention.locals_kept_by(&computed);
+        let mut kept = self.tables.exit_retention.locals_kept_by(&computed);
         kept.retain(|local| !self.string_accumulators.contains(*local));
         let (tmp, decl) = self.hoist_into_temp(computed, span);
         self.borrow_aliases.record(tmp, kept);
