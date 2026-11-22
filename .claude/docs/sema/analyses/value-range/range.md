@@ -400,6 +400,14 @@ is a `while` / `for` head, never a `do-while` tail: `while (j < N)` lets the bod
 Only `Local <cmp> expr` (and its mirror `N > j`) and `&&` tighten a range, via `Interval::meet`.
 Every other condition leaves the env unchanged, which only keeps a wider, still valid range.
 
+**The constraint is also met with the local's type window.** A local holds a value of its type,
+so an unbounded `n` under `n > 1` is `[2, MAX]`. After a loop's join the held state can be wider
+than the type: met with the guard alone it gives `[2, +∞)`, which `env_set` cannot store inside
+the width and records as ⊤. The guard would narrow nothing, and the Collatz `n % 2` under
+`while (n > 1)` would stay signed.
+
+Guard: `crates/2-sema/axle_sema/src/tests/guard_narrowing.rs`.
+
 ### `for-of` induction seeding
 
 **A `for v of lo..hi` seeds `v` each round, only when the body never writes `v`.** The seed is

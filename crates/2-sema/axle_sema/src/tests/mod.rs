@@ -192,6 +192,7 @@ mod field_inline;
 mod for_of_iteration;
 mod generic_application;
 mod global_const_folding;
+mod guard_narrowing;
 mod invariants;
 mod local_generation;
 mod local_nullability;

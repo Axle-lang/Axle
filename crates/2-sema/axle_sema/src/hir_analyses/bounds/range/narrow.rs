@@ -96,8 +96,15 @@ fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Int
         // `!=` cannot tighten a contiguous interval.
         CmpOp::NotEq => return,
     };
-    let refined = env_get(env, ctx, v).meet(constraint);
-    env_set(env, ctx, v, refined);
+    // The local holds a value of its own type, so the constraint is also met
+    // with that window: an unbounded local narrowed by `n > 1` is `[2, MAX]`,
+    // which `env_set` keeps, where `[2, +∞)` passes no width check and would
+    // be stored as ⊤ — the guard narrowing nothing.
+    let held = match ctx.local_range(v) {
+        Some(window) => env_get(env, ctx, v).meet(window),
+        None => env_get(env, ctx, v),
+    };
+    env_set(env, ctx, v, held.meet(constraint));
 }
 
 /// Flip a comparison when the tracked local is the right operand
