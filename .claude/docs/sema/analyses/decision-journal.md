@@ -79,9 +79,10 @@ unreached bodies left out) and prints every indexed access in two sections.
 
 | Part | Role |
 |---|---|
-| header | the count kept (and how many of those sit in a loop), proven, waived |
+| header | the count kept (and how many of those sit in a loop), the guards outside an indexed access, proven, waived |
 | `## kept` entry | `[loop N] function file:line read\|store <text>`: the contract — each benchmark keeps its inventory as `<stem>.checks` beside the source, and `bench_check_inventory` reports a kept site that appears or disappears (`AXLE_BLESS=1` rewrites) |
 | lines under a kept entry | the length source and index sign stamped on the access, then every `refused:` and `knows:` verdict the journal filed for it — the log, not compared |
+| `## kept` entry after the accesses | a guard outside an indexed access (`HirProgram::guard_sites`): a `realloc` copy, a bulk copy, a loop precheck, a word access — `CopyBounds`, `BulkBounds`, `bounds_prechecks`, `WordGuard` decide them — with what it checks; compared like the accesses, so the inventory's guards add up to the traps the IR keeps |
 | `## proven` entry | the access and the stamp that dropped its guard (`Elided by <pass> (<rule>)`) |
 
 A verdict is joined to its access through **three nodes** — the access, its

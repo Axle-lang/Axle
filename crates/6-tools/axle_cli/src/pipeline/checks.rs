@@ -5,6 +5,7 @@
 //! | Section | One entry per | Under the entry |
 //! |---|---|---|
 //! | `kept` | access that keeps its guard | the length source and index sign stamped on it, the refusals and the facts the journal filed for it |
+//! | `kept`, after the accesses | guard outside an indexed access (a `realloc` copy, a bulk copy, a loop precheck, a word access) | what it checks |
 //! | `proven` | access whose guard was dropped | the pass and the rule that dropped it |
 //!
 //! An entry line opens with the loops around the access (`[loop 2]`), because
@@ -25,8 +26,11 @@ use std::path::Path;
 
 use axle_diagnostics::Span;
 use axle_hir::decision::{Decision, Outcome, Subject};
+use axle_hir::query::guard_sites::{GuardKind, GuardSite};
 use axle_hir::query::indexed_accesses::{AccessKind, IndexedAccess};
-use axle_hir::{BoundsCheckPolicy, HirLenSource, HirNodeId, HirProgram, IndexSignedness};
+use axle_hir::{
+    BoundsCheckPolicy, FunctionId, HirLenSource, HirNodeId, HirProgram, IndexSignedness,
+};
 use axle_sema::pretty;
 
 use crate::errors::SourceIndex;
@@ -38,9 +42,10 @@ const NO_PLACE: &str = "-";
 /// placed through `sources`.
 pub(crate) fn render(hir: &HirProgram, journal: &[Decision], sources: &SourceIndex<'_>) -> String {
     let accesses = hir.indexed_accesses(|e| pretty::pretty_expr(hir, e));
+    let guards = hir.guard_sites(|e| pretty::pretty_expr(hir, e));
     let verdicts = Verdicts::of(journal);
     let mut out = String::new();
-    let _ = writeln!(out, "{}", Tally::of(&accesses).header());
+    let _ = writeln!(out, "{}", Tally::of(&accesses, &guards).header());
     let _ = writeln!(out, "## kept");
     for access in accesses.iter().filter(|a| is_kept(a)) {
         let _ = writeln!(out, "{}", entry(hir, access, sources));
@@ -48,6 +53,10 @@ pub(crate) fn render(hir: &HirProgram, journal: &[Decision], sources: &SourceInd
         for line in verdicts.about(access) {
             let _ = writeln!(out, "    {line}");
         }
+    }
+    for guard in &guards {
+        let _ = writeln!(out, "{}", guard_entry(hir, guard, sources));
+        let _ = writeln!(out, "    {}", guard_reason(guard.kind));
     }
     let _ = writeln!(out, "## proven");
     for access in accesses.iter().filter(|a| !is_kept(a)) {
@@ -70,26 +79,79 @@ fn is_kept(access: &IndexedAccess) -> bool {
 
 /// The entry line of one access.
 fn entry(hir: &HirProgram, access: &IndexedAccess, sources: &SourceIndex<'_>) -> String {
-    let function = hir
-        .try_function(access.function)
-        .map_or("?", |f| f.name.as_str());
     let kind = match access.kind {
         AccessKind::Read => "read",
         AccessKind::Store => "store",
     };
-    let written = match has_source(access.span) {
-        true => sources.excerpt(access.span),
-        false => None,
+    EntryLine {
+        function: access.function,
+        span: access.span,
+        loop_depth: access.loop_depth,
+        kind,
+        description: &access.description,
+    }
+    .render(hir, sources)
+}
+
+/// The entry line of one guard outside an indexed access.
+fn guard_entry(hir: &HirProgram, guard: &GuardSite, sources: &SourceIndex<'_>) -> String {
+    let kind = match guard.kind {
+        GuardKind::ReallocCopy => "realloc-copy",
+        GuardKind::BulkCopy => "bulk-copy",
+        GuardKind::LoopPrecheck => "precheck",
+        GuardKind::WordAccess => "word",
     };
-    let text = written
-        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| access.description.clone());
-    format!(
-        "[loop {}] {function} {} {kind} {text}",
-        access.loop_depth,
-        place(access.span, sources)
-    )
+    EntryLine {
+        function: guard.function,
+        span: guard.span,
+        loop_depth: guard.loop_depth,
+        kind,
+        description: &guard.description,
+    }
+    .render(hir, sources)
+}
+
+/// What a guard outside an indexed access checks.
+fn guard_reason(kind: GuardKind) -> &'static str {
+    match kind {
+        GuardKind::ReallocCopy => "the copy a realloc replaced, checked against both buffers",
+        GuardKind::BulkCopy => "a bulk copy, checked once against both buffers",
+        GuardKind::LoopPrecheck => "the loop's accesses, checked once before it runs",
+        GuardKind::WordAccess => "a word read or write, checked against its buffer",
+    }
+}
+
+/// The parts every entry line is written from.
+struct EntryLine<'a> {
+    function: FunctionId,
+    span: Span,
+    loop_depth: u32,
+    kind: &'static str,
+    description: &'a str,
+}
+
+impl EntryLine<'_> {
+    /// `[loop N] function place kind text`, the text being the source as
+    /// written, or the HIR form for a node with no source.
+    fn render(&self, hir: &HirProgram, sources: &SourceIndex<'_>) -> String {
+        let function = hir
+            .try_function(self.function)
+            .map_or("?", |f| f.name.as_str());
+        let written = match has_source(self.span) {
+            true => sources.excerpt(self.span),
+            false => None,
+        };
+        let text = written
+            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| self.description.to_string());
+        format!(
+            "[loop {}] {function} {} {} {text}",
+            self.loop_depth,
+            place(self.span, sources),
+            self.kind
+        )
+    }
 }
 
 /// Whether `span` points into a file the compilation read.
@@ -128,18 +190,23 @@ fn stamped_facts(access: &IndexedAccess) -> String {
     format!("length {length}; index {index}")
 }
 
-/// How many accesses each policy covers, and how many kept guards run in a loop.
+/// How many accesses each policy covers, how many kept guards run in a loop,
+/// and how many guards sit outside an indexed access.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Tally {
     kept: usize,
     kept_in_loops: usize,
+    other_guards: usize,
     proven: usize,
     waived: usize,
 }
 
 impl Tally {
-    fn of(accesses: &[IndexedAccess]) -> Tally {
-        let mut tally = Tally::default();
+    fn of(accesses: &[IndexedAccess], guards: &[GuardSite]) -> Tally {
+        let mut tally = Tally {
+            other_guards: guards.len(),
+            ..Tally::default()
+        };
         for access in accesses {
             match access.check.value {
                 BoundsCheckPolicy::Checked => {
@@ -155,8 +222,8 @@ impl Tally {
 
     fn header(&self) -> String {
         format!(
-            "# bounds checks — {} kept ({} in loops), {} proven, {} waived",
-            self.kept, self.kept_in_loops, self.proven, self.waived
+            "# bounds checks — {} kept ({} in loops), {} other guards, {} proven, {} waived",
+            self.kept, self.kept_in_loops, self.other_guards, self.proven, self.waived
         )
     }
 }
@@ -311,7 +378,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],
-            "# bounds checks — 1 kept (0 in loops), 1 proven, 0 waived"
+            "# bounds checks — 1 kept (0 in loops), 0 other guards, 1 proven, 0 waived"
         );
         assert_eq!(lines[1], "## kept");
         assert_eq!(lines[2], "[loop 0] f bench.axle:2 read xs[i]");
@@ -337,6 +404,45 @@ mod tests {
         assert_eq!(
             text.lines().nth(4),
             Some("    no verdict filed for nodes 5 (access), 3 (receiver), 4 (index)")
+        );
+    }
+
+    /// Reddens when the inventory lists `Index` accesses alone: a checked word
+    /// read keeps a trap in the IR and must show among the kept guards.
+    #[test]
+    fn test_render_lists_a_guard_outside_an_indexed_access() {
+        use axle_hir::{builtins, CallEffect, HirCallExpr, HirCallTarget};
+
+        let id = builtins::id_for("word_get_u16_le").expect("the word builtin is registered");
+        let call = HirExpr::new(
+            HirNodeId::new(KEPT),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Builtin(id),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        );
+        let mut body = HirBlock::new(Vec::new(), Span::dummy());
+        body.result = Some(Box::new(call));
+        let mut program = HirProgram::default();
+        program.push_function(HirFunction {
+            name: "w".into(),
+            body,
+            ..Default::default()
+        });
+        let text = render(&program, &[], &SourceIndex::single("bench.axle", SOURCE));
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines[0],
+            "# bounds checks — 0 kept (0 in loops), 1 other guards, 0 proven, 0 waived"
+        );
+        assert!(lines[2].starts_with("[loop 0] w - word "), "{text}");
+        assert_eq!(
+            lines[3],
+            "    a word read or write, checked against its buffer"
         );
     }
 }

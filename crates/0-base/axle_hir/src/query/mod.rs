@@ -12,6 +12,7 @@ pub mod borrowed_return;
 pub mod control_flow;
 pub mod exception_coverage;
 pub mod field_chain;
+pub mod guard_sites;
 pub mod indexed_accesses;
 pub mod indices;
 pub mod local_collect;
