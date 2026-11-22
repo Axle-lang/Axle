@@ -21,7 +21,7 @@ use std::collections::HashSet;
 
 use axle_hir::{FunctionId, HirProgram};
 use axle_hir_facts::call::from_hir::TraitPolicy;
-use axle_hir_facts::call::suspending::{self, FrameSuspension};
+use axle_hir_facts::call::suspending;
 use axle_hir_facts::call::trait_rows::TraitRows;
 
 /// Every function a call to which may let another task run before it returns.
@@ -40,10 +40,7 @@ impl ParkingCallees {
         let ids = program.functions.iter().map(|f| f.id);
         let functions = match suspending::derive(program, TraitPolicy::Expand(&rows)) {
             Ok(frames) => ids
-                .filter(|&fid| {
-                    frames.frame_suspension(fid) == FrameSuspension::Suspends
-                        || frames.frame_reaches_unnameable(program, fid)
-                })
+                .filter(|&fid| frames.lets_another_task_run(program, fid))
                 .collect(),
             Err(_) => ids.collect(),
         };

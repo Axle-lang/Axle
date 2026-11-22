@@ -106,6 +106,15 @@ impl SuspendingFrames {
             && self.unnameable.contains(&fid)
     }
 
+    /// Whether a call to `fid` may let another task run before it returns: its
+    /// own frame reaches a suspension, or a call this program cannot name.
+    /// The question a fact proven before the call asks of it, since another
+    /// task may store while this one is parked.
+    pub fn lets_another_task_run(&self, program: &HirProgram, fid: FunctionId) -> bool {
+        self.frame_suspension(fid) == FrameSuspension::Suspends
+            || self.frame_reaches_unnameable(program, fid)
+    }
+
     /// What reaching `call` from an `async fn` body's own frame lands on.
     ///
     /// The per-site reading of both sets, matching the graph's. A target this
