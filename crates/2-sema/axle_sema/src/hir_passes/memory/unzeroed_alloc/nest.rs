@@ -9,8 +9,9 @@
 //! leaves a tail, a diverting body skips a store, a rewritten induction breaks the
 //! bijection, and an index type too narrow for the cell count wraps.
 //!
-//! Extents and the stride are integer literals, which is what a `const` reads as
-//! once constants are folded; anything else keeps the zero-fill.
+//! The matcher reads literal extents and a literal stride; a `const` matches
+//! once constant folding has made it a literal, and any other extent keeps the
+//! zero-fill.
 
 use axle_common::Mutability;
 use axle_hir::{

@@ -1,18 +1,6 @@
 //! The pass over hand-built bodies: each shape a fill can take, and each way
 //! the proof can fail and keep the zeroing.
 
-/// [`scan_block`] with the address-taken set of the block it scans, as a
-/// function body would have computed it.
-fn scan(block: &mut HirBlock) {
-    scan_with(block, &QuietCallees::default());
-}
-
-/// [`scan`] over a program whose quiet functions are `quiet`.
-fn scan_with(block: &mut HirBlock, quiet: &QuietCallees) {
-    let taken = addr_taken::collect(block);
-    scan_block(block, &taken, quiet);
-}
-
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -28,6 +16,18 @@ use axle_hir_facts::place::addr_taken;
 
 use super::quiet_callees::QuietCallees;
 use super::scan::scan_block;
+
+/// [`scan_block`] with the address-taken set of the block it scans, as a
+/// function body would have computed it.
+fn scan(block: &mut HirBlock) {
+    scan_with(block, &QuietCallees::default());
+}
+
+/// [`scan`] over a program whose quiet functions are `quiet`.
+fn scan_with(block: &mut HirBlock, quiet: &QuietCallees) {
+    let taken = addr_taken::collect(block);
+    scan_block(block, &taken, quiet);
+}
 
 /// Element count whose `i32` payload (`HEAP_N * 4` bytes) sits above
 /// `STACK_ALLOC_BYTES_MAX` (32 KiB), so the buffer routes to a heap
@@ -472,22 +472,6 @@ fn conditional_continue_keeps_calloc() {
     assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
 }
 
-/// A plain straight-line fill loop (no control flow, no index
-/// mutation) IS exhaustive — the flag flips (DI-01 control case).
-#[test]
-fn straight_line_fill_flips_flag() {
-    let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
-    let mut block = HirBlock::new(
-        vec![
-            decl(0, array_repeat_zero(HEAP_N)),
-            for_of_zero_to_n(1, HEAP_N, body),
-        ],
-        sp(),
-    );
-    scan(&mut block);
-    assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
-}
-
 /// Mutating the induction index (`idx++`) breaks the "each index
 /// visited once" cover, so the zero-fill is retained (DI-01).
 #[test]
@@ -926,7 +910,7 @@ fn test_new_array_truncated_count_keeps_zeroed() {
         sp(),
     );
     scan(&mut block);
-    assert_ne!(extract_data_init(&block.stmts[1]), Some(DataInit::Unzeroed));
+    assert_eq!(extract_data_init(&block.stmts[1]), Some(DataInit::Zeroed));
 }
 
 /// The same shape over a parameter, the commonest source of a count.

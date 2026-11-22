@@ -54,7 +54,8 @@ pub use temporaries::{
     field_release_temp, is_compiler_temporary, moved_flag_temp, outlined_tail, own_argument_temp,
     own_discarded_temp, own_operand_temp, own_tail_temp, owned_param_binding_name,
     return_temp_name, string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL,
-    ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX, OWN_TEMP_PREFIX,
+    ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX, OWN_OPERAND_TEMP_PREFIX,
+    OWN_TEMP_PREFIX,
 };
 
 #[cfg(test)]

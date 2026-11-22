@@ -600,20 +600,21 @@ mod tests {
         );
     }
 
-    /// A decrement sema emitted is transcribed whatever the parameter's
-    /// convention: whether a count operation is due is sema's verdict alone, and
-    /// it never emits one over a `Borrows` parameter. A second elision here would
-    /// be a decider that disagrees with it the day sema's answer changes.
+    /// Sema emits no count operation over a `Borrows` parameter, so a decrement
+    /// naming one is a fault upstream: lowering it would take a count nobody
+    /// gave. The door refuses it as an internal error instead of transcribing.
     #[test]
-    fn test_refcount_dec_on_a_borrowed_parameter_is_transcribed() {
-        let body = touch_body(&TouchSite {
+    fn test_refcount_dec_on_a_borrowed_parameter_is_refused() {
+        let hir = touch_program(&TouchSite {
             param_convention: ParamRcConvention::Borrows,
             names_class: true,
             ..Default::default()
         });
-        assert!(
-            body.contains(&format!("@{}(", symbol::SHARED_FREE)),
-            "the decrement sema emitted reaches the release — body:\n{body}"
-        );
+        let ctx = Context::new();
+        let Err(refused) = compile_hir_to_module(&hir, &ctx, "t") else {
+            panic!("a decrement over a borrowed parameter compiled");
+        };
+        let message = format!("{refused:?}");
+        assert!(message.contains("stamped Borrows"), "{message}");
     }
 }

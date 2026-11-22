@@ -1,11 +1,8 @@
 //! An allocation whose constructor parks the object it builds escapes the frame
 //! through the constructor, however the result is used afterwards.
 
-use super::tests::tiers;
+use super::tests::{tiers, HEAP, STACK};
 use crate::tests::{analyze_code, user_fn};
-
-const HEAP: &str = "heap";
-const STACK: &str = "stack";
 
 /// The tier of every allocation in function `adopt` of `source`.
 fn adopt_tiers(source: &str) -> Vec<&'static str> {

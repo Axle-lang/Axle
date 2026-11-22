@@ -624,18 +624,27 @@ mod tests {
     }
 
     fn bind_with(call: &mut HirExpr, address_taken: &AddressTaken) -> Vec<HirStmt> {
+        with_binder(address_taken, |binder| binder.bind_args(call))
+    }
+
+    /// Runs `walk` on a binder over an empty program, the fixture every direct
+    /// test of the two walks shares.
+    fn with_binder(
+        address_taken: &AddressTaken,
+        walk: impl FnOnce(&mut Binder<'_>) -> Vec<HirStmt>,
+    ) -> Vec<HirStmt> {
         let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
         let program = HirProgram::new();
         let facts = OwnershipFacts::build(&program);
-        Binder {
+        let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
             address_taken,
             program: &program,
-        }
-        .bind_args(call)
+        };
+        walk(&mut binder)
     }
 
     /// `make().getVox(1)`: the handle under the receiver's payload cast is an
@@ -660,18 +669,7 @@ mod tests {
     }
 
     fn lift_with(expr: &mut HirExpr, address_taken: &AddressTaken) -> Vec<HirStmt> {
-        let mut minter = LocalMinter::from_seed(10);
-        let mut ids = NodeIdAllocator::new(100);
-        let program = HirProgram::new();
-        let facts = OwnershipFacts::build(&program);
-        Binder {
-            minter: &mut minter,
-            ids: &mut ids,
-            facts: &facts,
-            address_taken,
-            program: &program,
-        }
-        .lift_operand(expr)
+        with_binder(address_taken, |binder| binder.lift_operand(expr))
     }
 
     /// `receiver.field#0`, an `i64` read.
@@ -1205,7 +1203,7 @@ fn scale(n : i32) : i32 { return n * 2; }
                 HirStmtKind::VariableDecl(decl) => Some(decl.name.clone()),
                 _ => None,
             })
-            .filter(|name| name.starts_with("own$"))
+            .filter(|name| name.starts_with(naming::OWN_TEMP_PREFIX))
             .collect()
     }
 
@@ -1221,10 +1219,12 @@ fn scale(n : i32) : i32 { return n * 2; }
         let names = temporaries_in_order(source, "scenario");
         let kinds: Vec<&str> = names
             .iter()
-            .map(|name| match name.starts_with("own$operand$") {
-                true => "operand",
-                false => "argument",
-            })
+            .map(
+                |name| match name.starts_with(naming::OWN_OPERAND_TEMP_PREFIX) {
+                    true => "operand",
+                    false => "argument",
+                },
+            )
             .collect();
         assert_eq!(kinds, ["argument", "operand", "argument"], "{names:?}");
     }

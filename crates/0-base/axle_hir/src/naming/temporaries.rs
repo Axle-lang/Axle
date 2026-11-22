@@ -11,9 +11,14 @@ use crate::LocalId;
 use super::member_keys::is_internal;
 
 /// What every ownership temporary starts with ([`own_argument_temp`],
-/// [`own_operand_temp`], [`own_tail_temp`], [`own_discarded_temp`]). The `$` cannot appear in a
-/// source identifier, so the prefix names a local the author never wrote.
+/// [`own_operand_temp`], [`own_tail_temp`], [`own_discarded_temp`]). The `$`
+/// cannot appear in a source identifier, so the prefix names a local the author
+/// never wrote.
 pub const OWN_TEMP_PREFIX: &str = "own$";
+
+/// What [`own_operand_temp`] names start with: [`OWN_TEMP_PREFIX`] and the
+/// operand marker.
+pub const OWN_OPERAND_TEMP_PREFIX: &str = "own$operand$";
 
 /// Whether `name` belongs to a local the compiler minted rather than one the
 /// author declared: an [`is_internal`] name (`__` or `$` prefixed) or an
@@ -40,7 +45,7 @@ pub fn own_argument_temp(local: LocalId) -> String {
 ///
 /// Example: `own_operand_temp(LocalId::new(4))` → `"own$operand$4"`.
 pub fn own_operand_temp(local: LocalId) -> String {
-    format!("{OWN_TEMP_PREFIX}operand${}", local.0)
+    format!("{OWN_OPERAND_TEMP_PREFIX}{}", local.0)
 }
 
 /// Name of the local that carries a block's value once its tail call's
@@ -210,6 +215,13 @@ mod tests {
 
     /// Every temporary a pass can mint is recognised, and a name an author can
     /// write is not.
+    #[test]
+    fn test_own_operand_temp_starts_with_its_prefix() {
+        let name = own_operand_temp(LocalId::new(4));
+        assert!(name.starts_with(OWN_OPERAND_TEMP_PREFIX));
+        assert!(OWN_OPERAND_TEMP_PREFIX.starts_with(OWN_TEMP_PREFIX));
+    }
+
     #[test]
     fn test_every_minted_temporary_is_a_compiler_temporary() {
         let local = LocalId::new(4);

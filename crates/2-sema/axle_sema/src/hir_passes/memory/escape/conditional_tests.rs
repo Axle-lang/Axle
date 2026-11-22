@@ -8,11 +8,10 @@ use axle_hir::{
     HirVariableDecl, LocalId, TypeId,
 };
 
-use super::tests::{analyse_then_promote, heap_node, make_program_with_body, sp, tiers};
+use super::tests::{
+    analyse_then_promote, heap_node, make_program_with_body, sp, tiers, HEAP, STACK,
+};
 use crate::tests::{analyze_code, user_fn};
-
-const HEAP: &str = "heap";
-const STACK: &str = "stack";
 
 const CLASSES: &str = "class A { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 class Holder {

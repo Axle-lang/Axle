@@ -1343,10 +1343,11 @@ fn pure() : i32 {{ return 1; }}
         assert!(!program.may_throw_for(user_fn(&program, "pure").id));
     }
 
-    /// Both doors answer from the mask, so neither can disagree with what
-    /// `call_effects` and `failure_record` read off `escapes`.
+    /// A raiser and its relay are reported by both doors, a function that
+    /// throws nothing by neither, so the id-keyed door cannot answer for
+    /// another function.
     #[test]
-    fn test_may_throw_doors_agree_with_the_mask_on_a_real_program() {
+    fn test_may_throw_doors_report_a_raiser_and_a_quiet_function_on_a_real_program() {
         let src = "exception Boom : RuntimeException {
     constructor(m : string) { super(m); }
 }
@@ -1367,23 +1368,20 @@ fn runner() : i32 {
 }
 ";
         let program = analyze_code(src).expect("the fixture compiles");
-        let mut raising = 0;
-        for f in &program.functions {
-            let escapes = f.may_throw();
+        for (name, raises) in [
+            ("risky", true),
+            ("relay", true),
+            ("pure", false),
+            ("work", false),
+        ] {
+            let f = user_fn(&program, name);
+            assert_eq!(f.may_throw(), raises, "`{name}`: the function's own mask");
             assert_eq!(
                 program.may_throw_for(f.id),
-                escapes,
-                "`{}`: the id-keyed door",
-                f.name
+                raises,
+                "`{name}`: the id-keyed door"
             );
-            if escapes {
-                raising += 1;
-            }
         }
-        assert!(
-            raising > 0 && raising < program.functions.len(),
-            "the fixture holds raisers and non-raisers, so the agreement is not vacuous"
-        );
     }
 
     /// A body with the given statements.

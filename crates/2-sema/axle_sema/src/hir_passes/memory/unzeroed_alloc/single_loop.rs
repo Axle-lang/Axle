@@ -111,11 +111,11 @@ impl FillTarget {
         let Some((_, before_step)) = counted::trailing_step(&looping.body) else {
             return false;
         };
-        // A body that can leave early is the one way an iteration skips its store.
         let count_rebound = self
             .count
             .binding()
             .is_some_and(|bound| local_uses::stmts_mutate_binding(before_step, bound));
+        // A body that can leave early is the one way an iteration skips its store.
         if before_step.iter().any(local_uses::stmt_can_divert) || count_rebound {
             return false;
         }

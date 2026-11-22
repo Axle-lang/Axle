@@ -1,11 +1,8 @@
 //! A struct literal pins to the heap the fields it takes over, and leaves the
 //! values it only carries to go where the literal goes.
 
-use super::tests::tiers;
+use super::tests::{tiers, HEAP, STACK};
 use crate::tests::{analyze_code, user_fn};
-
-const HEAP: &str = "heap";
-const STACK: &str = "stack";
 
 const PAIRS: &str = "\
 class Node {

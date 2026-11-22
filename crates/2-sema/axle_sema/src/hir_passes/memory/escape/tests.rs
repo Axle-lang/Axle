@@ -1760,6 +1760,12 @@ fn test_escape_let_alias_chain_returned_keeps_the_origin_heap() {
     );
 }
 
+/// The label [`tiers`] gives a heap allocation.
+pub(super) const HEAP: &str = "heap";
+
+/// The label [`tiers`] gives a stack allocation.
+pub(super) const STACK: &str = "stack";
+
 /// The tier of every allocation the body of `function` holds, in body order.
 pub(super) fn tiers(function: &HirFunction) -> Vec<&'static str> {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -1768,8 +1774,8 @@ pub(super) fn tiers(function: &HirFunction) -> Vec<&'static str> {
     impl HirVisit for Tiers {
         fn visit_expr(&mut self, expr: &HirExpr) {
             match &expr.kind {
-                HirExprKind::HeapAlloc(_) => self.0.push("heap"),
-                HirExprKind::StackAlloc(_) => self.0.push("stack"),
+                HirExprKind::HeapAlloc(_) => self.0.push(HEAP),
+                HirExprKind::StackAlloc(_) => self.0.push(STACK),
                 HirExprKind::ArenaAlloc(_) => self.0.push("arena"),
                 _ => {}
             }
