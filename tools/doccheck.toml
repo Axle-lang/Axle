@@ -27,11 +27,6 @@ why = "Reserved slot — the own/Shared<T> transition family, specified with its
 
 [[allow]]
 rule = "unknown-symbol"
-value = "E0521"
-why = "Reserved slot — same family as E0520."
-
-[[allow]]
-rule = "unknown-symbol"
 value = "E0522"
 why = "Reserved slot — same family as E0520."
 
