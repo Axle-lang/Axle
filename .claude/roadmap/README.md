@@ -482,6 +482,16 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |
+| `§847` | Une chaîne garde tel quel un échappement inconnu, et `${` ne s'écrit pas littéralement | [`features.md`](features.md) |
+| `§848` | Une clause `catch` qu'une clause précédente couvre déjà est acceptée et ne s'exécute jamais | [`bugs.md`](bugs.md) |
+| `§849` | `use … as Alias` est ignoré quand le nom importé est un type | [`bugs.md`](bugs.md) |
+| `§850` | Une fonction qui porte le nom d'un symbole importé produit un message « compiler bug » | [`bugs.md`](bugs.md) |
+| `§851` | La garde d'une division `i32` par zéro dit « unsigned division » | [`bugs.md`](bugs.md) |
+| `§852` | Affecter une valeur non nulle ne rend pas la variable non nulle | [`features.md`](features.md) |
+| `§853` | Un paramètre de type `void` est accepté | [`bugs.md`](bugs.md) |
+| `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | [`bugs.md`](bugs.md) |
+| `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | [`bugs.md`](bugs.md) |
+| `§856` | `tour.md` dit qu'un paramètre de classe ou de tableau écrit chez l'appelant sans `mut` | [`docs.md`](docs.md) |
 
 ## Comment ajouter une entrée
 

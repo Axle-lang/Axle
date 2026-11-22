@@ -45,6 +45,13 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | 🟡 | sema · drop_insertion (drapeaux de libération) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
+| `§848` | Une clause `catch` qu'une clause précédente couvre déjà est acceptée et ne s'exécute jamais | 🟢 | sema · hir_checks/exceptions |
+| `§849` | `use … as Alias` est ignoré quand le nom importé est un type | 🟢 | sema · imports × résolution des types |
+| `§850` | Une fonction qui porte le nom d'un symbole importé produit un message « compiler bug » | 🟢 | sema · pré-passes |
+| `§851` | La garde d'une division `i32` par zéro dit « unsigned division » | 🟢 | codegen · div_guard |
+| `§853` | Un paramètre de type `void` est accepté | 🟢 | sema · paramètres |
+| `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | 🟢 | sema · accès aux champs |
+| `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | 🟢 | sema · codes de diagnostic |
 
 ## Fuites et libérations de mémoire
 
@@ -703,6 +710,197 @@ refuse, à écrire.
 
 **Dépendances** : `§252` (mot réservé partout, diagnostic muet).
 
+### §848 — Une clause `catch` qu'une clause précédente couvre déjà est acceptée et ne s'exécute jamais 🟢
+
+```axle
+exception IoErr {}
+exception NotFound : IoErr {}
+fn open(n : i32) : i32 ! IoErr { if (n == 1) { throw NotFound(); } return 0; }
+fn main() : i32 {
+    try { open(1); }
+    catch e : IoErr { println("base caught"); }
+    catch e : NotFound { println("sub caught"); }   // jamais atteinte, aucun diagnostic
+    return 0;
+}
+```
+
+**Repro** : le programme ci-dessus compile et affiche `base caught`. La seconde clause est du code
+mort que rien ne signale, alors que `docs/src/language/conventions.md` demande d'attraper « the
+most specific subtype first ».
+
+**Cause** : aucune vérification ne compare une clause aux clauses qui la précèdent.
+`exception_check` vérifie que ce qui est levé est couvert ; `CallEffectPass::frame_ranks`
+(`crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs`) fait l'union des rangs de
+toutes les clauses. Aucun des deux ne demande si les rangs d'une clause sont déjà dans ceux des
+clauses précédentes. Un `match` a cette règle (« arm is unreachable »), un `catch` non.
+
+**Ce qui bloque** : rien de structurel. Les rangs existent déjà (`catch_ranks` : une classe vers
+les rangs qu'elle couvre, descendants compris). Une clause dont tous les rangs sont dans l'union
+des clauses précédentes est morte ; un multi-catch `X | Y` se juge membre par membre (la clause
+n'est morte que si tous ses membres le sont ; un seul membre couvert reste à signaler). Reste à
+choisir le code : un message dédié plutôt que l'E0001 générique.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_checks/exceptions/`,
+`crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs` (`frame_ranks`, `catch_ranks`).
+
+**Docs** : `.claude/docs/language/exceptions.md`, `docs/src/language/conventions.md`.
+
+**Garde** : un `compile_fail` (la clause fille après la mère) et un `compile_pass` (la fille
+d'abord, puis la mère) ; un multi-catch dont un seul membre est couvert.
+
+**Sévérité** : 🟢 (code mort silencieux ; le programme fait ce que son ordre dit).
+
+### §849 — `use … as Alias` est ignoré quand le nom importé est un type 🟢
+
+```axle
+use std::collections::HashMap as Map;
+fn main() : i32 {
+    let m = new Map<string, i32>();   // E0014 « Undefined type: Map »
+    return 0;
+}
+```
+
+**Repro** : le programme ci-dessus est refusé. La page
+`.claude/docs/language/modules-and-imports.md` dit pourtant que `as` « renames whatever the leaf
+bound — a symbol or a module alike ».
+
+**Cause** : `on_use` (`crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`) range
+la paire alias → nom d'origine par `register_import_binding` (`passes/mod.rs`) dans
+`imports_by_name`. Le seul lecteur de cette table est la résolution des appels
+(`IdTable::lookup_import`, lu par `hir_builder/ctx/callable.rs`) : la résolution d'un nom de type ne
+la consulte jamais, donc l'alias n'existe pas comme type.
+
+**Ce qui bloque** : la résolution d'un nom de type (`lookup_type`, `hir_builder/tables/names.rs`
+et `hir_builder/ctx/lower_ctx.rs`) doit lire la table d'imports avant de rendre E0014. Une classe
+de la stdlib est synthétisée sous son nom d'origine (`synthesize_imports`) : l'alias doit nommer
+ce `TypeId`-là, jamais provoquer une seconde synthèse.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/passes/` (`preregister_ids.rs`, `mod.rs`,
+`use_tree.rs`), `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs`.
+
+**Garde** : un `compile_pass` qui nomme le type par son alias dans une annotation, un `new` et un
+argument générique ; un `compile_fail` où l'alias heurte un type local (E0003).
+
+**Sévérité** : 🟢 (refus net, la doc promet l'inverse).
+
+### §850 — Une fonction qui porte le nom d'un symbole importé produit un message « compiler bug » 🟢
+
+```axle
+use std::io::File;
+fn File() : i32 { return 1; }
+fn main() : i32 { return File(); }
+```
+
+**Repro** : trois diagnostics pour une seule faute :
+`E0001 internal: pre-registration pass did not register top-level fn File; this is a compiler
+bug — please report it`, puis `E0003 Duplicate declaration: File`, puis `E0002 Undefined function:
+File` sur l'appel.
+
+**Cause** : `RegisterVisitor::on_function` (`hir_builder/passes/preregister_ids.rs`) réserve le
+slot, puis `reg_fn` (`hir_builder/passes/mod.rs`) trouve le nom pris par l'import : il signale E0003
+et sort **sans** enregistrer le nom. `LowerDeclarationsVisitor::on_function`
+(`hir_builder/passes/lower_decls.rs`) ne retrouve alors pas la réservation et conclut à un bug de
+la pré-passe (`SemanticError::pre_pass_missing`).
+
+**Ce qui bloque** : la seconde passe ne sait pas distinguer « pas de réservation, car un doublon a
+déjà été signalé » de « la pré-passe a sauté la déclaration ». Le refus doit voyager avec la
+réservation (une réservation marquée refusée, ou le slot rangé sous le nom malgré le doublon), pour
+que la seconde passe se taise. Les six autres sites de `pre_pass_label` (types, globales, …) sont
+à vérifier pour la même forme.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/passes/{preregister_ids,mod,lower_decls}.rs`,
+`crates/2-sema/axle_sema/src/error/msg/internal.rs` (`pre_pass_missing`).
+
+**Garde** : un `compile_fail` qui attend E0003 seul pour la forme ci-dessus, et un par genre de
+déclaration (classe, struct, globale) nommée comme un import.
+
+**Sévérité** : 🟢 (programme refusé à raison, avec un diagnostic qui accuse le compilateur).
+
+### §853 — Un paramètre de type `void` est accepté 🟢
+
+```axle
+fn f(x : void) : i32 { return 1; }
+fn main() : i32 { return 0; }
+```
+
+**Repro** : le programme compile. `docs/src/language/tour.md` (« Primitive types ») réserve `void`
+au type de retour : « never a value ». Ailleurs, `void` est refusé comme valeur (`Box<void>` :
+E0001 « no flat ABI representation » ; `cast_void_operand`).
+
+**Cause** : l'abaissement d'un paramètre (`crates/2-sema/axle_sema/src/hir_builder/function/lower_param.rs`)
+résout le type sans refuser `HirType::Unit`.
+
+**Ce qui bloque** : rien ; choisir le message, sur le modèle de `cast_void_operand`. Vérifier les
+autres places où un type de valeur est attendu : champ, `let x : void`, élément `void[]`, argument
+de type générique.
+
+**Garde** : un `compile_fail` par place.
+
+**Sévérité** : 🟢 (programme absurde accepté ; l'appel ne peut rien lui passer).
+
+### §854 — Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 🟢
+
+```axle
+class P { pub static K : i32 = 3; pub static fn make() : i32 { return 1; } }
+enum Color { Red, Green }
+fn main() : i32 {
+    let a = P.make();     // E0027 « must be reached with `::` », hint `P::make(...)` : juste
+    let c = Color.Red;    // E0002 « Undefined variable: Color » + E0016 « Field `Red` not found on type `(non-object type)` »
+    return P.K;           // E0002 « Undefined variable: P » + E0016
+}
+```
+
+**Cause** : deux portes pour le même geste. `method_call`
+(`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method.rs`) essaie d'abord un
+receveur statique et rend `static_access_via_dot` (E0027, `error/msg/oop.rs`). `field_access`
+(`hir_builder/expr/access_grp/access.rs`) convertit d'abord le receveur comme une expression :
+le nom de type échoue en variable (E0002), et la recherche du champ cascade en E0016, faute de
+type `Error` sur le receveur.
+
+**Ce qui bloque** : la porte des champs doit poser la même question que celle des méthodes (le nom
+avant `.` désigne-t-il un type ou un enum ?), idéalement par la même fonction, pour que les deux
+portes ne divergent plus.
+
+**Où** : `hir_builder/expr/access_grp/access.rs` (`field_access`),
+`hir_builder/expr/dispatch/calls/method.rs`, `error/msg/oop.rs`.
+
+**Garde** : un `compile_fail` pour `Color.Red` et un pour `P.K`, chacun attendant E0027 seul.
+
+**Sévérité** : 🟢 (refus juste, code et message faux).
+
+### §855 — E0004 porte deux sens : écrire un immuable, atteindre un membre non visible 🟢
+
+```axle
+class C { x : i32; constructor() { self.x = 1; } }
+fn main() : i32 {
+    let n = 1;
+    n = 2;                 // E0004 « Cannot assign to immutable variable 'n' »
+    let c = new C();
+    return c.x;            // E0004 « Cannot access field `x` of `C` - it is unmarked, … »
+}
+```
+
+**Repro** : deux fautes sans rapport sous le même code. Le catalogue l'écrit tel quel
+(`.claude/docs/errors/catalogue.md` : « Cannot assign to immutable / access violation ») et
+`.claude/docs/sema/checks/visibility.md` (« E0004 ») le documente. Un lecteur qui voit E0004 sur
+une **lecture** cherche une écriture. Le cas est fréquent : un membre de classe non marqué est
+privé, et le lire du dehors est l'une des premières erreurs d'un nouveau venu.
+
+**Cause** : `field_not_visible` et `method_not_visible` (`crates/2-sema/axle_sema/src/error/msg/access.rs`)
+ont été frappés avec le code de l'immutabilité (`error/msg/name.rs`).
+
+**Ce qui bloque** : une décision. Un code stable est un contrat (`ErrorCode::stable_id`, les
+`compile_fail` qui l'attendent, la charge utile que lit le LSP). Séparer veut dire frapper un code
+de visibilité, migrer les deux factories, les samples qui attendent E0004 pour une visibilité, le
+catalogue et `docs/src/errors/`.
+
+**Où** : `crates/2-sema/axle_sema/src/error/msg/access.rs`, `crates/2-sema/axle_sema/src/error/code.rs`,
+`.claude/docs/errors/catalogue.md`, `docs/src/errors/`.
+
+**Garde** : les `compile_fail` de visibilité re-fixés sur le nouveau code.
+
+**Sévérité** : 🟢 (diagnostic correct au texte, code trompeur).
+
 ## Conventions
 
 ### §344 — Le récepteur fuit quand le résultat est une projection de lui 🟢
@@ -837,6 +1035,38 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
 ## Codegen — caches, IR et émission
+
+### §851 — La garde d'une division `i32` par zéro dit « unsigned division » 🟢
+
+```axle
+fn main() : i32 {
+    let z : i32 = 0;
+    let x : i32 = 10;
+    return x / z;        // stderr : « axle: unsigned division: divisor is zero »
+}
+```
+
+**Repro** : le programme ci-dessus s'arrête sur `unsigned division`, alors que les deux opérandes
+sont des `i32`. Avec un dividende de signe inconnu (`fn div(a : i32, b : i32) { return a / b; }`
+appelé sur `-10, 0`), le message dit `signed division: divisor is zero`.
+
+**Cause** : la garde se choisit sur la signature **de l'instruction** (`plan.signedness`), pas sur
+l'opération écrite. Quand les opérandes sont prouvés non négatifs, la division est émise en `udiv`
+(même résultat, moins cher), et `emit_unsigned_div_guard`
+(`crates/3-codegen/axle_codegen/src/hir_codegen/ops/div_guard.rs`) pose `guard_msg::UNSIGNED_DIV`
+(`ops/guard_msg.rs`). Le message décrit l'abaissement choisi, que le lecteur n'a jamais écrit.
+
+**Ce qui bloque** : rien. Le message d'un diviseur nul doit nommer l'opération écrite (une division
+entière par zéro), quel que soit l'abaissement ; seul le cas `INT_MIN / -1` reste propre au signé.
+Vérifier qu'aucun test ni sample n'attend le texte actuel (`ops/tests.rs`, sorties attendues du
+corpus).
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ops/{div_guard,guard_msg,vector_div_guard}.rs`.
+
+**Garde** : un test de codegen qui fixe le message d'une division `i32` à opérandes prouvés non
+négatifs.
+
+**Sévérité** : 🟢 (arrêt correct, message trompeur).
 
 ## Stdlib, runtime et surface
 
