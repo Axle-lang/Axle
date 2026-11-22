@@ -26,7 +26,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirCallTarget, HirProgram, HirType};
+use axle_hir::{DeclaredNativeResult, HirCallTarget, HirProgram, HirType};
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -85,8 +85,7 @@ pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
         .filter(|f| {
             f.is_native
                 && matches!(f.return_type, HirType::String)
-                && !program.stdlib_opaque_returns.contains(&f.id)
-                && !program.stdlib_returned_arguments.contains_key(&f.id)
+                && program.declared_native_result(f.id) == DeclaredNativeResult::Minted
         })
         .map(|f| f.id.0)
         .collect()

@@ -9,8 +9,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType,
-    LocalId, SpawnRuntime,
+    DeclaredNativeResult, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+    HirStmtKind, HirType, LocalId, SpawnRuntime,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -114,7 +114,8 @@ impl CalleeVerdicts {
 /// `true` for a bodiless function whose declared `Future<T>` hands its awaiter
 /// a `T` the runtime minted: a `string` or a stdlib handle.
 fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
-    if !f.is_native || program.stdlib_opaque_returns.contains(&f.id) {
+    let minted = program.declared_native_result(f.id) == DeclaredNativeResult::Minted;
+    if !f.is_native || !minted {
         return false;
     }
     let HirType::Future(value) = f.return_type.peel_nullable() else {

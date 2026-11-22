@@ -36,7 +36,7 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir::{DeclaredNativeResult, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
@@ -74,12 +74,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// about; any other is fresh, the contract `ResultSources` and the string
 /// passes read too.
 fn native_shape(program: &HirProgram, native: &HirFunction) -> ReturnShape<FunctionId> {
-    if let Some(&index) = program.stdlib_returned_arguments.get(&native.id) {
-        return ReturnShape::Paths(vec![ReturnSource::Input { index }]);
-    }
-    match program.stdlib_opaque_returns.contains(&native.id) {
-        true => ReturnShape::Paths(vec![ReturnSource::Unread]),
-        false => ReturnShape::Owned,
+    match program.declared_native_result(native.id) {
+        DeclaredNativeResult::Argument(index) => {
+            ReturnShape::Paths(vec![ReturnSource::Input { index }])
+        }
+        DeclaredNativeResult::ReceiverField => ReturnShape::Paths(vec![ReturnSource::Unread]),
+        DeclaredNativeResult::Minted => ReturnShape::Owned,
     }
 }
 

@@ -229,12 +229,7 @@ impl ProgramFacts {
             owned_arrays,
             unique_array_params,
             native_fns: function_ids(&|f| f.is_native),
-            unminted_returns: program
-                .stdlib_opaque_returns
-                .iter()
-                .chain(program.stdlib_returned_arguments.keys())
-                .map(|f| f.0)
-                .collect(),
+            unminted_returns: program.unminted_stdlib_results().map(|f| f.0).collect(),
 
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.

@@ -182,14 +182,9 @@ pub(super) fn synthesise_native_fn(
         // be checked here — carry the answer the build that saw the body gave, because the
         // inference is a glibc abort on a method handing back a receiver field. Keying on
         // `!export.is_native` would be too wide (it also demotes genuine Axle-bodied producers).
-        if export.returns_borrowed_field {
-            ctx.program.stdlib_opaque_returns.insert(fid);
-        }
         // Bodiless here too, so a fluent method's `return self` would read as a
         // fresh result and a second owner of its receiver.
-        if let Some(position) = export.returned_argument {
-            ctx.program.stdlib_returned_arguments.insert(fid, position);
-        }
+        ctx.program.declare_stdlib_result(fid, export);
         fid
     })
 }

@@ -47,8 +47,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind,
-    HirType, PlaceRef,
+    DeclaredNativeResult, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirFunction, HirProgram,
+    HirStmt, HirStmtKind, HirType, PlaceRef,
 };
 
 use super::storage_names::{may_name_storage, StorageName, StorageNames};
@@ -217,13 +217,13 @@ impl ResultSources {
 /// What the stdlib declares a native's result is, when it declares more than
 /// a fresh value: one of its arguments whole, or a borrowed field.
 fn declared_native_summary(program: &HirProgram, native: &HirFunction) -> Option<Summary> {
-    if let Some(&position) = program.stdlib_returned_arguments.get(&native.id) {
-        return Some(Summary::from([(position, Containment::Whole)]));
+    match program.declared_native_result(native.id) {
+        DeclaredNativeResult::Argument(position) => {
+            Some(Summary::from([(position, Containment::Whole)]))
+        }
+        DeclaredNativeResult::ReceiverField => Some(opaque_native_summary(program, native)),
+        DeclaredNativeResult::Minted => None,
     }
-    program
-        .stdlib_opaque_returns
-        .contains(&native.id)
-        .then(|| opaque_native_summary(program, native))
 }
 
 /// A native the stdlib declares returns a borrowed field names every argument
