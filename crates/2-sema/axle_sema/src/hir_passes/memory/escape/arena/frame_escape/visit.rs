@@ -19,7 +19,9 @@ impl FrameWalker<'_> {
     /// Frame-escape only the args the callee keeps: `own` params, args it moves
     /// into a container it owns, function values it may store. An unknown or
     /// `async` target keeps everything — under-marking reads the reset arena,
-    /// over-marking costs a tier. Shared with the stack-escape pass.
+    /// over-marking costs a tier. The stack-escape pass reads the same holders,
+    /// but leaves with its frame an argument an awaited call does not take
+    /// over; here that argument stays off the arena, which only costs the tier.
     fn mark_retained_call_args(&mut self, call: &HirCallExpr) {
         for (i, arg) in call.args.iter().enumerate() {
             if self.facts.holders_of(&call.target, i).any()

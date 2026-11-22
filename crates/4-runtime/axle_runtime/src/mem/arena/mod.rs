@@ -75,6 +75,7 @@ use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
 };
 
+mod blob;
 mod bump;
 mod chunk;
 mod finalizers;
@@ -103,6 +104,7 @@ mod tests_slots;
 #[path = "tests/support.rs"]
 mod tests_support;
 
+pub use blob::{axle_arena_blob_alloc, axle_arena_blob_free};
 pub use bump::axle_arena_alloc_slow;
 pub use finalizers::{
     axle_arena_finalizers_len, axle_arena_push_finalizer, axle_arena_run_finalizers_to,

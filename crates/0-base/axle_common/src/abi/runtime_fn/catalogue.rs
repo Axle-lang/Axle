@@ -511,6 +511,18 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_BLOB_ALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_BLOB_FREE,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
     // --- Strings and the reallocating allocator ---
     RuntimeFnDef {
         axle_name: None,

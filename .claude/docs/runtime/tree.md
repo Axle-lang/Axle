@@ -150,7 +150,7 @@ src/
   halt.rs                                     51
   hash.rs                                     91
   lazy_slot.rs                               109
-  lib.rs                                     447
+  lib.rs                                     459
   stackfmt.rs                                115
   strength_reduce.rs                         138
   test_support.rs                             18
@@ -363,13 +363,14 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6648  (29 fichiers)
-    arena/                                  3714  (14 fichiers)
+  mem/                                      6815  (32 fichiers)
+    arena/                                  3795  (15 fichiers)
+      blob.rs                                 79
       bump.rs                                194
       chunk.rs                               123
       finalizers.rs                          140
       legacy.rs                              160
-      mod.rs                                 297
+      mod.rs                                 299
       slot.rs                                307
       state.rs                               223
       tests/                                2270  (7 fichiers)
@@ -393,17 +394,20 @@ src/
     shared/                                  539  (2 fichiers)
       refcount.rs                            191
       shared_obj.rs                          348
-    stats/                                  1073  (5 fichiers)
+    stats/                                  1159  (7 fichiers)
       alloc_report.rs                        143
       alloc_stats.rs                         376
-      alloc_track.rs                         387
-      module_release.rs                      132
+      alloc_track.rs                         405
+      module_release.rs                       74
       module_release_count.rs                 35
-  profile/                                   974  (8 fichiers)
+      recorder_slot.rs                        78
+      shared_block_trace.rs                   48
+  profile/                                  1009  (9 fichiers)
     dump.rs                                  265
-    hooks.rs                                 153
+    entry.rs                                  42
+    hooks.rs                                 147
     interrupt.rs                              91
-    mod.rs                                    76
+    mod.rs                                    75
     registry.rs                              115
     stop_event.rs                             65
     stop_signal.rs                            51

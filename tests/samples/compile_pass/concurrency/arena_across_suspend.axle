@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 //
 // Two plain-`fn` tasks each hold arena objects live across an `await` that
 // parks them. The arena belongs to the execution context, so a suspended task

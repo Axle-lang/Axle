@@ -12,11 +12,15 @@
 //! saves nothing and a program that saves the wrong five words both answer
 //! correctly until the day two tasks park at once.
 //!
+//! The blob each context carries is the runtime's own block, so the
+//! `--alloc-stats` tally holds the program's allocations and nothing else.
+//!
 //! Read raw (`emit_ir_raw`): the functions are tiny and the optimiser folds
 //! their bodies into their callers before `emit_ir` sees them.
 
 use axle_common::abi::{program_symbol, symbol};
 
+use super::arena_matrix_support::assert_balanced_run;
 use super::support::{function_body, raw_ir};
 
 /// Two plain-`fn` tasks, each holding arena objects live across an `await`.
@@ -132,4 +136,30 @@ fn test_the_handover_is_emitted_only_where_a_task_and_the_arena_meet() {
             );
         }
     }
+}
+
+/// A task whose buffer is arena-bumped, awaited from `main`: the main thread's
+/// frame mints its blob at the switch and keeps it past the tally. The blob is
+/// uncounted at both ends, so the program's own buffer is the only block the
+/// tally holds.
+const AWAITED_ARENA_TASK: &str = r#"
+fn work(n : i64) : i32 {
+    let mut buf : i8[] = new i8[n];
+    buf[0] = 7 as i8;
+    return buf[0] as i32;
+}
+
+fn main() : i32 {
+    let r : Future<i32> = spawn work(64);
+    let v : i32 = await r;
+    return v - 7;
+}
+"#;
+
+/// The tally balances: a blob reserved through the module `malloc` and kept for
+/// the process lifetime by the thread's own frame showed as one allocation with
+/// no release.
+#[test]
+fn test_the_context_blob_does_not_unbalance_the_allocation_tally() {
+    assert_balanced_run("arena_blob_uncounted", AWAITED_ARENA_TASK);
 }

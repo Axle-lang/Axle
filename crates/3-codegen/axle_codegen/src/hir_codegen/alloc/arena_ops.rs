@@ -38,6 +38,7 @@ use axle_codegen_kernel::{calls, downcast};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
+use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
 
@@ -124,8 +125,8 @@ fn blob_words<'ctx>(g: &ArenaGlobals<'ctx>) -> [BlobWord<'ctx>; BLOB_WORDS] {
 /// The layout of one blob: what each word's global holds, in table order.
 ///
 /// The allocation size is read off this type
-/// ([`ProgramCodegen::emit_struct_malloc`]), so a sixth word cannot be added
-/// to the table and left out of the malloc.
+/// ([`ProgramCodegen::struct_alloc_size_i64`]), so a sixth word cannot be added
+/// to the table and left out of the allocation.
 fn blob_type<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     words: &[BlobWord<'ctx>; BLOB_WORDS],
@@ -152,7 +153,7 @@ pub(in crate::hir_codegen) fn emit_registration(
             build_blob_new(cg, blob_ty)?,
             build_save(cg, blob_ty, &words)?,
             build_load(cg, blob_ty, &words)?,
-            build_blob_release(cg)?,
+            build_blob_release(cg, blob_ty)?,
         ))
     })?;
 
@@ -171,8 +172,11 @@ pub(in crate::hir_codegen) fn emit_registration(
 
 /// `ptr __axle_program_arena_ops_blob_new()` — reserve one zeroed blob.
 ///
-/// Through the heap-aggregate choke point, so a refused allocation aborts with
-/// a diagnostic instead of answering null. Zeroed because a fresh blob must
+/// Through the runtime's own blob allocator rather than the module's `malloc`:
+/// a blob is a per-context cache that lives as long as its context, which the
+/// main thread's frame never ends before the `--alloc-stats` tally is written,
+/// so a counted allocation would read as a leak. The runtime aborts with a
+/// diagnostic instead of answering null. Zeroed because a fresh blob must
 /// describe an *empty* arena, not the previous occupant's chunk table.
 fn build_blob_new<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -189,7 +193,14 @@ fn build_blob_new<'ctx, 'hir>(
         },
     )?;
 
-    let blob = cg.emit_struct_malloc(blob_ty)?;
+    let size = cg.struct_alloc_size_i64(blob_ty)?;
+    let alloc_fn = cg.declare_runtime(symbol::ARENA_BLOB_ALLOC)?;
+    let site = cg.ir().call(
+        alloc_fn,
+        &CallArgs::new().and(size),
+        labels::LL_ARENA_OPS_BLOB_ALLOC,
+    )?;
+    let blob: Pointer = returned::of_call(site, symbol::ARENA_BLOB_ALLOC)?;
     cg.ir().store(blob, blob_ty.const_zero())?;
     cg.ir().ret(Some(blob.into()))?;
 
@@ -242,17 +253,20 @@ fn build_load<'ctx, 'hir>(
 
 /// `void __axle_program_arena_ops_blob_release(ptr blob)` — hand one blob back.
 ///
-/// Pairs with [`build_blob_new`]'s `malloc`; the runtime runs it once, when the
-/// context owning the blob is dropped — never while that context is live.
+/// Pairs with [`build_blob_new`]'s allocation, with the same size; the runtime
+/// runs it once, when the context owning the blob is dropped — never while that
+/// context is live.
 fn build_blob_release<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    blob_ty: StructRepr<'ctx>,
 ) -> Result<Function<'ctx>, CodegenError> {
     let (synth, blob) = open_blob_operation(cg, program_symbol::ARENA_OPS_BLOB_RELEASE)?;
 
-    let free_fn = cg.declare_runtime(symbol::FREE)?;
+    let size = cg.struct_alloc_size_i64(blob_ty)?;
+    let free_fn = cg.declare_runtime(symbol::ARENA_BLOB_FREE)?;
     cg.ir().call(
         free_fn,
-        &CallArgs::new().and(blob),
+        &CallArgs::new().and(blob).and(size),
         labels::LL_ARENA_OPS_BLOB_FREE,
     )?;
     cg.ir().ret(None)?;
@@ -426,14 +440,20 @@ mod tests {
         );
     }
 
-    /// The release hands the blob back to the allocator it came from.
+    /// The release hands the blob back through the arena-blob door, which pairs
+    /// with the allocation the counting build tallies, and never to the plain
+    /// libc `free`.
     #[test]
     fn test_arena_ops_blob_release_frees_the_blob() {
         let ir = program_ir(true);
         let release = function_body(&ir, program_symbol::ARENA_OPS_BLOB_RELEASE);
         assert!(
-            release.contains(&format!("@{}(", symbol::FREE)),
-            "the release must free the blob; release was:\n{release}"
+            release.contains(&format!("@{}(", symbol::ARENA_BLOB_FREE)),
+            "the release must free the blob through its own door; release was:\n{release}"
+        );
+        assert!(
+            !release.contains(&format!("@{}(", symbol::FREE)),
+            "the release must not hand the blob to the plain `free`; release was:\n{release}"
         );
     }
 }

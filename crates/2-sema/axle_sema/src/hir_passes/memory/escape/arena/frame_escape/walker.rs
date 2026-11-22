@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::iter;
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType, LocalId};
+use axle_hir::{AggregateFlow, HirExpr, HirExprKind, HirNodeId, HirType, LocalId};
 
 use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
@@ -93,6 +93,12 @@ impl<'a> FrameWalker<'a> {
 
     /// The walk under [`Self::collect_alloc_ids`]: a receiver is peeled to its
     /// container without being asked about its own count.
+    ///
+    /// A struct literal or an enum value carries the operands it stores
+    /// ([`AggregateFlow::Stores`]), so whoever keeps the value keeps them: an
+    /// `own` constructor parameter handed `Slot::Full(new Node(..))` leaves the
+    /// payload to the destructor of the object built, which frees it with the
+    /// allocator.
     fn collect_reached_alloc_ids(
         set: &mut HashSet<HirNodeId>,
         expr: &HirExpr,
@@ -100,6 +106,12 @@ impl<'a> FrameWalker<'a> {
     ) {
         if let Some(recv) = peel_escape_receiver(expr) {
             return Self::collect_reached_alloc_ids(set, recv, origins);
+        }
+        if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
+            for operand in operands {
+                Self::collect_alloc_ids(set, operand, origins);
+            }
+            return;
         }
         match &expr.kind {
             HirExprKind::HeapAlloc(_)
@@ -113,7 +125,7 @@ impl<'a> FrameWalker<'a> {
             HirExprKind::Local(id) => {
                 set.extend(origins.origins_of_local(*id));
             }
-            HirExprKind::Call(_) => {
+            HirExprKind::Call(_) | HirExprKind::Await(_) => {
                 for arg in origins.arguments_named_by(expr) {
                     Self::collect_reached_alloc_ids(set, arg, origins);
                 }
@@ -154,10 +166,18 @@ impl<'a> FrameWalker<'a> {
         self.record_reached_slot(expr);
     }
 
-    /// The walk under [`Self::record_escaped_slot`], peeling receivers.
+    /// The walk under [`Self::record_escaped_slot`], peeling receivers and the
+    /// operands an aggregate stores, as [`Self::collect_reached_alloc_ids`]
+    /// does: a slot named inside a kept literal is kept with it.
     fn record_reached_slot(&mut self, expr: &HirExpr) {
         if let Some(recv) = peel_escape_receiver(expr) {
             return self.record_reached_slot(recv);
+        }
+        if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
+            for operand in operands {
+                self.record_escaped_slot(operand);
+            }
+            return;
         }
         match &expr.kind {
             HirExprKind::Local(id) => {
@@ -165,7 +185,7 @@ impl<'a> FrameWalker<'a> {
             }
             HirExprKind::Cast(c) => self.record_reached_slot(&c.expr),
             HirExprKind::AddrOf(inner) => self.record_reached_slot(inner),
-            HirExprKind::Call(_) => {
+            HirExprKind::Call(_) | HirExprKind::Await(_) => {
                 for arg in self.local_origins.arguments_named_by(expr) {
                     self.record_reached_slot(arg);
                 }

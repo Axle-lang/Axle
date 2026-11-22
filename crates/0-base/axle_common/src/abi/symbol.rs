@@ -253,6 +253,19 @@ pub const ARENA_RUN_FINALIZERS_TO: &str = "axle_arena_run_finalizers_to";
 /// registered with (its own tests, an embedder) keeps a no-op table.
 pub const ARENA_OPS_REGISTER: &str = "axle_arena_ops_register";
 
+/// `ptr axle_arena_blob_alloc(i64 size)` — reserve the block one execution
+/// context's arena blob lives in, aborting rather than answering null.
+///
+/// The runtime's own allocation, aligned to [`crate::limits::ALLOCATION_ALIGN`]:
+/// a blob is a per-context cache outliving every counted allocation of the
+/// program, so it never goes through the module's `malloc` the
+/// `--alloc-stats` build counts. Pairs with [`ARENA_BLOB_FREE`].
+pub const ARENA_BLOB_ALLOC: &str = "axle_arena_blob_alloc";
+
+/// `void axle_arena_blob_free(ptr blob, i64 size)` — hand back a block of
+/// [`ARENA_BLOB_ALLOC`]; `size` is the one the block was reserved with.
+pub const ARENA_BLOB_FREE: &str = "axle_arena_blob_free";
+
 pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
 pub const SHARED_ALLOC: &str = "axle_shared_alloc";

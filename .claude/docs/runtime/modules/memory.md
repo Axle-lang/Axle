@@ -23,7 +23,7 @@ placement.**
 
 | Path | Owns | Entry symbols |
 |---|---|---|
-| `mem/arena/` | the bump allocator, one per execution context | `axle_arena_alloc_slow`, `axle_arena_reset_to_mark`, `axle_arena_push_finalizer`, `axle_arena_ops_register`, `axle_arena_free_all` |
+| `mem/arena/` | the bump allocator, one per execution context | `axle_arena_alloc_slow`, `axle_arena_reset_to_mark`, `axle_arena_push_finalizer`, `axle_arena_ops_register`, `axle_arena_blob_alloc`, `axle_arena_blob_free`, `axle_arena_free_all` |
 | `mem/shared/refcount.rs` | strong-count traffic and the weak decrement | `axle_refcount_increment` / `_decrement`, `axle_weak_decrement` |
 | `mem/shared/shared_obj.rs` | the `Shared<T>` block — alloc, free, weak ops | `axle_shared_alloc`, `axle_shared_free`, `axle_shared_dealloc`, `axle_shared_downgrade`, `axle_weak_upgrade` |
 | `mem/heap/memory.rs` | the huge tier (Linux THP) | `__axle_runtime_huge_alloc` / `_calloc` / `_free` |
@@ -36,6 +36,8 @@ placement.**
 | `mem/stats/alloc_report.rs` | the tally a measured process prints on exit | `report` |
 | `mem/stats/module_release.rs` | the door the runtime frees module-allocated blocks through, and the hook the string recycler reports every release to | `release_module_block`, `release_module_array`, `ModuleRelease::StringBlock` |
 | `mem/stats/module_release_count.rs` | the counting side of that door, installed by the shims as its hook | `record_module_release` |
+| `mem/stats/recorder_slot.rs` | the one-load hook slot both doors share: a fn pointer behind an `AtomicPtr`, null until a diagnostic build installs a recorder | `RecorderSlot<Event>` |
+| `mem/stats/shared_block_trace.rs` | the door `shared_cache` reports each block through; the profiler installs the recorder (`alloc_track::record_shared_block`) when its first hook runs | `trace_shared_block`, `untrace_shared_block`, `SHARED_BLOCKS` |
 
 ## `mem/arena/` — bump allocator, one per execution context
 
@@ -59,6 +61,7 @@ See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 | `axle_arena_reset_to_mark` | the emitted rewind; the mark/compare/store half is inlined, only the chunk-popping cold edge is a call |
 | `axle_arena_push_finalizer` / `axle_arena_finalizers_len` / `axle_arena_run_finalizers_to` | the rewind-time destructor list; the rewind runs only the finalizers registered after its mark |
 | `axle_arena_ops_register(blob_new, save, load, release)` | the program's four arena operations, registered from the entry prologue; the switch calls through them |
+| `axle_arena_blob_alloc(size)` / `axle_arena_blob_free(blob, size)` | the block of one arena blob, called by the program's `blob_new` / `blob_release`; runtime-internal, so `--alloc-stats` counts neither end |
 | `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end` / `@axle_arena_chunks_len` / `@axle_arena_bigs_len` | the codegen-emitted globals the inlined fast path reads and writes — thread-local storage, carrying the live context's words |
 | `axle_arena_free_all` | settles the context that is live; also called by `axle_unhandled_exception` before exit |
 | `axle_arena_allocate` / `axle_arena_mark` / `axle_arena_reset` | legacy / whole-pool — **codegen never emits them**; see [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md) |
