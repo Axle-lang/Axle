@@ -6,6 +6,7 @@
 
 use axle_common::IntKind;
 use axle_hir::{HirExpr, HirExprKind};
+use axle_sema_kernel::relational::CoincidentKeys;
 
 use super::shape::{alloc_class, place_field, place_of_binding};
 use super::Cfg;
@@ -61,10 +62,6 @@ impl Cfg<'_> {
         let Some((base, scale, offset)) = product_operand(rhs, self.receiver) else {
             return;
         };
-        // `i = 2*i + 1` relates the new value to the old under one key.
-        if base == target {
-            return;
-        }
         // The overflow premise is stated in the target's integer type.
         let Some(kind) = target_kind else {
             return;
@@ -73,6 +70,10 @@ impl Cfg<'_> {
         else {
             return;
         };
+        // `i = 2*i + 1` relates the new value to the old under one key.
+        if CoincidentKeys::check(target_key, base_key).is_err() {
+            return;
+        }
         self.cur.products.push(ProductRec {
             target: target_key,
             base: base_key,

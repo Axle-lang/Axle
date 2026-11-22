@@ -2,7 +2,7 @@
 //! one shape a launch-then-join body takes.
 
 use super::*;
-use crate::graph::build::{Frontier, Jump, LoopPlan, Shape, StructuredBuilder};
+use crate::graph::build::{ExitRecording, Frontier, Jump, LoopPlan, Shape, StructuredBuilder};
 
 const TASK: ObligationId = ObligationId(0);
 const OTHER_TASK: ObligationId = ObligationId(1);
@@ -95,7 +95,7 @@ fn test_solve_pending_a_join_on_every_branch_settles_at_the_exit() {
     let after = b
         .close_branch(&[then_tail, else_tail], nothing())
         .expect("both arms fall through");
-    b.record_exits(&after).expect("minted nodes");
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let cfg = b.finish();
     assert_eq!(
         verdict_of(&cfg, &[TASK]),
@@ -113,7 +113,7 @@ fn test_solve_pending_a_join_missing_on_one_branch_is_pending_at_the_exit() {
     let after = b
         .close_branch(&[then_tail, arms.else_arm], nothing())
         .expect("both arms fall through");
-    b.record_exits(&after).expect("minted nodes");
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let cfg = b.finish();
     assert!(matches!(
         verdict_of(&cfg, &[TASK]),
@@ -134,7 +134,7 @@ fn test_solve_pending_a_launch_repeated_before_the_join_is_pending() {
         .close_loop_with(opening.handle, &body_tail)
         .expect("the depth is unchanged");
     let tail = leaf(&mut b, &after_loop, join(TASK));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert!(matches!(
         verdict_of(&cfg, &[TASK]),
@@ -154,7 +154,7 @@ fn test_solve_pending_a_launch_joined_inside_its_loop_body_settles() {
     let after_loop = b
         .close_loop_with(opening.handle, &body_tail)
         .expect("the depth is unchanged");
-    b.record_exits(&after_loop).expect("minted nodes");
+    assert_eq!(b.record_exits(&after_loop), ExitRecording::Recorded);
     let cfg = b.finish();
     assert_eq!(
         verdict_of(&cfg, &[TASK]),
@@ -179,7 +179,7 @@ fn test_solve_pending_a_break_after_the_launch_still_reaches_the_join() {
         .close_loop_with(opening.handle, &broken)
         .expect("the depth is unchanged");
     let tail = leaf(&mut b, &after_loop, join(TASK));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert_eq!(
         verdict_of(&cfg, &[TASK]),
@@ -194,7 +194,7 @@ fn test_solve_pending_a_second_launch_before_the_join_is_pending() {
     let first = leaf(&mut b, &Frontier::entry(), launch(TASK));
     let second = leaf(&mut b, &first, launch(TASK));
     let tail = leaf(&mut b, &second, join(TASK));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert!(matches!(
         verdict_of(&cfg, &[TASK]),
@@ -210,7 +210,7 @@ fn test_solve_pending_two_obligations_are_judged_apart() {
     let first = leaf(&mut b, &Frontier::entry(), launch(TASK));
     let second = leaf(&mut b, &first, launch(OTHER_TASK));
     let tail = leaf(&mut b, &second, join(TASK));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert_eq!(
         verdict_of(&cfg, &[TASK]),
@@ -227,7 +227,7 @@ fn test_solve_pending_two_obligations_are_judged_apart() {
 fn test_solve_pending_a_launch_in_the_exit_node_is_pending_there() {
     let mut b = Builder::new();
     let tail = leaf(&mut b, &Frontier::entry(), launch(TASK));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert_eq!(
         verdict_of(&cfg, &[TASK]),
@@ -261,7 +261,7 @@ fn test_solve_pending_more_obligations_than_the_mask_holds_is_refused() {
     let too_wide = ObligationId(MAX_OBLIGATIONS as u32);
     let mut b = Builder::new();
     let tail = leaf(&mut b, &Frontier::entry(), launch(too_wide));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert!(matches!(
         solve_pending(&cfg),
@@ -295,7 +295,7 @@ fn test_pending_a_descending_solve_is_refused_as_non_monotone_not_as_a_budget() 
 fn test_pending_an_exit_with_no_solved_state_is_refused_not_read_as_settled() {
     let mut b = Builder::new();
     let tail = leaf(&mut b, &Frontier::entry(), launch(TASK));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert!(matches!(
         PendingFlow::read(&cfg, &[]),
@@ -309,7 +309,7 @@ fn test_solve_pending_the_last_obligation_the_mask_holds_is_accepted() {
     let widest = ObligationId(MAX_OBLIGATIONS as u32 - 1);
     let mut b = Builder::new();
     let tail = leaf(&mut b, &Frontier::entry(), launch(widest));
-    b.record_exits(&tail).expect("minted nodes");
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert!(solve_pending(&cfg).is_ok());
 }

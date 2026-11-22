@@ -10,6 +10,25 @@ use super::shape::{BranchArms, LoopHandle, LoopIds, LoopOpening, LoopPlan, Shape
 use crate::error::KernelError;
 use crate::graph::structured::{LoopFrame, StructuredCfg};
 
+/// Whether a body's fallthrough was recorded as its exits. A refusal names a
+/// node the builder never minted, so the walk that produced it went wrong and a
+/// graph missing an exit proves nothing.
+#[must_use]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ExitRecording {
+    /// Every node of the tail is now an exit.
+    Recorded,
+    /// The tail named a node the builder never minted; nothing was recorded.
+    Refused,
+}
+
+impl ExitRecording {
+    /// `true` for [`ExitRecording::Refused`].
+    pub fn is_refused(self) -> bool {
+        self == ExitRecording::Refused
+    }
+}
+
 /// The driven builder. `N` is the caller's per-node payload.
 pub struct StructuredBuilder<N> {
     cfg: StructuredCfg<N>,
@@ -250,11 +269,14 @@ impl<N> StructuredBuilder<N> {
     /// fallthrough tail. Terminators wired through [`Shape::Terminator`] record
     /// themselves.
     ///
-    /// # Errors
-    /// [`KernelError::NodeOutOfRange`] when the frontier names a node this
-    /// builder never minted; no exit is recorded on refusal.
-    pub fn record_exits(&mut self, frontier: &Frontier) -> Result<(), KernelError> {
-        Ok(self.cfg.record_exits(frontier.nodes())?)
+    /// [`ExitRecording::Refused`] when the frontier names a node this builder
+    /// never minted; no exit is recorded then, and the walk that produced the
+    /// frontier went wrong.
+    pub fn record_exits(&mut self, frontier: &Frontier) -> ExitRecording {
+        match self.cfg.record_exits(frontier.nodes()) {
+            Ok(()) => ExitRecording::Recorded,
+            Err(_) => ExitRecording::Refused,
+        }
     }
 
     /// Finish, yielding the graph the engines downstream consume.

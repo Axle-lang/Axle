@@ -22,11 +22,20 @@
 //! Which way it errs: towards holding, so towards leaking. A local re-bound,
 //! stored, captured or passed to a call that may keep it stays withheld.
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 
-use axle_hir::{FunctionId, HirCallTarget, HirExprKind, HirFunction, HirProgram};
+use axle_hir::{FunctionId, HirCallTarget, HirExprKind, HirFunction, HirProgram, LocalId};
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+/// The locals of a body that a returned buffer may be named by.
+struct FilledLocals {
+    /// Declared from a new scalar buffer.
+    allocated: HashSet<LocalId>,
+    /// Only indexed, measured or lent, so nothing else names the buffer.
+    only_indexed: IndexOnlyLocals,
+}
 
 /// Every callee whose each return is a fresh scalar buffer.
 #[derive(Default)]
@@ -51,12 +60,17 @@ impl FreshArrayProducers {
     /// `true` when every return of `function` is a new scalar buffer or a local
     /// that holds one and that nothing else names.
     fn returns_filled(function: &HirFunction, facts: &OwnershipFacts) -> bool {
-        if !function.is_rewritable_body() || !function.return_type.is_scalar_buffer() {
-            return false;
-        }
-        let allocated = function.body.locals_declared_with_new_scalar_buffers();
-        let only_indexed = IndexOnlyLocals::lending_and_returning(&function.body, facts);
-        function.returns_every(|value| {
+        // Proved on the first return asked, so a function the guard refuses
+        // never pays for the body scans.
+        let proof = OnceCell::new();
+        function.returns_scalar_buffers_where(|value| {
+            let FilledLocals {
+                allocated,
+                only_indexed,
+            } = proof.get_or_init(|| FilledLocals {
+                allocated: function.body.locals_declared_with_new_scalar_buffers(),
+                only_indexed: IndexOnlyLocals::lending_and_returning(&function.body, facts),
+            });
             let filled = matches!(
                 &value.kind,
                 HirExprKind::Local(local)

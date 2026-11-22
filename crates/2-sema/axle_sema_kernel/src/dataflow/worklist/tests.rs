@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use super::*;
 use crate::dataflow;
 use crate::dataflow::{forward_dataflow_widened, grow_fixpoint, WidenedSolve};
-use crate::graph::build::{Frontier, LoopPlan, Shape, StructuredBuilder};
+use crate::graph::build::{ExitRecording, Frontier, LoopPlan, Shape, StructuredBuilder};
 use crate::graph::structured::Jump;
 
 /// A bounded counter lattice: ⊥ = 0, ⊤ = [`CAP`], join = max, height = `CAP`.
@@ -66,7 +66,7 @@ fn chain(len: usize) -> BuiltCfg<&'static str> {
             .expect("a live frontier")
             .frontier();
     }
-    b.record_exits(&f).expect("minted nodes");
+    assert_eq!(b.record_exits(&f), ExitRecording::Recorded);
     b.finish()
 }
 
@@ -95,7 +95,7 @@ fn statement_then_loop() -> BuiltCfg<&'static str> {
     let after = b
         .close_loop_with(opening.handle, &body)
         .expect("depths match");
-    b.record_exits(&after).expect("minted nodes");
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     b.finish()
 }
 
@@ -513,7 +513,7 @@ fn loop_first() -> BuiltCfg<&'static str> {
     let after = b
         .close_loop_with(opening.handle, &body)
         .expect("depths match");
-    b.record_exits(&after).expect("minted nodes");
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     b.finish()
 }
 
@@ -847,7 +847,7 @@ fn test_solve_forward_converges_uncapped_over_a_loop_with_a_continue() {
     let after = b
         .close_loop_with(opening.handle, &else_tail)
         .expect("depths match");
-    b.record_exits(&after).expect("minted nodes");
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
     assert!(g.edge_count() > g.node_count(), "fan-in outnumbers nodes");
 

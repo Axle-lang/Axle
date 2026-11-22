@@ -75,7 +75,9 @@ seeded too, since control reaches it from outside as well as from that node.
 
 The builder refuses a frontier naming a node it never minted — at
 `close_loop_with` (before the loop frame is popped, so a refusal leaves the
-frame in place) and at `record_exits` (so `exits()` stays in range).
+frame in place) and at `record_exits` (so `exits()` stays in range), which answers
+with a `#[must_use]` `ExitRecording`: a caller whose only answer is to abandon
+the graph reads `is_refused` and bails.
 
 ## Irreducibility is reported, never absorbed
 

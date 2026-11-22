@@ -204,11 +204,9 @@ impl<'a> Cfg<'a> {
     /// names a node it never minted, so the function is bailed on, as for any
     /// other shape the builder refuses.
     fn record_exits(&mut self, tail: &Frontier) {
-        let refused = match self.builder.as_mut() {
-            Some(builder) => builder.record_exits(tail).is_err(),
-            None => false,
-        };
-        self.bailed |= refused;
+        if let Some(builder) = self.builder.as_mut() {
+            self.bailed |= builder.record_exits(tail).is_refused();
+        }
     }
 
     /// Record that `edge` holds with upper bound `limit` on every path.
