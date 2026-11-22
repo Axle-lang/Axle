@@ -209,7 +209,9 @@ pairing each leaf's name with its blob — declaring a leaf is a one-line edit
 to `build.rs`'s `NATIVE_IR_LEAVES` list; no second list, no hand-written
 `include_bytes!`. At `-O ≥ 2` on a host target with allocation counting off
 (`--alloc-stats` and profiling builds keep the leaves out of line, because an
-allocation inside an inlined leaf is invisible to the allocator redirect),
+allocation inside an inlined leaf is invisible to the allocator redirect, and
+so does `NativeLeaves::OutOfLine`, for a module that must not depend on the
+build host),
 `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
 the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
 `Compiler::import_native_ir` folds it into the user module in one

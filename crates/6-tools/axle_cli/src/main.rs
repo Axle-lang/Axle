@@ -14,7 +14,7 @@ use clap::Parser;
 use colored::*;
 
 use axle_cli::pipeline::{CheckDepth, EmitKind, PipelineOptions};
-use axle_codegen::{OptLevel, TargetSpec};
+use axle_codegen::{NativeLeaves, OptLevel, TargetSpec};
 
 use cli_args::{Cli, Commands};
 use commands::{
@@ -200,6 +200,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    native_leaves: NativeLeaves::Folded,
                     profile: profile_hooks,
                     features: features.clone(),
                     codegen_units,
@@ -228,6 +229,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    native_leaves: NativeLeaves::Folded,
                     profile: profile_hooks,
                     features: features.clone(),
                     codegen_units,

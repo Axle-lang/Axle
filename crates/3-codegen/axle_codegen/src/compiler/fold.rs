@@ -15,7 +15,7 @@ use axle_codegen_kernel::ir::Context;
 use axle_codegen_kernel::module::{self, Module};
 
 use super::pipeline::module_link_error;
-use super::Compiler;
+use super::{Compiler, NativeLeaves};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
 use crate::hir_codegen::optimization::runtime_attrs;
 use crate::TargetSpec;
@@ -71,6 +71,7 @@ impl Compiler {
         if !self.opt_level.runs_optimiser()
             || self.effective_target() != TargetSpec::host()
             || self.alloc_stats()
+            || self.native_leaves == NativeLeaves::OutOfLine
         {
             return Ok(());
         }

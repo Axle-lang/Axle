@@ -23,7 +23,9 @@ mod parallel;
 mod pipeline;
 mod vector_kernels;
 
-pub use intent::{AllocStats, DefaultLinkage, FinalArtifact, NativeTuning, Profiling};
+pub use intent::{
+    AllocStats, DefaultLinkage, FinalArtifact, NativeLeaves, NativeTuning, Profiling,
+};
 pub(crate) use pipeline::module_link_error;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -114,6 +116,9 @@ pub struct Compiler {
     /// byte-identical to a build without the feature: the redirect is the whole
     /// mechanism.
     alloc_stats: AllocStats,
+    /// Whether the runtime's native leaves are folded into an optimised host
+    /// build (see [`fold`]).
+    native_leaves: NativeLeaves,
     /// Carries the profiler's entry / exit hooks and charges allocations to
     /// the call path that made them.
     ///
@@ -154,6 +159,7 @@ impl Compiler {
             target_features: None,
             native_tuning: NativeTuning::Portable,
             alloc_stats: AllocStats::Off,
+            native_leaves: NativeLeaves::Folded,
             profile: Profiling::Off,
             codegen_units: None,
         }
@@ -165,6 +171,13 @@ impl Compiler {
     /// its counts are exact and its duration is not the program's.
     pub fn with_alloc_stats(mut self, stats: AllocStats) -> Self {
         self.alloc_stats = stats;
+        self
+    }
+
+    /// Fold the runtime's native leaves into an optimised host build, or keep
+    /// them as calls.
+    pub fn with_native_leaves(mut self, leaves: NativeLeaves) -> Self {
+        self.native_leaves = leaves;
         self
     }
 

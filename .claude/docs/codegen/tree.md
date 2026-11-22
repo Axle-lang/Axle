@@ -251,7 +251,7 @@ src/
   attribution.rs                             149
   bitcode_link.rs                            120
   config.rs                                  275
-  lib.rs                                      89
+  lib.rs                                      91
   post_link.rs                               202
   target.rs                                  104
   tests.rs                                    46  [test]
@@ -281,13 +281,13 @@ src/
       mod.rs                                  26
       required.rs                             76
       sysroot.rs                              89
-  compiler/                                 1782  (9 fichiers)
+  compiler/                                 1808  (9 fichiers)
     alloc_stats.rs                            63
     codegen_options.rs                        54
     emit.rs                                  391
-    fold.rs                                  124
-    intent.rs                                104
-    mod.rs                                   368
+    fold.rs                                  125
+    intent.rs                                116
+    mod.rs                                   381
     parallel.rs                              152
     pipeline.rs                              380
     vector_kernels.rs                        146

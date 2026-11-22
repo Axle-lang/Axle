@@ -8,6 +8,13 @@
 //! improvement the table must record, or the next regression hides inside the
 //! gap. Traps are compared exactly; instructions get a small allowance because
 //! LLVM's own heuristics move a handful of instructions across unrelated edits.
+//!
+//! Every benchmark is emitted with the runtime's native leaves kept as calls
+//! (`emit_ir_portable`). An optimised host build folds them into the
+//! benchmark's own functions, and they are IR compiled for the machine that
+//! built the compiler, so the same benchmark would be a different module on
+//! Windows and on Linux. Without them the module holds only what Axle emitted,
+//! and the one table holds on every host.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -17,7 +24,7 @@ use axle_codegen::OptLevel;
 
 use super::ir_counts::IrCounts;
 use super::ir_floor_table::{Budget, Level, BUDGETS};
-use super::support::{collect_axle_files, emit_ir, workspace_root};
+use super::support::{collect_axle_files, emit_ir_portable, workspace_root};
 
 /// Allowance on the instruction count, as a percentage of the floor.
 const INSTRUCTION_SLACK_PERCENT: usize = 2;
@@ -55,7 +62,7 @@ pub(super) fn bench_path(bench: &str) -> Result<&'static PathBuf, String> {
 }
 
 fn measure(bench: &str, opt: OptLevel) -> Result<IrCounts, String> {
-    let ir = emit_ir(bench_path(bench)?, opt).map_err(|e| format!("emit failed: {e}"))?;
+    let ir = emit_ir_portable(bench_path(bench)?, opt).map_err(|e| format!("emit failed: {e}"))?;
     Ok(IrCounts::of(&ir))
 }
 

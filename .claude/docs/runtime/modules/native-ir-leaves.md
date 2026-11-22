@@ -62,7 +62,11 @@ the user module. An entry marked `LeafFolding::Inline` is imported as
 `LeafFolding::OutOfLine` is imported as `linkonce_odr`, which is how the
 strength-reduction helper in `src/strength_reduce.rs` is folded. The fold is
 gated to `-O ≥ 2` on a host target (the leaf's IR carries the host data
-layout). The level is `OptLevel::runs_optimiser()`, the full `default<OX>` pipeline
+layout). A caller can also keep every leaf out of line with
+`Compiler::with_native_leaves(NativeLeaves::OutOfLine)`
+(`PipelineOptions::native_leaves`): the module then holds only what Axle
+emitted, the same text for one target whatever machine built the compiler,
+which is how the benchmark IR floor (`bench_ir_floor`) measures. The level is `OptLevel::runs_optimiser()`, the full `default<OX>` pipeline
 (`-O ≥ 2`). Folding a body in is only worth anything where that pass
 manager runs to inline it. LLVM then **inlines** each
 leaf at its call site instead of

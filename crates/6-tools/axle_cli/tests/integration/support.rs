@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use std::{env, process};
 
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
-use axle_codegen::OptLevel;
+use axle_codegen::{NativeLeaves, OptLevel};
 
 pub(crate) use crate::ir_text::*;
 use crate::parallel::PermitGuard;
@@ -365,6 +365,18 @@ pub(crate) fn emit_asm_for_cpu(sample: &Path, opt: OptLevel, cpu: &str) -> Resul
 /// access.
 pub(crate) fn emit_checks(sample: &Path, opt: OptLevel) -> Result<String, String> {
     emit_ir_kind(sample, opt, EmitKind::Checks)
+}
+
+/// [`emit_ir`] with the runtime's native leaves kept as calls: the module holds
+/// only what Axle emitted, so it is the same text on every build host. A folded
+/// leaf is IR compiled for the machine that built the compiler.
+pub(crate) fn emit_ir_portable(sample: &Path, opt: OptLevel) -> Result<String, String> {
+    let opts = PipelineOptions {
+        opt_level: opt,
+        native_leaves: NativeLeaves::OutOfLine,
+        ..Default::default()
+    };
+    emit_kind_with(sample, EmitKind::Llvm, opts)
 }
 
 fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, String> {

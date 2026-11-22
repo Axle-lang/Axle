@@ -52,7 +52,9 @@ pub use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
 pub use axle_codegen_kernel::machine::{ensure_backends_for, Reloc};
 pub use binary::{ir_to_binary, module_to_binary, ENV_AXLE_DEBUG_INFO};
 pub use bitcode_link::bitcode_bytes_for_file;
-pub use compiler::{AllocStats, Compiler, DefaultLinkage, FinalArtifact, NativeTuning, Profiling};
+pub use compiler::{
+    AllocStats, Compiler, DefaultLinkage, FinalArtifact, NativeLeaves, NativeTuning, Profiling,
+};
 pub use config::OptLevel;
 pub use error::CodegenError;
 pub use hir_codegen::optimization::attrs::names::FN_ALLOC_FAMILY;
