@@ -1,3 +1,5 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A `spawn new` takes its block before the constructor runs. A constructor that
 // parks `self` in a registry and then raises leaves the block reachable from
 // the registry, so the raising edge must not free it: sema stamps such a

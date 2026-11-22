@@ -8,11 +8,10 @@
 // the two paths apart at the exit, and at the store that replaces the name's
 // value: the displaced buffer is released only while the flag is clear.
 //
-// Five shapes: the move alone, a store into the name after the join, a store in
-// the same branch as the move, a move on one iteration of a loop, and the move
-// of a name that copies the buffer (the copy and the buffer are one value, so
-// one flag serves both). Each runs
-// with the move taken and skipped, and the harness holds the whole run to as many
+// Four shapes: the move alone, a store into the name after the join, a move on
+// one iteration of a loop, and the move of a name that copies the buffer (the
+// copy and the buffer are one value, so one flag serves both). Each runs with
+// the move taken and skipped, and the harness holds the whole run to as many
 // releases as allocations.
 
 fn consume(own xs : i8[]) : i64 {

@@ -1,3 +1,4 @@
+// EXPECTED_EXIT: 0
 // An `own` array of strings the callee reads a length out of and returns a
 // fresh buffer from: nothing the exit hands out names the array, so the callee
 // releases it.
@@ -24,4 +25,3 @@ fn main() : i32 {
     }
     return (total - 70) as i32;
 }
-// EXPECTED_EXIT: 0
