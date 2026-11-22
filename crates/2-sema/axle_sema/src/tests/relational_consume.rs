@@ -18,7 +18,7 @@
 //! (`x & mask` is only bounded when `mask >= 0`).
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram, PassId};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram, PassId, Stamped};
 
 use super::{analyze_code, analyze_code_without_transforms};
 use crate::Transform;
@@ -31,7 +31,7 @@ use crate::Transform;
 /// is a substring of `unguardedProbe`, so a `contains` match could land on the
 /// wrong function — and pick which one by iteration order.
 pub(super) fn elided_in(program: &HirProgram, needle: &str) -> usize {
-    elided_by_in(program, needle, None)
+    ElidedBy::AnyPass.count_in(program, needle)
 }
 
 /// [`elided_in`] restricted to the accesses `relational` elided. A loop's
@@ -39,41 +39,56 @@ pub(super) fn elided_in(program: &HirProgram, needle: &str) -> usize {
 /// a count of every elision cannot tell a relation that proved too much from a
 /// guard that moved.
 pub(super) fn relationally_elided_in(program: &HirProgram, needle: &str) -> usize {
-    elided_by_in(program, needle, Some(PassId::Relational))
+    ElidedBy::Pass(PassId::Relational).count_in(program, needle)
 }
 
-/// The `Elided` index accesses of the function `needle` names, by `pass` alone
-/// when one is given.
-fn elided_by_in(program: &HirProgram, needle: &str, pass: Option<PassId>) -> usize {
-    struct Count {
-        found: usize,
-        pass: Option<PassId>,
-    }
-    impl HirVisit for Count {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::Index(i) = &e.kind {
-                let elided = matches!(i.check.value, BoundsCheckPolicy::Elided);
-                let by_the_pass = self.pass.is_none_or(|pass| i.check.by == pass);
-                if elided && by_the_pass {
-                    self.found += 1;
-                }
-            }
-            walk_hir_expr(self, e);
+/// Which elisions a count takes in.
+#[derive(Debug, Clone, Copy)]
+enum ElidedBy {
+    AnyPass,
+    Pass(PassId),
+}
+
+impl ElidedBy {
+    fn admits(self, check: Stamped<BoundsCheckPolicy>) -> bool {
+        let elided = matches!(check.value, BoundsCheckPolicy::Elided);
+        match self {
+            ElidedBy::AnyPass => elided,
+            ElidedBy::Pass(pass) => elided && check.by == pass,
         }
     }
-    let suffix = format!(".{needle}");
-    let f = program
-        .iter_user_functions()
-        .find(|f| f.name == needle || f.name.ends_with(&suffix))
-        .unwrap_or_else(|| panic!("no user function named `{needle}` or ending `{suffix}`"));
-    let mut c = Count { found: 0, pass };
-    for stmt in &f.body.stmts {
-        walk_hir_stmt(&mut c, stmt);
+
+    /// The index accesses this admits in the user function `needle` names.
+    fn count_in(self, program: &HirProgram, needle: &str) -> usize {
+        struct Count {
+            by: ElidedBy,
+            found: usize,
+        }
+        impl HirVisit for Count {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Index(access) = &e.kind {
+                    if self.by.admits(access.check) {
+                        self.found += 1;
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+
+        let suffix = format!(".{needle}");
+        let function = program
+            .iter_user_functions()
+            .find(|f| f.name == needle || f.name.ends_with(&suffix))
+            .unwrap_or_else(|| panic!("no user function named `{needle}` or ending `{suffix}`"));
+        let mut count = Count { by: self, found: 0 };
+        for stmt in &function.body.stmts {
+            walk_hir_stmt(&mut count, stmt);
+        }
+        if let Some(result) = &function.body.result {
+            count.visit_expr(result);
+        }
+        count.found
     }
-    if let Some(result) = &f.body.result {
-        c.visit_expr(result);
-    }
-    c.found
 }
 
 /// A `mask == cap - 1`, `buf.length == cap` container: `guardedProbe` bounds its

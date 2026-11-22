@@ -23,6 +23,7 @@ use axle_common::IntKind;
 
 use super::*;
 use crate::dataflow::lattice::Lifted;
+use crate::interval::Interval;
 
 // ─────────────────────────────────────────────────────────────────────
 // Harness
@@ -846,7 +847,6 @@ fn test_loosest_guarantee_is_proven_by_every_member() {
 /// A relation a pair of type windows implies holds of every value in them.
 #[test]
 fn test_type_windows_imply_only_what_every_windowed_value_keeps() {
-    use crate::interval::Interval;
     const HI: u8 = 1;
     const LO: u8 = 2;
     let mut g = Generator::new();

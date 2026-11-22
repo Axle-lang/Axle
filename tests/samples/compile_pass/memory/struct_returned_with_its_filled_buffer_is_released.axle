@@ -5,10 +5,10 @@
 // # What this locks
 //
 // `makeSB` fills `xs`, then returns `SB { xs: xs, n: n }`. The exit keeps `xs`
-// for the caller, because the literal carries it. The caller released `s` only
-// when `makeSB` was proven to hand back storage it owns, and a literal reading
-// a local of type `T[]` was never proven. So every buffer leaked: the callee
-// kept it for the caller, the caller never took it.
+// for the caller, because the literal carries it. The caller releases `s` only
+// when `makeSB` is proven to hand back storage it owns, so a literal reading a
+// local of type `T[]` must count as such a proof: otherwise the callee keeps
+// the buffer for the caller and the caller never takes it.
 //
 // The value goes through two shapes, a `let` and a field read off the call. The
 // counter must balance, and the sums must come out exact.

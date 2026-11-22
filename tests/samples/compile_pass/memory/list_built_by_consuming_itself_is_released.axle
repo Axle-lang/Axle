@@ -4,11 +4,11 @@
 //
 // # What this locks
 //
-// The store reads `head` to build the new cell, which used to make the local
-// unproven: a value that reads the name it is stored into is usually a part
-// of the old value (`a = a.next`). Here the constructor consumes the old list,
-// so the new cell holds it and nothing else names it. `build` was never proven
-// to hand back a list its caller owns, and no list it built was ever released.
+// The store reads `head` to build the new cell. A value that reads the name it
+// is stored into is usually a part of the old value (`a = a.next`), which
+// would leave the local unproven. Here the constructor consumes the old list,
+// so the new cell holds it and nothing else names it: `build` hands back a
+// list its caller owns, and the caller releases all of it.
 //
 // Every element bumps a shared counter in its destructor: once the lists are
 // gone the counter must equal the number of elements built, no fewer (a leak)

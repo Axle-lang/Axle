@@ -98,6 +98,8 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_ast::Mutability;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
@@ -864,8 +866,7 @@ mod tests {
             EscapeRoute::ReassignedIntoAnEscapingName,
             EscapeRoute::HeldByAnEscapingContainer,
         ];
-        let details: std::collections::HashSet<&str> =
-            routes.iter().map(|route| route.detail()).collect();
+        let details: HashSet<&str> = routes.iter().map(|route| route.detail()).collect();
         assert_eq!(details.len(), routes.len());
     }
 }

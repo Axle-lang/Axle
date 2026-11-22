@@ -5,10 +5,11 @@
 // # What this locks
 //
 // `halves` builds `bytes` and returns `halvesOf(bytes, n)`. `halvesOf` fills
-// `out` and returns it. Only `return new T[n]` used to count as a new buffer,
-// so `halves` kept `bytes` alive in case the result named it, and every call
-// leaked it. `out` is only indexed before it is returned, so nothing else can
-// hold it: the result names none of the operands.
+// `out` and returns it. A buffer that is filled and then returned counts as a
+// new buffer, as `return new T[n]` does: were it not, `halves` would keep
+// `bytes` alive in case the result named it, and every call would leak it.
+// `out` is only indexed before it is returned, so nothing else can hold it:
+// the result names none of the operands.
 //
 // Both call shapes are covered, a `let` and an argument. Every round must
 // release what it allocates.

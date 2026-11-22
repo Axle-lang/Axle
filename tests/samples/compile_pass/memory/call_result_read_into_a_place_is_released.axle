@@ -5,10 +5,10 @@
 //
 // # What this locks
 //
-// `got += make(k).tag` and `h.tag = make(k).tag` evaluated `make(k)`, and
-// nothing named the result: the object and what it owned were never released.
-// The place each store writes is reached without calling anything, so the
-// call result is bound ahead of the statement and released at its scope exit.
+// `got += make(k).tag` and `h.tag = make(k).tag` evaluate `make(k)`, and
+// nothing in the statement names the result. The place each store writes is
+// reached without calling anything, so the call result is bound ahead of the
+// statement and released at its scope exit.
 // `makeSB(k).n` is the same read over a struct value whose buffer only the
 // struct's destructor releases, which a bound name gives it.
 //

@@ -6,13 +6,13 @@
 //! row in the same change that earned the improvement; a row that needs raising
 //! is a regression to explain, never a number to adjust. Every benchmark under
 //! `tests/bench` has exactly one row, kept in name order.
-
+//!
 //! Two rows record a cost, not a target: `dijkstra_heap` and `sort_int` reads
 //! through `ArrayList.get` keep their bounds guard since `size()` answers `i64`.
 //! The container ceiling the relational domain reads through that accessor
 //! widened with the return type, so the reads a `??` opens into stay
-//! undischarged; §468 holds the finding and the repro. Their rows follow what
-//! the compiler emits, and ratchet down again when the proof returns.
+//! undischarged. Their rows follow what the compiler emits, and ratchet down
+//! again when the proof returns.
 //!
 //! `gather_sweep` at O1 also records a cost: `new i64[len]` hands back zeroed
 //! slots and the loop that follows overwrites every one of them. O2 folds the
@@ -31,12 +31,12 @@
 //! at the exit, plus the arena's save and restore helpers, where a libc
 //! allocation was one call. Moved into a loop that rewinds per iteration, the
 //! same buffers stay bumps, under a mark and a rewind per turn; moved into one
-//! that cannot rewind, they take the allocator again. `astar_grid` at O1 also
-//! sheds one trap.
+//! that cannot rewind, they take the allocator again.
 //!
 //! `astar_grid` keeps the check on its heap's child index `l = 2 * i + 1`: the
-//! product is an `i32`, which wraps negative once `i` passes `2^30`, so nothing
-//! proves `l` non-negative from the array's length alone.
+//! product is an `i32`, which wraps negative once `i` passes `2^30`, so the
+//! relational product refuses to relate `l` to the array's length and nothing
+//! proves `l` non-negative.
 //!
 //! `astar_grid`, `bicubic_sample`, `display_compose`, `fan_out_scaling`,
 //! `hashmap_string`, `hashmap_string_owned`, `shaft_march`, `sparse_fill` and

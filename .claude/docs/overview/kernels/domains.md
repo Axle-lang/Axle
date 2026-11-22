@@ -55,7 +55,7 @@ alike, so the door keys on the two `IntKind`s and never on the cast's name.
 
 | Case | Answer |
 |---|---|
-| operand (met with the `from` window) fits `to` | unchanged — `[0, 15]` from `u32` to `i32` stays `[0, 15]` |
+| operand (reduced into the `from` window by `as_value_of`) fits `to` | unchanged — `[0, 15]` from `u32` to `i32` stays `[0, 15]` |
 | `OutOfRange::Traps` | the meet with the `to` window: a value it cannot hold never gets past the trap |
 | `OutOfRange::Wraps`, operand inside one lap of `2^bits` | the exact wrapped image — `[-3, -1]` `i8` → `u8` is `[253, 255]` |
 | `OutOfRange::Wraps` otherwise | the whole `to` window: sound, and tighter than ⊤ |

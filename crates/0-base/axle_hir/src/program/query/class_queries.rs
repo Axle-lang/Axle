@@ -373,4 +373,31 @@ mod tests {
         assert!(!p.may_be_one_object(exc, point));
         assert!(p.may_be_one_object(point, point));
     }
+
+    /// A struct a trait-typed name holds is a copy of it, so the value row wins
+    /// over the trait row: a store through the trait-typed name never reaches
+    /// the struct's own storage.
+    #[test]
+    fn test_may_be_one_object_a_struct_held_as_a_trait_is_a_copy() {
+        let (mut p, _, _, _) = fixture();
+        let shape = p.push_type(HirTypeDef::Trait {
+            name: "Shape".into(),
+            type_params: Vec::new(),
+            methods: Vec::new(),
+            extends: Vec::new(),
+            span: Span::dummy(),
+        });
+        let point = p.push_type(HirTypeDef::Struct {
+            name: "Point".into(),
+            fields: Vec::new(),
+            implements: vec![shape],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        assert!(!p.may_be_one_object(point, shape));
+        assert!(!p.may_be_one_object(shape, point));
+    }
 }

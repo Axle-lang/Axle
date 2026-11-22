@@ -13,7 +13,8 @@
 //! kinds, and a cell of a sealed table reads [`super::RangeCtx::cell_read`], all
 //! the ones [`super::eval`] reads. Restating them
 //! here is what would let the two diverge on `Div`, on a variable `Mod` divisor,
-//! or on the `fit_or_top` a mask or a truncation needs: a value read by one
+//! or on the cast through [`axle_hir_facts::int::transfers::int_cast`] a
+//! truncation needs: a value read by one
 //! evaluator and evaluated by the other would then carry two intervals. The
 //! confinement of `+ − ×` (and `<<`) to the result type lives there with its
 //! reasoning — over-approximating the *math* value is not over-approximating the
@@ -315,8 +316,9 @@ mod tests {
         assert_eq!(eval_pure(&ctx(), &e, &cast), Interval::range(0, 100));
     }
 
-    /// A truncating cast rides the same `fit_or_top` [`super::eval`] uses: the
-    /// operand's interval survives while it wholly fits the narrower target.
+    /// A truncating cast rides the same `transfers::int_cast` [`super::eval`]
+    /// uses: the operand's interval survives while it wholly fits the narrower
+    /// target.
     #[test]
     fn test_eval_pure_int_truncation_cast_fitting_the_target_keeps_its_interval() {
         let e = env_with(0, Interval::range(0, 100));

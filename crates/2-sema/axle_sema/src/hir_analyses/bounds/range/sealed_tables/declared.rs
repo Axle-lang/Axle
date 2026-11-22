@@ -170,9 +170,11 @@ fn fills_exactly(declared: &HirType, len: usize) -> bool {
 /// at is "unknown cells" and that has to be a choice rather than an omission.
 fn init_form(kind: &HirExprKind) -> InitForm<'_> {
     match kind {
-        // `uninit_ok` means `unzeroed_alloc` elided the fill after proving a
-        // later loop writes every cell before any read: the repeated value is
-        // never in a cell, and neither is anything else but a stored value.
+        // `uninit_ok` means the fill was elided: `unzeroed_alloc` proved a
+        // later loop writes every cell before any read, or
+        // `array_idioms::calloc_elision` found an exhaustive non-zero fill
+        // right after the allocation. The repeated value is never in a cell,
+        // and neither is anything else but a stored value.
         HirExprKind::ArrayRepeat {
             uninit_ok: false,
             value,

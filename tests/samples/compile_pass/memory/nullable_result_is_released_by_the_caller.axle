@@ -5,8 +5,8 @@
 // # What this locks
 //
 // `maybe(k)` returns `null` on one path and `new Holder(k)` on the other. The
-// result was never proven to be the caller's, so no `Holder` it returned was
-// ever released. Inside `if (h != null)`, the non-null view `h as Holder` is
+// result is proven to be the caller's, so every `Holder` it returns is
+// released. Inside `if (h != null)`, the non-null view `h as Holder` is
 // read three ways: as an argument, through a field and through a field of a
 // field. That view is `h`'s, never a value of its own: naming it would release
 // the object a second time, alongside `h`. A nullable result handed straight to

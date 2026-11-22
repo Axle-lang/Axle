@@ -437,7 +437,7 @@ initializer of one of three forms:
 |---|---|
 | `T[n](v)` | `v` in every cell |
 | a literal naming every cell | the literal's elements |
-| `T[n](v)` with `uninit_ok` | nothing: `unzeroed_alloc` proved a later loop writes every cell before any read, so a cell only ever holds a stored value |
+| `T[n](v)` with `uninit_ok` | nothing: either `unzeroed_alloc` proved a later loop writes every cell before any read, or `array_idioms::calloc_elision` found an exhaustive non-zero `ArrayFill` right after the allocation, so a cell only ever holds a stored value |
 
 Every occurrence of the local anywhere in the body is one of four positions:
 

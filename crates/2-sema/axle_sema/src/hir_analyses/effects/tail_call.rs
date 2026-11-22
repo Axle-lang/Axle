@@ -33,7 +33,7 @@ use axle_hir::{
 
 /// Stamp `effect.tail_position` on every call: `Tail` for a recognised site,
 /// `No` for every other. Stamped both ways, so a rerun after the
-/// analyses-phase rewrites clears a `Tail` a call no longer earns.
+/// analyses-phase rewrites clears a `Tail` from a call whose shape the rewrite changed.
 ///
 /// The fact lives on the call it describes. A table keyed by node id would
 /// lose every call a rewrite re-minted, which is what made the second run
@@ -145,7 +145,10 @@ fn args_are_by_value_scalar(call: &HirCallExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_diagnostics::Span;
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirDoWhileStmt, HirElse,
         HirExpr, HirExprKind, HirForLoopStmt, HirFunction, HirIfStmt, HirNodeId, HirProgram,
@@ -178,25 +181,25 @@ mod tests {
     }
 
     /// The ids of every call `compute` stamped `Tail`.
-    fn tail_ids(p: &HirProgram) -> std::collections::HashSet<HirNodeId> {
+    fn tail_ids(p: &HirProgram) -> HashSet<HirNodeId> {
         struct Tails {
-            ids: std::collections::HashSet<HirNodeId>,
+            ids: HashSet<HirNodeId>,
         }
-        impl axle_hir::visitor::HirVisit for Tails {
+        impl HirVisit for Tails {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Call(c) = &e.kind {
                     if c.effect.tail_position == TailPosition::Tail {
                         self.ids.insert(e.id);
                     }
                 }
-                axle_hir::visitor::walk_hir_expr(self, e);
+                walk_hir_expr(self, e);
             }
         }
         let mut tails = Tails {
-            ids: std::collections::HashSet::new(),
+            ids: HashSet::new(),
         };
         for f in &p.functions {
-            axle_hir::visitor::HirVisit::visit_block(&mut tails, &f.body);
+            HirVisit::visit_block(&mut tails, &f.body);
         }
         tails.ids
     }
@@ -627,15 +630,15 @@ fn main() : i32 { return middle(4) as i32; }
         struct Calls<'a> {
             stamps: &'a mut Vec<TailPosition>,
         }
-        impl axle_hir::visitor::HirVisit for Calls<'_> {
+        impl HirVisit for Calls<'_> {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Call(c) = &e.kind {
                     self.stamps.push(c.effect.tail_position);
                 }
-                axle_hir::visitor::walk_hir_expr(self, e);
+                walk_hir_expr(self, e);
             }
         }
-        axle_hir::visitor::HirVisit::visit_block(&mut Calls { stamps: &mut tails }, &middle.body);
+        HirVisit::visit_block(&mut Calls { stamps: &mut tails }, &middle.body);
         assert!(tails.contains(&TailPosition::Tail), "{tails:?}");
         assert!(tails.contains(&TailPosition::No), "{tails:?}");
     }

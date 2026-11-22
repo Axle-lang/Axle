@@ -44,11 +44,12 @@ impl Interval {
     /// `self` converted as `conversion` says.
     ///
     /// The operand is first read as a value of the source kind: an interval
-    /// reaching past that window is reduced into it, as the machine holds it. A result that fits the target is the operand
-    /// unchanged — a value-preserving conversion, including `[0, 15]` from `u32`
-    /// to `i32`. A signed operand that reaches below zero converted to an
-    /// unsigned kind does **not** fit, and its negatives land at the top of the
-    /// target window.
+    /// reaching past that window is reduced into it, as the machine holds it. A
+    /// result that fits the target is the operand unchanged — a
+    /// value-preserving conversion, including `[0, 15]` from `u32` to `i32`. A
+    /// signed operand that reaches below zero converted to an unsigned kind
+    /// does **not** fit, and its negatives land at the top of the target
+    /// window.
     ///
     /// For [`OutOfRange::Traps`] the unrepresentable values never reach the
     /// result, so it is the meet with the target window. For

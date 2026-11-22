@@ -191,8 +191,8 @@ axle toolchain path         The directory of the sysroot Axle manages
 `axle <subcommand> --help` lists every option. `axle build` takes
 `--emit` with eleven kinds: `binary` (the default), `llvm`, `llvm-raw`,
 `bitcode`, `asm`, `object`, `hir`, `ast`, `header`, `decisions` and
-`checks`. It also
-takes `-O 0` through `-O 3`, and `--target <triple>` for cross-compilation.
+`checks`. It also takes `-O 0` through `-O 3`, and `--target <triple>` for
+cross-compilation.
 `object` and `header` are the pair that make a library something C can link
 against. See [Exporting to C](../interop/exporting.md).
 

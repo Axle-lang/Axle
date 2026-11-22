@@ -3,7 +3,7 @@
 // uniquely owns its later values, so the flow-insensitive floor's "never
 // aliased anywhere" gate is too coarse. `let a = s` aliases s's first
 // buffer, so the floor declines to reclaim s at all. The flow-sensitive
-// analysis (kernel `forward_dataflow` over the body's CFG) instead reclaims
+// analysis (kernel `solve_forward` over the body's CFG) instead reclaims
 // s only where it is uniquely owned:
 //   - NOT at `s = new i8[16]` — s is Aliased there (a holds the old buffer);
 //   - AT `s = new i8[32]` — s uniquely owns the 16-slot buffer there (a holds the
