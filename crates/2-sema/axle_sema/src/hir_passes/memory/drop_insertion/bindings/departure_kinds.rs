@@ -12,8 +12,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{ArgHandover, HirFunction, HirNodeId, LocalId};
-use axle_sema_kernel::ownership::decide::{DepartureKind, LeakReason};
+use axle_hir::{HirFunction, HirNodeId, LocalId};
+use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::sole_use_temps::SoleUseTemps;
 use super::value_positions::{PositionFacts, ValuePosition, ValuePositions};
@@ -163,23 +163,6 @@ impl InPlace {
     }
 }
 
-/// The departure a launch's handover of an argument the frame gives up is: the
-/// task releases it, or nothing does because the handle is left open.
-///
-/// Only a handover [`ArgHandover::frame_gives_up`] holds is a departure; the
-/// others leave the value with the frame and answer `None`.
-pub(super) fn handed_over_kind(handover: &ArgHandover) -> Option<DepartureKind<HirNodeId>> {
-    match handover {
-        ArgHandover::Abandoned => Some(DepartureKind::Leaks {
-            reason: LeakReason::HandleAbandoned,
-        }),
-        ArgHandover::Transferred(_) => Some(DepartureKind::Launch),
-        ArgHandover::RootTransferred { .. } | ArgHandover::Lent | ArgHandover::CoOwned { .. } => {
-            None
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
@@ -239,21 +222,6 @@ mod tests {
         assert_eq!(kinds.recorded(LOCAL), RecordedDepartures::Several);
     }
 
-    #[test]
-    fn test_departure_kinds_an_abandoned_handle_is_a_declared_leak() {
-        let kind = handed_over_kind(&ArgHandover::Abandoned);
-        assert_eq!(
-            kind,
-            Some(DepartureKind::Leaks {
-                reason: LeakReason::HandleAbandoned
-            })
-        );
-    }
-
-    #[test]
-    fn test_departure_kinds_a_lent_argument_is_no_departure() {
-        assert_eq!(handed_over_kind(&ArgHandover::Lent), None);
-    }
 
     #[test]
     fn test_departure_kinds_a_local_passed_to_an_own_parameter_is_an_own_param() {

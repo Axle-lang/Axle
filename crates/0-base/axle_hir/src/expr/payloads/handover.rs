@@ -1,7 +1,9 @@
 //! How a launch keeps its arguments alive: the per-argument handover vocabulary
 //! the escape pass writes on a `Spawn` and `drop_insertion` and codegen read.
 
-use crate::ids::{FunctionId, LocalId, TypeId};
+use axle_sema_kernel::ownership::decide::{DepartureKind, LeakReason};
+
+use crate::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use crate::stmt::ArrayElementCleanup;
 
 /// How a launch keeps one of its arguments alive for the task's whole run.
@@ -46,18 +48,26 @@ pub enum ArgHandover {
 }
 
 impl ArgHandover {
-    /// `true` when the launching frame no longer releases the argument: the
-    /// task releases it, or nothing does.
-    ///
-    /// A [`Self::RootTransferred`] argument is not one: the value passed is a
-    /// borrow, and what the task releases is the object it was read out of.
-    pub fn frame_gives_up(&self) -> bool {
+    /// How the argument's own value leaves the launching frame: the task
+    /// releases it (`Launch`), or nothing does because the handle is left open
+    /// (`Leaks`). `None` when the frame keeps it: lent, co-owned, or a
+    /// [`Self::RootTransferred`] borrow, whose root departs on its own local.
+    pub fn departure(&self) -> Option<DepartureKind<HirNodeId>> {
         match self {
-            ArgHandover::Transferred(_) | ArgHandover::Abandoned => true,
+            ArgHandover::Transferred(_) => Some(DepartureKind::Launch),
+            ArgHandover::Abandoned => Some(DepartureKind::Leaks {
+                reason: LeakReason::HandleAbandoned,
+            }),
             ArgHandover::RootTransferred { .. }
             | ArgHandover::Lent
-            | ArgHandover::CoOwned { .. } => false,
+            | ArgHandover::CoOwned { .. } => None,
         }
+    }
+
+    /// `true` when the launching frame no longer releases the argument's own
+    /// value: [`Self::departure`] names how it leaves.
+    pub fn frame_gives_up(&self) -> bool {
+        self.departure().is_some()
     }
 
     /// `true` when the task only borrows the argument: nothing is raised,
@@ -116,3 +126,31 @@ pub enum HandedRelease {
 
 /// The handover an argument has when no analysis wrote one.
 pub(super) static LENT: ArgHandover = ArgHandover::Lent;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_arg_handover_a_transferred_argument_departs_by_the_launch() {
+        let handed = ArgHandover::Transferred(HandedRelease::String);
+        assert_eq!(handed.departure(), Some(DepartureKind::Launch));
+        assert!(handed.frame_gives_up());
+    }
+
+    #[test]
+    fn test_arg_handover_an_abandoned_handle_is_a_declared_leak() {
+        assert_eq!(
+            ArgHandover::Abandoned.departure(),
+            Some(DepartureKind::Leaks {
+                reason: LeakReason::HandleAbandoned
+            })
+        );
+    }
+
+    #[test]
+    fn test_arg_handover_a_lent_argument_is_no_departure() {
+        assert_eq!(ArgHandover::Lent.departure(), None);
+        assert!(!ArgHandover::Lent.frame_gives_up());
+    }
+}

@@ -35,7 +35,6 @@ use axle_hir_facts::ownership::reclaim::field_value_is_fresh;
 use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::call_moves::CallMoves;
-use super::departure_kinds::handed_over_kind;
 use super::sole_use_temps::{LiteralSources, SoleUseTemps};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -364,7 +363,7 @@ impl HirVisit for PositionScan<'_> {
                 for (index, arg) in spawn.launch_args().iter().enumerate() {
                     let handover = spawn.arg_handover(index);
                     let kept = self.facts.calls.keeps_argument(&spawn.call, index);
-                    match (handed_over_kind(handover), kept) {
+                    match (handover.departure(), kept) {
                         (Some(kind), _) => {
                             self.place(arg, ValuePosition::Departs(kind));
                         }

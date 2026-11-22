@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                242
     subject.rs                               124
-  expr/                                     7674  (46 fichiers)
+  expr/                                     7685  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -424,14 +424,14 @@ src/
     vector_op.rs                             359
     vector_shape.rs                          312
     writes.rs                                251
-    payloads/                               1318  (11 fichiers)
+    payloads/                               1329  (11 fichiers)
       access.rs                              132
       alloc.rs                               319
       arena_finalizer.rs                      15
       call.rs                                 23
       concurrency.rs                         353
       control.rs                             124
-      handover.rs                            118
+      handover.rs                            129
       mod.rs                                  28
       operators.rs                           206
       tests.rs                               150  [test]
