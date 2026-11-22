@@ -2711,8 +2711,8 @@ celui qui n'en porte aucun est une erreur interne (`store_without_release_verdic
 | écritures du constructeur de base | un premier stockage d'un champ hérité est déclaré `DisplacedStoreUnplaced` faute de savoir si `super(..)` l'a écrit ; un appel de méthode sur `self` qui écrit le champ avant le premier stockage n'est pas vu |
 
 Restent retenus par §696 : un membre d'un ensemble d'alias stocké sous une branche ou dans une
-boucle qui part lui-même, qu'une valeur de sortie nomme ou qu'une copie postérieure nomme, un
-tableau dont les cases possèdent un stockage.
+boucle qu'une valeur de sortie nomme, qu'une copie postérieure nomme ou qui part dans une valeur
+rendue non primitive, un tableau dont les cases possèdent un stockage.
 
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.
@@ -2941,19 +2941,3 @@ portage ; les tests du noyau sur l'élargissement portés vers `solve_forward`.
 
 **Taille** : M.
 
-### §828 — La propriété de solidité relationnelle ne voit pas une réponse trop serrée hors de sa fenêtre 🟡
-
-`crates/2-sema/axle_sema_kernel/src/relational/soundness_tests.rs` énumère les modèles dans
-`[-WINDOW, WINDOW]` avec `WINDOW = 3`, quand une arête porte jusqu'à `MAX_BOUND = 4` et qu'un chemin
-simple en enchaîne trois. Une borne vraie au-delà de 3 (par rapport à κ0) ou de 6 (entre deux clés)
-n'est atteinte par aucun modèle : une réponse trop serrée de cette marge passe la propriété.
-
-| Option | Coût |
-|---|---|
-| `WINDOW = 12` | 25³ valuations par magasin au lieu de 7³, sur 1 200 magasins par propriété |
-| `MAX_BOUND = 1` | les chemins restent dans la fenêtre, mais les constantes testées s'appauvrissent |
-| juger la solidité contre le plus court chemin exact plutôt que par énumération | une seconde implémentation à tenir juste |
-
-**Garde** : une réponse affaiblie exprès d'une unité sur une borne de 5, vue rouge.
-
-**Taille** : S.

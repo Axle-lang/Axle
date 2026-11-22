@@ -1470,7 +1470,7 @@ formes statiques `Shared::*` / `Weak::upgrade` n'existent plus. Restent :
 
 **Taille** : M. **Sévérité** : surface (décision de langage).
 
-**Dépendances** : §482 (le défaut de `drop` qui reste).
+**Dépendances** : aucune.
 
 ---
 
@@ -2981,7 +2981,7 @@ copie.
 
 **Où** : `.claude/docs/memory/philosophy.md` (la fuite documentée comme conception),
 `crates/2-sema/axle_sema/src/hir_checks/ownership/`.
-**Taille** : M. **Sévérité** : 🟠. **Dépendances** : §482.
+**Taille** : M. **Sévérité** : 🟠. **Dépendances** : aucune.
 
 ---
 

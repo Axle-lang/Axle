@@ -3612,23 +3612,3 @@ chacun. Chaque ligne a sa reproduction et la garde qui la tiendrait ; aucune n'e
 | `§812` | `HashMap.put` clone la clé empruntée avant de sonder, et la voie d'écrasement libère la copie aussitôt : une allocation et une copie par `put` sur une clé déjà présente. | `word_freq_topk` (2,8 M écrasements sur 3 M `put`), `hashmap_string` | `--alloc-stats` : allocations égales aux insertions, pas aux appels |
 | `§816` | Les gardes des corps précompilés de la stdlib n'entrent pas dans `--emit=checks` : sema ne voit pas ces corps, qui arrivent par le bitcode embarqué, et leurs traps apparaissent dans l'IR de l'appelant après inlining. Les gardes hors `Index` du programme (copie, copie en bloc, precheck, accès mot) y figurent déjà. | `strmap_intensive` : plancher `-O1` de 5 traps, inventaire `0 kept, 0 other guards` ; 4 traps dans `main` viennent de `StringBuilder.appendI32`, le cinquième est `_reserve$tail` | l'inventaire nomme les gardes de la stdlib qu'un bench atteint, et le total rejoint le plancher IR |
 | `§817` | Un index prouvé par `relational` ne porte pas les drapeaux d'exactitude qu'un index couvert par un precheck reçoit : `a[i + 1]` dans `for (i of 0..n)` émet `add nuw nsw` quand la boucle a son precheck, et `add` nu quand la longueur et `n` traversent l'appel et prouvent l'accès sans precheck. Le stamp d'exactitude ne lit que la couverture du precheck. | `loop_hoist_index_operand_signs.axle` avec des comptes littéraux au site d'appel (`shifted(a, 15)`) : `%add = add i32 %loop.i.load, 1` au `-O1` brut | `index_exactness_ir` sur une variante dont les comptes sont des littéraux |
-
-## §826 — Le traçage des blocs `Shared<T>` relie le traqueur de diagnostic à chaque programme
-
-`24a9d62bc` fait appeler `track_alloc` / `track_free` par `axle_shared_cache_alloc` et
-`axle_shared_cache_free`, derrière `profile::is_active()`. Le traqueur (`mem/stats/alloc_track.rs` :
-une table sous verrou, le chemin d'arrêt sur double libération) est alors référencé depuis le
-chemin chaud de `Shared<T>`, donc lié à tout programme qui en alloue. `module_release.rs` évite ce
-lien par un crochet que seuls les compteurs installent : un programme ordinaire n'y paie qu'une
-lecture relâchée.
-
-**À mesurer avant de corriger** : la taille d'un binaire `Shared<T>` minimal construit par
-`tools/build-libs.sh`, avant et après `24a9d62bc`, et le coût de la vérification sur le banc
-`rc` (`tests/bench/`).
-
-**Correctif visé** : le même crochet que `module_release`, installé par le profil.
-
-**Garde** : un test de lien qui refuse le symbole du traqueur dans un binaire construit sans
-`--alloc-stats` ni profil.
-
-**Taille** : S.
