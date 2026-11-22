@@ -41,7 +41,7 @@ impl ArrayFormWrite {
 }
 
 impl HirFunction {
-    /// Stamp [`Self::uses_arena`];`hir_analyses::arena_usage` alone concludes it.
+    /// Stamp [`Self::uses_arena`]; `hir_analyses::arena_usage` alone concludes it.
     pub fn set_uses_arena(&mut self, uses_arena: bool) {
         self.uses_arena = uses_arena;
     }

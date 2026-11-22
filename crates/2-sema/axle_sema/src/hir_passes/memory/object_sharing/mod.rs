@@ -14,7 +14,7 @@
 //! a `dyn` slot it is held through) counted.
 //!
 //! The verdict is stamped on [`axle_hir::ClassFacts::sharing`], the sites that
-//! decided it on [`axle_hir::HirProgram::sharing_witnesses`], and each site is
+//! decided it on [`axle_hir::program::OwnershipProofs::sharing_witnesses`], and each site is
 //! filed on the decision journal. The pass reads, stamps and rewrites no
 //! expression.
 //!

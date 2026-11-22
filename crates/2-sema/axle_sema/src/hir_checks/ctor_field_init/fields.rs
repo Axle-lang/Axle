@@ -59,8 +59,8 @@ pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<Requir
 /// A layout is flattened — the base's fields come first — so the inherited
 /// slots are the leading `base.fields.len()` of the derived one. They are what
 /// a derived constructor has to have written when it completes, by a
-/// `super(...)` or by a store of its own; see
-/// [`super::facts::CtorFieldInit::report_missing`].
+/// `super(...)` or by a store of its own; see `completes` in
+/// [`super::facts::CtorFieldInit`]'s `AssignmentFacts` implementation.
 pub(super) fn inherited_field_indices(program: &HirProgram, class: TypeId) -> Vec<u32> {
     let base = program.class_base(class);
     let Some(base) = base else {
