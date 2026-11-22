@@ -22,9 +22,12 @@ use axle_hir::{
 };
 
 use super::extract::{is_self_or_alias, self_alias_locals};
+use super::parking_callees::ParkingCallees;
 use crate::hir_analyses::relational::methods::MethodTable;
 
-/// The stamped no-write proof a call's field barrier is lifted by.
+/// The stamped facts about a call's callee that decide its field barrier: the
+/// no-write proof that lifts one, and the park fact that makes one whatever the
+/// call was handed.
 ///
 /// A call is a barrier because it was *handed* the receiver or a reference
 /// binding that may alias a tracked place — the scan cannot see whether the
@@ -38,23 +41,56 @@ use crate::hir_analyses::relational::methods::MethodTable;
 /// A callee the table does not resolve (an indirect call, a trait dispatch, a
 /// builtin), or one whose summary is not `Nothing`, keeps the barrier: the
 /// empty set is the conservative answer.
+///
+/// A callee that may park outranks the proof: the parked frame lets another
+/// task rebind a field through any `Shared` handle on the object, an effect no
+/// argument of the call shows and no write summary of the callee covers. See
+/// [`Self::may_park`].
 #[derive(Clone, Copy)]
 pub(crate) struct WriteFacts<'a> {
     table: &'a MethodTable,
     writes_nothing: &'a HashSet<FunctionId>,
+    parking: &'a ParkingCallees,
 }
 
 impl<'a> WriteFacts<'a> {
     /// Pair the method table with the functions the caller lifted off the
-    /// program as writing nothing, so a call site can resolve its callee and
-    /// read its summary.
+    /// program as writing nothing and as parking, so a call site can resolve its
+    /// callee and read both facts.
     pub(crate) fn new(
         table: &'a MethodTable,
         writes_nothing: &'a HashSet<FunctionId>,
+        parking: &'a ParkingCallees,
     ) -> WriteFacts<'a> {
         WriteFacts {
             table,
             writes_nothing,
+            parking,
+        }
+    }
+
+    /// `true` when `call` may let another task run before it returns, whatever
+    /// it was handed.
+    ///
+    /// Errs toward parking: a named callee answers from the suspension fact, and
+    /// every target that names no single body (a trait slot, an import, an
+    /// explicit constructor, a method of a class the table does not index) is
+    /// taken to park, since any body may sit behind it. Only an intrinsic, lowered
+    /// inline, never does. The extra barrier a wrong `true` costs keeps a check;
+    /// a wrong `false` is an out-of-bounds read.
+    pub(crate) fn may_park(&self, call: &HirCallExpr) -> bool {
+        match &call.target {
+            HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
+                match self.table.callee(call) {
+                    Some(fid) => self.parking.contains(fid),
+                    None => true,
+                }
+            }
+            HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => true,
+            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => false,
         }
     }
 
@@ -94,9 +130,11 @@ impl<'a> WriteFacts<'a> {
 /// coroutine hand-off, which may run another task before the guarded access),
 /// and an escaping `&x`.
 ///
-/// A call the caller can resolve to a function summarised as writing nothing
-/// and freeing nothing is not a barrier whatever it was handed — see
-/// [`WriteFacts`].
+/// A call the caller can resolve to a function that cannot park and is
+/// summarised as writing nothing and freeing nothing is not a barrier whatever it
+/// was handed; one that may park is a barrier whatever it was handed — see
+/// [`WriteFacts`]. Without facts (the invariant-verification and grow-helper
+/// scans) the park question is not asked.
 pub(crate) fn contains_field_barrier<'a>(
     expr: &HirExpr,
     self_aliases: &'a HashSet<u32>,
@@ -164,18 +202,25 @@ struct FieldBarrierScan<'a> {
 }
 
 impl FieldBarrierScan<'_> {
-    /// Whether this call may rebind a `self` field: an opaque target, or one
-    /// handed the receiver / a reference binding, unless the callee is proven to
-    /// write and free nothing.
+    /// Whether this call may rebind a `self` field: an opaque target, a callee
+    /// that may park, or one handed the receiver / a reference binding, unless
+    /// the callee is proven to write and free nothing.
     ///
     /// An `Indirect` call is opaque — it is a barrier however its arguments read.
-    /// A direct callee whose stamped summary writes nothing and frees nothing is
-    /// not a barrier whatever it was handed: it provably cannot rebind a field.
+    /// So is a call that may park the task, whatever it was handed: another task
+    /// resumes meanwhile and rebinds any field through a shared handle, which no
+    /// argument of the call betrays (`self.channel.receive()` hands a field
+    /// place, not the receiver). A direct callee that cannot park and whose
+    /// stamped summary writes nothing and frees nothing is not a barrier
+    /// whatever it was handed: it provably cannot rebind a field.
     ///
     /// Otherwise the argument test decides — the receiver or a reference-typed
     /// bare binding may alias a tracked place the callee rebinds.
-    fn call_hands_over_self(&self, call: &HirCallExpr) -> bool {
+    fn call_may_rebind_field(&self, call: &HirCallExpr) -> bool {
         if matches!(call.target, HirCallTarget::Indirect(_)) {
+            return true;
+        }
+        if self.write_facts.is_some_and(|f| f.may_park(call)) {
             return true;
         }
         // A callee proven to write nothing and free nothing cannot rebind a field
@@ -203,7 +248,7 @@ impl FieldBarrierScan<'_> {
     /// foreign state.
     fn is_barrier(&self, kind: &HirExprKind) -> bool {
         match kind {
-            HirExprKind::Call(call) => self.call_hands_over_self(call),
+            HirExprKind::Call(call) => self.call_may_rebind_field(call),
             HirExprKind::Lambda(_) | HirExprKind::Closure(_) | HirExprKind::AddrOf(_) => true,
             // Every other kind is a barrier only if it hands control to another
             // task; the classifier above decides that, and is exhaustive.
@@ -230,11 +275,11 @@ mod tests {
     use axle_hir::{
         CallEffect, FunctionId, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr,
         HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirLValue,
-        HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
-        ParamId, SpawnRuntime, TypeId, UnwindEdge,
+        HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirVariableDecl, ImportId,
+        LocalId, ParamId, SpawnRuntime, TypeId, UnwindEdge,
     };
 
-    use super::{body_has_field_barrier, contains_field_barrier, WriteFacts};
+    use super::{body_has_field_barrier, contains_field_barrier, ParkingCallees, WriteFacts};
     use crate::hir_analyses::relational::graph::extract::self_alias_locals;
     use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -419,12 +464,13 @@ mod tests {
         );
 
         let pure = HashSet::from([fid]);
+        let parking = ParkingCallees::default();
         assert!(
             !contains_field_barrier(
                 &call,
                 &HashSet::new(),
                 None,
-                Some(WriteFacts::new(&table, &pure))
+                Some(WriteFacts::new(&table, &pure, &parking))
             ),
             "a callee proven to write and free nothing cannot rebind a field"
         );
@@ -435,7 +481,7 @@ mod tests {
                 &call,
                 &HashSet::new(),
                 None,
-                Some(WriteFacts::new(&table, &writing))
+                Some(WriteFacts::new(&table, &writing, &parking))
             ),
             "a callee that may write keeps the barrier"
         );
@@ -517,12 +563,13 @@ mod tests {
         }));
         let table = MethodTable::default();
         let pure = HashSet::new();
+        let parking = ParkingCallees::default();
         assert!(contains_field_barrier(&call, &HashSet::new(), None, None));
         assert!(contains_field_barrier(
             &call,
             &HashSet::new(),
             None,
-            Some(WriteFacts::new(&table, &pure))
+            Some(WriteFacts::new(&table, &pure, &parking))
         ));
     }
 
@@ -533,6 +580,7 @@ mod tests {
     fn test_field_barrier_no_write_proof_for_another_callee_keeps_the_barrier() {
         let table = MethodTable::default();
         let pure = HashSet::from([FunctionId::new(0)]);
+        let parking = ParkingCallees::default();
         let call = node(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(1)),
             args: vec![handle_local(7)],
@@ -543,8 +591,74 @@ mod tests {
             &call,
             &HashSet::new(),
             None,
-            Some(WriteFacts::new(&table, &pure))
+            Some(WriteFacts::new(&table, &pure, &parking))
         ));
+    }
+
+    /// A call to a callee that may park is a barrier even when it is handed only a
+    /// scalar and a field place — the shape `self.channel.receive()` has — and
+    /// even when the callee is summarised as writing nothing: the parked frame
+    /// lets another task rebind a field, which neither the arguments nor the write
+    /// summary show. Reddens when `call_may_rebind_field` stops asking
+    /// `WriteFacts::may_park` (the `self.write_facts.is_some_and(|f| f.may_park(call))`
+    /// line): the first assertion then finds the scalar-only call harmless, the
+    /// second lets the no-write proof lift it.
+    #[test]
+    fn test_a_call_to_a_parking_callee_is_a_field_barrier_whatever_it_is_handed() {
+        let parked = FunctionId::new(0);
+        let returns = FunctionId::new(1);
+        let mut program = HirProgram::new();
+        for id in [parked, returns] {
+            program.push_function(HirFunction {
+                id,
+                ..Default::default()
+            });
+        }
+        let table = MethodTable::build(&program);
+        let parking = ParkingCallees::naming([parked]);
+        let writes_nothing = HashSet::from([parked, returns]);
+        let facts = WriteFacts::new(&table, &writes_nothing, &parking);
+        let call_to = |callee: FunctionId| {
+            node(HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(callee),
+                args: vec![local(3)],
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }))
+        };
+
+        assert!(
+            contains_field_barrier(&call_to(parked), &HashSet::new(), None, Some(facts)),
+            "a call that may park the task is a barrier whatever its arguments"
+        );
+        assert!(
+            !contains_field_barrier(&call_to(returns), &HashSet::new(), None, Some(facts)),
+            "the same call to a callee that returns stays harmless"
+        );
+    }
+
+    /// A target naming no single body — a trait slot, an import — may park, so it
+    /// is a barrier with facts in hand; an intrinsic never does. Reddens when
+    /// `may_park` answers `false` for an unresolved target.
+    #[test]
+    fn test_may_park_errs_toward_parking_for_a_target_naming_no_body() {
+        let table = MethodTable::default();
+        let writes_nothing = HashSet::new();
+        let parking = ParkingCallees::default();
+        let facts = WriteFacts::new(&table, &writes_nothing, &parking);
+        let call_of = |target: HirCallTarget| HirCallExpr {
+            target,
+            args: vec![local(3)],
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        };
+
+        let trait_slot = HirCallTarget::TraitMethod {
+            trait_id: TypeId::new(1),
+            method_index: 0,
+        };
+        assert!(facts.may_park(&call_of(trait_slot)));
+        assert!(facts.may_park(&call_of(HirCallTarget::Import(ImportId(0)))));
     }
 
     /// `self` as an argument can rebind a field only when there is a receiver to

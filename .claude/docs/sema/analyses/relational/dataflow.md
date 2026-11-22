@@ -127,7 +127,8 @@ as follows:
 | a call that receives `self`, as method receiver or direct argument | yes |
 | a call that receives a **reference-typed** bare binding (a handle or a buffer) | yes, since it may alias a tracked place |
 | a call that receives only a **scalar** binding or **field values** (`self.meta`) | no |
-| a call to a callee summarised as writing nothing in its caller's memory (`CalleeWrites::Nothing`) | no, whatever it was handed |
+| a call to a callee that **may park** the task (`@wait(parks)`, an `await`, or a call to either, transitively), or whose target names no single body (trait slot, import, explicit constructor) | yes, whatever it was handed |
+| a call to a callee summarised as writing nothing in its caller's memory (`CalleeWrites::Nothing`) that cannot park | no, whatever it was handed |
 | an indirect (closure) call | yes, conservatively |
 | a closure capture, or an escaping `&x` | yes |
 | a launch or suspension | yes |
@@ -136,6 +137,19 @@ The launch and suspension kinds — `Spawn`, `AsyncBlock`, `JoinCreate`, `Await`
 `AwaitTimeout`, `CoroCreate` — are barriers alike: handing control to another
 task that can rebind a field the guard still names invalidates the relation just
 as a `self`-receiving call does.
+
+A call to a parking callee is the same hand-off spelled as a call:
+`self.channel.receive()` is handed a field place, which no argument test flags,
+yet the parked frame lets another task rebind `self.data` and `self.len` through a
+`Shared` handle. The question is answered by the suspension fixpoint
+`axle_hir_facts` derives for E0767 (`call::suspending`), lifted once per program
+into `graph::parking_callees::ParkingCallees` and read through
+`WriteFacts::may_park`, ahead of the no-write proof. It errs toward parking: a
+function whose frame reaches a call the program cannot name is in the set, and so
+is every function when the suspension graph cannot be built. Only the elision
+path carries the fact; the invariant-verification and grow-helper scans, which
+pass no `WriteFacts`, do not ask it. A constructor reached through `new T()`
+(not a `Call` node) is not read for parking.
 
 The "no write" exception is what lets a read-only probe loop (such as `get` or
 `containsKey`) keep its `probed < cap` guard across calls that only read.
@@ -606,3 +620,4 @@ bounded-accessor call is never in the set.
 | `for-of` whose bound is a field or length | No induction seed on the guard-true edges: the bound may move between iterations | Would need a term the body cannot move; not wired |
 | Call that hands a reference to a callee not summarised as writing nothing | Treated as a field barrier; the relations it could rebind are dropped. A callee that stores scalars is one: it may store the field the relation reads | `graph/field_barrier.rs`, fed by `HirFunction::writes_when_called` ([callee writes](../effects/callee-writes.md)) |
 | Indirect (closure) call | Always a field barrier, however its arguments read | Not planned: the target is unknown |
+| Call to a callee that may park, or to a trait slot / import | Field barrier whatever it was handed; a trait slot is not expanded over its implementor rows, so a non-parking dispatch loses the relation too | `graph/parking_callees.rs`, `WriteFacts::may_park`; expanding slots would read `TraitRows` |

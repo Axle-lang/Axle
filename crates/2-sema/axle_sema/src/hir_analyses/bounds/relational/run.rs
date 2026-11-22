@@ -24,6 +24,7 @@ use super::dataflow::read_solved::{solve, SolveOutcome};
 use super::dataflow::units::{Tier, UnitSources};
 use super::dataflow::width_stamp;
 use super::graph::field_barrier::WriteFacts;
+use super::graph::parking_callees::ParkingCallees;
 use super::interproc::sealed_callees::{RecordedCallers, SealedCallees};
 use super::interproc::size_ctx::SizeCtx;
 use super::interproc::size_effect::{size_effects, SizeEffects};
@@ -57,6 +58,9 @@ pub(super) struct RelationalInputs {
     /// the program shared while it is stamped. Read through [`WriteFacts`] to
     /// lift a field barrier a call no longer justifies.
     writes_nothing: HashSet<FunctionId>,
+    /// The functions a call to which may park the task, lifted for the same
+    /// reason; a call to one is a field barrier whatever it was handed.
+    parking: ParkingCallees,
 }
 
 impl RelationalInputs {
@@ -72,6 +76,7 @@ impl RelationalInputs {
         // `program` is stamped mutably), exactly as `effects` and `table` are lifted
         // rather than borrowed.
         let writes_nothing = program.functions_writing_nothing();
+        let parking = ParkingCallees::of(program);
         Self {
             helpers,
             table,
@@ -79,6 +84,7 @@ impl RelationalInputs {
             helper_preconditions,
             effects,
             writes_nothing,
+            parking,
         }
     }
 
@@ -103,7 +109,7 @@ impl RelationalInputs {
             size_ctx,
             invariants: &self.invariants,
             helper_preconditions: &self.helper_preconditions,
-            write_facts: WriteFacts::new(&self.table, &self.writes_nothing),
+            write_facts: WriteFacts::new(&self.table, &self.writes_nothing, &self.parking),
         };
         sources.units(program, tier)
     }

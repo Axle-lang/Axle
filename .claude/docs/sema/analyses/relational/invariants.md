@@ -387,7 +387,9 @@ only keeps a check. The set is applied symmetrically:
    over its callees and floored by `purity`). Such a callee cannot rebind a
    field through what it was handed, so the barrier falls only where a proof is
    available. A callee that stores scalars keeps the barrier: the field it
-   stores may be the one the relation reads.
+   stores may be the one the relation reads. A callee that may park outranks the
+   proof, whatever it was handed (see the field-barrier table in
+   [dataflow](dataflow.md)).
 2. A **field store** through self or a self-alias seeds the relation
    (`lvalue_term`). A store through **any** receiver, a bare binding or a field
    path (`h.ring.buf = …`) alike, also kills it (`lvalue_overwrite`), and marks
