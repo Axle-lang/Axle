@@ -137,6 +137,11 @@ previous dropped) pays the allocator once to warm the class, then recycles.
 `axle_shared_alloc` re-initialises the full header on reuse. Detail:
 [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).
 
+Both entry points also report the block to `shared_block_trace`, a one-load hook
+slot (`recorder_slot::RecorderSlot`, the slot `module_release` uses too). Only a
+profiled run installs a recorder, so an ordinary program pays one relaxed load per
+call and links neither the address tracker nor its lock from this path.
+
 A **cross-thread** free lands in the freeing thread's cache. That is sound — a
 block reaching the free path is already dead (strong and weak both zero), so any
 thread may recycle its raw storage — and the only effect is that storage migrates

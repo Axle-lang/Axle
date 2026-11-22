@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use libc::c_void;
 
 use crate::hash::FxBuildHasher;
+use crate::shared_block_trace::SharedBlockTrace;
 use crate::sync::Mutex;
 use crate::{diag, profile};
 
@@ -250,25 +251,13 @@ pub(crate) fn take_live(ptr: *mut c_void) -> bool {
     })
 }
 
-/// Record a `Shared<T>` block the runtime's block cache handed out, in a
-/// profiling build only.
-///
-/// The cache is the runtime's own allocator, so no module-level redirect sees
-/// it: without this, a profile reports every object kept alive by a count that
-/// never returns to zero as memory nobody holds. Outside a profile it is one
-/// relaxed check and nothing else; the `--alloc-stats` tally never counts these
-/// blocks, so its balance is unchanged.
-pub(crate) fn trace_shared_block(base: *mut u8, bytes: usize) {
-    if profile::is_active() {
-        track_alloc(base.cast(), bytes as u64);
-    }
-}
-
-/// Forget a `Shared<T>` block the cache took back: the last release of its
-/// object. The partner of [`trace_shared_block`].
-pub(crate) fn untrace_shared_block(base: *mut u8) {
-    if profile::is_active() {
-        track_free(base.cast());
+/// What the profiler installs to hear of a `Shared<T>` block the runtime's block
+/// cache hands out or takes back, so a profile charges it to the path that ran
+/// its `share new`. The `--alloc-stats` tally never counts these blocks.
+pub(crate) fn record_shared_block(trace: SharedBlockTrace) {
+    match trace {
+        SharedBlockTrace::HandedOut { base, bytes } => track_alloc(base.cast(), bytes as u64),
+        SharedBlockTrace::TakenBack { base } => track_free(base.cast()),
     }
 }
 
@@ -383,6 +372,35 @@ impl Release {
             None => Release::Foreign,
         }
     }
+}
+
+/// What the tracker last saw at an address, as a test reads it.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    /// No entry: no shim or hook ever reported the address.
+    Never,
+    /// Handed out and not yet returned.
+    Live,
+    /// Returned.
+    Returned,
+}
+
+/// What the tracker holds at `ptr`.
+#[cfg(test)]
+pub(crate) fn seen_by_tracker(ptr: *mut u8) -> Seen {
+    match TRACKED.lock().get(&(ptr as usize)) {
+        None => Seen::Never,
+        Some(Slot::Live(_)) => Seen::Live,
+        Some(Slot::Freed { .. }) => Seen::Returned,
+    }
+}
+
+/// Erase the tracker's entry at `ptr`, so a test leaves no tombstone for a later
+/// block the allocator places at the same address.
+#[cfg(test)]
+pub(crate) fn forget_for_test(ptr: *mut u8) {
+    TRACKED.lock().remove(&(ptr as usize));
 }
 
 #[cfg(test)]

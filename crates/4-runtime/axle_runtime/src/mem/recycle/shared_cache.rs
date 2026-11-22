@@ -60,8 +60,8 @@
 
 use std::cell::UnsafeCell;
 
-use crate::alloc_track::{trace_shared_block, untrace_shared_block};
 use crate::block_cache::BlockCache;
+use crate::shared_block_trace::{trace_shared_block, untrace_shared_block};
 
 /// Payload alignment, read from `shared_obj::ALIGN` — the constant the
 /// allocation layout is built from — rather than restated, so the cache's

@@ -84,12 +84,16 @@ not two.
 
 **`Shared<T>` blocks are charged too.** They come from the runtime's own block
 cache (`mem/recycle/shared_cache.rs`), which no module-level redirect reaches, so
-the cache reports each block it hands out and takes back to the address tracker
-(`alloc_track::trace_shared_block` / `untrace_shared_block`) while a profile is
-running. An object kept alive by a count that never returns to zero then reads as
-memory still held by the path that ran its `share new`, instead of as memory nobody
-holds. Outside a profile the cache does one atomic read and nothing else, and the
-`--alloc-stats` tally never counts these blocks.
+the cache reports each block it hands out and takes back through
+`shared_block_trace` (`trace_shared_block` / `untrace_shared_block`). The first
+`__axle_prof_enter` installs the recorder, `alloc_track::record_shared_block`, in
+the slot that door reads. The hooks live in `crates/4-runtime/axle_runtime/src/profile/entry.rs`, a module of their
+own above the profiler and the tracker: the tracker charges the profiler's call
+paths, so the profiler does not name the tracker to arm it. An object kept alive by a count that never returns
+to zero then reads as memory still held by the path that ran its `share new`,
+instead of as memory nobody holds. Outside a profile nothing is installed: the cache
+does one relaxed load, and the address tracker is not linked from the `Shared<T>`
+path. The `--alloc-stats` tally never counts these blocks.
 
 **Read "still held at exit" off a run that reached its exit.** The deadline
 (`--timeout`, 30 s by default) stops a program mid-run, and everything alive at that
@@ -108,7 +112,8 @@ Everything lives in `crates/4-runtime/axle_runtime/src/profile/`.
 
 | File | Role |
 |---|---|
-| `hooks.rs` | the two exported hooks; `note_alloc` and `Charged::release`, which the allocation stand-ins call |
+| `entry.rs` | the three exported hooks (`profile_entry`, a top-level module); the first entry arms the shared-block recorder |
+| `hooks.rs` | what the hooks run on the tree; `note_alloc` and `Charged::release`, which the allocation stand-ins call |
 | `tree.rs` | `ThreadTree` (nodes, a `(parent, fn_id)` index, the live shadow stack), `Node`, `ContextFrames` |
 | `registry.rs` | the process-wide table that owns every tree, the thread-local pointer to one's own, and the snapshot |
 | `dump.rs` | the text format and its writer |

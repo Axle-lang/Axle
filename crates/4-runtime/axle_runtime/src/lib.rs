@@ -89,6 +89,14 @@ pub mod global_alloc;
 #[allow(unsafe_code)]
 #[path = "mem/stats/module_release.rs"]
 pub(crate) mod module_release;
+/// The one-load hook slot the diagnostic doors share.
+#[allow(unsafe_code)]
+#[path = "mem/stats/recorder_slot.rs"]
+pub(crate) mod recorder_slot;
+/// The door the `Shared<T>` block cache reports its blocks through, so a profile
+/// charges them without the cache naming the tracker.
+#[path = "mem/stats/shared_block_trace.rs"]
+pub(crate) mod shared_block_trace;
 
 /// Rust's `Box` / `Vec` / `String` go through libc like Axle's own heap.
 /// Two heaps in one process is a mismatched free waiting for a block to
@@ -435,6 +443,10 @@ pub use embedded::{
 };
 
 pub mod profile;
+/// The hooks generated code calls in a profiling build, above both the profiler
+/// and the address tracker, so neither names the other to arm it.
+#[path = "profile/entry.rs"]
+pub mod profile_entry;
 
 /// The standing a test thread takes so it never becomes carrier 0. Public only
 /// because `axle_stdlib`'s own test binary reaches it; not part of the surface.
