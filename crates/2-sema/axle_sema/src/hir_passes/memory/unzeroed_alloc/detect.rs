@@ -19,6 +19,7 @@ use super::local_uses::{
     block_can_divert, expr_mutates_binding, expr_references_local, stmt_can_divert,
     stmt_references_local, stmts_mutate_binding,
 };
+use super::quiet_callees::QuietCallees;
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
 /// How many elements a fresh buffer has, in the terms a fill loop's bound can be
@@ -161,7 +162,7 @@ pub(super) fn decl_repeat_target(stmt: &HirStmt) -> Option<FillTarget> {
 /// `true` when `stmt` is `for (idx of 0..count) { … }` whose body
 /// covers every index of `local` exactly once and never reads
 /// `local`.
-pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: FillTarget) -> bool {
+pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: FillTarget, quiet: &QuietCallees) -> bool {
     let FillTarget { local, count } = array;
     let HirStmtKind::ForOf(for_of) = &stmt.kind else {
         return false;
@@ -198,7 +199,7 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: FillTarget) -> bool {
     {
         return false;
     }
-    if !stores_each_index_once(&body.stmts, local, idx_local) {
+    if !stores_each_index_once(&body.stmts, local, idx_local, quiet) {
         return false;
     }
     if let Some(tail) = &body.result {
@@ -224,12 +225,17 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: FillTarget) -> bool {
 }
 
 /// `true` when `stmts` hold exactly one top-level `local[idx] = rhs` — over a
-/// read-only `rhs` that never reads `local` — and no other statement touches
-/// `local`.
+/// read-only `rhs` that never reads `local` and whose every call is a direct
+/// call to a `quiet` callee — and no other statement touches `local`.
 ///
 /// The body half of the exhaustive-fill proof, shared by every loop form; the
 /// callers prove the range.
-fn stores_each_index_once(stmts: &[HirStmt], local: LocalId, idx_local: LocalId) -> bool {
+fn stores_each_index_once(
+    stmts: &[HirStmt],
+    local: LocalId,
+    idx_local: LocalId,
+    quiet: &QuietCallees,
+) -> bool {
     let mut total_writes = 0usize;
     for s in stmts {
         match top_level_indexed_store(s, local, idx_local) {
@@ -238,11 +244,13 @@ fn stores_each_index_once(stmts: &[HirStmt], local: LocalId, idx_local: LocalId)
                 if expr_references_local(rhs, local) {
                     return false;
                 }
-                // A store RHS that can call leaves the buffer tail (`k..N`) as
-                // raw heap bytes if it diverts mid-fill, which `block_can_divert`
-                // cannot see (it reads statements, not a call's exception). Require
-                // the RHS read-only — conservative, at worst a retained zero-fill.
-                if !rhs.is_read_only_expr() {
+                // A store RHS whose call raises mid-fill leaves the buffer tail
+                // (`k..N`) as raw heap bytes a `catch` could read, which
+                // `block_can_divert` cannot see (it reads statements, not a
+                // call's exception). A call that cannot raise or suspend is
+                // harmless; any other shape refuses — at worst a retained
+                // zero-fill.
+                if !rhs.is_read_only_but_for_quiet_calls(&|callee| quiet.holds(callee)) {
                     return false;
                 }
             }
@@ -270,6 +278,7 @@ pub(super) fn while_loop_writes_all(
     array: FillTarget,
     zeroed: &HashSet<LocalId>,
     addr_taken: &AddressTaken,
+    quiet: &QuietCallees,
 ) -> bool {
     let FillTarget { local, count } = array;
     let HirStmtKind::While(w) = &stmt.kind else {
@@ -297,7 +306,7 @@ pub(super) fn while_loop_writes_all(
     {
         return false;
     }
-    stores_each_index_once(before_step, local, shape.induction)
+    stores_each_index_once(before_step, local, shape.induction, quiet)
 }
 
 /// Classify a body statement against the `local[idx] = …` pattern.

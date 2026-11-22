@@ -15,6 +15,13 @@
 //! and a count that changed after the allocation makes the loop cover a
 //! different number of slots than the buffer holds.
 //!
+//! The stored value is a read-only expression that never reads the buffer and
+//! whose every call is a direct call to a function that declares no exception
+//! and is not a coroutine ([`quiet_callees`]). A call that raises mid-fill would
+//! leave the tail of the buffer raw for a `catch` to read; a trap aborts the
+//! process and observes nothing. A method, trait dispatch, builtin, indirect or
+//! imported callee names no single body to ask, so it keeps the zero-fill.
+//!
 //! A `new T[n]` of owning elements is never matched: the store into a slot
 //! nobody wrote would release a garbage previous occupant.
 //!
@@ -22,7 +29,7 @@
 //! uninitialised memory to the program.
 //!
 //! Submodules: [`detect`] (the matcher), [`local_uses`] (the unaliased-buffer
-//! check).
+//! check), [`quiet_callees`] (the callees a store may call).
 //!
 //! `uninit_ok` and `data_init` are stamps the allocator reads, written through
 //! `HirStmt::set_declared_array_uninit_ok` by this pass (and, for `uninit_ok`,
@@ -35,6 +42,7 @@
 
 mod detect;
 mod local_uses;
+mod quiet_callees;
 
 use std::collections::HashSet;
 
@@ -51,20 +59,28 @@ use detect::{
     FillTarget,
 };
 use local_uses::{stmt_can_divert, stmt_references_local, stmts_mutate_binding};
+use quiet_callees::QuietCallees;
 
 /// Public entry: scan every function body and flip `uninit_ok` on
 /// every `ArrayRepeat` that matches the fill-loop pattern.
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
-    let mut p = UnzeroedAllocPass::default();
+    let mut p = UnzeroedAllocPass {
+        quiet: QuietCallees::collect(program),
+        ..UnzeroedAllocPass::default()
+    };
     p.visit_program(program);
 }
 
-/// The pass state: the bindings whose address the body being walked takes. It is
-/// the whole body's, not the block's, because a pointer taken before the
-/// allocation, in an enclosing block, writes through to a count read after it.
+/// The pass state: the bindings whose address the body being walked takes, and
+/// the callees a fill's store may call. The address set is the whole body's, not
+/// the block's, because a pointer taken before the allocation, in an enclosing
+/// block, writes through to a count read after it. The callee set is the whole
+/// program's, collected before the first rewrite: this pass changes no
+/// function's exceptions, so it stays true throughout.
 #[derive(Default)]
 struct UnzeroedAllocPass {
     addr_taken: AddressTaken,
+    quiet: QuietCallees,
 }
 
 impl HirVisitMut for UnzeroedAllocPass {
@@ -82,13 +98,13 @@ impl HirVisitMut for UnzeroedAllocPass {
         // The pattern is local: only a consecutive `decl ; for` pair at this
         // same nesting level, never one split across a nested block.
         walk_hir_block_mut(self, block);
-        scan_block(block, &self.addr_taken);
+        scan_block(block, &self.addr_taken, &self.quiet);
     }
 }
 
 /// Walk `block.stmts` looking for a `decl … for` fill and rewrite the
 /// matching `ArrayRepeat` in place when the fill loop is exhaustive.
-fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken) {
+fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken, quiet: &QuietCallees) {
     let n = block.stmts.len();
     if n < 2 {
         return;
@@ -102,7 +118,7 @@ fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken) {
         else {
             continue;
         };
-        if fill_loop_follows(&block.stmts[i + 1..], array, addr_taken) {
+        if fill_loop_follows(&block.stmts[i + 1..], array, addr_taken, quiet) {
             to_mark.push(i);
         }
     }
@@ -127,7 +143,12 @@ fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken) {
 ///
 /// A `while` needs where its counter starts, so the scan keeps the locals seen
 /// declared as `0` and not written since ([`zero_inductions`]).
-fn fill_loop_follows(rest: &[HirStmt], array: FillTarget, addr_taken: &AddressTaken) -> bool {
+fn fill_loop_follows(
+    rest: &[HirStmt],
+    array: FillTarget,
+    addr_taken: &AddressTaken,
+    quiet: &QuietCallees,
+) -> bool {
     let local = array.local;
     // A count whose address is taken anywhere can change behind the scan's back,
     // through a pointer it does not follow, so it is not the buffer's length.
@@ -140,8 +161,8 @@ fn fill_loop_follows(rest: &[HirStmt], array: FillTarget, addr_taken: &AddressTa
     }
     let mut zeroed: HashSet<LocalId> = HashSet::new();
     for stmt in rest {
-        if for_loop_writes_all(stmt, array)
-            || while_loop_writes_all(stmt, array, &zeroed, addr_taken)
+        if for_loop_writes_all(stmt, array, quiet)
+            || while_loop_writes_all(stmt, array, &zeroed, addr_taken, quiet)
         {
             return true;
         }
@@ -183,8 +204,13 @@ mod tests {
     /// [`scan_block`] with the address-taken set of the block it scans, as a
     /// function body would have computed it.
     fn scan(block: &mut HirBlock) {
+        scan_with(block, &QuietCallees::default());
+    }
+
+    /// [`scan`] over a program whose quiet functions are `quiet`.
+    fn scan_with(block: &mut HirBlock, quiet: &QuietCallees) {
         let taken = addr_taken::collect(block);
-        scan_block(block, &taken);
+        scan_block(block, &taken, quiet);
     }
 
     use axle_common::Mutability;
@@ -695,24 +721,36 @@ mod tests {
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
-    /// `arr[idx] = f();` — a store whose RHS is a call may throw / divert
-    /// mid-fill, leaving the buffer tail as raw heap bytes. `block_can_divert`
-    /// only sees diverting *statements*, not an exception propagated from the
-    /// RHS, so the read-only gate is what retains the fill here.
-    #[test]
-    fn impure_store_rhs_keeps_calloc() {
-        let call = HirExpr::new(
+    /// The callee every call fixture names.
+    const CALLEE: u32 = 0;
+
+    /// `callee(args…)` over the given target.
+    fn call_of(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
             HirNodeId::new(0),
             sp(),
             HirType::I32,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: HirCallTarget::Function(FunctionId::new(0)),
-                args: vec![local_expr(1)],
+                target,
+                args,
                 callee_span: sp(),
                 effect: CallEffect::default(),
             }),
-        );
-        let body = HirBlock::new(vec![store_arr_idx(0, 1, call)], sp());
+        )
+    }
+
+    /// `callee(idx)` by name.
+    fn direct_call_on_index() -> HirExpr {
+        call_of(
+            HirCallTarget::Function(FunctionId::new(CALLEE)),
+            vec![local_expr(1)],
+        )
+    }
+
+    /// `for (idx of 0..N) arr[idx] = <rhs>;` over a zero-filled buffer, scanned
+    /// with `quiet` as the program's quiet callees.
+    fn fill_through(rhs: HirExpr, quiet: &QuietCallees) -> Option<bool> {
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, rhs)], sp());
         let mut block = HirBlock::new(
             vec![
                 decl(0, array_repeat_zero(HEAP_N)),
@@ -720,8 +758,102 @@ mod tests {
             ],
             sp(),
         );
-        scan(&mut block);
-        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+        scan_with(&mut block, quiet);
+        extract_uninit_ok(&block.stmts[0])
+    }
+
+    /// `arr[idx] = f();` — a store whose RHS calls a function that may throw
+    /// mid-fill leaves the buffer tail as raw heap bytes. `block_can_divert`
+    /// only sees diverting *statements*, not an exception propagated from the
+    /// RHS, so the callee gate is what retains the fill here: the callee is not
+    /// among the quiet ones.
+    #[test]
+    fn impure_store_rhs_keeps_calloc() {
+        let unvouched = QuietCallees::default();
+        assert_eq!(
+            fill_through(direct_call_on_index(), &unvouched),
+            Some(false)
+        );
+    }
+
+    /// A fill through a call to a function that cannot raise or suspend is
+    /// exhaustive: the call returns, so the store runs on every iteration.
+    #[test]
+    fn test_unzeroed_alloc_store_through_quiet_call_flips_flag() {
+        let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+        assert_eq!(fill_through(direct_call_on_index(), &quiet), Some(true));
+    }
+
+    /// Calls nest: a quiet call over a quiet call is as quiet as either.
+    #[test]
+    fn test_unzeroed_alloc_store_through_nested_quiet_calls_flips_flag() {
+        let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+        let nested = call_of(
+            HirCallTarget::Function(FunctionId::new(CALLEE)),
+            vec![direct_call_on_index()],
+        );
+        assert_eq!(fill_through(nested, &quiet), Some(true));
+    }
+
+    /// One loud callee anywhere in the RHS spoils the proof, however quiet the
+    /// rest.
+    #[test]
+    fn test_unzeroed_alloc_store_through_loud_call_inside_quiet_call_keeps_calloc() {
+        const LOUD: u32 = 5;
+        let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+        let loud = call_of(HirCallTarget::Function(FunctionId::new(LOUD)), Vec::new());
+        let nested = call_of(HirCallTarget::Function(FunctionId::new(CALLEE)), vec![loud]);
+        assert_eq!(fill_through(nested, &quiet), Some(false));
+    }
+
+    /// A call through a function value names no body, so the quiet set cannot
+    /// vouch for it.
+    #[test]
+    fn test_unzeroed_alloc_store_through_indirect_call_keeps_calloc() {
+        let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+        let indirect = call_of(HirCallTarget::Indirect(Box::new(local_expr(2))), Vec::new());
+        assert_eq!(fill_through(indirect, &quiet), Some(false));
+    }
+
+    /// A method call may run an override the quiet set never saw.
+    #[test]
+    fn test_unzeroed_alloc_store_through_method_call_keeps_calloc() {
+        let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+        let method = call_of(
+            HirCallTarget::Method {
+                class: axle_hir::TypeId::new(1),
+                method: axle_hir::MethodId::new(0),
+            },
+            vec![local_expr(2)],
+        );
+        assert_eq!(fill_through(method, &quiet), Some(false));
+    }
+
+    /// Passing the buffer to a quiet callee lets it read the raw bytes.
+    #[test]
+    fn test_unzeroed_alloc_store_passing_the_buffer_to_a_quiet_call_keeps_calloc() {
+        let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+        let passes_buffer = call_of(
+            HirCallTarget::Function(FunctionId::new(CALLEE)),
+            vec![local_expr(0)],
+        );
+        assert_eq!(fill_through(passes_buffer, &quiet), Some(false));
+    }
+
+    /// The same proof through a counted `while`.
+    #[test]
+    fn test_unzeroed_alloc_while_store_through_quiet_call_flips_flag() {
+        let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                decl_scalar(1, lit_int(0)),
+                while_below(1, HEAP_N, vec![store_arr_idx(0, 1, direct_call_on_index())]),
+            ],
+            sp(),
+        );
+        scan_with(&mut block, &quiet);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
     }
 
     /// `while (idx < count) { …prefix; idx++ }`.

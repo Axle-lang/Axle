@@ -58,7 +58,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 569 | Un indice masqué ou affine en deux compteurs garde sa garde jusqu'à `-O3` | 🟡 | sema plages |
 | 570 | `x.sqrt()` sur un `f32` passe par une fonction de la stdlib, sur un `f64` par l'intrinsèque | 🟢 | sema intrinsèques |
 | 571 | Un flottant prouvé positif ne donne pas un indice positif une fois converti | 🟡 | sema plages |
-| 572 | Un tampon rempli en entier juste après son allocation est d'abord mis à zéro | 🟢 | sema allocation |
 | 574 | Une transcendante « vectorisée » retombe en appels libm scalaires : aucune bibliothèque mathématique vectorielle | 🔴 | runtime SIMD + codegen |
 | 575 | Des opérations à une instruction n'ont pas de nom dans le langage : `fma`, `copysign`, `clamp`, rotations, comptage de bits | 🟡 | stdlib math + langage |
 | 577 | `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division | 🟡 | codegen attributs |
@@ -3336,24 +3335,6 @@ domaine d'intervalles flottants que §546, lu par les bornes au lieu de la conve
 `axle_panic_oob`.
 
 **Dépendances.** §546, §640.
-
-### 572. Un tampon rempli en entier juste après son allocation est d'abord mis à zéro 🟢
-
-**Coût** 🟢 (une fois par tampon ; sur de grandes tailles le noyau rend des pages déjà nulles).
-
-**Le fait.** `probe_trilinear` : `new f32[331776]` devient `calloc(1, 1327120)`, et la boucle qui
-suit, vectorisée, écrit les 331 776 éléments. `nbody_f64` : dix tampons de 1 024 `f64` placés sur
-la pile, dix `memset` de 8 192 octets, puis sept d'entre eux sont écrits en entier par la boucle
-d'initialisation. Dans les deux cas la boucle de remplissage appelle une fonction
-(`unit(hash32(...))`).
-
-> **À reconfirmer :** la raison pour laquelle la preuve « réécrit avant d'être lu » ne s'applique
-> pas ici n'a pas été lue dans le journal.
-
-**Fait manquant.** La preuve de réécriture complète quand le corps de la boucle appelle une
-fonction qui ne peut pas lire le tampon (aucun argument ne le porte).
-
-**Garde.** Un test d'IR : `probe_trilinear.axle` à `-O3` alloue son tampon par `malloc`.
 
 ### Ce que la surface mathématique devient (même audit, 2026-11-12)
 

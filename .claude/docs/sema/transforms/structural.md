@@ -117,12 +117,21 @@ The match is **narrow**. Each clause is a way the proof could fail:
 
 | Clause | Accepted form | Refused form |
 |---|---|---|
-| Store | Top-level `local[idx] = rhs`, with `rhs` read-only and not reading `local` | A store nested under a condition, or any other statement touching `local` |
+| Store | Top-level `local[idx] = rhs`, with `rhs` read-only, not reading `local`, and every call in it a direct call to a function that declares no exception and is not `async` | A store nested under a condition, or any other statement touching `local`; a callee that may raise or suspend; a method, trait, builtin, indirect or imported callee |
 | Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` for a literal count; `for (idx of 0..n)` for a bare-binding count | A range that covers a different count, or `0..=n-1` over a binding |
 | Counted `while` | `while (i < N)` where `i` starts at `0` and steps by `1` | A counter that starts elsewhere, is rewritten before the loop, or has another bound |
 | Induction | Written only by its own step | Mutated in the body, or its address taken |
 | Aliasing | The buffer is not aliased | Its address is taken |
 | Divert | Nothing in the body can `break`, `continue`, `return` or `throw` | Any of those before the store |
+
+The callee clause asks one question, whether evaluating the stored value can
+leave the iteration. A callee that raises would leave the tail of the buffer raw
+for a `catch` to read, so `HirFunction::may_raise_or_suspend` decides: the set of
+functions answering no is collected before the pass rewrites anything
+(`QuietCallees`) and read through `HirExpr::is_read_only_but_for_quiet_calls`. A
+trap aborts the process and observes nothing, so it does not count. A method may
+be overridden and a trait call selects its body at run time, so neither has a
+single body to ask; a builtin is refused unasked.
 
 One false positive would expose uninitialised memory. The matcher therefore
 declines whenever it cannot prove the form, and a declined fill keeps its zero.

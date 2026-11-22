@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A buffer filled by a loop whose stored value comes from a call to a function
+// that declares no exception holds the call's result in every slot.
+//
+// # What this locks
+//
+// The allocation's zero-fill may be dropped when the loop provably writes every
+// element before any read, and a call in the stored value no longer refuses that
+// proof. If the fill were dropped without every store running, the sum below
+// would read raw heap bytes. Each element is read back, so a slot left unwritten
+// shows in the exit code.
+
+fn step(i : i32) : i32 {
+    let mut v : i32 = i;
+    for (k of 0..3) {
+        v = v + i;
+    }
+    return v + 1;
+}
+
+fn main() : i32 {
+    let mut a : i32[] = new i32[20000];
+    for (i of 0..20000) {
+        a[i] = step(i);
+    }
+    let mut total : i64 = 0;
+    for (i of 0..20000) {
+        total = total + (a[i] as i64);
+    }
+    // Slot i holds 4 * i + 1, and the indices sum to 19999 * 20000 / 2.
+    let expected : i64 = 4 * 199990000 + 20000;
+    return (total - expected) as i32;
+}

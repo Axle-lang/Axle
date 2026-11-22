@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                242
     subject.rs                               124
-  expr/                                     7545  (46 fichiers)
+  expr/                                     7580  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -408,7 +408,7 @@ src/
     mod.rs                                   609
     new_array.rs                             134
     place_root.rs                            173
-    predicates.rs                            330
+    predicates.rs                            365
     project.rs                               348
     projection_root.rs                        62
     pure_leaf.rs                              64
@@ -693,10 +693,11 @@ src/
     poly.rs                                  191
     recurrence.rs                            133
     span.rs                                  211
-  interval/                                  986  (6 fichiers)
+  interval/                                 1102  (7 fichiers)
     bitwise.rs                               224
     cell.rs                                   55
-    mod.rs                                   370
+    convert.rs                               113
+    mod.rs                                   373
     soundness_tests.rs                      1060  [test]
     tests.rs                                1108  [test]
     transfers.rs                             337

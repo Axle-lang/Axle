@@ -287,7 +287,10 @@ for (i of 0..n) { squares[i] = i * i; }   // every slot written, none read first
   and whose address the function never takes: a store through a pointer to `n`
   changes the count where no statement names it;
 - the store is at the top level of the body, once per index, over a right-hand
-  side that cannot throw and does not read the buffer;
+  side that cannot leave the iteration and does not read the buffer: its calls
+  are all direct calls to functions that declare no exception and are not
+  `async` (a callee that raises would leave the tail of the buffer raw for a
+  `catch`);
 - nothing between the declaration and the loop mentions the buffer or can leave
   the block;
 - the element is a plain scalar. An owning element keeps its zeros whatever the

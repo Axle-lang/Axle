@@ -12,8 +12,8 @@
 
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
-use crate::expr::{HirExpr, HirExprKind, HirLValue};
-use crate::ids::LocalId;
+use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use crate::ids::{FunctionId, LocalId};
 use crate::ops::CastKind;
 use crate::visitor::{walk_hir_expr, HirVisit};
 
@@ -234,10 +234,31 @@ impl HirExpr {
     /// deny-lint and defaults to "not provably read-only" until a
     /// maintainer classifies it.
     pub fn is_read_only_expr(&self) -> bool {
+        self.is_read_only_given(&|_| false)
+    }
+
+    /// [`Self::is_read_only_expr`] over an expression that may also hold calls:
+    /// a call is admitted when it names its callee directly
+    /// ([`HirCallTarget::Function`]), `is_quiet` accepts that callee, and every
+    /// argument is itself admitted.
+    ///
+    /// For a caller whose question is not "does this write" but "can evaluating
+    /// this leave the enclosing iteration": a quiet callee returns normally, so
+    /// the shape rules of the read-only whitelist are all that remain. Any other
+    /// call shape — a method (an override may run), a trait dispatch, a builtin,
+    /// an indirect or imported callee — has no single body to ask, and refuses.
+    pub fn is_read_only_but_for_quiet_calls(&self, is_quiet: &dyn Fn(FunctionId) -> bool) -> bool {
+        self.is_read_only_given(is_quiet)
+    }
+
+    /// The whitelist walk behind both public forms; `is_quiet` decides the
+    /// direct calls the walk accepts.
+    fn is_read_only_given(&self, is_quiet: &dyn Fn(FunctionId) -> bool) -> bool {
+        let read_only = |expr: &HirExpr| expr.is_read_only_given(is_quiet);
         match &self.kind {
             // Architecturally a hint: it moves a line between cache levels and
             // stores nothing, so a body holding one is still read-only.
-            HirExprKind::Prefetch(inner) => inner.is_read_only_expr(),
+            HirExprKind::Prefetch(inner) => read_only(inner),
 
             // Leaves with no memory access at all.
             HirExprKind::IntLiteral(_)
@@ -256,24 +277,39 @@ impl HirExpr {
             | HirExprKind::SelfExpr => true,
 
             // Memory reads — read-only iff the read sub-expressions are.
-            HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.receiver.is_read_only_expr(),
-            HirExprKind::Index(i) => i.receiver.is_read_only_expr() && i.idx.is_read_only_expr(),
-            HirExprKind::Deref(inner) => inner.is_read_only_expr(),
-            HirExprKind::ArrayLen(l) => l.receiver.is_read_only_expr(),
-            HirExprKind::TupleAccess { base, .. } => base.is_read_only_expr(),
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => read_only(&f.receiver),
+            HirExprKind::Index(i) => read_only(&i.receiver) && read_only(&i.idx),
+            HirExprKind::Deref(inner) => read_only(inner),
+            HirExprKind::ArrayLen(l) => read_only(&l.receiver),
+            HirExprKind::TupleAccess { base, .. } => read_only(base),
 
             // Pure combinators over read-only operands.
-            HirExprKind::Unary(u) => u.operand.is_read_only_expr(),
-            HirExprKind::ArithBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
-            HirExprKind::CmpBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
-            HirExprKind::BitBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
-            HirExprKind::LogicBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
+            HirExprKind::Unary(u) => read_only(&u.operand),
+            HirExprKind::ArithBinary(b) => read_only(&b.lhs) && read_only(&b.rhs),
+            HirExprKind::CmpBinary(b) => read_only(&b.lhs) && read_only(&b.rhs),
+            HirExprKind::BitBinary(b) => read_only(&b.lhs) && read_only(&b.rhs),
+            HirExprKind::LogicBinary(b) => read_only(&b.lhs) && read_only(&b.rhs),
 
             // A cast is a value conversion — except the one that can abort:
             // reading through a trapping cast would let a caller claim
             // `memory(read)` + `willreturn` over a call that writes and exits,
             // which LLVM may then delete when its result is unused.
-            HirExprKind::Cast(c) => !c.kind.is_trapping() && c.expr.is_read_only_expr(),
+            HirExprKind::Cast(c) => !c.kind.is_trapping() && read_only(&c.expr),
+
+            // A direct call is read-only only to the extent the caller vouches
+            // for its callee; every other target names no single body.
+            HirExprKind::Call(c) => match &c.target {
+                HirCallTarget::Function(callee) => {
+                    is_quiet(*callee) && c.args.iter().all(read_only)
+                }
+                HirCallTarget::Method { .. }
+                | HirCallTarget::TraitMethod { .. }
+                | HirCallTarget::Builtin(_)
+                | HirCallTarget::Constructor(_)
+                | HirCallTarget::VectorBuiltin { .. }
+                | HirCallTarget::Indirect(_)
+                | HirCallTarget::Import(_) => false,
+            },
 
             // Everything else may write / call / allocate / throw, or
             // carries control flow this flat predicate does not track —
@@ -283,7 +319,6 @@ impl HirExpr {
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
-            | HirExprKind::Call(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::HeapAlloc(_)
@@ -639,6 +674,51 @@ mod tests {
     #[test]
     fn test_is_read_only_expr_store_is_not_read_only() {
         assert!(!assign_to_local(0).is_read_only_expr());
+    }
+
+    fn call_with(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(4),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target,
+                args,
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    #[test]
+    fn test_is_read_only_but_for_quiet_calls_quiet_direct_call_is_admitted() {
+        let call = call_with(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![local_read()],
+        );
+        assert!(call.is_read_only_but_for_quiet_calls(&|callee| callee == FunctionId::new(0)));
+        assert!(!call.is_read_only_expr());
+    }
+
+    #[test]
+    fn test_is_read_only_but_for_quiet_calls_unvouched_callee_is_refused() {
+        let call = call_with(HirCallTarget::Function(FunctionId::new(0)), Vec::new());
+        assert!(!call.is_read_only_but_for_quiet_calls(&|_| false));
+    }
+
+    #[test]
+    fn test_is_read_only_but_for_quiet_calls_a_write_in_an_argument_is_refused() {
+        let call = call_with(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![assign_to_local(0)],
+        );
+        assert!(!call.is_read_only_but_for_quiet_calls(&|_| true));
+    }
+
+    #[test]
+    fn test_is_read_only_but_for_quiet_calls_indirect_call_is_refused_whatever_is_vouched() {
+        let call = call_with(HirCallTarget::Indirect(Box::new(local_read())), Vec::new());
+        assert!(!call.is_read_only_but_for_quiet_calls(&|_| true));
     }
 
     /// A prefetch stores nothing, so it does not spoil the read-only claim of a
