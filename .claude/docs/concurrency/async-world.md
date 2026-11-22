@@ -316,11 +316,23 @@ flow-insensitive). The descriptor then holds at most one entry per payload:
 | The component | What is filed |
 |---|---|
 | a member is read whole outside a placed departure | nothing of the component |
-| two released members share a guard (both unguarded, or one flag) | nothing of the component |
+| two released members share a guard (both unguarded, or one flag), one of them a member that can be an entry | nothing of the component |
+| two released members share a guard, both kept off by their flag (below) | each other released member: neither of the two reaches the descriptor (`FlagClasses::share_a_guard_among_entries`) |
 | one released member, or several under distinct flags | each released member; the others (a moved-in parameter the binding copied) stay off |
 
 A flag belongs to one value at a time, so releases under two distinct flags free
-two values.
+two values. Two members under a `LocalRole::DropFlag` (a parted member's slot and
+the snapshot a store into it takes) hold that flag's value, never the value
+another member is released for under a flag of its own.
+
+A value's release must sit in one slot for its whole life, since the descriptor is
+fixed. `drop_insertion` therefore prefers parting to the split in an `async fn`: a
+member stored into after `let b = a;` parts from the value, which hands the
+value's release to a hidden name at the declaration, before any suspension
+([`drop-flags.md`](../sema/transforms/drop-insertion/drop-flags.md)). The snapshot a
+split takes at the store is a second slot the value moves to mid-life, so a member
+parting refuses (one that is dropped, for instance) keeps the split, and its value
+stays off the descriptor: a leak on cancel.
 
 **A departure clears the slots where the value leaves.** A flagged release
 (`if (!flag) { release frame.x }`) is filed only if each path that skips it also
@@ -333,9 +345,9 @@ runs on the temporaries, so a raise inside it finds the slots clear.
 | The flag | What is filed |
 |---|---|
 | a departure flag guarding one slot, its set followed by a statement reading the value whole | the release it guards |
-| a departure flag guarding several slots (a split store moved the value) | nothing it guards |
+| a departure flag guarding several slots (an unwind edge before a store names the old slot) | nothing it guards |
 | a departure set followed by no read of the value (an `await` normalised in between) | nothing it guards |
-| a `LocalRole::DropFlag` (a set leaves a value the name does not own) | nothing it guards |
+| a `LocalRole::DropFlag` (a set leaves a value the name does not own, or is chosen at run time, as where a parted member leaves) | nothing it guards |
 
 Every refusal is a leak on cancel, never a double free.
 

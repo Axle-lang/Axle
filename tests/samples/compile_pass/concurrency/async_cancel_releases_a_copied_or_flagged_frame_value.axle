@@ -3,12 +3,13 @@
 // An `async fn` cancelled at a suspension releases the objects its frame still
 // holds, also when a drop flag or a copy between two names guards the body's
 // release: the teardown frees what the slot holds, and the body clears a slot
-// whenever the value leaves it, through a release or a hand-on. Completion
-// releases each object once on either path. `stored_after` is only completed:
-// cancelled at its suspension, it still leaks the value its member parts from.
+// whenever the value leaves it, through a release or a hand-on. A member stored
+// into after the suspension, on every path or under a branch, parts from the
+// value it was copied from, whose release then sits in one slot the teardown
+// frees. Completion releases each object once on either path.
 //
 // exit codes:
-//  1..5 — a shape completed with the wrong value
+//  1..5, 7 — a shape completed with the wrong value
 //  6    — a cancel did not raise TimeoutException
 
 class Node {
@@ -52,6 +53,19 @@ async fn stored_after(c : i32, naps : i64) : i32 {
     return a.v;
 }
 
+async fn stored_on_branch(c : i32, naps : i64) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(naps);
+    if (c > 1) {
+        a = new Node(2);
+    }
+    if (c > 5) {
+        return a.v + eat(b);
+    }
+    return a.v;
+}
+
 async fn moved_on_branch(c : i32, naps : i64) : i32 {
     let a = new Node(c);
     if (c > 5) {
@@ -69,6 +83,8 @@ fn completes() : i32 {
         let stored = await stored_after(c, 1);
         if ((c > 5 && stored != 2 + c) || (c <= 5 && stored != 2)) { return 4; }
         if ((await moved_on_branch(c, 1)) != c) { return 5; }
+        let branch = await stored_on_branch(c, 1);
+        if ((c > 5 && branch != 2 + c) || (c <= 5 && branch != c)) { return 7; }
     }
     return 0;
 }
@@ -90,6 +106,8 @@ fn main() : i32 {
         let mut wrong = cancel(plain(c, 60000));
         wrong = wrong + cancel(pure_copy(c, 60000));
         wrong = wrong + cancel(copied(c, 60000));
+        wrong = wrong + cancel(stored_after(c, 60000));
+        wrong = wrong + cancel(stored_on_branch(c, 60000));
         wrong = wrong + cancel(moved_on_branch(c, 60000));
         if (wrong != 0) { return 6; }
     }

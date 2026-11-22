@@ -64,7 +64,10 @@ impl FlagClasses {
                 let kind = match local.role {
                     LocalRole::DepartureFlag => FlagKind::Departure,
                     LocalRole::DropFlag => FlagKind::Other,
-                    LocalRole::Binding | LocalRole::FieldReleaseCopy => return None,
+                    LocalRole::Binding
+                    | LocalRole::FieldReleaseCopy
+                    | LocalRole::ArrayWalkIndex
+                    | LocalRole::TransferredParam => return None,
                 };
                 fields.get(&local.id).map(|field| (*field, kind))
             })
@@ -115,21 +118,43 @@ impl FlagClasses {
     }
 
     /// `true` when two distinct released fields of `component` are released
-    /// under one guard: one value with two slots on the descriptor.
+    /// under one guard, one of them a field that can be an entry: one value
+    /// with two slots, one of them on the descriptor.
     ///
     /// A flag belongs to one value at a time, so releases under two distinct
     /// flags free two values; two unguarded releases, or two under one flag,
-    /// may free the same one.
-    pub(super) fn share_a_guard(&self, component: &BTreeSet<u32>) -> bool {
-        let released: Vec<&HashSet<Guard>> = component
+    /// may free the same one. A pair with one admissible member counts: the
+    /// teardown would free that member's slot while the body may have released
+    /// the payload through the other. A pair of two foreign-guarded fields
+    /// ([`Self::foreign_guarded`]) does not: neither reaches the descriptor,
+    /// and the flag guarding both belongs to their value, not to the value an
+    /// admissible member is released under another flag for.
+    pub(super) fn share_a_guard_among_entries(&self, component: &BTreeSet<u32>) -> bool {
+        self.pairs_sharing_a_guard(component)
+            .into_iter()
+            .any(|(first, second)| {
+                !self.foreign_guarded.contains(&first) || !self.foreign_guarded.contains(&second)
+            })
+    }
+
+    /// Each pair of distinct released fields of `component` released under
+    /// one guard.
+    fn pairs_sharing_a_guard(&self, component: &BTreeSet<u32>) -> Vec<(u32, u32)> {
+        let released: Vec<(u32, &HashSet<Guard>)> = component
             .iter()
-            .filter_map(|field| self.guards.get(field))
+            .filter_map(|field| self.guards.get(field).map(|guards| (*field, guards)))
             .collect();
-        released.iter().enumerate().any(|(index, guards)| {
-            released[index + 1..]
-                .iter()
-                .any(|other| !guards.is_disjoint(other))
-        })
+        released
+            .iter()
+            .enumerate()
+            .flat_map(|(index, (field, guards))| {
+                released[index + 1..]
+                    .iter()
+                    .filter(|(_, other)| !guards.is_disjoint(other))
+                    .map(|(other, _)| (*field, *other))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 }
 

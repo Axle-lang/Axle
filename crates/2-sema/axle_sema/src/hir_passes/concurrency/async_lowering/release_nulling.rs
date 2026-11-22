@@ -101,7 +101,8 @@ pub(super) fn run(
 /// frame fields, which only widens the payload's component.
 ///
 /// Beside the hand-ons, a component two of whose fields are released under one
-/// guard stays off whole (one payload, two entries), the unreleased members of a
+/// guard stays off whole (one payload, two entries) unless neither field can be
+/// an entry (`FlagClasses::share_a_guard_among_entries`), the unreleased members of a
 /// component the body releases stay off (a moved-in parameter copied into a
 /// binding would file the payload a second time), and so does a field a flag
 /// guards whose sets do not all mark a departure: a set may leave a value the
@@ -118,7 +119,7 @@ pub(super) fn handed_on_fields(
         handed.extend(copies.component_of(field));
     }
     for component in copies.linked() {
-        if flags.share_a_guard(component) {
+        if flags.share_a_guard_among_entries(component) {
             handed.extend(component.iter().copied());
         }
         // The released member is the payload's entry; a moved-in parameter
@@ -431,8 +432,8 @@ mod tests {
 
     use axle_hir::{
         AccessBytes, ArrayRelease, AsyncDropKind, FunctionId, HirAssignExpr, HirAwait, HirCallExpr,
-        HirCallTarget, HirFieldExpr, HirIfStmt, HirIndexExpr, HirNodeId, HirThrowStmt, ParamId,
-        RefcountAtomicity, TypeId,
+        HirCallTarget, HirFieldExpr, HirIfStmt, HirIndexExpr, HirLocal, HirNodeId, HirThrowStmt,
+        HirUnaryExpr, LocalRole, ParamId, RefcountAtomicity, TypeId, UnaryOp,
     };
 
     use super::*;
@@ -1087,6 +1088,73 @@ mod tests {
         );
         let handed = handed_on(&body_of(expr_stmt(store)), FrameSlots::of(frame_ty));
         assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
+    }
+
+    /// The frame fields of the parted-member case below: the member's slot
+    /// and the snapshot a store into it takes, both under the member's own
+    /// flag, and the hidden name holding the shared value under the flag a
+    /// departure sets.
+    const MEMBER: u32 = 2;
+    const MEMBER_SNAPSHOT: u32 = 3;
+    const HELD: u32 = 5;
+    const OWN_FLAG: u32 = 6;
+    const DEPARTURE_FLAG: u32 = 7;
+
+    /// `if (!frame.<flag>) { release(frame.<index>) }`.
+    fn guarded_release(flag: u32, index: u32, frame_ty: TypeId) -> HirStmt {
+        let condition = HirExpr::new(
+            HirNodeId::new(6),
+            sp(),
+            HirType::Bool,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::LogicalNot,
+                operand: Box::new(frame_field_read(flag, frame_ty)),
+            }),
+        );
+        let guard = HirIfStmt {
+            condition,
+            then_block: HirBlock::new(vec![release_stmt(index, frame_ty)], sp()),
+            else_arm: None,
+        };
+        HirStmt::new(HirStmtKind::If(guard), sp())
+    }
+
+    /// One payload component in which two fields are released under the one
+    /// flag of a value that is not the component's entry: neither of them
+    /// reaches the descriptor, so the field released under the departure flag
+    /// stays its one entry.
+    #[test]
+    fn test_handed_on_fields_two_foreign_fields_under_one_flag_keep_the_entry_of_their_component() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let body = HirBlock::new(
+            vec![
+                field_copy_stmt(HELD, MEMBER, frame_ty),
+                field_copy_stmt(MEMBER, MEMBER_SNAPSHOT, frame_ty),
+                guarded_release(OWN_FLAG, MEMBER, frame_ty),
+                guarded_release(OWN_FLAG, MEMBER_SNAPSHOT, frame_ty),
+                guarded_release(DEPARTURE_FLAG, HELD, frame_ty),
+            ],
+            sp(),
+        );
+        let slots = FrameSlots::of(frame_ty);
+        let (own, departure) = (LocalId::new(OWN_FLAG), LocalId::new(DEPARTURE_FLAG));
+        let mut own_local = HirLocal {
+            id: own,
+            ..HirLocal::default()
+        };
+        own_local.set_role(LocalRole::DropFlag);
+        let mut departure_local = HirLocal {
+            id: departure,
+            ..HirLocal::default()
+        };
+        departure_local.set_role(LocalRole::DepartureFlag);
+        let fields = HashMap::from([(own, OWN_FLAG), (departure, DEPARTURE_FLAG)]);
+        let flags = FlagClasses::of(&body, slots, &[own_local, departure_local], &fields);
+        let copies = CopyComponents::of(&body, slots);
+        let handed = handed_on_fields(&body, slots, &flags, &copies, &PlacedDepartures::default());
+        assert!(!handed.contains(&HELD), "{handed:?}");
+        assert!(handed.contains(&MEMBER), "{handed:?}");
+        assert!(handed.contains(&MEMBER_SNAPSHOT), "{handed:?}");
     }
 
     /// A throw that carries an owned field's value hoists the read into a
