@@ -13,7 +13,7 @@
 //! the one predicate [`is_fastcc_eligible`].
 //!
 //! Eligibility is sema's `HirFunction::call_convention`
-//! (`hir_analyses::call_convention`): only a free function that no native
+//! (`hir_analyses::abi::call_convention`): only a free function that no native
 //! symbol, `extern "C"` export, entry point or taken address exposes to a
 //! caller outside the `expr/calls.rs` lowerer is [`CallConvention::Fast`]. The
 //! linkage is the one input that is a property of the build, so it is asked

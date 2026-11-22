@@ -74,24 +74,40 @@ impl HirVisitMut for AllocRouter {
                     Some(0) => DataInit::Zeroed,
                     Some(_) | None => DataInit::Unzeroed,
                 };
-                expr.kind.set_array_form_strategy(strat);
-                expr.kind.set_array_repeat_fill_byte(fill);
-                expr.kind.set_array_repeat_data_init(data_init);
+                let writes = [
+                    expr.kind.set_array_form_strategy(strat),
+                    expr.kind.set_array_repeat_fill_byte(fill),
+                    expr.kind.set_array_repeat_data_init(data_init),
+                ];
+                debug_assert!(
+                    writes.iter().all(|write| write.was_written()),
+                    "an ArrayRepeat arm reached a write door of another form"
+                );
             }
             HirExprKind::HeapArrayInit { .. } => {
                 // A dynamic `T[]` literal is always a header-bearing libc-heap
                 // buffer (never stack / arena), so the paired scope-exit
                 // `DropArray` releases it with `libc::free`. Mirrors the
                 // `headered` `ArrayRepeat` tier decision.
-                expr.kind
+                let write = expr
+                    .kind
                     .set_array_form_strategy(HirAllocStrategy::LibcMalloc);
+                debug_assert!(
+                    write.was_written(),
+                    "a HeapArrayInit arm reached a write door of another form"
+                );
             }
             HirExprKind::ArrayConcat { .. } => {
                 // A spread/concat is a runtime-sized header-bearing libc-heap buffer —
                 // never a compile-time constant total, so the constant-only huge tier
                 // cannot apply. The libc-vs-huge split is chosen at runtime; the free is tier-agnostic.
-                expr.kind
+                let write = expr
+                    .kind
                     .set_array_form_strategy(strategy::decide_array_concat());
+                debug_assert!(
+                    write.was_written(),
+                    "an ArrayConcat arm reached a write door of another form"
+                );
             }
             // Non-allocation variants are enumerated, not folded into `_`:
             // a future allocating `HirExprKind` would otherwise fall through,

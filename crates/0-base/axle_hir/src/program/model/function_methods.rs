@@ -11,7 +11,7 @@ use axle_diagnostics::Span;
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
 use super::function::HirFunction;
-use super::function_hints::Wait;
+use super::function_hints::{FunctionAddress, Wait};
 use super::function_kind::HirFunctionKind;
 use super::param_passing::ParamPassing;
 use super::reach::Reach;
@@ -403,8 +403,13 @@ impl HirFunction {
     /// `true` when every call to the function is a direct call this program
     /// compiles: no foreign caller (native, C export, the program entry) and no
     /// call through a function value, given whether its address is taken.
-    pub fn reachable_only_by_direct_calls(&self, address_taken: bool) -> bool {
-        !self.is_native && !self.c_export && !self.is_program_entry() && !address_taken
+    pub fn reachable_only_by_direct_calls(&self, address: FunctionAddress) -> bool {
+        let reached_from_outside = self.is_native || self.c_export || self.is_program_entry();
+        let held_as_a_value = match address {
+            FunctionAddress::Taken => true,
+            FunctionAddress::NotTaken => false,
+        };
+        !reached_from_outside && !held_as_a_value
     }
 }
 

@@ -108,18 +108,18 @@ pub struct CapturePolicy<'a> {
     /// Whether handing a parameter to a call as a [`PassedArgument`] is a
     /// read-through. Defaults to "no": the callee might keep it.
     pub arg_is_read_through: ArgIsReadThrough<'a>,
-    /// Whether `&p.f` — an address inside what parameter `p` points at — handed
-    /// to a call [`Self::arg_is_read_through`] clears is lent as `p` itself
-    /// would be. Defaults to `false`: the address counts as taken, which is
-    /// what `nocapture` and the `drop_insertion` hand-off set are built on.
+    /// How `&p.f` — an address inside what parameter `p` points at — handed
+    /// to a call [`Self::arg_is_read_through`] clears is counted. Defaults to
+    /// [`LentPlaceAddress::CountsAsTaken`], which is what `nocapture` and the
+    /// `drop_insertion` hand-off set are built on.
     ///
-    /// A consumer that answers `true` owns the proof that its read-through
-    /// verdict holds for any pointer into the parameter, not only for the
-    /// parameter. The receiver walk's does: the callee's parameter is that
-    /// pointer either way, and its verdict asks whether the call's value can
-    /// carry an object address. `&p`, the address of the parameter's own slot,
-    /// is not covered.
-    pub lent_place_address_is_read: bool,
+    /// A consumer that answers [`LentPlaceAddress::IsRead`] owns the proof that
+    /// its read-through verdict holds for any pointer into the parameter, not
+    /// only for the parameter. The receiver walk's does: the callee's parameter
+    /// is that pointer either way, and its verdict asks whether the call's value
+    /// can carry an object address. `&p`, the address of the parameter's own
+    /// slot, is not covered.
+    pub lent_place_address: LentPlaceAddress,
     /// Whether `let b = p` — a declaration whose initialiser is the bare
     /// parameter — is an **alias** rather than an escape.
     ///
@@ -151,6 +151,16 @@ pub struct CapturePolicy<'a> {
     pub match_over_param: MatchOverParam,
 }
 
+/// How [`CapturePolicy::lent_place_address`] treats `&p.f` handed to a call
+/// the policy reads through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LentPlaceAddress {
+    /// The address counts as taken: the parameter is captured.
+    CountsAsTaken,
+    /// The address is lent as the parameter itself would be.
+    IsRead,
+}
+
 /// What a `match` over a bare parameter does to it, for [`CapturePolicy`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchOverParam {
@@ -170,7 +180,7 @@ impl Default for CapturePolicy<'_> {
     fn default() -> Self {
         Self {
             arg_is_read_through: &|_| false,
-            lent_place_address_is_read: false,
+            lent_place_address: LentPlaceAddress::CountsAsTaken,
             decl_rebind_is_alias: false,
             super_call_is_read_through: &|_| false,
             match_over_param: MatchOverParam::HandsItOn,
@@ -721,14 +731,14 @@ mod tests {
     }
 
     /// [`captured`] under a policy that reads every call through, with
-    /// `lent_place_address_is_read` as given.
-    fn lent(stmts: Vec<HirStmt>, place_address_is_read: bool) -> HashSet<u32> {
+    /// `lent_place_address` as given.
+    fn lent(stmts: Vec<HirStmt>, lent_place_address: LentPlaceAddress) -> HashSet<u32> {
         captured_params_policy(
             &HirBlock::new(stmts, sp()),
             None,
             CapturePolicy {
                 arg_is_read_through: &|_| true,
-                lent_place_address_is_read: place_address_is_read,
+                lent_place_address,
                 ..CapturePolicy::default()
             },
         )
@@ -737,9 +747,13 @@ mod tests {
     /// An address inside the parameter, handed to a call the policy reads
     /// through, is lent as the parameter would be when the policy says so.
     #[test]
-    fn test_captured_params_lent_place_address_is_read_under_the_policy() {
+    fn test_captured_params_lent_place_address_read_under_the_policy() {
         let arg = addr_of(field(param(0)));
-        assert!(!lent(vec![expr_stmt(call_with(vec![arg]))], true).contains(&0));
+        let captured = lent(
+            vec![expr_stmt(call_with(vec![arg]))],
+            LentPlaceAddress::IsRead,
+        );
+        assert!(!captured.contains(&0));
     }
 
     /// Without the policy the same address is taken, which is what `nocapture`
@@ -747,7 +761,11 @@ mod tests {
     #[test]
     fn test_captured_params_lent_place_address_is_taken_by_default() {
         let arg = addr_of(field(param(0)));
-        assert!(lent(vec![expr_stmt(call_with(vec![arg]))], false).contains(&0));
+        let captured = lent(
+            vec![expr_stmt(call_with(vec![arg]))],
+            LentPlaceAddress::CountsAsTaken,
+        );
+        assert!(captured.contains(&0));
     }
 
     /// `&p` is the address of the parameter's own slot, not of a place inside
@@ -755,7 +773,11 @@ mod tests {
     #[test]
     fn test_captured_params_lent_slot_address_is_still_taken() {
         let arg = addr_of(param(0));
-        assert!(lent(vec![expr_stmt(call_with(vec![arg]))], true).contains(&0));
+        assert!(lent(
+            vec![expr_stmt(call_with(vec![arg]))],
+            LentPlaceAddress::IsRead
+        )
+        .contains(&0));
     }
 
     fn channels(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashMap<u32, CaptureChannel> {

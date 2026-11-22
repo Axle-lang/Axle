@@ -40,6 +40,7 @@ pub use hir_program::HirProgram;
 pub use mint::node_id_alloc::NodeIdAllocator;
 pub use mint::node_id_uniqueness::duplicate_node_ids;
 pub use model::alloc_strategy::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
+pub use model::analysis_doors::ArrayFormWrite;
 pub use model::annotation_value::AnnotationValue;
 pub use model::async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use model::binding::{
@@ -53,7 +54,7 @@ pub use model::dispatch_tables::{
 };
 pub use model::function::HirFunction;
 pub use model::function_hints::{
-    CallConvention, FailureRecord, FpMode, Heat, InlineHint, InlineRequest, Wait,
+    CallConvention, FailureRecord, FpMode, FunctionAddress, Heat, InlineHint, InlineRequest, Wait,
 };
 pub use model::function_kind::HirFunctionKind;
 pub use model::lambda::HirLambda;

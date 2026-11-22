@@ -266,7 +266,7 @@ pub(in crate::hir_codegen) fn is_cold(cg: &ProgramCodegen<'_, '_>, id: FunctionI
 }
 
 /// The calling convention sema granted the function (stamped by
-/// `hir_analyses::call_convention`). The declaration and every direct call read
+/// `hir_analyses::abi::call_convention`). The declaration and every direct call read
 /// this one answer, so a disagreement is not a diagnostic but undefined
 /// behaviour; `fastcc` also needs the internal linkage the build decides.
 pub(in crate::hir_codegen) fn call_convention(f: &HirFunction) -> CallConvention {

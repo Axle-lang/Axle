@@ -22,7 +22,7 @@
 //! An un-run pass leaves every function [`CallConvention::C`]: the convention
 //! every caller agrees on.
 
-use axle_hir::{CallConvention, HirFunction, HirFunctionKind, HirProgram};
+use axle_hir::{CallConvention, FunctionAddress, HirFunction, HirFunctionKind, HirProgram};
 
 /// Stamp every function's [`CallConvention`].
 pub(crate) fn run(program: &mut HirProgram) {
@@ -30,27 +30,41 @@ pub(crate) fn run(program: &mut HirProgram) {
     let verdicts: Vec<CallConvention> = program
         .functions
         .iter()
-        .map(|f| verdict(f, taken.contains(&f.id)))
+        .map(|f| {
+            ConventionCandidate {
+                function: f,
+                address: FunctionAddress::of(f.id, taken),
+            }
+            .convention()
+        })
         .collect();
     for (f, verdict) in program.functions.iter_mut().zip(verdicts) {
         f.set_call_convention(verdict);
     }
 }
 
-/// The verdict for one function, given whether its address is taken.
-fn verdict(f: &HirFunction, address_taken: bool) -> CallConvention {
-    let reachable_only_by_direct_calls = f.reachable_only_by_direct_calls(address_taken);
-    let called_only_through_the_call_lowerer = match f.kind {
-        HirFunctionKind::Free => true,
-        HirFunctionKind::Constructor { .. }
-        | HirFunctionKind::Destructor { .. }
-        | HirFunctionKind::Method { .. }
-        | HirFunctionKind::StaticMethod { .. } => false,
-    };
-    if reachable_only_by_direct_calls && called_only_through_the_call_lowerer {
-        CallConvention::Fast
-    } else {
-        CallConvention::C
+/// One function and whether its address is taken: what the verdict reads.
+struct ConventionCandidate<'a> {
+    function: &'a HirFunction,
+    address: FunctionAddress,
+}
+
+impl ConventionCandidate<'_> {
+    /// The convention this function may take.
+    fn convention(&self) -> CallConvention {
+        let reachable_only_by_direct_calls =
+            self.function.reachable_only_by_direct_calls(self.address);
+        let called_only_through_the_call_lowerer = match self.function.kind {
+            HirFunctionKind::Free => true,
+            HirFunctionKind::Constructor { .. }
+            | HirFunctionKind::Destructor { .. }
+            | HirFunctionKind::Method { .. }
+            | HirFunctionKind::StaticMethod { .. } => false,
+        };
+        match reachable_only_by_direct_calls && called_only_through_the_call_lowerer {
+            true => CallConvention::Fast,
+            false => CallConvention::C,
+        }
     }
 }
 
@@ -72,10 +86,10 @@ mod tests {
     }
 
     /// The verdict `run` reaches for `f`, with its address taken or not.
-    fn verdict_of(f: HirFunction, address_taken: bool) -> CallConvention {
+    fn verdict_of(f: HirFunction, address: FunctionAddress) -> CallConvention {
         let mut program = HirProgram::new();
         let id: FunctionId = program.push_function(f);
-        if address_taken {
+        if address == FunctionAddress::Taken {
             program.set_address_taken([id].into_iter().collect());
         }
         run(&mut program);
@@ -84,7 +98,10 @@ mod tests {
 
     #[test]
     fn test_call_convention_free_function_called_directly_is_fast() {
-        assert_eq!(verdict_of(free(), false), CallConvention::Fast);
+        assert_eq!(
+            verdict_of(free(), FunctionAddress::NotTaken),
+            CallConvention::Fast
+        );
     }
 
     /// A C caller outside the program calls an export with the C convention; a
@@ -95,7 +112,10 @@ mod tests {
             c_export: true,
             ..free()
         };
-        assert_eq!(verdict_of(export, false), CallConvention::C);
+        assert_eq!(
+            verdict_of(export, FunctionAddress::NotTaken),
+            CallConvention::C
+        );
     }
 
     #[test]
@@ -104,13 +124,22 @@ mod tests {
             is_native: true,
             ..free()
         };
-        assert_eq!(verdict_of(native, false), CallConvention::C);
+        assert_eq!(
+            verdict_of(native, FunctionAddress::NotTaken),
+            CallConvention::C
+        );
         let entry = HirFunction {
             name: "main".into(),
             ..free()
         };
-        assert_eq!(verdict_of(entry, false), CallConvention::C);
-        assert_eq!(verdict_of(free(), true), CallConvention::C);
+        assert_eq!(
+            verdict_of(entry, FunctionAddress::NotTaken),
+            CallConvention::C
+        );
+        assert_eq!(
+            verdict_of(free(), FunctionAddress::Taken),
+            CallConvention::C
+        );
     }
 
     #[test]
@@ -121,11 +150,17 @@ mod tests {
             kind: HirFunctionKind::Method { class, self_param },
             ..free()
         };
-        assert_eq!(verdict_of(method, false), CallConvention::C);
+        assert_eq!(
+            verdict_of(method, FunctionAddress::NotTaken),
+            CallConvention::C
+        );
         let ctor = HirFunction {
             kind: HirFunctionKind::Constructor { class, self_param },
             ..free()
         };
-        assert_eq!(verdict_of(ctor, false), CallConvention::C);
+        assert_eq!(
+            verdict_of(ctor, FunctionAddress::NotTaken),
+            CallConvention::C
+        );
     }
 }

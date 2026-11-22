@@ -57,7 +57,7 @@ use axle_sema_kernel::ownership::decide::{
     CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged,
 };
 
-use super::capture::{capture_channels_policy, CapturePolicy, PassedArgument};
+use super::capture::{capture_channels_policy, CapturePolicy, LentPlaceAddress, PassedArgument};
 use crate::ownership::retention::OwnershipFacts;
 
 /// The receiver walk over one program's constructors.
@@ -113,7 +113,7 @@ impl CaptureWalk<FunctionId> for ReceiverWalk<'_> {
         };
         let policy = CapturePolicy {
             arg_is_read_through: &call_lends,
-            lent_place_address_is_read: true,
+            lent_place_address: LentPlaceAddress::IsRead,
             super_call_is_read_through: &base_keeps_nothing,
             ..CapturePolicy::default()
         };

@@ -2,7 +2,8 @@
 //! transport, and that each edge which bars it does.
 
 use axle_hir::{
-    ErrorMask, FailureRecord, FunctionId, HirFunction, HirFunctionKind, HirProgram, ParamId, TypeId,
+    ErrorMask, FailureRecord, FunctionAddress, FunctionId, HirFunction, HirFunctionKind,
+    HirProgram, ParamId, TypeId,
 };
 
 use super::run;
@@ -21,10 +22,10 @@ fn raising() -> HirFunction {
 }
 
 /// The verdict `run` reaches for `f`, with its address taken or not.
-fn verdict(f: HirFunction, address_taken: bool) -> FailureRecord {
+fn verdict(f: HirFunction, address: FunctionAddress) -> FailureRecord {
     let mut program = HirProgram::new();
     let id = program.push_function(f);
-    if address_taken {
+    if address == FunctionAddress::Taken {
         program.set_address_taken([id].into_iter().collect());
     }
     run(&mut program);
@@ -37,7 +38,10 @@ fn class_kind(kind: fn(TypeId, ParamId) -> HirFunctionKind) -> HirFunctionKind {
 
 #[test]
 fn test_failure_record_admits_a_raising_free_function_called_directly() {
-    assert_eq!(verdict(raising(), false), FailureRecord::Admitted);
+    assert_eq!(
+        verdict(raising(), FunctionAddress::NotTaken),
+        FailureRecord::Admitted
+    );
 }
 
 #[test]
@@ -49,7 +53,10 @@ fn test_failure_record_admits_a_raising_method() {
         },
         ..raising()
     };
-    assert_eq!(verdict(method, false), FailureRecord::Admitted);
+    assert_eq!(
+        verdict(method, FunctionAddress::NotTaken),
+        FailureRecord::Admitted
+    );
 }
 
 #[test]
@@ -58,14 +65,20 @@ fn test_failure_record_bars_a_function_that_cannot_raise() {
         name: "work".into(),
         ..Default::default()
     };
-    assert_eq!(verdict(quiet, false), FailureRecord::Barred);
+    assert_eq!(
+        verdict(quiet, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
 }
 
 /// A dispatch row, a spawn target and a first-class value are called by a path
 /// that holds no record to hand over.
 #[test]
 fn test_failure_record_bars_a_function_whose_address_is_taken() {
-    assert_eq!(verdict(raising(), true), FailureRecord::Barred);
+    assert_eq!(
+        verdict(raising(), FunctionAddress::Taken),
+        FailureRecord::Barred
+    );
 }
 
 #[test]
@@ -82,9 +95,18 @@ fn test_failure_record_bars_a_native_symbol_an_export_and_the_entry_point() {
         name: "main".into(),
         ..raising()
     };
-    assert_eq!(verdict(native, false), FailureRecord::Barred);
-    assert_eq!(verdict(export, false), FailureRecord::Barred);
-    assert_eq!(verdict(entry, false), FailureRecord::Barred);
+    assert_eq!(
+        verdict(native, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
+    assert_eq!(
+        verdict(export, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
+    assert_eq!(
+        verdict(entry, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
 }
 
 #[test]
@@ -97,8 +119,14 @@ fn test_failure_record_bars_a_coroutine_machine() {
         async_frame: Some(TypeId::new(CLASS)),
         ..raising()
     };
-    assert_eq!(verdict(coroutine, false), FailureRecord::Barred);
-    assert_eq!(verdict(resume, false), FailureRecord::Barred);
+    assert_eq!(
+        verdict(coroutine, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
+    assert_eq!(
+        verdict(resume, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
 }
 
 #[test]
@@ -111,8 +139,14 @@ fn test_failure_record_bars_a_constructor_and_a_destructor() {
         kind: class_kind(|class, self_param| HirFunctionKind::Destructor { class, self_param }),
         ..raising()
     };
-    assert_eq!(verdict(constructor, false), FailureRecord::Barred);
-    assert_eq!(verdict(destructor, false), FailureRecord::Barred);
+    assert_eq!(
+        verdict(constructor, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
+    assert_eq!(
+        verdict(destructor, FunctionAddress::NotTaken),
+        FailureRecord::Barred
+    );
 }
 
 /// The verdict is stamped on the function the id names, so one barred function

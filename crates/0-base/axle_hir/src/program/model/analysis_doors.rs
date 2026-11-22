@@ -21,8 +21,27 @@ use crate::{
     LocalId, Stamped,
 };
 
+/// Whether an array-form write door found the form it writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayFormWrite {
+    /// The expression was the form and carries the value.
+    Written,
+    /// The expression is another form; nothing changed.
+    NotThisForm,
+}
+
+impl ArrayFormWrite {
+    /// Whether the door found its form.
+    pub fn was_written(self) -> bool {
+        match self {
+            ArrayFormWrite::Written => true,
+            ArrayFormWrite::NotThisForm => false,
+        }
+    }
+}
+
 impl HirFunction {
-    /// Stamp [`Self::uses_arena`]; `hir_analyses::arena_usage` alone concludes it.
+    /// Stamp [`Self::uses_arena`];`hir_analyses::arena_usage` alone concludes it.
     pub fn set_uses_arena(&mut self, uses_arena: bool) {
         self.uses_arena = uses_arena;
     }
@@ -64,7 +83,7 @@ impl HirFunction {
         self.failure_record = failure_record;
     }
 
-    /// Stamp [`Self::call_convention`]; `hir_analyses::call_convention` alone
+    /// Stamp [`Self::call_convention`]; `hir_analyses::abi::call_convention` alone
     /// concludes it.
     pub fn set_call_convention(&mut self, call_convention: CallConvention) {
         self.call_convention = call_convention;
@@ -216,16 +235,19 @@ impl HirNewArray {
 
 impl HirExprKind {
     /// Stamp the strategy an array form carries inline (`ArrayRepeat`,
-    /// `HeapArrayInit`, `ArrayConcat`); a no-op for every other expression, whose
-    /// payload struct has its own `set_strategy`. `hir_analyses::alloc_routing`
-    /// alone concludes it.
-    pub fn set_array_form_strategy(&mut self, found: HirAllocStrategy) {
-        if let Self::ArrayRepeat { strategy, .. }
+    /// `HeapArrayInit`, `ArrayConcat`); any other expression is refused, its
+    /// payload struct having its own `set_strategy`.
+    /// `hir_analyses::alloc_routing` alone concludes it.
+    #[must_use = "a refused write leaves the form on its default strategy"]
+    pub fn set_array_form_strategy(&mut self, routed: HirAllocStrategy) -> ArrayFormWrite {
+        let (Self::ArrayRepeat { strategy, .. }
         | Self::HeapArrayInit { strategy, .. }
-        | Self::ArrayConcat { strategy, .. } = self
-        {
-            *strategy = found;
-        }
+        | Self::ArrayConcat { strategy, .. }) = self
+        else {
+            return ArrayFormWrite::NotThisForm;
+        };
+        *strategy = routed;
+        ArrayFormWrite::Written
     }
 
     /// The strategy an array allocation was routed to — a `new T[n]`'s, or the
@@ -243,20 +265,26 @@ impl HirExprKind {
         None
     }
 
-    /// Stamp the byte an `ArrayRepeat` fills with; a no-op for every other
-    /// expression. `hir_analyses::alloc_routing` alone concludes it.
-    pub fn set_array_repeat_fill_byte(&mut self, found: Option<u8>) {
-        if let Self::ArrayRepeat { fill_byte, .. } = self {
-            *fill_byte = found;
-        }
+    /// Stamp the byte an `ArrayRepeat` fills with; any other expression is
+    /// refused. `hir_analyses::alloc_routing` alone concludes it.
+    #[must_use = "a refused write leaves the form without its fill byte"]
+    pub fn set_array_repeat_fill_byte(&mut self, replicated_byte: Option<u8>) -> ArrayFormWrite {
+        let Self::ArrayRepeat { fill_byte, .. } = self else {
+            return ArrayFormWrite::NotThisForm;
+        };
+        *fill_byte = replicated_byte;
+        ArrayFormWrite::Written
     }
 
-    /// Stamp what an `ArrayRepeat`'s buffer holds on return; a no-op for every
-    /// other expression. `hir_analyses::alloc_routing` alone concludes it.
-    pub fn set_array_repeat_data_init(&mut self, found: DataInit) {
-        if let Self::ArrayRepeat { data_init, .. } = self {
-            *data_init = found;
-        }
+    /// Stamp what an `ArrayRepeat`'s buffer holds on return; any other
+    /// expression is refused. `hir_analyses::alloc_routing` alone concludes it.
+    #[must_use = "a refused write leaves the form on its conservative data state"]
+    pub fn set_array_repeat_data_init(&mut self, held_on_return: DataInit) -> ArrayFormWrite {
+        let Self::ArrayRepeat { data_init, .. } = self else {
+            return ArrayFormWrite::NotThisForm;
+        };
+        *data_init = held_on_return;
+        ArrayFormWrite::Written
     }
 }
 
@@ -317,5 +345,27 @@ impl BulkBounds {
         if let Self::Checked { src_len, .. } = self {
             *src_len = found;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_array_form_doors_refuse_a_form_they_do_not_write() {
+        let mut other = HirExprKind::IntLiteral(0);
+        assert_eq!(
+            other.set_array_form_strategy(HirAllocStrategy::LibcMalloc),
+            ArrayFormWrite::NotThisForm
+        );
+        assert_eq!(
+            other.set_array_repeat_fill_byte(Some(0)),
+            ArrayFormWrite::NotThisForm
+        );
+        assert_eq!(
+            other.set_array_repeat_data_init(DataInit::Unzeroed),
+            ArrayFormWrite::NotThisForm
+        );
     }
 }

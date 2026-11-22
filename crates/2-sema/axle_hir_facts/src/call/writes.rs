@@ -200,27 +200,29 @@ impl<'a> BodyWrites<'a> {
     /// bodies are not all known. Every other target is an edge of the graph,
     /// or an unresolved site the seed already reads as `Anything`.
     fn call(&mut self, call: &HirCallExpr) {
-        let writes_here = match &call.target {
-            HirCallTarget::Builtin(id) => builtin_writes_caller_memory(*id),
-            HirCallTarget::VectorBuiltin { op, .. } => op.has_side_effect(),
-            HirCallTarget::Constructor(_) => true,
+        let level_here = match &call.target {
+            HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Constructor(_) => at_call_without_a_body(&call.target),
             // The graph keeps the rows that carry the slot and drops one that
             // does not; a partial set read as the whole would be a proof over
             // bodies nobody looked at.
             HirCallTarget::TraitMethod {
                 trait_id,
                 method_index,
-            } => self
+            } => match self
                 .rows
-                .is_none_or(|rows| rows.bodies(*trait_id, *method_index).is_none()),
+                .is_none_or(|rows| rows.bodies(*trait_id, *method_index).is_none())
+            {
+                true => CalleeWrites::Anything,
+                false => CalleeWrites::Nothing,
+            },
             HirCallTarget::Function(_)
             | HirCallTarget::Method { .. }
             | HirCallTarget::Import(_)
-            | HirCallTarget::Indirect(_) => false,
+            | HirCallTarget::Indirect(_) => CalleeWrites::Nothing,
         };
-        if writes_here {
-            self.note(CalleeWrites::Anything);
-        }
+        self.note(level_here);
     }
 }
 

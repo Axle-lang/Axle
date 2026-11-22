@@ -166,17 +166,17 @@ impl InPlace {
 /// The departure a launch's handover of an argument the frame gives up is: the
 /// task releases it, or nothing does because the handle is left open.
 ///
-/// Only a handover [`ArgHandover::frame_gives_up`] holds is a launch; the
-/// others leave the value with the frame, and the caller asks first.
-pub(super) fn handed_over_kind(handover: &ArgHandover) -> DepartureKind<HirNodeId> {
+/// Only a handover [`ArgHandover::frame_gives_up`] holds is a departure; the
+/// others leave the value with the frame and answer `None`.
+pub(super) fn handed_over_kind(handover: &ArgHandover) -> Option<DepartureKind<HirNodeId>> {
     match handover {
-        ArgHandover::Abandoned => DepartureKind::Leaks {
+        ArgHandover::Abandoned => Some(DepartureKind::Leaks {
             reason: LeakReason::HandleAbandoned,
-        },
-        ArgHandover::Transferred(_)
-        | ArgHandover::RootTransferred { .. }
-        | ArgHandover::Lent
-        | ArgHandover::CoOwned { .. } => DepartureKind::Launch,
+        }),
+        ArgHandover::Transferred(_) => Some(DepartureKind::Launch),
+        ArgHandover::RootTransferred { .. } | ArgHandover::Lent | ArgHandover::CoOwned { .. } => {
+            None
+        }
     }
 }
 
@@ -244,10 +244,15 @@ mod tests {
         let kind = handed_over_kind(&ArgHandover::Abandoned);
         assert_eq!(
             kind,
-            DepartureKind::Leaks {
+            Some(DepartureKind::Leaks {
                 reason: LeakReason::HandleAbandoned
-            }
+            })
         );
+    }
+
+    #[test]
+    fn test_departure_kinds_a_lent_argument_is_no_departure() {
+        assert_eq!(handed_over_kind(&ArgHandover::Lent), None);
     }
 
     #[test]

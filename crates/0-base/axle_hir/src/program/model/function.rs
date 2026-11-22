@@ -150,7 +150,7 @@ pub struct HirFunction {
     #[serde(skip)]
     pub failure_record: FailureRecord,
     /// The calling convention the definition and every direct call carry — see
-    /// [`CallConvention`]. Stamped by `hir_analyses::call_convention` through
+    /// [`CallConvention`]. Stamped by `hir_analyses::abi::call_convention` through
     /// [`Self::set_call_convention`], from [`crate::HirProgram::address_taken`]
     /// and the function's own shape.
     ///

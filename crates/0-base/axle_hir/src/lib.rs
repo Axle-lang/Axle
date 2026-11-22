@@ -123,17 +123,17 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayCountProof, ArrayRelease,
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering,
+    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayCountProof, ArrayFormWrite,
+    ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering,
     AtomicOperation, AtomicOrdering, BodyKeep, CallConvention, CalleeReceiver, CallerElements,
     ClassFacts, ClauseInstalled, ContainerMove, CountCeiling, DataInit, DeclaredKind, ErrorMask,
-    ErrorRanks, FailureRecord, FieldPayloadOwnership, FpMode, GuardOperands, Heat, HirAccessor,
-    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
-    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter,
-    HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress,
-    OwnedChild, ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
-    TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
+    ErrorRanks, FailureRecord, FieldPayloadOwnership, FpMode, FunctionAddress, GuardOperands, Heat,
+    HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField,
+    HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges,
+    HirParameter, HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint,
+    InlineRequest, IntrinsicLowering, LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator,
+    ObjectAddress, OwnedChild, ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass,
+    TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};

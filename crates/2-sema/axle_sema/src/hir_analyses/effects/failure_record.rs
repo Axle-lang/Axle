@@ -25,7 +25,7 @@
 //! An un-run pass leaves every function [`FailureRecord::Barred`]: the plain
 //! signature, on both sides of every call.
 
-use axle_hir::{FailureRecord, HirFunction, HirFunctionKind, HirProgram};
+use axle_hir::{FailureRecord, FunctionAddress, HirFunction, HirFunctionKind, HirProgram};
 
 /// Stamp every function's [`FailureRecord`].
 pub(crate) fn run(program: &mut HirProgram) {
@@ -33,31 +33,45 @@ pub(crate) fn run(program: &mut HirProgram) {
     let verdicts: Vec<FailureRecord> = program
         .functions
         .iter()
-        .map(|f| verdict(f, taken.contains(&f.id)))
+        .map(|f| {
+            RecordCandidate {
+                function: f,
+                address: FunctionAddress::of(f.id, taken),
+            }
+            .record()
+        })
         .collect();
     for (f, verdict) in program.functions.iter_mut().zip(verdicts) {
         f.set_failure_record(verdict);
     }
 }
 
-/// The verdict for one function, given whether its address is taken.
-fn verdict(f: &HirFunction, address_taken: bool) -> FailureRecord {
-    // A coroutine or a closure body is entered by the runtime or through its
-    // environment, never by the call lowerer that would hand it a record.
-    let reachable_only_by_direct_calls = f.reachable_only_by_direct_calls(address_taken)
-        && !f.is_async
-        && f.async_frame.is_none()
-        && f.closure_env.is_none();
-    let has_a_record_to_receive = match f.kind {
-        HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => false,
-        HirFunctionKind::Free
-        | HirFunctionKind::Method { .. }
-        | HirFunctionKind::StaticMethod { .. } => true,
-    };
-    if f.may_throw() && reachable_only_by_direct_calls && has_a_record_to_receive {
-        FailureRecord::Admitted
-    } else {
-        FailureRecord::Barred
+/// One function and whether its address is taken: what the verdict reads.
+struct RecordCandidate<'a> {
+    function: &'a HirFunction,
+    address: FunctionAddress,
+}
+
+impl RecordCandidate<'_> {
+    /// Whether this function carries the failure transport.
+    fn record(&self) -> FailureRecord {
+        let f = self.function;
+        // A coroutine or a closure body is entered by the runtime or through its
+        // environment, never by the call lowerer that would hand it a record.
+        let reachable_only_by_direct_calls = f.reachable_only_by_direct_calls(self.address)
+            && !f.is_async
+            && f.async_frame.is_none()
+            && f.closure_env.is_none();
+        let has_a_record_to_receive = match f.kind {
+            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => false,
+            HirFunctionKind::Free
+            | HirFunctionKind::Method { .. }
+            | HirFunctionKind::StaticMethod { .. } => true,
+        };
+        match f.may_throw() && reachable_only_by_direct_calls && has_a_record_to_receive {
+            true => FailureRecord::Admitted,
+            false => FailureRecord::Barred,
+        }
     }
 }
 

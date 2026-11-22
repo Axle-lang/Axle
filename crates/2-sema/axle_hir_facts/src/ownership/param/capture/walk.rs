@@ -12,7 +12,9 @@ use axle_hir::{
     CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
 };
 
-use super::{place_root, CaptureChannel, CapturePolicy, MatchOverParam, PassedArgument};
+use super::{
+    place_root, CaptureChannel, CapturePolicy, LentPlaceAddress, MatchOverParam, PassedArgument,
+};
 
 /// One body walk collecting the parameter ids whose reference escapes — the
 /// sole copy of the capture / escape enumeration the two consumer passes read.
@@ -80,12 +82,16 @@ impl ParamCaptureWalk<'_> {
     }
 
     /// `arg` is lent to a call the policy reads through. Under
-    /// [`CapturePolicy::lent_place_address_is_read`] an address inside what a
+    /// [`CapturePolicy::lent_place_address`] an address inside what a
     /// parameter points at is lent as the parameter is: the place is read for
     /// its operands, so an index that leaks is still seen.
     fn lent_use(&mut self, arg: &HirExpr) {
         if let HirExprKind::AddrOf(place) = &arg.kind {
-            if self.policy.lent_place_address_is_read && !self.is_bare_param(place) {
+            let lent_as_the_param = match self.policy.lent_place_address {
+                LentPlaceAddress::IsRead => true,
+                LentPlaceAddress::CountsAsTaken => false,
+            };
+            if lent_as_the_param && !self.is_bare_param(place) {
                 return self.read_use(place);
             }
         }

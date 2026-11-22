@@ -4,6 +4,10 @@
 //! Every enum defaults to the "nothing declared" word, which is the value a
 //! function built before the stamping pass reads.
 
+use std::collections::HashSet;
+
+use crate::ids::FunctionId;
+
 /// Floating-point precision contract for a function; maps to LLVM's fast-math
 /// flag bundle. `Contract` permits fused multiply-add and none of the
 /// reassociation, NaN, infinity or signed-zero relaxations that change
@@ -109,7 +113,7 @@ pub enum FailureRecord {
 /// The calling convention a function's definition and every direct call to it
 /// carry.
 ///
-/// Decided by `hir_analyses::call_convention` from what the HIR says about the
+/// Decided by `hir_analyses::abi::call_convention` from what the HIR says about the
 /// function: the private convention is sound only when every caller is a direct
 /// call this program emits. The build's linkage is asked beside this verdict by
 /// codegen, as it is for [`FailureRecord`], so the declaration and every call
@@ -125,4 +129,26 @@ pub enum CallConvention {
     /// LLVM's `fastcc`: a free function only direct calls of this program
     /// reach.
     Fast,
+}
+
+/// Whether a function's address is taken anywhere in the program (a dispatch
+/// row, a spawn target, a first-class value), which lets a caller outside the
+/// direct-call edges reach it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionAddress {
+    /// Something holds the function's address.
+    Taken,
+    /// Only direct calls name the function.
+    NotTaken,
+}
+
+impl FunctionAddress {
+    /// The address state of `function` among `taken`, the program's
+    /// address-taken set.
+    pub fn of(function: FunctionId, taken: &HashSet<FunctionId>) -> Self {
+        match taken.contains(&function) {
+            true => FunctionAddress::Taken,
+            false => FunctionAddress::NotTaken,
+        }
+    }
 }

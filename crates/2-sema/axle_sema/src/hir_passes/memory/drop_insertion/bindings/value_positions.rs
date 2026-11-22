@@ -364,14 +364,14 @@ impl HirVisit for PositionScan<'_> {
                 for (index, arg) in spawn.launch_args().iter().enumerate() {
                     let handover = spawn.arg_handover(index);
                     let kept = self.facts.calls.keeps_argument(&spawn.call, index);
-                    match (handover.frame_gives_up(), kept) {
-                        (true, _) => {
-                            self.place(arg, ValuePosition::Departs(handed_over_kind(handover)));
+                    match (handed_over_kind(handover), kept) {
+                        (Some(kind), _) => {
+                            self.place(arg, ValuePosition::Departs(kind));
                         }
-                        (false, true) => {
+                        (None, true) => {
                             self.place(arg, ValuePosition::Departs(DepartureKind::Launch));
                         }
-                        (false, false) => {}
+                        (None, false) => {}
                     }
                 }
                 for (root, _) in spawn.handed_roots() {
