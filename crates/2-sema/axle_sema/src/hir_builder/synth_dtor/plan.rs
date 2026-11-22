@@ -110,7 +110,12 @@ impl DtorFacts<'_> {
                     self.trait_ids,
                     self.types,
                     self.handle_classes,
-                    ElementOwnership { strings, objects },
+                    ElementOwnership {
+                        strings,
+                        objects,
+                        // No field proof reaches a `T[][]`'s inner buffers.
+                        buffers: SlotOwnership::Borrowed,
+                    },
                     self.owned_strings.contains(&key),
                 )
                 .map(|cleanup| OwnedField {

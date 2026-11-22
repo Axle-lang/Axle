@@ -1675,3 +1675,168 @@ fn scenario(log : Shared<Log>) : void {
 "#,
     );
 }
+
+#[test]
+fn test_own_move_through_a_constructor_on_one_path_releases_on_the_other() {
+    assert_drop_count(
+        "own_move_through_a_constructor_on_one_path_releases_on_the_other",
+        2,
+        r#"
+class Box {
+    pub inner : Node;
+    constructor(own inner : Node) { self.inner = inner; }
+}
+fn keep(own b : Box) : i32 { return b.inner.v; }
+fn once(log : Shared<Log>, take : bool) : i32 {
+    let a : Node = new Node(1, log);
+    let mut r : i32 = 0;
+    if (take) {
+        let b : Box = new Box(a);
+        r = keep(b);
+    }
+    return r;
+}
+fn scenario(log : Shared<Log>) : void {
+    let x : i32 = once(log, true) + once(log, false);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_share_on_one_path_releases_on_the_other() {
+    assert_drop_count(
+        "share_on_one_path_releases_on_the_other",
+        2,
+        r#"
+fn once(log : Shared<Log>, take : bool) : i32 {
+    let a : Node = new Node(1, log);
+    let mut r : i32 = 0;
+    if (take) {
+        let s : Shared<Node> = share a;
+        r = s.v;
+    }
+    return r;
+}
+fn scenario(log : Shared<Log>) : void {
+    let x : i32 = once(log, true) + once(log, false);
+}
+"#,
+    );
+}
+
+/// The two fields of a struct literal that takes one over and carries the other.
+const TWO_NODES: &str = "struct Two { a : Node; b : Node; }
+fn keep(v : i32, log : Shared<Log>) : Node { return new Node(v, log); }
+";
+
+#[test]
+fn test_struct_literal_taking_one_field_and_carrying_another() {
+    // `a` is the literal's to release, `b` stays `named`'s: one drop each.
+    assert_drop_count(
+        "struct_literal_taking_one_field_and_carrying_another",
+        2,
+        &format!(
+            "{TWO_NODES}
+fn scenario(log : Shared<Log>) : void {{
+    let named : Node = new Node(1, log);
+    let two : Two = Two {{ a: new Node(2, log), b: named }};
+}}
+"
+        ),
+    );
+}
+
+#[test]
+fn test_store_into_a_field_a_literal_carried_never_releases_twice() {
+    // The store displaces `named`'s value, which `named` releases itself; the
+    // value stored in its place is the struct's, released by its destructor.
+    assert_drop_count(
+        "store_into_a_field_a_literal_carried",
+        3,
+        &format!(
+            "{TWO_NODES}
+fn scenario(log : Shared<Log>) : void {{
+    let named : Node = keep(1, log);
+    let mut two : Two = Two {{ a: new Node(2, log), b: named }};
+    two.b = new Node(3, log);
+}}
+"
+        ),
+    );
+}
+
+#[test]
+fn test_store_into_a_field_a_literal_carried_from_a_borrowed_parameter_never_releases_twice() {
+    // The caller owns the parameter: the literal may carry it, and a store into
+    // the field that holds it must not release it. The stored value is the
+    // struct's, released by its destructor.
+    assert_drop_count(
+        "store_into_a_field_a_literal_carried_from_a_parameter",
+        3,
+        &format!(
+            "{TWO_NODES}
+fn carry(log : Shared<Log>, named : Node) : void {{
+    let mut two : Two = Two {{ a: new Node(2, log), b: named }};
+    two.b = new Node(3, log);
+}}
+fn scenario(log : Shared<Log>) : void {{
+    let n : Node = new Node(1, log);
+    carry(log, n);
+}}
+"
+        ),
+    );
+}
+
+#[test]
+fn test_store_into_a_field_a_literal_carried_on_one_path_releases_once() {
+    // The field holds `named`'s value on the path that skips the store and the
+    // stored one on the other: the exit tells them apart by the field's flag.
+    assert_drop_count(
+        "store_into_a_field_a_literal_carried_on_one_path",
+        5,
+        &format!(
+            "{TWO_NODES}
+fn once(log : Shared<Log>, take : bool) : void {{
+    let named : Node = keep(1, log);
+    let mut two : Two = Two {{ a: new Node(2, log), b: named }};
+    if (take) {{ two.b = new Node(3, log); }}
+}}
+fn scenario(log : Shared<Log>) : void {{
+    once(log, true);
+    once(log, false);
+}}
+"
+        ),
+    );
+}
+
+#[test]
+fn test_object_returned_out_of_a_field_of_a_local_holder_releases_once() {
+    // The field is emptied before the holder is released, and the caller
+    // releases the object it was handed: one drop each, nothing left over.
+    assert_drop_count(
+        "object_returned_out_of_a_field_of_a_local_holder",
+        2,
+        r#"
+class Branch {
+    pub leaf : Node;
+    constructor(own l : Node) { self.leaf = l; }
+}
+fn viaName(log : Shared<Log>) : Node {
+    let b : Branch = new Branch(new Node(1, log));
+    let t : Node = b.leaf;
+    return t;
+}
+fn bare(log : Shared<Log>) : Node {
+    let b : Branch = new Branch(new Node(2, log));
+    return b.leaf;
+}
+fn scenario(log : Shared<Log>) : void {
+    let p : Node = viaName(log);
+    let q : Node = bare(log);
+}
+"#,
+    );
+}

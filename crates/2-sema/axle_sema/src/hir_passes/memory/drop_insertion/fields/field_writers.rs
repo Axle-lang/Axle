@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
     FieldSlot, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    TypeId,
+    TypeId, Wait,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -231,7 +231,9 @@ impl FieldWriters {
     /// anything, and every caller of either.
     ///
     /// A callee with no body in this build is a writer of everything, unless it
-    /// is a native shim, which cannot reach an Axle field.
+    /// is a native shim that returns, which cannot reach an Axle field. A shim
+    /// declared `@wait(parks)` is a writer of everything too: while the task is
+    /// parked another one runs and stores.
     pub(super) fn may_rebind(&self, program: &HirProgram, key: FieldSlot) -> Vec<bool> {
         let storing = |stores: &HashMap<FunctionId, HashSet<FieldSlot>>| -> Vec<FunctionId> {
             stores
@@ -269,10 +271,16 @@ impl FieldWriters {
     /// not the functions that build an object with it.
     fn reaching_callers(&self, program: &HirProgram, seeds: Seeds) -> Vec<bool> {
         let runs_unseen_code = |callee: FunctionId| {
-            program
-                .functions
-                .get(callee.0 as usize)
-                .is_none_or(|f| !f.holds_a_body() && !f.is_native)
+            program.functions.get(callee.0 as usize).is_none_or(|f| {
+                match (f.holds_a_body(), f.is_native, f.wait) {
+                    (true, _, _) => false,
+                    (false, false, _) => true,
+                    // A shim cannot reach an Axle field itself, but one that
+                    // parks the task lets another task store into it meanwhile.
+                    (false, true, Wait::Parks) => true,
+                    (false, true, Wait::Returns) => false,
+                }
+            })
         };
         let callers_of_unseen = self
             .callers_of
@@ -325,6 +333,8 @@ struct Seeds {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirFunction;
+
     use super::*;
 
     const KEY: FieldSlot = FieldSlot {
@@ -365,6 +375,31 @@ mod tests {
             vec![false, false, false],
             "a store of one field says nothing about another"
         );
+    }
+
+    /// A native shim that parks the task lets another task store into any field
+    /// while the caller waits, so the caller may rebind it; the same shim that
+    /// returns reaches no Axle field. Reddens when the `Wait::Parks` arm of
+    /// `runs_unseen_code` is removed: the first assertion then reads `[false, false]`.
+    #[test]
+    fn test_field_writers_parking_native_callee_rebinds_every_field() {
+        let native = |wait| HirFunction {
+            id: FunctionId::new(1),
+            is_native: true,
+            wait,
+            ..Default::default()
+        };
+        for (wait, expected) in [(Wait::Parks, true), (Wait::Returns, false)] {
+            let mut program = program_of(1);
+            program.push_function(native(wait));
+            let mut writers = FieldWriters::default();
+            writers.add_edge(FunctionId::new(0), FunctionId::new(1));
+            assert_eq!(
+                writers.may_rebind(&program, KEY),
+                vec![expected, false],
+                "a caller of a native shim that {wait:?} may rebind a field only when it parks"
+            );
+        }
     }
 
     #[test]

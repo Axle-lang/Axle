@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A struct literal that takes one field over and carries another for its own
+// owner: `a` is a fresh allocation the literal holds alone, `b` is `named`,
+// which keeps releasing it.
+//
+// The value is released over the field it took: `b` is emptied first, then the
+// struct's destructor runs and skips it. `named` is only carried, so it lives
+// in the frame, and a destructor reaching it would free a stack address.
+// Every `new Node` of `a` is released, a hundred times over.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+struct Two {
+    a : Node;
+    b : Node;
+}
+
+fn mixed(n : i32) : i32 {
+    let named : Node = new Node(n);
+    let two : Two = Two { a: new Node(n), b: named };
+    return two.a.n + two.b.n;
+}
+
+fn main() : i32 {
+    let mut t : i32 = 0;
+    for (r of 0..100) { t = t + mixed(2); }
+    return t - 400;
+}

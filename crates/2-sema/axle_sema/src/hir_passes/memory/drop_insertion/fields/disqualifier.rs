@@ -21,13 +21,14 @@ use std::ptr;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ExprWrite, FieldSlot, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt,
-    HirStmtKind, HirType, LocalId, TypeId,
+    HirStmtKind, HirStructInit, HirType, LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{
-    ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps,
+    ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps, LiteralTakeover,
 };
 
+use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::accessor_views::AccessorViews;
@@ -57,6 +58,8 @@ pub(super) struct FieldDisqualifier<'a> {
     /// What a call hands the caller, and the callee conventions behind it.
     pub(super) callees: CalleeReturns<'a>,
     pub(super) clean: &'a HashSet<u32>,
+    /// What decides which fields a struct literal of this body takes over.
+    pub(super) literals: LiteralSources<'a>,
     /// The `own` parameters this body moves in without a second holder.
     pub(super) own_params: &'a OwnParamMoves,
     /// The function being walked: the accessor a bare field return makes it.
@@ -120,6 +123,26 @@ impl FieldDisqualifier<'_> {
     fn disqualify_escaping(&mut self, expr: &HirExpr) {
         self.disqualified.extend(expr.field_leaf_keys());
         self.views.bind_result(&self.callees, expr);
+    }
+
+    /// A struct literal writes each of its fields as a store does, and a field
+    /// it only carries holds a value whose own owner keeps releasing it: the
+    /// slot is not that value's sole reference, so a later store into it must
+    /// not release what it displaces (`two.b = new Node()` would free the
+    /// carried `named` under its live name).
+    ///
+    /// Asked with the temps the release side asks the same literal with
+    /// (`bindings::value_positions`), so a field that side hands to the
+    /// literal is exactly a field this one keeps eligible. The literal is not
+    /// recorded as a store: that would make a field only literals write a
+    /// candidate, which is eligibility this walk has no proof for.
+    fn disqualify_carried_fields(&mut self, literal: &HirStructInit) {
+        let takeover = LiteralTakeover::of(literal, &self.literals);
+        let carried = takeover.carried.into_iter().map(|index| FieldSlot {
+            origin: literal.ty,
+            index,
+        });
+        self.disqualified.extend(carried);
     }
 
     /// `operand` is read as an array in place — indexed, measured or iterated —
@@ -339,6 +362,7 @@ impl HirVisit for FieldDisqualifier<'_> {
             for fld in &init.fields {
                 self.disqualify_escaping(&fld.value);
             }
+            self.disqualify_carried_fields(init);
         }
         if let HirExprKind::ArrayInit(elems) = &expr.kind {
             for el in elems {

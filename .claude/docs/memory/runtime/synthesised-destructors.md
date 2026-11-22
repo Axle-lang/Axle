@@ -116,7 +116,9 @@ type to a `FieldCleanup`, and `field_cleanup_stmts_with_receiver` builds the sta
 
 The element cleanup of a `T[]` field is the same `ArrayElementCleanup` a local array gets, `ValueDtor` included: a
 field holding an array of structs runs each struct's destructor on its slot's address before the buffer is freed
-([`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk)).
+([`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk)). The one exception is a `T[][]`
+field: the destructor grants no `ElementOwnership::buffers` evidence, so it frees the outer buffer and leaves the
+inner ones to the class's own `drop()`, which may free them by hand.
 
 A **struct** cannot declare `drop()`, so its destructor is always this synthesised one, and every release in it
 skips a null. That is the property an array of structs leans on: a slot nothing wrote is a struct of null handles,

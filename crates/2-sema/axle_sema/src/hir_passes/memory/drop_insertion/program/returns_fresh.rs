@@ -12,10 +12,13 @@
 //!
 //! # Which way it errs
 //!
-//! Anything it cannot prove (a returned `self`, a returned field, a native body
-//! with no visible `new`) classifies as not owned — a memory-safe leak rather than
-//! a double-free. Computed as a monotone fixpoint over the call graph; mutual
-//! recursion that proves nothing stays `Unproven`.
+//! Anything it cannot prove (a returned `self`, a returned field of an object the
+//! body does not release whole, a native body with no visible `new`) classifies as
+//! not owned — a memory-safe leak rather than a double-free. A field the walk takes
+//! out of a holder it releases (`fields::taken_field`) is the caller's.
+//!
+//! Computed as a monotone fixpoint over the call graph; mutual recursion that
+//! proves nothing stays `Unproven`.
 //!
 //! # Why the verdict is not a boolean
 //!
@@ -35,7 +38,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
-use axle_hir::{visitor, ArraySize, HirFunction, HirProgram, HirType, LocalId};
+use axle_hir::{visitor, ArraySize, HirExpr, HirFunction, HirProgram, HirType, LocalId};
 
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -47,6 +50,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLo
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElementOwners;
+use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::fresh_locals::FreshLocals;
@@ -93,6 +97,13 @@ pub(in crate::hir_passes) fn compute_taking(
         .iter()
         .map(|f| SoleUseTemps::of(f, facts, &strings))
         .collect();
+    // The fields a `return` takes out of a holder the walk releases — the
+    // answer `walk::return_exit` empties the field by.
+    let fields: Vec<TakenFields> = program
+        .functions
+        .iter()
+        .map(|f| TakenFields::of(f, &program.types))
+        .collect();
     let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
     iterate_to_fixpoint(verdicts, rounds.saturating_add(1), |verdicts| {
         let callees = CalleeReturns {
@@ -104,9 +115,14 @@ pub(in crate::hir_passes) fn compute_taking(
             .functions
             .iter()
             .zip(&temps)
+            .zip(&fields)
             .zip(verdicts.iter().copied())
-            .map(|((f, temps), verdict)| {
-                verdict.max(returned_storage_under(f, temps, callees, taken))
+            .map(|(((f, temps), fields), verdict)| {
+                let taken_out = TakenOut {
+                    elements: taken,
+                    fields,
+                };
+                verdict.max(returned_storage_under(f, temps, callees, taken_out))
             })
             .collect()
     })
@@ -220,6 +236,23 @@ pub(super) fn returns_single_owner(ty: &HirType) -> bool {
     )
 }
 
+/// What a `return` of one function takes out of a container the walk releases
+/// before it hands the value over: an object slot of a walked array, or an
+/// object field of a holder.
+#[derive(Clone, Copy)]
+struct TakenOut<'a> {
+    elements: &'a TakenElementOwners,
+    fields: &'a TakenFields,
+}
+
+impl TakenOut<'_> {
+    /// `true` when `value`, returned by `f`, is taken out of its container
+    /// first: the caller is then its only owner.
+    fn takes_out(&self, f: &HirFunction, value: &HirExpr) -> bool {
+        self.elements.takes_out(f.id, value) || self.fields.takes_out(value)
+    }
+}
+
 /// The weakest verdict any of `f`'s return paths earns under the callee
 /// verdicts proven so far, when its declared return is a single-owner type. A
 /// function with no return at all (e.g. an `extern "C"` declaration) is
@@ -228,7 +261,7 @@ fn returned_storage_under(
     f: &HirFunction,
     temps: &SoleUseTemps<'_>,
     callees: CalleeReturns<'_>,
-    taken: &TakenElementOwners,
+    taken: TakenOut<'_>,
 ) -> ReturnedStorage {
     if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
@@ -270,13 +303,13 @@ fn returned_storage_under(
     // intermediate values and are not enumerated.
     let mut verdict = ReturnedStorage::FreshAlloc;
     let mut saw_return = false;
-    // A stable object slot of a walked array is taken out of it before the
-    // teardown, and only on the `return` itself: the same read bound to a
-    // local first is not, so it is asked here rather than in `path_storage`,
-    // which also judges initialisers.
+    // A stable object slot of a walked array, or an object field of a holder
+    // the walk releases, is taken out before the teardown, and only on the
+    // `return` itself: the same read bound to a local first is not, so it is
+    // asked here rather than in `path_storage`, which also judges initialisers.
     f.for_each_return_value(|value| {
         saw_return = true;
-        let path = match taken.takes_out(f.id, value) {
+        let path = match taken.takes_out(f, value) {
             true => ReturnedStorage::SoleOwner,
             false => path_storage(value, &ctx),
         };
@@ -314,7 +347,10 @@ mod tests {
                 proven: &[],
                 dispatch: &TraitDispatch::default(),
             },
-            &TakenElementOwners::default(),
+            TakenOut {
+                elements: &TakenElementOwners::default(),
+                fields: &TakenFields::default(),
+            },
         )
     }
 
@@ -1271,8 +1307,20 @@ fn maybe(k : i64) : Box | null {
 
 fn nothing() : Box | null { return null; }
 
+fn widened(k : i64) : Box | null {
+    let l : Box = new Box(k);
+    return l;
+}
+
 fn main() : i32 { return 0; }
 "#;
+
+    /// A fresh local returned into a nullable return reaches the caller under a
+    /// widening cast that keeps the object: the caller is still its only owner.
+    #[test]
+    fn test_returns_fresh_a_fresh_local_returned_through_a_nullable_widening_is_fresh() {
+        assert!(verdict_of(NULLABLE, "widened").caller_solely_owns());
+    }
 
     /// `null` on one path and a new object on the other: the caller owns what
     /// comes back whenever it is not null.

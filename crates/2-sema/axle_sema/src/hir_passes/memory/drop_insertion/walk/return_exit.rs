@@ -12,10 +12,13 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
 
+use super::carried_fields::StructPlace;
 use super::exit_value::ValueOrder;
 use super::walker::Walker;
+use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElement;
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
+use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
 impl Walker<'_> {
     /// Flush the cleanup chain at a `return`. The returned value is
@@ -37,6 +40,7 @@ impl Walker<'_> {
         out: &mut Vec<HirStmt>,
     ) {
         let expr = expr.map(|value| self.take_returned_element(value, span, out));
+        let expr = expr.map(|value| self.take_returned_field(value, span, out));
         match expr {
             // POD value reading through a local while owning bindings are live:
             // a scalar copy cannot alias freed storage, so hoist it, free every
@@ -104,6 +108,40 @@ impl Walker<'_> {
         let ty = value.ty.clone();
         let taken = self.snapshot_into_temp(value, span, out);
         out.push(empty_slot);
+        self.build_expr(span, ty, HirExprKind::Local(taken))
+    }
+
+    /// `return b.leaf`, or `return t` after `let t = b.leaf;`, out of an object
+    /// the body releases whole: bind the object to a temp and empty the field,
+    /// so the holder's destructor skips it and the caller receives the object
+    /// alone. `returns_fresh` reads the same answer (`fields::taken_field`) to
+    /// make the caller its owner, so the field is emptied whenever it says so.
+    fn take_returned_field(
+        &mut self,
+        value: HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> HirExpr {
+        let Some(field) = self.taken_fields.taken_by(&value) else {
+            return value;
+        };
+        let Some(holder_ty) = self.local_tys.get(&field.holder).cloned() else {
+            self.errors.push(SemanticError::lowering_invariant_broken(
+                PASS_NAME,
+                "the holder of a field a return takes out has no type",
+                span,
+            ));
+            return value;
+        };
+        let holder = StructPlace {
+            local: field.holder,
+            ty: holder_ty,
+            class: field.origin,
+        };
+        let ty = value.ty.clone();
+        let taken = self.snapshot_into_temp(value, span, out);
+        let emptied = self.empty_field(&holder, field.index, ty.clone(), span);
+        out.push(emptied);
         self.build_expr(span, ty, HirExprKind::Local(taken))
     }
 }

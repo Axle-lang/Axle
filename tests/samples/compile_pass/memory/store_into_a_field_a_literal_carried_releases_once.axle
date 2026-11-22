@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A struct literal that takes `a` over and only carries `b` for `named`, then
+// a store of a fresh object into `b`. The stored object is the struct's: its
+// destructor releases it, while `named` keeps releasing the value the literal
+// carried. The store on one path only (`once`) is told apart at the exit by the
+// field's flag.
+//
+// Every allocation is released once: a leak or a second release shows in the
+// allocation balance the corpus holds every sample to.
+//
+// exit codes: 1 the straight store read the wrong field · 2 the branch store
+// read the wrong field
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+struct Two {
+    a : Node;
+    b : Node;
+}
+
+fn keep(n : i32) : Node { return new Node(n); }
+
+fn stored(n : i32) : i32 {
+    let named : Node = keep(n);
+    let mut two : Two = Two { a: new Node(n), b: named };
+    two.b = new Node(3);
+    return two.a.n + two.b.n + named.n;
+}
+
+fn once(n : i32, take : bool) : i32 {
+    let named : Node = keep(n);
+    let mut two : Two = Two { a: new Node(n), b: named };
+    if (take) { two.b = new Node(5); }
+    return two.b.n;
+}
+
+fn main() : i32 {
+    let mut straight : i32 = 0;
+    let mut branch : i32 = 0;
+    for (r of 0..100) {
+        straight = straight + stored(2);
+        branch = branch + once(2, r % 2 == 0);
+    }
+    if (straight != 700) { return 1; }
+    if (branch != 350) { return 2; }
+    return 0;
+}

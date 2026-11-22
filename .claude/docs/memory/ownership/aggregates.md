@@ -102,22 +102,68 @@ What makes a local the owner is where its value was built. A struct literal owns
 carry storage is a fresh allocation (an array literal of strings or objects included, which lowers to a block
 filling a buffer it allocates), the unnamed result of a call proven to hand its value over, a choice between `null`
 and one of those, or a value that owns nothing (an enum without a payload, a struct of numbers):
-`axle_hir_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin, and the release is
-refused rather than made twice.
+`axle_hir_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin as a whole, and its
+release is refused rather than made twice, unless it took other fields over (below).
 
 A field the literal does not take over is a value it only carries, and one answer
-(`reclaim::field_value_is_fresh`) settles which is which for all three readers:
+(`reclaim::field_value_is_fresh`, split per field by `reclaim::LiteralTakeover`) settles which is which for every
+reader:
 
 | Reader | A field taken over | A field carried (`Pair { a: node }`) |
 |---|---|---|
-| the release of the binding (`ledger::acquisition`) | released by the struct's destructor | the literal releases nothing |
+| the release of the binding (`walk::carried_fields`) | released by the struct's destructor | emptied before it runs, unless a store took it over |
 | where the value goes (`bindings::value_positions`) | leaves by the field door | goes where the literal goes |
 | the escape walk (`escape::collector`) | stays on the heap | escapes only when the literal does |
+| a store into the field (`fields::disqualifier`) | releases what it displaces | releases nothing |
 
 So `node` stays with its own name while the struct stays in the frame, and leaves with the struct when the struct is
 returned, stored or kept by a callee (`tests/samples/compile_pass/memory/struct_literal_named_field_released_by_its_owner.axle`).
-A literal that takes one field over and carries another owns neither: the field it took over has no releaser and
-leaks.
+
+A literal that takes one field over and carries another is released over the field it took: each carried field is
+set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`). The carried value may live in
+the frame, since nothing but its own name releases it
+(`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`).
+
+A store into a carried field changes what the field holds (`walk::carried_fields`). A store of an object the struct
+is then the only holder of (`two.b = new Node(3)`, by the reading `reclaim::field_value_is_fresh` gives a literal's
+field) **takes the field over**: the destructor releases it, so the exit must not empty the field. Any other store
+gives the field back to a value the struct does not own. The store may run on one path only, so the field gets a
+drop flag:
+
+```
+let mut two : Two = Two { a: new Node(1), b: named };
+let __moved$two = true;                  // b holds a value it does not own
+if (c) {
+    two.b = new Node(3);
+    __moved$two = false;                 // b is the struct's now
+}
+if (__moved$two) { two.b = null; }       // every exit
+StackDtor(&two);
+```
+
+| Step | What it does |
+|---|---|
+| the struct's `let` | declares one flag, set, per carried object field some store names by the local |
+| a store of a fresh object | clears the flag after it runs, so a value that raises leaves it as it was |
+| any other store | sets the flag after it runs |
+| a store left as a block's value | sets the flag before it, since nothing can follow it |
+| each exit | empties the field behind the flag, then runs the destructor |
+
+A field no store names keeps its unconditional emptying and no flag
+(`tests/samples/compile_pass/memory/store_into_a_field_a_literal_carried_releases_once.axle`).
+
+These cases keep no release, and leak:
+
+| Case | Why |
+|---|---|
+| a carried field no null can stand for (an inline struct or enum) | emptying it is not one store |
+| a local the body binds again | a later literal may carry a field this one took |
+| a second store into a field a store already took over | the store releases nothing it displaces |
+| a buffer or a `string` stored into a carried field | its tier is a routing stamp the store does not show, so it is emptied with the field |
+| a store into a carried field left as a block's value | the flag is set before it |
+
+A carried field is disqualified from the field plan: the slot is not its value's only reference, so a store into it
+releases nothing it displaces.
 
 When the literal is what a `return` hands back, the carried name leaves with it and its own release is withheld at
 that exit. The caller then releases the struct, buffers included, when the function is proven to hand back a value

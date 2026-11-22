@@ -15,7 +15,8 @@ use std::collections::HashSet;
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 use axle_hir::{
-    EnumPayloadDrop, HirCallTarget, HirExpr, HirExprKind, HirType, LocalId, StorageOrigin,
+    EnumPayloadDrop, HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit, HirType,
+    LocalId, StorageOrigin,
 };
 
 pub use crate::ownership::clean_move_ins::{clean_move_in_locals, CleanMoveIns};
@@ -155,11 +156,9 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // **borrowed** buffer is not fresh for any of them, and answering by the
         // shape alone made it fresh for all three: the caller then released a
         // buffer its real owner released again.
-        StorageOrigin::StructLiteral(literal) => literal
-            .fields
-            .iter()
-            .filter(|f| f.value.ty.can_carry_storage() && !temps.owns_nothing(&f.value.ty))
-            .all(|f| field_value_is_fresh(&f.value, temps)),
+        StorageOrigin::StructLiteral(literal) => {
+            LiteralTakeover::of(literal, temps).takes_every_field()
+        }
 
         // An enum value is inline, so it is fresh when every payload operand it
         // takes over is: a scalar owns nothing and is not asked, a `Shared<T>`
@@ -192,6 +191,47 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         | StorageOrigin::ParamRead(_)
         | StorageOrigin::OtherRead
         | StorageOrigin::NoStorage => false,
+    }
+}
+
+/// Which owning fields of a struct literal it takes over and which it only
+/// carries, by flattened field index.
+///
+/// The one per-field answer the readers of a literal share: the release of a
+/// `let` (a literal that carries nothing is fresh), the value positions (a
+/// taken field leaves by the field door, a carried one goes where the literal
+/// goes) and the field plan (a carried field holds a value its own owner
+/// releases, so a store into it must not release what it displaces).
+///
+/// A field that can hold no storage anyone releases (a scalar, a `Shared<T>`,
+/// a value the caller vouches owns nothing) is in neither list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LiteralTakeover {
+    /// The fields whose value the literal is the only holder of.
+    pub taken: Vec<u32>,
+    /// The fields whose value another owner keeps releasing.
+    pub carried: Vec<u32>,
+}
+
+impl LiteralTakeover {
+    /// Split `literal`'s owning fields by [`field_value_is_fresh`], asked with
+    /// what the caller knows about its temps.
+    pub fn of(literal: &HirStructInit, temps: &dyn FreshTemps) -> LiteralTakeover {
+        let (taken, carried): (Vec<&HirFieldInit>, Vec<&HirFieldInit>) = literal
+            .fields
+            .iter()
+            .filter(|f| f.value.ty.can_carry_storage() && !temps.owns_nothing(&f.value.ty))
+            .partition(|f| field_value_is_fresh(&f.value, temps));
+        LiteralTakeover {
+            taken: taken.iter().map(|f| f.index).collect(),
+            carried: carried.iter().map(|f| f.index).collect(),
+        }
+    }
+
+    /// `true` when the literal carries no field for another owner: what it
+    /// holds was all obtained at it.
+    pub fn takes_every_field(&self) -> bool {
+        self.carried.is_empty()
     }
 }
 
@@ -286,7 +326,9 @@ fn branch_yields_fresh_objects(branch: &HirExpr, temps: &dyn FreshTemps) -> bool
 /// leaves such a field alone, since a `string` field is released only when
 /// every store into it writes an owned producer.
 ///
-/// The one answer to "does the literal take this field over". A field it does
+/// The one answer to "does the literal take this field over", and to whether a
+/// later store into a field the literal carried takes that field over
+/// (`drop_insertion::walk::carried_fields`). A field it does
 /// not take over is a value it only carries: it goes where the literal goes,
 /// and its own owner keeps releasing it. The release side
 /// (`drop_insertion::bindings::value_positions`) asks it with the body's
@@ -586,15 +628,59 @@ mod tests {
 
     #[test]
     fn test_one_borrowed_field_disqualifies_the_whole_literal() {
-        // The release is filed against the value, not per field: a teardown
-        // that ran over some fields and not others is a verdict the
-        // `StackDtor` shape cannot carry.
+        // Freshness is asked of the whole value: a literal that carries one
+        // field for another owner is not storage obtained here, whatever it
+        // takes over beside it. The per-field split is `LiteralTakeover`'s.
         let lit = struct_lit(vec![
             fresh_array(),
             fresh_array(),
             read_local(dyn_array_ty()),
         ]);
         assert!(!is_fresh_owned_alloc(&lit));
+    }
+
+    /// The literal of `struct_lit`, which every test builds as a `StructInit`.
+    fn literal_of(lit: &HirExpr) -> &axle_hir::HirStructInit {
+        match &lit.kind {
+            HirExprKind::StructInit(literal) => literal,
+            _ => panic!("struct_lit builds a struct literal"),
+        }
+    }
+
+    #[test]
+    fn test_a_literal_taking_one_field_and_carrying_another_splits_its_fields() {
+        let lit = struct_lit(vec![fresh_array(), read_local(dyn_array_ty())]);
+        let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
+        assert_eq!(takeover.taken, vec![0], "the fresh buffer is the literal's");
+        assert_eq!(
+            takeover.carried,
+            vec![1],
+            "the read buffer stays its owner's"
+        );
+        assert!(!takeover.takes_every_field());
+    }
+
+    #[test]
+    fn test_a_literal_split_leaves_out_the_fields_that_own_nothing() {
+        // A scalar copies a number and a `Shared<T>` is balanced by its count:
+        // neither is a value the literal takes or carries.
+        let lit = struct_lit(vec![
+            read_local(HirType::I32),
+            fresh_array(),
+            read_local(HirType::HeapShared(Box::new(HirType::I32))),
+            read_local(HirType::String),
+        ]);
+        let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
+        assert_eq!(takeover.taken, vec![1]);
+        assert_eq!(takeover.carried, vec![3]);
+    }
+
+    #[test]
+    fn test_a_literal_of_fresh_fields_carries_nothing() {
+        let lit = struct_lit(vec![fresh_array(), fresh_array()]);
+        let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
+        assert_eq!(takeover.taken, vec![0, 1]);
+        assert!(takeover.takes_every_field());
     }
 
     #[test]

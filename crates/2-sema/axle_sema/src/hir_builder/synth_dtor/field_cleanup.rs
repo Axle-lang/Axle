@@ -789,6 +789,7 @@ mod tests {
                 ElementOwnership {
                     strings: SlotOwnership::Owned,
                     objects: SlotOwnership::Owned,
+                    buffers: SlotOwnership::Owned,
                 },
                 false,
             );

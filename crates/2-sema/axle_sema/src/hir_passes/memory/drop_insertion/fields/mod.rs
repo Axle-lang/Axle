@@ -3,7 +3,8 @@
 //!
 //! Entry: a store into a field. Exit: a snapshot of the old value spliced before the
 //! store and its release after it, a local offered the release, or the `Decline`
-//! that says why the old value is left alone.
+//! that says why the old value is left alone. Beside it, `taken_field` answers
+//! which field a `return` takes out of its holder.
 
 mod accessor_views;
 #[cfg(test)]
@@ -20,6 +21,9 @@ mod snapshot;
 #[cfg(test)]
 mod store_order_tests;
 pub(super) mod store_rule;
+pub(super) mod taken_field;
+#[cfg(test)]
+mod taken_field_tests;
 mod whole_values;
 pub(super) mod written_fields;
 #[cfg(test)]

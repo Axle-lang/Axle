@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// An object read out of a field of a holder the function allocated, then
+// returned through the one name bound to it (`let t = b.leaf; return t;`) or
+// bare (`return b.leaf;`). The field is emptied before the holder is released,
+// so the holder's destructor skips it, and the caller owns the object alone.
+//
+// Every allocation is released once: a holder kept alive for the object it
+// gave away, or an object the caller does not own, shows in the allocation
+// balance the corpus holds every sample to; an object released with its holder
+// is read after the release.
+//
+// exit codes: 1 the object returned through a name was not the one built ·
+// 2 the same, returned bare
+
+class Leaf {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class Branch {
+    pub leaf : Leaf;
+    pub n : i32;
+    constructor(own l : Leaf) { self.leaf = l; self.n = 3; }
+}
+
+fn viaName(v : i32) : Leaf {
+    let b : Branch = new Branch(new Leaf(v));
+    let t : Leaf = b.leaf;
+    return t;
+}
+
+fn bare(v : i32) : Leaf {
+    let b : Branch = new Branch(new Leaf(v));
+    return b.leaf;
+}
+
+fn main() : i32 {
+    for (r of 0..100) {
+        let p : Leaf = viaName(5);
+        let q : Leaf = bare(7);
+        if (p.v != 5) { return 1; }
+        if (q.v != 7) { return 2; }
+    }
+    return 0;
+}

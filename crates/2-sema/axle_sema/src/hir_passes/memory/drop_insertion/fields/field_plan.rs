@@ -60,9 +60,13 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_kernel::ownership::Arity;
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
+use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
+    LiteralSources, SoleUseTemps,
+};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
@@ -94,6 +98,9 @@ pub(in super::super) struct FieldPlanInputs<'a> {
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     pub(in super::super) dispatch: &'a TraitDispatch,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
+    /// The calls proven to mint their `string`: what a struct literal's temps
+    /// are read against, as the release side reads them.
+    pub(in super::super) strings: &'a OwnedStringProducers,
 }
 
 impl<'a> FieldPlanInputs<'a> {
@@ -174,6 +181,7 @@ impl FieldPlan {
             returns_owned_fresh,
             dispatch,
             clean_move_ins,
+            strings,
         } = inputs;
         let dtor_classes = program.destructor_classes();
 
@@ -225,11 +233,16 @@ impl FieldPlan {
         let mut writers = FieldWriters::over(base_classes, constructors);
         for f in program.iter_user_functions() {
             let own_params = OwnParamMoves::of(f);
+            let temps = SoleUseTemps::of(f, ownership, strings);
             let mut d = FieldDisqualifier {
                 enum_types: &enum_types,
                 values: WholeValues::new(program, callees, f, &mut holders),
                 callees,
                 clean: clean_move_ins.in_body(f),
+                literals: LiteralSources {
+                    temps: &temps,
+                    callees,
+                },
                 own_params: &own_params,
                 function: f.id,
                 body: &f.body,
@@ -282,6 +295,8 @@ impl FieldPlan {
                 } else {
                     SlotOwnership::Owned
                 },
+                // No field proof reaches a `T[][]`'s inner buffers.
+                buffers: SlotOwnership::Borrowed,
             };
             let owns_string = payloads.owns_string_field(key);
             let Some(cleanup) = owned_field_cleanup(
@@ -523,6 +538,7 @@ mod tests {
             returns_owned_fresh: &fresh,
             dispatch: &dispatch,
             clean_move_ins: &CleanMoveIns::of(p, ownership),
+            strings: &OwnedStringProducers::build(p),
         })
     }
 

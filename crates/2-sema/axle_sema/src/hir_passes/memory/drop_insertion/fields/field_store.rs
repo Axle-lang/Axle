@@ -257,6 +257,7 @@ impl Walker<'_> {
             self.is_straight_line(),
         )?;
         let plan = self
+            .tables
             .field_plan
             .lookup(place.origin, place.index)
             .ok_or(Decline::NotEligible)?;

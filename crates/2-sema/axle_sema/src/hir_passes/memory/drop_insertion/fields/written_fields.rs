@@ -205,7 +205,7 @@ impl Walker<'_> {
         // A field the plan does not prove holds a value its destructor
         // shares with another holder; the verdict named it, so this is a
         // disagreement the check below reports.
-        let Some(plan) = self.field_plan.lookup(*origin, *index) else {
+        let Some(plan) = self.tables.field_plan.lookup(*origin, *index) else {
             return;
         };
         let field = OwnedField {
@@ -268,7 +268,7 @@ impl Walker<'_> {
             &f.name,
             &self.written_fields.decisions,
             &unfiled,
-            self.types,
+            self.tables.types,
         );
     }
 }
