@@ -148,15 +148,20 @@ impl ArenaPromoter<'_> {
         // A frame-escaping value may be read after the rewind, and a stdlib
         // handle is an `i64` registry handle, not a real struct.
         if let Some(route) = self.frame_escaped.get(&expr.id) {
-            return ArenaVerdict::Escapes(*route).file(expr.id);
+            ArenaVerdict::Escapes(*route).file(expr.id);
+            return;
         }
         if self.stdlib_handle_classes.contains(&class) {
-            return ArenaVerdict::HandleClass.file(expr.id);
+            ArenaVerdict::HandleClass.file(expr.id);
+            return;
         }
         let finalizer = match self.teardown_for(class, role) {
             SiteTeardown::Nothing => None,
             SiteTeardown::Register(dtor) => Some(dtor),
-            SiteTeardown::KeepHeap => return ArenaVerdict::TeardownUnnamed.file(expr.id),
+            SiteTeardown::KeepHeap => {
+                ArenaVerdict::TeardownUnnamed.file(expr.id);
+                return;
+            }
         };
         let registered = match finalizer {
             Some(_) => SiteFinalizer::Registered,

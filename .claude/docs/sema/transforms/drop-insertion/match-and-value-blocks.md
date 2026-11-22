@@ -91,7 +91,7 @@ the arm body starts, and this pass files the binder itself as the arm's release.
   **takes the enum over** (next section). Over a **local**
   scrutinee the same proof holds only for a stamped binder: the stamp cleared the
   union slot, so the local's `DropEnumPayload` does not release the payload and
-  `return_path::match_storage` proves the result `SoleOwner`. The leaving walk
+  `path_verdict::match_storage` proves the result `SoleOwner`. The leaving walk
   follows a control-flow carrier, so the value-position spelling
   `return match s { … => x, … }` stamps exactly as `return x` inside the arm
   does. An unstamped local still releases the payload; the result stays unproven

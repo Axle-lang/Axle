@@ -48,8 +48,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind,
-    HirLValue, HirStmt, HirStmtKind, HirType, LocalId, RootBinding,
+    CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirType, LocalId, RootBinding,
 };
 
 use crate::ownership::retention::OwnershipFacts;
@@ -82,7 +82,7 @@ impl IndexOnlyLocals {
     /// `return x` pass too: it hands the buffer to the caller and to no one
     /// else.
     pub fn lending_and_returning(body: &HirBlock, facts: &OwnershipFacts) -> Self {
-        Self::read(body, Some(facts), Returned::Passes)
+        Self::read(body, Some(facts), Returned::BareLocalHandedBack)
     }
 
     /// Read `body` once, as [`Self::lending`] does, and let a bare `x` pass when
@@ -102,7 +102,7 @@ impl IndexOnlyLocals {
             returned,
         };
         walk.visit_block(body);
-        let rebound = collect_binding_writes(body).locals;
+        let rebound = body.binding_writes().locals;
         Self {
             named: walk.named,
             rebound,
@@ -124,7 +124,7 @@ enum Returned {
     /// It does: the buffer leaves the frame.
     Names,
     /// A bare `return x` does not: the caller is the one place the buffer goes.
-    Passes,
+    BareLocalHandedBack,
     /// A bare `x` that is one field of a returned struct literal does not: the
     /// caller receives the buffer inside that value.
     CarriedOut,
@@ -208,7 +208,8 @@ impl HirVisit for NamedLocals<'_> {
             false => Returned::Names,
         };
         match (&stmt.kind, returned) {
-            (HirStmtKind::Return(Some(value)), Returned::Passes) if Self::is_local(value) => {}
+            (HirStmtKind::Return(Some(value)), Returned::BareLocalHandedBack)
+                if Self::is_local(value) => {}
             (HirStmtKind::Return(Some(value)), Returned::CarriedOut) => {
                 self.visit_returned_literal(value)
             }
