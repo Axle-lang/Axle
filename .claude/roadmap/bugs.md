@@ -201,9 +201,9 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 Un argument objet remis à un lancement, un résultat de tâche abandonné, annulé ou attendu par `await all`, un `Future` rangé puis abandonné sur un chemin : l'un d'eux reste alloué. Plusieurs échantillons portent un nom qui affirme le contraire (`…_is_released_once`) et comptent pourtant une allocation de plus que de libérations, ce qui demande de vérifier d'abord si le compteur voit la libération faite dans le runtime.
 
-**Repro** : les 24 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 9 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released`, par exemple
-`concurrency/abandoned_task_result_is_released_once.axle`, `concurrency/arena_across_suspend.axle`, `concurrency/async_await_in_assign_index_target.axle`, `concurrency/async_cancel_releases_owned_frame_field.axle`, `concurrency/await_all_basic.axle`, `concurrency/await_all_boxed_element_with_arena_mark.axle`.
+`concurrency/abandoned_task_result_is_released_once.axle`, `concurrency/arena_across_suspend.axle`, `concurrency/async_await_in_assign_index_target.axle`, `concurrency/async_cancel_releases_owned_frame_field.axle`, `concurrency/await_all_basic.axle`, `concurrency/await_all_boxed_element_with_arena_mark.axle`, `concurrency/spawn_ctor_parks_self_then_raises_keeps_the_object.axle` (un `spawn new` dont le constructeur parque `self` puis lève : son jumeau sans `spawn`, `exceptions/heap_object_whose_constructor_parks_self_then_raises.axle`, libère tout).
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_analyses/memory/launch_result.rs`, `hir_passes/memory/escape/handover/`, `hir_passes/concurrency/async_lowering/` ; `crates/4-runtime/axle_runtime/src/concurrency/result_drop.rs` ; le compteur : `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` (`ALLOC_STATS_REDIRECTS`).
@@ -1229,7 +1229,7 @@ le champ rendu pointe dans un cadre mort. Il faut décider d'abord (`@arch` / `@
 **Garde** : les trois échantillons équilibrés en `-O 0` comme en `-O 2`, plus un échantillon où le
 porteur serait candidat à la pile et le champ rendu lu après le retour (ASan ou compteur).
 
-### §775 — Trois refus silencieux ou non prouvés dans `drop_insertion` : fuite ou lecture non démontrée 🟢
+### §775 — Quatre refus silencieux ou non prouvés dans `drop_insertion` : fuite ou lecture non démontrée 🟢
 
 1. `reclaim/store_generation.rs` `pass_release_to` : `withdraw(src)` puis `claim(target, plan)` refusé
    retourne sans verdict ; le stockage perd son libérateur (fuite) et l'appelant classe `HandedOn`
@@ -1247,3 +1247,32 @@ porteur serait candidat à la pile et le champ rendu lu après le retour (ASan o
 
 **Sévérité** : 🟢 pour 1, 🟡 à établir pour 2 à 4 (le premier cas fuit, les autres ne sont pas
 démontrés).
+
+### §824 — Soupçons de la relecture `main..fix/ledger-sweep`, à sonder avant toute correction 🟡
+
+Relevé par la relecture de la branche entière (quatre lots), sans exécution. Chaque ligne est une
+lecture du code, pas un défaut démontré : la sonde de la dernière colonne tranche, et une sonde
+verte se garde comme échantillon. Les chemins sont sous `crates/2-sema/`.
+
+| Soupçon | Où | Sonde qui tranche |
+|---|---|---|
+| Deux lancements d'un même corps portent le même `HirNodeId` (nœud synthétisé) : la seconde obligation écrase la première, une tâche qui lit encore l'allocation la voit libérée | `axle_sema/src/hir_passes/memory/escape/handover/joined_tasks/flow.rs` (`opened_by`), `axle_sema/src/hir_passes/memory/escape/handover/joined_tasks/launches.rs` (`futures`) | un `await all` sur deux lancements qui lisent une même allocation possédée, `-O 0 --alloc-stats`, puis lecture après le `join` |
+| Nouvelle libération côté tâche d'un objet entier lancé par `spawn work(j.ds)` | `axle_sema/src/hir_passes/memory/escape/handover/last_use.rs` (`rooted_release`) | un échantillon où le cadre relit `j` après le lancement ; compteur et sortie |
+| Un champ d'enum à charge possédée est libéré comme propriétaire unique | `axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs` (`FieldCleanup::EnumPayload`) | une charge lue par un nom puis remplacée, compteur et sortie |
+| Une valeur déplacée (`Withheld::MovedOut`) est libérée au site de flot qui l'écrase | `axle_sema/src/hir_passes/memory/drop_insertion/reclaim/store_generation.rs` (`displaced_value_is_released_here`) | une réaffectation après un `own` conditionnel, compteur |
+| `let w = words; return w[0];` : l'alias d'un tableau frais échappe à la copie de la chaîne rendue | `axle_sema/src/hir_passes/memory/string_acquire/owned_arrays.rs` (`FreshArrayDecls`) | un échantillon de cette forme, la chaîne relue après la libération de `words` |
+| `lend(out.child)` : un argument projeté depuis `out` échappe au contrôle de rétention de l'usine | `axle_sema/src/hir_passes/dispatch/factory_inline/shape.rs` (`lends_object`) | un appelé qui range `out.child`, double libération ? |
+| Positions de décision indexées par `HirNodeId` alors que les nœuds synthétisés partagent un identifiant | `axle_sema/src/hir_passes/memory/drop_insertion/decision/sites.rs` (`bound`) | un corps à deux allocations synthétisées liées à deux noms |
+| `let t = b.n` n'enregistre plus d'origine quand le champ ne tient pas de pointeur | `axle_sema/src/hir_passes/memory/escape/origin.rs` (`holds_no_pointer`) | `return t` d'un objet dont un champ tient un pointeur : l'objet reste sur le tas |
+| Un appel qui reçoit la liaison suivie ignore une écriture faite par un second argument alias | `axle_sema/src/hir_analyses/bounds/relational/interproc/size_effect/derive.rs` (`call_effect`) | `self.emptyWith(o)` avec `let mut o = self;` et `other.len = 0` dans l'appelé, puis un accès gardé par `self.len` |
+| Les écritures littérales lisent encore moins de receveurs que `rebound_fields` (chemins de champ) | `axle_sema/src/hir_analyses/bounds/relational/invariant/literal_writes.rs` | une écriture littérale par un chemin de champ qui casse l'invariant de classe |
+| Les arêtes de terminaison par emplacement de trait supposent des lignes complètes à cet endroit du calendrier | `axle_sema/src/hir_analyses/effects/termination/walker.rs` (`record_trait_slot`), `axle_hir_facts/src/call/trait_rows.rs` | un implémenteur ajouté après la synthèse des lignes, qui boucle |
+| Un destructeur reconstruit garde toutes les libérations de charge d'enum sans le plan du programme | `axle_sema/src/hir_builder/synth_dtor/enum_teardown.rs` (`settles_its_candidates_here`) | un programme qui tient la charge par une copie, compteur |
+| Trois réponses à « quel palier pour ce tableau », dont une sans bras `ArrayConcat` | `axle_sema/src/hir_analyses/memory/alloc_routing/release_plan.rs` (`array_buffer_strategy`), `router.rs` | une concaténation de tableaux libérée en sortie de portée, compteur |
+| Un résultat `extern` de type pointeur n'est jamais lié à l'argument possédé dont il provient | `axle_hir_facts/src/ownership/retention/aliases.rs` (`result_alias`, `Import`) | un `extern "C"` façon `strchr` sur un argument `own`, compteur et lecture |
+| Un bloc `async` jamais attendu compte sa libération Closeable là où il tourne | `axle_sema/src/hir_checks/ownership/closeable_check/flow/expressions.rs` (`release_leniently`) | un bloc `async` non attendu qui ferme une ressource : E0511 attendu |
+
+**Garde** : chaque sonde devient un échantillon `compile_pass` (ou `compile_fail`) tenu par le
+balayage d'équilibre ; un défaut confirmé reçoit sa propre entrée et sort de ce tableau.
+
+**Taille** : S par sonde.

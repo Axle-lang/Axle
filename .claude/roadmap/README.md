@@ -65,7 +65,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§770` | Une `async fn` annulée fuit la valeur dont un membre se sépare par une affectation après la suspension | [`bugs.md`](bugs.md) |
 | `§773` | Un littéral de struct qui prend un champ et en porte un autre ne libère pas le premier | [`bugs.md`](bugs.md) |
 | `§772` | Un accesseur qui rend un champ de son receveur fait fuir le receveur en `-O 0` | [`bugs.md`](bugs.md) |
-| `§775` | Trois refus silencieux ou non prouvés dans `drop_insertion` : fuite ou lecture non démontrée | [`bugs.md`](bugs.md) |
+| `§775` | Quatre refus silencieux ou non prouvés dans `drop_insertion` : fuite ou lecture non démontrée | [`bugs.md`](bugs.md) |
+| `§824` | Soupçons de la relecture `main..fix/ledger-sweep`, à sonder avant toute correction | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
 | `§716` | Les décideurs de stockage encore hors du centre (reste du lot D) | [`refactor.md`](refactor.md) |
