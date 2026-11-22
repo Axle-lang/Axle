@@ -1,4 +1,4 @@
-# bounds checks — 30 kept (7 in loops), 6 proven, 0 waived
+# bounds checks — 30 kept (7 in loops), 1 other guards, 6 proven, 0 waived
 ## kept
 [loop 2] Frame.fill sparse_fill.axle:159 read self.pos[i * 3]
     length read from the header; index sign unknown
@@ -126,6 +126,8 @@
     length read from the header; index sign unknown
     refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 1] main sparse_fill.axle:292 precheck for (i of 0..1572864) { total = total + ((fr.out[i] * (256.0 as f32)) as i64); }
+    the loop's accesses, checked once before it runs
 ## proven
 [loop 2] main sparse_fill.axle:270 store sid[i] = id
     Elided by Range (StaticRangeBelowLength)

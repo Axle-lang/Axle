@@ -1,9 +1,9 @@
-# bounds checks — 3 kept (3 in loops), 2 proven, 0 waived
+# bounds checks — 3 kept (3 in loops), 0 other guards, 2 proven, 0 waived
 ## kept
 [loop 2] main euler20_factorial_digit_sum.axle:34 read digits[i]
     length constant 40000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 40000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 40000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 40000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k4 shift=None off=0 bound=Key(5) upper=false lower=true
 [loop 2] main euler20_factorial_digit_sum.axle:40 store digits[len] = carry % 10
@@ -15,7 +15,7 @@
 [loop 1] main euler20_factorial_digit_sum.axle:50 read digits[j]
     length constant 40000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 40000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 40000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 40000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k8 shift=None off=0 bound=Key(5) upper=false lower=true
 ## proven

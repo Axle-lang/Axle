@@ -1,4 +1,4 @@
-# bounds checks — 0 kept (0 in loops), 5 proven, 0 waived
+# bounds checks — 0 kept (0 in loops), 0 other guards, 5 proven, 0 waived
 ## kept
 ## proven
 [loop 1] main tonemap_srgb.axle:68 store hdr[i] = u * u * (16.0 as f32)

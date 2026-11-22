@@ -1,4 +1,4 @@
-# bounds checks — 1 kept (1 in loops), 5 proven, 0 waived
+# bounds checks — 1 kept (1 in loops), 0 other guards, 5 proven, 0 waived
 ## kept
 [loop 2] main euler31_coin_ways_dp.axle:32 read ways[amount - coin]
     length constant 5000001; index sign unknown

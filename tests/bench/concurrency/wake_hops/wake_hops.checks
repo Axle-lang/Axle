@@ -1,4 +1,4 @@
-# bounds checks — 5 kept (5 in loops), 14 proven, 0 waived
+# bounds checks — 5 kept (5 in loops), 1 other guards, 14 proven, 0 waived
 ## kept
 [loop 1] crewLoop wake_hops.axle:64 store c.woke[k] = now
     length constant 11; index sign unknown
@@ -33,6 +33,8 @@
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational ObligationNeverPosed — nothing — the access never reached the domain; report it: #3 no lifted state at this access
     refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 0] sortInPlace wake_hops.axle:72 precheck for (i of 1..n) { let v : i64 = a[i]; let mut j : i32 = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j = j - 1; } a[j + 1] = v; }
+    the loop's accesses, checked once before it runs
 ## proven
 [loop 1] crewLoop wake_hops.axle:65 store c.done[k] = monotonicNanos()
     Elided by BoundsDom (DominatingGuard)

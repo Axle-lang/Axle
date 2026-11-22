@@ -1,4 +1,4 @@
-# bounds checks — 1 kept (1 in loops), 1 proven, 0 waived
+# bounds checks — 1 kept (1 in loops), 0 other guards, 1 proven, 0 waived
 ## kept
 [loop 1] measure gather_sweep.axle:75 read table[state & mask]
     length read from the header; index sign unknown

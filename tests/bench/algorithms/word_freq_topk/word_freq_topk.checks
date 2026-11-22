@@ -1,4 +1,4 @@
-# bounds checks — 12 kept (6 in loops), 34 proven, 0 waived
+# bounds checks — 12 kept (6 in loops), 0 other guards, 34 proven, 0 waived
 ## kept
 [loop 1] main word_freq_topk.axle:63 store seen[nseen] = idx
     length constant 200000; index sign unknown
@@ -9,7 +9,7 @@
 [loop 2] main word_freq_topk.axle:80 read seen[i]
     length constant 200000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 200000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 200000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -9223372036854775808, hi: 9223372036854775807 } is not contained in [0, 200000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k25 shift=None off=0 bound=Key(15) upper=false lower=true
 [loop 2] main word_freq_topk.axle:81 read taken[vi]

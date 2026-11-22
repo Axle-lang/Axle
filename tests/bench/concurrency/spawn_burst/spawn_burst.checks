@@ -1,4 +1,4 @@
-# bounds checks — 8 kept (5 in loops), 8 proven, 0 waived
+# bounds checks — 8 kept (5 in loops), 1 other guards, 8 proven, 0 waived
 ## kept
 [loop 0] job spawn_burst.axle:64 store r.start[k] = monotonicNanos()
     length constant 9; index sign unknown
@@ -49,6 +49,8 @@
     knows: field_len DeclaringInitConstCount: every write to this field allocates 9 elements
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 1, hi: 170141183460469231731687303715884105727 } is not contained in [0, 9)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 1] measure spawn_burst.axle:113 precheck for (k of 1..(jobs + 1)) { if (r.start[k] < lo) { lo = r.start[k]; } if (r.start[k] > hi) { hi = r.start[k]; } if (r.start[k] >= m1) { late = late + 1; for (j of 1..(jobs + 1)) { if (j != k && r.tid[j] == r.tid[k] && r.start[j] < r.start[k]) { lateQueued = lateQueued + 1; break; } } } }
+    the loop's accesses, checked once before it runs
 ## proven
 [loop 1] measure spawn_burst.axle:111 read r.start[1]
     Elided by Range (StaticRangeBelowLength)

@@ -1,4 +1,4 @@
-# bounds checks — 8 kept (2 in loops), 34 proven, 0 waived
+# bounds checks — 8 kept (2 in loops), 0 other guards, 34 proven, 0 waived
 ## kept
 [loop 1] main hashmap_string_owned.axle:59 read keys[j % keyspace]
     length read from the header; index sign unknown

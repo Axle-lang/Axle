@@ -1,4 +1,4 @@
-# bounds checks — 31 kept (20 in loops), 26 proven, 24 waived
+# bounds checks — 31 kept (20 in loops), 1 other guards, 26 proven, 24 waived
 ## kept
 [loop 0] ArrayList<i64>.elementAt - read self.field#0[param#1]
     length read from the header; index sign unknown
@@ -114,6 +114,8 @@
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 500000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #15 idx=k23 shift=None off=0 bound=Key(18) upper=false lower=false
+[loop 0] ArrayList<i64>.__growTo - realloc-copy new unzeroed i64[param#1]
+    the copy a realloc replaced, checked against both buffers
 ## proven
 [loop 0] ArrayList<i64>.elementAtChecked - read self.field#0[param#1]
     Elided by Relational (RelationalUpperAndLower)

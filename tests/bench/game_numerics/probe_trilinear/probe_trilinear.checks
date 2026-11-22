@@ -1,4 +1,4 @@
-# bounds checks — 8 kept (0 in loops), 1 proven, 0 waived
+# bounds checks — 8 kept (0 in loops), 0 other guards, 1 proven, 0 waived
 ## kept
 [loop 0] trilinear probe_trilinear.axle:48 read probes[i000 + c]
     length read from the header; index sign unknown

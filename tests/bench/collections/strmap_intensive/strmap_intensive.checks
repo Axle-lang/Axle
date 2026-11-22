@@ -1,4 +1,4 @@
-# bounds checks — 0 kept (0 in loops), 26 proven, 0 waived
+# bounds checks — 0 kept (0 in loops), 0 other guards, 26 proven, 0 waived
 ## kept
 ## proven
 [loop 1] StrMap::__ctor strmap_intensive.axle:47 store self.states[i] = 0

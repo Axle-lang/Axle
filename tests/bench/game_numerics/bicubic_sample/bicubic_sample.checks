@@ -1,4 +1,4 @@
-# bounds checks — 1 kept (0 in loops), 1 proven, 0 waived
+# bounds checks — 1 kept (0 in loops), 0 other guards, 1 proven, 0 waived
 ## kept
 [loop 0] texel bicubic_sample.axle:57 read img[clampi(y, 0, H - 1) * W + clampi(x, 0, W - 1)]
     length read from the header; index sign unknown

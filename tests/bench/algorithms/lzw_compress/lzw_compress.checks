@@ -1,4 +1,4 @@
-# bounds checks — 7 kept (1 in loops), 33 proven, 0 waived
+# bounds checks — 7 kept (1 in loops), 0 other guards, 33 proven, 0 waived
 ## kept
 [loop 1] HashMap<i64, i64>.nextSlot - read self.field#0[local#0]
     length read from the header; index sign unknown

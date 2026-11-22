@@ -1,4 +1,4 @@
-# bounds checks — 3 kept (0 in loops), 15 proven, 0 waived
+# bounds checks — 3 kept (0 in loops), 0 other guards, 15 proven, 0 waived
 ## kept
 [loop 0] runShare crew_fanout.axle:146 store c.t0[share] = monotonicNanos()
     length constant 12; index sign unknown
@@ -11,7 +11,7 @@
     knows: field_len DeclaringInitConstCount: every write to this field allocates 12 elements
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 12)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k1 shift=None off=0 bound=Key(6) upper=false lower=false
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k1 shift=None off=0 bound=Key(7) upper=false lower=false
 [loop 0] crewLoop crew_fanout.axle:156 store c.home[me] = osThread()
     length constant 12; index sign unknown
     knows: field_len DeclaringInitConstCount: every write to this field allocates 12 elements

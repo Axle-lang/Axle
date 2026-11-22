@@ -1,44 +1,17 @@
-# bounds checks — 5 kept (5 in loops), 28 proven, 0 waived
+# bounds checks — 0 kept (0 in loops), 0 other guards, 33 proven, 0 waived
 ## kept
-[loop 1] main nucleotides.axle:33 store count1[seq[idx]] = count1[seq[idx]] + 1
-    length constant 4; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 4
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 4)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
-    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
-[loop 1] main nucleotides.axle:40 store count2[k] = count2[k] + 1
-    length constant 16; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 16
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 16)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k5 shift=None off=0 bound=Key(6) upper=false lower=false
-    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
-[loop 1] main nucleotides.axle:47 store count4[k] = count4[k] + 1
-    length constant 256; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 256
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 256)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #10 idx=k8 shift=None off=0 bound=Key(9) upper=false lower=false
-[loop 1] main nucleotides.axle:54 store count6[k] = count6[k] + 1
-    length constant 4096; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 4096
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 4096)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #17 idx=k11 shift=None off=0 bound=Key(12) upper=false lower=false
-[loop 1] main nucleotides.axle:61 store count8[k] = count8[k] + 1
-    length constant 65536; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 65536
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 65536)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #26 idx=k14 shift=None off=0 bound=Key(15) upper=false lower=false
 ## proven
 [loop 1] main nucleotides.axle:27 store seq[idx] = (state >> 30) & 3
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:33 store count1[seq[idx]] = count1[seq[idx]] + 1
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:33 read seq[idx]
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:39 read seq[idx]
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:39 read seq[idx + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:40 store count2[k] = count2[k] + 1
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:46 read seq[idx]
     Elided by Range (StaticRangeBelowLength)
@@ -47,6 +20,8 @@
 [loop 1] main nucleotides.axle:46 read seq[idx + 2]
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:46 read seq[idx + 3]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:47 store count4[k] = count4[k] + 1
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:53 read seq[idx]
     Elided by Range (StaticRangeBelowLength)
@@ -59,6 +34,8 @@
 [loop 1] main nucleotides.axle:53 read seq[idx + 4]
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:53 read seq[idx + 5]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:54 store count6[k] = count6[k] + 1
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:60 read seq[idx]
     Elided by Range (StaticRangeBelowLength)
@@ -75,6 +52,8 @@
 [loop 1] main nucleotides.axle:60 read seq[idx + 6]
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:60 read seq[idx + 7]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:61 store count8[k] = count8[k] + 1
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main nucleotides.axle:67 read count1[i]
     Elided by Lowering (StaticRangeBelowLength)

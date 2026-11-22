@@ -1,4 +1,4 @@
-# bounds checks — 16 kept (14 in loops), 38 proven, 0 waived
+# bounds checks — 16 kept (14 in loops), 0 other guards, 38 proven, 0 waived
 ## kept
 [loop 0] Heap.push astar_grid.axle:48 store self.data[i] = key
     length constant 1048576; index sign unknown
@@ -9,7 +9,7 @@
 [loop 0] Heap.pop astar_grid.axle:66 read self.data[n]
     length constant 1048576; index sign unknown
     knows: field_len DeclaringInitConstCount: every write to this field allocates 1048576 elements
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 1048576)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 1, hi: 2147483647 } is not contained in [0, 1048576)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k1 shift=None off=0 bound=Key(4) upper=false lower=true
 [loop 1] Heap.pop astar_grid.axle:74 read self.data[l + 1]
@@ -20,7 +20,7 @@
 [loop 1] Heap.pop astar_grid.axle:74 read self.data[l]
     length constant 1048576; index sign unknown
     knows: field_len DeclaringInitConstCount: every write to this field allocates 1048576 elements
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 1048576)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 1048576)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
 [loop 1] Heap.pop astar_grid.axle:77 read self.data[smallest]
     length constant 1048576; index sign unknown

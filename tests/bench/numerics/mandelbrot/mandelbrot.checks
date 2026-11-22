@@ -1,4 +1,4 @@
-# bounds checks — 1 kept (1 in loops), 8 proven, 0 waived
+# bounds checks — 1 kept (1 in loops), 0 other guards, 8 proven, 0 waived
 ## kept
 [loop 1] main mandelbrot.axle:74 store hist[iters[idx]] = hist[iters[idx]] + 1
     length constant 51; index sign unknown

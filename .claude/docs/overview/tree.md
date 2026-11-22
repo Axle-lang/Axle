@@ -370,7 +370,7 @@ src/
   analysis.rs                                120
   ids.rs                                     441
   lib.rs                                     194
-  naming.rs                                   58
+  naming.rs                                   59
   ops.rs                                     224
   pattern.rs                                 182
   suspension.rs                              167
@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                242
     subject.rs                               124
-  expr/                                     7580  (46 fichiers)
+  expr/                                     7609  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -400,7 +400,7 @@ src/
     closure.rs                               178
     count_proof.rs                            75
     effect.rs                                148
-    evaluation.rs                            204
+    evaluation.rs                            233
     field_leaves.rs                           67
     field_write.rs                            79
     hand_off.rs                              115
@@ -436,9 +436,9 @@ src/
       operators.rs                           206
       tests.rs                               150  [test]
       type_ops.rs                            121  [test]
-  naming/                                    741  (5 fichiers)
+  naming/                                    748  (5 fichiers)
     handles.rs                               133
-    iteration.rs                              63
+    iteration.rs                              70
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           206
@@ -501,18 +501,19 @@ src/
       queries.rs                             413
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2384  (19 fichiers)
+  query/                                    2539  (20 fichiers)
     array_fill.rs                             98
     binders.rs                               100
     borrowed_return.rs                        66
     control_flow.rs                          304
     exception_coverage.rs                    114
     field_chain.rs                            49
+    guard_sites.rs                           154
     indexed_accesses.rs                      192
     indices.rs                               160
     local_collect.rs                         299
     local_mentions.rs                         55
-    mod.rs                                    29
+    mod.rs                                    30
     place_peel.rs                            144
     probes.rs                                 73
     return_sites.rs                          141
@@ -693,9 +694,9 @@ src/
     poly.rs                                  191
     recurrence.rs                            133
     span.rs                                  211
-  interval/                                 1102  (7 fichiers)
+  interval/                                 1115  (7 fichiers)
     bitwise.rs                               224
-    cell.rs                                   55
+    cell.rs                                   68
     convert.rs                               113
     mod.rs                                   373
     soundness_tests.rs                      1060  [test]

@@ -1,4 +1,4 @@
-# bounds checks — 8 kept (2 in loops), 30 proven, 0 waived
+# bounds checks — 8 kept (2 in loops), 0 other guards, 30 proven, 0 waived
 ## kept
 [loop 2] main sliding_window_distinct.axle:59 read data[left]
     length constant 5000000; index sign unknown

@@ -1,4 +1,4 @@
-# bounds checks — 4 kept (1 in loops), 19 proven, 0 waived
+# bounds checks — 4 kept (1 in loops), 0 other guards, 19 proven, 0 waived
 ## kept
 [loop 1] HashSet<i64>.nextSlot - read self.field#0[local#0]
     length read from the header; index sign unknown

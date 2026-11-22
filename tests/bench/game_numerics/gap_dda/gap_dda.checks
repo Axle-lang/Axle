@@ -1,4 +1,4 @@
-# bounds checks — 18 kept (9 in loops), 11 proven, 0 waived
+# bounds checks — 18 kept (9 in loops), 0 other guards, 11 proven, 0 waived
 ## kept
 [loop 0] boxSum gap_dda.axle:65 read pre[(y1 * 129 + z1) * 129 + x1]
     length read from the header; index sign unknown

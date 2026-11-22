@@ -1,51 +1,24 @@
-# bounds checks — 9 kept (0 in loops), 14 proven, 0 waived
+# bounds checks — 0 kept (0 in loops), 0 other guards, 23 proven, 0 waived
 ## kept
-[loop 0] shBasis sh9_irradiance.axle:53 store b[0] = Y00
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): no dominating access on this array guards the same index variable
-[loop 0] shBasis sh9_irradiance.axle:54 store b[1] = Y1 * y
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
-[loop 0] shBasis sh9_irradiance.axle:55 store b[2] = Y1 * z
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
-[loop 0] shBasis sh9_irradiance.axle:56 store b[3] = Y1 * x
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
-[loop 0] shBasis sh9_irradiance.axle:57 store b[4] = Y2A * (x * y)
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
-[loop 0] shBasis sh9_irradiance.axle:58 store b[5] = Y2A * (y * z)
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
-[loop 0] shBasis sh9_irradiance.axle:59 store b[6] = Y2B * ((3.0 as f32) * z * z - (1.0 as f32))
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
-[loop 0] shBasis sh9_irradiance.axle:60 store b[7] = Y2A * (x * z)
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
-[loop 0] shBasis sh9_irradiance.axle:61 store b[8] = Y2C * (x * x - y * y)
-    length read from the header; index proven non-negative
-    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy DominatingOffsetTooNarrow — place the wider access first, or guard this index directly: the dominating guard on this array and variable covers a smaller offset
 ## proven
+[loop 0] shBasis sh9_irradiance.axle:53 store b[0] = Y00
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:54 store b[1] = Y1 * y
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:55 store b[2] = Y1 * z
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:56 store b[3] = Y1 * x
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:57 store b[4] = Y2A * (x * y)
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:58 store b[5] = Y2A * (y * z)
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:59 store b[6] = Y2B * ((3.0 as f32) * z * z - (1.0 as f32))
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:60 store b[7] = Y2A * (x * z)
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] shBasis sh9_irradiance.axle:61 store b[8] = Y2C * (x * x - y * y)
+    Elided by Relational (RelationalUpperAndLower)
 [loop 2] main sh9_irradiance.axle:103 store acc[j * 3 + 0] = acc[j * 3 + 0] + ((l.r * basis[j]) as f64)
     Elided by Range (StaticRangeBelowLength)
 [loop 2] main sh9_irradiance.axle:103 read basis[j]

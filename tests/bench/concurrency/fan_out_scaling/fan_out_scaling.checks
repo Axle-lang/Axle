@@ -1,4 +1,4 @@
-# bounds checks — 1 kept (1 in loops), 32 proven, 0 waived
+# bounds checks — 1 kept (1 in loops), 0 other guards, 32 proven, 0 waived
 ## kept
 [loop 1] main fan_out_scaling.axle:50 read fs[k]
     length read from the header; index sign unknown

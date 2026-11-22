@@ -1,4 +1,4 @@
-# bounds checks — 0 kept (0 in loops), 14 proven, 0 waived
+# bounds checks — 0 kept (0 in loops), 0 other guards, 14 proven, 0 waived
 ## kept
 ## proven
 [loop 2] main ggx_brdf.axle:73 store vecs[i * 9 + m * 3 + 0] = v.x
