@@ -9,8 +9,8 @@
 //! # How a summary is built
 //!
 //! 1. A function `purity` proves to write nothing and free nothing is
-//!    **pinned** to `Nothing`: it is seeded so and receives nothing from its
-//!    callees, so the summary never answers below that proof.
+//!    **pinned** to `Nothing`: it is not seeded, so it keeps the engine's
+//!    bottom, and it receives nothing from its callees.
 //! 2. Every other function is seeded with what its own body does: `Anything`
 //!    for a body that is not a source body, uses the arena (its reset at exit
 //!    is a free) or calls a site the graph could not resolve; otherwise the
@@ -18,8 +18,8 @@
 //! 3. The seeds flow from each callee to its callers along the call graph,
 //!    joined at every node — [`propagate_joined`], the engine `may_throw` rides.
 //!
-//! Every node is seeded explicitly because the engine's bottom is `Nothing`: a
-//! node left unseeded would read as writing nothing.
+//! Every unpinned node is seeded explicitly: a node left unseeded reads as
+//! writing nothing, which only a purity pin may claim.
 //!
 //! # Why this is a function and not a type
 //!

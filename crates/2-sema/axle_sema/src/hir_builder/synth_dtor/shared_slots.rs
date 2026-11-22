@@ -22,9 +22,10 @@
 //! other than a unique owner: an allocation made here, a `null`, a clean
 //! single-owner temp, a call whose callee hands its result over (the answer
 //! `drop_insertion` and `object_sharing` read, through `CalleeReturns`), or an
-//! `own` / container-consumed parameter this store is the only reader of. A listed field keeps its buffer release and abandons its
-//! objects. That is a leak, measurable and memory-safe; the opposite error
-//! frees what another holder still reads.
+//! `own` / container-consumed parameter this store is the only reader of. A
+//! listed field keeps its buffer release and abandons its objects. That is a
+//! leak, measurable and memory-safe; the opposite error frees what another
+//! holder still reads.
 //!
 //! A store that reaches the buffer through a local alias (`let a = self.items;
 //! a[0] = x;`) names no field and is not seen here.

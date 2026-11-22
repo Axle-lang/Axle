@@ -100,7 +100,8 @@ moving, and v22 then cites this one as its precedent.
 
 `HirFunction::nonneg_locals` — the proven-non-negative local set,
 stamped by `index_signedness` for the introspection tools; the analyses
-ask `relational::proven_nonneg_locals`, which recomputes it over the body in hand. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
+ask `relational::proven_nonneg_locals`, which recomputes it over the body in
+hand. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
 format is unchanged; the bump follows v21's precedent because the canary in
 `axle_stdlib`'s `ffi_symbols` suite watches `size_of` — a deliberately
 conservative proxy that cannot tell a skipped field from a carried one, and

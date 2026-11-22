@@ -45,8 +45,7 @@ impl HirExpr {
         }
     }
 
-    /// The slot of every leaf of `self`'s value that
-    /// is a whole-field read.
+    /// The slot of every leaf of `self`'s value that is a whole-field read.
     pub fn field_leaf_keys(&self) -> Vec<FieldSlot> {
         self.value_leaves_through_casts()
             .into_iter()

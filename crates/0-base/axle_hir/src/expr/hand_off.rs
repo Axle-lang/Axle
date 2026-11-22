@@ -13,10 +13,12 @@ impl HirExprKind {
     /// (`Await`, `AwaitTimeout`), or a registration with the runtime scheduler
     /// (`CoroCreate`, `JoinCreate`).
     ///
-    /// The one table every guard that must not outlive a hand-off classifies by:
-    /// the field-barrier scan, the conditional-fault guard-kill walk and the
-    /// field-release writer summary. A form that hands off control in one hands it
-    /// off in the others, so the list is written once and they cannot drift.
+    /// The one table of the task-launch and suspension forms that every guard
+    /// which must not outlive a hand-off classifies by: the field-barrier scan,
+    /// the conditional-fault guard-kill walk and the field-release writer
+    /// summary. A form listed here hands off control in all of them, so the list
+    /// is written once. A `Call` is not decided here: whether a callee parks or
+    /// writes is a fact of the callee, which each guard reads on its own.
     ///
     /// Exhaustive, with no wildcard: a new expression kind is a compile error here
     /// until it is placed. A hand-off left out lets a stale guard through on every

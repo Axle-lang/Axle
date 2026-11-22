@@ -119,11 +119,11 @@ beside `Clean` / `Suspends`; `frame_reaches_unnameable` asks it of one body).
 
 `writes` is the second fact over the graph: `summarise` labels each function
 with what a call to it may write in its caller's memory (`CalleeWrites`:
-nothing, scalar stores into named field slots, or anything), seeds every node
-explicitly — a body's own stores by their `StoreShape`, `Anything` for a body
+nothing, scalar stores into named field slots, or anything), seeds every
+unpinned node explicitly — a body's own stores by their `StoreShape`, `Anything` for a body
 that is not a source body, uses the arena or holds an unresolved site — and
 joins the labels up the caller edges. A function `purity` proves to write and
-free nothing is pinned, so the summary never answers below that proof.
+free nothing is pinned: it keeps the bottom its purity proof gives it.
 
 ### `cfg/` — control flow inside one body
 

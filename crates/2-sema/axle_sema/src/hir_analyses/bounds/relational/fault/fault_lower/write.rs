@@ -481,7 +481,7 @@ mod tests {
             receiver: Box::new(param(1)),
             idx: Box::new(param(2)),
             idx_signedness: IndexSignedness::default(),
-            check: Stamped::new(check, PassId::Lowering, Reason::SynthesisedInBounds),
+            check: Stamped::synthesised_with(check),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }))

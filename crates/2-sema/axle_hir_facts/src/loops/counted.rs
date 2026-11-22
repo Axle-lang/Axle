@@ -41,7 +41,8 @@ pub enum LoopForm {
     For,
 }
 
-/// A counted loop: `i` takes `first, first + step, …` while `i < limit`.
+/// A counted loop read as an upward count: `i` takes `first, first + step, …`
+/// while `i < limit`. A falling C-style `for` is carried mirrored, by [`CountedFor`].
 #[derive(Clone, Debug)]
 pub struct CountedShape<'h> {
     pub form: LoopForm,
@@ -57,8 +58,8 @@ pub struct CountedShape<'h> {
     /// The width the header compares in (the comparison's unified type, or the
     /// range's element type).
     pub compare_ty: HirType,
-    /// Iteration-to-iteration distance, a positive literal: added for a rising
-    /// count, subtracted for a [`CountDirection::Down`] one.
+    /// Iteration-to-iteration distance toward the limit, a positive literal:
+    /// the count is mirrored for [`CountDirection::Down`], never negated.
     pub step: u32,
 }
 

@@ -362,10 +362,11 @@ fn test_summarise_read_only_purity_without_no_free_is_not_a_pin() {
     assert_eq!(opaque(&program)[0], CalleeWrites::Anything);
 }
 
-/// The summary is about stores, not about returning: a recursion that stores
-/// nothing writes nothing, and whether it returns is the reader's question.
+/// The summary is about stores, not about returning: every member of a
+/// recursive cycle carries the stores of the whole cycle, and whether it
+/// returns is the reader's question.
 #[test]
-fn test_summarise_recursion_that_stores_nothing_is_nothing() {
+fn test_summarise_recursion_joins_its_members_stores_across_the_cycle() {
     let summaries = opaque(&program_of(vec![
         function(0, vec![call(1)]),
         function(1, vec![call(0), scalar_field_store(4)]),

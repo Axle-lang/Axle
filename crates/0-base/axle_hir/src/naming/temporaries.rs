@@ -234,6 +234,7 @@ mod tests {
             field_release_temp(local),
             string_temp_name(4),
             async_await_temp_name(4),
+            async_departure_temp_name(4),
             owned_param_binding_name("xs"),
         ] {
             assert!(is_compiler_temporary(&name), "{name}");

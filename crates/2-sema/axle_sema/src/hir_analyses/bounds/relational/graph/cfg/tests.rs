@@ -13,7 +13,7 @@ use axle_hir::{
     ArithOp, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirDoWhileStmt, HirExpr,
     HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirLValue,
     HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-    HirWhileStmt, IncDecOp, LocalId, PassId, RangeSignedness, Reason, ScalarSignedness, Stamped,
+    HirWhileStmt, IncDecOp, LocalId, RangeSignedness, ScalarSignedness, Stamped,
 };
 
 use super::*;
@@ -328,7 +328,7 @@ fn store_through(
         receiver: Box::new(local(1)),
         idx: Box::new(index),
         idx_signedness: Default::default(),
-        check: Stamped::new(check, PassId::Lowering, Reason::SynthesisedInBounds),
+        check: Stamped::synthesised_with(check),
         len_source,
         bytes: Default::default(),
     };

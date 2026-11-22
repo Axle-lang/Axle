@@ -994,9 +994,10 @@ fn make() : Pipe { return new Pipe(4); }
         assert_eq!(refusals(&source), vec![ErrorCode::E0511]);
     }
 
-    /// A parameter is never tracked: the caller keeps the duty to release it.
+    /// A borrowed parameter is never tracked: the caller keeps the duty to
+    /// release it.
     #[test]
-    fn test_closeable_check_parameter_is_not_tracked_and_is_accepted() {
+    fn test_closeable_check_borrowed_parameter_is_not_tracked_and_is_accepted() {
         const PARAMETER_HOLDS_A_RESOURCE: &str = r#"
 class Pipe : Closeable {
     fd : i64;

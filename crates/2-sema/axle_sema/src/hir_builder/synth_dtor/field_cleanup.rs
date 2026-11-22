@@ -271,7 +271,8 @@ pub(crate) fn field_cleanup_stmts(
 /// Like [`field_cleanup_stmts`] but for an arbitrary receiver expression
 /// (already node-id-refreshed by the caller) instead of the implicit
 /// `self` parameter: the explicit destructor's tail names its own `self`
-/// parameter.
+/// parameter, and a store that overwrites a field releases the old value
+/// through the receiver the store named.
 pub(crate) fn field_cleanup_stmts_with_receiver(
     ids: &mut NodeIdAllocator,
     minter: &mut LocalMinter,

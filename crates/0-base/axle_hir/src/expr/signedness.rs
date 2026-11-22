@@ -89,10 +89,9 @@ impl Stamped<BoundsCheckPolicy> {
     /// callers.
     #[must_use]
     pub fn concluded(self, verdict: Self) -> Self {
-        if self.value.after(verdict.value) == self.value {
-            self
-        } else {
-            verdict
+        match self.value.after(verdict.value) == self.value {
+            true => self,
+            false => verdict,
         }
     }
 }

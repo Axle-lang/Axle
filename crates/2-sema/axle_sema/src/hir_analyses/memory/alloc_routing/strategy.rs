@@ -172,10 +172,9 @@ pub(crate) enum ArrayHolder {
 impl ArrayHolder {
     /// The holder the allocation's own type names.
     pub(crate) fn of(ty: &HirType) -> Self {
-        if matches!(ty, HirType::HeapShared(_)) {
-            ArrayHolder::Shared
-        } else {
-            ArrayHolder::Owned
+        match matches!(ty, HirType::HeapShared(_)) {
+            true => ArrayHolder::Shared,
+            false => ArrayHolder::Owned,
         }
     }
 }
@@ -192,10 +191,9 @@ pub(super) fn decide_new_array(
     m: &HirNewArray,
     holder: ArrayHolder,
 ) -> (HirAllocStrategy, ArrayCountCheck) {
-    let runtime_check = if m.count.as_int_literal().is_some_and(|n| n >= 0) {
-        ArrayCountCheck::None
-    } else {
-        ArrayCountCheck::RequireNonNegative
+    let runtime_check = match m.count.as_int_literal().is_some_and(|n| n >= 0) {
+        true => ArrayCountCheck::None,
+        false => ArrayCountCheck::RequireNonNegative,
     };
     if holder == ArrayHolder::Shared {
         let node = m.count.id;

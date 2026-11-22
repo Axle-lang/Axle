@@ -1,4 +1,8 @@
 //! The caller-side verdict an `own` array parameter's teardown waits on.
+//!
+//! Entry: the program-wide call graph, solved once by drop insertion's prelude.
+//! Exit: one [`CallerElements`] per function, read by its teardown and by
+//! nothing that writes it; an unsolved function stays `Unproven`.
 
 /// Whether every caller hands an `own` array parameter a buffer whose element
 /// objects nothing else reaches — the evidence the callee's teardown needs

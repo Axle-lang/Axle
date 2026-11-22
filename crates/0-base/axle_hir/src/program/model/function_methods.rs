@@ -405,11 +405,10 @@ impl HirFunction {
     /// call through a function value, given whether its address is taken.
     pub fn reachable_only_by_direct_calls(&self, address: FunctionAddress) -> bool {
         let reached_from_outside = self.is_native || self.c_export || self.is_program_entry();
-        let held_as_a_value = match address {
-            FunctionAddress::Taken => true,
-            FunctionAddress::NotTaken => false,
-        };
-        !reached_from_outside && !held_as_a_value
+        match address {
+            FunctionAddress::Taken => false,
+            FunctionAddress::NotTaken => !reached_from_outside,
+        }
     }
 }
 

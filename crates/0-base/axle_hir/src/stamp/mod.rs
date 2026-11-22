@@ -99,13 +99,16 @@ impl<T> Stamped<T> {
 
 impl Stamped<BoundsCheckPolicy> {
     /// An access the compiler built over an index it chose inside a buffer it
-    /// chose: no guard, concluded at lowering.
+    /// chose, under `policy`. It fixes the provenance pair (`Lowering`,
+    /// `SynthesisedInBounds`) so no site restates it with a wrong half.
+    pub fn synthesised_with(policy: BoundsCheckPolicy) -> Self {
+        Self::new(policy, PassId::Lowering, Reason::SynthesisedInBounds)
+    }
+
+    /// An access the compiler built over an index it chose inside a buffer it
+    /// chose: no guard, concluded where the access is synthesised.
     pub fn synthesised_in_bounds() -> Self {
-        Self::new(
-            BoundsCheckPolicy::Elided,
-            PassId::Lowering,
-            Reason::SynthesisedInBounds,
-        )
+        Self::synthesised_with(BoundsCheckPolicy::Elided)
     }
 }
 
