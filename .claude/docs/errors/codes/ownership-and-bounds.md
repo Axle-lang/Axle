@@ -213,14 +213,13 @@ parameter to `borrowed`.
 
 **E0506.** A binding, a field or an array slot read after `drop` has no storage; so has every other name for the same storage — `let b = a;`, `b = a;`, a field object read out of the dropped owner and the result of a getter that hands the dropped object back. A second `drop` of the same place is refused the same way. A `drop` that covers some paths only (`if (c) { drop a; }`) is refused too, where the binding leaves its scope: the `drop` withdraws the automatic release on every path, so the other path would leak. Release conditionally through a `T | null` local set to `null`.
 
-**E0511.** A `Closeable` local that some path ends unclosed leaks its handle: a
-`return`, a `break` / `continue` that leaves its block, or the end of the block
-all count, and a `close()` on one branch or inside a loop that may run zero times
-does not cover the other path. Declare it with `try (f : T = init) { … }`, or
-write `defer f.close();` right after the declaration; returning it, passing it to
-an `own` parameter or storing it into a field hands the duty on. An `own`
-parameter is held to the same rule inside the callee. A method named `close` on
-an unrelated class does not count. A throw is not a path the check follows.
+**E0511.** A `Closeable` local, or an `own` parameter, that some path ends
+unclosed leaks its handle. The paths and the ways to release or hand it on are
+the rule of
+[`resources-and-annotations.md`](../../language/resources-and-annotations.md#resources-that-must-be-released).
+
+Two limits belong to the check, not to the rule: a method named `close` on an
+unrelated class does not count, and a throw is not a path the check follows.
 
 **E0513.** A `borrowed` or `mut` reference is valid only for the call that lent
 it. Storing it anywhere that outlives the call is the escape the check refuses.

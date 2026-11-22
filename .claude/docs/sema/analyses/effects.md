@@ -34,7 +34,7 @@ HIR bodies ──walk──▶ seed + callees ──fixpoint──▶ stamp
   returns_owned_string ──▶ ffi_string_ownership ──▶ owns_ffi_string ──▶ codegen scope-exit free
 ```
 
-`purity` and `stable_callees` are kept apart: the first answers what LLVM may assume, the second what the loop hoist may assume; the hoist reads purity only for a pinned native, through the write summary's pin. See [`effects/stable-callees.md`](effects/stable-callees.md) for why the two are kept apart.
+`purity` and `stable_callees` are kept apart: the first answers what LLVM may assume, the second what the loop hoist may assume; the hoist reads purity only through the write summary's pin, which holds every function purity proves write-free. See [`effects/stable-callees.md`](effects/stable-callees.md) for why the two are kept apart.
 
 ## See also
 

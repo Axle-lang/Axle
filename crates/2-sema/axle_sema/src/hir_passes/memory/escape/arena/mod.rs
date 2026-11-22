@@ -831,8 +831,8 @@ mod tests {
         assert!(verdict.detail.contains("returned"), "{}", verdict.detail);
     }
 
-    /// A promotion is filed too, so a site the journal does not name is one the
-    /// arena never saw.
+    /// Every allocation the promoter reaches is filed, promoted or refused, so a
+    /// site the journal does not name was never reached.
     #[test]
     fn test_arena_journal_files_a_taken_allocation() {
         let ty = TypeId::new(0);

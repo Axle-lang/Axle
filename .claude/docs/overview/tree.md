@@ -401,9 +401,9 @@ src/
     count_proof.rs                            75
     effect.rs                                148
     evaluation.rs                            233
-    field_leaves.rs                           67
+    field_leaves.rs                           66
     field_write.rs                            79
-    hand_off.rs                              115
+    hand_off.rs                              117
     int_extremum.rs                           42
     mod.rs                                   609
     new_array.rs                             134
@@ -414,7 +414,7 @@ src/
     pure_leaf.rs                              64
     realloc.rs                                83
     roundtrip.rs                              68
-    signedness.rs                            274
+    signedness.rs                            273
     slot_fill.rs                              77
     storage_origin.rs                        145
     store_shape.rs                           102
@@ -442,7 +442,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           211
-  program/                                  7834  (54 fichiers)
+  program/                                  7837  (54 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -462,7 +462,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  4041  (26 fichiers)
+    model/                                  4044  (26 fichiers)
       alloc_strategy.rs                      191
       analysis_doors.rs                      350
       annotation_value.rs                     92
@@ -470,14 +470,14 @@ src/
       binding.rs                             423
       binding_doors.rs                       130
       body_keep.rs                            31
-      caller_elements.rs                      21
+      caller_elements.rs                      25
       destructors.rs                          47
       dispatch_tables.rs                      95
       function.rs                            450
       function_hints.rs                      154
       function_inline_gate.rs                 68
       function_kind.rs                        90
-      function_methods.rs                    415
+      function_methods.rs                    414
       lambda.rs                               20
       mod.rs                                  32
       object_address.rs                      145
@@ -526,8 +526,8 @@ src/
     control_flow/                            233  (2 fichiers)
       jumps.rs                               233
       tests.rs                               730  [test]
-  stamp/                                     402  (3 fichiers)
-    mod.rs                                   121
+  stamp/                                     405  (3 fichiers)
+    mod.rs                                   124
     pass.rs                                   77
     reason.rs                                204
   stdlib_metadata/                          1546  (9 fichiers)

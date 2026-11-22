@@ -83,7 +83,7 @@ holder's teardown would hand to `free`.
 |---|---|
 | the block of a constructor proven to keep no copy of `self` | freed once; the object is not built, so no destructor runs |
 | the block of a constructor that parks `self`, or whose callee or base may keep it | left alone: a leak, never a dangling reference |
-| a field the constructor wrote before it raised | released by the constructor, at the raises its store dominates: a store that is a statement of the body files the release of the field's current value on the raising exits, so the block is freed by the allocation and the field by the constructor, and the author's `drop()` never runs. A store in a branch, a loop or a `try` leaks, declared |
+| a field the constructor wrote before it raised | released by the constructor, at the raises its store dominates: a store that is a statement of the body files the release of the field's current value on the raising exits, so the block is freed by the allocation and the field by the constructor, and the author's `drop()` never runs. A store in a branch, a loop or a `try` leaks |
 | storage inside a parent object (an inlined field) | untouched: the parent's teardown frees it |
 | the payload of a `share new` whose constructor is proven contained | returned through the refcounted release once; no destructor runs and no count moves |
 | a stack slot, an arena bump | untouched: the frame or the arena rewind owns it |

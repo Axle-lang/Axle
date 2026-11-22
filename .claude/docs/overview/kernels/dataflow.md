@@ -202,7 +202,7 @@ wrong.
 |---|---|---|
 | ownership flow, `walk_loop_fixpoint` | binding-state height, consuming sites, dependency edges (`State::loop_ascent_steps`) | a typed internal error at the loop; the state falls back to the entry |
 | `place_aliases`, `AliasWalk::walk_turns` | nodes × (places held or named + the writes' two steps) (`Bindings::ascent_steps`); the may-reading is a growing set of places per local, so a rotation settles | entry bindings with the turns' places added and every written local ambiguous, plus an internal error where the check has a sink |
-| Closeable `loops.rs` | one step per owed resource plus one | every owed resource reported unreleased, path back at the entry: the lattice's top, which can refuse a valid program and cannot accept a leak |
+| Closeable `loops.rs` | one step per owed resource plus one | every owed resource is reported unreleased (the lattice's top): a valid program can be refused, a leak cannot be accepted |
 
 ## `handler_entry` — where a handler starts
 

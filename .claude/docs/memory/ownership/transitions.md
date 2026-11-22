@@ -219,7 +219,8 @@ teardown releases it.
   runs `make()` first and nothing names the object, so `own_arg_temps` binds
   it and the read becomes a view into the bound name, released at the scope
   exit with everything it owns. A `Shared` receiver is a payload view over the
-  handle, and the handle is what is bound. The value of a store is walked the
+  handle, and the handle is what is bound.
+- The **value of a store** is walked the
   same way when its place is reached without acting: a name
   (`n = n + make().size`, `n += make().size` unless `n`'s address is taken), or
   a field or an element of a name at an inert index (`h.tag = make().tag`). A

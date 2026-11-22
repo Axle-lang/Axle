@@ -160,9 +160,11 @@ caught, else E0005. There is no unchecked exemption in user code.
 
 A constructor witnesses its throws with `constructor(...) ! E { … }`. A failing
 `new X(...)` frees the half-built object's memory (its destructor does not run) and the
-frame's owned locals exactly once before propagating `E`. A field the constructor had already
-written as a statement of its own body is released by the constructor on the way out, without
-the author's `drop()`; one written inside a branch, a loop or a `try` is left to leak.
+frame's owned locals exactly once before propagating `E`.
+
+A field the constructor had already written as a statement of its own body is
+released by the constructor on the way out, without the author's `drop()`. One
+written inside a branch, a loop or a `try` is left to leak.
 
 The standard library is held to the same rule as user code, with no model
 toggle, so a stdlib function that can raise says so. For an unrecoverable bug

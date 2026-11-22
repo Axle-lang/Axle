@@ -1,88 +1,9 @@
 //! Give an owned rvalue argument a name, so a release can be filed against it.
 //!
-//! Every provenance of sole ownership `drop_insertion` recognises is recognised in
-//! initialiser position, against a `VariableDecl`'s local; a value that never
-//! becomes a local is never released (`sum(make(), 3)` freed nothing it allocated,
-//! where `let b = make(); sum(b, 3)` freed all of it). So this pass decides nothing
-//! about ownership — it names the argument and lets the analysis that works on
-//! names decide, including withholding a release for an argument the callee takes
-//! with `own` (a move out of the temp).
-//!
-//! A `new T(…)` argument is that same position, and what the constructor does
-//! with it decides the rest. One it only reads is lent, like a function's:
-//! `new Holder(new Tag(5))` over a constructor that copies `t.v` leaves the
-//! `Tag` with the caller, who releases it. One it parks in a field outlives the
-//! call and is the object's from then on, so naming an owning allocation there
-//! would release it twice; a strong `Shared` is the exception, since the field
-//! co-owns the count it raises and the caller's own end has no name —
-//! `new Holder(share new G())` leaks that end.
-//!
-//! # Where it may lift, and where it declines
-//!
-//! It lifts the owed arguments of every call in the **evaluated-in-order part**
-//! of a statement's expression: a bare expression statement, a `let`
-//! initialiser, a `return` operand, an `if` condition, and, below those, the
-//! operands of arithmetic, comparison and bitwise operations, a unary, a cast,
-//! the receiver of a field read, the value of a store into a place reached
-//! without acting, the arguments of a call, and the condition or left side of
-//! `?:`, `&&` and `||`. A block's value is a root position too, but only a call standing alone
-//! there is lifted. The declarations land ahead of the statement, in the order
-//! the expression evaluated them (the walk is in `operands.rs`).
-//!
-//! A lifted argument lands ahead of every operand left behind, so it is lifted
-//! only while each operand before it is inert ([`is_inert`]: a storage read, a
-//! constant, or an integer width change of one), or is a plain scalar that is
-//! itself moved into a temp to keep its place — `peek(new A()) + peek(new B())`
-//! becomes `let a = new A(); let first = peek(a); let b = new B();` and the
-//! expression `first + peek(b)`. An acting operand that is not a plain scalar
-//! (an object, a handle) cannot be copied into a temp without a second owner,
-//! so it closes the walk: what follows it leaks. A read of a binding whose
-//! address is taken somewhere in the function is an acting operand too, since a
-//! lifted call can write it through the pointer.
-//!
-//! The receiver's handle and an indirect call's callee expression are evaluated
-//! with the call and obey the same rule: a handle read out of an index or a call
-//! pins the order.
-//!
-//! Declined, and so leaked, which is the safe direction (a reorder past an
-//! unproved side effect is a miscompile, a leak a missed optimisation):
-//!
-//! - the right side of `&&` and `||` and both arms of `?:`, which run only on
-//!   some paths: hoisting a `new` out of them would run it on a path that must
-//!   not;
-//! - a `while`, `do … while` or `for` condition, which runs every iteration where
-//!   a declaration ahead of the loop runs once;
-//! - the value stored through a pointer, or into a field or an element whose
-//!   place is computed by something that acts (a call, an index that is not a
-//!   name or a constant, a name whose address is taken); an index, a `match`
-//!   and every shape whose operand order the walk does not model. A value
-//!   stored into a name, or into a field or an element of one, is walked, and so
-//!   is the value of a compound store into a name whose address is not taken.
-//!
-//! The receiver of a method on a `Shared<T>` is a payload cast over the handle
-//! (`make().getVox(1)` reads `make() as Store`). The cast is a lent view and
-//! names nothing; when the handle under it is an unbound rvalue it is the
-//! handle that is named, so its count is given back at scope exit. A handle
-//! that is already a name keeps its one owner. Only argument 0 of a method call
-//! is looked through.
-//!
-//! The receiver of a field read is that same position: `make().n` evaluates
-//! `make()` first and nothing names it, so the call result is named
-//! (`let t = make(); t.n`) and released at the scope exit, the field read
-//! staying a view into it. A `Shared` receiver is a payload view over the
-//! handle, and the handle is what is named.
-//!
-//! A call result that is a view of one of the call's own arguments
-//! (`peek(cell.view())` over an accessor returning a field) has an owner already
-//! and is not named; a strong `Shared` result is the exception, since a getter
-//! hands back a count of its own.
-//!
-//! The temp is given the argument's own type and span, so the release filed
-//! against it has the same shape the analysis files for a `let`-bound value —
-//! the point is naming, not changing what the teardown does.
-//!
-//! A call statement whose value it discards is the same position with nothing
-//! around it (`make();`), and its result is named too.
+//! `drop_insertion` recognises sole ownership only in initialiser position, so a
+//! value that never becomes a local is never released. This pass decides nothing
+//! about ownership: it names the argument and lets the analysis that works on
+//! names decide. The lift and decline rules are the pass's design page.
 //!
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.

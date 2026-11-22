@@ -179,8 +179,15 @@ and constructor-inlining gates see the class as owning before any proof exists.
 
 `drop_insertion` solves the plan over the transformed program and, before it rewrites a
 body, deletes from every destructor the candidates that plan does not prove
-(`synth_dtor::enum_teardown::prune`, driven from `drop_insertion/program/enum_teardown_check.rs` in the driver prologue), then checks the teardowns left against the plan both
-ways (`TeardownClaims::verify`, the kernel's `FieldClaims`). A teardown the plan refutes after the pruning is an internal error at the destructor, reported before the first body is rewritten. A field the plan refuses keeps
+(`synth_dtor::enum_teardown::prune`, driven from
+`drop_insertion/program/enum_teardown_check.rs` in the driver prologue).
+
+It then checks the teardowns left against the plan both ways
+(`TeardownClaims::verify`, the kernel's `FieldClaims`). A teardown the plan
+refutes after the pruning is an internal error at the destructor, reported
+before the first body is rewritten.
+
+A field the plan refuses keeps
 its payload unreleased, which leaks and never frees under a live copy: a whole-enum copy that
 leaves the function (`return self.s` whose call is bound, a copy handed on or stored), a store
 that does not move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum
@@ -194,9 +201,11 @@ or a lent argument whose result names no storage. It disqualifies the field when
 escapes, when a store the function can reach rebinds the field, or when the function can
 release an object (`FieldWriters::may_release_a_holder`: it overwrites a pointer-carrying place,
 runs a release statement or passes a pointer to a callee that takes it over), which would run
-the holder's destructor under the view. A constructor's store into the object it is building,
-and the release such a store makes, reach its callers but not the functions that merely build an
-object with it.
+the holder's destructor under the view.
+
+A constructor's store into the object it is building, and the release such a
+store makes, reach its callers but not the functions that merely build an object
+with it.
 
 A payload built into a named local first (`let n = new Node(1); self.s = Slot::Full(n);`)
 is a move, not an alias, when the local is a clean move-in temp

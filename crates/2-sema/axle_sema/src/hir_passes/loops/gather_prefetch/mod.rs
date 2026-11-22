@@ -221,6 +221,11 @@ impl Prefetcher<'_> {
     }
 
     /// `index[<ahead>]` — a real read, whose index the clamp already bounded.
+    ///
+    /// The clamp is the proof: the ternary yields a value the unsigned compare
+    /// placed below `len`, or `0`, in range whenever `len > 0`. A program
+    /// reaching `len == 0` does an out-of-range read that traps, so the hint
+    /// only precedes the fault where a `Checked` guard would trap on the hint.
     fn index_read(&mut self, g: &Gather, ahead: HirExpr, span: axle_diagnostics::Span) -> HirExpr {
         let recv = self.copy(&g.inner);
         self.build_expr(
@@ -230,11 +235,6 @@ impl Prefetcher<'_> {
                 receiver: Box::new(recv),
                 idx: Box::new(ahead),
                 idx_signedness: IndexSignedness::KnownNonNeg,
-                // The clamp is the proof: the ternary yields a value the
-                // unsigned compare placed below `len`, or `0` — in range
-                // whenever `len > 0`. A program reaching `len == 0` next does an
-                // out-of-range read that traps, so the hint only precedes the
-                // fault. `Checked` would trap on the hint.
                 check: Stamped::synthesised_in_bounds(),
                 len_source: g.inner_len,
                 bytes: AccessBytes::default(),

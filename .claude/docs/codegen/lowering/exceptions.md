@@ -369,20 +369,25 @@ Two more sites take the same path:
   `emit_polled_unwind_check` with the allocation node's own unwind edge when
   `callee_may_throw`. A constructor cannot carry the failure in its return, so
   the runtime-slot probe is the question; the locals live at `new C(…)` are
-  released when the ctor throws. The edge also carries what the allocation owes
-  of the block it obtained before the call, `UnwindReplay::abandoned`, stamped by
+  released when the ctor throws.
+
+  The edge also carries what the allocation owes of the block it obtained before
+  the call, `UnwindReplay::abandoned`, stamped by
   `hir_analyses::abandoned_release` from the tier and the constructor's
   `HirFunction::unwind_owner`: `HeapFree` on a heap site and `SharedRelease` on a
-  shared one whose constructor is `Allocation`, `Withheld` everywhere else. When it
-  names a release, `emit_polled_unwind_check_abandoning` runs it through
-  `AbandonedBlock::release` (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`: `free` for a heap block, the
-  refcounted release for a shared one) on the arm ahead of those locals (the
-  object is not built, so no destructor runs) and keeps the arm out of the
-  shared-arm cache, since the address is the site's own. A constructor outside
-  the set may have parked `self`, so its block is left. A stack or arena
-  allocation, and a constructor run over a parent's sub-object, release nothing.
-  The constructor's arguments are evaluated before the block is obtained, so an
-  argument that raises owes nothing.
+  shared one whose constructor is `Allocation`, `Withheld` everywhere else.
+
+  When it names a release, `emit_polled_unwind_check_abandoning` runs it through
+  `AbandonedBlock::release`
+  (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`: `free`
+  for a heap block, the refcounted release for a shared one) on the arm ahead of
+  those locals. The object is not built, so no destructor runs, and the arm stays
+  out of the shared-arm cache, since the address is the site's own.
+
+  A constructor outside the set may have parked `self`, so its block is left. A
+  stack or arena allocation, and a constructor run over a parent's sub-object,
+  release nothing. The constructor's arguments are evaluated before the block is
+  obtained, so an argument that raises owes nothing.
 - **A `spawn`.** The lowerer (`concurrency/spawn.rs`) hands the node's own
   unwind edge into the same check, and the unwind pass counts a spawn alongside
   a throwing call: the task door and the `Thread::run` door raise

@@ -175,8 +175,8 @@ struct Vectorizer<'a> {
     function: FunctionId,
     /// The `static_buf_count`s this pass may read as a length — the map
     /// [`BufferCounts::trusted`] builds over the bindings the body never re-binds.
-    /// Fixed at entry: the analysis that clears a re-bound local's count runs
-    /// later, so the raw field cannot stand in for it here.
+    /// Read once at entry: the raw field also carries a re-bound local's
+    /// count, which the map withholds.
     counts: HashMap<LocalId, u64>,
     /// Next free `LocalId.0` for this function, seeded past the ids that
     /// carry no `HirLocal` (the `for-of` inductions). Published back onto

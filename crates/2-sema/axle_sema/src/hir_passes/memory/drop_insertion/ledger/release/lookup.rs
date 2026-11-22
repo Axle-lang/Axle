@@ -2,8 +2,9 @@
 //! asked by the emit sites after the filing door has decided it.
 //!
 //! Entry: the walker's ledger as the filing door left it. Exit: nothing is
-//! filed or revoked here; every answer is a projection of one filed plan, and
-//! [`Walker::close_releases`] hands the ledger's closing answer to the audit.
+//! filed or revoked here; every answer is a projection of one filed plan.
+//! [`Walker::close_releases`] is the one door that takes the ledger, for the
+//! audit: the walker holds an empty one afterwards, and no query follows it.
 
 use std::mem;
 

@@ -29,14 +29,21 @@ impl Walker<'_> {
         block.settle_result_as_statement(|store| self.store_owes_an_epilogue(store));
     }
 
-    /// `true` when the statement walk emits something around `store`: the
-    /// release of the value it supersedes — a string accumulator's, a shared
-    /// handle's, a shared field's or an owned field's — the clearing of the
-    /// handle it gives away, or the release it hands back to a name a `drop`
-    /// released (`bindings::hand_release`), which must be filed after the
-    /// store's unwind snapshot and so cannot be left to the tail. A store into a
-    /// name a call took by `own` is the same case: its release is handed back
-    /// there too.
+    /// `true` when the statement walk emits something around `store`.
+    ///
+    /// In the order the chain asks them:
+    ///
+    /// 1. a string accumulator's store;
+    /// 2. a store after a release made elsewhere: into a name a `drop` released
+    ///    or a call took by `own` (`bindings::hand_release`);
+    /// 3. a store into a drop-flag candidate (`bindings::flagged_stores`);
+    /// 4. a store the caller-owned parameter bookkeeping may give a release to;
+    /// 5. a store that supersedes a shared handle, a shared field or an owned
+    ///    field, whose old value is released;
+    /// 6. a store that gives a handle away and clears it.
+    ///
+    /// Each owes its release after the store's unwind snapshot, so none can be
+    /// left in the block's tail.
     fn store_owes_an_epilogue(&self, store: &HirExpr) -> bool {
         self.string_accumulators.store_target(store).is_some()
             || self.store_follows_a_release_elsewhere(store)

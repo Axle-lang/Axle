@@ -104,9 +104,11 @@ before the call (`emit_polled_unwind_check_abandoning`). `lower_alloc` reads whi
 release from the edge, `UnwindReplay::abandoned`, which `hir_analyses::abandoned_release`
 stamps from the tier and the constructor's `HirFunction::unwind_owner`, and hands
 down an `AbandonedBlock` only when it names one (`AbandonedBlock::owed`); a constructor
-that parked `self` gets `Withheld` and leaks instead of dangling. Fields the constructor wrote before raising are released by the constructor's own raising paths, not by this edge. A
-constructor cannot carry the failure in its return value, so the check reads the
-runtime slot instead. See
+that parked `self` gets `Withheld` and leaks instead of dangling.
+
+Fields the constructor wrote before raising are released by the constructor's
+own raising paths, not by this edge. A constructor cannot carry the failure in
+its return value, so the check reads the runtime slot instead. See
 [`../exceptions.md`](../exceptions.md), section "Unwind-edge cleanups".
 
 ## Construct-in-place (stack-promoted objects)

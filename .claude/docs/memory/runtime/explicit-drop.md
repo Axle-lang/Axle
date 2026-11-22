@@ -155,6 +155,7 @@ them is answered the same way.
 
 A `drop` on a backing already withheld — moved out, dropped in a `defer` or `finally`,
 or dropped before and not re-armed — records nothing, so a store after it files nothing.
+
 A tail store parked in a block's result is lifted into a statement when its target is
 named by a `drop`, so the release is filed after the unwind snapshot of the stored
 value is taken: a constructor that raises must not release the name it was about to

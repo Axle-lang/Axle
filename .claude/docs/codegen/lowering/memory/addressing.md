@@ -134,11 +134,15 @@ address it calls for; it holds no `HirExprKind` arm.
 
 The form serves every receiver, not only an index's: an `arr.length`, a vector
 builtin's buffer, a word read, a loop idiom and a field write all reach the same
-two doors. A store (`place_base_ptr`) never falls back to a spilled copy for a
-receiver that names storage: a binding addresses its slot, a field recurses into
-its parent's storage, an index place takes the shared index GEP. The question is whether the binding's storage slot **is** the buffer, or merely **holds its
-address**. `HirType::slot_holds_buffer_pointer` is the one answer both this site
-and the load-cache seeding in `stmt/var_decl.rs` read.
+two doors.
+
+A store (`place_base_ptr`) never falls back to a spilled copy for a receiver
+that names storage: a binding addresses its slot, a field recurses into its
+parent's storage, an index place takes the shared index GEP.
+
+The question is whether the binding's storage slot **is** the buffer, or merely
+**holds its address**. `HirType::slot_holds_buffer_pointer` is the one answer
+both this site and the load-cache seeding in `stmt/var_decl.rs` read.
 
 | Receiver type | Slot contains | GEP base |
 |---|---|---|
