@@ -38,12 +38,14 @@ pub(crate) mod write_effects;
 pub use concurrency::async_lowering;
 pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial, param_passing};
 pub use idioms::{array_idioms, upsert_idiom};
+pub(crate) use loops::for_of_range_end;
 pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
 pub use redundancy::{cse, dce};
 
 pub(crate) use memory::object_sharing;
 pub(crate) use memory::param_rc_convention;
 pub(crate) use memory::payload_binder_move;
+pub(crate) use memory::rebound_shared_params;
 pub(crate) use memory::result_alias;
 pub(crate) use memory::retention;
 pub use memory::{

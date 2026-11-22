@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A `Shared<T>` parameter the callee stores a new value into: the caller keeps
+// and releases what it passed, and the callee releases every value it stored —
+// at the next store, at its exit, or by handing the last one back.
+//
+// `Node::drop()` counts into the shared log, so the log reads every release:
+//   * a stored value left unreleased → the count stays short (exit 2 or 3)
+//   * the caller's value released by the callee → it is dropped early (exit 2)
+//     or twice (a strong-count underflow abort)
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn readNew(s : Shared<Node>, log : Shared<Log>) : i32 {
+    s = share new Node(9, log);
+    return s.v;
+}
+
+fn replaceTwice(s : Shared<Node>, log : Shared<Log>) : i32 {
+    s = share new Node(1, log);
+    s = share new Node(2, log);
+    return s.v;
+}
+
+fn handBack(s : Shared<Node>, log : Shared<Log>) : Shared<Node> {
+    s = share new Node(4, log);
+    return s;
+}
+
+fn scenario(log : Shared<Log>) : i32 {
+    let s : Shared<Node> = share new Node(5, log);
+    let a : i32 = readNew(s, log);
+    let b : i32 = replaceTwice(s, log);
+    let h : Shared<Node> = handBack(s, log);
+    // Nodes 9, 1 and 2 are released inside the callees; 4 lives in `h`, 5 in `s`.
+    if (log.n != 3) {
+        return -1;
+    }
+    return a + b + h.v + s.v;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let total : i32 = scenario(log);
+    if (total != 20) {
+        return 2;
+    }
+    if (log.n != 5) {
+        return 3;
+    }
+    return 0;
+}

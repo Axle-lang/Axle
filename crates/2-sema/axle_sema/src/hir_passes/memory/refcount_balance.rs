@@ -285,8 +285,10 @@ impl<'a> Walker<'a> {
                     }
                 }
             }
-            // A `Param` rebind, a `*p` store, and an `Error` lvalue carry no
-            // strong-refcount binding this pass balances.
+            // A `Shared<T>` parameter a rewritable body stores into is named by
+            // its entry binding ([`super::rebound_shared_params`]), so a `Param` store left
+            // here is of a body that pass leaves alone. A `*p` store and an
+            // `Error` lvalue carry no strong-refcount binding either.
             HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
         }
         pre

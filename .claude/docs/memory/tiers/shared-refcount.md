@@ -129,6 +129,34 @@ A `Shared` value passed as a plain **call argument** is a **borrow** and receive
 
 A **`return`** is the callee's other way of keeping one: the caller binds a call's result as a sole owner (`scope_exit_dec_due` reads a call as `SoleOwner`) and releases it, so a returned parameter or projection (`return s`, `return self.item`, `return cells[i]`) is inc'd at the `return` — explicit or the body's tail. A returned **local** is not: `drop_insertion` skips the scope-exit dec of a local the exit value reads, so its own count is the one that leaves. No compile-time check compares the counts: the ownership walk runs before either pass, and the `ALLOC_BALANCED` samples are what catch a pair that does not match.
 
+### A parameter the callee stores into
+
+A `Shared<T>` parameter the body stores into is read through an entry binding of its own. The parameter is the caller's count, lent: the callee raises none at entry and releases none at exit. A store `s = share new T(..)` puts a count the callee owns into that slot, and every rule that releases a strong count across a store is keyed by a local.
+
+So `rebound_shared_params` (the row of that name, after `ownership` and before `param_rc_convention`) writes the binding an author would, and retargets every read, store and closure capture of the parameter onto it:
+
+```axle
+fn readNew(s : Shared<Node>, log : Shared<Log>) : i32 {
+    // let mut s = s;            ← synthesised; refcount_balance raises the caller's object once
+    s = share new Node(9, log);  // drop_insertion releases the share this store displaces
+    return s.v;                  // and the stored node at the exit
+}
+```
+
+| Path through the body | What the binding releases |
+|---|---|
+| no store runs | the share it raised at entry, at the exit |
+| one store or more | each displaced count at its store (`shared_reclaim`), the last value at the exit |
+| `return s` | nothing: the returned local's count is the caller's |
+
+No drop flag is needed: the binding owns a count from its first statement on, whichever path stores. The cost is one increment and one decrement of the caller's object per call, paid only by a body that stores into a `Shared<T>` parameter.
+
+The binding's copy is a capture, so `param_rc_convention` keeps the parameter `Consumes` (below): a `Borrows` parameter sources no count operation, and codegen refuses one that does. A store the reclaim cannot prove owns its count (an arm aliasing through a call) leaves the displaced share unreleased, as it does for a local — the caller's object leaks, and is never released twice.
+
+A native, async, carried or unreached body (`HirFunction::is_rewritable_body`) is left alone, and keeps the stored count unreleased.
+
+**Guards:** `crates/2-sema/axle_sema/src/hir_passes/memory/rebound_shared_params/tests.rs` counts the operations per path and holds the `Consumes` convention; `tests/samples/compile_pass/memory/shared_parameter_reassigned_in_the_callee_releases_the_new_value.axle` and `tests/samples/compile_pass/memory/shared_parameter_reassigned_on_one_path_releases_the_new_value.axle` run every path and are held to allocation balance by the corpus.
+
 ### Per-parameter `Borrows` / `Consumes` convention
 
 Every strong-refcounted `Shared<T>` parameter carries a `rc_convention` stamp (`HirParameter.rc_convention`, a `ParamRcConvention`) computed by `hir_passes::param_rc_convention` — a checks-phase transform that runs after `ownership` and **before** `refcount_balance`, so the balancer can read it. The default is `Consumes`: the callee is assumed to co-own the argument, so every store-side inc is emitted and the caller passes an owned reference. A parameter is **downgraded** to `Borrows` only when *two* proofs both hold, making the callee's would-be inc-on-retain / dec-on-owning-path net-zero:
