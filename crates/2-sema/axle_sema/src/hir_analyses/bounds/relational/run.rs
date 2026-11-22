@@ -27,7 +27,7 @@ use super::graph::field_barrier::WriteFacts;
 use super::interproc::sealed_callees::{RecordedCallers, SealedCallees};
 use super::interproc::size_ctx::SizeCtx;
 use super::interproc::size_effect::{size_effects, SizeEffects};
-use super::interproc::whole_program::{self, Unit, UnitState};
+use super::interproc::whole_program::{SolveContext, Unit, UnitState};
 use super::invariant::class_invariant::publish_class_invariants;
 use super::invariant::{HelperPreconditions, InvEdge};
 use super::methods::MethodTable;
@@ -108,6 +108,14 @@ impl RelationalInputs {
         sources.units(program, tier)
     }
 
+    /// What every solve of a unit reads besides the unit.
+    fn solve_context(&self) -> SolveContext<'_> {
+        SolveContext {
+            helpers: &self.helpers,
+            table: &self.table,
+        }
+    }
+
     /// The whole-program states, or `None` in an open world.
     ///
     /// An entry precondition is discharged over the call sites this analysis
@@ -128,12 +136,7 @@ impl RelationalInputs {
             trace::wp_open_world();
             return None;
         }
-        Some(whole_program::refine(
-            units,
-            &self.helpers,
-            &self.table,
-            &sealed,
-        ))
+        Some(self.solve_context().refine(units, &sealed))
     }
 
     /// The whole-program greatest fixpoint — loop invariants and entry
@@ -151,7 +154,9 @@ impl RelationalInputs {
                 .zip(&solved)
                 .map(|(unit, state)| solve(unit, state))
                 .collect(),
-            None => whole_program::solve_each_alone(units, &self.helpers, &self.table, solve)
+            None => self
+                .solve_context()
+                .solve_each_alone(units, solve)
                 .unwrap_or_else(|| units.iter().map(|unit| solve(unit, &None)).collect()),
         }
     }
@@ -160,10 +165,9 @@ impl RelationalInputs {
     /// reconstructed from a precompiled generic body takes no part in the
     /// whole-program tier (see [`Tier`]).
     fn solve_local(&self, units: &mut [Unit]) -> Vec<HashSet<usize>> {
-        whole_program::solve_each_alone(units, &self.helpers, &self.table, |unit, state| {
-            solve(unit, state).elide
-        })
-        .unwrap_or_else(|| units.iter().map(|unit| solve(unit, &None).elide).collect())
+        self.solve_context()
+            .solve_each_alone(units, |unit, state| solve(unit, state).elide)
+            .unwrap_or_else(|| units.iter().map(|unit| solve(unit, &None).elide).collect())
     }
 }
 

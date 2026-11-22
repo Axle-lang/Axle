@@ -33,14 +33,21 @@
 //! confirmed is dropped, never assumed.
 //!
 //! Wiring only; each file holds one responsibility:
-//! - `fixpoint` — the greatest-fixpoint driver and the per-unit solve it runs;
+//! - `unit` — one function's prepared inputs, its seal state and its solution;
+//! - `assumed` — what one round assumes of each unit;
+//! - `candidate` — a guessed fact and whether a round re-establishes it;
+//! - `fixpoint` — the greatest-fixpoint driver over the candidate set;
 //! - `keys` — the canonical interface key layout a stored summary is written in;
 //! - `propose` — the cost filter that proposes the candidates worth trying;
 //! - `sites` — the recorded call sites and the facts every one of them proves.
 
+mod assumed;
+mod candidate;
 mod fixpoint;
 mod keys;
 mod propose;
 mod sites;
+mod unit;
 
-pub(crate) use fixpoint::{refine, solve_each_alone, Assumed, SealState, Unit, UnitState};
+pub(crate) use assumed::Assumed;
+pub(crate) use unit::{SealState, SolveContext, Unit, UnitSolution, UnitState};

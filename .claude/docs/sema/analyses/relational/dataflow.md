@@ -167,8 +167,7 @@ against it.
 ## The transfer
 
 `run_dataflow` (`dataflow/flow.rs`) runs the forward must-dataflow to a fixpoint.
-The kernel's `forward_dataflow_widened`, fed one `WidenedSolve` struct, owns the walk, the branch meet and the
-round iteration. `flow.rs` owns the per-node **transfer**, which is the analysis
+The kernel's `forward_dataflow_widened`, fed one `WidenedSolve` struct, owns the walk, the branch meet and the round iteration. `flow.rs` owns the per-node **transfer**, which is the analysis
 policy. The sibling `dataflow/mod.rs` only declares the modules:
 
 | Module | Owns |
@@ -176,6 +175,8 @@ policy. The sibling `dataflow/mod.rs` only declares the modules:
 | `flow.rs` | the transfer, the meet at merges, and the loop-header widening |
 | `units.rs` | which bodies are analysed, and what each may assume at entry (cost decisions) |
 | `nonneg.rs` | the non-negativity fixpoint (the lower bound the upper bound needs) |
+| `guarded_steps.rs` | the counted-loop increments the loop's own header keeps from wrapping, which let `nonneg.rs` keep a counter non-negative across `i += 1` |
+| `call_site_verdicts.rs` | what the solves proved at each call node, folded over every visit: a node keeps a verdict only when every path through it proved it |
 | `merge.rs` | the pinned merge and the in-state read, shared by the solve and its reader |
 | `read_solved.rs` | the single reader of a converged state |
 | `width_stamp.rs` | the width witness, projected onto the narrowing casts it justifies |
@@ -429,8 +430,8 @@ fact.
 The motivating shape is the sift-**child** `l = 2 * i + 1`, whose premise
 `i >= 0` comes back round the loop *from the child itself*. The transfer alone
 settles nothing. The cycle is closed by proposing `κ0 − i <= 0` as a loop
-invariant (`whole_program::propose`, which seeds the candidates from the bases of
-recognised quotients). Everywhere else the lower bound already has two sources,
+invariant (`Round::propose` in `whole_program/propose.rs`, which seeds the candidates
+from the bases of recognised quotients). Everywhere else the lower bound already has two sources,
 and a candidate that re-proves a known fact still costs a full fixpoint round.
 
 ## Merge strategies: `meet_states_closing`

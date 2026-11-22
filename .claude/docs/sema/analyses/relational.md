@@ -165,7 +165,7 @@ under `crates/2-sema/axle_sema/src/hir_analyses/bounds/` unless it starts with
 | `relational/container/positivity.rs` + `{positivity_discharge,positivity_local}.rs` | interprocedural `cap >= 1` (write path), gated on `is_private`; the caller-side and the local-definition halves of its discharge |
 | `relational/container/grow.rs` | grow-helper recognition + the capacity-doubling transfer |
 | `relational/container/grow_precondition.rs` | the `len <= newCap` discharge that transfer leaves behind |
-| `relational/container/{field_write,bare_term}.rs` | the one "which fields does this body rewrite?" walk, and the one bare-read → `Term` mapping, shared by the tiers above |
+| `relational/container/field_write.rs` | the one "which fields does this body rewrite?" walk, shared by the tiers above; a bare read becomes a term through `Term::named_by` / `Place::named_by` (`domain/terms.rs`) |
 
 ### `interproc/` and `fault/`
 
@@ -174,7 +174,7 @@ under `crates/2-sema/axle_sema/src/hir_analyses/bounds/` unless it starts with
 | `relational/interproc/interface.rs` | the interface term set and the canonical key layout every stored summary is written in |
 | `relational/interproc/sealed_callees.rs` | the gate for which functions' entry facts may be concluded from the recorded call sites |
 | `relational/interproc/size_ctx.rs` + `interproc/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size effects (`mod.rs` = the effect lattice and its `is_non_shrinking` gate, `derive.rs` = the per-callee derivation) |
-| `relational/interproc/whole_program.rs` + `whole_program/{fixpoint,keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together: the driver, the key layout, candidate proposal, call-site reading |
+| `relational/interproc/whole_program.rs` + `whole_program/{unit,assumed,candidate,fixpoint,keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together: one unit's solve, what a round assumes, the candidate, the driver, the key layout, candidate proposal, call-site reading |
 | `relational/interproc/accessor_stamp.rs` | recognises each container-accessor shape once and stamps it on `HirFunction::accessor` (`HirAccessor::{Length, BoundedRead, BoundedWrite}`), so the three consumers read a field instead of each walking every body |
 | `relational/fault/fault_summary.rs` | the general leading-fault-guard extraction |
 | `relational/fault/interproc_fault/{entry,call_site,receiver}.rs` | the interprocedural entry **facts** (one `Dbc` per function, the kernel `intersect` over its call sites), what one call site proves, and the length-read metadata |

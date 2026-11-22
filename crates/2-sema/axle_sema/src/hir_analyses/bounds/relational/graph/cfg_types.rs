@@ -42,7 +42,7 @@ pub(crate) struct ArgKeys {
     pub(crate) len: Option<u32>,
     /// The argument's value when it is an integer literal (seen through widening
     /// casts): a formal bound to it relates to any key as that key relates to κ0.
-    pub(crate) constant: Option<i128>,
+    pub(crate) literal: Option<i128>,
 }
 
 /// A resolved call recorded while its node's payload is assembled, before the

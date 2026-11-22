@@ -1,6 +1,6 @@
 //! Reading the solved state — what one unit yields to the passes downstream.
 //!
-//! The whole-program fixpoint (`whole_program::refine`) produces a converged
+//! The whole-program fixpoint (`SolveContext::refine`) produces a converged
 //! state per unit; nothing here re-solves anything. This module asks that state
 //! the questions the consumers need answered, once, in the single pass `run`
 //! already performs:
@@ -33,7 +33,7 @@ use crate::hir_analyses::relational;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::graph::cfg_types;
 use crate::hir_analyses::relational::interproc::interface;
-use crate::hir_analyses::relational::interproc::whole_program;
+use crate::hir_analyses::relational::interproc::whole_program::{self, UnitSolution};
 use crate::hir_analyses::relational::trace;
 
 /// Per call node, what the caller's converged state proves about the actuals,
@@ -58,7 +58,7 @@ pub(crate) const BRIDGED_INDEX_POSITION: usize = 1;
 /// A unit that did not converge yields nothing: no elision, and no interface
 /// fact for its call sites.
 pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitState) -> SolveOutcome {
-    let Some((entry, out)) = solved else {
+    let Some(UnitSolution { entry, out }) = solved else {
         trace::no_converge(unit.name.as_str());
         return SolveOutcome::default();
     };

@@ -23,7 +23,7 @@ use axle_sema_kernel::relational::{DiffKey, MaxBound};
 use super::interface;
 use super::size_effect::{LengthTable, SizeEffect, SizeEffects};
 use crate::hir_analyses::relational::domain::decompose::{
-    is_self, operand_affine, operand_term, place_of, GuardOutcome,
+    is_self, operand_affine, operand_term, GuardOutcome,
 };
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
@@ -130,7 +130,7 @@ impl<'a> SizeCtx<'a> {
         if !self.lengths.fids().contains(&fid) {
             return None;
         }
-        place_of(c.args.first()?)
+        Place::named_by(c.args.first()?)
     }
 
     /// The `ContainerSize` difference edges a guard `cond` (holding with truth
@@ -230,9 +230,10 @@ impl<'a> SizeCtx<'a> {
                 ArgKeys {
                     own: idx.and_then(|(t, _)| keys.intern(t)),
                     own_via_narrowing_peel: idx.is_some_and(|(_, peeled)| peeled),
-                    container_size: place_of(arg).and_then(|p| keys.intern(Term::ContainerSize(p))),
-                    len: place_of(arg).and_then(|p| keys.get(Term::Len(p))),
-                    constant: arg.peel_widening_int_casts().as_int_literal(),
+                    container_size: Place::named_by(arg)
+                        .and_then(|p| keys.intern(Term::ContainerSize(p))),
+                    len: Place::named_by(arg).and_then(|p| keys.get(Term::Len(p))),
+                    literal: arg.peel_widening_int_casts().as_int_literal(),
                 }
             })
             .collect();
@@ -262,7 +263,7 @@ impl<'a> SizeCtx<'a> {
         let spelling = if is_self(receiver, recv) {
             FieldSpelling::SelfRooted
         } else {
-            match place_of(receiver) {
+            match Place::named_by(receiver) {
                 Some(p) => FieldSpelling::Rooted(p),
                 None => return Vec::new(),
             }
@@ -326,7 +327,7 @@ impl<'a> SizeCtx<'a> {
         };
         let mut out = Vec::new();
         for (i, arg) in c.args.iter().enumerate() {
-            let Some(place) = place_of(arg) else {
+            let Some(place) = Place::named_by(arg) else {
                 continue;
             };
             let eff = match self.effects.effect(fid, i) {
