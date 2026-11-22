@@ -1,9 +1,9 @@
 //! The handover stamp read back off real front-end output, and the release the
 //! frame gives up because of it.
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirProgram, HirStmtKind,
 };
 
 use crate::tests;
@@ -29,22 +29,12 @@ fn handovers(program: &HirProgram, function: &str) -> Vec<Vec<ArgHandover>> {
 
 /// How many array releases `function`'s body carries.
 fn array_releases(program: &HirProgram, function: &str) -> usize {
-    struct Releases(usize);
-    impl HirVisit for Releases {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if matches!(
-                stmt.kind,
-                HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
-            ) {
-                self.0 += 1;
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let f = tests::user_fn(program, function);
-    let mut releases = Releases(0);
-    releases.visit_block(&f.body);
-    releases.0
+    tests::count_stmts(program, function, |kind| {
+        matches!(
+            kind,
+            HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
+        )
+    })
 }
 
 const SUM: &str = "fn sum(a : i32[]) : i32 {
@@ -504,24 +494,14 @@ fn start() : Future<i32> {
 /// Every statement of `function` that releases an owned object, a `dyn Trait`
 /// value or a raw allocation.
 fn object_releases(program: &HirProgram, function: &str) -> usize {
-    struct Releases(usize);
-    impl HirVisit for Releases {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if matches!(
-                stmt.kind,
-                HirStmtKind::Free(_)
-                    | HirStmtKind::DropOwnedObject { .. }
-                    | HirStmtKind::DropTraitObject { .. }
-            ) {
-                self.0 += 1;
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let f = tests::user_fn(program, function);
-    let mut releases = Releases(0);
-    releases.visit_block(&f.body);
-    releases.0
+    tests::count_stmts(program, function, |kind| {
+        matches!(
+            kind,
+            HirStmtKind::Free(_)
+                | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::DropTraitObject { .. }
+        )
+    })
 }
 
 const CELL: &str = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }

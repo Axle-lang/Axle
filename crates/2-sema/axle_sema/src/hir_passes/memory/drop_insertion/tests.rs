@@ -1270,7 +1270,7 @@ fn test_async_fn_confined_heap_alloc_registers_scope_exit_cleanup() {
 /// goes nowhere — so the site is refused at the allocation rather than read as
 /// handed on.
 #[test]
-fn test_sync_fn_escaping_heap_alloc_is_not_registered() {
+fn test_sync_fn_unaccounted_escaping_heap_alloc_is_refused() {
     let mut prog = bare_heap_alloc_program(AllocEscape::Escapes);
     let mut errors = Vec::new();
     run_analysed(&mut prog, &mut errors);

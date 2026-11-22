@@ -409,7 +409,6 @@ impl HirVisitMut for Retarget {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
     use axle_hir::HirProgram;
 
     use super::*;
@@ -429,40 +428,20 @@ mod tests {
 }
 ";
 
-    /// Counts the release statements of a body at any depth, whatever the type
-    /// released.
-    #[derive(Default)]
-    struct Releases {
-        count: usize,
-    }
-
-    impl HirVisit for Releases {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if matches!(
-                stmt.kind,
+    /// How many release statements the function `name` carries, whatever the
+    /// type released.
+    fn releases_in(program: &HirProgram, name: &str) -> usize {
+        tests::count_stmts(program, name, |kind| {
+            matches!(
+                kind,
                 HirStmtKind::FreeArray { .. }
                     | HirStmtKind::DropArray { .. }
                     | HirStmtKind::DropOwnedObject { .. }
                     | HirStmtKind::StackDtor { .. }
                     | HirStmtKind::DropTraitObject { .. }
                     | HirStmtKind::DropEnumPayload { .. }
-            ) {
-                self.count += 1;
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-
-    /// How many release statements the function `name` carries.
-    fn releases_in(program: &HirProgram, name: &str) -> usize {
-        let f = program
-            .functions
-            .iter()
-            .find(|f| f.name == name)
-            .expect("the fixture declares the function");
-        let mut releases = Releases::default();
-        releases.visit_block(&f.body);
-        releases.count
+            )
+        })
     }
 
     /// An `own` array parameter the body only reads is claimed by the callee and

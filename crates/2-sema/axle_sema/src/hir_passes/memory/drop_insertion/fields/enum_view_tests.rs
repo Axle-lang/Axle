@@ -5,8 +5,7 @@
 //! payload after the holder is gone: the view is read in place, the holder is a
 //! name that outlives the view, and nothing the function runs can release it.
 
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirProgram, HirStmtKind};
 
 use crate::tests;
 
@@ -29,31 +28,12 @@ fn valueOf(s : Slot) : i32 {
 }
 ";
 
-/// Counts the statements that release an enum payload at any depth.
-#[derive(Default)]
-struct PayloadReleases {
-    count: usize,
-}
-
-impl HirVisit for PayloadReleases {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::DropEnumPayload { .. }) {
-            self.count += 1;
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
 /// Whether the destructor of `Holder` releases the enum payload its field holds.
 fn destructor_releases_the_payload(program: &HirProgram) -> bool {
-    let destructor = program
-        .functions
-        .iter()
-        .find(|f| f.name == "Holder::__dtor")
-        .expect("the fixture's class has a destructor");
-    let mut releases = PayloadReleases::default();
-    releases.visit_block(&destructor.body);
-    releases.count > 0
+    let releases = tests::count_stmts(program, "Holder::__dtor", |kind| {
+        matches!(kind, HirStmtKind::DropEnumPayload { .. })
+    });
+    releases > 0
 }
 
 /// Compiles `HOLDER` followed by `user`, and answers [`destructor_releases_the_payload`].

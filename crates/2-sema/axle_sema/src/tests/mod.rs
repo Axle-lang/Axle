@@ -14,7 +14,7 @@
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirFunction, HirStmt, HirStmtKind};
+use axle_hir::{ArrayElementCleanup, HirFunction, HirStmt, HirStmtKind};
 
 use axle_lexer::tokenize;
 use axle_parser::parse;
@@ -73,6 +73,53 @@ pub(super) fn count_stmts(
     let mut count = Count { counted, n: 0 };
     visitor::walk_hir_block(&mut count, &f.body);
     count.n
+}
+
+/// A class whose constructor calls a method of its own, which only writes the
+/// receiver's fields: the call lends `self` and keeps no copy of it. The tests
+/// that ask what the constructor retains and where its allocation lives append
+/// their own entry code.
+pub(super) const SELF_CALLING_TABLE: &str = "class Table {
+    vals : i32[];
+    constructor(n : i32) {
+        self.vals = new i32[n as i64];
+        for (i of 0..n) { self.fill(i); }
+    }
+    fn fill(mut self, i : i32) : void { self.vals[i as i64] = i; }
+    pub fn at(self, i : i32) : i32 { return self.vals[i as i64]; }
+}
+";
+
+/// The `FreeArray` releases of one function's body, split by whether they walk
+/// the slots of the buffer they free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FreeArrays {
+    /// Releases whose `element_cleanup` releases each slot first.
+    pub walking: usize,
+    /// Releases that free the buffer alone.
+    pub bare: usize,
+}
+
+impl FreeArrays {
+    /// The releases of the user function `name`.
+    pub(super) fn of(program: &HirProgram, name: &str) -> Self {
+        let bare = count_stmts(program, name, |kind| {
+            matches!(
+                kind,
+                HirStmtKind::FreeArray {
+                    element_cleanup: ArrayElementCleanup::None,
+                    ..
+                }
+            )
+        });
+        let all = count_stmts(program, name, |kind| {
+            matches!(kind, HirStmtKind::FreeArray { .. })
+        });
+        Self {
+            walking: all - bare,
+            bare,
+        }
+    }
 }
 
 /// Deserialise the embedded stdlib metadata once per test run so

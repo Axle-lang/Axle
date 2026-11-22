@@ -1,10 +1,7 @@
 //! The appearance walk's rows, one case each: a candidate the walk clears and
 //! the neighbouring shape that disqualifies it.
 
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{ArrayElementCleanup, HirProgram, HirStmt, HirStmtKind};
-
-use crate::tests;
+use crate::tests::{self, FreeArrays};
 
 /// A producer whose result's slots the caller alone owns.
 const MK: &str = "class Node {
@@ -21,39 +18,6 @@ fn mk(base : i32) : Node[] {
 }
 ";
 
-/// The `FreeArray` statements of `main`, split by whether they walk the slots.
-#[derive(Default)]
-struct Releases {
-    walking: usize,
-    bare: usize,
-}
-
-impl HirVisit for Releases {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::FreeArray {
-            element_cleanup, ..
-        } = &stmt.kind
-        {
-            match element_cleanup {
-                ArrayElementCleanup::None => self.bare += 1,
-                _ => self.walking += 1,
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
-fn main_releases(program: &HirProgram) -> Releases {
-    let main = program
-        .functions
-        .iter()
-        .find(|f| f.name == "main")
-        .expect("the fixture declares main");
-    let mut releases = Releases::default();
-    releases.visit_block(&main.body);
-    releases
-}
-
 #[test]
 fn test_disqualify_rebinding_to_an_acquired_buffer_walks_both_generations() {
     let program = tests::analyze_code_uninlined(&format!(
@@ -64,7 +28,7 @@ fn test_disqualify_rebinding_to_an_acquired_buffer_walks_both_generations() {
 }}
 "
     ));
-    let releases = main_releases(&program);
+    let releases = FreeArrays::of(&program, "main");
     assert_eq!(releases.walking, 2);
     assert_eq!(releases.bare, 0);
 }
@@ -80,7 +44,7 @@ fn test_disqualify_rebinding_under_a_live_element_name_walks_nothing() {
 }}
 "
     ));
-    assert_eq!(main_releases(&program).walking, 0);
+    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
 }
 
 #[test]
@@ -94,19 +58,7 @@ fn test_disqualify_rebinding_to_a_borrowed_buffer_walks_nothing() {
 }}
 "
     ));
-    assert_eq!(main_releases(&program).walking, 0);
-}
-
-/// The `FreeArray` statements of the function named `name`.
-fn releases_of(program: &HirProgram, name: &str) -> Releases {
-    let f = program
-        .functions
-        .iter()
-        .find(|f| f.name == name)
-        .expect("the fixture declares the function");
-    let mut releases = Releases::default();
-    releases.visit_block(&f.body);
-    releases
+    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
 }
 
 #[test]
@@ -120,7 +72,7 @@ fn test_disqualify_second_name_of_a_rebound_array_walks_both_generations() {
 }}
 "
     ));
-    let releases = main_releases(&program);
+    let releases = FreeArrays::of(&program, "main");
     assert_eq!(
         releases.walking, 2,
         "each generation is walked by its own name"
@@ -140,7 +92,7 @@ fn main() : i32 {{
 }}
 "
     ));
-    assert_eq!(main_releases(&program).walking, 0);
+    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
 }
 
 #[test]
@@ -157,7 +109,7 @@ fn main() : i32 {{
 }}
 "
     ));
-    assert_eq!(releases_of(&program, "first").walking, 1);
+    assert_eq!(FreeArrays::of(&program, "first").walking, 1);
 }
 
 #[test]
@@ -174,5 +126,5 @@ fn main() : i32 {{
 }}
 "
     ));
-    assert_eq!(releases_of(&program, "shifted").walking, 0);
+    assert_eq!(FreeArrays::of(&program, "shifted").walking, 0);
 }

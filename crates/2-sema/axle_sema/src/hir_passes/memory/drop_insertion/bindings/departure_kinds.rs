@@ -222,7 +222,6 @@ mod tests {
         assert_eq!(kinds.recorded(LOCAL), RecordedDepartures::Several);
     }
 
-
     #[test]
     fn test_departure_kinds_a_local_passed_to_an_own_parameter_is_an_own_param() {
         let source = format!(

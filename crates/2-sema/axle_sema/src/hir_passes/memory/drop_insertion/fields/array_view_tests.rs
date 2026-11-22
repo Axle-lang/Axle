@@ -7,8 +7,7 @@
 //! the function, or that a store into the field may outlive, makes the field
 //! shared, and the displaced buffer is left alone.
 
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirProgram, HirStmtKind};
 
 use crate::tests;
 
@@ -24,38 +23,20 @@ const RING: &str = "class Ring {
 }
 ";
 
-/// Counts the array releases at any depth.
-#[derive(Default)]
-struct ArrayReleases {
-    count: usize,
-}
-
-impl HirVisit for ArrayReleases {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::FreeArray { .. }) {
-            self.count += 1;
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
-/// Whether `Ring.grow` releases the buffer its store displaces.
-fn grow_releases_the_displaced_buffer(program: &HirProgram) -> bool {
-    let grow = program
-        .functions
-        .iter()
-        .find(|f| f.name.ends_with("grow"))
-        .expect("the fixture declares grow");
-    let mut releases = ArrayReleases::default();
-    releases.visit_block(&grow.body);
-    releases.count > 0
+/// Whether the method `grow` (`Class.grow`) releases the buffer its store
+/// displaces.
+fn grow_releases_the_displaced_buffer(program: &HirProgram, grow: &str) -> bool {
+    let releases = tests::count_stmts(program, grow, |kind| {
+        matches!(kind, HirStmtKind::FreeArray { .. })
+    });
+    releases > 0
 }
 
 /// Compiles `RING` followed by `user`, and answers
 /// [`grow_releases_the_displaced_buffer`].
 fn displaced_buffer_is_released(user: &str) -> bool {
     let program = tests::analyze_code_uninlined(&format!("{RING}{user}"));
-    grow_releases_the_displaced_buffer(&program)
+    grow_releases_the_displaced_buffer(&program, "Ring.grow")
 }
 
 /// A view read by index and by length stays in the function, so the field
@@ -136,5 +117,5 @@ fn main() : i32 {{
 }}
 "
     ));
-    assert!(!grow_releases_the_displaced_buffer(&program));
+    assert!(!grow_releases_the_displaced_buffer(&program, "Bag.grow"));
 }

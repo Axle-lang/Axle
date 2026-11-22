@@ -1,7 +1,6 @@
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{ArrayElementCleanup, CallerElements, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{CallerElements, HirProgram};
 
-use crate::tests;
+use crate::tests::{self, FreeArrays};
 
 /// The element class every fixture shares.
 const ITEM: &str = "class Item {
@@ -18,42 +17,13 @@ fn total(own items : Item[]) : i32 {
 }
 ";
 
-fn function<'p>(program: &'p HirProgram, name: &str) -> &'p axle_hir::HirFunction {
-    program
-        .functions
-        .iter()
-        .find(|f| f.name == name)
-        .expect("the fixture declares the function")
-}
-
 fn caller_elements(program: &HirProgram, name: &str) -> CallerElements {
-    function(program, name).params[0].caller_elements
+    tests::user_fn(program, name).params[0].caller_elements
 }
 
-/// Counts the `FreeArray` statements of a body that walk their slots.
-#[derive(Default)]
-struct SlotWalks {
-    count: usize,
-}
-
-impl HirVisit for SlotWalks {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::FreeArray {
-            element_cleanup, ..
-        } = &stmt.kind
-        {
-            if !matches!(element_cleanup, ArrayElementCleanup::None) {
-                self.count += 1;
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
+/// How many `FreeArray` releases of `name` walk their slots.
 fn slot_walks(program: &HirProgram, name: &str) -> usize {
-    let mut walks = SlotWalks::default();
-    walks.visit_block(&function(program, name).body);
-    walks.count
+    FreeArrays::of(program, name).walking
 }
 
 #[test]

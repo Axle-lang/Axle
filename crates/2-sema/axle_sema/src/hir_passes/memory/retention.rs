@@ -63,7 +63,7 @@ mod tests {
 
     use axle_sema_kernel::ownership::decide::{KeptAt, Retention};
 
-    use crate::tests::{analyze_code, analyze_code_recovering};
+    use crate::tests::{analyze_code, analyze_code_recovering, SELF_CALLING_TABLE};
 
     use super::*;
 
@@ -145,24 +145,14 @@ fn main() : i32 { let g = new Gauge(1); return g.level; }
         assert_eq!(retention_of(&program, "Gauge"), Retention::Contained);
     }
 
-    const CALLS_ITS_OWN_METHOD: &str = "\
-class Table {
-    vals : i32[];
-    constructor(n : i32) {
-        self.vals = new i32[n as i64];
-        for (i of 0..n) { self.fill(i); }
-    }
-    fn fill(mut self, i : i32) : void { self.vals[i as i64] = i; }
-    pub fn at(self, i : i32) : i32 { return self.vals[i as i64]; }
-}
-fn main() : i32 { let t = new Table(4); return t.at(1) - 1; }
-";
-
     /// A constructor that calls a method of its own, which only writes the
     /// receiver's fields, keeps no copy of it: the call lends `self`.
     #[test]
     fn test_retention_ctor_calling_its_own_method_contained() {
-        let program = analyze_code(CALLS_ITS_OWN_METHOD).expect("the fixture compiles");
+        let program = analyze_code(&format!(
+            "{SELF_CALLING_TABLE}fn main() : i32 {{ let t = new Table(4); return t.at(1) - 1; }}"
+        ))
+        .expect("the fixture compiles");
         assert_eq!(retention_of(&program, "Table"), Retention::Contained);
     }
 

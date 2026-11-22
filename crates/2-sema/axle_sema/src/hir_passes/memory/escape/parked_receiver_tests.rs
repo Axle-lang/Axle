@@ -2,7 +2,7 @@
 //! through the constructor, however the result is used afterwards.
 
 use super::tests::{tiers, HEAP, STACK};
-use crate::tests::{analyze_code, user_fn};
+use crate::tests::{analyze_code, user_fn, SELF_CALLING_TABLE};
 
 /// The tier of every allocation in function `adopt` of `source`.
 fn adopt_tiers(source: &str) -> Vec<&'static str> {
@@ -83,17 +83,8 @@ fn test_escape_constructor_keeping_nothing_is_still_stack_promoted() {
     assert_eq!(adopt_tiers(KEEPS_NOTHING), vec![STACK]);
 }
 
-const CALLS_ITS_OWN_METHOD: &str = "\
-class Table {
-    vals : i32[];
-    constructor(n : i32) {
-        self.vals = new i32[n as i64];
-        for (i of 0..n) { self.fill(i); }
-    }
-    fn fill(mut self, i : i32) : void { self.vals[i as i64] = i; }
-    pub fn at(self, i : i32) : i32 { return self.vals[i as i64]; }
-}
-fn adopt(n : i32) : i32 { let t = new Table(n); return t.at(0); }
+/// The entry code that adopts a `Table` built by its constructor.
+const ADOPTS_A_TABLE: &str = "fn adopt(n : i32) : i32 { let t = new Table(n); return t.at(0); }
 fn main() : i32 { return adopt(2); }
 ";
 
@@ -101,7 +92,10 @@ fn main() : i32 { return adopt(2); }
 /// copy: the allocation stays where its frame releases it.
 #[test]
 fn test_escape_constructor_calling_its_own_method_is_stack_promoted() {
-    assert_eq!(adopt_tiers(CALLS_ITS_OWN_METHOD), vec![STACK]);
+    assert_eq!(
+        adopt_tiers(&format!("{SELF_CALLING_TABLE}{ADOPTS_A_TABLE}")),
+        vec![STACK]
+    );
 }
 
 const CALLS_A_FIELD_METHOD: &str = "\
