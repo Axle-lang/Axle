@@ -15,6 +15,14 @@ under **Breaking**.
 
 ### Breaking
 
+- **The end of `for (i of lo..hi)` is evaluated once, when the loop starts.** The start already
+  was, and so is a computed array iterable. `hi` used to be read again on every pass, so a call in
+  it ran each iteration (`for (i of 0..queue.size())`), and a body that shrank a variable or a
+  field `hi` reads shortened the loop. The trip count is now fixed at entry.
+
+  Migration: where the per-pass re-read was wanted, write the loop as
+  `let mut i = 0; while (i < queue.size()) { …; i = i + 1; }`.
+
 - **`E0511` is checked on every path.** A `Closeable` resource must be closed wherever its
   owner's life ends: each `return`, each `break` / `continue` that leaves the block declaring it,
   and the end of that block. A `close()` that only one branch reaches, or that sits inside a loop
@@ -60,6 +68,11 @@ under **Breaking**.
 
 ### Changed
 
+- **A buffer filled by a two-level loop nest is no longer zeroed first.**
+  `for (y of 0..H) { for (x of 0..W) { buf[y * W + x] = … } }` over a `new T[H * W]` (or
+  `buf[i]` through a `let i = y * W + x;`) writes every cell exactly once, so the allocation skips
+  its zero-fill, as it already did for a single fill loop.
+
 - **Appending to a growable buffer no longer checks its index.** The store
   `self.data[self.len] = v` behind `ArrayList.add`, and the same shape in a user class with a
   doubling grow helper, is proven in range on both sides and runs without a bounds check. The
@@ -68,11 +81,6 @@ under **Breaking**.
   one or two bounds checks each.
 
 - **An assignment before every `break` survives the loop.** A local assigned before each
-- **A buffer filled by a two-level loop nest is no longer zeroed first.**
-  `for (y of 0..H) { for (x of 0..W) { buf[y * W + x] = … } }` over a `new T[H * W]` (or
-  `buf[i]` through a `let i = y * W + x;`) writes every cell exactly once, so the allocation skips
-  its zero-fill, as it already did for a single fill loop.
-
   `break` of a `while (true)` or `for (;;)`, or in a `do … while` body before its test and its
   `break`, was refused with `E0010` when read after the loop, and a constructor field assigned the
   same way with `E0740`; both now compile.

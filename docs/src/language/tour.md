@@ -431,6 +431,8 @@ The `for … of` head iterates:
 
 `for (v of xs)` binds `v` to each element in turn. Over an array it is the same as `for (i of 0..xs.length) { let v = xs[i]; … }`.
 
+A range's end is evaluated once, when the loop starts. In `for (i of 0..next())` the call runs once, and a body that changes a variable the end reads does not change how many times the loop runs. To re-read a bound on every pass, use a `while` loop.
+
 A string is not iterable directly (**E0517**): index over a range instead, as in `for (i of 0..s.length) { … }`.
 
 `match` is a rich construct in its own right — literal, binding, range,

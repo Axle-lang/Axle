@@ -13,10 +13,15 @@
 //! for an iterable whose class speaks an iteration protocol
 //! ([`for_of_protocol`]): [`for_of_iteration`] writes it as the `while` loop an
 //! author would.
+//!
+//! The end of a `lo..hi` range is evaluated once at loop entry, as the start and
+//! a computed array iterable are: [`for_of_range_end`] binds it to a local when
+//! the body or the program could make a second evaluation answer differently.
 
 mod for_of_array;
 mod for_of_iteration;
 mod for_of_protocol;
+mod for_of_range_end;
 mod synthetic;
 
 use for_of_iteration::IterationSite;
@@ -177,7 +182,7 @@ pub(crate) fn for_of(
     // Lowered once, here, because the shape of what comes back decides
     // which loop this is. Lowering it a second time inside the range path
     // would double every diagnostic its subexpressions produce.
-    let iter_hir = expr::convert_expression(ctx, iterable);
+    let mut iter_hir = expr::convert_expression(ctx, iterable);
     if let ForPattern::Identifier(name) = pattern {
         if for_of_array::is_countable(&iter_hir.ty) {
             return for_of_array::desugar(ctx, name, iter_hir, body, vectorize_hint, span);
@@ -218,7 +223,10 @@ pub(crate) fn for_of(
         let body_hir = lower_body_same_scope(ctx, body);
         (hir_pattern, body_hir)
     });
-    HirStmt::new(
+    // Decided on the lowered body: whether the end can change under it is the
+    // question, and the body is what writes the names the end reads.
+    let end_bindings = for_of_range_end::bind_range_end_once(ctx, &mut iter_hir, &body_hir, span);
+    let loop_stmt = HirStmt::new(
         HirStmtKind::ForOf(axle_hir::HirForOfStmt {
             pattern: hir_pattern,
             iterable: iter_hir,
@@ -231,7 +239,14 @@ pub(crate) fn for_of(
             meta: HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
-    )
+    );
+    match end_bindings.is_empty() {
+        true => loop_stmt,
+        false => {
+            let stmts = end_bindings.into_iter().chain([loop_stmt]).collect();
+            HirStmt::new(HirStmtKind::Block(HirBlock::new(stmts, span)), span)
+        }
+    }
 }
 
 /// Record the integer range of a `for-of` induction variable when the

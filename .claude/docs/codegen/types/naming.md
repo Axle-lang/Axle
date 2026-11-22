@@ -102,7 +102,7 @@ All in `temporaries.rs`.
 | Built-in wrappers and receivers | `FUTURE_TYPE_NAME`, `SHARED_TYPE_NAME`, `WEAK_TYPE_NAME` (`"Future"`, `"Shared"`, `"Weak"`), `THREAD_TYPE_NAME` (`"Thread"`), `ASYNC_RECEIVER_NAME` (`"Async"`), `SPAWN_KEYWORD`, `AWAIT_KEYWORD` |
 | Async frame | `ASYNC_STATE_FIELD` (`"__state"`), `ASYNC_STATE_FIELD_INDEX` (`0`, read by frame synthesis, the state-store rewrite and the dispatch's `__state == k` read), `ASYNC_FRAME_PARAM_NAME` (`"__frame"`) |
 | Handle-class methods (`handles.rs`) | `THREAD_RUN_METHOD`, `THREAD_CREATE_METHOD`, `THREAD_JOIN_METHOD`, `TIMEOUT_METHOD`, `IS_ALIVE_METHOD`, `ASYNC_ALL_METHOD`, `HANDLE_RELEASE_METHOD` (`"__release"`), `HANDLE_RAW_INDEX_METHOD`, `CLOSEABLE_TRAIT_NAME` (`"Closeable"`), `CLOSEABLE_RELEASE_METHOD` (`"close"`) |
-| `for … of` (`iteration.rs`) | `ITERATOR_TRAIT_NAME`, `ITERABLE_TRAIT_NAME`, `HAS_NEXT_METHOD`, `NEXT_METHOD`, `NEXT_SLOT_METHOD`, `ELEMENT_AT_METHOD`, `SYNTHETIC_LOCAL_PREFIX` (`"$"`), `FOR_ARRAY_LOCAL`, `FOR_INDEX_LOCAL`, `FOR_ITERATOR_LOCAL`, `FOR_CURSOR_LOCAL`, `FOR_SLOT_LOCAL` |
+| `for … of` (`iteration.rs`) | `ITERATOR_TRAIT_NAME`, `ITERABLE_TRAIT_NAME`, `HAS_NEXT_METHOD`, `NEXT_METHOD`, `NEXT_SLOT_METHOD`, `ELEMENT_AT_METHOD`, `SYNTHETIC_LOCAL_PREFIX` (`"$"`), `FOR_ARRAY_LOCAL`, `FOR_INDEX_LOCAL`, `FOR_RANGE_END_LOCAL`, `FOR_RANGE_START_LOCAL`, `FOR_ITERATOR_LOCAL`, `FOR_CURSOR_LOCAL`, `FOR_SLOT_LOCAL` |
 
 The launch recogniser (`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/thread_call.rs`) keys on the stdlib class identity, not on `THREAD_TYPE_NAME`. `COMPILER_STATICS` lists the statics the compiler lowers itself (`Thread::run`, `Thread::create`, `Async::all`) so completion offers them beside the stdlib's own.
 

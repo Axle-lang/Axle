@@ -36,6 +36,8 @@ desugared into one from an array — and an iteration protocol reaches it as a
 `while`. Rejecting the rest at sema time gives the user a pointed diagnostic
 with the iterable's span instead of a spanless `CodegenError::Unsupported`.
 
+**The end of a written range is read once.** `hir_builder::stmt::loops::for_of_range_end` runs after the body is lowered. When `hi` is not a function of bindings (`HirExpr::is_function_of_bindings`), or reads a local or parameter the body writes, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. The start is bound first when it is not itself a function of bindings, so the two keep their written order. A literal, a constant, an unwritten name, arithmetic over those and the length of an array held in a name stay in place, because the bounds proofs and trip-count analyses read that shape.
+
 ## How does `for … of` iterate a class?
 
 A `for-of` over a class is lowered by two files under

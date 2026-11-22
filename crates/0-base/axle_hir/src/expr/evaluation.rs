@@ -1,6 +1,7 @@
 //! Whether an expression may be evaluated again, or in another position, without
 //! anyone being able to tell: `HirExpr::is_binding_place`,
-//! `HirExpr::is_repeatable_operand` and `HirArithBinary::can_trap`.
+//! `HirExpr::is_repeatable_operand`, `HirExpr::is_function_of_bindings` and
+//! `HirArithBinary::can_trap`.
 //!
 //! Pure and read-only, and read the *shape* accessors in
 //! [`super::predicates`] (`is_repeatable_operand` over
@@ -67,6 +68,34 @@ impl HirExpr {
 }
 
 impl HirExpr {
+    /// `true` for a value that changes only when a binding it names is written:
+    /// names, literals, arithmetic, plain integer width changes, the length of an
+    /// array held in a local or a parameter, and the byte length of a string.
+    ///
+    /// Unlike [`Self::is_repeatable_operand`] a division counts, since evaluating
+    /// it again traps exactly where the first evaluation did. A call, an index, a
+    /// field read and the length of an array held in a field are refused: the
+    /// program can change what they answer without writing any name the
+    /// expression mentions.
+    pub fn is_function_of_bindings(&self) -> bool {
+        if let HirExprKind::ArrayLen(len) = &self.kind {
+            return matches!(
+                len.receiver.kind,
+                HirExprKind::Local(_) | HirExprKind::Param(_)
+            );
+        }
+        if let HirExprKind::Cast(cast) = &self.kind {
+            return matches!(cast.kind, CastKind::IntWidening | CastKind::IntTruncation)
+                && cast.expr.is_function_of_bindings();
+        }
+        if let HirExprKind::Call(call) = &self.kind {
+            return call.target.is_string_byte_length()
+                && call.args.iter().all(HirExpr::is_function_of_bindings);
+        }
+        self.trivial_leaf_children()
+            .is_some_and(|children| children.into_iter().all(HirExpr::is_function_of_bindings))
+    }
+
     /// `true` for a value a splice may copy into several positions of the body
     /// it opens, or drop: a [`Self::is_pure_arith_leaf`] tree, or a
     /// [`Self::is_repeatable_operand`] one, which adds the plain integer width
@@ -344,6 +373,40 @@ mod tests {
         assert!(!clone.is_relocatable_operand());
         let impure_operand = builtin_call(fn_name::STRING_BYTE_LEN, clone);
         assert!(!impure_operand.is_relocatable_operand());
+    }
+
+    #[test]
+    fn test_is_function_of_bindings_accepts_arithmetic_a_division_and_an_array_length() {
+        let division = arith(ArithOp::Div, DivGuard::Checked, local(), local());
+        assert!(division.is_function_of_bindings());
+        let length = expr(HirExprKind::ArrayLen(crate::HirArrayLen {
+            receiver: Box::new(local()),
+            len_source: Default::default(),
+        }));
+        assert!(length.is_function_of_bindings());
+        let sum = arith(ArithOp::Add, DivGuard::Checked, length, local());
+        assert!(sum.is_function_of_bindings());
+    }
+
+    /// Reddens when a field chain's length counts as a function of bindings: the
+    /// body can reassign the field, or a call can, without writing any name the
+    /// length mentions, and the end would then be read again.
+    #[test]
+    fn test_is_function_of_bindings_refuses_the_length_of_an_array_held_in_a_field() {
+        let length = expr(HirExprKind::ArrayLen(crate::HirArrayLen {
+            receiver: Box::new(field_of(local())),
+            len_source: Default::default(),
+        }));
+        assert!(!length.is_function_of_bindings());
+    }
+
+    #[test]
+    fn test_is_function_of_bindings_refuses_a_call_and_a_field_read() {
+        let clone = builtin_call(axle_common::abi::fn_name::STRING_CLONE, local());
+        assert!(!clone.is_function_of_bindings());
+        assert!(!field_of(local()).is_function_of_bindings());
+        let sum = arith(ArithOp::Add, DivGuard::Checked, local(), clone);
+        assert!(!sum.is_function_of_bindings());
     }
 
     #[test]
