@@ -24,7 +24,7 @@
 //! descends into them as it does any other child: skipping them would leave an
 //! id-remap or a reference validation blind to a live subtree.
 
-use crate::expr::HirExpr;
+use crate::expr::{HirExpr, HirNewArray};
 
 /// The buffer a [`super::HirNewArray`] supersedes — present only where the
 /// surrounding malloc / copy / free really is one `realloc`.
@@ -55,6 +55,16 @@ pub struct HirReallocSource {
 
     /// Whether the copy's accesses were proven inside both buffers.
     pub copy_bounds: CopyBounds,
+}
+
+impl HirNewArray {
+    /// Whether this allocation stands for a growth copy whose accesses were not
+    /// proven inside both buffers, so a guard runs in front of the `realloc`.
+    pub fn guards_its_growth_copy(&self) -> bool {
+        self.supersedes
+            .as_ref()
+            .is_some_and(|source| source.copy_bounds == CopyBounds::Checked)
+    }
 }
 
 /// Whether the copy a `realloc` replaces was proven inside both buffers, or

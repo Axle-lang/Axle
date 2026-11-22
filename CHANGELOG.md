@@ -62,9 +62,12 @@ under **Breaking**.
 ### Added
 
 - **`axle build --emit=checks`.** Writes the bounds-check inventory: every
-  indexed access the program still guards, with its function, file and line,
-  and under each one the reasons the analyses gave for not proving it in range.
-  The header counts the accesses kept, proven and waived.
+  guard the program still pays for, with its function, file and line. Under
+  each indexed access are the reasons the analyses gave for not proving it in
+  range; the guards outside an indexed access (a growing buffer's copy, a bulk
+  copy, a loop's hoisted check, a word read or write) follow. The header counts
+  the accesses kept (and how many sit in loops), the other guards, and the
+  accesses proven and waived.
 
 ### Changed
 

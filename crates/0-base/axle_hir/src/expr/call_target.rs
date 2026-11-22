@@ -9,11 +9,14 @@
 
 use std::sync::OnceLock;
 
+use axle_common::word_access::WordGuard;
+
 use super::vector_op::VectorOp;
 use super::vector_shape::VectorShape;
 use super::{signedness, AccessBytes, HirExpr, HirExprKind};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 use crate::stamp::Stamped;
+use crate::tables::builtins::word_intrinsic;
 
 /// Which callable a `Call` resolves to.
 ///
@@ -134,6 +137,15 @@ impl HirCallTarget {
             return false;
         };
         string_clone_builtin() == Some(*id)
+    }
+
+    /// `true` when this call is a word-access builtin whose table row keeps its
+    /// bounds guard.
+    pub fn is_checked_word_access(&self) -> bool {
+        let HirCallTarget::Builtin(id) = self else {
+            return false;
+        };
+        word_intrinsic(*id).is_some_and(|word| word.access.guard == WordGuard::Checked)
     }
 
     /// `true` when this call is `__string_byte_len(..)`, the header read behind

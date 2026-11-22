@@ -74,8 +74,26 @@ writes nothing while none is live — which the CLI does around the analysis, th
 only phase that files (`EmitKind::reads_the_journal`).
 
 **The check inventory starts from the guards.** `--emit=checks` walks the
-bodies a binary contains (`HirProgram::indexed_accesses`, template bodies and
-unreached bodies left out) and prints every indexed access in two sections.
+bodies codegen emits and prints every guard the program keeps in two sections.
+The walk (`HirProgram::walk_emitted_bodies`, `crates/0-base/axle_hir/src/query/emitted_bodies.rs`)
+hands each node to `HirProgram::indexed_accesses` and `HirProgram::guard_sites`
+with a `BodyPosition` (the function and the loops around the node), and drops
+only template bodies. Unreached bodies are dropped earlier, by the pipeline
+(`UnreachedBodies::Dropped` for `EmitKind::Checks`).
+
+The text is written by `crates/6-tools/axle_cli/src/pipeline/checks.rs`, from
+four small types:
+
+| Type | Role |
+|---|---|
+| `Inventory` | one program's `HirProgram`, `SourceIndex` and `Verdicts`; renders the header, the two sections and every entry |
+| `EntryLine` | the parts of an entry line (position, span, kind word, HIR description), built from an `IndexedAccess` or a `GuardSite` |
+| `GuardWording` | the kind word and the "what it checks" line of each `GuardKind` |
+| `AccessFacts` | the length source and index sign printed under a kept access |
+
+An entry is placed through `SourceIndex::place_of` (`file:line`) and its text
+read back through `SourceIndex::written_at`; a span that points into no file
+yields `None` for both, and the entry falls back to `-` and the HIR form.
 
 | Part | Role |
 |---|---|

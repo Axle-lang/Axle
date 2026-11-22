@@ -4,9 +4,12 @@
 //!
 //! | Section | One entry per | Under the entry |
 //! |---|---|---|
-//! | `kept` | access that keeps its guard | the length source and index sign stamped on it, the refusals and the facts the journal filed for it |
-//! | `kept`, after the accesses | guard outside an indexed access (a `realloc` copy, a bulk copy, a loop precheck, a word access) | what it checks |
+//! | `kept` | access that keeps its guard | its length source, index sign and journal verdicts |
+//! | `kept`, after them | guard outside an indexed access | what it checks |
 //! | `proven` | access whose guard was dropped | the pass and the rule that dropped it |
+//!
+//! A guard outside an indexed access is a `realloc` copy, a bulk copy, a loop
+//! precheck or a word access.
 //!
 //! An entry line opens with the loops around the access (`[loop 2]`), because
 //! a guard costs once per iteration of every one of them, then the function,
@@ -21,173 +24,211 @@
 //! whose nodes carry no verdict says so, with the ids it searched for.
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
-use std::path::Path;
+use std::fmt::{self, Write as _};
 
 use axle_diagnostics::Span;
 use axle_hir::decision::{Decision, Outcome, Subject};
+use axle_hir::query::emitted_bodies::BodyPosition;
 use axle_hir::query::guard_sites::{GuardKind, GuardSite};
 use axle_hir::query::indexed_accesses::{AccessKind, IndexedAccess};
-use axle_hir::{
-    BoundsCheckPolicy, FunctionId, HirLenSource, HirNodeId, HirProgram, IndexSignedness,
-};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirLenSource, HirNodeId, HirProgram, IndexSignedness};
 use axle_sema::pretty;
 
 use crate::errors::SourceIndex;
 
-/// What the place of an access with no source position reads as.
+/// What the place of an entry with no source position reads as.
 const NO_PLACE: &str = "-";
 
-/// The inventory of `hir`, its verdicts read from `journal`, its accesses
+/// What an entry line names a function by when the program holds no such id.
+const UNKNOWN_FUNCTION: &str = "?";
+
+/// The inventory of `hir`, its verdicts read from `journal`, its entries
 /// placed through `sources`.
-pub(crate) fn render(hir: &HirProgram, journal: &[Decision], sources: &SourceIndex<'_>) -> String {
-    let accesses = hir.indexed_accesses(|e| pretty::pretty_expr(hir, e));
-    let guards = hir.guard_sites(|e| pretty::pretty_expr(hir, e));
-    let verdicts = Verdicts::of(journal);
-    let mut out = String::new();
-    let _ = writeln!(out, "{}", Tally::of(&accesses, &guards).header());
-    let _ = writeln!(out, "## kept");
-    for access in accesses.iter().filter(|a| is_kept(a)) {
-        let _ = writeln!(out, "{}", entry(hir, access, sources));
-        let _ = writeln!(out, "    {}", stamped_facts(access));
-        for line in verdicts.about(access) {
-            let _ = writeln!(out, "    {line}");
+pub(crate) fn inventory_of(
+    hir: &HirProgram,
+    journal: &[Decision],
+    sources: &SourceIndex<'_>,
+) -> String {
+    let inventory = Inventory {
+        hir,
+        sources,
+        verdicts: Verdicts::of(journal),
+    };
+    inventory.render()
+}
+
+/// One program's inventory and what its lines are written from.
+struct Inventory<'a> {
+    hir: &'a HirProgram,
+    sources: &'a SourceIndex<'a>,
+    verdicts: Verdicts,
+}
+
+impl Inventory<'_> {
+    fn render(&self) -> String {
+        let describe = |node: &HirExpr| pretty::pretty_expr(self.hir, node);
+        let accesses = self.hir.indexed_accesses(describe);
+        let guards = self.hir.guard_sites(describe);
+        let (kept, proven): (Vec<&IndexedAccess>, Vec<&IndexedAccess>) =
+            accesses.iter().partition(|access| access.keeps_its_guard());
+
+        let mut out = String::new();
+        let _ = writeln!(out, "{}", Tally::of(&accesses, &guards).header());
+        let _ = writeln!(out, "## kept");
+        for access in kept {
+            self.write_kept_access(&mut out, access);
+        }
+        for guard in &guards {
+            self.write_guard(&mut out, guard);
+        }
+        let _ = writeln!(out, "## proven");
+        for access in proven {
+            self.write_proven_access(&mut out, access);
+        }
+        out
+    }
+
+    /// A kept access: its line, what it carries, and every verdict filed for it.
+    fn write_kept_access(&self, out: &mut String, access: &IndexedAccess) {
+        let _ = writeln!(out, "{}", self.line(EntryLine::of_access(access)));
+        let _ = writeln!(out, "    {}", AccessFacts::of(access));
+        for verdict in self.verdicts.about(access) {
+            let _ = writeln!(out, "    {verdict}");
         }
     }
-    for guard in &guards {
-        let _ = writeln!(out, "{}", guard_entry(hir, guard, sources));
-        let _ = writeln!(out, "    {}", guard_reason(guard.kind));
+
+    /// A guard outside an indexed access: its line and what it checks.
+    fn write_guard(&self, out: &mut String, guard: &GuardSite) {
+        let wording = GuardWording::of(guard.kind);
+        let _ = writeln!(
+            out,
+            "{}",
+            self.line(EntryLine::of_guard(guard, wording.word))
+        );
+        let _ = writeln!(out, "    {}", wording.checks);
     }
-    let _ = writeln!(out, "## proven");
-    for access in accesses.iter().filter(|a| !is_kept(a)) {
-        let _ = writeln!(out, "{}", entry(hir, access, sources));
+
+    /// A proven access: its line and the pass and rule that dropped its guard.
+    fn write_proven_access(&self, out: &mut String, access: &IndexedAccess) {
+        let check = access.check;
+        let _ = writeln!(out, "{}", self.line(EntryLine::of_access(access)));
         let _ = writeln!(
             out,
             "    {:?} by {:?} ({:?})",
-            access.check.value, access.check.by, access.check.why
+            check.value, check.by, check.why
         );
     }
-    out
-}
 
-fn is_kept(access: &IndexedAccess) -> bool {
-    match access.check.value {
-        BoundsCheckPolicy::Checked => true,
-        BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
-    }
-}
-
-/// The entry line of one access.
-fn entry(hir: &HirProgram, access: &IndexedAccess, sources: &SourceIndex<'_>) -> String {
-    let kind = match access.kind {
-        AccessKind::Read => "read",
-        AccessKind::Store => "store",
-    };
-    EntryLine {
-        function: access.function,
-        span: access.span,
-        loop_depth: access.loop_depth,
-        kind,
-        description: &access.description,
-    }
-    .render(hir, sources)
-}
-
-/// The entry line of one guard outside an indexed access.
-fn guard_entry(hir: &HirProgram, guard: &GuardSite, sources: &SourceIndex<'_>) -> String {
-    let kind = match guard.kind {
-        GuardKind::ReallocCopy => "realloc-copy",
-        GuardKind::BulkCopy => "bulk-copy",
-        GuardKind::LoopPrecheck => "precheck",
-        GuardKind::WordAccess => "word",
-    };
-    EntryLine {
-        function: guard.function,
-        span: guard.span,
-        loop_depth: guard.loop_depth,
-        kind,
-        description: &guard.description,
-    }
-    .render(hir, sources)
-}
-
-/// What a guard outside an indexed access checks.
-fn guard_reason(kind: GuardKind) -> &'static str {
-    match kind {
-        GuardKind::ReallocCopy => "the copy a realloc replaced, checked against both buffers",
-        GuardKind::BulkCopy => "a bulk copy, checked once against both buffers",
-        GuardKind::LoopPrecheck => "the loop's accesses, checked once before it runs",
-        GuardKind::WordAccess => "a word read or write, checked against its buffer",
+    /// `[loop N] function place kind text`, the text being the source as
+    /// written, or the HIR form for a node with no source.
+    fn line(&self, entry: EntryLine<'_>) -> String {
+        let function = match self.hir.try_function(entry.at.function) {
+            Some(function) => function.name.as_str(),
+            None => UNKNOWN_FUNCTION,
+        };
+        let place = self
+            .sources
+            .place_of(entry.span)
+            .unwrap_or_else(|| NO_PLACE.to_string());
+        let text = self
+            .sources
+            .written_at(entry.span)
+            .unwrap_or_else(|| entry.description.to_string());
+        let loops = entry.at.loop_depth;
+        let kind = entry.kind;
+        format!("[loop {loops}] {function} {place} {kind} {text}")
     }
 }
 
 /// The parts every entry line is written from.
 struct EntryLine<'a> {
-    function: FunctionId,
+    at: BodyPosition,
     span: Span,
-    loop_depth: u32,
     kind: &'static str,
     description: &'a str,
 }
 
-impl EntryLine<'_> {
-    /// `[loop N] function place kind text`, the text being the source as
-    /// written, or the HIR form for a node with no source.
-    fn render(&self, hir: &HirProgram, sources: &SourceIndex<'_>) -> String {
-        let function = hir
-            .try_function(self.function)
-            .map_or("?", |f| f.name.as_str());
-        let written = match has_source(self.span) {
-            true => sources.excerpt(self.span),
-            false => None,
+impl<'a> EntryLine<'a> {
+    fn of_access(access: &'a IndexedAccess) -> EntryLine<'a> {
+        let kind = match access.kind {
+            AccessKind::Read => "read",
+            AccessKind::Store => "store",
         };
-        let text = written
-            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
-            .filter(|text| !text.is_empty())
-            .unwrap_or_else(|| self.description.to_string());
-        format!(
-            "[loop {}] {function} {} {} {text}",
-            self.loop_depth,
-            place(self.span, sources),
-            self.kind
-        )
+        EntryLine {
+            at: access.at,
+            span: access.span,
+            kind,
+            description: &access.description,
+        }
+    }
+
+    fn of_guard(guard: &'a GuardSite, kind: &'static str) -> EntryLine<'a> {
+        EntryLine {
+            at: guard.at,
+            span: guard.span,
+            kind,
+            description: &guard.description,
+        }
     }
 }
 
-/// Whether `span` points into a file the compilation read.
-fn has_source(span: Span) -> bool {
-    span.is_source() && !span.source().is_anonymous()
+/// How the inventory names a guard outside an indexed access.
+struct GuardWording {
+    /// The kind word on the entry line.
+    word: &'static str,
+    /// The line under it: what the guard checks.
+    checks: &'static str,
 }
 
-/// `file:line` of `span`, or [`NO_PLACE`] for a node with no source.
-fn place(span: Span, sources: &SourceIndex<'_>) -> String {
-    if !has_source(span) {
-        return NO_PLACE.to_string();
-    }
-    let (path, line) = sources.locate(span);
-    let file = Path::new(path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(path);
-    match line {
-        Some(line) => format!("{file}:{line}"),
-        None => file.to_string(),
+impl GuardWording {
+    fn of(kind: GuardKind) -> GuardWording {
+        match kind {
+            GuardKind::ReallocCopy => GuardWording {
+                word: "realloc-copy",
+                checks: "the copy a realloc replaced, checked against both buffers",
+            },
+            GuardKind::BulkCopy => GuardWording {
+                word: "bulk-copy",
+                checks: "a bulk copy, checked once against both buffers",
+            },
+            GuardKind::LoopPrecheck => GuardWording {
+                word: "precheck",
+                checks: "the loop's accesses, checked once before it runs",
+            },
+            GuardKind::WordAccess => GuardWording {
+                word: "word",
+                checks: "a word read or write, checked against its buffer",
+            },
+        }
     }
 }
 
-/// What the access itself carries: where the length comes from and whether
-/// the index is known non-negative — the two halves every proof starts from.
-fn stamped_facts(access: &IndexedAccess) -> String {
-    let length = match access.len_source {
-        HirLenSource::Const(n) => format!("constant {n}"),
-        HirLenSource::Header => "read from the header".to_string(),
-        HirLenSource::Unknown => "unknown".to_string(),
-    };
-    let index = match access.signedness {
-        IndexSignedness::KnownNonNeg => "proven non-negative",
-        IndexSignedness::Signed => "sign unknown",
-    };
-    format!("length {length}; index {index}")
+/// What an access itself carries: where the length comes from and whether the
+/// index is known non-negative, the two halves every proof starts from.
+struct AccessFacts {
+    length: String,
+    index: &'static str,
+}
+
+impl AccessFacts {
+    fn of(access: &IndexedAccess) -> AccessFacts {
+        let length = match access.len_source {
+            HirLenSource::Const(count) => format!("constant {count}"),
+            HirLenSource::Header => "read from the header".to_string(),
+            HirLenSource::Unknown => "unknown".to_string(),
+        };
+        let index = match access.signedness {
+            IndexSignedness::KnownNonNeg => "proven non-negative",
+            IndexSignedness::Signed => "sign unknown",
+        };
+        AccessFacts { length, index }
+    }
+}
+
+impl fmt::Display for AccessFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "length {}; index {}", self.length, self.index)
+    }
 }
 
 /// How many accesses each policy covers, how many kept guards run in a loop,
@@ -211,7 +252,7 @@ impl Tally {
             match access.check.value {
                 BoundsCheckPolicy::Checked => {
                     tally.kept += 1;
-                    tally.kept_in_loops += usize::from(access.loop_depth > 0);
+                    tally.kept_in_loops += usize::from(access.at.loop_depth > 0);
                 }
                 BoundsCheckPolicy::Elided => tally.proven += 1,
                 BoundsCheckPolicy::Waived => tally.waived += 1,
@@ -287,8 +328,8 @@ mod tests {
     use axle_diagnostics::SourceId;
     use axle_hir::decision::Blocker;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirType, LocalId, PassId,
-        Reason, Stamped,
+        builtins, CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirFunction,
+        HirIndexExpr, HirType, LocalId, PassId, Reason, Stamped,
     };
 
     use super::*;
@@ -374,7 +415,7 @@ mod tests {
             verdict(RECEIVER, refused),
             verdict(INDEX, known),
         ];
-        let text = render(&program(), &journal, &sources);
+        let text = inventory_of(&program(), &journal, &sources);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],
@@ -391,7 +432,7 @@ mod tests {
     #[test]
     fn test_render_places_a_proven_access_with_no_source_by_its_hir_form() {
         let sources = SourceIndex::single("bench.axle", SOURCE);
-        let text = render(&program(), &[], &sources);
+        let text = inventory_of(&program(), &[], &sources);
         let proven: Vec<&str> = text.lines().skip_while(|l| *l != "## proven").collect();
         assert!(proven[1].starts_with("[loop 0] g - read "), "{text}");
         assert_eq!(proven[2], "    Elided by Range (StaticRangeBelowLength)");
@@ -400,7 +441,7 @@ mod tests {
     #[test]
     fn test_render_names_the_nodes_it_searched_when_no_verdict_was_filed() {
         let sources = SourceIndex::single("bench.axle", SOURCE);
-        let text = render(&program(), &[], &sources);
+        let text = inventory_of(&program(), &[], &sources);
         assert_eq!(
             text.lines().nth(4),
             Some("    no verdict filed for nodes 5 (access), 3 (receiver), 4 (index)")
@@ -411,8 +452,6 @@ mod tests {
     /// read keeps a trap in the IR and must show among the kept guards.
     #[test]
     fn test_render_lists_a_guard_outside_an_indexed_access() {
-        use axle_hir::{builtins, CallEffect, HirCallExpr, HirCallTarget};
-
         let id = builtins::id_for("word_get_u16_le").expect("the word builtin is registered");
         let call = HirExpr::new(
             HirNodeId::new(KEPT),
@@ -433,7 +472,7 @@ mod tests {
             body,
             ..Default::default()
         });
-        let text = render(&program, &[], &SourceIndex::single("bench.axle", SOURCE));
+        let text = inventory_of(&program, &[], &SourceIndex::single("bench.axle", SOURCE));
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],

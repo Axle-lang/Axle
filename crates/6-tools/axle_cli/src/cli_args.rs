@@ -44,8 +44,9 @@ pub(crate) enum CliEmitKind {
     /// The decision journal — what sema concluded and *refused*, at every
     /// instrumented site, with the premise that was missing on each refusal.
     Decisions,
-    /// The bounds-check inventory — every indexed access that keeps its guard,
-    /// where it is written, and why each analysis refused to prove it.
+    /// The bounds-check inventory — every guard the program still pays for
+    /// (indexed accesses and the guards outside them), where it is written, and
+    /// why each analysis refused to prove it.
     Checks,
 }
 

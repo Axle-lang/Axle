@@ -343,9 +343,10 @@ guards the program still pays for. Each kept guard shows how many loops enclose
 it, what is known about the array's length and the index's sign, and why each
 analysis refused to prove it in range. The guards that are not an indexed access
 follow: the copy of a growing buffer, a bulk copy, a loop's hoisted check, a word
-read or write. The accesses whose guard was proven away
-follow, with the analysis and the rule that proved them. The header counts the
-accesses kept, proven and waived (`getUnchecked` / `setUnchecked`).
+read or write. The accesses whose guard was proven away follow, with the
+analysis and the rule that proved them. The header counts the accesses kept
+(and how many sit in loops), the other guards, and the accesses proven and
+waived (`getUnchecked` / `setUnchecked`).
 
 ```text
 # bounds checks — 16 kept (14 in loops), 0 other guards, 38 proven, 0 waived

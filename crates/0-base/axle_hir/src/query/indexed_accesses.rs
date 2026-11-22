@@ -1,5 +1,7 @@
 //! Every indexed access of a program and the bounds-guard policy sema left on
-//! it — the inventory `axle build --emit=checks` prints.
+//! it — the accesses half of the inventory `axle build --emit=checks` prints
+//! (the guards outside an indexed access are
+//! [`super::guard_sites`]'s).
 //!
 //! A read (`a[i]`) carries its policy on [`HirIndexExpr::check`]. A store
 //! (`a[i] = v`, `a[i] += v`, `a[i]++`) carries it on its [`HirLValue::Index`]
@@ -18,15 +20,15 @@
 
 use axle_diagnostics::Span;
 
+use super::emitted_bodies::{BodyInventory, BodyPosition};
 use crate::expr::{
     BoundsCheckPolicy, ExprWrite, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirLenSource,
     IndexSignedness,
 };
-use crate::ids::{FunctionId, HirNodeId};
+use crate::ids::HirNodeId;
 use crate::program::HirProgram;
 use crate::stamp::Stamped;
 use crate::stmt::HirStmt;
-use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 /// Whether an access loads an element or stores one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +42,9 @@ pub enum AccessKind {
 /// One indexed access and the guard policy stamped on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexedAccess {
-    /// The function whose body holds the access.
-    pub function: FunctionId,
+    /// The function and the loops around the access: zero loops runs once per
+    /// call, every level above multiplies.
+    pub at: BodyPosition,
     /// The access, or the store whose target it is.
     pub node: HirNodeId,
     /// The node of the indexed value.
@@ -58,9 +61,6 @@ pub struct IndexedAccess {
     pub len_source: HirLenSource,
     /// Whether the index was proven non-negative.
     pub signedness: IndexSignedness,
-    /// How many loops enclose the access in its function body: zero runs once
-    /// per call, every level above multiplies.
-    pub loop_depth: u32,
     /// What the caller's `describe` made of the node.
     pub description: String,
 }
@@ -71,6 +71,14 @@ impl IndexedAccess {
     pub fn nodes(&self) -> [HirNodeId; 3] {
         [self.node, self.receiver, self.index]
     }
+
+    /// Whether the access still traps on an index out of bounds.
+    pub fn keeps_its_guard(&self) -> bool {
+        match self.check.value {
+            BoundsCheckPolicy::Checked => true,
+            BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
+        }
+    }
 }
 
 impl HirProgram {
@@ -79,18 +87,12 @@ impl HirProgram {
     /// order. `describe` is asked once per access, about
     /// the access node or the store holding it.
     pub fn indexed_accesses(&self, describe: impl FnMut(&HirExpr) -> String) -> Vec<IndexedAccess> {
-        let mut collect = Collect {
-            function: FunctionId::new(0),
-            loop_depth: 0,
+        let mut inventory = AccessInventory {
             describe,
             found: Vec::new(),
         };
-        let emitted = self.functions.iter().filter(|f| !f.is_template_body);
-        for function in emitted {
-            collect.function = function.id;
-            collect.visit_function(function);
-        }
-        collect.found
+        self.walk_emitted_bodies(&mut inventory);
+        inventory.found
     }
 }
 
@@ -140,53 +142,44 @@ impl<'a> Parts<'a> {
     }
 }
 
-/// The walk behind [`HirProgram::indexed_accesses`].
-struct Collect<D> {
-    function: FunctionId,
-    loop_depth: u32,
+/// What [`HirProgram::indexed_accesses`] collects along the walk.
+struct AccessInventory<D> {
     describe: D,
     found: Vec<IndexedAccess>,
 }
 
-impl<D: FnMut(&HirExpr) -> String> Collect<D> {
-    fn note(&mut self, at: &HirExpr, kind: AccessKind, parts: Parts<'_>) {
-        let description = (self.describe)(at);
+impl<D: FnMut(&HirExpr) -> String> AccessInventory<D> {
+    fn note(&mut self, at: BodyPosition, access: &HirExpr, kind: AccessKind, parts: Parts<'_>) {
+        let description = (self.describe)(access);
         self.found.push(IndexedAccess {
-            function: self.function,
-            node: at.id,
+            at,
+            node: access.id,
             receiver: parts.receiver.id,
             index: parts.index.id,
-            span: at.span,
+            span: access.span,
             kind,
             check: parts.check,
             len_source: parts.len_source,
             signedness: parts.signedness,
-            loop_depth: self.loop_depth,
             description,
         });
     }
 }
 
-impl<D: FnMut(&HirExpr) -> String> HirVisit for Collect<D> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        let is_loop = u32::from(stmt.kind.as_loop().is_some());
-        self.loop_depth += is_loop;
-        walk_hir_stmt(self, stmt);
-        self.loop_depth -= is_loop;
-    }
+impl<D: FnMut(&HirExpr) -> String> BodyInventory for AccessInventory<D> {
+    fn at_stmt(&mut self, _: BodyPosition, _: &HirStmt) {}
 
-    fn visit_expr(&mut self, expr: &HirExpr) {
+    fn at_expr(&mut self, at: BodyPosition, expr: &HirExpr) {
         if let HirExprKind::Index(read) = &expr.kind {
-            self.note(expr, AccessKind::Read, Parts::of_read(read));
+            self.note(at, expr, AccessKind::Read, Parts::of_read(read));
         }
         let store = match expr.kind.write() {
             Some(ExprWrite::Place(target)) => Parts::of_store(target),
             Some(ExprWrite::AddrOf(_)) | None => None,
         };
         if let Some(parts) = store {
-            self.note(expr, AccessKind::Store, parts);
+            self.note(at, expr, AccessKind::Store, parts);
         }
-        walk_hir_expr(self, expr);
     }
 }
 
@@ -311,7 +304,7 @@ mod tests {
         let depths: Vec<u32> = program(body)
             .indexed_accesses(describe_node)
             .iter()
-            .map(|access| access.loop_depth)
+            .map(|access| access.at.loop_depth)
             .collect();
         assert_eq!(depths, vec![1, 0, 0], "the depth falls back after the loop");
     }

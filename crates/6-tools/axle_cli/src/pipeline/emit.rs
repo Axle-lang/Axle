@@ -76,9 +76,10 @@ pub enum EmitKind {
     /// output is built *during* [`compile_emit_unit`], not from the `HirProgram`
     /// the other arms read.
     Decisions,
-    /// The bounds-check inventory — every indexed access the analysed program
-    /// still guards, placed in the source, with the refusals the journal filed
-    /// for it. Reads the `HirProgram` *and* the journal, so it opens a recorder
+    /// The bounds-check inventory — every guard the analysed program still
+    /// pays for (indexed accesses, then the guards outside them: a `realloc`
+    /// copy, a bulk copy, a loop precheck, a word access), placed in the
+    /// source, with the refusals the journal filed for each access. Reads the `HirProgram` *and* the journal, so it opens a recorder
     /// like [`Self::Decisions`].
     Checks,
 }
@@ -387,7 +388,7 @@ pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
         // A refusal is what a pass concluded, and only the live recorder saw
         // it, so this reads the journal, not the `HirProgram`.
         EmitKind::Decisions => write_artifact(output, decisions::render(decisions)),
-        EmitKind::Checks => write_artifact(output, checks::render(hir, decisions, sources)),
+        EmitKind::Checks => write_artifact(output, checks::inventory_of(hir, decisions, sources)),
     }
 }
 

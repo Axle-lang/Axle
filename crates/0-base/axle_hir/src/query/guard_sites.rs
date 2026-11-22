@@ -6,22 +6,21 @@
 //!
 //! | Construct | Stamp that keeps the trap |
 //! |---|---|
-//! | a `realloc` standing for a growth copy (`HirNewArray::supersedes`) | [`CopyBounds::Checked`] |
+//! | a `realloc` standing for a growth copy | `CopyBounds::Checked` on `HirNewArray::supersedes` |
 //! | a bulk copy idiom (`HirStmtKind::ArrayCopy`) | [`BulkBounds::Checked`] |
 //! | a loop-bounds precheck (`bounds_prechecks` on a loop) | its presence: a precheck is a guard |
 //! | a word-access builtin | `WordGuard::Checked` on its table row |
 //!
-//! Only kept guards are listed. Read-only, over the bodies codegen emits.
+//! Only kept guards are listed. Read-only, over the bodies codegen emits
+//! ([`HirProgram::walk_emitted_bodies`]).
 
-use axle_common::word_access::WordGuard;
 use axle_diagnostics::Span;
 
-use crate::expr::{CopyBounds, HirCallTarget, HirExpr, HirExprKind};
-use crate::ids::{FunctionId, HirNodeId};
+use super::emitted_bodies::{BodyInventory, BodyPosition};
+use crate::expr::{HirExpr, HirExprKind};
+use crate::ids::HirNodeId;
 use crate::program::HirProgram;
-use crate::stmt::{BulkBounds, HirBoundsPrecheck, HirLoop, HirStmt, HirStmtKind};
-use crate::tables::builtins::word_intrinsic;
-use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use crate::stmt::{BulkBounds, HirStmt, HirStmtKind};
 
 /// Which construct carries a guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,16 +38,14 @@ pub enum GuardKind {
 /// One kept guard outside an indexed access.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardSite {
-    /// The function whose body holds the guard.
-    pub function: FunctionId,
+    /// The function and the loops around the guarded construct.
+    pub at: BodyPosition,
     /// The node the caller's description is of.
     pub node: HirNodeId,
     /// Where the guarded construct is written.
     pub span: Span,
     /// Which construct it is.
     pub kind: GuardKind,
-    /// How many loops enclose the construct in its function body.
-    pub loop_depth: u32,
     /// What the caller's `describe` made of the node.
     pub description: String,
 }
@@ -57,98 +54,62 @@ impl HirProgram {
     /// Every kept guard outside an indexed access, in function order and,
     /// within a body, in walk order. `describe` is asked once per guard.
     pub fn guard_sites(&self, describe: impl FnMut(&HirExpr) -> String) -> Vec<GuardSite> {
-        let mut collect = Collect {
-            function: FunctionId::new(0),
-            loop_depth: 0,
+        let mut inventory = GuardInventory {
             describe,
             found: Vec::new(),
         };
-        let emitted = self.functions.iter().filter(|f| !f.is_template_body);
-        for function in emitted {
-            collect.function = function.id;
-            collect.visit_function(function);
-        }
-        collect.found
+        self.walk_emitted_bodies(&mut inventory);
+        inventory.found
     }
 }
 
-/// The walk behind [`HirProgram::guard_sites`].
-struct Collect<D> {
-    function: FunctionId,
-    loop_depth: u32,
+/// What [`HirProgram::guard_sites`] collects along the walk.
+struct GuardInventory<D> {
     describe: D,
     found: Vec<GuardSite>,
 }
 
-impl<D: FnMut(&HirExpr) -> String> Collect<D> {
-    fn note(&mut self, about: &HirExpr, span: Span, kind: GuardKind) {
+impl<D: FnMut(&HirExpr) -> String> GuardInventory<D> {
+    fn note(&mut self, at: BodyPosition, about: &HirExpr, span: Span, kind: GuardKind) {
         let description = (self.describe)(about);
         self.found.push(GuardSite {
-            function: self.function,
+            at,
             node: about.id,
             span,
             kind,
-            loop_depth: self.loop_depth,
             description,
         });
     }
-
-    fn note_prechecks(&mut self, prechecks: &[HirBoundsPrecheck], span: Span) {
-        for precheck in prechecks {
-            self.note(&precheck.receiver, span, GuardKind::LoopPrecheck);
-        }
-    }
 }
 
-impl<D: FnMut(&HirExpr) -> String> HirVisit for Collect<D> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
+impl<D: FnMut(&HirExpr) -> String> BodyInventory for GuardInventory<D> {
+    fn at_stmt(&mut self, at: BodyPosition, stmt: &HirStmt) {
         if let HirStmtKind::ArrayCopy(copy) = &stmt.kind {
             match copy.bounds {
-                BulkBounds::Checked { .. } => self.note(&copy.dst, stmt.span, GuardKind::BulkCopy),
+                BulkBounds::Checked { .. } => {
+                    self.note(at, &copy.dst, stmt.span, GuardKind::BulkCopy);
+                }
                 BulkBounds::Proven => {}
             }
         }
-        let is_loop = match stmt.kind.as_loop() {
-            Some(HirLoop::ForOf(l)) => {
-                self.note_prechecks(&l.bounds_prechecks, stmt.span);
-                1
+        if let Some(looping) = stmt.kind.as_loop() {
+            for precheck in looping.bounds_prechecks() {
+                self.note(at, &precheck.receiver, stmt.span, GuardKind::LoopPrecheck);
             }
-            Some(HirLoop::While(l)) => {
-                self.note_prechecks(&l.bounds_prechecks, stmt.span);
-                1
-            }
-            Some(HirLoop::For(l)) => {
-                self.note_prechecks(&l.bounds_prechecks, stmt.span);
-                1
-            }
-            Some(HirLoop::DoWhile(_)) => 1,
-            None => 0,
-        };
-        self.loop_depth += is_loop;
-        walk_hir_stmt(self, stmt);
-        self.loop_depth -= is_loop;
+        }
     }
 
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::NewArray(m) = &expr.kind {
-            let checked_copy = m
-                .supersedes
-                .as_ref()
-                .is_some_and(|source| source.copy_bounds == CopyBounds::Checked);
-            if checked_copy {
-                self.note(expr, expr.span, GuardKind::ReallocCopy);
+    fn at_expr(&mut self, at: BodyPosition, expr: &HirExpr) {
+        if let HirExprKind::NewArray(allocation) = &expr.kind {
+            if allocation.guards_its_growth_copy() {
+                self.note(at, expr, expr.span, GuardKind::ReallocCopy);
             }
         }
         if let HirExprKind::Call(call) = &expr.kind {
-            if let HirCallTarget::Builtin(id) = &call.target {
-                let checked_word =
-                    word_intrinsic(*id).is_some_and(|word| word.access.guard == WordGuard::Checked);
-                if checked_word {
-                    self.note(expr, expr.span, GuardKind::WordAccess);
-                }
+            if call.target.is_checked_word_access() {
+                self.note(at, expr, expr.span, GuardKind::WordAccess);
             }
         }
-        walk_hir_expr(self, expr);
     }
 }
 
@@ -156,7 +117,7 @@ impl<D: FnMut(&HirExpr) -> String> HirVisit for Collect<D> {
 mod tests {
     use super::*;
     use crate::tables::builtins::id_for;
-    use crate::{CallEffect, HirBlock, HirCallExpr, HirFunction, HirType};
+    use crate::{CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirType};
 
     const CHECKED_WORD: &str = "word_get_u16_le";
     const UNCHECKED_WORD: &str = "word_get_u16_le_unchecked";
