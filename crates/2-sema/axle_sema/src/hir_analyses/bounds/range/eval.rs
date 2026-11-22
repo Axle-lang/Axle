@@ -114,32 +114,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 
         HirExprKind::Cast(c) => {
             let v = eval(ctx, env, &mut c.expr, mode);
-            match c.kind {
-                // A widening keeps the integer value exactly.
-                CastKind::IntWidening => v,
-                // Past a checked narrowing the value is one the target holds (every
-                // other value took the trap). It is also still whatever the operand
-                // was — the meet of the two, not the target's window alone, or
-                // `narrowChecked<i8>(x)` on `x ∈ [0, 5]` would lose the non-negativity.
-                CastKind::CheckedIntNarrowing => match int_type_range(&c.to) {
-                    Some(window) => v.meet(window),
-                    None => v,
-                },
-                // A truncation keeps the value **iff** the operand's range already
-                // fits the narrower target — `(seed % 20000) as i32` stays
-                // `[0,19999]`; otherwise ⊤. The same premise is the witness codegen
-                // needs for `nsw`, so it is stamped here rather than re-derived.
-                CastKind::IntTruncation => {
-                    if mode.stamps() {
-                        carry::narrowing_fit(c, v, self_ty_range);
-                    }
-                    fit_or_top(v, self_ty_range)
-                }
-                // Every other cast (float, reinterpret, up/downcast, enum-to-int, …)
-                // can change the integer value, so it is unknown. `_` is the sound
-                // default: any cast kind added later reads as ⊤, never a wrong range.
-                _ => Interval::top(),
+            // The operand fitting the narrower target is also the witness codegen
+            // needs for `nsw`, so it is stamped here rather than re-derived.
+            if mode.stamps() && matches!(c.kind, CastKind::IntTruncation) {
+                carry::narrowing_fit(c, v, self_ty_range);
             }
+            transfers::int_cast(c, v)
         }
 
         HirExprKind::Assign(a) => {

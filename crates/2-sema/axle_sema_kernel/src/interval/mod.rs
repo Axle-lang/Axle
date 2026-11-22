@@ -361,7 +361,10 @@ fn all_ones_cover(v: i128) -> i128 {
 
 mod bitwise;
 mod cell;
+mod convert;
 mod transfers;
+
+pub use convert::{IntConversion, OutOfRange};
 
 #[cfg(test)]
 mod soundness_tests;

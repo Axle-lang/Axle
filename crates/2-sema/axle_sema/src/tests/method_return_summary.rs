@@ -13,7 +13,7 @@ use axle_sema_kernel::interval::Interval;
 use super::{analyze_code, user_fn};
 
 /// Every index guard of the named function, in source order.
-fn index_guards(program: &HirProgram, function: &str) -> Vec<BoundsCheckPolicy> {
+pub(super) fn index_guards(program: &HirProgram, function: &str) -> Vec<BoundsCheckPolicy> {
     #[derive(Default)]
     struct Guards(Vec<BoundsCheckPolicy>);
     impl HirVisit for Guards {

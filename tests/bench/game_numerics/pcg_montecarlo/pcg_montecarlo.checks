@@ -1,13 +1,8 @@
-# bounds checks — 1 kept (1 in loops), 6 proven, 0 waived
+# bounds checks — 0 kept (0 in loops), 7 proven, 0 waived
 ## kept
-[loop 1] main pcg_montecarlo.axle:63 store hist[bucket] = hist[bucket] + 1
-    length constant 6; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 6
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 6)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: bounds_redundancy NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): no dominating access on this array guards the same index variable
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k6 shift=None off=0 bound=Key(1) upper=false lower=false
 ## proven
+[loop 1] main pcg_montecarlo.axle:63 store hist[bucket] = hist[bucket] + 1
+    Elided by Range (StaticRangeBelowLength)
 [loop 0] main pcg_montecarlo.axle:68 read hist[0]
     Elided by Range (StaticRangeBelowLength)
 [loop 0] main pcg_montecarlo.axle:68 read hist[1]

@@ -39,13 +39,14 @@ use std::collections::HashSet;
 
 use axle_common::IntKind;
 use axle_hir::{
-    ArithOp, BitOp, CastKind, HirExpr, HirExprKind, HirLValue, IncDecOp, LocalId, ParamId, UnaryOp,
+    ArithOp, BitOp, HirExpr, HirExprKind, HirLValue, IncDecOp, LocalId, ParamId, UnaryOp,
 };
 use axle_sema_kernel::induction::{LevelId, Poly, Recurrence};
 
 use super::counted::CountedShape;
 use super::cursor::{BodyLocals, CursorStep};
 use crate::int::const_eval::const_int;
+use crate::int::transfers::cast_keeps_value;
 
 /// An opaque invariant value an index reads.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -160,9 +161,9 @@ impl View<'_, '_, '_> {
                 widths.push(e.ty.int_kind()?);
                 self.walk(&u.operand, widths)?.scale(-1)?
             }
-            HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening) => {
-                self.walk(&c.expr, widths)?
-            }
+            // Seen through only while the integer stays the same number: a signed
+            // source widened to an unsigned type moves its negatives.
+            HirExprKind::Cast(c) if cast_keeps_value(c) => self.walk(&c.expr, widths)?,
             _ => return None,
         };
         Some(value)

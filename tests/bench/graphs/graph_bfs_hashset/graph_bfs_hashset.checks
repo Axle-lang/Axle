@@ -3,7 +3,7 @@
 [loop 1] main graph_bfs_hashset.axle:64 store adj[slot] = v as i32
     length constant 3000000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 3000000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 3000000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -4294967296, hi: 4294967294 } is not contained in [0, 3000000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k7 shift=None off=0 bound=Key(8) upper=false lower=false
 [loop 1] main graph_bfs_hashset.axle:84 read off[node]
@@ -21,7 +21,7 @@
 [loop 2] main graph_bfs_hashset.axle:88 read adj[k]
     length constant 3000000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 3000000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 3000000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483646 } is not contained in [0, 3000000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #9 idx=k20 shift=None off=0 bound=Key(8) upper=false lower=false
 [loop 1] HashSet<i64>.nextSlot - read self.field#0[local#0]

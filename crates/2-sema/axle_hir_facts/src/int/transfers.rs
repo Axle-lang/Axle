@@ -43,9 +43,9 @@
 //!   that excludes the value it bounds is not a wider bound — it is a licence to
 //!   elide a guard the value needs.
 
-use axle_hir::{ArithOp, BitOp, HirBitBinary};
+use axle_hir::{ArithOp, BitOp, CastKind, HirBitBinary, HirCastExpr};
 
-use axle_sema_kernel::interval::Interval;
+use axle_sema_kernel::interval::{IntConversion, Interval, OutOfRange};
 
 use crate::int::ty_range::fit_or_top;
 
@@ -108,6 +108,56 @@ pub fn bit_binary(
         // `ushr_by` refuses an operand that is not provably non-negative.
         BitOp::Shr => l.shr_by(shift_count),
         BitOp::Ushr => l.ushr_by(shift_count),
+    }
+}
+
+/// The interval of a cast, given its operand's interval.
+///
+/// An integer-to-integer conversion is read at the kinds of the two types, not
+/// at the spelling of the cast kind: the machine sign-extends from a signed
+/// source, zero-extends from an unsigned one, truncates by keeping the low
+/// bits and reinterprets an equal width, so a "widening" of a signed value to
+/// an unsigned type moves its negatives to the top of the target. Only a
+/// checked narrowing traps on a value the target cannot hold. Every cast that
+/// is not between two integer types says nothing about the value.
+pub fn int_cast(c: &HirCastExpr, operand: Interval) -> Interval {
+    let out_of_range = match c.kind {
+        CastKind::CheckedIntNarrowing => OutOfRange::Traps,
+        CastKind::IntWidening | CastKind::IntTruncation | CastKind::Reinterpret => {
+            OutOfRange::Wraps
+        }
+        CastKind::IntToFloat
+        | CastKind::FloatToInt
+        | CastKind::FloatWidening
+        | CastKind::FloatTruncation
+        | CastKind::Upcast
+        | CastKind::Downcast
+        | CastKind::EnumToInt
+        | CastKind::NullableWrap
+        | CastKind::PtrToFn
+        | CastKind::NullableUnwrap
+        | CastKind::SharedArrayPayload
+        | CastKind::SharedPayload => return Interval::top(),
+    };
+    match (c.expr.ty.int_kind(), c.to.int_kind()) {
+        (Some(from), Some(to)) => operand.converted(IntConversion {
+            from,
+            to,
+            out_of_range,
+        }),
+        (None, _) | (_, None) => Interval::top(),
+    }
+}
+
+/// Whether a cast is an integer widening that keeps every value of its
+/// operand's type as the same number — `i32 → i64` does, `i32 → u64` does not
+/// (a negative source reads as a large unsigned one). The premise a walk that
+/// sees through a widening must check before it does.
+pub fn cast_keeps_value(c: &HirCastExpr) -> bool {
+    let widening = matches!(c.kind, CastKind::IntWidening);
+    match (c.expr.ty.int_kind(), c.to.int_kind()) {
+        (Some(from), Some(to)) => widening && from.fits_in(to),
+        (None, _) | (_, None) => false,
     }
 }
 

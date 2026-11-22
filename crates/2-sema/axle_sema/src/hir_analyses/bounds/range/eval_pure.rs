@@ -19,10 +19,10 @@
 //! reasoning — over-approximating the *math* value is not over-approximating the
 //! *concrete* one, because Axle integers wrap.
 
-use axle_hir::{CastKind, HirExpr, HirExprKind};
+use axle_hir::{HirExpr, HirExprKind};
 
 use axle_hir_facts::int::transfers;
-use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
+use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::range::env::{env_get, Env};
@@ -49,19 +49,7 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
         }
         HirExprKind::Cast(c) => {
             let v = eval_pure(ctx, env, &c.expr);
-            match c.kind {
-                // A widening keeps the integer value exactly.
-                CastKind::IntWidening => v,
-                // Past a checked narrowing the value is one the target holds.
-                CastKind::CheckedIntNarrowing => match int_type_range(&c.to) {
-                    Some(window) => v.meet(window),
-                    None => v,
-                },
-                // A truncation keeps the value only while it fits the target.
-                CastKind::IntTruncation => fit_or_top(v, self_ty_range),
-                // Every other cast can change the integer value.
-                _ => Interval::top(),
-            }
+            transfers::int_cast(c, v)
         }
         _ => Interval::top(),
     }
@@ -74,8 +62,9 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, ArraySize, BitOp, HirArithBinary, HirBitBinary, HirCastExpr, HirExprKind,
-        HirIndexExpr, HirLenSource, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness,
+        ArithOp, ArraySize, BitOp, CastKind, HirArithBinary, HirBitBinary, HirCastExpr,
+        HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirType, LocalId, ParamId,
+        ScalarSignedness,
     };
 
     use super::*;
@@ -336,13 +325,38 @@ mod tests {
     }
 
     /// The declining half, which is what keeps the evaluator sound: an operand
-    /// that does not fit the target's window reads ⊤, never a passed-through
-    /// value the register does not hold.
+    /// that does not fit the target's window reads the target's window, never a
+    /// passed-through value the register does not hold.
     #[test]
-    fn test_eval_pure_int_truncation_cast_not_fitting_the_target_is_top() {
+    fn test_eval_pure_int_truncation_cast_not_fitting_the_target_is_its_window() {
         let e = env_with(0, Interval::range(0, 300));
         let cast = truncation(HirType::U8, 0);
-        assert_eq!(eval_pure(&ctx(), &e, &cast), Interval::top());
+        assert_eq!(
+            eval_pure(&ctx(), &e, &cast),
+            Interval::range(0, i128::from(u8::MAX))
+        );
+    }
+
+    /// A signed value widened to an unsigned type is sign-extended, so a
+    /// possibly-negative operand does not keep its interval.
+    #[test]
+    fn test_eval_pure_signed_to_unsigned_widening_of_a_negative_is_not_preserved() {
+        let e = env_with(0, Interval::range(-1, 5));
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::U64,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(typed_local(HirType::I32, 0)),
+                to: HirType::U64,
+                kind: CastKind::IntWidening,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        );
+        let iv = eval_pure(&ctx(), &e, &cast);
+        assert!(!iv.le(Interval::range(-1, 5)));
+        assert!(Interval::constant(i128::from(u64::MAX)).le(iv));
     }
 
     /// `x & 3` over an unknown `x` is `[0, 3]` — the mask transfer, the shape a

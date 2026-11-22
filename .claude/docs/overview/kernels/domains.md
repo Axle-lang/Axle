@@ -46,6 +46,24 @@ side", which is sound (a superset of the concrete set).
 | `widen_thresholds(new, ladder)` | precise widening: snap to tightest ladder threshold |
 | `fit_in(kind)` | `self` when it wholly fits the window of `kind`, ⊤ otherwise (never a wrapped, tighter bound) |
 
+### Integer conversion
+
+`converted(IntConversion { from, to, out_of_range })` is the one door for an
+integer cast. The machine's conversion is "the value modulo `2^bits`, read in
+the target window" for a widening, a truncation and a same-width reinterpret
+alike, so the door keys on the two `IntKind`s and never on the cast's name.
+
+| Case | Answer |
+|---|---|
+| operand (met with the `from` window) fits `to` | unchanged — `[0, 15]` from `u32` to `i32` stays `[0, 15]` |
+| `OutOfRange::Traps` | the meet with the `to` window: a value it cannot hold never gets past the trap |
+| `OutOfRange::Wraps`, operand inside one lap of `2^bits` | the exact wrapped image — `[-3, -1]` `i8` → `u8` is `[253, 255]` |
+| `OutOfRange::Wraps` otherwise | the whole `to` window: sound, and tighter than ⊤ |
+
+A signed operand reaching below zero converted to an unsigned kind never fits:
+the sign extension sends `-1` to the top of the window, so keeping the operand's
+interval would be unsound. ⊥ stays ⊥.
+
 ### Precise widening
 
 Plain `widen` is correct but blunt: a loop counter's upper bound rockets to `+∞`

@@ -81,7 +81,7 @@
 [loop 1] main dijkstra_heap.axle:128 store adj[slot] = v as i32
     length constant 3000000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 3000000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 3000000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -4294967296, hi: 4294967294 } is not contained in [0, 3000000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k7 shift=None off=0 bound=Key(8) upper=false lower=false
 [loop 1] main dijkstra_heap.axle:153 read dist[node]
@@ -105,13 +105,13 @@
 [loop 2] main dijkstra_heap.axle:163 read adj[k]
     length constant 3000000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 3000000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 3000000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483646 } is not contained in [0, 3000000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #13 idx=k20 shift=None off=0 bound=Key(8) upper=false lower=false
 [loop 2] main dijkstra_heap.axle:165 read dist[v]
     length constant 500000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 500000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 500000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 500000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #15 idx=k23 shift=None off=0 bound=Key(18) upper=false lower=false
 ## proven

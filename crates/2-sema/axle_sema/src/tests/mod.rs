@@ -177,6 +177,7 @@ mod async_handle_move;
 mod auto_vectorize_const_global_bound;
 mod bound_locals;
 mod bounds_hoist_adversarial;
+mod cast_range;
 mod core;
 mod departing_release;
 mod drop_clears_the_field;

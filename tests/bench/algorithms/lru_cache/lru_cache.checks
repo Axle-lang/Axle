@@ -21,13 +21,13 @@
 [loop 1] main lru_cache.axle:79 store next[p] = n as i32
     length constant 100000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 100000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 100000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 2147483647 } is not contained in [0, 100000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k18 shift=None off=0 bound=Key(19) upper=false lower=true
 [loop 1] main lru_cache.axle:84 store prev[n] = p as i32
     length constant 100000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 100000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 100000)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 2147483647 } is not contained in [0, 100000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k20 shift=None off=0 bound=Key(17) upper=false lower=true
 [loop 1] main lru_cache.axle:91 store prev[s] = -1
