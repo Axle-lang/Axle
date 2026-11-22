@@ -36,20 +36,35 @@ desugared into one from an array — and an iteration protocol reaches it as a
 `while`. Rejecting the rest at sema time gives the user a pointed diagnostic
 with the iterable's span instead of a spanless `CodegenError::Unsupported`.
 
-**The end of a written range is read once.** `hir_builder::stmt::loops::for_of_range_end` runs after the body is lowered. When `end_is_fixed_during` cannot prove the body leaves the end unchanged, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. A shape that stays in place is the shape the bounds proofs and trip-count analyses read.
+**The end of a written range is read once.** The pre-check transform `hir_passes::loops::for_of_range_end` decides it, on the row after `param_passing` and ahead of every check. When `end_is_fixed_during` cannot prove the body leaves the end unchanged, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. A shape that stays in place is the shape the bounds proofs and trip-count analyses read.
+
+The rule is a pass over finished bodies, not a step of the HIR builder, because one of its facts belongs to the whole function: which bindings it hands the address of (`axle_hir_facts::place::addr_taken`, the aliasing floor LICM and CSE read). An `&n` taken before the loop, or further on inside an enclosing loop, lets a store through a pointer or a call rewrite `n` with no write to its name. `param_passing` runs first because the `&place` arguments it lends are part of that set.
 
 The contract of `end_is_fixed_during`: every end first requires that the body writes none of the names it reads (`HirExpr::binding_reads` against `HirBlock::binding_writes`). Past that:
 
 | End shape | Stays in place when the body |
 |---|---|
-| a function of bindings (`HirExpr::is_function_of_bindings`): literal, constant, name, arithmetic, the length of an array held in a name | writes none of the names it reads |
+| a function of bindings (`HirExpr::is_function_of_bindings`): literal, constant, name, arithmetic, the length of an array held in a name | writes none of the names it reads; when the function hands out the address of one of them (`AddressTaken::is_read_by`), also stores through no pointer and runs no code it does not show (`MemoryEffects::may_rewrite_an_addressed_binding`) |
 | a field read, or the length of an array held in a field (`HirExpr::is_relocatable_operand`) | also stores into no field, stores through no pointer, takes no address and runs no code it does not show — no call, constructor, release, task-runtime entry or base constructor, as `NodeEffect` and `HirStmtKind::side_effect` classify them (`MemoryEffects::may_rewrite_a_field`) |
 | the same, reading an element (`HirExpr::reads_an_element`) | also stores into no element (`MemoryEffects::may_rewrite_an_element`) |
 | any other shape (a call, a method result, a read through a pointer) | never: it is bound |
 
-A store into an array element cannot change a field, so a field end over a body that fills an array stays in place; a store through a pointer can land on a field or an element, so it refuses both.
+A store into an array element cannot change a field or a scalar binding, so an end over a body that fills an array stays in place; a store through a pointer can land on a field, an element or an addressed binding, so it refuses all three.
+
+The loop an array `for-of` desugars into keeps its end `arr.length`: `for_of_array` stamps its index `LocalRole::ArrayWalkIndex`, and the pass leaves such a loop alone. Its element read follows the name `arr`, and the bound it was proven against must follow it too.
 
 The start follows the end. When the end is bound, the start is bound first unless it is an integer literal, because evaluating the end may change what the start reads (a call that writes a global, a store through a pointer) and the two keep their written order.
+
+**A bound end withdraws the elisions lowering drew from it.** Lowering stamps `xs[i]` under `for (i of 0..xs.length)` `Elided` (`SymbolicLengthGuard`), on the premise that the header reads `xs.length` again on every turn. An end `xs.length` is bound precisely when the body may change what `xs` names, and from then on `i` counts to the length of an `xs` the access may no longer read.
+
+| `end_is_fixed_during(xs.length, body)` | The end | An `xs[i]` read or store in the body |
+|---|---|---|
+| `true` — the body leaves `xs` alone | stays in place | keeps the lowering proof |
+| `false` — the body may rebind `xs`, by name or through its address | bound once | the proof is withdrawn: the access is `Checked` again |
+
+One verdict decides both, so no second judge of "may the body change `xs`" exists. The withdrawal (`LengthPremise` in the pass) covers an access by its shape — index the induction, receiver the binding the end measures — and goes through `HirIndexExpr::withdraw_symbolic_length_proof` / `HirLValue::withdraw_index_symbolic_length_proof`, which put back only a `Lowering` / `SymbolicLengthGuard` stamp. It runs ahead of every analysis, so `relational`, `bounds_dom` and `loop_bounds_hoist` judge the access afresh against the bound end. An `xs[i]` proven by an inner `if (i < xs.length)` loses its elision too: a spurious withdrawal costs a guard, a missed one reads out of bounds.
+
+The array walk needs none of this: its end is never bound, and its element read sits first in the body, right after the header has read `arr.length` from the `arr` that read indexes.
 
 ## How does `for … of` iterate a class?
 

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A `new T[n]` whose count the interval pass bounds, stored in a class field so
+// the buffer outlives the constructor's frame and is allocated from the heap.
+//
+// A buffer only its own frame can reach is placed in that frame's arena, where
+// no libc allocation is made and nothing measures the byte total of a heap
+// allocation. Storing the buffer in a field puts it past the frame: the count is
+// masked into `[0, 1023]`, so the proven ceiling times the element size plus the
+// header fits, and the allocation's total needs no overflow-checked pair.
+//
+// The raw count comes off a native string primitive, which the optimiser cannot
+// fold, so the total stays an instruction instead of folding to a literal. The IR
+// guard beside it reads that total at the allocation call. The sample runs and
+// exits 0 either way: the signal is in the IR.
+class Bag {
+    pub(file) buf : i64[];
+
+    constructor(raw : i64) {
+        self.buf = new i64[(raw & 1023) + 1];
+    }
+}
+
+fn main() : i32 {
+    let mut b : Bag = new Bag("@".byteAt(0));
+    b.buf[0] = 10;
+    b.buf[1] = 20;
+    if (b.buf[0] + b.buf[1] != 30) { return 1; }
+    return 0;
+}

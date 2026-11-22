@@ -13,6 +13,8 @@
 //! or CSE'd (a silent miscompile). This collector closes that hole: it gathers
 //! every binding whose address is taken *anywhere* in the function, so a caller
 //! that observes the scanned window writing memory can mark them all volatile.
+//! The range-end pass reads it for the same hole: a loop end naming such a
+//! binding is read once when the body stores through a pointer or calls.
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure read, no
 //! mutation, no diagnostics).

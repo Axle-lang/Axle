@@ -15,7 +15,9 @@
 
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId};
+use axle_hir::{
+    HirExpr, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, LocalRole,
+};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -50,8 +52,16 @@ impl<'a> LoopLocal<'a> {
     /// Allocate the local and record it on the function. Loop HIR refers to it
     /// by id.
     pub(super) fn register(&self, ctx: &mut LowerCtx) -> LocalId {
+        self.register_in_role(ctx, LocalRole::Binding)
+    }
+
+    /// [`Self::register`] for a local a later pass must tell apart from an
+    /// author's binding.
+    pub(super) fn register_in_role(&self, ctx: &mut LowerCtx, role: LocalRole) -> LocalId {
         let id = ctx.alloc_local_id();
-        ctx.push_local(id, self.name, self.ty.clone(), self.span);
+        let mut local = HirLocal::new(id, self.name.to_string(), self.ty.clone(), self.span);
+        local.set_role(role);
+        ctx.fn_ctx.current_locals.push(local);
         id
     }
 

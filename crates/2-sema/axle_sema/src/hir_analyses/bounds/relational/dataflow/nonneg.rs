@@ -49,16 +49,18 @@
 //! wrong answer changes what the program computes rather than which check it
 //! keeps asks for [`NonnegPremise::ValuesOnly`], where the rule does not exist.
 //!
+//! The definitions the fixpoint judges come from [`def_scan`], which records them and
+//! the writes it cannot model.
+//!
 //! Everything else — a call, a parameter (unknown sign), a cast (may truncate) — is
 //! ⊤, and the local is excluded: an unproven index keeps its bounds check.
 
+mod def_scan;
+
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ArithOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, IncDecOp,
-    LocalId,
-};
+use axle_hir::visitor::HirVisit;
+use axle_hir::{ArithOp, HirBlock, HirExpr, HirExprKind, LocalId};
 
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
@@ -70,6 +72,7 @@ use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 use crate::hir_analyses::nonneg_facts::{
     interval_proves_nonneg, literal_proves_nonneg, SRC_RELATIONAL,
 };
+use def_scan::DefScan;
 
 /// The claim this pass deposits for a value it has proven `≥ 0`: a floor of
 /// zero, ceilinged by the **type's** own window.
@@ -244,172 +247,6 @@ impl NonnegPremise {
     }
 }
 
-/// Per-local defining expressions, the in-place steps, and the exclusion set (a
-/// write that cannot preserve non-negativity — an address-of, a decrement, a
-/// non-`+=` compound).
-struct DefScan {
-    defs: HashMap<LocalId, Vec<HirExpr>>,
-    /// The largest non-negative literal each local is stepped by in place
-    /// (`+= c`, `++`). Whether the step can wrap depends on the local's starts,
-    /// which the fixpoint knows and the scan does not.
-    steps: HashMap<LocalId, i128>,
-    excluded: HashSet<LocalId>,
-    /// The declared type of each local the scan met a declaration for: the width
-    /// that decides whether an increment can wrap. A local without one (a
-    /// parameter written in the body) has no width to judge by.
-    types: HashMap<LocalId, axle_hir::HirType>,
-    /// The increments a loop header keeps from wrapping: they define nothing and
-    /// exclude nothing, whatever the counter's width.
-    guarded: GuardedSteps,
-}
-
-impl DefScan {
-    /// Whether the in-place steps of `induction`'s local keep it `≥ 0`: none,
-    /// or a declared width with room for its largest step above its starts.
-    fn steps_cannot_wrap(&self, premise: NonnegPremise, induction: Induction) -> bool {
-        let Some(&step) = self.steps.get(&induction.local) else {
-            return true;
-        };
-        self.types
-            .get(&induction.local)
-            .is_some_and(|ty| premise.step_cannot_wrap(ty, step, induction.start_ceiling))
-    }
-
-    /// Records `local += step`, keeping the largest step seen.
-    fn note_step(&mut self, local: LocalId, step: i128) {
-        let largest = self.steps.entry(local).or_insert(step);
-        *largest = (*largest).max(step);
-    }
-}
-
-impl HirVisit for DefScan {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            self.types.insert(d.local, d.ty.clone());
-            match d.init.as_ref() {
-                Some(init) => self.defs.entry(d.local).or_default().push(init.clone()),
-                // An uninitialised local has an unknown first value.
-                None => {
-                    self.excluded.insert(d.local);
-                }
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.guarded.guards(expr) {
-            walk_hir_expr(self, expr);
-            return;
-        }
-        match &expr.kind {
-            HirExprKind::Assign(a) => {
-                if let HirLValue::Local(l) = &a.target {
-                    self.defs.entry(*l).or_default().push((*a.value).clone());
-                }
-            }
-            HirExprKind::Compound(c) => {
-                if let HirLValue::Local(l) = &c.target {
-                    // `l += k` (k a non-negative literal) is a step the fixpoint
-                    // judges against `l`'s starts; every other compound may cross zero.
-                    let step = match c.op {
-                        CompoundOp::Arith(ArithOp::Add) => literal_proves_nonneg(&c.value),
-                        _ => None,
-                    };
-                    match step {
-                        Some(step) => self.note_step(*l, step),
-                        None => {
-                            self.excluded.insert(*l);
-                        }
-                    }
-                }
-            }
-            HirExprKind::IncDec(d) => {
-                if let HirLValue::Local(l) = &d.target {
-                    match d.op {
-                        IncDecOp::PreInc | IncDecOp::PostInc => self.note_step(*l, 1),
-                        IncDecOp::PreDec | IncDecOp::PostDec => {
-                            self.excluded.insert(*l);
-                        }
-                    }
-                }
-            }
-            HirExprKind::AddrOf(inner) => {
-                if let HirExprKind::Local(l) = &inner.kind {
-                    self.excluded.insert(*l);
-                }
-            }
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::Local(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::Call(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::NewArray(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Prefetch(_)
-            | HirExprKind::Error => {}
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
 impl NonnegPremise {
     /// `true` when `base op step` is the self-induction step `slf + c` (`base ==
     /// slf`, `step` a non-negative literal) of a counter whose type keeps room
@@ -542,8 +379,9 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BitOp, HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLenSource,
-        HirNodeId, HirType, HirVariableDecl, ParamId, ScalarSignedness,
+        BitOp, CompoundOp, HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr,
+        HirLValue, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+        IncDecOp, ParamId, ScalarSignedness,
     };
 
     use super::*;

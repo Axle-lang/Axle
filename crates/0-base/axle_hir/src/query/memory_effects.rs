@@ -45,6 +45,13 @@ impl MemoryEffects {
     pub fn may_rewrite_an_element(&self) -> bool {
         self.opaque || self.element_stores || self.pointer_stores
     }
+
+    /// Whether the block may change a binding whose address the function hands
+    /// out, with no write to its name: a store through a pointer may land on
+    /// it, and code the block does not show may hold such a pointer.
+    pub fn may_rewrite_an_addressed_binding(&self) -> bool {
+        self.opaque || self.pointer_stores
+    }
 }
 
 impl HirBlock {
@@ -203,6 +210,34 @@ mod tests {
         assert!(effects.element_stores && !effects.pointer_stores);
         assert!(!effects.may_rewrite_a_field());
         assert!(effects.may_rewrite_an_element());
+        assert!(!effects.may_rewrite_an_addressed_binding());
+    }
+
+    /// A field store names its receiver's storage, never a scalar binding; a
+    /// store through a pointer may land on one.
+    #[test]
+    fn test_memory_effects_only_a_pointer_store_or_unseen_code_rewrites_an_addressed_binding() {
+        let field = HirLValue::Field {
+            receiver: object(),
+            index: 0,
+            origin: TypeId::new(OWNER),
+            bytes: Default::default(),
+        };
+        assert!(!block_of(store_to(field))
+            .memory_effects()
+            .may_rewrite_an_addressed_binding());
+        assert!(block_of(store_to(HirLValue::Deref(object())))
+            .memory_effects()
+            .may_rewrite_an_addressed_binding());
+        let call = expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }));
+        assert!(block_of(call)
+            .memory_effects()
+            .may_rewrite_an_addressed_binding());
     }
 
     #[test]

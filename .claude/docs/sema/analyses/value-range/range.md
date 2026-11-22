@@ -249,6 +249,14 @@ length-specific kills:
 - any call, constructor or `await` in scope drops **all** length bounds (the callee may
   reallocate the buffer).
 
+Those kills see the body in the order it is lowered, one turn deep. The proof drawn from
+`for (i of 0..arr.length)` also needs the header to read `arr.length` again on every turn,
+which only holds while the end stays in place. When the body may rebind `arr`, by name or
+through its address, `hir_passes::loops::for_of_range_end` binds the end once and, on the
+same verdict, puts back the guard of every `arr[i]` that proof elided (a `Lowering` /
+`SymbolicLengthGuard` stamp, withdrawn through `HirIndexExpr::withdraw_symbolic_length_proof`).
+The rule is on [the range-end page](../../checks/range-and-double-await.md).
+
 See [soundness](#soundness) point 5.
 
 ---

@@ -42,10 +42,21 @@ stamp is replaced whole only when the policy moves, so `Checked` becomes
 proven or put a removed guard back, and the **first** system to prove an access
 is the one it names.
 
+One withdrawal exists, and it is not an elision system's. Lowering's
+`SymbolicLengthGuard` proof under `for (i of 0..arr.length)` assumes the header
+reads `arr.length` again on every turn; when the body may rebind `arr`,
+`hir_passes::loops::for_of_range_end` binds the end once and puts that guard
+back through `HirIndexExpr::withdraw_symbolic_length_proof` /
+`HirLValue::withdraw_index_symbolic_length_proof`
+(`Stamped::without_symbolic_length_proof`), which refuse every other stamp. It
+runs ahead of every analysis, so no proof has been seeded from the withdrawn
+elision. The rule:
+[the range-end page](../checks/range-and-double-await.md).
+
 | Writer | `by` | `why` |
 |---|---|---|
 | lowering, a proven literal window | `Lowering` | `StaticRangeBelowLength` |
-| lowering, `i < arr.length` | `Lowering` | `SymbolicLengthGuard` |
+| lowering, `i < arr.length` (withdrawn when the loop end is bound once) | `Lowering` | `SymbolicLengthGuard` |
 | `getUnchecked` / `setUnchecked`, a raw pointer offset | `Lowering` | `AuthorWaived` |
 | an access the compiler builds in bounds | `Lowering` | `SynthesisedInBounds` |
 | `range` | `Range` | `StaticRangeBelowLength` |

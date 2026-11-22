@@ -103,7 +103,9 @@ pub struct HirIndexExpr {
     pub idx_signedness: signedness::IndexSignedness,
     /// Sema-stamped bounds-guard policy, and the system that concluded it.
     /// Default `Checked`; `Elided` by whichever elision system proves
-    /// `0 ≤ idx < N` first, written through [`Self::set_check`] alone.
+    /// `0 ≤ idx < N` first, written through [`Self::set_check`] alone; the one
+    /// elision put back is the lowering-time length proof whose loop end is
+    /// bound once ([`Self::withdraw_symbolic_length_proof`]).
     pub check: Stamped<signedness::BoundsCheckPolicy>,
     /// Where this receiver's element count comes from — see
     /// [`signedness::HirLenSource`]. Stamped alongside `check`, from the same

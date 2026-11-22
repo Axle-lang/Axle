@@ -124,7 +124,8 @@ impl TerminationWalker<'_> {
             ArrayElementCleanup::None
             | ArrayElementCleanup::RefcountDec(..)
             | ArrayElementCleanup::WeakDec
-            | ArrayElementCleanup::FreeString => {}
+            | ArrayElementCleanup::FreeString
+            | ArrayElementCleanup::FreeBuffer => {}
         }
     }
 

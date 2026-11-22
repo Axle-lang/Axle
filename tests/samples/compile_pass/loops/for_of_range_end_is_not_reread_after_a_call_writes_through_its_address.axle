@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// The end of `for (i of 0..n)` is read once, when the loop starts. Here the
+// body only calls a method; the method writes `n` through an address its
+// object received before the loop, so no statement of the loop names `n`.
+//
+// exit codes: 1..2 — the case that disagreed
+//   1 — `let mut n`: read again at each test, the end stops the loop after one turn
+//   2 — `let n`: the same loop over an immutable binding
+
+class Shrinker {
+    pub target : i64;
+
+    constructor(target : i64) {
+        self.target = target;
+    }
+
+    pub fn shrink(self) : void {
+        unsafe {
+            let mut p : ptr<i32> = self.target as ptr<i32>;
+            *p = 1;
+        }
+    }
+}
+
+fn turnsOverMutable() : i32 {
+    let mut n : i32 = 5;
+    let mut address : i64 = 0;
+    unsafe { address = (&n) as i64; }
+    let shrinker = new Shrinker(address);
+    let mut turns : i32 = 0;
+    for (i of 0..n) {
+        shrinker.shrink();
+        turns = turns + 1;
+    }
+    return turns;
+}
+
+fn turnsOverImmutable() : i32 {
+    let n : i32 = 5;
+    let mut address : i64 = 0;
+    unsafe { address = (&n) as i64; }
+    let shrinker = new Shrinker(address);
+    let mut turns : i32 = 0;
+    for (i of 0..n) {
+        shrinker.shrink();
+        turns = turns + 1;
+    }
+    return turns;
+}
+
+fn main() : i32 {
+    if (turnsOverMutable() != 5) { return 1; }
+    if (turnsOverImmutable() != 5) { return 2; }
+    return 0;
+}

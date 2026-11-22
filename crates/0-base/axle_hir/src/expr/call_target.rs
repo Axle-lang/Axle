@@ -221,7 +221,8 @@ pub enum HirLValue {
         idx_signedness: signedness::IndexSignedness,
         /// Mirrors [`super::HirIndexExpr::check`] — the bounds-guard
         /// policy for the write site and the system that concluded it,
-        /// written through [`HirLValue::set_index_check`] alone.
+        /// written through [`HirLValue::set_index_check`] alone and put back
+        /// through [`HirLValue::withdraw_index_symbolic_length_proof`] alone.
         check: Stamped<signedness::BoundsCheckPolicy>,
         /// Mirrors [`super::HirIndexExpr::len_source`] — where this receiver's
         /// element count comes from, stamped at the same point and for the

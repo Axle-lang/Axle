@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use crate::{Stamped, TypeId};
+use crate::{PassId, Reason, Stamped, TypeId};
 
 /// Decision for an array index — picks `zext` vs `sext` when
 /// widening the i32 index to i64 for a GEP.
@@ -92,6 +92,29 @@ impl Stamped<BoundsCheckPolicy> {
         match self.value.after(verdict.value) == self.value {
             true => self,
             false => verdict,
+        }
+    }
+
+    /// The stamp once the premise of the lowering-time length proof is gone:
+    /// the guard comes back when the elision is that proof's, and every other
+    /// stamp is kept.
+    ///
+    /// The one way a removed guard is put back, and narrow on purpose. Lowering
+    /// proves `xs[i]` under `for (i of 0..xs.length)` on the premise that the
+    /// header reads `xs.length` again on every turn, so `i` is below the length
+    /// of the `xs` the access reads; only the pass that binds that end once
+    /// knows when the premise stops holding. A proof by any other system rests
+    /// on its own premises, and an author's waiver on none, so both stay.
+    #[must_use]
+    pub fn without_symbolic_length_proof(self) -> Self {
+        let symbolic_length_proof = Stamped::new(
+            BoundsCheckPolicy::Elided,
+            PassId::Lowering,
+            Reason::SymbolicLengthGuard,
+        );
+        match self == symbolic_length_proof {
+            true => Stamped::conservative(BoundsCheckPolicy::Checked),
+            false => self,
         }
     }
 }
@@ -402,6 +425,36 @@ mod tests {
         );
         let verdict = elided_by(PassId::BoundsDom, Reason::DominatingGuard);
         assert_eq!(waived.concluded(verdict), waived);
+    }
+
+    /// Reddens when the withdrawal keeps the lowering-time length proof: the
+    /// access would read past an array its loop rebinds.
+    #[test]
+    fn test_bounds_check_without_symbolic_length_proof_puts_its_guard_back() {
+        let proof = elided_by(PassId::Lowering, Reason::SymbolicLengthGuard);
+        assert_eq!(
+            proof.without_symbolic_length_proof(),
+            Stamped::conservative(BoundsCheckPolicy::Checked)
+        );
+    }
+
+    /// Reddens when the withdrawal reaches past its own proof: a static range,
+    /// another system's proof and an author's waiver rest on other premises.
+    #[test]
+    fn test_bounds_check_without_symbolic_length_proof_keeps_every_other_stamp() {
+        let kept = [
+            elided_by(PassId::Lowering, Reason::StaticRangeBelowLength),
+            elided_by(PassId::Relational, Reason::RelationalUpperAndLower),
+            Stamped::new(
+                BoundsCheckPolicy::Waived,
+                PassId::Lowering,
+                Reason::AuthorWaived,
+            ),
+            Stamped::conservative(BoundsCheckPolicy::Checked),
+        ];
+        for stamp in kept {
+            assert_eq!(stamp.without_symbolic_length_proof(), stamp);
+        }
     }
 
     #[test]

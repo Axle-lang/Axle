@@ -177,6 +177,14 @@ impl HirIndexExpr {
         self.check = self.check.concluded(verdict);
     }
 
+    /// Put back the guard the lowering-time length proof removed, once the loop
+    /// end it was proven against is bound once; any other stamp is kept
+    /// ([`Stamped::without_symbolic_length_proof`]).
+    /// `hir_passes::loops::for_of_range_end` alone withdraws it.
+    pub fn withdraw_symbolic_length_proof(&mut self) {
+        self.check = self.check.without_symbolic_length_proof();
+    }
+
     /// Stamp [`Self::len_source`]; `hir_analyses::len_source` completes it.
     pub fn set_len_source(&mut self, len_source: HirLenSource) {
         self.len_source = len_source;
@@ -308,6 +316,14 @@ impl HirLValue {
     pub fn set_index_check(&mut self, verdict: Stamped<BoundsCheckPolicy>) {
         if let Self::Index { check, .. } = self {
             *check = check.concluded(verdict);
+        }
+    }
+
+    /// The lvalue twin of [`HirIndexExpr::withdraw_symbolic_length_proof`]; a
+    /// no-op for any target other than an index.
+    pub fn withdraw_index_symbolic_length_proof(&mut self) {
+        if let Self::Index { check, .. } = self {
+            *check = check.without_symbolic_length_proof();
         }
     }
 

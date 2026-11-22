@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The rebind of `xs` sits under a condition and runs on the first turn only.
+// A body that only may rebind the array is enough to bind the end once, so the
+// loop still counts to five over a one-element `xs`, and `xs[1]` on the second
+// turn must trap.
+fn main() : i32 {
+    let mut xs : i32[] = [1, 2, 3, 4, 5];
+    let ys : i32[] = [9];
+    let mut s : i32 = 0;
+    let mut k : i32 = 0;
+    for (i of 0..xs.length) {
+        s = s + xs[i];
+        if (k == 0) {
+            xs = ys;
+        }
+        k = k + 1;
+    }
+    return s;
+}

@@ -36,7 +36,7 @@ use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind,
-    HirType, LocalId, RangeSignedness,
+    HirType, LocalId, LocalRole, RangeSignedness,
 };
 
 use super::synthetic::LoopLocal;
@@ -79,8 +79,11 @@ pub(super) fn desugar(
         // inclusive one would admit `length`, one past the end.
         let range = index_range(ctx, &iter, span);
 
-        let index_local =
-            LoopLocal::immutable(naming::FOR_INDEX_LOCAL, HirType::I64, span).register(ctx);
+        // The role keeps the end `arr.length` re-read with `arr` at each test:
+        // the element read follows the name, and so must the bound it was
+        // proven against.
+        let index_local = LoopLocal::immutable(naming::FOR_INDEX_LOCAL, HirType::I64, span)
+            .register_in_role(ctx, LocalRole::ArrayWalkIndex);
         let pattern = HirForPattern::Identifier(index_local);
         // Pins `0 <= $for_index` and records `$for_index < length(arr)`
         // *before* the element read is built, which is what lets

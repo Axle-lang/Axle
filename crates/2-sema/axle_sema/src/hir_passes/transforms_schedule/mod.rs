@@ -33,9 +33,9 @@ use super::const_fold::{self, AllocationOperands, LetPropagation};
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, branch_outline, cse, ctor_inline, dce, escape,
-    factory_inline, gather_prefetch, inline_trivial, licm, monotonic_break, param_passing,
-    peephole, ptr_offset, result_alias, retention, safe_field_narrow, self_tail_call, slot_class,
-    strength_reduce, unzeroed_alloc,
+    factory_inline, for_of_range_end, gather_prefetch, inline_trivial, licm, monotonic_break,
+    param_passing, peephole, ptr_offset, result_alias, retention, safe_field_narrow,
+    self_tail_call, slot_class, strength_reduce, unzeroed_alloc,
 };
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
@@ -334,6 +334,7 @@ mod tests {
             labels,
             vec![
                 "param_passing",
+                "for_of_range_end",
                 "const_fold",
                 "peephole",
                 "abs_idiom",
