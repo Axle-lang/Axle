@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// `unshare` of a parameter, a field or an element is refused (E0521): each
+// holds a reference its holder releases too. A local copy of the handle holds
+// a count of its own, so its `unshare` is accepted and answers null while the
+// holder lives. The handle's last holder recovers the object, and each node is
+// torn down once.
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+class Holder {
+    pub s : Shared<Node>;
+    constructor(s : Shared<Node>) { self.s = s; }
+}
+
+fn try_here(s : Shared<Node>) : i32 {
+    let mine : Shared<Node> = s;
+    let o : Node | null = unshare mine;
+    if (o != null) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    {
+        let s : Shared<Node> = share new Node(5, log);
+        if (try_here(s) != 0) { return 1; }
+        let back : Node | null = unshare s;
+        if (back == null) { return 2; }
+        if (back.v != 5) { return 3; }
+    }
+    if (log.n != 1) { return 4; }
+    {
+        let h : Holder = new Holder(share new Node(6, log));
+        let c : Shared<Node> = h.s;
+        let o : Node | null = unshare c;
+        if (o != null) { return 5; }
+        if (h.s.v != 6) { return 6; }
+    }
+    if (log.n != 2) { return 7; }
+    return 0;
+}

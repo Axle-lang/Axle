@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0521
+// `own` on a counted handle co-owns: the caller's handle stays live and is
+// released at its scope exit. The parameter still holds the caller's
+// reference, so `unshare` of it would release that reference a second time.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn take(own s : Shared<Node>) : i32 {
+    let o : Node | null = unshare s; // E0521: `own` does not make the reference the callee's
+    if (o != null) { return o.v; }
+    return 0;
+}
+
+fn main() : i32 {
+    let s : Shared<Node> = share new Node(5);
+    return take(s) - 5;
+}

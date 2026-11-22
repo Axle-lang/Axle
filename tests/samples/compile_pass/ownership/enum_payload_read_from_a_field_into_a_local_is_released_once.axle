@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// An enum read out of a field into a local and never handed on: the local is a
+// view of the field's payload, and the holder releases it once at teardown.
+// The valid twin of the refusal that hands such a local to an `own` parameter.
+
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub s : Slot;
+    constructor(log : Shared<Log>) { self.s = Slot::Full(new Node(1, log)); }
+}
+
+fn scenario(log : Shared<Log>) : i32 {
+    let h : Holder = new Holder(log);
+    let c : Slot = h.s;
+    return 1;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let r : i32 = scenario(log);
+    if (log.n != 1) { return 90 + log.n; }
+    return r - 1;
+}

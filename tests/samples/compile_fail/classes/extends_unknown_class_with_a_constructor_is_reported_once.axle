@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0014
+// An unknown base class is one undefined-type error, however many members and
+// constructors the derived class declares.
+class Child : Missing {
+    pub x : i32;
+    constructor() { self.x = 1; }
+}
+
+fn main() : i32 {
+    let c : Child = new Child();
+    return c.x;
+}

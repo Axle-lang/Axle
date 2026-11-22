@@ -53,6 +53,15 @@ impl SemanticError {
     );
 
     def_error!(
+        drop_flag_door_unreached(local_id: u32, planned: usize, reached: usize) = E0001,
+        "internal: drop_insertion planned {planned} departure(s) of LocalId({local_id}) \
+         behind its drop flag and the walk reached {reached}; a departure the walk \
+         does not mark would leave the flag clear while the value leaves, and the \
+         exit would release it a second time. This is a compiler bug — please \
+         report it"
+    );
+
+    def_error!(
         drop_insertion_unreleased_storage(function: &str, count: usize) = E0001,
         "internal: `{function}` acquires storage that no exit releases and no \
          producer handed to another owner ({count} allocation(s)); set \

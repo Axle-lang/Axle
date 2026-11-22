@@ -170,6 +170,12 @@ pub enum ErrorCode {
     /// `for … of` over a `Range<T>` whose element type `T` is not an integer
     /// (e.g. a floating-point range `0.0..2.0`).
     E0518,
+    /// `share x` where the function does not own `x` alone: a parameter it only borrows (`self`
+    /// included), a local naming such a parameter's storage or held inside another binding, a
+    /// field or an element. Also `unshare s` where `s` holds a reference something else
+    /// releases: a parameter (`own` included), a field or an element.
+    /// Raised by `hir_checks::ownership::flow`.
+    E0521,
     // ── Generics / traits / monomorphization (E0601) ─────────────────────────
     /// A trait bound `<T: Trait>` is not satisfied by the concrete type supplied at the call site
     /// (`save(socket)` where `Socket` is not `Serialize`).

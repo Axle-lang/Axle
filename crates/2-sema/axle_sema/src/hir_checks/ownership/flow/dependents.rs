@@ -33,6 +33,15 @@ use axle_sema_kernel::ownership::Reach;
 use super::state::{BindingKey, State};
 use super::tracker::Tracker;
 
+/// Which end of an edge a walk over [`Dependents`] steps to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Toward {
+    /// From an owner to the names that read its storage.
+    Dependents,
+    /// From a name to the bindings whose storage it reads.
+    Owners,
+}
+
 /// `(dependent, owner)`: `dependent` reads storage that `owner`'s release frees.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Dependents {
@@ -43,12 +52,39 @@ impl Dependents {
     /// Every binding that reads storage freed when `owner` is released, through
     /// any chain of edges, in a deterministic order.
     pub(super) fn released_with(&self, owner: BindingKey) -> Vec<BindingKey> {
-        let mut dependents_of = Reach::new();
-        for (dependent, of) in &self.edges {
-            dependents_of.record(*of, [*dependent]);
+        self.reached_from(owner, Toward::Dependents)
+    }
+
+    /// Every binding whose storage `dependent` may be, through any chain of
+    /// edges, in a deterministic order: the bindings whose release frees what
+    /// `dependent` reads.
+    pub(super) fn owners_of(&self, dependent: BindingKey) -> Vec<BindingKey> {
+        self.reached_from(dependent, Toward::Owners)
+    }
+
+    /// A binding whose storage `binding` lives inside, when there is one: an
+    /// owner `binding` reaches that does not reach `binding` back.
+    ///
+    /// A second name for a whole object (`let b = a;`) reaches its owner both
+    /// ways and is not inside it; a field or an element read into a local
+    /// (`let c = o.child;`) reaches `o` one way only.
+    pub(super) fn holder_of(&self, binding: BindingKey) -> Option<BindingKey> {
+        self.owners_of(binding)
+            .into_iter()
+            .find(|owner| !self.owners_of(*owner).contains(&binding))
+    }
+
+    fn reached_from(&self, start: BindingKey, toward: Toward) -> Vec<BindingKey> {
+        let mut step = Reach::new();
+        for (dependent, owner) in &self.edges {
+            let (from, to) = match toward {
+                Toward::Dependents => (*owner, *dependent),
+                Toward::Owners => (*dependent, *owner),
+            };
+            step.record(from, [to]);
         }
-        let mut reached = dependents_of.closure_of([owner]);
-        reached.remove(&owner);
+        let mut reached = step.closure_of([start]);
+        reached.remove(&start);
         let mut reached: Vec<BindingKey> = reached.into_iter().collect();
         reached.sort_unstable();
         reached
@@ -207,6 +243,32 @@ mod tests {
         edges.rebind(SECOND_VIEW, &[(VIEW, Containment::Whole)]);
         assert_eq!(edges.released_with(OWNER), vec![VIEW, SECOND_VIEW]);
         assert_eq!(edges.released_with(SECOND_VIEW), vec![VIEW]);
+    }
+
+    #[test]
+    fn test_holder_of_an_inside_view_is_its_owner() {
+        let mut edges = Dependents::default();
+        edges.rebind(VIEW, &[(OWNER, Containment::Inside)]);
+        assert_eq!(edges.owners_of(VIEW), vec![OWNER]);
+        assert_eq!(edges.holder_of(VIEW), Some(OWNER));
+        assert_eq!(edges.holder_of(OWNER), None);
+    }
+
+    #[test]
+    fn test_holder_of_a_second_name_for_the_whole_object_is_none() {
+        let mut edges = Dependents::default();
+        edges.rebind(VIEW, &[(OWNER, Containment::Whole)]);
+        assert_eq!(edges.owners_of(VIEW), vec![OWNER]);
+        assert_eq!(edges.holder_of(VIEW), None);
+    }
+
+    #[test]
+    fn test_holder_of_follows_a_whole_alias_of_an_inside_view() {
+        let mut edges = Dependents::default();
+        edges.rebind(VIEW, &[(OWNER, Containment::Inside)]);
+        edges.rebind(SECOND_VIEW, &[(VIEW, Containment::Whole)]);
+        assert_eq!(edges.owners_of(SECOND_VIEW), vec![OWNER, VIEW]);
+        assert_eq!(edges.holder_of(SECOND_VIEW), Some(OWNER));
     }
 
     #[test]

@@ -91,7 +91,7 @@ and keeps no variant.
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
 | `E0294` | Index proven negative. | live | `error/msg/bounds.rs` |
 | `E0501` | `own<T>` consumed multiple times along a control-flow path. Refines E0280 with branch-awareness. | live | `error/code.rs`, `error/msg/ownership.rs` |
-| `E0502` | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Points at the transfer, where the value left; a read of the vacated field afterwards is E0501. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0502` | A field's value handed to a new owner — directly, or through a local bound from the field (`let c = h.buf; new Wrapper(c)`) — while the object it was read out of still releases that field at teardown: two owners of one allocation, released twice. Points at the transfer, where the value left; a read of the vacated field afterwards is E0501. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0504` | `own<T>` argument transferred from a binding the caller only borrowed. The caller can't move what it doesn't own. The same code refuses an `own self` method called through a `Shared<T>` handle, which lends its object and cannot give it away. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0505` | Conditional consume: one branch consumed the binding, another reached past it without consuming, and a later read merges them into a `MaybeConsumed` state. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0506` | Use after free — a binding read after `drop x` has dropped it; or a `drop x` on some paths only. | live | `error/code.rs`, `error/msg/ownership.rs` |
@@ -104,6 +104,7 @@ and keeps no variant.
 | `E0514` | `drop p` where `p` is a parameter the callee only borrowed. The caller still owns the buffer and releases it at scope exit, so the callee's release is a double free the call site cannot learn about… | live | `error/msg/ownership.rs` |
 | `E0517` | `for … of <expr>` iterable is none of a `Range<T>`, an array, or a class that declares an iteration protocol (`hasNext` / `next`, or `nextSlot` / `elementAt`). | live | `error/msg/flow.rs` |
 | `E0518` | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`). The loop induction steps by 1 and is carried in an integer… | live | `error/msg/flow.rs` |
+| `E0521` | `share x` where the function does not own `x` whole: a parameter it only borrows (`self` included), a local naming such a parameter's storage or held inside another binding, a field or an element. The counted handle would release an object something else still releases. Also `unshare s` where `s` holds a reference something else releases: a parameter (`own` included), a field or an element. | live | `error/msg/ownership.rs` |
 | `E0601` | A trait bound `<T: Trait>` is not satisfied by the concrete type supplied at the call site (`save(socket)` where `Socket` is not `Serialize`). The diagnostic points at the… | live | `error/msg/oop.rs` |
 | `E0602` | A `match type` arm marked `unsupported "msg"` is selected — either by a concrete scrutinee or at a generic instantiation. Raised in sema so the residual `Error` node never… | live | `error/msg/oop.rs` |
 | `E0603` | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position,… | live | `error/msg/oop.rs` |
@@ -223,7 +224,6 @@ protocol holds them.
 | `E0503` | no rule: the live flow set is E0501, E0502, E0504, E0505, E0506 | reserved | `error/code.rs` header |
 | `E0507` | an unreachable-`free` rule, which needs a reachability analysis the flow walk does not perform | reserved | `error/code.rs` header |
 | `E0520` | `unshare` of a `Shared<T>` whose uniqueness is not provable | reserved | `codes/ownership-and-bounds.md` |
-| `E0521` | `share` of a borrowed value | reserved | `codes/ownership-and-bounds.md` |
 | `E0522` | `share` of a value already consumed on this path | reserved | `codes/ownership-and-bounds.md` |
 | `E0526` | the dynamic-array alias case, handled conservatively by the cleanup pass | reserved | `codes/ownership-and-bounds.md` |
 | `E0607` | a future monomorphisation diagnostic | reserved | `error/code.rs` header |

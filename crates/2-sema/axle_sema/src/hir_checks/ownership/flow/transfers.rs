@@ -2,7 +2,8 @@
 //!
 //! A transfer is charged at the **place the value came from**: the binding for
 //! a bare place, the field for a field read. A binding is gone afterwards; only
-//! the field is, so the object and its other fields stay usable.
+//! the field is, so the object and its other fields stay usable. A local bound
+//! from a field (`let c = h.s;`) charges both: itself, and the field it names.
 //!
 //! This is the accumulating half of the walker's per-node side-effects —
 //! `f(arg)`, `new Class(arg)`, `place = value` — and the read side lives in
@@ -253,9 +254,34 @@ fn apply_transfer(
     state: &mut State,
 ) {
     match source {
-        TransferSource::Binding(key) => consume_binding(t, key, site.at, state),
+        TransferSource::Binding(key) => {
+            consume_binding(t, key, site.at, state);
+            charge_field_named_by(t, key, site, state);
+        }
         TransferSource::Field(path) => charge_field(path.place, site.value, state),
         TransferSource::UnkeyedField(_) => {}
+    }
+}
+
+/// Charge the field a transferred local is another name for.
+///
+/// `let c = h.s;` copies the field's pointer, not its value, so handing `c` on
+/// hands `h.s` on: the new owner releases it, and so does `h` at teardown. The
+/// direct spelling `new Other(h.s)` is charged at the field; this is the same
+/// transfer read through the local, so both spellings draw the one E0502.
+///
+/// The field is charged only when this site took the local. A local already
+/// consumed or dropped was reported at its read, and charging its field too would
+/// say one misuse twice.
+fn charge_field_named_by(t: &Tracker<'_>, key: BindingKey, site: TransferSite, state: &mut State) {
+    let BindingKey::Local(local) = key else {
+        return;
+    };
+    let Some(place) = t.field_aliases.place_of(local) else {
+        return;
+    };
+    if matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at) {
+        charge_field(place, site.value, state);
     }
 }
 

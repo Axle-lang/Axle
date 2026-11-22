@@ -15,6 +15,7 @@ use crate::hir_checks::ownership::flow::transfers::{
     apply_alloc_consume, apply_call_consume, apply_store_consume, charge_scrutinee_owned_binder,
     note_scrutinee_payload_move,
 };
+use crate::hir_checks::ownership::flow::transition_right::TransitionRight;
 
 /// Project an assignment, compound or inc-dec lvalue **root** to the binding key
 /// it writes. A `Local` / `Param` target is also the read half of a
@@ -96,13 +97,19 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             walk_expr(t, inner, state);
         }
         HirExprKind::ShareOwned(inner) => {
-            // `share x` consumes `x`: walk the inner read, then
-            // transition the binding to `Consumed` so a later read surfaces the
-            // use-after-move diagnostic.
+            // `share x` consumes `x`: walk the inner read, then transition the
+            // binding to `Consumed` so a later read surfaces the use-after-move
+            // diagnostic. A refused operand was never the function's to give,
+            // so its binding is left as it was: one misuse, one diagnostic.
             walk_expr(t, inner, state);
-            if let Some(key) = inner.as_place().and_then(key_of) {
-                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
-                    state.set(key, BindingState::Consumed { at: expr.span });
+            match TransitionRight::for_share(t, inner, state) {
+                TransitionRight::Refused => {}
+                TransitionRight::Held => {
+                    if let Some(key) = inner.as_place().and_then(key_of) {
+                        if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                            state.set(key, BindingState::Consumed { at: expr.span });
+                        }
+                    }
                 }
             }
         }
@@ -114,11 +121,18 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // `own T`; on the contended branch the reference is released
             // and `None` is returned. Either way the handle is gone, so
             // a later read surfaces use-after-move (E0501) and
-            // drop-insertion must not emit a second scope-exit release.
+            // drop-insertion must not emit a second scope-exit release. A
+            // refused operand held a reference that was not the function's to
+            // release, so its binding is left as it was.
             walk_expr(t, inner, state);
-            if let Some(key) = inner.as_place().and_then(key_of) {
-                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
-                    state.set(key, BindingState::Consumed { at: expr.span });
+            match TransitionRight::for_unshare(t, inner, state) {
+                TransitionRight::Refused => {}
+                TransitionRight::Held => {
+                    if let Some(key) = inner.as_place().and_then(key_of) {
+                        if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                            state.set(key, BindingState::Consumed { at: expr.span });
+                        }
+                    }
                 }
             }
         }

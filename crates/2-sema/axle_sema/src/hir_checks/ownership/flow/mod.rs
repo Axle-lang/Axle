@@ -39,6 +39,11 @@
 //!   a later read merges into `MaybeConsumed`.
 //! - **E0506** — use after `drop x`, or a `drop x` that does not cover every
 //!   path that leaves `x`.
+//! - **E0521** — `share x` of a value the function does not own whole: a
+//!   borrowed parameter, a local naming its storage or held inside another
+//!   binding, a field or an element; and `unshare s` of a reference the
+//!   function does not hold: a parameter, a field or an element
+//!   ([`transition_right`]).
 //!
 //! E0280 is retired; no path here mints it and its code is not reused.
 //!
@@ -61,7 +66,9 @@
 //! field read out of a binding is keyed by), [`field_aliases`] (locals that name
 //! a field's storage), [`element_views`] (loop variables that view a container's
 //! element), [`dependents`] (the names that read storage another name
-//! releases) and [`explicit_drops`] (bindings released by hand with `drop`).
+//! releases), [`explicit_drops`] (bindings released by hand with `drop`) and
+//! [`transition_right`] (whether the function holds the release a `share` or
+//! an `unshare` hands over).
 
 mod binders;
 mod binding_state;
@@ -74,6 +81,7 @@ mod field_chain;
 mod state;
 mod tracker;
 mod transfers;
+mod transition_right;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -127,6 +135,7 @@ pub(super) fn check_function(
         reported_partial_drops: HashSet::new(),
         sources,
         owning_bindings: dependents::owning_bindings(program, f),
+        receiver: f.receiver_param(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);

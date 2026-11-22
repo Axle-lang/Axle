@@ -11,9 +11,11 @@
 //!   name the source wrote for it lives there.
 //! - `local_names` / `param_names` — id → name maps so diagnostics
 //!   carry user-visible identifier names rather than raw `u32`s.
-//! - `params` — the current function's parameter table, so a `drop p`
-//!   can be tested against the one fact that makes it legitimate: the
-//!   binding was transferred (`own`), not lent.
+//! - `params` / `receiver` — the current function's parameter table and the
+//!   parameter `self` reads, so a `drop p` or a `share p` can be tested
+//!   against the one fact that makes it legitimate: the binding was
+//!   transferred (`own`), not lent; and an `unshare p` against the fact that
+//!   makes it never legitimate: a parameter's reference is its caller's.
 //! - `raise_scopes` — one collector per `try` block being walked, holding the
 //!   lattice state at each of its raising sites: a handler is entered from any
 //!   of them, so its entry state is their join.
@@ -21,6 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt, LocalId, ParamId,
@@ -76,8 +79,8 @@ pub(super) struct Tracker<'a> {
     /// copy, so any position that transfers it creates a second releaser —
     /// reported by `transfers::charge_scrutinee_owned_binder`.
     pub(super) scrutinee_owned_binders: ScrutineeOwnedBinders,
-    /// The locals that are another name for a field's storage: a release
-    /// through either spelling is a release of the other.
+    /// The locals that are another name for a field's storage: a release or a
+    /// transfer through either spelling is one of the other.
     pub(super) field_aliases: FieldAliases,
     /// Where each binding the function drops by hand is first dropped, which
     /// is the span a partial drop is reported at.
@@ -94,9 +97,29 @@ pub(super) struct Tracker<'a> {
     /// The bindings whose release frees what their type names — the only ones
     /// that state or receive a dependency edge.
     pub(super) owning_bindings: HashSet<BindingKey>,
+    /// The parameter `self` reads, when the function has a receiver: a `share
+    /// self` is asked of its declared ownership like any other parameter.
+    pub(super) receiver: Option<ParamId>,
 }
 
 impl<'a> Tracker<'a> {
+    /// The parameter `key` names when the function only borrows it (`p : T`,
+    /// `mut p : T`, `self`, `mut self`): its caller still releases what it
+    /// names, so releasing it here, or handing it to a counted handle, is a
+    /// second release.
+    pub(super) fn lent_param(&self, key: BindingKey) -> Option<&HirParameter> {
+        self.param(key)
+            .filter(|p| p.ownership != OwnershipKind::Owned)
+    }
+
+    /// The parameter `key` names, whatever its declared ownership.
+    pub(super) fn param(&self, key: BindingKey) -> Option<&HirParameter> {
+        let BindingKey::Param(id) = key else {
+            return None;
+        };
+        self.params.iter().find(|p| p.id == id)
+    }
+
     pub(super) fn name_of(&self, key: BindingKey) -> String {
         match key {
             BindingKey::Local(id) => self

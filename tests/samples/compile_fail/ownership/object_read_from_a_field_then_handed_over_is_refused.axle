@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0502
+// An object read out of a field into a local, then handed to an `own`
+// parameter. The local is a second name for the field's object, so the callee
+// releases what the holder still releases at teardown. The direct spelling
+// `take(h.n)` draws the same refusal.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub n : Node;
+
+    constructor() {
+        self.n = new Node(2);
+    }
+}
+
+fn take(own n : Node) : i32 {
+    return n.v;
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    let c : Node = h.n;
+    return take(c) - 2;
+}

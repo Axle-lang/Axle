@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0521
+// `c` names the child `o` holds, so sharing `c` is sharing the field: `o`
+// still releases the child at teardown.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class Out {
+    pub child : Node;
+    constructor(own c : Node) { self.child = c; }
+}
+
+fn main() : i32 {
+    let o : Out = new Out(new Node(1));
+    let c : Node = o.child;
+    let s : Shared<Node> = share c; // E0521: `c` is held inside `o`
+    return s.v - 1;
+}

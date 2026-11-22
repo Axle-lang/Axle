@@ -84,9 +84,10 @@ teardown finds nothing left to release. Identity decides this, not the spelling:
 
 `let a = h.buf;` makes `a` a second name for the field's storage.
 `hir_checks::ownership::flow::field_aliases` lists the locals bound once to a field
-place (or to another such alias) and never re-pointed. A field the body also stores
-into is excluded: `let old = h.buf; h.buf = fresh; drop old;` releases the storage the
-field held before the store, and the field's own release must not free it again. A `drop`
+place (or to another such alias) and never re-pointed. An alias whose field the body
+stores into after binding it is excluded: `let old = h.buf; h.buf = fresh; drop old;`
+releases the storage the field held before the store, and the field's own release must
+not free it again. A store the alias follows does not exclude it. A `drop`
 through either spelling marks the other dead.
 
 A **whole** binding is aliased the same way: `let b = a;` and `b = a;` name one object,
@@ -119,13 +120,17 @@ skipped the `drop` still releases. Any other name keeps the leak unless a store 
 A `drop local` written directly in a `defer` or a `finally` has a walk position after all: the
 `defer` registers where it stands, and the `finally` runs on every way out of its `try`. When
 the local is declared earlier in the block holding the `defer` or the `try`, freed by no other
-deferred body and never stored into, the release is retracted there — at the `defer` (the
+deferred body, and stored into only by statements of that block written before the `defer` or
+the `try`, the release is retracted there — at the `defer` (the
 `drop` is lowered into the deferred body, `Walker::lower_deferred_drops`) or ahead of the `try`
 (`Walker::settle_finally_drops`) — or its flag set. An exit taken before that point still
-releases the local; every later exit runs the deferred body, which releases it. Any other `drop`
-inside a `defer` or a `finally` (nested in a branch of the body, of a local declared elsewhere,
-or of a name stored into) is withheld from the scope exit outright, since that body runs at
-several exits and no walk position says where it takes effect. Both leak; neither releases twice.
+releases the local; every later exit runs the deferred body, which releases it. A store
+before the `defer` is an ordinary store: it releases the value it displaces, and the `drop`
+reaches the last value stored (`let mut a = new T(1); a = new T(2); defer { drop a; }` releases
+both). Any other `drop` inside a `defer` or a `finally` (nested in a branch of the body, of a
+local declared elsewhere, or of a name stored into in a branch or after the `defer`) is withheld
+from the scope exit outright, since that body runs at several exits and no walk position says
+where it takes effect, or which of several values it reaches. Both leak; neither releases twice.
 
 ## A store after a `drop`
 

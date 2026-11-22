@@ -1,6 +1,5 @@
 //! Statement-level walker for the ownership lattice.
 
-use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::query::control_flow::TailExpression;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
@@ -346,15 +345,11 @@ fn end_dependents(t: &mut Tracker<'_>, owner: BindingKey, span: Span, state: &mu
 /// learn it happened. `own p : T[]` is the spelling that both grants the
 /// right and suppresses the caller's teardown, so the fix is one keyword.
 fn reject_drop_of_borrowed_param(t: &mut Tracker<'_>, key: BindingKey, span: Span) {
-    let BindingKey::Param(id) = key else { return };
-    let Some(p) = t.params.iter().find(|p| p.id == id) else {
+    let Some(p) = t.lent_param(key) else {
         return;
     };
-    if p.ownership == OwnershipKind::Owned {
-        return;
-    }
-    t.errors
-        .push(SemanticError::drop_of_borrowed_param(&p.name, span));
+    let error = SemanticError::drop_of_borrowed_param(&p.name, span);
+    t.errors.push(error);
 }
 
 /// Source-level tests of the right to release a parameter's storage.
