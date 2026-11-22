@@ -249,7 +249,7 @@ fn test_program_facts_early_table_proves_no_hand_over_of_a_taken_element() {
         .expect("the sample declares `pick`")
         .id;
     let facts = ProgramFacts::of(&program);
-    let early = ProgramCallees::before_teardown_walks(&program, facts.string_facts.ownership());
+    let early = ProgramCallees::solved_returns(&program, facts.string_facts.ownership());
     assert!(
         !early.function_hands_over(pick),
         "the early table proves less"

@@ -130,7 +130,11 @@ impl SurveyWalk<'_, '_> {
     fn describe(&self, expr: &HirExpr, spawn: &HirSpawn) -> Launch {
         let mut named = HashSet::new();
         let mut kept = HashSet::new();
-        let result_may_name_an_argument = self.cx.tables.result_may_borrow_arguments(&spawn.call);
+        let result_may_name_an_argument = self
+            .cx
+            .tables
+            .results
+            .result_may_borrow_arguments(&spawn.call);
         for (index, arg) in spawn.launch_args().iter().enumerate() {
             let mut read = NamedLocals::default();
             read.visit_expr(arg);

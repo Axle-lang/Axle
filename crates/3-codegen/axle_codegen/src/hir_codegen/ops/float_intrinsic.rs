@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     if lowered.repr() != float_ty {
         return Err(internal_err(msg::float_intrinsic_operand_width_mismatch(
             &symbol,
-            shape.width.bits(),
+            shape.width,
         )));
     }
     let call_args = CallArgs::new().and(lowered);

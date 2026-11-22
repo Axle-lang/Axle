@@ -52,11 +52,12 @@ impl TrackedBinding<'_> {
     /// What `e` does to the tracked size when it is a store that can reach it, and
     /// `None` for any other expression.
     ///
-    /// A store into the size's field is told apart by its index, not by the name
-    /// it is spelled through: only the tracked binding itself proves the object,
-    /// so a store through a local alias, another parameter or a field path may be
-    /// the same object and reads `Unknown`. A store through a pointer, the address
-    /// of the size field, and a rebind of the tracked binding read `Unknown` too.
+    /// A store into the size's field is told apart by its slot (the declaring class
+    /// and the field index), not by the name it is spelled through: only the
+    /// tracked binding itself proves the object, so a store through a local alias,
+    /// another parameter or a field path may be the same object and reads `Unknown`.
+    /// A store through a pointer, the address of the size field, and a rebind of
+    /// the tracked binding read `Unknown` too.
     pub(super) fn store_effect(&self, e: &HirExpr) -> Option<SizeEffect> {
         match e.kind.write()? {
             ExprWrite::Place(HirLValue::Field {

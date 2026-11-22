@@ -199,7 +199,7 @@ impl FieldPlan {
             .iter()
             .map(|(id, _)| (*id, program.class_base(*id)))
             .collect();
-        let is_a_base: HashSet<TypeId> = base_of.values().flatten().copied().collect();
+        let base_classes: HashSet<TypeId> = base_of.values().flatten().copied().collect();
 
         // Whole-program accumulation: a field disqualified in ANY function
         // stays disqualified; a field stored in ANY function is a candidate.
@@ -222,7 +222,7 @@ impl FieldPlan {
             .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
             .map(|f| f.id)
             .collect();
-        let mut writers = FieldWriters::over(is_a_base, constructors);
+        let mut writers = FieldWriters::over(base_classes, constructors);
         for f in program.iter_user_functions() {
             let own_params = OwnParamMoves::of(f);
             let mut d = FieldDisqualifier {
@@ -243,7 +243,7 @@ impl FieldPlan {
             d.values.enter_body(&f.body);
             walk_hir_function(&mut d, f);
         }
-        let is_a_base = writers.overridable_classes();
+        let overridable_classes = writers.overridable_classes();
         disqualified.extend(views.disqualified_keys(&writers, program));
         let viewed = views.viewed();
 
@@ -262,8 +262,8 @@ impl FieldPlan {
             if holders.arity(&origin) != Arity::Sole {
                 continue;
             }
-            let standalone =
-                base_of.get(&origin).copied().flatten().is_none() && !is_a_base.contains(&origin);
+            let standalone = base_of.get(&origin).copied().flatten().is_none()
+                && !overridable_classes.contains(&origin);
             if !standalone {
                 continue;
             }

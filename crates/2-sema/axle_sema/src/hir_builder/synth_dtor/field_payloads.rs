@@ -24,7 +24,7 @@ use crate::hir_analyses::memory::ProgramCallees;
 pub(crate) fn decide(program: &HirProgram, strings: &OwnedStringFacts) -> FieldPayloadOwnership {
     let owned_strings = owned_string_fields::owned_string_fields(program, strings);
     let clean_move_ins = CleanMoveIns::of(program, strings.ownership());
-    let program_callees = ProgramCallees::before_teardown_walks(program, strings.ownership());
+    let program_callees = ProgramCallees::solved_returns(program, strings.ownership());
     let shared_slots =
         shared_slots::fields_with_shared_slots(program, &clean_move_ins, program_callees.returns());
     FieldPayloadOwnership {

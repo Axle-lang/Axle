@@ -2718,8 +2718,8 @@ Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu pa
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.
 
 Décideurs encore hors du centre : transfert côté tâche (`ArgHandover` : le verdict par
-argument de `spawn` vit sur `HirSpawn` ; `departure_kinds`, `moved_out`, `value_positions` et
-`payload_binder_move` le relisent par `frame_gives_up` au lieu d'une ligne clé
+argument de `spawn` vit sur `HirSpawn` ; `moved_out` et `payload_binder_move` le relisent par
+`frame_gives_up`, `value_positions` par `departure_kinds::handed_over_kind`, au lieu d'une ligne clé
 `(nœud spawn, index d'argument)`), jointure et résultat de thread (aucune table n'a d'écrivain
 unique pour la libération du résultat de thread), et :
 
@@ -2751,7 +2751,7 @@ présent à `ceee8feca` :
 
 | Zone | Constat | Correctif visé |
 |---|---|---|
-| `synth_dtor` | `CleanMoveIns` calculé avant et après les inliners (les verdicts d'appel, eux, passent par `ProgramCallees::before_teardown_walks` et `drop_insertion` refuse un raffinement qui en perd un) | une estampille lue, ou une vérification d'accord sur le corpus |
+| `synth_dtor` | `CleanMoveIns` calculé avant et après les inliners (les verdicts d'appel, eux, passent par `ProgramCallees::solved_returns` et `drop_insertion` refuse un raffinement qui en perd un) | une estampille lue, ou une vérification d'accord sur le corpus |
 | `bindings/` | tests unitaires absents pour `departing.rs`, `caller_owned_params.rs`, `flag_in_place.rs`, `result_names.rs`, `owner_set.rs`, `flag_statements.rs` ; `departing.rs` et `flag_candidates/scan.rs` près du plafond | un test par fichier vu rouge, `BeyondUse` et `verdict` dans leurs fichiers |
 | `launch_result/proofs.rs`, `result_alias.rs`, `drop_insertion/bindings/call_moves.rs`, `hir_checks/concurrency/async_check/lent_launch.rs`, `escape/handover/fate.rs`, `async_lowering/mod.rs` | `result_may_borrow_arguments(ty, hands_over: bool)` : un `bool` positionnel (CONV-015) lu par six sites dans quatre lots | une enum `HandsOver::{Yes, No}` au prédicat, les six appels changés ensemble |
 | `reclaim.rs`, `clean_move_ins.rs`, `drop_insertion/{bindings/sole_use_temps,elements/elem_ownership,fields/disqualifier}.rs`, `synth_dtor/shared_slots.rs` | `is_safe_move_in(.., &HashSet<u32>)`, `CleanMoveIns` et `FreshTemps::is_sole_use_fresh(u32)` portent des ids de locaux nus (CONV-016) | `HashSet<LocalId>` et `is_sole_use_fresh(LocalId)`, implémenteurs de `FreshTemps` compris |

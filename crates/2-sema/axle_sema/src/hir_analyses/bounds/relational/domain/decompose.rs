@@ -22,6 +22,6 @@ mod operands;
 pub(crate) use conditions::{decompose, to_edge, GuardOutcome};
 pub(crate) use extremum::ExtremumCall;
 pub(crate) use operands::{
-    is_self, len_term_of, mask_operands, operand_affine, operand_term, product_operand,
+    int_lit, is_self, len_term_of, mask_operands, operand_affine, operand_term, product_operand,
     quotient_operand, selection_operands, self_field, term_binding,
 };

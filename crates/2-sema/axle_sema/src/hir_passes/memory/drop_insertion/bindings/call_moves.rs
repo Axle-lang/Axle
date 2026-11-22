@@ -17,7 +17,7 @@ use axle_hir::{
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultProofs};
+use crate::hir_analyses::memory::launch_result::ResultProofs;
 
 /// The program tables that say whether a call keeps an argument past its return.
 #[derive(Clone, Copy)]
@@ -142,14 +142,7 @@ impl CallMoves<'_> {
         if !kept || self.facts.retains_arg(target, index) {
             return kept;
         }
-        !self.result_may_borrow_arguments(call)
-    }
-
-    /// `true` when the value `call` resolves to may name storage one of its
-    /// arguments owns, read off the call's own result type and the proof it
-    /// hands a fresh value over.
-    fn result_may_borrow_arguments(&self, call: &HirExpr) -> bool {
-        result_may_borrow_arguments(&call.ty, self.results.launched_hands_over(call))
+        !self.results.result_may_borrow_arguments(call)
     }
 }
 

@@ -19,7 +19,9 @@ use axle_hir::{
 
 use axle_sema_kernel::dataflow::propagate;
 
-use crate::hir_analyses::relational::domain::decompose::{is_self, operand_term, term_binding};
+use crate::hir_analyses::relational::domain::decompose::{
+    int_lit, is_self, operand_term, term_binding,
+};
 use crate::hir_analyses::relational::domain::terms::{Overwrite, Place, Term};
 
 /// The `LocalId`s (as `u32`) that may alias `self` — a local bound
@@ -226,14 +228,6 @@ fn base_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
     match &peeled.kind {
         HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::Field(f.index)),
         HirExprKind::Field(f) => Place::named_by(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
-        _ => None,
-    }
-}
-
-/// The integer literal value of `e`, if it is one.
-fn int_lit(e: &HirExpr) -> Option<i128> {
-    match &e.kind {
-        HirExprKind::IntLiteral(k) => Some(*k),
         _ => None,
     }
 }

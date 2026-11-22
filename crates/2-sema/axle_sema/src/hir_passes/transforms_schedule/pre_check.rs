@@ -108,12 +108,9 @@ pub(super) fn pre_check_schedule(
             body: RowBody::WithInputs(|p, i| retention::run(p, &mut i.faults)),
         }
         .into_entry(),
-        // Which argument each function's result names. It reads the
-        // constructor verdicts above through the returns-fresh proof and, like
-        // them, is taken over the bodies as written, before the inliners.
-        // `Lower`: the escape stamp and `drop_insertion` follow a call result
-        // back to its argument on this verdict. Stamps a function fact and
-        // moves no binding, so it destroys nothing.
+        // Which argument each function's result names, taken over the bodies as
+        // written like `retention`. `Lower`: the escape stamp and `drop_insertion`
+        // follow a call result back to its argument on this verdict.
         Row {
             label: "result_alias",
             tier: PassTier::Lower,

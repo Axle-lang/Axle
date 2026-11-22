@@ -2,8 +2,8 @@
 //! rest on, each closed by a mechanism of its own.
 //!
 //! [`field_write`] is the one "which fields does this body rewrite?" walk — every
-//! store form, through `self`, a self-alias or a bare binding — that the other
-//! passes read. [`grow`] recognises a
+//! store form, through `self`, a self-alias, a bare binding or a field path — that
+//! the other passes read. [`grow`] recognises a
 //! capacity-setting helper and carries its transfer across the domain's blind spot
 //! for a product; [`grow_precondition`] discharges the `len <= newCap` precondition
 //! that transfer leaves behind. [`positivity`] proves a field `>= 1` from what is

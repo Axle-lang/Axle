@@ -179,6 +179,13 @@ impl ResultProofs<'_> {
         }
     }
 
+    /// `true` when the value `launched` resolves to may name storage one of its
+    /// arguments owns: [`result_may_borrow_arguments`] at the launch's own
+    /// result type and the proof it hands a fresh value over.
+    pub(crate) fn result_may_borrow_arguments(&self, launched: &HirExpr) -> bool {
+        result_may_borrow_arguments(&launched.ty, self.launched_hands_over(launched))
+    }
+
     /// `true` when a call typed `Future<value_ty>` hands its awaiter the value.
     fn future_call_hands_over(&self, target: &HirCallTarget, value_ty: &HirType) -> bool {
         let minted = self

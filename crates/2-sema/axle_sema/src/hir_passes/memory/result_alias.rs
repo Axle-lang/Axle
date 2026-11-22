@@ -44,7 +44,7 @@ use crate::hir_analyses::memory::ProgramCallees;
 /// Stamp every function's result alias.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
-    let callees = ProgramCallees::before_teardown_walks(program, &facts);
+    let callees = ProgramCallees::solved_returns(program, &facts);
     let shapes: BTreeMap<FunctionId, ReturnShape<FunctionId>> = program
         .functions
         .iter()

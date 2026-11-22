@@ -213,7 +213,7 @@ fn rooted_release(
     let baseline = cx.tables.baseline(&spawn.call, index, arg, &cx.local_tys);
     if baseline != ArgHandover::Lent
         || cx.tables.callee_keeps(&spawn.call, index)
-        || cx.tables.result_may_borrow_arguments(&spawn.call)
+        || cx.tables.results.result_may_borrow_arguments(&spawn.call)
     {
         return None;
     }
@@ -249,5 +249,5 @@ fn handable(cx: &FunctionFacts<'_>, spawn: &HirSpawn, index: usize, binding: Bin
     }
     cx.tables.release_of(ty).is_some()
         && !cx.tables.callee_keeps(&spawn.call, index)
-        && !cx.tables.result_may_borrow_arguments(&spawn.call)
+        && !cx.tables.results.result_may_borrow_arguments(&spawn.call)
 }

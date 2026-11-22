@@ -45,7 +45,7 @@ use crate::hir_analyses::memory::ProgramCallees;
 /// Compute and stamp the sharing verdict of every class.
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
-    let callees = ProgramCallees::before_teardown_walks(program, &ownership);
+    let callees = ProgramCallees::solved_returns(program, &ownership);
     let sharing = walk::file_stores(program, callees.returns());
     stamp::stamp(program, &sharing);
 }

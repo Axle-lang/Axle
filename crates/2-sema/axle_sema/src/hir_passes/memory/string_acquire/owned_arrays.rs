@@ -51,8 +51,8 @@ impl OwnedStringArrays {
         Self { locals, params }
     }
 
-    /// `true` when `leaf` reads a `string` slot of one of these arrays.
-    pub(super) fn holds_an_element(&self, leaf: &HirExpr) -> bool {
+    /// `true` when `leaf` reads a `string` slot of one of these owned arrays.
+    pub(super) fn reads_an_owned_array_string_slot(&self, leaf: &HirExpr) -> bool {
         let HirExprKind::Index(index) = &leaf.kind else {
             return false;
         };
@@ -106,7 +106,26 @@ fn builds_a_buffer(init: &HirExpr) -> bool {
                 )
             })
         }
-        _ => false,
+        StorageOrigin::Object(_)
+        | StorageOrigin::FrameObject
+        | StorageOrigin::SharedObject
+        | StorageOrigin::ShareOfOwned
+        | StorageOrigin::Environment
+        | StorageOrigin::StringConcat
+        | StorageOrigin::Call(_)
+        | StorageOrigin::Awaited
+        | StorageOrigin::Launch
+        | StorageOrigin::StructLiteral(_)
+        | StorageOrigin::EnumLiteral(_)
+        | StorageOrigin::TupleLiteral
+        | StorageOrigin::Branch
+        | StorageOrigin::Cast
+        | StorageOrigin::Null
+        | StorageOrigin::StringLiteral
+        | StorageOrigin::LocalRead(_)
+        | StorageOrigin::ParamRead(_)
+        | StorageOrigin::OtherRead
+        | StorageOrigin::NoStorage => false,
     }
 }
 

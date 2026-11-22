@@ -100,10 +100,10 @@ impl<'f> OriginMap<'f> {
         &self,
         expr: &'e HirExpr,
     ) -> Vec<&'e HirExpr> {
-        match &expr.kind {
-            HirExprKind::Call(call) => self.facts.arguments_named_by_result(call, &expr.ty),
-            _ => Vec::new(),
-        }
+        let HirExprKind::Call(call) = &expr.kind else {
+            return Vec::new();
+        };
+        self.facts.arguments_named_by_result(call, &expr.ty)
     }
 
     /// `true` when `local_id` was recorded as pointing at a known

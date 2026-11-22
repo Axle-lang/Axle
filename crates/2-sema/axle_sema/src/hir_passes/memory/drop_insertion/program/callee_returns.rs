@@ -18,7 +18,7 @@
 //!
 //! # Which way the early table errs
 //!
-//! [`ProgramCallees::before_teardown_walks`] is solved before `drop_insertion`
+//! [`ProgramCallees::solved_returns`] is solved before `drop_insertion`
 //! knows which `own` arrays each body tears down, so it cannot see that a
 //! `return arr[i]` out of one hands its element over (`TakenElementOwners`).
 //! `drop_insertion` re-solves with that refinement; the early table is the
@@ -104,8 +104,8 @@ pub(crate) struct ProgramCallees<'a> {
 
 impl<'a> ProgramCallees<'a> {
     /// Solve the call verdicts of `program` over `facts`, as a pass that runs
-    /// before the teardown walks reads them.
-    pub(crate) fn before_teardown_walks(program: &HirProgram, facts: &'a OwnershipFacts) -> Self {
+    /// before the teardown walks read them.
+    pub(crate) fn solved_returns(program: &HirProgram, facts: &'a OwnershipFacts) -> Self {
         let dispatch = TraitDispatch::of(program);
         let proven = returns_fresh::compute(program, facts, &dispatch);
         Self {

@@ -173,7 +173,7 @@ impl<'a> Rewriter<'a> {
         let owned_arrays = &self.owned_arrays;
         let copier = &mut self.copier;
         value.for_each_value_leaf_mut(&mut |leaf| {
-            if owned_arrays.holds_an_element(leaf) {
+            if owned_arrays.reads_an_owned_array_string_slot(leaf) {
                 copier.wrap(leaf);
             }
         });

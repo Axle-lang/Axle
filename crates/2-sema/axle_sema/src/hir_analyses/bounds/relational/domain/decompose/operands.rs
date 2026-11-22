@@ -295,7 +295,7 @@ pub(crate) fn len_term_of(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
 const SHIFT_LIMIT: i128 = 63;
 
 /// The integer literal value of `e`, if it is one.
-fn int_lit(e: &HirExpr) -> Option<i128> {
+pub(crate) fn int_lit(e: &HirExpr) -> Option<i128> {
     match &e.kind {
         HirExprKind::IntLiteral(k) => Some(*k),
         _ => None,

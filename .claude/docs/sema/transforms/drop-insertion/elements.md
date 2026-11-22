@@ -98,7 +98,7 @@ walk and leaks what a store overwrites — never a second release.
 hands the caller, and a store, a return path and the ledger's acquisition all
 read it there. The passes before the walks — `synth_dtor`, `object_sharing`,
 `result_alias` — reach it through `hir_analyses::memory::ProgramCallees`, solved by
-`before_teardown_walks` without the taken-element refinement: proving less, never more,
+`solved_returns` without the taken-element refinement: proving less, never more,
 which the file's *Which way the early table errs* section states and `drop_insertion`
 checks.
 

@@ -22,7 +22,7 @@ use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::{
-    self, result_may_borrow_arguments, AwaitedValues, ReleaseShapes, ResultProofs,
+    self, AwaitedValues, ReleaseShapes, ResultProofs,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
@@ -46,7 +46,7 @@ pub(super) struct FateTables<'a> {
     /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]).
     pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
     /// Whether a launch's value is its consumer's — see
-    /// [`Self::result_may_borrow_arguments`].
+    /// [`ResultProofs::result_may_borrow_arguments`].
     pub(super) results: ResultProofs<'a>,
 }
 
@@ -178,26 +178,12 @@ impl FateTables<'_> {
                 _ => ArgHandover::Lent,
             };
         }
-        if self.is_fresh_value(arg) && !self.result_may_borrow_arguments(launched) {
+        if self.is_fresh_value(arg) && !self.results.result_may_borrow_arguments(launched) {
             if let Some(release) = self.release_of(&arg.ty) {
                 return ArgHandover::Transferred(release);
             }
         }
         ArgHandover::Lent
-    }
-
-    /// `true` when the value `launched` returns may name storage one of its
-    /// arguments owns — `fn child(h : Holder) : Node { return h.n; }`. No
-    /// argument of such a launch is handed to the task: the worker would
-    /// release it, and the field with it, under the value the task resolved
-    /// to. Kept with the frame, an argument is released at the frame's scope
-    /// exit, after the frame's own `await` of it.
-    ///
-    /// A scalar or a `Shared<T>` result names nothing an argument owns (a
-    /// `Shared` carries a count of its own), and a value the target is proven
-    /// to hand over was made for the caller.
-    pub(super) fn result_may_borrow_arguments(&self, launched: &HirExpr) -> bool {
-        result_may_borrow_arguments(&launched.ty, self.results.launched_hands_over(launched))
     }
 
     /// `true` when `value` is storage obtained at this expression: an
