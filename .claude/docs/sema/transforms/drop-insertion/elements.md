@@ -22,12 +22,22 @@ storage obtained at that literal. A `T[N]` laid out in the frame is asked the sa
 proof; it has no buffer and no length header, so its release is one `StackDtor`
 per slot, on that slot's address (`walk/inline_elements.rs`).
 
+A slot of a local **`T[][]`** holds a buffer, and owes the same release once the
+binding is proven the one route to it (`ArrayElementCleanup::FreeBuffer`, under
+`ElementOwnership::buffers`): the teardown frees each non-null inner buffer, and an
+overwriting store frees the one it displaces. A fresh `new U[n]` is the unique owner
+a slot takes; the inner buffer's own slots are judged with no evidence, so a
+`Shared<V>[][]` keeps no walk. A class field or an enum payload never grants the
+evidence: a `drop()` may free its rows by hand.
+
 The uses that leave a buffer the only route to its elements are an allowlist, and everything else refuses:
 a statement-position store of a unique owner, `arr.length`, a field read or written through a slot
-(`arr[i].f`, `arr[i].f = v`), an element lent to a parameter proven to keep nothing, and — for a buffer whose slots
-hold values — the whole buffer lent to one (`OwnershipFacts::slots_hold_values`). The stricter reclaim proof clears
-the same lend, a scalar read through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`), and a store
-at an index that is arithmetic over names and literals.
+(`arr[i].f`, `arr[i].f = v`), a scalar read or written through the buffer a `T[][]` slot holds (`arr[i][j]`,
+`arr[i].length`, `arr[i][j] = v`), an element lent to a parameter proven to keep nothing, and — for a buffer whose
+slots hold values — the whole buffer lent to one (`OwnershipFacts::slots_hold_values`). The stricter reclaim proof
+clears the same lend, a scalar read or written through a buffer an element holds (`arr[i].buf[k]`,
+`arr[i].buf.length`, or the slot's own buffer `arr[i][k]`, `arr[i][k] = v`), and a store at an index that is
+arithmetic over names and literals.
 
 The lend is decided in one place, `CalleeReturns::lends_buffer_of` (`program/callee_returns.rs`): the buffer's
 slots hold values and the callee keeps nothing. Each walk only asks whether the argument is one of *its*
@@ -160,6 +170,7 @@ allowlist.
 | Element read outside a cleared position | disqualifies | the object goes somewhere the walk cannot follow; the alias `k` gets the same verdict |
 | `arr.length` | cleared | reads the header, never a slot |
 | `arr[i].f`, `k.f`, `arr[i].f = v` | cleared | the object stays in its slot and one field is read or written; an owned field value belongs to the object, released by its destructor when the per-slot walk runs it |
+| `arr[i][j]`, `arr[i].length`, `arr[i][j] = v` (and `+=`) of a `T[][]`, the scalar unable to carry storage | cleared | the inner buffer's address is used and dropped inside the expression, so the slot keeps its one name (`elements/elem_disqualifier/through_slot.rs`); an object read out of an inner buffer, or written into one, disqualifies |
 | Argument `arr[i]` to a non-retaining parameter | cleared | the callee borrows the object for the call; without this row `arr[i].play()` and `println(arr[i].name)` would disqualify every real program, a method receiver being argument 0 |
 | Compound store `arr[i] += x` | disqualifies | reads the old slot before storing, an element read in an unexamined position |
 | Statement-position `arr = <buffer acquired here>` on a candidate not filled by a store | cleared | every value the name holds is judged by the same rows, and the displaced one is released at the store with its slots; refused afterwards if any `let k = arr[i]` names one of its objects, which would outlive that mid-scope release |

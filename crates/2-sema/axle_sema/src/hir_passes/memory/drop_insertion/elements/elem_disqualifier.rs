@@ -3,7 +3,8 @@
 //!
 //! Deny by default: every appearance of a candidate disqualifies it unless it
 //! is a statement-position `arr[i] = <fresh object>` store, an `arr.length`
-//! read, an `arr[i]` field-receiver — read or written through — an `arr[i]`
+//! read, an `arr[i]` field-receiver — read or written through — a scalar read
+//! or written through the buffer an `arr[i]` of a `T[][]` holds, an `arr[i]`
 //! argument of a proven non-retaining parameter, or an array of structs lent
 //! whole to one (a `let k = arr[i]` is a second *name*, never a second owner).
 //! Enumerating the leaking positions instead fails open on the position nobody
@@ -20,6 +21,7 @@
 //! the set whose slots this teardown alone releases.
 
 mod stores;
+mod through_slot;
 
 #[cfg(test)]
 mod tests;
@@ -279,6 +281,11 @@ impl HirVisit for Disqualifier<'_> {
                 return;
             }
         }
+        // `arr[i][j] = v` writes a scalar into the buffer the slot holds.
+        if let Some(through) = self.scalar_write_through_slot(lvalue) {
+            self.accept_through_slot(through);
+            return;
+        }
         // `arr[i].f = v` writes one field of the element where it lies: the
         // element stays in its slot, and what the field held is that store's
         // own question.
@@ -326,6 +333,12 @@ impl HirVisit for Disqualifier<'_> {
         // Same verdict for the object's second name.
         if let Some(arr) = self.alias_array(expr) {
             self.out.insert(arr);
+            return;
+        }
+
+        // `arr[i][j]` / `arr[i].length` read a scalar through the slot's buffer.
+        if let Some(through) = self.scalar_read_through_slot(expr) {
+            self.accept_through_slot(through);
             return;
         }
         match &expr.kind {

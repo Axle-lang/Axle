@@ -240,6 +240,13 @@ pub const VALUE_SLOT_WALK_NOT_ARRAY: &str =
     "a per-slot struct teardown was asked of a type that is not an array — the \
      release statement and its operand's type disagree";
 
+/// A teardown releasing the inner buffers of a `T[][]` was handed a type with
+/// no element: the statement names an array release over something that is
+/// not one.
+pub const BUFFER_SLOT_WALK_NOT_ARRAY: &str =
+    "a per-slot buffer release was asked of a type that is not an array — the \
+     release statement and its operand's type disagree";
+
 /// An enum payload classified `DynArray` carries a type that is not an array:
 /// the classifier and the teardown disagree about what a dynamic array is.
 pub const DYN_ARRAY_PAYLOAD_NOT_ARRAY: &str =

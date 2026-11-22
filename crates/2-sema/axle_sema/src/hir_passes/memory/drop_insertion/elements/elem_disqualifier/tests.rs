@@ -128,3 +128,62 @@ fn main() : i32 {{
     ));
     assert_eq!(FreeArrays::of(&program, "shifted").walking, 0);
 }
+
+/// An array of arrays whose slots this body filled with fresh buffers, and
+/// whose inner scalars it reads and writes through them.
+const BUFFERS: &str = "fn main() : i32 {
+    let mut a : i32[][] = new i32[][2];
+    a[0] = new i32[4];
+    a[1] = new i32[4];
+    a[0][0] = 1;
+    a[1][a[0].length - 1] += 2;
+";
+
+#[test]
+fn test_disqualify_buffers_filled_fresh_and_used_through_their_slots_walk_them() {
+    let program =
+        tests::analyze_code_uninlined(&format!("{BUFFERS}    return a[0][0] + a[1][3] - 3;\n}}\n"));
+    let releases = FreeArrays::of(&program, "main");
+    assert_eq!(releases.walking, 1);
+    assert_eq!(releases.bare, 0);
+}
+
+#[test]
+fn test_disqualify_buffer_slot_copied_into_another_slot_walks_nothing() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{BUFFERS}    a[1] = a[0];\n    return a[0][0] - 1;\n}}\n"
+    ));
+    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+}
+
+#[test]
+fn test_disqualify_buffer_slot_named_by_a_local_walks_nothing() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{BUFFERS}    let row : i32[] = a[0];\n    return row[1];\n}}\n"
+    ));
+    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+}
+
+/// A hand `drop a[i]` empties its slot, so the walk still runs and skips it:
+/// the inner buffer is released once, by the author.
+#[test]
+fn test_disqualify_buffer_slot_dropped_by_hand_keeps_the_walk_for_the_rest() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{BUFFERS}    drop a[0];\n    return a[1][3] - 2;\n}}\n"
+    ));
+    assert_eq!(FreeArrays::of(&program, "main").walking, 1);
+}
+
+/// `a = c` re-binds the candidate to storage the walk never examined.
+#[test]
+fn test_disqualify_buffer_array_rebound_to_another_name_walks_nothing() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{BUFFERS}    let mut c : i32[][] = new i32[][1];
+    c[0] = new i32[4];
+    a = c;
+    return a[0][0];
+}}
+"
+    ));
+    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+}

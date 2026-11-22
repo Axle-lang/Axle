@@ -764,4 +764,74 @@ mod tests {
         );
         assert!(!owners.owns(LocalId::new(0)));
     }
+
+    /// The slot count of the fresh inner buffer the fixtures store.
+    const ROW_LEN: i128 = 4;
+
+    /// `i32[]`, the buffer one slot of an array of arrays holds.
+    fn row() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        }
+    }
+
+    /// `new i32[ROW_LEN]`, a fresh inner buffer.
+    fn fresh_row() -> HirExpr {
+        expr(
+            row(),
+            HirExprKind::NewArray(HirNewArray {
+                elem: HirType::I32,
+                count: Box::new(int(ROW_LEN)),
+                strategy: HirAllocStrategy::default(),
+                count_proof: Box::default(),
+                data_init: DataInit::Zeroed,
+                supersedes: None,
+                confinement: FrameConfinement::default(),
+            }),
+        )
+    }
+
+    /// A fresh inner buffer stored into a slot, then a scalar written and read
+    /// through the buffers two slots hold: each use spends the buffer inside one
+    /// expression, so the slot keeps its one name.
+    #[test]
+    fn test_element_reclaim_scalar_through_a_slot_buffer_is_reclaimable() {
+        let write = expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(index(local(LocalId::new(0)), int(1), row())),
+                    idx: Box::new(int(2)),
+                    idx_signedness: Default::default(),
+                    check: Default::default(),
+                    len_source: Default::default(),
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(int(0)),
+            }),
+        );
+        let read = index(
+            index(local(LocalId::new(0)), int(0), row()),
+            int(1),
+            HirType::I32,
+        );
+        let f = body(vec![
+            statement(element_store(int(0), fresh_row())),
+            statement(write),
+            statement(read),
+        ]);
+        assert!(destinations(&f).contains(&0));
+    }
+
+    /// The slot's buffer read whole is a second name for it.
+    #[test]
+    fn test_element_reclaim_slot_buffer_read_whole_disqualifies() {
+        let read = index(local(LocalId::new(0)), int(0), row());
+        let f = body(vec![
+            statement(element_store(int(0), fresh_row())),
+            statement(read),
+        ]);
+        assert!(destinations(&f).is_empty());
+    }
 }

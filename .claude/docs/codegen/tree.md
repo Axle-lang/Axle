@@ -291,9 +291,9 @@ src/
     parallel.rs                              152
     pipeline.rs                              380
     vector_kernels.rs                        146
-  error/                                    2277  (16 fichiers)
+  error/                                    2284  (16 fichiers)
     mod.rs                                   173
-    msg/                                    2104  (15 fichiers)
+    msg/                                    2111  (15 fichiers)
       builtin.rs                             280
       cast.rs                                 43
       exception.rs                            94
@@ -302,15 +302,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             147
-      invariants/                           1132  (7 fichiers)
+      invariants/                           1139  (7 fichiers)
         concurrency.rs                       141
         control_flow.rs                      199
         hir_contract.rs                      183
         lowering_sites.rs                    218
-        memory.rs                            247
+        memory.rs                            254
         mod.rs                                41
         types.rs                             103
-  hir_codegen/                             48513  (328 fichiers)
+  hir_codegen/                             48565  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -330,14 +330,14 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            201
-    alloc/                                  5717  (26 fichiers)
+    alloc/                                  5763  (26 fichiers)
       abandoned.rs                            78
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
       arena_finalizer.rs                      90
       arena_inline.rs                        431
-      arena_ops.rs                           290
-      array_free.rs                          360
+      arena_ops.rs                           304
+      array_free.rs                          392
       dtor.rs                                 98
       free.rs                                161
       free_tests.rs                          571
@@ -520,7 +520,7 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4546  (25 fichiers)
+    mem/                                    4552  (25 fichiers)
       array_alloc_guards.rs                  180
       array_alloc_guards_tests.rs            367
       array_size.rs                          237
@@ -532,7 +532,7 @@ src/
       object_header.rs                       182
       prefetch.rs                            186
       realloc_guard.rs                        92
-      reclaim_slot.rs                        117
+      reclaim_slot.rs                        123
       struct_init.rs                          36
       tests.rs                              2013  [test]
       index/                                1753  (9 fichiers)
@@ -677,10 +677,10 @@ src/
       reduce.rs                              241
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1589  (20 fichiers)
+  labels/                                   1590  (20 fichiers)
     access.rs                                 43
     aggregates.rs                            163
-    allocation.rs                            182
+    allocation.rs                            183
     builtins.rs                               80
     concurrency.rs                           142
     control_flow.rs                          125

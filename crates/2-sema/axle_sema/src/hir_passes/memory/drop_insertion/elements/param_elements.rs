@@ -16,9 +16,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, LocalId, ParamId};
+use axle_hir::{HirFunction, LocalId, ParamId, ParamRename};
 
-use crate::hir_passes::memory::drop_insertion::bindings::own_params::retarget_params;
 use crate::hir_passes::LocalMinter;
 
 use super::appearance_modes::{OwnArgs, Returns};
@@ -56,7 +55,11 @@ impl ElementFacts<'_, '_> {
             .collect();
         let seeded: HashSet<LocalId> = stand_ins.values().copied().collect();
         let mut seeded_body = f.clone();
-        retarget_params(&mut seeded_body.body, None, stand_ins.clone());
+        ParamRename {
+            onto: &stand_ins,
+            receiver: None,
+        }
+        .apply(&mut seeded_body.body);
         let mut locals = self.owners(&seeded_body, Returns::Keep, &seeded, own_args);
         let params = stand_ins
             .iter()

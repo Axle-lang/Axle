@@ -2,7 +2,7 @@
 //!
 //! Entry: a binding's declared type and the program's type facts. Exit: one
 //! answer per slot shape — a teardown to dispatch, a count to balance, a heap
-//! object to free, a struct laid out in a frame array.
+//! object or an inner buffer to free, a struct laid out in a frame array.
 //!
 //! Each reads the type alone: who may release the slots is
 //! [`super::elem_ownership`]'s question.
@@ -94,6 +94,13 @@ pub(super) fn has_per_slot_teardown(
 pub(super) fn has_refcount_slot(ty: &HirType) -> bool {
     dynamic_slot_element(ty)
         .is_some_and(|elem| matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)))
+}
+
+/// Whether a dynamic `T[]` of this declared type holds buffers of its own — a
+/// `T[][]`, whose every live slot is a header-prefixed allocation the walk
+/// frees when the array is proven the one route to it.
+pub(super) fn holds_owned_buffers(ty: &HirType) -> bool {
+    dynamic_slot_element(ty).is_some_and(HirType::is_dynamic_array)
 }
 
 /// Whether a dynamic `T[]` of this declared type holds heap-class objects the

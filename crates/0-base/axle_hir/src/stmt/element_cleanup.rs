@@ -13,8 +13,8 @@
 //! and [`ArrayElementCleanup::WeakDec`] balance a count the store itself
 //! incremented, so running one on a slot two arrays share is arithmetic, not a
 //! free. [`ArrayElementCleanup::FreeString`],
-//! [`ArrayElementCleanup::DtorThenFree`] and
-//! [`ArrayElementCleanup::TraitObject`] **release storage**: run one on a slot
+//! [`ArrayElementCleanup::DtorThenFree`], [`ArrayElementCleanup::TraitObject`]
+//! and [`ArrayElementCleanup::FreeBuffer`] **release storage**: run one on a slot
 //! another owner still holds and the second release is a double free — a crash
 //! in a program with no `unsafe` in it. So exactly those arms are gated, and
 //! the gate is a parameter the caller cannot omit.
@@ -28,8 +28,10 @@
 //! must say [`SlotOwnership::Borrowed`] and take the leak.
 
 use crate::ids::TypeId;
-use crate::ty::{ElementClassFacts, HirType};
+use crate::ty::{ArraySize, ElementClassFacts, HirType};
 use crate::RefcountAtomicity;
+
+use super::element_ownership::{ElementOwnership, SlotOwnership};
 
 /// Per-element cleanup discriminator for [`super::HirStmtKind::FreeArray`].
 ///
@@ -90,70 +92,16 @@ pub enum ArrayElementCleanup {
     /// two slots holding one struct's handles would release each buffer
     /// twice.
     ValueDtor(TypeId),
-}
-
-/// Whether an array's slots of one element kind are the array's own to
-/// release, or somebody else's to keep.
-///
-/// A two-variant enum rather than a bare positional `bool` (CONV-015): the
-/// call site reads [`SlotOwnership::Borrowed`], not `false`, and the two
-/// spellings of the answer cannot be swapped by accident.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SlotOwnership {
-    /// The array is the only owner of these slots — release each live one at
-    /// teardown.
-    Owned,
-    /// Somebody else owns them. Leave them alone; the array frees its buffer
-    /// and abandons the payloads.
-    #[default]
-    Borrowed,
-}
-
-/// The evidence [`ArrayElementCleanup::classify`] requires, one answer per
-/// element kind whose release could double-free.
-///
-/// The two travel together through every caller, so they are a named struct
-/// rather than two positionals of one type — which is also the shape that
-/// makes a swap impossible to write (CONV-014).
-///
-/// The two questions have **different evidence** and must not be collapsed
-/// into one flag. A collection's backing `string[]` field is stamped
-/// element-owning at generic instantiation; a local `T[]` of an owned class is
-/// proven element-owning by walking the function that declares it. A caller
-/// holding one proof and not the other says so.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ElementOwnership {
-    /// Whether this array's `string` slots are its own to `axle_string_free`.
-    pub strings: SlotOwnership,
-    /// Whether this array's owned-class slots are its own to destruct and
-    /// free.
-    pub objects: SlotOwnership,
-}
-
-impl ElementOwnership {
-    /// Neither kind is proven — the array releases its buffer and nothing
-    /// else. The answer a caller gives when it has no proof to offer, and the
-    /// [`Default`].
-    pub fn borrowed() -> Self {
-        Self::default()
-    }
-
-    /// The array solely owns its owned-class slots; its `string` slots are
-    /// still somebody else's.
+    /// A dynamic-array element (`T[][]`) whose own slots owe nothing: every
+    /// non-null slot is a header-prefixed buffer, released through the same
+    /// tier-correct buffer free a `T[]` binding's teardown takes.
     ///
-    /// The asymmetry is not an oversight. A container's `string[]` earns its
-    /// element walk from a stamp `hir_builder` writes at instantiation, and no
-    /// caller of this constructor holds that stamp; every one of them is
-    /// instead speaking for an aggregate that owns its objects outright — a
-    /// class field released by that class's destructor, an enum payload
-    /// released with its variant, or the zeroing decision, which must assume
-    /// the widest walk any later caller could ask for.
-    pub fn owns_objects() -> Self {
-        Self {
-            strings: SlotOwnership::Borrowed,
-            objects: SlotOwnership::Owned,
-        }
-    }
+    /// Named only under [`ElementOwnership::buffers`]: an inner buffer may be
+    /// aliased, borrowed or freed by hand elsewhere, and only a proof that the
+    /// array is the one route to it makes its release here the only one. An
+    /// inner element that owes a per-slot walk of its own (`Shared<U>[][]`)
+    /// keeps `None`: one walk does not reach into another.
+    FreeBuffer,
 }
 
 /// `true` when the element is an owned heap instance, `HeapOwned<User(class)>`
@@ -198,11 +146,12 @@ impl ArrayElementCleanup {
     /// `true` when running this arm over a slot whose element was **moved into
     /// another buffer** would release it a second time.
     ///
-    /// [`Self::FreeString`], [`Self::DtorThenFree`] and [`Self::TraitObject`]
-    /// release storage, so the new buffer and the old one would both free it.
-    /// [`Self::WeakDec`] joins them because a move has no matching increment —
-    /// the HIR has no `WeakInc` — while [`Self::RefcountDec`] does not: the
-    /// move store raises the strong count the decrement balances.
+    /// [`Self::FreeString`], [`Self::DtorThenFree`], [`Self::TraitObject`] and
+    /// [`Self::FreeBuffer`] release storage, so the new buffer and the old one
+    /// would both free it. [`Self::WeakDec`] joins them because a move has no
+    /// matching increment — the HIR has no `WeakInc` — while
+    /// [`Self::RefcountDec`] does not: the move store raises the strong count
+    /// the decrement balances.
     pub fn releases_a_moved_element(&self) -> bool {
         matches!(
             self,
@@ -211,6 +160,7 @@ impl ArrayElementCleanup {
                 | Self::TraitObject(_)
                 | Self::WeakDec
                 | Self::ValueDtor(_)
+                | Self::FreeBuffer
         )
     }
 
@@ -227,9 +177,9 @@ impl ArrayElementCleanup {
     /// `hir_analyses::alloc_routing` (whether a `new T[n]` buffer must be
     /// zeroed for that walk).
     ///
-    /// `owns` is the evidence, and it gates the two arms that **release
-    /// storage** — [`Self::FreeString`] and [`Self::DtorThenFree`]. Without it
-    /// neither can be named, whatever the element type says: an element type
+    /// `owns` is the evidence, and it gates the arms that **release storage** —
+    /// [`Self::FreeString`], [`Self::DtorThenFree`] and [`Self::FreeBuffer`].
+    /// Without it none can be named, whatever the element type says: an element type
     /// states what a slot *is*, never who is entitled to free it, and the whole
     /// family of double frees this gate exists to prevent came from reading the
     /// first as an answer to the second. [`Self::RefcountDec`] and
@@ -283,6 +233,35 @@ impl ArrayElementCleanup {
         } else {
             Self::None
         })
+    }
+
+    /// [`Self::FreeBuffer`] when `elem` is a dynamic array the evidence lets
+    /// this array free, `None` otherwise.
+    ///
+    /// Why the walk cannot free an inner buffer twice: `buffers` is granted
+    /// only behind a local binding's proof (`drop_insertion::elements`), which
+    /// holds when every store moved in a buffer nothing else names and every
+    /// other use is a scalar read or write through the slot or a lend to a
+    /// callee that keeps nothing. A hand `drop arr[i]` empties its slot, so the
+    /// walk meets null there.
+    ///
+    /// The inner buffer's own slots are judged with no evidence at all: no
+    /// proof reaches through two levels, so the one inner shape that still owes
+    /// a walk under it — a `Shared<U>` / `Weak<U>` decrement — declines the
+    /// release rather than free a buffer whose counts nobody balances. Only the
+    /// bare `T[]` slot is admitted, which leaks on any other spelling.
+    fn of_buffer_slot(elem: &HirType, owns: ElementOwnership) -> Option<Self> {
+        let HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: inner,
+        } = elem
+        else {
+            return None;
+        };
+        let owned = matches!(owns.buffers, SlotOwnership::Owned);
+        let inner_owes_nothing =
+            Self::classify(inner, |_| false, ElementOwnership::borrowed()) == Self::None;
+        (owned && inner_owes_nothing).then_some(Self::FreeBuffer)
     }
 
     /// [`Self::classify`] for a caller that can also tell a trait from a
@@ -373,6 +352,9 @@ impl ArrayElementCleanup {
         if matches!(elem, HirType::String) && matches!(owns.strings, SlotOwnership::Owned) {
             return Self::FreeString;
         }
+        if let Some(verdict) = Self::of_buffer_slot(elem, owns) {
+            return verdict;
+        }
 
         // Exhaustive (CONV-003): a new owning type answered `None` here would
         // go unreleased, and one wrongly answered a release would tear down
@@ -396,8 +378,10 @@ impl ArrayElementCleanup {
             // whoever made what the raw pointer names.
             HirType::ArenaRef(..) | HirType::Ptr(_) => Self::None,
 
-            // Stored inline, so the buffer's own free releases them. A `T[][]`
-            // is not one of these — it is a `HeapOwned` of a buffer, above.
+            // A static array, a vector and a tuple are stored inline, so the
+            // buffer's own free releases them. A dynamic array declined above:
+            // the caller withheld the buffer evidence, or its own slots owe a
+            // walk.
             HirType::Array { .. } | HirType::Vec { .. } | HirType::Tuple(_) => Self::None,
 
             // A handle whose storage the runtime owns — the coroutine frame
@@ -475,14 +459,7 @@ mod tests {
 
     #[test]
     fn test_classify_pod_element_is_none() {
-        let got = ArrayElementCleanup::classify(
-            &HirType::I32,
-            |_| true,
-            ElementOwnership {
-                strings: SlotOwnership::Owned,
-                objects: SlotOwnership::Owned,
-            },
-        );
+        let got = ArrayElementCleanup::classify(&HirType::I32, |_| true, every_slot_owned());
         assert_eq!(got, ArrayElementCleanup::None);
     }
 
@@ -626,14 +603,7 @@ mod tests {
     /// frees each live slot via `FreeString`.
     #[test]
     fn test_classify_owned_string_element_uses_free_string() {
-        let got = ArrayElementCleanup::classify(
-            &HirType::String,
-            |_| false,
-            ElementOwnership {
-                strings: SlotOwnership::Owned,
-                objects: SlotOwnership::Owned,
-            },
-        );
+        let got = ArrayElementCleanup::classify(&HirType::String, |_| false, every_slot_owned());
         assert_eq!(got, ArrayElementCleanup::FreeString);
     }
 
@@ -732,7 +702,7 @@ mod tests {
         let elem = HirType::HeapOwned(Box::new(HirType::User(class)));
         let owns = ElementOwnership {
             strings: SlotOwnership::Owned,
-            objects: SlotOwnership::Borrowed,
+            ..ElementOwnership::borrowed()
         };
         assert_eq!(
             ArrayElementCleanup::classify(&elem, |_| true, owns),
@@ -756,13 +726,17 @@ mod tests {
     /// about.
     #[test]
     fn test_classify_releases_no_slot_for_the_types_the_terminal_arm_answers() {
-        let widest = ElementOwnership::owns_objects();
+        let widest = every_slot_owned();
         let cases = [
             HirType::Ptr(None),
             HirType::Array {
                 elem: Box::new(HirType::I32),
-                size: crate::ty::ArraySize::Static(4),
+                size: ArraySize::Static(4),
             },
+            // A buffer whose own slots owe a decrement: one walk does not reach
+            // into another.
+            dynamic(HirType::HeapShared(Box::new(HirType::User(TypeId::new(2))))),
+            HirType::Nullable(Box::new(dynamic(HirType::I32))),
             HirType::Vec {
                 elem: Box::new(HirType::F32),
                 lanes: 4,
@@ -780,5 +754,74 @@ mod tests {
                 "{elem:?} must release no slot"
             );
         }
+    }
+
+    /// Every evidence face granted: the widest walk a caller can earn.
+    fn every_slot_owned() -> ElementOwnership {
+        ElementOwnership {
+            strings: SlotOwnership::Owned,
+            objects: SlotOwnership::Owned,
+            buffers: SlotOwnership::Owned,
+        }
+    }
+
+    /// A dynamic array of `elem`.
+    fn dynamic(elem: HirType) -> HirType {
+        HirType::Array {
+            elem: Box::new(elem),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    // ── ArrayElementCleanup::FreeBuffer ─────────────────────────────
+    //
+    // A `T[][]` slot is a buffer: freed by the walk only when the buffer
+    // evidence says the array is the one route to it.
+
+    /// The buffer evidence is what names the release.
+    #[test]
+    fn test_classify_buffer_slot_with_buffer_evidence_frees_each_buffer() {
+        let owns = ElementOwnership {
+            buffers: SlotOwnership::Owned,
+            ..ElementOwnership::borrowed()
+        };
+        for inner in [HirType::I32, HirType::F64, dynamic(HirType::I64)] {
+            assert_eq!(
+                ArrayElementCleanup::classify(&dynamic(inner.clone()), |_| true, owns),
+                ArrayElementCleanup::FreeBuffer,
+                "a buffer of {inner:?} owes nothing of its own"
+            );
+        }
+    }
+
+    /// The object evidence a class field or an enum payload holds does not
+    /// license a buffer release: their authors free inner buffers by hand.
+    #[test]
+    fn test_classify_buffer_slot_under_object_evidence_releases_no_slot() {
+        let elem = dynamic(HirType::I32);
+        for owns in [
+            ElementOwnership::owns_objects(),
+            ElementOwnership::borrowed(),
+        ] {
+            assert_eq!(
+                ArrayElementCleanup::classify(&elem, |_| true, owns),
+                ArrayElementCleanup::None
+            );
+        }
+        // A pointer to one array value is not a header-bearing buffer slot.
+        assert_eq!(
+            ArrayElementCleanup::classify(
+                &HirType::HeapOwned(Box::new(elem)),
+                |_| true,
+                every_slot_owned()
+            ),
+            ArrayElementCleanup::None
+        );
+    }
+
+    /// A buffer moved into another buffer would be freed by both walks.
+    #[test]
+    fn test_free_buffer_releases_a_moved_element() {
+        assert!(ArrayElementCleanup::FreeBuffer.releases_a_moved_element());
     }
 }

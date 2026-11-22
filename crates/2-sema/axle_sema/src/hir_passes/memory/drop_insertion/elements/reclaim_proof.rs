@@ -13,6 +13,8 @@
 //! - a scalar field of a slot's object (`arr[i].v`) — a copied value re-read
 //!   from the slot the next time;
 //! - a write of one of its fields through the slot (`arr[i].v = …`);
+//! - a scalar read or written through the buffer a `T[][]` slot holds
+//!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - for a field, a whole-field store of a fresh, slot-owning buffer.
 //!
@@ -113,7 +115,7 @@ impl OwnershipScan<'_> {
     }
 
     /// `Some((place, index))` when `expr` reads one slot of a candidate.
-    fn element_read<'e>(&self, expr: &'e HirExpr) -> Option<(Place, &'e HirExpr)> {
+    pub(super) fn element_read<'e>(&self, expr: &'e HirExpr) -> Option<(Place, &'e HirExpr)> {
         let HirExprKind::Index(index) = &expr.kind else {
             return None;
         };
@@ -187,20 +189,17 @@ impl OwnershipScan<'_> {
     }
 
     /// `true` when `value` moves in an object nothing else owns: an allocation
-    /// made here, a null, a clean single-owner temp, a struct literal over
-    /// fresh storage, or a call whose every return path leaves the caller the
-    /// sole owner.
+    /// made here — an object, or the `new T[n]` a `T[][]` slot takes — a null,
+    /// a clean single-owner temp, a struct literal over fresh storage, or a call
+    /// whose every return path leaves the caller the sole owner.
     fn moves_in_unique_object(&self, value: &HirExpr) -> bool {
         match value.slot_fill() {
-            SlotFill::NewObject | SlotFill::Null => true,
+            SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
             SlotFill::LocalRead(local) => self.clean.contains(&local.0),
             SlotFill::ParamRead(param) => self.own_params.contains(&param),
             SlotFill::Call(call) => self.callees.hands_over(&call.target),
             SlotFill::StructLiteral(literal) => is_fresh_owned_alloc(literal),
-            SlotFill::ZeroedBuffer
-            | SlotFill::ArrayLiteral(_)
-            | SlotFill::Awaited
-            | SlotFill::Other => false,
+            SlotFill::ArrayLiteral(_) | SlotFill::Awaited | SlotFill::Other => false,
         }
     }
 
@@ -340,6 +339,11 @@ impl HirVisit for OwnershipScan<'_> {
         }
         if let Some(idx) = self.field_write_through_element(lvalue) {
             self.visit_expr(idx);
+            return;
+        }
+        if let Some((idx, inner_idx)) = self.scalar_write_through_element_buffer(lvalue) {
+            self.visit_expr(idx);
+            self.visit_expr(inner_idx);
             return;
         }
         if let HirLValue::Local(id) = lvalue {

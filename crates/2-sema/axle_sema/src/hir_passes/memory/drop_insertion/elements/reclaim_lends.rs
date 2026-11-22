@@ -1,35 +1,45 @@
 //! The uses of a candidate the reclaim proof clears without following them:
-//! a scalar read through a buffer one of its elements holds, and the whole
-//! array lent to a callee that keeps nothing.
+//! a scalar read or written through a buffer one of its elements holds, and the
+//! whole array lent to a callee that keeps nothing.
 //!
 //! Entry: one expression of the body [`OwnershipScan`] is walking. Exit: the
 //! operands still owed a visit. Both uses end inside the expression that makes
 //! them, so no view of a slot outlives it for a later store to dangle.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 
 use super::reclaim_proof::{OwnershipScan, Place};
 
 impl OwnershipScan<'_> {
     /// `Some((place, slot index, inner index))` when `expr` reads a scalar
     /// **through** a buffer one of a candidate's elements holds —
-    /// `arr[i].buf[k]`, `arr[i].buf.length`. The buffer's address is used and
+    /// `arr[i].buf[k]`, `arr[i].buf.length`, or the slot's own buffer in a
+    /// `T[][]`, `arr[i][k]`, `arr[i].length`. The buffer's address is used and
     /// dropped inside the expression, so no view of it is left to dangle.
     pub(super) fn scalar_through_element_buffer<'e>(
         &self,
         expr: &'e HirExpr,
     ) -> Option<(Place, &'e HirExpr, Option<&'e HirExpr>)> {
-        let (buffer, inner_idx) = match &expr.kind {
-            HirExprKind::Index(index) => (index.receiver.as_ref(), Some(index.idx.as_ref())),
-            HirExprKind::ArrayLen(len) => (len.receiver.as_ref(), None),
-            _ => return None,
+        let through = expr.scalar_read_through_buffer()?;
+        let (place, idx) = match self.projected_element(through.buffer) {
+            Some((place, idx, _)) => (place, idx),
+            None => self.element_read(through.buffer)?,
         };
-        if expr.ty.can_carry_storage() {
-            return None;
-        }
-        let (place, idx, _) = self.projected_element(buffer)?;
-        Some((place, idx, inner_idx))
+        Some((place, idx, through.index))
+    }
+
+    /// `Some((slot index, inner index))` when `lvalue` writes a scalar into the
+    /// buffer a `T[][]` candidate's slot holds — `arr[i][k] = …`. The buffer
+    /// stays in its slot; one of its scalars changes, and nothing names it
+    /// past the store.
+    pub(super) fn scalar_write_through_element_buffer<'e>(
+        &self,
+        lvalue: &'e HirLValue,
+    ) -> Option<(&'e HirExpr, &'e HirExpr)> {
+        let through = lvalue.scalar_write_into_buffer()?;
+        let (_, slot_idx) = self.element_read(through.buffer)?;
+        Some((slot_idx, through.index?))
     }
 
     /// `true` when `arg` lends a candidate's whole buffer to a callee that keeps

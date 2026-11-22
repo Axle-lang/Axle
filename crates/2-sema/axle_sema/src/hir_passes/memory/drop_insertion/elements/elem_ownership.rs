@@ -1,4 +1,5 @@
-//! Which local `T[]` buffers solely own the **objects** in their slots.
+//! Which local `T[]` buffers solely own the **objects** in their slots — or,
+//! for a `T[][]`, the inner buffers.
 //!
 //! Entry: a function body as the author wrote it, before [`super`] inserts a
 //! single cleanup, plus the callee facts the driver already holds. Exit: the set
@@ -32,8 +33,9 @@
 //!
 //! The set is `ArrayElementCleanup::classify_with`'s evidence, not a decision
 //! of its own: this pass names the qualifying bindings, and the release shape
-//! (`DtorThenFree`, a `TraitObject` dispatch, or `FreeString` for the
-//! `string[]` an awaited join mints) follows from the element type.
+//! (`DtorThenFree`, a `TraitObject` dispatch, `FreeBuffer` for a `T[][]`, or
+//! `FreeString` for the `string[]` an awaited join mints) follows from the
+//! element type.
 
 use std::collections::HashSet;
 
@@ -58,7 +60,8 @@ use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::DisqualifyInputs;
 use super::owned_array_producers::call_returns;
 use super::slot_shapes::{
-    has_per_slot_teardown, has_refcount_slot, holds_heap_class, InlineValueElements,
+    has_per_slot_teardown, has_refcount_slot, holds_heap_class, holds_owned_buffers,
+    InlineValueElements,
 };
 
 /// What `T[]` bindings an element-ownership proof is asked about.
@@ -118,14 +121,18 @@ impl ElementFacts<'_, '_> {
         // objects are `new`'d allocations. `has_per_slot_teardown` is the
         // narrower destructor/trait question and stays so for its other reader.
         let heap_objects = holds_heap_class(ty, self.types, self.handle_classes);
+        // A `T[][]`'s slots are allocations as an object's are, and a producer
+        // returning one hands its inner buffers over with it.
+        let buffers = holds_owned_buffers(ty);
         match self.asked_of {
             AskedOf::TeardownArrays => {
                 owns_objects
                     || has_refcount_slot(ty)
                     || heap_objects
+                    || buffers
                     || InlineValueElements::of(ty, self.has_dtor, self.types).is_some()
             }
-            AskedOf::ObjectArrays => owns_objects || heap_objects,
+            AskedOf::ObjectArrays => owns_objects || heap_objects || buffers,
         }
     }
 
@@ -239,21 +246,24 @@ impl ElementFacts<'_, '_> {
     }
 
     /// The shape half of condition 1, for a value no callee verdict is needed
-    /// to judge: an allocation made right here, the null a zeroed slot already
-    /// holds, or a struct literal whose fields hold only storage obtained at
-    /// that expression.
+    /// to judge: an allocation made right here — an object, or the `new T[n]`
+    /// a `T[][]` slot takes — the null a zeroed slot already holds, or a struct
+    /// literal whose fields hold only storage obtained at that expression.
+    ///
+    /// A `new T[n]` is fresh only as the buffer itself: its own slots are null
+    /// until written, and a slot of an array of arrays is the one type a buffer
+    /// can be stored into.
     ///
     /// A `Call` is deliberately absent — it is accepted only in the appearance
     /// walk ([`super::elem_disqualifier`]), which holds the per-callee
     /// verdicts.
     pub(super) fn stores_fresh_object_shape(&self, value: &HirExpr) -> bool {
         match value.slot_fill() {
-            SlotFill::NewObject | SlotFill::Null => true,
+            SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
             SlotFill::StructLiteral(literal) => is_fresh_owned_alloc_with(literal, self),
             SlotFill::Call(_)
             | SlotFill::LocalRead(_)
             | SlotFill::ParamRead(_)
-            | SlotFill::ZeroedBuffer
             | SlotFill::ArrayLiteral(_)
             | SlotFill::Awaited
             | SlotFill::Other => false,
@@ -315,7 +325,7 @@ impl FreshTemps for ElementFacts<'_, '_> {
 /// Condition 0 — **this scope acquired the buffer**, and its elements are a
 /// class the per-slot walk releases: a destructor to run, a trait to dispatch
 /// on, a heap allocation to free even though the class declares no destructor,
-/// or a struct whose fields hold storage.
+/// a struct whose fields hold storage, or an inner buffer of a `T[][]`.
 ///
 /// A buffer that arrives by any other route (a parameter, a field read, a
 /// re-bind) holds objects somebody else filled in, and an alias has no stores of

@@ -77,6 +77,7 @@ compare ends it at once on a corrupted header. The rule and its exception are on
 | `WeakDec` | a non-owning `Weak<U>` | `axle_weak_decrement(slot)`, never a strong release |
 | `TraitObject(trait)` | a `dyn Trait` | the trait-object release, once per non-null slot |
 | `ValueDtor(struct)` | a struct whose fields hold storage | `<struct>::__dtor` on the slot's address. The walk steps by the struct's size and neither loads nor null-tests the slot |
+| `FreeBuffer` | an inner buffer of a `T[][]` | `emit_free_buffer_slot`: the base at `slot − ARRAY_HEADER_SIZE` (`dynamic_array_alloc_base`), then the same tier-dispatching free the outer buffer takes, typed by the element. No inner walk: the arm is named only when the inner slots owe nothing. `ReclaimSlot` calls the same emitter on a displaced slot, and an async frame's array thunk reaches it through `lower_free_array_ptr` |
 
 The cleanup reads the `[capacity | length]` header and recomputes the exact
 allocation size. It routes through `__axle_runtime_huge_free(base, n)`, which

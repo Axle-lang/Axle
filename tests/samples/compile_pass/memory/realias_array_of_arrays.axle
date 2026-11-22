@@ -1,11 +1,13 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
-// Reassignment matrix — `a = c` moves ONE name, over a array of arrays.
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
+// Reassignment matrix — `a = c` moves ONE name, over an array of arrays.
 //
-// The outer buffer holds pointers to inner buffers, and releasing the outer
-// one releases each inner one. A reassignment that lost the outer buffer's
-// releaser would leak every inner buffer with it; one that duplicated it
-// would free each inner buffer twice.
+// The outer buffer holds pointers to inner buffers. It releases them only when
+// the element proof shows it is the one route to them, and `a = c` re-binds a
+// name to storage that proof never examined, so here neither outer buffer
+// releases its inner ones and the four inner buffers leak. Each outer buffer
+// must still be released once across the store: a reassignment that lost its
+// releaser would leak it, one that duplicated it would free it twice.
 //
 // A double release aborts the process (a second `free`, a refcount that
 // underflows, a destructor run twice over the same storage), so the exit code
