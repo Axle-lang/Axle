@@ -103,6 +103,7 @@ discipline; the consumer decides which cells have no other writer.
 | `join_all(parts)` | ⊔ of a family; the empty family is ⊥ |
 | `stored_in(window)` | what a cell of type `window` holds after the store: `self` when it fits, the whole window when it could wrap (⊥ is answered with the window too — a store that computed nothing is a gap, not unreachable code) |
 | `cell_contents(initial, stores, window)` | the bound on any read: `initial` and every store, each confined to the window |
+| `stored_contents(stores, window)` | the same for a cell no value occupies until a store writes it: the stores alone, each confined; ⊥ when there are none |
 
 The window answer for an overflowing store is tighter than ⊤ and still a superset
 of every wrapped result. `axle_sema`'s `range/sealed_tables` is the consumer: see

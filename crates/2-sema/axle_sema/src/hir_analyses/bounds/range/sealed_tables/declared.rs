@@ -3,12 +3,14 @@
 //!
 //! Entry: a function body. Exit: for every local declared **exactly once** with
 //! an initializer whose contents are known, the cell window of its element type
-//! and the join of the values the initializer puts in every cell. A local
-//! declared twice, declared without an initializer, or initialised by anything
-//! whose cells this module cannot enumerate (a `new T[n]` buffer holds
-//! whatever the allocator left, a call result holds whatever the callee built,
-//! an `uninit_ok` `T[n](v)` whose fill the transform elided holds nothing until
-//! a later loop writes it) is simply absent: no entry is the conservative
+//! and either the join of the values the initializer puts in every cell or the
+//! fact that it puts none (an `uninit_ok` `T[n](v)` whose fill the transform
+//! elided: a loop proved to write every cell before any read does the filling,
+//! so a cell holds only a stored value). A local declared twice, declared
+//! without an initializer, or initialised by anything whose cells this module
+//! cannot enumerate (a `new T[n]` buffer holds whatever the allocator left or,
+//! when it supersedes a buffer, the replaced contents; a call result holds
+//! whatever the callee built) is simply absent: no entry is the conservative
 //! answer.
 
 use std::collections::{HashMap, HashSet};
@@ -25,22 +27,37 @@ use axle_sema_kernel::interval::Interval;
 use super::unbound::interval_unbound;
 use crate::hir_analyses::range::RangeCtx;
 
+/// What the cells of a table hold between its declaration and the first store.
+#[derive(Clone, Copy)]
+pub(super) enum InitialCells {
+    /// The initializer writes values, and this is their join.
+    Known(Interval),
+    /// The initializer wrote nothing: the fill was elided because a later loop
+    /// writes every cell before any read, so a cell only ever holds a stored
+    /// value.
+    Unwritten,
+}
+
 /// What one table declaration establishes about its cells.
 pub(super) struct Declaration {
     /// Every value the element type holds.
     pub(super) window: Interval,
-    /// The join of what the initializer writes into the cells.
-    pub(super) initial: Interval,
+    /// What the initializer puts in the cells.
+    pub(super) initial: InitialCells,
 }
 
 impl Declaration {
     /// The interval every cell holds once `stored` has been written over the
     /// initial contents.
     pub(super) fn contents(&self, stored: impl IntoIterator<Item = Interval>) -> Interval {
-        Interval::cell_contents(self.initial, stored, self.window)
+        match self.initial {
+            InitialCells::Known(initial) => Interval::cell_contents(initial, stored, self.window),
+            InitialCells::Unwritten => Interval::stored_contents(stored, self.window),
+        }
     }
 
-    /// Whether `contents` says more than the element type already does.
+    /// Whether `contents` says more than the element type already does. ⊥ is a
+    /// table nothing writes, which has no cell to bound.
     pub(super) fn narrows(&self, contents: Interval) -> bool {
         !contents.is_empty() && contents != self.window
     }
@@ -110,21 +127,26 @@ enum InitForm<'a> {
     Repeat(&'a HirExpr),
     /// `[a, b, c]` — cell `k` holds the `k`-th element.
     Elements(&'a [HirExpr]),
+    /// `T[n](v)` whose fill `unzeroed_alloc` elided: no cell holds anything
+    /// until the loop it proved writes them all.
+    Unwritten,
     /// Anything else: the cells are not enumerable here.
     Unknown,
 }
 
-/// The join of what `init` writes into the cells of a local of type `declared`.
-fn initial_contents(ctx: &RangeCtx, init: &HirExpr, declared: &HirType) -> Option<Interval> {
+/// What `init` puts into the cells of a local of type `declared`, or `None` when
+/// the cells are not enumerable.
+fn initial_contents(ctx: &RangeCtx, init: &HirExpr, declared: &HirType) -> Option<InitialCells> {
     let parts: Vec<Interval> = match init_form(&init.kind) {
         InitForm::Repeat(value) => vec![interval_unbound(ctx, value)],
         InitForm::Elements(elements) if fills_exactly(declared, elements.len()) => elements
             .iter()
             .map(|element| interval_unbound(ctx, element))
             .collect(),
+        InitForm::Unwritten => return Some(InitialCells::Unwritten),
         InitForm::Elements(_) | InitForm::Unknown => return None,
     };
-    Some(Interval::join_all(parts))
+    Some(InitialCells::Known(Interval::join_all(parts)))
 }
 
 /// Whether a literal of `len` elements leaves no cell of `declared` unwritten.
@@ -148,9 +170,9 @@ fn fills_exactly(declared: &HirType, len: usize) -> bool {
 /// at is "unknown cells" and that has to be a choice rather than an omission.
 fn init_form(kind: &HirExprKind) -> InitForm<'_> {
     match kind {
-        // `uninit_ok` means `unzeroed_alloc` elided the fill, so the cells hold
-        // nothing until a later loop writes them — the initializer knows no
-        // contents, not the repeated value.
+        // `uninit_ok` means `unzeroed_alloc` elided the fill after proving a
+        // later loop writes every cell before any read: the repeated value is
+        // never in a cell, and neither is anything else but a stored value.
         HirExprKind::ArrayRepeat {
             uninit_ok: false,
             value,
@@ -158,7 +180,7 @@ fn init_form(kind: &HirExprKind) -> InitForm<'_> {
         } => InitForm::Repeat(value),
         HirExprKind::ArrayRepeat {
             uninit_ok: true, ..
-        } => InitForm::Unknown,
+        } => InitForm::Unwritten,
         HirExprKind::ArrayInit(elements) => InitForm::Elements(elements),
         HirExprKind::HeapArrayInit { elements, .. } => InitForm::Elements(elements),
         HirExprKind::IntLiteral(_)

@@ -488,18 +488,53 @@ fn test_element_ranges_declaration_without_initialiser_is_not_a_table() {
     assert!(ranges.is_empty());
 }
 
-/// `unzeroed_alloc` elided the fill, so the cells hold nothing until the loop
-/// writes them: the initial contents are unknown and the table is not one.
-/// Reddens if the flag is read as the element join — the zero the initializer
-/// names would bound the cells and join with the masked store to `[0, 3]`, a
-/// claim about memory no writer has filled.
+/// `unzeroed_alloc` elided the fill because a loop writes every cell before any
+/// read, so a cell holds only a stored value: the table is the join of its
+/// stores, and the zero the initializer names is not part of it. Reddens if the
+/// flag is read as "unknown cells" (no entry) or as the element join (the zero
+/// would widen a store of `[1, 3]` to `[0, 3]`).
 #[test]
-fn test_element_ranges_unzeroed_alloc_is_not_a_table() {
-    assert!(ranges_of(vec![
+fn test_element_ranges_unzeroed_fill_table_is_the_join_of_its_stores() {
+    let ranges = ranges_of(vec![
+        declare_uninit_i32_table(),
+        store(0, lit(HirType::I32, 1)),
+        store(1, lit(HirType::I32, 3)),
+    ]);
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(1, 3)));
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_with_a_masked_store_is_the_mask() {
+    let ranges = ranges_of(vec![
         declare_uninit_i32_table(),
         store(0, masked_unknown(3)),
-    ])
-    .is_empty());
+    ]);
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(0, 3)));
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_with_an_unbounded_store_is_the_window() {
+    let ranges = ranges_of(vec![
+        declare_uninit_i32_table(),
+        store(0, masked_unknown(3)),
+        store(1, unknown_param()),
+    ]);
+    assert!(ranges.is_empty(), "a full-window table says nothing");
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_handed_to_a_call_is_unsealed() {
+    let ranges = ranges_of(vec![
+        declare_uninit_i32_table(),
+        store(0, masked_unknown(3)),
+        call_with(table_ref()),
+    ]);
+    assert!(ranges.is_empty());
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_nothing_writes_has_no_entry() {
+    assert!(ranges_of(vec![declare_uninit_i32_table()]).is_empty());
 }
 
 #[test]

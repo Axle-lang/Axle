@@ -48,8 +48,21 @@ impl Interval {
         stores: I,
         window: Interval,
     ) -> Interval {
-        let stored = stores.into_iter().map(|store| store.stored_in(window));
-        Interval::join_all(std::iter::once(initial.stored_in(window)).chain(stored))
+        Interval::stored_contents(stores, window).join(initial.stored_in(window))
+    }
+
+    /// The bound on any read of a cell no value occupies until one of `stores`
+    /// writes it, holding values of `window`.
+    ///
+    /// The caller proves that no read sees a cell before it is written, so the
+    /// initial contents contribute nothing: this is the join of the confined
+    /// stores alone, and ⊥ when there are none. [`Interval::cell_contents`] with
+    /// a ⊥ initial value would not say that, because it reads ⊥ as the window.
+    pub fn stored_contents<I: IntoIterator<Item = Interval>>(
+        stores: I,
+        window: Interval,
+    ) -> Interval {
+        Interval::join_all(stores.into_iter().map(|store| store.stored_in(window)))
     }
 }
 
@@ -280,6 +293,40 @@ mod tests {
             Interval::cell_contents(Interval::constant(300), [], u8w),
             u8w
         );
+    }
+
+    #[test]
+    fn test_stored_contents_no_stores_is_bottom() {
+        let i32w = Interval::of_kind(IntKind::I32);
+        assert_eq!(Interval::stored_contents([], i32w), Interval::Empty);
+    }
+
+    #[test]
+    fn test_stored_contents_is_the_join_of_the_stores_alone() {
+        let i32w = Interval::of_kind(IntKind::I32);
+        assert_eq!(
+            Interval::stored_contents([Interval::range(2, 3), Interval::range(7, 9)], i32w),
+            Interval::range(2, 9)
+        );
+    }
+
+    #[test]
+    fn test_stored_contents_unbounded_store_is_the_window() {
+        let u8w = Interval::of_kind(IntKind::U8);
+        assert_eq!(
+            Interval::stored_contents([Interval::range(0, 3), Interval::top()], u8w),
+            u8w
+        );
+    }
+
+    #[test]
+    fn test_stored_contents_agrees_with_cell_contents_over_a_bottom_initial() {
+        let i32w = Interval::of_kind(IntKind::I32);
+        for store in grid() {
+            let alone = Interval::stored_contents([store], i32w);
+            let with_initial = Interval::cell_contents(Interval::constant(0), [store], i32w);
+            assert!(alone.le(with_initial), "{store:?}");
+        }
     }
 
     #[test]

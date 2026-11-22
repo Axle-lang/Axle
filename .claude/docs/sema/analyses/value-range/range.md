@@ -430,9 +430,16 @@ stored values, so their join bounds any read of any cell, whatever order the sto
 ### Sealed
 
 **A table qualifies when it is declared once, with known cells, and every occurrence is
-sanctioned.** Declared exactly once, in this function, by an initializer whose cells are known —
-`T[n](v)` (every cell `v`) or a literal naming every cell — over an integer element type. Every
-occurrence of the local anywhere in the body is one of four positions:
+sanctioned.** Declared exactly once, in this function, over an integer element type, by an
+initializer of one of three forms:
+
+| Initializer | What the cells hold before the first store |
+|---|---|
+| `T[n](v)` | `v` in every cell |
+| a literal naming every cell | the literal's elements |
+| `T[n](v)` with `uninit_ok` | nothing: `unzeroed_alloc` proved a later loop writes every cell before any read, so a cell only ever holds a stored value |
+
+Every occurrence of the local anywhere in the body is one of four positions:
 
 | Position | Why it is harmless |
 |---|---|
@@ -459,13 +466,16 @@ Three uses are not occurrences of the local and are named:
 | a compound / `++` update of a cell | its result depends on the old cell, so it cannot be joined |
 
 A lambda that was never hoisted is code this pass cannot read, and unseals every table of its
-function. `new T[n]` is never a table: its cells hold whatever the allocator left.
+function. `new T[n]` is never a table: its cells hold whatever the allocator left, or the
+replaced buffer's contents when it supersedes one.
 
 ### The element interval
 
 **It is the kernel's join with the width discipline, over the initializer and every store**
-([domains](../../../overview/kernels/domains.md#storage-cells)). An entry equal to the element
-type's window says nothing and is not kept.
+([domains](../../../overview/kernels/domains.md#storage-cells)). An `uninit_ok` table has no
+initializer contribution: its interval is the join of its stores alone
+(`Interval::stored_contents`), and a table nothing writes has no entry. An entry equal to the
+element type's window says nothing and is not kept.
 
 Each store value, and the initializer, is evaluated by the ordinary evaluator
 (`sealed_tables/unbound.rs`, one copy per value) under an **empty environment**. A value that
