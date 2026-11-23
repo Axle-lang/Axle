@@ -109,20 +109,61 @@ for (i of 0..1_000_000) {
 ```
 
 The fill loop does not have to be the very next statement. A guarded forward scan
-(`fill_loop_follows`) walks the rest of the block. It accepts a fill only if
+(`FillTarget::is_filled_by_a_following_loop`, run by `scan_block`) walks the rest of
+the block. It accepts a fill only if
 nothing in between reads or refers to the buffer, and nothing in between can
 leave the block early.
+
+The module is one responsibility per file, under `hir_passes/memory/unzeroed_alloc/`:
+
+| File | Holds |
+|---|---|
+| `target.rs` | `FillTarget` (the declaration whose zeroing a loop could replace, `FillTarget::declared_by`) and `FillCount` (its element count in the terms a loop bound is matched against) |
+| `store.rs` | `IndexedStore`: the top-level `buffer[index] = value;` every fill matcher reads, and `FillTarget::is_stored_once_by`, the one scan that finds exactly one such store; a `StoreIndexRule` says which index each fill accepts (the induction for one level, a row-major cell for the nest) |
+| `single_loop.rs` | the one-level fill, a `for` or a counted `while`, and `ZeroedLocals` (the counters known to start at `0`) |
+| `nest.rs` | the two-level fill over a literal `A * B` count |
+| `scan.rs` | the pass: `run`, `scan_block`, and the forward scan across the statements after a declaration |
+| `local_uses.rs` | the shared reference, divert and mutation scanners, riding `HirVisit` |
+| `quiet_callees.rs` | `QuietCallees`: the functions a stored value may call without losing the proof |
+| `tests.rs` | the pass's unit tests |
 
 The match is **narrow**. Each clause is a way the proof could fail:
 
 | Clause | Accepted form | Refused form |
 |---|---|---|
-| Store | Top-level `local[idx] = rhs`, with `rhs` read-only and not reading `local` | A store nested under a condition, or any other statement touching `local` |
+| Store | Top-level `local[idx] = rhs`, with `rhs` read-only, not reading `local`, and every call in it a direct call to a function that declares no exception and is not `async` | A store nested under a condition, or any other statement touching `local`; a callee that may raise or suspend; a method, trait, builtin, indirect or imported callee |
 | Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` for a literal count; `for (idx of 0..n)` for a bare-binding count | A range that covers a different count, or `0..=n-1` over a binding |
 | Counted `while` | `while (i < N)` where `i` starts at `0` and steps by `1` | A counter that starts elsewhere, is rewritten before the loop, or has another bound |
+| Two-level nest | `for (o of 0..A) { for (n of 0..B) { buf[o * B + n] = rhs } }` over a literal count `A * B`, the index spelled out in either operand order or read from an immutable `let` holding it, in a type that represents every cell index | A stride other than `B`, a product other than the count, a store under a condition, a mutable alias, either induction written, a `break` / `continue` / `return` / `throw` in either body, any other statement of the outer body touching the buffer |
 | Induction | Written only by its own step | Mutated in the body, or its address taken |
 | Aliasing | The buffer is not aliased | Its address is taken |
 | Divert | Nothing in the body can `break`, `continue`, `return` or `throw` | Any of those before the store |
+
+The matcher also refuses on the allocation and on what sits between it and the loop:
+
+| Refusal | Why |
+|---|---|
+| A store whose value calls a function that may raise or suspend, or one with no single body | the tail of the buffer would stay raw for a `catch` to read |
+| The buffer passed to a call (or otherwise referenced) before the fill | the callee could read a slot nobody wrote yet |
+| A null fill (`T[N](null)`) | a buffer of pointers: a slot nobody wrote would read as a pointer |
+| An owning element (`new T[n]` of objects, strings, `Shared<T>`) | the store releases the slot's previous occupant, which would be garbage |
+| A count rewritten between the allocation and the loop, or whose address is taken | the loop would then cover a different count than the buffer holds |
+| A statement between them that can leave the block early | the fill would not run to the end |
+
+The nest matcher (`unzeroed_alloc/nest.rs`) rests on `(o, n) ↦ o * B + n` being
+a bijection from `[0, A) × [0, B)` onto `[0, A * B)`: with the inner store run
+once per inner iteration and nothing else touching the buffer, every cell is
+written once before the nest ends. The extents are integer literals, which is
+what a `const` reads as once constants are folded.
+
+The callee clause asks one question, whether evaluating the stored value can
+leave the iteration. A callee that raises would leave the tail of the buffer raw
+for a `catch` to read, so `HirFunction::may_raise_or_suspend` decides: the set of
+functions answering no is collected before the pass rewrites anything
+(`QuietCallees`) and read through `HirExpr::is_read_only_but_for_quiet_calls`. A
+trap aborts the process and observes nothing, so it does not count. A method may
+be overridden and a trait call selects its body at run time, so neither has a
+single body to ask; a builtin is refused unasked.
 
 One false positive would expose uninitialised memory. The matcher therefore
 declines whenever it cannot prove the form, and a declined fill keeps its zero.

@@ -35,21 +35,21 @@ fn main() : i32 ! IOException, FileNotFoundException {
     bw.write("tail");       // the file ends without a newline
     bw.close();
 
-    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
-    if (!br.hasMoreLines()) { return 2; }
+    try (br : BufferedReader = new BufferedReader(new FileInputStream(path))) {
+        if (!br.hasMoreLines()) { return 2; }
 
-    let first : string = br.readLine();
-    if (!first.equals(long)) { return 3; }
+        let first : string = br.readLine();
+        if (!first.equals(long)) { return 3; }
 
-    if (!br.readLine().equals("crlf")) { return 4; }
-    if (!br.readLine().equals("lone\rx")) { return 5; }
-    if (!br.readLine().isEmpty()) { return 6; }
-    if (!br.readLine().equals("tail")) { return 7; }
+        if (!br.readLine().equals("crlf")) { return 4; }
+        if (!br.readLine().equals("lone\rx")) { return 5; }
+        if (!br.readLine().isEmpty()) { return 6; }
+        if (!br.readLine().equals("tail")) { return 7; }
 
-    // "tail" ended at EOF, so the stream is drained and reads as "".
-    if (br.hasMoreLines()) { return 8; }
-    if (!br.readLine().isEmpty()) { return 9; }
-    br.close();
+        // "tail" ended at EOF, so the stream is drained and reads as "".
+        if (br.hasMoreLines()) { return 8; }
+        if (!br.readLine().isEmpty()) { return 9; }
+    }
 
     let f : File = new File(path);
     f.delete();

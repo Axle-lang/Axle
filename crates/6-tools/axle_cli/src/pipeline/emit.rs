@@ -9,6 +9,7 @@ use axle_codegen::FinalArtifact;
 use axle_hir::decision::Decision;
 use axle_sema::{pretty, UnreachedBodies};
 
+use super::checks;
 use super::decisions;
 use super::front::{self, run_analysis_pipeline};
 use super::{header, make_compiler, make_profiler, render, PipelineOptions};
@@ -75,6 +76,12 @@ pub enum EmitKind {
     /// output is built *during* [`compile_emit_unit`], not from the `HirProgram`
     /// the other arms read.
     Decisions,
+    /// The bounds-check inventory — every guard the analysed program still
+    /// pays for (indexed accesses, then the guards outside them: a `realloc`
+    /// copy, a bulk copy, a loop precheck, a word access), placed in the
+    /// source, with the refusals the journal filed for each access. Reads the `HirProgram` *and* the journal, so it opens a recorder
+    /// like [`Self::Decisions`].
+    Checks,
 }
 
 impl EmitKind {
@@ -93,7 +100,25 @@ impl EmitKind {
             | EmitKind::Object
             | EmitKind::Hir
             | EmitKind::Header
-            | EmitKind::Decisions => false,
+            | EmitKind::Decisions
+            | EmitKind::Checks => false,
+        }
+    }
+
+    /// Whether this artefact reads the decision journal, so the analysis must
+    /// run under a live recorder: `record` files nothing while none is open.
+    pub fn reads_the_journal(self) -> bool {
+        match self {
+            EmitKind::Decisions | EmitKind::Checks => true,
+            EmitKind::Binary
+            | EmitKind::Llvm
+            | EmitKind::LlvmRaw
+            | EmitKind::Bitcode
+            | EmitKind::Asm
+            | EmitKind::Object
+            | EmitKind::Hir
+            | EmitKind::Ast
+            | EmitKind::Header => false,
         }
     }
 
@@ -116,6 +141,9 @@ impl EmitKind {
             | EmitKind::Ast
             | EmitKind::Header
             | EmitKind::Decisions => UnreachedBodies::Kept,
+            // The inventory is of the guards a binary pays for, and a binary
+            // holds only what the entry point reaches.
+            EmitKind::Checks => UnreachedBodies::Dropped,
         }
     }
 }
@@ -199,10 +227,9 @@ pub fn compile_emit_unit(
     // The journal is filled by the analysis while a recorder is live, so the
     // recorder spans `analyse_unit`, not the emission that reads the log. Only
     // this arm opens one; for the others `record` writes nothing.
-    let recorder = if emit == EmitKind::Decisions {
-        axle_hir::decision::recorder()
-    } else {
-        None
+    let recorder = match emit.reads_the_journal() {
+        true => axle_hir::decision::recorder(),
+        false => None,
     };
     let analysed = front::analyse_unit(
         files,
@@ -361,6 +388,7 @@ pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
         // A refusal is what a pass concluded, and only the live recorder saw
         // it, so this reads the journal, not the `HirProgram`.
         EmitKind::Decisions => write_artifact(output, decisions::render(decisions)),
+        EmitKind::Checks => write_artifact(output, checks::inventory_of(hir, decisions, sources)),
     }
 }
 

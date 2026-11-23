@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a heap object whose constructor raises is not released
 // A `throw` releases the owned locals its value does not read, and every
 // raising site in that value carries the same locals on its unwind list. The
 // value is therefore evaluated before the releases: evaluated after them, a

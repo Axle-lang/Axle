@@ -1,16 +1,84 @@
 //! HIR rewriter — converts a `HirExprKind::HeapAlloc` whose id is
-//! **not** in the frame-escape set to a `HirExprKind::ArenaAlloc`.
+//! **not** in the frame-escape map to a `HirExprKind::ArenaAlloc`.
+//!
+//! Every heap allocation it meets files its verdict in the decision journal:
+//! taken, with what the arena registers for it, or refused, with the escape
+//! route or the teardown that kept it on the heap.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     ArenaId, Finalization, FunctionId, HirAllocStrategy, HirAllocation, HirArenaAllocation,
-    HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, LocalId, TypeId,
+    HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, LocalId, Reason, TypeId,
 };
 
 use super::super::owned_util::ClassTeardowns;
+use super::frame_escape::EscapeRoute;
+
+/// What the arena decided for one allocation site.
+#[derive(Clone, Copy)]
+enum ArenaVerdict {
+    /// Taken, with the class's destructor registered for the rewind or not.
+    Taken(SiteFinalizer),
+    /// Refused: the value escapes the frame by this route.
+    Escapes(EscapeRoute),
+    /// Refused: a stdlib handle class has no storage to place.
+    HandleClass,
+    /// Refused: the class's teardown acts and no destructor is named for it.
+    TeardownUnnamed,
+}
+
+/// Whether a taken site registers a destructor for the rewind.
+#[derive(Clone, Copy)]
+enum SiteFinalizer {
+    Registered,
+    NotNeeded,
+}
+
+impl ArenaVerdict {
+    fn outcome(self) -> Outcome {
+        match self {
+            ArenaVerdict::Taken(_) => Outcome::Applied(Reason::ScopeEscapeOnly),
+            ArenaVerdict::Escapes(_) => Outcome::Declined(Blocker::EscapesFrame),
+            ArenaVerdict::HandleClass => Outcome::Declined(Blocker::HandleClassHasNoStorage),
+            ArenaVerdict::TeardownUnnamed => Outcome::Declined(Blocker::TeardownHasNoDestructor),
+        }
+    }
+
+    fn detail(self) -> String {
+        match self {
+            ArenaVerdict::Taken(SiteFinalizer::Registered) => {
+                "the arena takes it, with its destructor registered for the rewind".to_string()
+            }
+            ArenaVerdict::Taken(SiteFinalizer::NotNeeded) => {
+                "the arena takes it: the rewind reclaims everything it owns".to_string()
+            }
+            ArenaVerdict::Escapes(route) => format!("the arena refuses it: {}", route.detail()),
+            ArenaVerdict::HandleClass => {
+                "the arena refuses it: a handle class has no storage".to_string()
+            }
+            ArenaVerdict::TeardownUnnamed => {
+                "the arena refuses it: its teardown has no destructor to register".to_string()
+            }
+        }
+    }
+
+    /// File this verdict for the allocation at `node`. Nothing is built unless
+    /// a recorder is live.
+    fn file(self, node: HirNodeId) {
+        record(move || Decision {
+            pass: "escape_promote",
+            function: None,
+            node: Some(node),
+            subject: Subject::AllocationTier,
+            outcome: self.outcome(),
+            detail: self.detail(),
+        });
+    }
+}
 
 /// What the arena owes the objects an allocation site's class holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,7 +92,8 @@ enum SiteRole {
 }
 
 pub(super) struct ArenaPromoter<'h> {
-    pub(super) frame_escaped: HashSet<HirNodeId>,
+    /// The allocations that escape the function, with the route each took.
+    pub(super) frame_escaped: HashMap<HirNodeId, EscapeRoute>,
     pub(super) teardowns: &'h ClassTeardowns,
     pub(super) stdlib_handle_classes: &'h HashSet<TypeId>,
     /// The bindings the plan admitted as hosts. A binding is unique in its
@@ -78,14 +147,27 @@ impl ArenaPromoter<'_> {
         };
         // A frame-escaping value may be read after the rewind, and a stdlib
         // handle is an `i64` registry handle, not a real struct.
-        if self.frame_escaped.contains(&expr.id) || self.stdlib_handle_classes.contains(&class) {
+        if let Some(route) = self.frame_escaped.get(&expr.id) {
+            ArenaVerdict::Escapes(*route).file(expr.id);
+            return;
+        }
+        if self.stdlib_handle_classes.contains(&class) {
+            ArenaVerdict::HandleClass.file(expr.id);
             return;
         }
         let finalizer = match self.teardown_for(class, role) {
             SiteTeardown::Nothing => None,
             SiteTeardown::Register(dtor) => Some(dtor),
-            SiteTeardown::KeepHeap => return,
+            SiteTeardown::KeepHeap => {
+                ArenaVerdict::TeardownUnnamed.file(expr.id);
+                return;
+            }
         };
+        let registered = match finalizer {
+            Some(_) => SiteFinalizer::Registered,
+            None => SiteFinalizer::NotNeeded,
+        };
+        ArenaVerdict::Taken(registered).file(expr.id);
 
         let old = mem::replace(&mut expr.kind, HirExprKind::Error);
         if let HirExprKind::HeapAlloc(HirAllocation {

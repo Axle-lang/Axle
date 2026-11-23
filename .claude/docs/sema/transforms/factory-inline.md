@@ -8,8 +8,9 @@ and the splice machinery it shares.
 Module: `crates/2-sema/axle_sema/src/hir_passes/dispatch/factory_inline/`.
 
 `factory_inline` makes `let a = make(i)` visible to the escape analysis as
-`let a = new Node(i)`. A **factory** is a function whose whole body is one
-returned heap allocation.
+`let a = new Node(i)`. A **factory** is a function whose body is one
+returned heap allocation, with scalar bindings ahead of it, or an object it builds
+in place by calls that keep nothing of it.
 
 ```text
   fn make(i : i32) : Node {              let a = make(i);
@@ -90,68 +91,117 @@ returns `HeapOwned<Node>`, already makes the caller the sole owner of a fresh
 object. The splice makes the allocation site visible without changing who owns
 what.
 
-The licence rests on one condition: **the refusal of an `own` parameter.** A
-callee that consumes an argument moves the consumption into the caller's scope
-when its body is spliced. `ownership::check` would then see a move the user
-never wrote. That diagnostic would appear or disappear with the optimisation
-level, and no report could explain it. Every other gate condition keeps the pass
-small. This one keeps it sound.
+The licence rests on two conditions. The first is **the refusal of an `own`
+parameter.** A callee that consumes an argument moves the consumption into the
+caller's scope when its body is spliced. `ownership::check` would then see a move
+the user never wrote. That diagnostic would appear or disappear with the
+optimisation level, and no report could explain it.
+
+The second applies to a body that builds its object before returning it: **every
+call on the object keeps nothing of it and cannot raise.** A parked object would
+leave the caller's frame holding an address a longer-lived name keeps, and an
+exception edge in the spliced statements would move the object's cleanup onto the
+caller's unwind edge. Every other gate condition keeps the pass small. These two
+keep it sound.
 
 The corpus differential in `axle_sema/tests/transform_independence.rs` does not
 hold this licence. It disables only the rows whose tier is `PassTier::Optimise`
-(`optional_transforms()`), and `factory_inline` is `Lower`. The refusal is
-enforced by the gate itself: `returned_allocation` in
-`hir_passes/dispatch/factory_inline/mod.rs` declines a factory with an `own`
-parameter, and the caller's ownership is unchanged because the returned value
-must be `HeapOwned`.
+(`optional_transforms()`), and `factory_inline` is `Lower`. The refusals are
+enforced by the gate itself, in `hir_passes/dispatch/factory_inline/shape.rs`.
 
 ## The gate
 
-A site is spliced only when it is a `let x = f(pure args);` with a plain
-function target (`HirCallTarget::Function`) whose callee `f` passes all of these:
+A site is spliced only when it is a `let x = f(args);` whose callee `f`
+is named statically: a function, a class method resolved on the receiver's static
+type (Axle has no virtual table), or a static method. A call through a trait names
+no single body and is never spliced. The callee has one of two bodies.
+
+| Shape | Body | Becomes, in the caller's block |
+|---|---|---|
+| Returned | `let k = <value>;` ... `return new T(args);` | the bindings under fresh locals, then `let x = new T(args)` |
+| Built | `let out = new T(args);` calls on `out` ... `return out;` | `let x = new T(args)`, then the calls on `x` |
+
+Premises of both, each refusal filed against the function with its blocker:
 
 | Premise | Why |
 |---|---|
-| The body is exactly `return <HeapAlloc>`: one statement, no tail result, no `let` | No `LocalId` must be renumbered into the caller's frame. The caller's `locals` carries holes, so a `max + 1` scheme would alias a live induction. |
 | The allocation is returned as `HeapOwned<T>`, never a borrow | The caller must become the owner. A borrow would invent an ownership edge. |
-| No parameter is `own` | An `own` parameter's move would land in the caller's scope. See above. |
-| The allocation's arguments are pure (`HirExpr::is_pure_arith_leaf`) | A parameter read twice duplicates only something safe to duplicate. The same predicate gates `ctor_inline` and `inline_trivial`. |
-| The function is rewritable (`HirFunction::is_rewritable_body`) | It is not `native`, not `async`, not a `carried_body` stdlib generic, and not unreached from the entry point. |
+| No parameter is `own` | An `own` parameter's move would land in the caller's scope. |
+| The allocation's arguments are relocatable (`HirExpr::is_relocatable_operand`) and read no local the body does not declare ahead of it | The statements move in order, so a name, a field read down a chain of names, arithmetic, a plain integer width change (`9 as i64`) and `string.byteLength` read what they read before. A call, an index, an allocation or a checked narrowing does not move. |
+| The function may be spliced (`HirFunction::may_be_spliced_into_call_site`) | It is rewritable (`is_rewritable_body`: not `native`, not `async`, not a `carried_body` stdlib generic, not unreached) and not kept out of line (`@inline(never)`, `@heat(cold)`, a `branch_outline` split). |
+| An instance method belongs to a class and has `self` as its first parameter | A value type's receiver is passed by address, which `SelfExpr` does not map. |
 
-Two more conditions apply to the call site. Its arguments must be pure, for the
-same duplication reason (and so a parameter the allocation never reads can be
-dropped). It must supply at least the callee's arity, so every parameter the
-allocation reads is covered by the substitution.
+Premises of the Returned shape:
 
-A function is not spliced into itself. The gate makes that impossible already
-(its body is one allocation), but the walk states it rather than depend on the
-argument.
+| Premise | Why |
+|---|---|
+| Each binding ahead of the return is a scalar (`is_value_primitive`) | A binding that holds storage would be an owned local the caller did not write. A scalar owes no release. |
+| Its value is relocatable, or a call to a body that cannot raise, is not `async` and has no `own` parameter, over relocatable arguments | The call runs once, in the caller, where the factory stood. A raising call would put an exception edge in the caller's body. |
+
+Premises of the Built shape:
+
+| Premise | Why |
+|---|---|
+| The body is `let out = <alloc>;`, expression statements that are calls, `return out;` and nothing else | No branch, loop, `try`, `throw` or early `return`: each would move the object's cleanup. |
+| Each call resolves to a body that cannot raise and is not `async` | Same reason. |
+| `out` appears only as a whole argument, and at a position `OwnershipFacts::lends_arg` answers for | The callee keeps nothing of it. A receiver counts like any other argument. |
+| Every other argument is relocatable and reads no local | The body declares no other local. |
+
+Two more conditions apply to the call site. It must supply at least the callee's
+arity, and each argument must be passed one of two ways (`Factory::passing`):
+
+| Argument | Passed | Why it is safe |
+|---|---|---|
+| Duplicable (`HirExpr::is_duplicable_operand`: a pure arithmetic tree, or a repeatable operand, which adds plain integer width changes) | copied into every position the body reads it, dropped where it reads none | evaluating it again or not at all is invisible |
+| Relocatable (`HirExpr::is_relocatable_operand`: a name, a field down a chain of names, arithmetic) and holding a scalar or a class reference (`HirType::is_class_reference`) | evaluated once, ahead of the body, into a fresh caller local `arg$N` the body reads | it is what the call does with an argument; the read changes no order, and the name owes no release, since the object's owner keeps it |
+
+Any other argument (a call, an index, a struct value, a string) refuses the site.
+A receiver read through a field chain, `self.factory.at(x, y, z)`, is the shape the
+second row exists for: the body reads `self` twice, and a copy would read the chain
+twice.
+
+A call in any other position (an argument of another call, a receiver, a discarded
+statement, an initialiser that is not a `let`) is not spliced: the object needs a
+temporary to land in, and the evaluation order of the statement's other operands
+would have to be proved. A site that is not a `let` directly in a block, such as a
+`for` initialiser, is not reached.
+
+A function is not spliced into itself, and a binding's call is not revisited after
+a splice, so the walk ends whatever the call graph holds.
 
 The shape test is silent: a function that is not remotely a factory is not a
-refused opportunity. Past it, each refusal is filed against the function with
-its blocker.
+refused opportunity. Past it, each refusal is filed against the function with its
+blocker.
+
+## Locals
+
+A Returned body's bindings get fresh `LocalId`s in the caller, minted by
+`LocalMinter::for_function`, which seeds past every id the function ever handed
+out. `locals` has holes (a `for-of` induction carries an id with no `HirLocal`), so
+`max + 1` would alias a live induction. The splice renames each declaration and
+each read through `LocalRename`; an argument substituted for a parameter is the
+caller's and is never renamed. A Built body declares no local of its own: the
+caller's binding takes the place of `out`.
 
 ## No call graph, and why
 
-A body of the gated shape **cannot call anything**. `is_pure_arith_leaf`
-excludes `Call`, so the allocation's arguments hold none and the body holds
-nothing else. The pass is therefore structurally non-recursive. It needs no
-cycle refusal and no bottom-up order.
-
-A call-graph planner with cycle refusal and a growth budget would have
-no refusal to make here. The tree's direct-call graph
+The pass keeps no call graph. A factory's allocation holds no call, and a call in a
+binding ahead of it is run once and never opened again, so splicing one factory
+into another's caller cannot reach a cycle: the splice does not revisit what it
+inserts. A call-graph planner with cycle refusal and a growth budget would have no
+refusal to make here. The tree's direct-call graph
 (`hir_analyses/shared/call_graph.rs`) serves `inline_decision`'s `alwaysinline`
-decision and is not consulted by this pass. The kernel engine that
-`inline_trivial` uses for its rounds is `dataflow::iterate_to_fixpoint`.
+decision and is not consulted by this pass.
 
 ## The mechanism it shares
 
 The splice clones the body, maps its leaves onto the call site, refuses to
-descend into a grafted argument, and re-stamps every id. It is `splice_expr`,
-with the map `PositionalArgs`, in
-`crates/0-base/axle_hir/src/build/splice.rs`. `inline_trivial` splices through
-`splice_expr`, and `ctor_inline` splices through its statement form
-`splice_stmts` from the same module.
+descend into a grafted argument, and re-stamps every id. It is `splice_expr` and
+`splice_stmts`, with the map `PositionalArgs`, in
+`crates/0-base/axle_hir/src/build/splice.rs`. The map reads `Param(i)` from the
+call's `args[i]`, `self` from the receiver's position when the callee has one,
+and renames the body's own locals. `inline_trivial` splices through
+`splice_expr`, and `ctor_inline` through `splice_stmts`.
 
 The module lives in `axle_hir` rather than `axle_sema_kernel` because it names
 `HirExpr`. Rule R-09 forbids the kernel from naming Axle domain types, and the

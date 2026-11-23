@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    collect_binding_writes, HirFunction, HirNodeId, HirType, LocalId, NodeIdAllocator,
+    CallerElements, HirFunction, HirNodeId, HirType, LocalId, NodeIdAllocator, ParamId,
     PointerNullability, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
@@ -26,19 +26,30 @@ use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 
 use axle_sema_kernel::ownership::ExitFrames;
 
+use super::carried_fields::NamedFieldStores;
 use super::walker::{BlockPosition, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
-use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
-    collect_moved_out, TeardownFacts,
+use crate::hir_passes::memory::drop_insertion::bindings::departing::{
+    DepartingInputs, DepartingLocals, DepartureWatch,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::BodyDepartures;
+use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::{DropFlags, FlagInputs};
+use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Departures;
+use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
+use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
-use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
+use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
+use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
+use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
+use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
-use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
+use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_alias_roots;
@@ -86,17 +97,16 @@ impl<'a> Walker<'a> {
         // answer. A local already given away (an `own` argument, a store into an
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
-        let rebound_locals = collect_binding_writes(&f.body).locals;
-        let moved_out = collect_moved_out(
-            &f.body,
-            retention.facts,
-            tables.results,
-            TeardownFacts {
-                destructors: tables.destructors,
-                rebound_locals: &rebound_locals,
-                handle_classes: tables.handle_teardowns,
-            },
-        );
+        let rebound_locals = f.body.binding_writes().locals;
+        let MovedLocals {
+            all: mut moved_out,
+            rebindable: rebindable_moves,
+            flaggable: mut flaggable_moves,
+            doors: door_counts,
+        } = tables.moved_locals(f, &rebound_locals);
+        let taken_along = withheld_through_results(&f.body, tables.callee_returns(), &moved_out);
+        moved_out.extend(taken_along.withheld);
+        flaggable_moves.extend(taken_along.joinable);
         let reclaim = ReclaimInputs {
             facts: retention.facts,
             returns_owned_fresh: tables.returns_owned_fresh,
@@ -109,8 +119,36 @@ impl<'a> Walker<'a> {
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
-        let released_by_name =
+        let reclaim_after_tasks = reclaim.eligible_after_tasks(f);
+        let dropped_by_hand = DroppedLocals::in_body(&f.body);
+        let withheld_by_text =
             withheld_by_name(f, &moved_out, retention.facts, tables.raw_index_fns);
+        let drop_flags = DropFlags::planned(
+            f,
+            FlagInputs {
+                doors: tables.departure_doors(),
+                door_counts: &door_counts,
+                results: tables.callee_returns(),
+                departures: Departures {
+                    all: &moved_out,
+                    flaggable: &flaggable_moves,
+                },
+                withheld: &withheld_by_text,
+            },
+        );
+        let departing = DepartingLocals::of(
+            f,
+            DepartingInputs {
+                moved_out: &moved_out,
+                rebound: &rebound_locals,
+                flags: &drop_flags,
+                dropped: &dropped_by_hand,
+                results: tables.callee_returns(),
+                facts: retention.facts,
+            },
+        );
+        let released_by_name =
+            departing.without_departing_moves(drop_flags.without_flagged_moves(withheld_by_text));
         let awaited = AwaitedValues::of(f, tables.results);
         let clean_temps = clean_move_in_locals(f, retention.facts);
         let element_facts = ElementFacts {
@@ -127,13 +165,29 @@ impl<'a> Walker<'a> {
             asked_of: AskedOf::TeardownArrays,
         };
         let sole_object_owners = element_facts.sole_object_owners(f);
+        let handed_sole_elements: Vec<ParamId> = f
+            .params
+            .iter()
+            .filter(|p| p.caller_elements == CallerElements::SolelyOwned)
+            .map(|p| p.id)
+            .collect();
+        let sole_object_params = element_facts
+            .sole_owners_with_params(f, &handed_sole_elements, OwnArgs::Keep)
+            .params;
 
         // The stricter question an element overwrite asks: a release that runs
         // mid-scope may not leave a second name dangling. Seeded by the teardown
-        // proof, refined by the reclaim rows.
+        // proof, refined by the reclaim rows; a buffer two names reach is not
+        // seeded, since the rows judge one name at a time.
+        let array_aliases = ArrayAliases::of(f, &sole_object_owners);
+        let reclaim_seeds: HashSet<LocalId> = sole_object_owners
+            .iter()
+            .copied()
+            .filter(|local| !array_aliases.is_grouped(*local))
+            .collect();
         let element_reclaim_locals = LocalElementOwners::of(
             f,
-            &sole_object_owners,
+            &reclaim_seeds,
             retention.facts,
             tables.returns_owned_fresh,
             tables.trait_dispatch,
@@ -146,12 +200,16 @@ impl<'a> Walker<'a> {
         abandoned_futures.extend(handle_stores.handles());
         let binder_owns_payload = f.locals_stamped(|l| l.binder_owns_payload);
         let borrow_aliases = borrow_alias::of_pattern_binders(&f.body, &binder_owns_payload);
+        let sole_use_temps = tables.sole_use_temps(f);
+        let departures = BodyDepartures::of(f, tables.position_facts(), &sole_use_temps);
         Walker {
+            tables,
             ids,
             exits: ExitFrames::new(),
             block_position: BlockPosition::of_body(f),
             self_param: f.receiver_param(),
             adopted_params: HashSet::new(),
+            caller_owned_entries: HashSet::new(),
             local_tys,
             local_nullability,
             errors,
@@ -167,42 +225,37 @@ impl<'a> Walker<'a> {
             shared_roots,
             ruled_out: HashSet::new(),
             unwind_sets: HashMap::new(),
-            declared_throws: tables.declared_throws,
-            types: tables.types,
-            trait_ids: tables.trait_ids,
-            handle_classes: tables.handle_classes,
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
+            hand_released: HashMap::new(),
+            dropped_by_hand,
+            rebindable_moves,
+            drop_flags,
+            departures,
+            decisions: SiteDecisions::default(),
+            departing,
+            departure_watch: DepartureWatch::default(),
             handed_on: HashSet::new(),
             store_epilogue: Vec::new(),
             borrow_aliases,
             field_aliases: HashMap::new(),
-            field_plan: tables.field_plan,
             field_stores: FieldStoreRule::for_function(f),
-            handle_teardowns: tables.handle_teardowns,
+            written_fields: WrittenFields::of(f),
             abandoned_futures,
             in_async_body: f.is_async,
             handle_stores,
-            destructors: tables.destructors,
             index_only: IndexOnlyLocals::of(&f.body),
             rebound_locals,
-            owning_enums: tables.owning_enums,
-            struct_values: tables.struct_values,
-            sole_use_temps: sole_use_temps::SoleUseTemps::of(f, retention.facts, retention.strings),
+            sole_use_temps,
 
             // Seeded past every existing id so a hoisted return temp (the
             // `Return` arm of `walk::stmt`) cannot collide with a binding the
             // body already uses.
             minter: LocalMinter::for_function(f),
             releases: withheld_ledger(f, &released_by_name),
-            returns_owned_fresh: tables.returns_owned_fresh,
-            trait_dispatch: tables.trait_dispatch,
-            returns_owned_closure: tables.returns_owned_closure,
-            exit_retention: retention,
-            native_fns: tables.native_fns,
-            opaque_returns: tables.opaque_returns,
             unwind_stamps,
             reclaim_locals,
+            reclaim_after_tasks,
             string_accumulators: StringAccumulators::of(
                 f,
                 CalleeFacts {
@@ -213,11 +266,12 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites,
             sole_object_owners,
+            sole_object_params,
             element_reclaim_locals,
-            element_fields: tables.element_fields,
             awaited,
             moved_out,
-            value_destructors: tables.value_destructors,
+            named_field_stores: NamedFieldStores::of(&f.body),
+            taken_fields: TakenFields::of(f, tables.types),
         }
     }
 }

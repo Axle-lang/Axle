@@ -35,10 +35,10 @@ run_recovering()
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
      ├─ site_constructor → synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
-     ├─ pre-check transforms  (param_passing, const_fold … escape_promote)
+     ├─ pre-check transforms  (param_passing, for_of_range_end, const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → returns_owned_string → materialize_temps
      ├─ reach, first verdict  (a binary of several crates: drops the dependency bodies nothing reaches)
-     ├─ blocking checks       (35 rows, ⟂ rows are mutating transforms)
+     ├─ blocking checks       (36 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
      └─ gate 2: no errors after the blocking checks?
          ├─ ffi_string_ownership::compute_array_elems
@@ -72,6 +72,8 @@ instead of the program freeing a frame address.
 
 **The `-O0` floor.** `AnalyzeOptions::optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for every runnable sample, built at both levels). The `Lower` transforms are `param_passing`, `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
 
+**Agreement guards.** Three more tests under `crates/2-sema/axle_sema/tests/` hold one property each over every `compile_pass` sample: `every_read_local_is_bound.rs` (each local a body reads is one `HirBlock::bound_locals` names, so a pass moving code above a binder never carries a name above its declaration), `storage_agreement.rs` (every storage projection agrees with the expression's storage origin) and `ownership_agreement.rs` (a destructor tears down an enum payload exactly when the final field plan proves its holder the only one).
+
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
 ```
@@ -94,6 +96,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               class declared further down  │
 │    check_inheritance        — E0001 subclasses-Exception + │
 │                               E0032 cycle, order-independent│
+│    preregister_inheritance  — every `: Base, Trait` clause │
+│                               onto its reserved slot       │
 │    (record_exports          — workspace only)              │
 │    lower_declarations       — bodies → HIR                 │
 │    freeze():                                               │
@@ -116,8 +120,12 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │ 2. Pre-check transforms                                    │
 │    (hir_passes::transforms_schedule::run_pre_check)        │
 │    param_passing (HirParameter::passing, lent `&place`)    │
+│    → for_of_range_end (a range end read once, bound to a   │
+│      `$for_range_end` local where it could change)         │
 │    → const_fold                                            │
 │    → peephole + abs_idiom + array_idioms                   │
+│    → retention (stamps receiver_retention on each ctor)    │
+│    → result_alias (stamps result_alias on every function)  │
 │    → factory_inline                                        │
 │    → ctor_inline                                           │
 │    → escape_analyse (stamps AllocEscape on every alloc)    │
@@ -137,8 +145,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 35 table     │
-│     rows: 26 read-only checks + 9 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 36 table     │
+│     rows: 26 read-only checks + 10 mutating transforms,    │
 │     run in declared order by the kernel Pipeline)          │
 │    payload_binder_move::run — stamp a binder that owns     │
 │                               the scrutinee payload slot   │
@@ -146,6 +154,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               E0505/E0506/E0513            │
 │    ⟂ own_arg_temps::run     — name an owned rvalue in      │
 │                               argument position            │
+│    ⟂ rebound_shared_params::run — bind a Shared<T> param   │
+│                               the body stores into         │
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │
 │                                 refcount convention        │
 │    ⟂ local_nullability::run — stamp whether a local can    │
@@ -213,15 +223,17 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    error_numbering                                         │
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
-│    zero_init · loop_shape · alloc_routing · loop_arena_scope│
-│    trip_count · loop_unroll · len_source · buf_count      │
+│    zero_init                                               │
+│    loop_shape · alloc_routing · loop_arena_scope            │
+│    trip_count · loop_unroll · len_source                  │
 │    field_len · index_signedness                           │
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │
+│    callee_writes                                           │
 │    relational · accessor_shape · fault_lower               │
 │    accessor_coalesce                                       │
 │    narrowing_roundtrip                                     │
-│    may_throw_post_fault                                     │
+│    may_throw_post_fault · tail_call_post_fault             │
 │    call_effects_post_fault                                 │
 │    positive_range · loop_invariant_divisor                 │
 │    main_signature · tail_expr · param_abi_attrs            │
@@ -229,13 +241,16 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    inline_decision · subclass_closure · trait_dispatch_rows      │
 │    thread_locality · trait_box_synth · trait_impl_closure  │
 │    rtti_layout · field_inline · field_layout              │
-│    shared_weak_usage · loop_bounds_hoist                  │
+│    shared_weak_usage · callee_writes_final                │
+│    loop_bounds_hoist                                       │
 │    intrinsic_lowering · atomic_lowering · join_release     │
-│    thread_result_release · address_taken · nonneg_params   │
+│    thread_result_release · abandoned_release               │
+│    address_taken · call_convention · failure_record        │
+│    nonneg_params                                          │
 │    short_trip · unpredictable_branch                       │
 │    array_count_check_downgrade · assume_utility                 │
 │    mersenne_modulo                                         │
-│    access_bytes                                            │
+│    access_bytes · field_receiver                           │
 │    monitor_exclusion                                       │
 │    hash_key_usage                                          │
 ├────────────────────────────────────────────────────────────┤
@@ -294,6 +309,16 @@ exception's `message`.
 The details are in
 [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md#who-owns-the-message).
 
+A third leaving value is a `string` slot returned out of an array the frame owns: an
+`own string[]` parameter, a local built at its declaration (`new string[n]`, a literal, a
+repeat, a concatenation), or a local declared as a second name on one of those
+(`let w = words;`, followed along a chain of names), each never rebound. Handed out as it is,
+the slot would still be
+the array's, so the exit would keep the whole array and nobody would release it; returned as
+a `__string_clone`, it detaches, and the array is released with its frame
+(`string_acquire/owned_arrays`). A slot of a borrowed array is the caller's storage and is
+returned as it is.
+
 `stdlib_class::instantiate` also decides the instance's **layout**, not only its
 types. A container template with exactly two fields of type `T[]` over a type
 parameter — the property, not a field name — has that pair replaced by a single
@@ -310,7 +335,7 @@ rewritten.
 A **named** producer is handed over too, when three conditions hold together: the
 binding is declared in the *same block* from a producer, is read exactly once in
 the whole function (closure captures counted, via
-`collect_local_reads`'s `visit_capture_source`), and is never rewritten. So
+`HirExpr::local_reads`'s `visit_capture_source`), and is never rewritten. So
 `let k = build(); m.put(k, v);` allocates once, where a name that is read again
 after the call still gets the copy. The same-block test is the load-bearing one:
 read-once counts syntax, not executions, so a declaration hoisted out of the loop
@@ -355,14 +380,15 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: thirty-five table rows — twenty-six read-only checks plus nine interleaved mutating transforms (`payload_binder_move`, `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: thirty-six table rows — twenty-six read-only checks plus ten interleaved mutating transforms (`payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The nine interleaved transforms sit inside the check block by design — listed
+The ten interleaved transforms sit inside the check block by design — listed
 here with `exception_check`, the one check whose position depends on one of
 them:
 
-- `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
-- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back, and a `Shared<T> | null` call result (`list.get(i)` as a statement), whose count is owed whether or not the slot was empty. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
+- `rebound_shared_params` `requires: ["ownership"]`: moves a `Shared<T>` parameter the body stores into onto an entry binding of its own (`let mut s = s;`, every naming of `s` retargeted), so its stores and its last value are balanced by the rules a local's already are. **After** `ownership`, which judges the body as written; **before** `param_rc_convention`, which reads the binding's copy as a capture and keeps the parameter `Consumes`, and before `local_nullability`, which stamps the binding. Design: [`shared-refcount.md`](../../memory/tiers/shared-refcount.md#a-parameter-the-callee-stores-into).
+- `param_rc_convention` `requires: ["ownership", "rebound_shared_params"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and after the entry bindings exist, and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
+- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back, the call result a field is read from (`make().surface`, also inside the value stored into a place reached without acting, `+=` included), a struct value that owns storage, and a `Shared<T> | null` call result (`list.get(i)` as a statement), whose count is owed whether or not the slot was empty. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
 - `local_nullability` `requires: ["ownership"]`: stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. **Before** `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard.
 - `refcount_balance` `requires: ["param_rc_convention", "local_nullability"]`: runs **after** the convention and nullability stamps and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
 - `shared_trait_call` `requires: ["refcount_balance"]`: synthesizes one

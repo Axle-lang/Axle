@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 12
+// A struct literal whose field takes a freshly returned allocation releases it with the struct, in a frame, through a name, and when it leaves.
+
+class Log { pub n : i32 = 0; }
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+struct Pair {
+    a : Node;
+    k : i32 = 0;
+}
+fn make(v : i32, log : Shared<Log>) : Node { return new Node(v, log); }
+fn inFrame(log : Shared<Log>) : i32 {
+    let p : Pair = Pair { a: make(1, log), k: 1 };
+    return p.a.v + p.k;
+}
+fn viaName(log : Shared<Log>) : i32 {
+    let n : Node = make(2, log);
+    let p : Pair = Pair { a: n, k: 1 };
+    return p.a.v + p.k;
+}
+fn leaves(log : Shared<Log>) : Pair {
+    let p : Pair = Pair { a: make(3, log), k: 1 };
+    return p;
+}
+fn leavesInPlace(log : Shared<Log>) : Pair {
+    return Pair { a: make(4, log), k: 1 };
+}
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let mut s : i32 = inFrame(log) + viaName(log);
+    let p1 : Pair = leaves(log);
+    let p2 : Pair = leavesInPlace(log);
+    s = s + p1.a.v + p2.a.v;
+    return s;
+}

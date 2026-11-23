@@ -46,9 +46,9 @@ use axle_hir::visitor::{
     HirStmtRewrite,
 };
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator, ParamId,
-    ParamRcConvention, PointerNullability,
+    AggregateFlow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator,
+    ParamId, ParamRcConvention, PointerNullability,
 };
 
 use axle_hir_facts::ownership::rc::{
@@ -86,9 +86,8 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         f.params.iter().map(|p| (p.id, p.nullability)).collect();
 
     // Parameters stamped `Borrows` by `param_rc_convention`: proven
-    // non-retaining and caller-dominated, so their co-ownership inc is net-zero
-    // and elided here — the identical skip codegen's refcount emitter applies to
-    // a `Borrows`-param operand, keeping the two sides in lockstep.
+    // non-retaining and caller-dominated, so their co-ownership inc is net-zero.
+    // This is the one place that elides it; codegen transcribes what is emitted.
     let borrows_params: HashSet<ParamId> = f
         .params
         .iter()
@@ -286,8 +285,10 @@ impl<'a> Walker<'a> {
                     }
                 }
             }
-            // A `Param` rebind, a `*p` store, and an `Error` lvalue carry no
-            // strong-refcount binding this pass balances.
+            // A `Shared<T>` parameter a rewritable body stores into is named by
+            // its entry binding ([`super::rebound_shared_params`]), so a `Param` store left
+            // here is of a body that pass leaves alone. A `*p` store and an
+            // `Error` lvalue carry no strong-refcount binding either.
             HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
         }
         pre
@@ -309,6 +310,10 @@ impl<'a> Walker<'a> {
     /// no matching dec: one count leaked, against the underflow the missing
     /// inc costs every literal that *is* torn down.
     ///
+    /// A stored operand that is itself an aggregate (a struct literal as a
+    /// field of another) is descended into: the outer teardown releases the
+    /// inner field, so the inner literal owes its inc as much as the outer.
+    ///
     /// Descends through `Cast`, an `Assign` value, and the value-out
     /// conditional branches (`match` / `?:` / `??` arms — the positions a
     /// bound aggregate can be constructed at through a runtime branch) via
@@ -317,21 +322,20 @@ impl<'a> Walker<'a> {
     /// statement walk) nor a hoisted-scope body, so no site is counted
     /// twice.
     fn collect_aggregate_incs(&mut self, expr: &HirExpr, out: &mut Vec<HirStmt>) {
-        if let HirExprKind::EnumCtor { payload, .. } = &expr.kind {
-            for arg in payload {
-                self.co_own_operand(arg, expr.span, out);
+        match expr.aggregate_flow() {
+            AggregateFlow::Stores(operands) => {
+                for operand in operands {
+                    self.co_own_operand(operand, expr.span, out);
+                    self.collect_aggregate_incs(operand, out);
+                }
             }
-        } else if let HirExprKind::StructInit(literal) = &expr.kind {
-            for field in &literal.fields {
-                self.co_own_operand(&field.value, expr.span, out);
+            AggregateFlow::Forwards(inner) => self.collect_aggregate_incs(inner, out),
+            AggregateFlow::Branching => {
+                if let Some(control_flow) = expr.as_control_flow() {
+                    control_flow.for_each_branch(|branch| self.collect_aggregate_incs(branch, out));
+                }
             }
-        } else if let HirExprKind::Cast(c) = &expr.kind {
-            self.collect_aggregate_incs(&c.expr, out);
-        } else if let HirExprKind::Assign(a) = &expr.kind {
-            self.collect_aggregate_incs(&a.value, out);
-        } else if let Some(cf) = expr.as_control_flow() {
-            // Value-out conditional branches (`match` / `?:` / `??` arms).
-            cf.for_each_branch(|b| self.collect_aggregate_incs(b, out));
+            AggregateFlow::Leaf => {}
         }
     }
 
@@ -447,7 +451,7 @@ mod tests {
         AccessBytes, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
         HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit, HirIndexExpr,
         HirLenSource, HirLocal, HirNodeId, HirParameter, HirStructInit, HirVariableDecl,
-        IndexSignedness, Reason, TypeId,
+        IndexSignedness, Reason, Stamped, TypeId,
     };
 
     use super::*;
@@ -623,6 +627,7 @@ mod tests {
                 origin: TypeId::new(2),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         );
         let prog = run_on(
@@ -1304,7 +1309,7 @@ mod tests {
                 HirExprKind::IntLiteral(0),
             )),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };
@@ -1354,7 +1359,7 @@ mod tests {
                     HirExprKind::IntLiteral(0),
                 )),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
+// A `spawn new` takes its block before the constructor runs. A constructor that
+// parks `self` in a registry and then raises leaves the block reachable from
+// the registry, so the raising edge must not free it: sema stamps such a
+// constructor as not owned by the allocation, the same verdict the plain `new`
+// path reads.
+//
+// Three `Other` objects are allocated after the failed spawn so that a freed
+// block handed back to the allocator would be overwritten and `kept.tag` would
+// change.
+//
+// exit codes: 1 — the spawned construction did not raise
+//             2 — the registry lost the parked object
+//             3 — the parked object was overwritten after the raise
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+@inline(never)
+fn refuse() : string ! Boom {
+    throw Boom("refused");
+}
+
+class Registry {
+    pub last : Pinned | null;
+
+    constructor() {
+        self.last = null;
+    }
+}
+
+class Pinned {
+    pub tag : i32;
+
+    constructor(mut reg : Registry) ! Boom {
+        self.tag = 7;
+        reg.last = self;
+        let reason = refuse();
+    }
+}
+
+class Other {
+    pub tag : i32;
+
+    constructor(tag : i32) {
+        self.tag = tag;
+    }
+}
+
+fn main() : i32 {
+    let reg : Registry = new Registry();
+    try {
+        let f : Future<Pinned> = spawn new Pinned(reg);
+        let p : Pinned = await f;
+        return 1;
+    } catch e : Boom { }
+    let a : Other = new Other(100);
+    let b : Other = new Other(101);
+    let c : Other = new Other(102);
+    let kept : Pinned | null = reg.last;
+    if (kept == null) {
+        return 2;
+    }
+    if (kept.tag != 7) {
+        return 3;
+    }
+    return 0;
+}

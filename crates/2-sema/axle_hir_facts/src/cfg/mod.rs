@@ -5,6 +5,8 @@
 //!   loop-frame discipline ([`axle_sema_kernel::graph`]); what lives here is the
 //!   translation R-09 keeps on the Axle side, so the language is read into a
 //!   CFG once instead of once per analysis.
+//! - [`loop_parts`] — the test, body and update of one loop and the order the
+//!   language runs them in, which every flow walker reads instead of deciding.
 //! - [`unwind`] — which HIR expressions carry an unwind edge, and the one
 //!   accessor pair for the cleanups they replay. Three passes touch that list —
 //!   drop insertion writes it, async lowering redirects the reads inside it onto
@@ -12,4 +14,5 @@
 //!   none may cover a shorter list than the others.
 
 pub mod descent;
+pub mod loop_parts;
 pub mod unwind;

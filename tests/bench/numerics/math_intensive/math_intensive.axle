@@ -31,11 +31,10 @@ fn main() : void {
     let mut mix_sum : f64 = 0.0;
     for (i of 0..3400000) {
         let x : f64 = ((i + 1) as f64) * 0.0001; // 0.0001 .. 400.0
-        // `math::sinCos(x)` calls libm's `sincos` — one transcendental
-        // computation that produces both sin and cos. LLVM's IR-level
-        // pipeline doesn't fuse separate x.sin()/x.cos() calls even at
-        // -O3; the manual intrinsic matches what `g++` and Rust's
-        // `f64::sin_cos()` get implicitly.
+        // `math::sinCos(x)` is two libm calls, `sin` then `cos`: the GNU
+        // `sincos` it would fuse into is not in the MSVC / lld libm, and LLVM
+        // only forms it on targets that provide one. The pair is kept so the
+        // bench measures both transcendentals per element.
         let sc : (f64, f64) = math::sinCos(x);
         let s : f64 = sc.0;
         let c : f64 = sc.1;

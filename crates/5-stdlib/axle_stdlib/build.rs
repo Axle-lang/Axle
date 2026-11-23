@@ -122,6 +122,8 @@ pub(crate) struct ModuleOwnNames {
 
 #[path = "build_modules/abstract_instances.rs"]
 mod abstract_instances;
+#[path = "build_modules/constructor_retention.rs"]
+mod constructor_retention;
 #[path = "build_modules/doc_index.rs"]
 mod doc_index;
 // Also compiled into the crate proper (`src/lib.rs`), where the run-time
@@ -322,6 +324,27 @@ fn emit_stdlib_artifacts(
     use axle_codegen::Compiler;
 
     let out_dir = env_path("OUT_DIR")?;
+
+    // A constructor a user compilation receives bodiless is read there as
+    // keeping no copy of the object it builds; only this build sees its body.
+    // A check that reached no constructor would hold nothing, so it must reach
+    // one.
+    let mut constructors_checked = 0;
+    for (module_path, hir, _throws, _rungs) in compiled {
+        let own = own_by_module.get(module_path);
+        constructors_checked +=
+            constructor_retention::refuse_parking_own_constructors(hir, |class| {
+                own.is_some_and(|own| own.classes.contains(class))
+            })
+            .map_err(|e| BuildError(e.to_string()))?;
+    }
+    if constructors_checked == 0 {
+        return Err(BuildError(
+            "axle_stdlib build: the bodiless-constructor retention check reached no \
+             constructor, so it holds nothing"
+                .to_string(),
+        ));
+    }
 
     // Names are mangled to their FFI symbols before merging, so two modules
     // can reuse a short name (`fileNew`, `socketNew`) without colliding.
@@ -1175,6 +1198,10 @@ fn function_export(
         kept_params: Vec::new(),
         param_ownership: Vec::new(),
         wait: binding.wait,
+        // A body's `return self` is solved on the lowered HIR in
+        // `build_modules::metadata`, which supersedes this; the AST alone
+        // proves nothing, and `None` is the fresh reading.
+        returned_argument: None,
     }
 }
 

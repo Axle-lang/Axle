@@ -20,6 +20,7 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use crate::hir_passes::memory::exception_message::ExceptionMessages;
 
+use super::owned_arrays::OwnedStringArrays;
 use super::views::MessageViews;
 
 /// Builds the `__string_clone` that detaches a buffer from its source.
@@ -79,6 +80,8 @@ pub(super) struct Rewriter<'a> {
     pub(super) facts: &'a ProgramFacts<'a>,
     pub(super) copier: Copier<'a>,
     pub(super) views: MessageViews<'a>,
+    /// The `string[]` bindings whose slots the frame releases.
+    owned_arrays: OwnedStringArrays,
     /// `string` locals read once and never rewritten (function-wide).
     dying: HashSet<LocalId>,
     /// Of those, the ones declared **in the block being walked** from a producer
@@ -96,6 +99,7 @@ impl<'a> Rewriter<'a> {
             facts,
             copier,
             views: MessageViews::of(f, facts.messages),
+            owned_arrays: OwnedStringArrays::of(f),
             dying: dying_string_locals(f),
             handover: HashSet::new(),
             function: f.id,
@@ -151,15 +155,28 @@ impl<'a> Rewriter<'a> {
         if let HirStmtKind::SuperCall(call) = &mut stmt.kind {
             self.acquire_super_args(call);
         } else if let HirStmtKind::Return(Some(value)) = &mut stmt.kind {
-            self.acquire_leaving(value);
+            self.acquire_returned(value);
         }
     }
 
     /// The function's tail is its value, which a `return` would be.
     pub(super) fn acquire_body_tail(&mut self, body: &mut HirBlock) {
         if let Some(tail) = body.result.as_deref_mut() {
-            self.acquire_leaving(tail);
+            self.acquire_returned(tail);
         }
+    }
+
+    /// A value the function hands its caller: a view leaves as a copy, and so
+    /// does a `string` slot of an array the frame releases.
+    fn acquire_returned(&mut self, value: &mut HirExpr) {
+        self.acquire_leaving(value);
+        let owned_arrays = &self.owned_arrays;
+        let copier = &mut self.copier;
+        value.for_each_value_leaf_mut(&mut |leaf| {
+            if owned_arrays.reads_an_owned_array_string_slot(leaf) {
+                copier.wrap(leaf);
+            }
+        });
     }
 }
 
@@ -233,7 +250,7 @@ fn dying_string_locals(f: &HirFunction) -> HashSet<LocalId> {
         count: HashMap::new(),
     };
     visitor::walk_hir_function(&mut reads, f);
-    let written = axle_hir::collect_local_writes(&f.body);
+    let written = f.body.local_writes();
     f.locals
         .iter()
         .filter(|l| matches!(l.ty, HirType::String))

@@ -16,7 +16,6 @@
 // when the result is bound, so comparing it in place would never show it.
 //
 // EXPECTED_EXIT: 7
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 
 fn boom() : void ! IllegalStateException {
     throw IllegalStateException("seven");

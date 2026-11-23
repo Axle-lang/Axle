@@ -6,6 +6,7 @@
 //! pointer's address escaped, whether a class's objects ever cross a thread,
 //! whether a local's buffer was re-bound.
 
+pub(crate) mod abandoned_release;
 pub(crate) mod address_taken;
 pub(crate) mod alloc_routing;
 pub(crate) mod ctor_init;
@@ -20,5 +21,9 @@ pub(crate) mod string_accumulator;
 pub(crate) mod thread_locality;
 pub(crate) mod thread_result_release;
 pub(crate) mod zero_init;
+
+/// The call verdicts a pass running before `drop_insertion`'s walks reads:
+/// the one door, so no reader resolves a callee on its own.
+pub(crate) use crate::hir_passes::memory::drop_insertion::{CalleeReturns, ProgramCallees};
 
 pub(in crate::hir_analyses) mod array_count_check_downgrade;

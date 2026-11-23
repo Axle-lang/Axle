@@ -12,7 +12,7 @@
 use axle_diagnostics::Span;
 use axle_hir::{
     AccessBytes, BoundsCheckPolicy, HirBlock, HirExpr, HirExprKind, HirIndexExpr, HirLenSource,
-    HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
+    HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder, Stamped,
 };
 
 use super::walker::Walker;
@@ -25,7 +25,7 @@ impl Walker<'_> {
         &self,
         ty: &HirType,
     ) -> Option<InlineValueElements> {
-        InlineValueElements::of(ty, self.destructors, self.types)
+        InlineValueElements::of(ty, self.tables.destructors, self.tables.types)
     }
 
     /// One statement running every slot's destructor, first slot first.
@@ -64,7 +64,7 @@ impl Walker<'_> {
             receiver: Box::new(receiver),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::KnownNonNeg,
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Const(elements.count),
             bytes: AccessBytes::default(),
         });

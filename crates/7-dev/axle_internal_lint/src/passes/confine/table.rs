@@ -43,15 +43,15 @@ pub enum Shape {
     /// field.
     HirNodeFieldRead,
     /// An **assignment** whose target is a field the HIR node structs declare,
-    /// reached through one of the addressing accessors — `f.may_throw = true`,
+    /// reached through one of the addressing accessors — `f.uses_arena = true`,
     /// on an `f` a parameter or `current_fn` handed out.
     ///
     /// The write counterpart of [`Shape::HirNodeFieldRead`], anchored the same
     /// way and for the same reason: a field name alone is too common to be a
     /// subject, and a fact reaches the HIR through a node, not a spelling. The
     /// anchor also keeps the two apart where a field and a table share a name —
-    /// `program.may_throw` is the program-wide set, written by the analysis that
-    /// fills it, and `program` is no node.
+    /// a program-wide table is written by the analysis that fills it, and
+    /// `program` is no node.
     HirNodeFieldWrite,
     /// A path ending in these segments, called or named: `TargetMachine::
     /// write_to_file`, `AddressSpace::default`. Matched right to left, so a
@@ -188,6 +188,20 @@ pub const TABLE: &[Confinement] = &[
                  has already moved — a wrong value, with nothing red",
     },
     Confinement {
+        rule: Rule::NodeKeyedProofTableInCodegen,
+        scope: CODEGEN,
+        // The intervals `range` recorded per node, and the guard operands per
+        // `while`. A proof read by node id is lost by any pass that rebuilds the
+        // node, and a missed lookup reads exactly like a fact never proven, so a
+        // guard is dropped or kept with nothing red to say which.
+        shape: Shape::FieldRead(&["nonneg_values", "loop_guard_ranges"]),
+        doors: &[],
+        remedy: "stamp the proof on the node that consumes it, from the sema pass that \
+                 reads the table (`array_count_check_downgrade` is the model), and read \
+                 that field. A table keyed by node id is a second, unguarded copy of \
+                 what the node should carry",
+    },
+    Confinement {
         rule: Rule::HirReadOutsideReadingSurface,
         scope: CODEGEN,
         // `.indices` is the HIR pre-indexed: `TypeIndices` is computed from the
@@ -245,7 +259,7 @@ pub const TABLE: &[Confinement] = &[
             "axle_hir/src/program/model/",
         ],
         remedy: "write the fact through the setter declared beside its field \
-                 (`set_may_throw`, `set_uses_arena`, …). A bare assignment gives the \
+                 (`set_uses_arena`, `set_escapes`, …). A bare assignment gives the \
                  fact a second writer, and two writers of one fact diverge with no \
                  diagnostic — the drift CONV-001 forbids for readers, one level down",
     },

@@ -28,8 +28,8 @@ use std::collections::{HashMap, HashSet};
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
 use axle_hir::{
-    collect_binding_writes, visitor, GlobalId, HirBlock, HirConstValue, HirExpr, HirExprKind,
-    HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
+    visitor, GlobalId, HirBlock, HirConstValue, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirStmt, HirStmtKind, LocalId,
 };
 use axle_sema_kernel::pass::Changed;
 
@@ -214,7 +214,7 @@ impl ConstFolder {
     fn enter_body(&mut self, body: &HirBlock) {
         self.constants.clear();
         self.written = if self.lets.substitutes() {
-            collect_binding_writes(body).locals
+            body.binding_writes().locals
         } else {
             HashSet::new()
         };
@@ -703,23 +703,25 @@ mod tests {
     }
 
     #[test]
-    fn test_collect_binding_writes_is_empty_for_a_binding_nothing_touches() {
+    fn test_binding_writes_is_empty_for_a_binding_nothing_touches() {
         // The admitting case: a `let` read but never written is exactly as
         // constant as a declared `const`, and must be propagated like one.
-        assert!(collect_binding_writes(&block(vec![stmt_of(local_expr(0))]))
+        assert!(block(vec![stmt_of(local_expr(0))])
+            .binding_writes()
             .locals
             .is_empty());
     }
 
     #[test]
-    fn test_collect_binding_writes_catches_a_plain_reassignment() {
-        assert!(collect_binding_writes(&block(vec![assign_to(0)]))
+    fn test_binding_writes_catches_a_plain_reassignment() {
+        assert!(block(vec![assign_to(0)])
+            .binding_writes()
             .locals
             .contains(&LocalId::new(0)));
     }
 
     #[test]
-    fn test_collect_binding_writes_catches_a_write_nested_under_an_expression() {
+    fn test_binding_writes_catches_a_write_nested_under_an_expression() {
         // The write is buried in a call argument, so a scan that only looked at
         // statement tails would miss it — descent is the visitor's for exactly
         // this reason.
@@ -732,13 +734,14 @@ mod tests {
                 Span::dummy(),
             ))),
         );
-        assert!(collect_binding_writes(&block(vec![stmt_of(nested)]))
+        assert!(block(vec![stmt_of(nested)])
+            .binding_writes()
             .locals
             .contains(&LocalId::new(0)));
     }
 
     #[test]
-    fn test_collect_binding_writes_catches_inc_dec_and_compound() {
+    fn test_binding_writes_catches_inc_dec_and_compound() {
         let inc = stmt_of(HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -748,7 +751,8 @@ mod tests {
                 op: IncDecOp::PostInc,
             }),
         ));
-        assert!(collect_binding_writes(&block(vec![inc]))
+        assert!(block(vec![inc])
+            .binding_writes()
             .locals
             .contains(&LocalId::new(0)));
 
@@ -762,13 +766,14 @@ mod tests {
                 value: Box::new(lit(1)),
             }),
         ));
-        assert!(collect_binding_writes(&block(vec![compound]))
+        assert!(block(vec![compound])
+            .binding_writes()
             .locals
             .contains(&LocalId::new(0)));
     }
 
     #[test]
-    fn test_collect_binding_writes_catches_an_address_taken_binding() {
+    fn test_binding_writes_catches_an_address_taken_binding() {
         // `&w` hands the address out; anything may write through it, so the
         // binding is no longer knowably constant even with no visible store.
         let addr = stmt_of(HirExpr::new(
@@ -777,7 +782,8 @@ mod tests {
             HirType::I64,
             HirExprKind::AddrOf(Box::new(local_expr(0))),
         ));
-        assert!(collect_binding_writes(&block(vec![addr]))
+        assert!(block(vec![addr])
+            .binding_writes()
             .locals
             .contains(&LocalId::new(0)));
     }
@@ -819,6 +825,8 @@ mod tests {
                 strategy: Default::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
+                data_init: Default::default(),
             },
         );
         let mut program = HirProgram::new();

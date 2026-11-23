@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A function that binds an accessor's view to a local (`let raw = b.raw()`) and
+// only reads it in place cannot see the field reassigned while the view lives:
+// nothing it runs stores into the field. Another function growing the buffer
+// must still release each buffer it displaces.
+//
+// Held to balance, every `grow` that leaks the buffer it replaces shows up as
+// one more allocation than releases.
+
+class ByteBuf {
+    data : i8[];
+    pub used : i32;
+    room : i32;
+    constructor() {
+        self.data = new i8[8];
+        self.used = 0;
+        self.room = 8;
+    }
+    pub fn raw(self) : i8[] { return self.data; }
+    pub fn push(mut self, b : i8) : void {
+        if (self.used == self.room) { self.grow(self.room * 2); }
+        self.data[self.used] = b;
+        self.used = self.used + 1;
+    }
+    fn grow(mut self, n : i32) : void {
+        let mut bigger : i8[] = new i8[n as i64];
+        for (i of 0..self.used) { bigger[i] = self.data[i]; }
+        self.data = bigger;
+        self.room = n;
+    }
+}
+
+fn checksum(b : ByteBuf) : i32 {
+    let raw : i8[] = b.raw();
+    let mut s : i32 = 0;
+    for (i of 0..b.used) { s = s + (raw[i] as i32); }
+    return s;
+}
+
+fn main() : i32 {
+    let mut b = new ByteBuf();
+    for (i of 0..1000) { b.push(1); }
+    return checksum(b) - 1000;
+}

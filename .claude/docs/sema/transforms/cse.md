@@ -102,10 +102,10 @@ LICM reads is left untouched.
 
 The temporary's initialiser is a clone of the first occurrence, so its
 parser-assigned node ids appear twice. This is safe because a candidate is pure
-arithmetic and never a `Call`. The only id-keyed table that could see the
-duplicate is `tail_call_sites`, which collects `HirCallExpr` nodes
-(`hir_analyses/effects/tail_call.rs`). `auto_vectorize` relies on the same
-contract, and its `walk.rs` module doc states it.
+arithmetic and never a `Call`, and the id-keyed tables that survive
+(`nonneg_values`, `discharged_faults`, …) key on index, argument and call nodes
+a candidate never contains. `auto_vectorize` relies on the same contract, and
+its `walk.rs` module doc states it.
 
 The structural key memo is keyed on the node's heap **address**, never on its
 `HirNodeId`. The zero placeholder is shared by many structurally different nodes,

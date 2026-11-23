@@ -366,6 +366,42 @@ fn test_close_below_an_open_region_is_refused_and_changes_nothing() {
     assert_eq!(frames.close(), Ok(vec!["a"]));
 }
 
+/// Reddens when each region kind keeps its own stack and `leave_loop` pops the
+/// loop from under a handler entered inside it.
+#[test]
+fn test_leave_loop_under_an_open_inner_handler_is_refused_and_changes_nothing() {
+    let mut frames = Frames::new();
+    frames.enter_loop();
+    frames.enter_handler(CAUGHT);
+    assert_eq!(
+        frames.leave_loop(),
+        Err(ExitFault::RegionsCrossed {
+            leaving: Region::Loop,
+            innermost: Region::Handler,
+        })
+    );
+    assert!(frames.is_under_handler(), "the refusal changed nothing");
+    assert_eq!(frames.leave_handler(), Ok(CAUGHT));
+    assert_eq!(frames.leave_loop(), Ok(()));
+    assert!(frames.is_settled());
+}
+
+#[test]
+fn test_leave_handler_under_an_open_inner_loop_is_refused() {
+    let mut frames = Frames::new();
+    frames.enter_handler(CAUGHT);
+    frames.enter_loop();
+    assert_eq!(
+        frames.leave_handler(),
+        Err(ExitFault::RegionsCrossed {
+            leaving: Region::Handler,
+            innermost: Region::Loop,
+        })
+    );
+    assert_eq!(frames.leave_loop(), Ok(()));
+    assert_eq!(frames.leave_handler(), Ok(CAUGHT));
+}
+
 #[test]
 fn test_close_below_an_open_handler_is_refused() {
     let mut frames = Frames::new();
@@ -390,6 +426,10 @@ fn test_every_fault_renders_a_message() {
         },
         ExitFault::RegionNotEntered {
             region: Region::Loop,
+        },
+        ExitFault::RegionsCrossed {
+            leaving: Region::Loop,
+            innermost: Region::Handler,
         },
         ExitFault::RegionOutlivesFrame {
             region: Region::Handler,

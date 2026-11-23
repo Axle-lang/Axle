@@ -1,0 +1,91 @@
+# bounds checks — 8 kept (2 in loops), 0 other guards, 30 proven, 0 waived
+## kept
+[loop 2] main sliding_window_distinct.axle:59 read data[left]
+    length constant 5000000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 5000000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 5000000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k7 shift=None off=0 bound=Key(18) upper=false lower=true
+[loop 1] HashMap<i64, i64>.nextSlot - read self.field#0[local#0]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #0 idx=k1 shift=None off=0 bound=Key(4) upper=true lower=false
+[loop 0] HashMap<i64, i64>.elementAt - read self.field#0[param#1]
+    length read from the header; index sign unknown
+    no verdict filed for nodes 1078 (access), 1079 (receiver), 1081 (index)
+[loop 0] HashMap<i64, i64>.elementAt - read self.field#5[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(3) upper=false lower=false
+[loop 0] HashMap<i64, i64>.elementAtChecked - read self.field#0[param#1]
+    length read from the header; index sign unknown
+    no verdict filed for nodes 1120 (access), 1121 (receiver), 1123 (index)
+[loop 0] HashMap<i64, i64>.__valueAt - read self.field#5[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] HashMap<i64, i64>.__valueAtOr - read self.field#5[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=true
+[loop 0] HashMap<i64, i64>.__setValueAt - read self.field#5[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+## proven
+[loop 1] main sliding_window_distinct.axle:37 store data[i] = (seed % ALPHA) as i32
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main sliding_window_distinct.axle:51 read data[right]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] HashMap<i64, i64>.elementAtChecked - read self.field#5[param#1]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.clear - store self.field#0[local#3] = local#1
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.put - read self.field#5[local#22]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.put - read self.field#5[local#22]
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] HashMap<i64, i64>.put - read self.field#5[local#22]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.put - read self.field#0[local#26]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.put - store self.field#0[local#26] = local#12
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.put - store self.field#0[(local#26 + self.field#1)] = local#12
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.put - read self.field#5[local#26]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.put - read self.field#5[local#26]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__insertRaw - store self.field#0[local#12] = local#5
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__insertRaw - store self.field#0[(local#12 + self.field#1)] = local#5
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__insertRaw - read self.field#5[local#12]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__insertRaw - read self.field#5[local#12]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__rehashInto - store self.field#0[local#7] = local#1
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__rehashInto - read local#3[local#8]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__rehashInto - read local#4[local#8]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>.__rehashInto - read local#5[local#8]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.containsKey - read self.field#5[local#14]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.get - read self.field#5[local#14]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.get - read self.field#5[local#14]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.getOrDefault - read self.field#5[local#14]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.getOrDefault - read self.field#5[local#14]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.__locate - read self.field#5[local#14]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.remove - read self.field#5[local#16]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.remove - store self.field#0[local#16] = local#17
+    Elided by Relational (RelationalUpperAndLower)
+[loop 2] HashMap<i64, i64>.remove - store self.field#0[(local#16 + self.field#1)] = local#17
+    Elided by Relational (RelationalUpperAndLower)
+[loop 1] HashMap<i64, i64>::__ctor - store self.field#0[local#4] = local#2
+    Elided by Relational (RelationalUpperAndLower)

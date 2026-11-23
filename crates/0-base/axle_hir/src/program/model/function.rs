@@ -10,11 +10,16 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 
+use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
+
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
-use super::binding::{self, HirParameter, UpsertRole};
-use super::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
+use super::binding::{self, HirParameter};
+use super::function_hints::{
+    CallConvention, FailureRecord, FpMode, Heat, InlineHint, InlineRequest, Wait,
+};
 use super::function_kind::HirFunctionKind;
 use super::reach::Reach;
+use super::upsert::UpsertRole;
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LocalId, TypeId};
 use crate::program::HirAccessor;
@@ -102,6 +107,56 @@ pub struct HirFunction {
     /// body's nodes; a carried stamp would describe the old numbering.
     #[serde(skip)]
     pub accessor: Option<HirAccessor>,
+    /// What a constructor does with the object it builds: whether a copy of
+    /// its receiver outlives the construction. The escape analysis keeps a
+    /// parked receiver off the stack and the arena, and the allocation lowering
+    /// frees the block a raising constructor abandons only when it is
+    /// contained — one verdict, so the two cannot read different answers.
+    ///
+    /// Stamped by `hir_passes::memory::retention` before any transform rewrites
+    /// a constructor's body, through [`Self::set_receiver_retention`].
+    /// Defaults to [`Retention::Unread`]: no claim, which the release reader
+    /// answers with a leak on the raising path. Not serialised: the pass runs
+    /// over every body of each compilation, a carried body included.
+    #[serde(skip)]
+    pub receiver_retention: Retention,
+    /// Which argument the result names (`return self`), so a caller moving or
+    /// escaping the result does so to that argument. Stamped by
+    /// `hir_passes::memory::result_alias` ([`Self::set_result_alias`]);
+    /// `Unread` leaves callers to their own rule. Not serialised.
+    #[serde(skip)]
+    pub result_alias: ResultAlias,
+    /// Who releases the block an allocation obtained when this constructor
+    /// raises, and which of its fields the constructor releases first: the
+    /// allocation itself, or nobody, declared. A field is named by its
+    /// flattened layout index. Decided by the
+    /// ownership kernel from [`Self::receiver_retention`] and the field plan,
+    /// and folded with each site's tier into the release its unwind edge
+    /// carries (`hir_analyses::abandoned_release`, read by the allocation
+    /// lowering as [`crate::AbandonedBlockRelease`]).
+    ///
+    /// Stamped by `drop_insertion`'s prologue on every constructor, through
+    /// [`Self::set_unwind_owner`]. `None` on any other function, and before the
+    /// pass: no release, which leaks and never frees storage a copy still names.
+    #[serde(skip)]
+    pub unwind_owner: Option<UnwindOwner<u32>>,
+    /// Whether this function's signature may carry the failure transport — see
+    /// [`FailureRecord`]. Stamped by `hir_analyses::failure_record` through
+    /// [`Self::set_failure_record`], from [`Self::escapes`],
+    /// [`crate::HirProgram::address_taken`] and the function's own shape.
+    ///
+    /// Not serialised: it rests on those two per-compilation facts, and the pass
+    /// runs over every body of each compilation, a carried body included.
+    #[serde(skip)]
+    pub failure_record: FailureRecord,
+    /// The calling convention the definition and every direct call carry — see
+    /// [`CallConvention`]. Stamped by `hir_analyses::abi::call_convention` through
+    /// [`Self::set_call_convention`], from [`crate::HirProgram::address_taken`]
+    /// and the function's own shape.
+    ///
+    /// Not serialised, for the reason [`Self::failure_record`] is not.
+    #[serde(skip)]
+    pub call_convention: CallConvention,
     /// Locals introduced in the body, addressed by `LocalId`.
     ///
     /// **Not every live `LocalId` appears here.** A `for-of` induction is bound
@@ -134,25 +189,15 @@ pub struct HirFunction {
     /// Floating-point precision contract; codegen stamps the matching fast-math
     /// flag bundle on each float instruction. Defaults to [`FpMode::Contract`].
     pub fp_mode: FpMode,
-    /// `true` when the body **may** propagate an exception to its caller — a
-    /// direct `throw`, a non-empty `! E` set, or a transitive call to a
-    /// may-throwing function. `may_throw::compute` writes this mirror and the
-    /// program-wide [`crate::HirProgram::may_throw`] set in one loop.
-    ///
-    /// Defaults to `false`, the direction that does **not** protect: a reader
-    /// drops the per-call exception poll on it, so a function read before the
-    /// analysis ran is taken as unable to throw. Position of the analysis and the
-    /// taint of an unresolvable call graph keep that window closed.
-    ///
-    /// Written through [`HirFunction::set_may_throw`] alone (CONV-040).
-    #[serde(default)]
-    pub may_throw: bool,
 
     /// The classes that can leave this body, ranked
     /// ([`HirProgram::errors`](crate::HirProgram::errors)).
     ///
     /// Not serialised: the ranks belong to one compilation, the contract
     /// [`Self::nonneg_locals`] follows.
+    ///
+    /// The one carrier of the raise verdict: [`HirFunction::may_throw`] and
+    /// [`crate::HirProgram::may_throw_for`] project it.
     #[serde(skip)]
     pub escapes: crate::ErrorMask,
     /// `true` when this `String`-returning function hands its caller a
@@ -242,12 +287,14 @@ pub struct HirFunction {
     #[serde(default)]
     pub upsert_role: Option<UpsertRole>,
     /// `Some(kind)` for a faithful libm `extern "C" fn` whose
-    /// `@link(symbol = …)` maps 1:1 to an `@llvm.<op>.f64` intrinsic. Codegen's
-    /// call lowerer emits the intrinsic instead of a `call` into libm, so it
-    /// never re-derives the choice from the symbol name (CONV-001).
+    /// `@link(symbol = …)` maps 1:1 to an `@llvm.<op>.{f32,f64}` intrinsic and
+    /// whose declared signature is that variant's float width. Codegen's call
+    /// lowerer emits the intrinsic instead of a `call` into libm, so it never
+    /// re-derives the choice from the symbol name (CONV-001).
     ///
     /// Stamped by `axle_sema::hir_analyses::intrinsic_lowering::run` from
-    /// [`IntrinsicLowering::for_symbol`]; `None` keeps the normal call path.
+    /// [`IntrinsicLowering::for_symbol`] and the declared signature; `None`
+    /// keeps the normal call path.
     pub intrinsic: Option<IntrinsicLowering>,
     /// `Some(kind)` for the `extern "C"` stub of a stdlib atomic-cell method
     /// (`AtomicI32.get`, …) whose body is one hardware atomic on the cell behind
@@ -372,6 +419,33 @@ pub struct HirFunction {
     /// it, which is what makes an `async fn` reaching one E0767.
     #[serde(default)]
     pub wait: Wait,
+    /// What a call to this function may write in memory its caller can see,
+    /// transitively — see [`crate::CalleeWrites`]. Written through
+    /// [`Self::set_writes_when_called`] by `hir_analyses::callee_writes` alone.
+    ///
+    /// Not serialised: a summary is proved against one compilation's bodies,
+    /// the contract [`Self::escapes`] follows. The `Anything` default is what
+    /// every reader falls back to.
+    #[serde(skip)]
+    pub writes_when_called: crate::CalleeWrites,
+    /// Whether this function is the shared release of a trait's objects — see
+    /// [`crate::TraitReleaseBody`]. Written through
+    /// [`Self::set_trait_release_body`] by `hir_passes::dispatch::shared_trait_destroy`
+    /// alone, on the function it synthesises.
+    ///
+    /// Not serialised: the transform does not run when the stdlib is compiled,
+    /// so no carried body is a dispatcher.
+    #[serde(skip)]
+    pub trait_release_body: crate::TraitReleaseBody,
+    /// Whether the declaration may claim `nonnull` and `noundef` on the returned
+    /// pointer — see [`crate::ReturnPointerClaim`]. Written through
+    /// [`Self::set_return_pointer_claim`] by `hir_analyses::return_pointer_claim`
+    /// alone, once the exception set and the effective return type have settled.
+    ///
+    /// Not serialised: it is concluded from facts that are themselves
+    /// per-compilation.
+    #[serde(skip)]
+    pub return_pointer_claim: crate::ReturnPointerClaim,
 }
 
 #[cfg(test)]

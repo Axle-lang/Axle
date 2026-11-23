@@ -28,7 +28,7 @@ use axle_hir::{
 use super::shape::{BoundedReadAccessor, IndexLowerBound, OpenedRead};
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::relational::methods::MethodTable;
-use crate::hir_analyses::relational::nonneg_locals;
+use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
 /// Entry point: rewrite every qualifying `recv.get(i) ?? d` in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -40,11 +40,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     let proved_nonneg = proved_nonneg_nodes(program);
     let mut ids = program.take_node_id_allocator();
     for function in program.iter_rewritable_functions_mut() {
-        // The lower-bound witness `fault_lower` discharges its own reads on: the
-        // relational set (a loop counter's `i = i + 1` self-induction, which no
-        // interval domain reaches) unioned with `index_signedness`'s stamped seed.
-        let mut nonneg = function.nonneg_locals.clone();
-        nonneg.extend(nonneg_locals(&function.body));
+        // The lower-bound witness `fault_lower` discharges its own reads on.
+        let nonneg = proven_nonneg_locals(&function.body, NonnegPremise::BoundedExecution);
         let mut walk = Rewrite {
             reads: &reads,
             table: &table,
@@ -68,7 +65,7 @@ fn proved_nonneg_nodes(program: &HirProgram) -> HashSet<HirNodeId> {
         .nonneg_values
         .iter()
         .filter(|(id, interval)| {
-            id.is_table_keyable() && interval_proves_nonneg(**interval, SRC_RANGE)
+            id.names_one_node() && interval_proves_nonneg(**interval, SRC_RANGE)
         })
         .map(|(id, _)| *id)
         .collect()

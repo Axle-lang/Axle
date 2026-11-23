@@ -32,7 +32,9 @@ list, and never slices the stack itself. See
 | `leaving_body` | `return` | every open frame, innermost first, each frame's entries newest first |
 | `leaving_loop` | `break`, `continue` | the frames opened since the innermost loop was entered; an error when no loop is open |
 | `raising` | a throwing site (a call, an allocation, an `await`, a launch) | the releases down to the floor of the innermost `try` that receives the raised class, and one `WithheldLevel` per enclosing `try`, innermost first |
-| `close` | the end of a block | pops the block's frame, so the block's entries are no longer offered to later exits |
+| `close` | the end of a block | pops the block's frame, so later exits are not offered the block's entries |
+
+A `for` update lies outside its own loop's jump scope: the walk reaches its blocks after the loop's frame has closed, so a `break` or `continue` written there asks for the loop around the `for`.
 
 `raising` takes the innermost handler whose predicate accepts the raised class. On
 the path where that handler catches the exception, everything below its floor is
@@ -54,9 +56,9 @@ Two queries answer that, both on `Walker`, both closed over the same set:
 - `Walker::read_at_exit(value)`: every binding the value reads. These are not
   released while the value is still to be evaluated.
 
-Both add the `own` parameters the body adopted (a value may carry a pointer read
-through one) and the owners each borrow alias points into
-(`bindings::borrow_alias`), by the `held_with` closure in `walk/exit_retention.rs`.
+Both add the owners each borrow alias points into (`bindings::borrow_alias`), by the
+`held_with` closure in `walk/exit_retention.rs`. An adopted `own` parameter needs no
+rule of its own: the body reads it through its entry binding, a local like any other.
 
 A net-zero `Shared<T>` alias takes no share and owes no release, so the value it
 reads is the value of its source. `Walker::reads_through` widens an expression's
@@ -78,6 +80,25 @@ out a pointer the shared object owns, which takes no count, and keeps `o`. A
 block tail and a `let` returning the handle itself are not covered, because no
 count is proven paid there, so they keep the object as before.
 
+### A constructor argument
+
+`return new T(a, b)` and `let t = new T(a, b); return t;` ask the constructor
+that site runs, argument by argument
+(`OwnershipFacts::allocation_ctor_args`), the same rule the escape analysis reads.
+
+| The argument | At the exit |
+|---|---|
+| a scalar, or a buffer of scalars, that the constructor keeps nowhere | released: the object holds no pointer to it |
+| one the constructor stores or declares `own`, or one of an unresolved constructor | kept |
+| a function value | kept: a callee may store it past the frame |
+| anything that can reach other storage (an array of objects, an object, a `string`) | kept |
+| a strong `Shared<T>` handle | released, as in the table above |
+
+The fourth row does not read the retention fact. A stored parameter is followed
+by that fact, a stored element or field of one is not (`self.first = nodes[0]`),
+so releasing `nodes` would free what the returned object points at. It errs
+towards a leak.
+
 ## The order of one batch
 
 Every emitter of an exit batch goes through `Walker::batch`
@@ -89,7 +110,7 @@ Every emitter of an exit batch goes through `Walker::batch`
    that frees a shared object. Two bindings that alias one `Shared<T>` allocation
    each hold a share, and only the last release in the batch can reach zero. A
    release whose root has a later release in the same batch is ruled out
-   (`Walker::ruled_out`). The mark is per batch, not per function, so a release
+   (the `ruled_out` field of `Walker`). The mark is per batch, not per function, so a release
    that an enclosing frame still holds is never counted.
 3. Its caller reads the cut batch's cleanup-set identity (`cleanup_set_of`). A batch
    of releases only shares an identity with its twins; a batch holding a `defer`
@@ -116,6 +137,47 @@ three shapes:
 The block-tail mirror, `block_tail::hoist_result_past_decs`, applies the same rules
 to a single block frame. The tail rules are on
 [`match-and-value-blocks.md`](match-and-value-blocks.md#value-position-blocks).
+
+### A returned object taken out of its container
+
+Before the three shapes, a `return` may take its object out of the container that
+holds it, so the container's release no longer reaches it and the exit keeps nothing
+for it. The value is bound to a temporary, the place is emptied, and the temporary is
+returned:
+
+| The value | The container | The rule |
+|---|---|---|
+| `arr[i]` at a stable object slot | an array whose teardown walks its slots | `elements::taken_element` ([elements.md](elements.md#a-returned-element)) |
+| `b.leaf`, or `t` after `let t = b.leaf;` | a holder declared `new C(..)` | `fields::taken_field` |
+
+A field is taken out only when nothing else can reach the holder or the object, and
+nothing can read the emptied field:
+
+1. the holder is never bound again, and appears only as the receiver of a field read
+   or of a store into a field: no call, alias or move;
+2. its class's teardown is the synthesised field release, base chain included
+   (`Finalization::FieldRelease`), so no user `drop()` reads the field;
+3. the field is read once and never stored into, and the name is read once and never
+   bound again;
+4. the value is an object, and the function is not an `async fn`.
+
+```
+let b : Branch = new Branch(new Leaf(5));
+let t : Leaf = b.leaf;
+let __ret = t;          // the object, bound
+b.leaf = null;          // the destructor skips the field
+release(b);
+return __ret;           // the caller owns it alone
+```
+
+`program::returns_fresh` reads the same answer to make the caller the owner: a path
+that takes its object out is `SoleOwner`. The walk answers over the body
+`walk::first_store` folded, which only turns stores into declarations, so every path
+`returns_fresh` proves is one the walk empties; one it did not prove leaks the
+object, never releases it twice
+(`tests/samples/compile_pass/memory/field_returned_out_of_a_released_holder.axle`).
+A name relayed into a second one, a holder handed to a call, and a getter call kept
+as a call keep the holder alive instead, and leak it.
 
 ## The throw path
 

@@ -513,6 +513,14 @@ fn main() : i32 {
 - **`share x`** takes a uniquely-owned value and always
   succeeds. The source binding is consumed — reading it after the
   share is a compile-time error (E0501).
+- **`share x` needs a value the function owns whole.** The
+  counted handle releases the object, so nothing else may: a
+  parameter the function only borrows (`n : T`, `mut n : T`, a
+  `self` receiver), a field (`o.child`), an element (`xs[0]`) or a
+  local naming one of them is refused (E0521) — its owner would
+  release the object a second time. Declare the parameter
+  `own n : T` (or the receiver `own self`) to take the object, or
+  create it counted with `share new`.
 - **`unshare s`** returns the unique value if you held
   the sole strong reference, `null` otherwise — and **consumes
   `s` either way**: the call releases your reference, and reading
@@ -520,6 +528,15 @@ fn main() : i32 {
   outcome the surviving holders keep the object alive and free it
   at their own scope exits. The strong-count check is atomic, so
   the outcome is correct under concurrency.
+- **`unshare s` needs a reference the function holds.** A
+  `Shared<T>` parameter holds its caller's reference, `own`
+  included: on a handle `own` shares the object, and the caller's
+  handle stays live. A field (`h.s`) or an element (`xs[0]`) holds
+  its container's. Each holder releases that reference again, so
+  `unshare` of one is refused (E0521). Unshare the handle where
+  it is held, in the caller, or copy it into a local first
+  (`let mine = s;`): the copy holds a count of its own, and its
+  `unshare` answers `null` while the other holder lives.
 
 Both transitions preserve the object's identity bit-for-bit — no
 constructor re-runs, no fields are reinitialised. They are

@@ -1,0 +1,33 @@
+# bounds checks — 4 kept (4 in loops), 0 other guards, 3 proven, 0 waived
+## kept
+[loop 1] main euler23_non_abundant_sums.axle:42 store abundant[na] = k
+    length constant 26000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 26000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 26000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k3 shift=None off=0 bound=Key(5) upper=false lower=false
+[loop 2] main euler23_non_abundant_sums.axle:53 read abundant[a]
+    length constant 26000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 26000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 26000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k6 shift=None off=0 bound=Key(5) upper=false lower=true
+[loop 2] main euler23_non_abundant_sums.axle:53 read abundant[b]
+    length constant 26000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 26000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 26000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k7 shift=None off=0 bound=Key(5) upper=false lower=true
+[loop 2] main euler23_non_abundant_sums.axle:57 store reachable[sum] = true
+    length constant 100001; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 100001
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 100001)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k8 shift=None off=0 bound=Key(9) upper=false lower=false
+## proven
+[loop 2] main euler23_non_abundant_sums.axle:30 store divisor_sum[j] = divisor_sum[j] + i
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main euler23_non_abundant_sums.axle:41 read divisor_sum[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main euler23_non_abundant_sums.axle:66 read reachable[m]
+    Elided by Range (StaticRangeBelowLength)

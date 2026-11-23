@@ -867,6 +867,15 @@ mod tests {
         assert!(!ir.contains("fptoui"), "IR was:\n{ir}");
     }
 
+    /// A single-precision source converts at its own width: widening it first
+    /// would add a `fpext` the conversion does not need.
+    #[test]
+    fn test_float_to_int_f32_source_converts_without_widening() {
+        let ir = compile_cast_of_param(HirType::F32, HirType::I64, CastKind::FloatToInt);
+        assert!(ir.contains("@llvm.fptosi.sat.i64.f32"), "IR was:\n{ir}");
+        assert!(!ir.contains("fpext"), "IR was:\n{ir}");
+    }
+
     /// A float to an unsigned integer saturates through the unsigned intrinsic.
     #[test]
     fn test_float_to_int_unsigned_target_uses_fptoui_sat() {

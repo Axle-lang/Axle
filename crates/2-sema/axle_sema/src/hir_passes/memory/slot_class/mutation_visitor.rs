@@ -1,5 +1,5 @@
 //! Mutation visitor for `slot_class::run` — collects every
-//! `ParamId.0` / `LocalId.0` that is the target of an assignment,
+//! `ParamId` / `LocalId` that is the target of an assignment,
 //! compound assignment, increment / decrement, or has its address
 //! taken (`&param` / `&local`) in a body. The two sets are
 //! independent so a single walk finds both.
@@ -7,61 +7,31 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
-
-use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
+use axle_hir::{HirExpr, HirLValue, HirStmt, LocalId, ParamId, RootBinding, WriteReach};
 
 #[derive(Default)]
 pub(super) struct MutationVisitor {
-    pub(super) params_mutated: HashSet<u32>,
-    pub(super) locals_mutated: HashSet<u32>,
+    pub(super) params_mutated: HashSet<ParamId>,
+    pub(super) locals_mutated: HashSet<LocalId>,
 }
 
 impl MutationVisitor {
-    /// Mark every binding whose **slot value** the lvalue mutates.
-    /// `arr[i] = v` writes through the pointer in `arr` but does not
-    /// change `arr` itself when the receiver type is pointer-like
-    /// (`HeapOwned<…>`, `Borrow<…>`, …) — so the slot stays
-    /// `SlotClass::Direct` candidate. Inline arrays / structs by
-    /// value still get marked because their bytes live inside the
-    /// alloca that the slot maps to.
-    fn record_lvalue_mutation(&mut self, lv: &HirLValue) {
-        if let Some(root) = root_binding_of_slot_mutation(lv) {
-            self.mark_root(root);
-        }
-    }
-
-    fn mark_root(&mut self, root: RootBinding) {
-        match root {
-            RootBinding::Param(id) => {
+    /// Records the binding whose slot bytes `expr` writes. `arr[i] = v` writes
+    /// through the pointer in `arr` and leaves the slot `Direct`; an inline
+    /// array or struct is marked because its bytes live in the slot.
+    fn record_write(&mut self, expr: &HirExpr) {
+        let Some(write) = expr.kind.write() else {
+            return;
+        };
+        match write.binding(WriteReach::SlotBytes) {
+            Some(RootBinding::Param(id)) => {
                 self.params_mutated.insert(id);
             }
-            RootBinding::Local(id) => {
+            Some(RootBinding::Local(id)) => {
                 self.locals_mutated.insert(id);
             }
+            None => {}
         }
-    }
-}
-
-/// Trace an lvalue down to the binding whose slot bytes the write
-/// actually touches. Stops at the first pointer-like indirection
-/// (`Index` / `Field` on a `HeapOwned<…>` / `Borrow<…>` / …,
-/// `Deref`) since the slot only holds the pointer, not the
-/// pointee — writes through the indirection do not change the slot.
-fn root_binding_of_slot_mutation(lv: &HirLValue) -> Option<RootBinding> {
-    match lv {
-        HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
-        HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
-        HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
-            if receiver.ty.is_pointer_like() {
-                None
-            } else {
-                root_binding_of_expr(receiver)
-            }
-        }
-        // `*p = v` writes through the pointer; `p` itself is unchanged.
-        HirLValue::Deref(_) => None,
-        HirLValue::Error => None,
     }
 }
 
@@ -75,13 +45,7 @@ impl HirVisit for MutationVisitor {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(target) = expr.lvalue_write_target() {
-            self.record_lvalue_mutation(target);
-        } else if let HirExprKind::AddrOf(inner) = &expr.kind {
-            if let Some(root) = root_binding_of_expr(inner) {
-                self.mark_root(root);
-            }
-        }
+        self.record_write(expr);
         walk_hir_expr(self, expr);
     }
 }

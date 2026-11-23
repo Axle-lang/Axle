@@ -6,7 +6,7 @@ use axle_diagnostics::Span;
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
 use crate::ids::{ArenaId, FunctionId, TypeId};
-use crate::program::{ArrayCountCheck, DataInit, HirAllocStrategy};
+use crate::program::{ArrayCountProof, DataInit, HirAllocStrategy};
 use crate::ty::HirType;
 use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
 
@@ -128,8 +128,11 @@ impl HirAllocation {
     }
 
     /// Stamp [`Self::escape`] — the fact's one write door.
-    /// `hir_passes::escape`'s mandatory analysis is the single pass that
-    /// concludes it.
+    /// `hir_passes::escape`'s mandatory analysis concludes it in two steps:
+    /// the verdict from the escape walk, then the refinement of an
+    /// [`AllocEscape::Escapes`] whose every escape is a launch the frame awaits
+    /// into [`AllocEscape::EscapesToJoinedTasks`], once the launches' handovers
+    /// are written.
     pub fn set_escape(&mut self, escape: AllocEscape) {
         self.escape = escape;
     }
@@ -243,18 +246,28 @@ pub struct HirNewArray {
     /// Routing strategy finalised by
     /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_new_array`.
     pub strategy: HirAllocStrategy,
-    /// Whether codegen must emit a runtime guard on `count`. Sema
-    /// downgrades to [`ArrayCountCheck::None`] when `count` is
-    /// provably positive.
-    pub runtime_check: ArrayCountCheck,
+    /// What sema proved about `count`, which decides the two guards codegen
+    /// emits (the sign test and the size-overflow trap). The sign guard is
+    /// seeded through [`Self::set_count_check`] by `hir_analyses::alloc_routing`,
+    /// then both halves are concluded through
+    /// [`HirExprKind::set_array_count_proof`](crate::HirExprKind::set_array_count_proof)
+    /// by `hir_analyses::array_count_check_downgrade`.
+    ///
+    /// Never serialised, so a body carried in the stdlib metadata arrives with
+    /// both guards and is re-stamped by the compile that consumes it. Boxed, as on
+    /// `ArrayRepeat`: inline, it would make this the largest expression payload
+    /// and grow every `HirExpr` in the program.
+    #[serde(skip)]
+    pub count_proof: Box<ArrayCountProof>,
     /// What the data region holds on return — see [`DataInit`]. Zeroed unless
     /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
-    /// fully written before any read or teardown. Written through
-    /// [`Self::set_data_init`] by three callers that run before `alloc_routing`
-    /// derives the tier from it: the builder (the written request),
-    /// `unzeroed_alloc` and the calloc elision of `array_idioms` (the proofs, which
-    /// only move toward `Unzeroed`), and `settle_unzeroed_request` (which moves a
-    /// request back to `Zeroed` for an element that owns something).
+    /// fully written before any read or teardown. The builder states the written
+    /// request in the literal; after it, [`Self::set_data_init`] has two callers,
+    /// both run before `alloc_routing` derives the tier from it:
+    /// [`crate::HirStmt::set_declared_array_uninit_ok`], the door of the proofs
+    /// (`unzeroed_alloc` and the calloc elision of `array_idioms`, which only move
+    /// toward `Unzeroed`), and [`Self::settle_unzeroed_request`], which moves a
+    /// request back to `Zeroed` for an element that owns something.
     ///
     /// The header records `length = count`, so the scope-exit per-element walk
     /// over an owning-element buffer visits every slot: zeroed slots read as

@@ -13,11 +13,12 @@
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use libc::c_void;
 
 use crate::hash::FxBuildHasher;
+use crate::shared_block_trace::SharedBlockTrace;
 use crate::sync::Mutex;
 use crate::{diag, profile};
 
@@ -104,6 +105,47 @@ static TRACKED: Mutex<HashMap<usize, Slot, FxBuildHasher>> =
 /// never been counted out. Reported as a number instead of guessed at.
 pub(crate) static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
 
+/// Base addresses of string buffers whose allocation a counting shim saw and
+/// whose release has not been seen yet.
+///
+/// A string release is counted only for a member: a buffer the runtime itself
+/// built (concatenation, `toString`, a native's result) was never counted out,
+/// so counting it back would put a release in the tally with no allocation
+/// behind it. Apart from [`TRACKED`] on purpose — the recycler hands the same
+/// address out again, and a tombstone kept for it would read the next
+/// legitimate release as a double one.
+///
+/// An entry leaves only through [`take_counted_string`], which the recycler's
+/// release door reaches on every string release, whichever runtime path made
+/// it.
+static COUNTED_STRINGS: Mutex<HashSet<usize, FxBuildHasher>> =
+    Mutex::new(HashSet::with_hasher(FxBuildHasher::new()));
+
+/// Record that the string buffer at `base` was allocated through a counting
+/// shim. A null `base` (the allocation failed) is not recorded.
+///
+/// Under the re-entrance guard of [`outside_shim`]: the set allocates when it
+/// grows, exactly as [`TRACKED`] does. A re-entrant call is the tracker's own
+/// bookkeeping and records nothing.
+pub(crate) fn note_counted_string(base: *mut u8) {
+    if base.is_null() {
+        return;
+    }
+    outside_shim_value(|| {
+        COUNTED_STRINGS.lock().insert(base as usize);
+    });
+}
+
+/// Whether the string buffer at `base` was allocated through a counting shim,
+/// consuming the record: the answer is `true` once per allocation, so a release
+/// is counted once.
+///
+/// Under the same re-entrance guard as [`note_counted_string`]; a re-entrant
+/// call answers `false` and leaves the record in place.
+pub(crate) fn take_counted_string(base: *mut u8) -> bool {
+    outside_shim_value(|| COUNTED_STRINGS.lock().remove(&(base as usize)))
+}
+
 thread_local! {
     /// Whether this thread is already inside a shim.
     ///
@@ -125,14 +167,21 @@ thread_local! {
 /// bookkeeping allocation, which is not part of the program's memory
 /// behaviour and must not be counted as if it were.
 fn outside_shim(f: impl FnOnce()) {
+    outside_shim_value(f);
+}
+
+/// [`outside_shim`] for a body that answers: a re-entrant call yields the
+/// type's default (`false` for a membership answer, which counts nothing).
+fn outside_shim_value<R: Default>(f: impl FnOnce() -> R) -> R {
     IN_SHIM.with(|flag| {
         if flag.get() {
-            return;
+            return R::default();
         }
         flag.set(true);
-        f();
+        let answer = f();
         flag.set(false);
-    });
+        answer
+    })
 }
 
 /// Record that `ptr` was handed out.
@@ -153,6 +202,63 @@ pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
             .lock()
             .insert(ptr as usize, Slot::Live(Origin { node, bytes }));
     });
+}
+
+/// Record that `ptr` was returned if a counting shim handed it out and has not
+/// seen it back, and answer whether it did.
+///
+/// For a release made outside the shims, which counts only a block they counted
+/// out. The test and the tombstone are one critical section, so two threads
+/// releasing the same block cannot both find it live. A block never handed out,
+/// or already returned, answers `false` and is left as it was: neither is a
+/// foreign free nor a double one, since no shim took part.
+///
+/// Lock order as in [`track_free`]: the call path is read before [`TRACKED`] is
+/// taken and the charge is returned after it is dropped, so the call tree's lock
+/// is never requested under the tracker's. Under the lock the slot is
+/// overwritten in place, which allocates nothing; the re-entrance guard is the
+/// one every tracker entry takes, and a re-entrant call answers `false`.
+pub(crate) fn take_live(ptr: *mut c_void) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    outside_shim_value(|| {
+        let here = profile::current_path();
+        let taken = {
+            let mut tracked = TRACKED.lock();
+            match tracked.get_mut(&(ptr as usize)) {
+                Some(slot) => match *slot {
+                    Slot::Live(origin) => {
+                        *slot = Slot::Freed {
+                            origin,
+                            freed_by: here,
+                        };
+                        Some(origin)
+                    }
+                    Slot::Freed { .. } => None,
+                },
+                None => None,
+            }
+        };
+        if let Some(Origin {
+            node: Some(charged),
+            bytes,
+        }) = taken
+        {
+            charged.release(bytes);
+        }
+        taken.is_some()
+    })
+}
+
+/// What the profiler installs to hear of a `Shared<T>` block the runtime's block
+/// cache hands out or takes back, so a profile charges it to the path that ran
+/// its `share new`. The `--alloc-stats` tally never counts these blocks.
+pub(crate) fn record_shared_block(trace: SharedBlockTrace) {
+    match trace {
+        SharedBlockTrace::HandedOut { base, bytes } => track_alloc(base.cast(), bytes as u64),
+        SharedBlockTrace::TakenBack { base } => track_free(base.cast()),
+    }
 }
 
 /// Record that `ptr` was returned, and abort if it was returned already.
@@ -268,6 +374,35 @@ impl Release {
     }
 }
 
+/// What the tracker last saw at an address, as a test reads it.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    /// No entry: no shim or hook ever reported the address.
+    Never,
+    /// Handed out and not yet returned.
+    Live,
+    /// Returned.
+    Returned,
+}
+
+/// What the tracker holds at `ptr`.
+#[cfg(test)]
+pub(crate) fn seen_by_tracker(ptr: *mut u8) -> Seen {
+    match TRACKED.lock().get(&(ptr as usize)) {
+        None => Seen::Never,
+        Some(Slot::Live(_)) => Seen::Live,
+        Some(Slot::Freed { .. }) => Seen::Returned,
+    }
+}
+
+/// Erase the tracker's entry at `ptr`, so a test leaves no tombstone for a later
+/// block the allocator places at the same address.
+#[cfg(test)]
+pub(crate) fn forget_for_test(ptr: *mut u8) {
+    TRACKED.lock().remove(&(ptr as usize));
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -283,6 +418,29 @@ mod tests {
     /// at nine call sites would suggest otherwise.
     fn live() -> Slot {
         Slot::Live(Origin::UNPLACED)
+    }
+
+    /// Only a block handed out and not yet returned is taken, and only once; a
+    /// never-seen block and null are not taken and leave no tombstone behind.
+    #[test]
+    fn test_take_live_takes_a_handed_out_block_once() {
+        const FAKE_ADDRESS: usize = 0xA11C_0002_0000;
+        let block = FAKE_ADDRESS as *mut c_void;
+        assert!(!super::take_live(block));
+        assert!(!super::take_live(core::ptr::null_mut()));
+        assert!(TRACKED.lock().get(&FAKE_ADDRESS).is_none());
+
+        super::track_alloc(block, 8);
+        assert!(super::take_live(block));
+        assert!(
+            !super::take_live(block),
+            "a second release finds a tombstone"
+        );
+        assert!(matches!(
+            TRACKED.lock().get(&FAKE_ADDRESS),
+            Some(Slot::Freed { .. })
+        ));
+        TRACKED.lock().remove(&FAKE_ADDRESS);
     }
 
     /// A returned block, with the fields the classification does not read.
@@ -345,6 +503,27 @@ mod tests {
         let mut after = 0;
         outside_shim(|| after += 1);
         assert_eq!(after, 1);
+    }
+
+    /// The string-membership set honours the same guard: a re-entrant take
+    /// answers `false` and leaves the record, and a re-entrant note records
+    /// nothing. Without the guard the inner take would consume the record.
+    #[test]
+    fn test_counted_string_set_drops_re_entrant_calls() {
+        const FAKE_BASE: usize = 0xA11C_0003_0000;
+        const FAKE_REENTRANT_BASE: usize = 0xA11C_0004_0000;
+        let base = FAKE_BASE as *mut u8;
+        let reentrant = FAKE_REENTRANT_BASE as *mut u8;
+
+        super::note_counted_string(base);
+        outside_shim(|| {
+            assert!(!super::take_counted_string(base));
+            super::note_counted_string(reentrant);
+        });
+        assert!(super::take_counted_string(base), "the record survived");
+        assert!(!super::take_counted_string(base), "taken once");
+        assert!(!super::take_counted_string(reentrant), "never recorded");
+        assert!(!super::take_counted_string(core::ptr::null_mut()));
     }
 
     /// A tombstone keeps what a double free has to name: the block's size, and

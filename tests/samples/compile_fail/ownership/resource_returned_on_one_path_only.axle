@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0511
+// `return p` hands the resource to the caller on that path alone. The path that
+// skips the `if` returns a different object while `p` is still open, so the
+// transfer on the first path does not excuse the second.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn pick(first : bool) : Pipe {
+    let p : Pipe = new Pipe(3);
+    if (first) {
+        return p;
+    }
+    return new Pipe(4);
+}
+
+fn main() : i32 ! IOException {
+    let chosen : Pipe = pick(true);
+    chosen.close();
+    return 0;
+}

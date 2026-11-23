@@ -33,4 +33,34 @@ out=$(CARGO_TARGET_DIR="$PWD/target/hook" cargo run -q -p axle_internal_lint 2>&
     echo "$out" | head -40
 }
 
+# Every compile_pass sample this tree changed is held to allocation balance
+# here, not only in the whole-corpus sweep: a red sweep nobody runs is how a
+# miscompile reached a commit. Only the touched samples, so the hook stays light.
+touched=$(git status --porcelain -- 'tests/samples/compile_pass/*.axle' 2>/dev/null \
+    | awk '{print $NF}' | grep -v '^$' || true)
+axle="$PWD/target/debug/axle"
+if [ -n "$touched" ] && [ -x "$axle" ]; then
+    scratch="$PWD/target/hook-samples"
+    mkdir -p "$scratch"
+    index=0
+    for sample in $touched; do
+        index=$((index + 1))
+        exe="$scratch/sample-$index.exe"
+        [ -f "$sample" ] || continue
+        grep -q '^// EXPECTED_EXIT' "$sample" || continue
+        grep -q '^// ALLOC_UNBALANCED' "$sample" && continue
+        "$axle" build "$sample" -O 0 --alloc-stats -o "$exe" >/dev/null 2>&1 || {
+            echo "alloc balance: $sample does not compile"
+            continue
+        }
+        stats=$(timeout 20 "$exe" 2>&1 >/dev/null | grep 'axle-alloc-stats: allocs=' || true)
+        allocs=$(echo "$stats" | sed -n 's/.*stats: allocs=\([0-9]*\).*/\1/p')
+        frees=$(echo "$stats" | sed -n 's/.* frees=\([0-9]*\).*/\1/p')
+        if [ -z "$allocs" ] || [ "$allocs" != "$frees" ]; then
+            echo "alloc balance: $sample — allocs=${allocs:-?} frees=${frees:-?} (crash or leak)"
+        fi
+    done
+    rm -f "$scratch"/sample-*.exe
+fi
+
 exit 0

@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use crate::visitor::{walk_hir_expr, HirVisit};
-use crate::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
+use crate::{HirExpr, HirExprKind, HirStmt, LocalId};
 
 /// The locals one walk met as a read or as a direct write target.
 struct Mentions {
@@ -22,7 +22,7 @@ impl HirVisit for Mentions {
         if let HirExprKind::Local(id) = expr.kind {
             self.locals.insert(id);
         }
-        if let Some(id) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+        if let Some(id) = expr.written_local() {
             self.locals.insert(id);
         }
         walk_hir_expr(self, expr);
@@ -57,7 +57,7 @@ impl HirStmt {
 mod tests {
     use axle_diagnostics::Span;
 
-    use crate::{HirAssignExpr, HirNodeId, HirStmtKind, HirType};
+    use crate::{HirAssignExpr, HirLValue, HirNodeId, HirStmtKind, HirType};
 
     use super::*;
 

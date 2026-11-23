@@ -25,6 +25,7 @@ ordre le lire, et la question qui doit être tranchée avant de le reprendre.
 | [`language/`](language/README.md) | la surface que l'utilisateur écrit : propositions de syntaxe, bloc d'IR inline | deux plans | — |
 | [`types-and-contracts/`](types-and-contracts/README.md) | bornes dans les types, contrats `@requires` / `@ensures`, itération multidimensionnelle | deux plans qui se recoupent | — |
 | [`annotations/`](annotations/README.md) | le moteur d'annotations unifié (`axle_attr`) | une campagne de six rapports | — |
+| [`sema-analyses/`](sema-analyses/README.md) | les décideurs des analyses de sema : qui écrit la mémoire de l'appelant, le format sérialisé du HIR | un plan | **tout le plan**, en cours |
 
 ## Par question
 

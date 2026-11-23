@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 5
+// `StringBuilder::append` is `return self`, compiled into the stdlib: this
+// program sees it bodiless. Read as a fresh result, `return sb.append(..)`
+// named nothing of `sb`, so `sb` was kept in `make`'s frame and the caller
+// read a builder that frame had already given back.
+use std::text::StringBuilder;
+
+fn make() : StringBuilder {
+    let sb : StringBuilder = new StringBuilder();
+    return sb.append("abc");
+}
+
+fn main() : i32 {
+    let t : StringBuilder = make();
+    let u : StringBuilder = t.append("de");
+    return u.length() as i32;
+}

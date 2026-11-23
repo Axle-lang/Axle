@@ -30,8 +30,8 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArrayElementCleanup, BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirLenSource,
-    HirStmt, HirStmtKind, HirType, IndexSignedness,
+    AccessBytes, ArrayElementCleanup, HirExprKind, HirIndexExpr, HirLenSource, HirStmt,
+    HirStmtKind, HirType, IndexSignedness, Stamped,
 };
 
 use crate::error::SemanticError;
@@ -113,7 +113,7 @@ fn lower(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
             idx_signedness: IndexSignedness::default(),
             // The slot the caller names is one it has just probed; the
             // release addresses it exactly as an unchecked access would.
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),

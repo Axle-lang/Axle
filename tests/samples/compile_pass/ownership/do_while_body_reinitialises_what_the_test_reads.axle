@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// A `do … while` runs its body before its first test, so the test reads `a` after
+// the body gave it a new value: the consume before the loop is not what the test
+// sees.
+class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+fn eat(own n : Node) : void {}
+
+fn main() : i32 {
+    let mut a : Node = new Node(0);
+    eat(a);
+    do {
+        a = new Node(5);
+    } while (a.v < 3);
+    return a.v - 5;
+}

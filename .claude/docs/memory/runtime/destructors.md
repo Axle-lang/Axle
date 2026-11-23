@@ -43,6 +43,8 @@ Sema chooses the statement; the page named in the last column explains the choic
 | `T[N]` of such structs, laid out in the frame | one `StackDtor` per slot, on that slot's address | [`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs) |
 | struct taken by an `own` parameter and not handed on | `StackDtor` on the parameter's entry binding, at every exit | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |
 | `string` binding | `StringFree`; a reassigned accumulator frees each superseded value | [`exit-chain.md`](exit-chain.md) |
+| enum local with an owning payload | `DropEnumPayload`: the tag selects the variant's payload release | [`../../codegen/lowering/memory/lifecycle.md`](../../codegen/lowering/memory/lifecycle.md) |
+| enum field with an owning payload, no second holder | a bound copy then `DropEnumPayload` in the holder's destructor, and on each store that displaces a value | [`synthesised-destructors.md`](synthesised-destructors.md#an-enum-field) |
 | arena object with a finalizer | registered at allocation, run by the rewind, LIFO | [`exit-chain.md`](exit-chain.md) |
 | thread entry result | released on the worker by the launch thunk | [`task-and-thread-results.md`](task-and-thread-results.md) |
 

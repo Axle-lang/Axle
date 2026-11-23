@@ -17,7 +17,7 @@ use axle_hir::{
     HirBitBinary, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr,
     HirExpr, HirExprKind, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
-    IndexSignedness, LambdaId, LocalId, ParamId, ScalarSignedness,
+    IndexSignedness, LambdaId, LocalId, ParamId, ScalarSignedness, Stamped,
 };
 
 use axle_sema_kernel::interval::Interval;
@@ -85,6 +85,8 @@ fn zeroed(elem: HirType) -> HirExpr {
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         },
     )
 }
@@ -109,6 +111,8 @@ fn uninit_filled(elem: HirType) -> HirExpr {
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         },
     )
 }
@@ -132,7 +136,7 @@ fn cell(id: LocalId, elem: HirType, len: u64, idx: HirExpr) -> HirExpr {
             receiver: Box::new(local(id, array_of(HirType::I32, len))),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::Signed,
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Const(len),
             bytes: AccessBytes::default(),
         }),
@@ -148,7 +152,7 @@ fn cell_target(idx: i128) -> HirLValue {
         receiver: Box::new(table_ref()),
         idx: Box::new(lit(HirType::I64, idx)),
         idx_signedness: IndexSignedness::Signed,
-        check: BoundsCheckPolicy::Checked,
+        check: Stamped::conservative(BoundsCheckPolicy::Checked),
         len_source: HirLenSource::Const(LEN),
         bytes: AccessBytes::default(),
     }
@@ -484,18 +488,53 @@ fn test_element_ranges_declaration_without_initialiser_is_not_a_table() {
     assert!(ranges.is_empty());
 }
 
-/// `unzeroed_alloc` elided the fill, so the cells hold nothing until the loop
-/// writes them: the initial contents are unknown and the table is not one.
-/// Reddens if the flag is read as the element join — the zero the initializer
-/// names would bound the cells and join with the masked store to `[0, 3]`, a
-/// claim about memory no writer has filled.
+/// `unzeroed_alloc` elided the fill because a loop writes every cell before any
+/// read, so a cell holds only a stored value: the table is the join of its
+/// stores, and the zero the initializer names is not part of it. Reddens if the
+/// flag is read as "unknown cells" (no entry) or as the element join (the zero
+/// would widen a store of `[1, 3]` to `[0, 3]`).
 #[test]
-fn test_element_ranges_unzeroed_alloc_is_not_a_table() {
-    assert!(ranges_of(vec![
+fn test_element_ranges_unzeroed_fill_table_is_the_join_of_its_stores() {
+    let ranges = ranges_of(vec![
+        declare_uninit_i32_table(),
+        store(0, lit(HirType::I32, 1)),
+        store(1, lit(HirType::I32, 3)),
+    ]);
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(1, 3)));
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_with_a_masked_store_is_the_mask() {
+    let ranges = ranges_of(vec![
         declare_uninit_i32_table(),
         store(0, masked_unknown(3)),
-    ])
-    .is_empty());
+    ]);
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(0, 3)));
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_with_an_unbounded_store_is_the_window() {
+    let ranges = ranges_of(vec![
+        declare_uninit_i32_table(),
+        store(0, masked_unknown(3)),
+        store(1, unknown_param()),
+    ]);
+    assert!(ranges.is_empty(), "a full-window table says nothing");
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_handed_to_a_call_is_unsealed() {
+    let ranges = ranges_of(vec![
+        declare_uninit_i32_table(),
+        store(0, masked_unknown(3)),
+        call_with(table_ref()),
+    ]);
+    assert!(ranges.is_empty());
+}
+
+#[test]
+fn test_element_ranges_unzeroed_fill_table_nothing_writes_has_no_entry() {
+    assert!(ranges_of(vec![declare_uninit_i32_table()]).is_empty());
 }
 
 #[test]
@@ -569,20 +608,24 @@ fn count_through_table(table_stmts: Vec<HirStmt>) -> HirFunction {
 /// The policy on the access into the four-cell array.
 fn policy_of_counts_access(mut program: HirProgram) -> BoundsCheckPolicy {
     range::run(&mut program);
-    struct IndexCheckFinder(Option<BoundsCheckPolicy>);
+    struct IndexCheckFinder {
+        found: Option<BoundsCheckPolicy>,
+    }
     impl HirVisit for IndexCheckFinder {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::Index(i) = &e.kind {
                 if matches!(i.len_source, HirLenSource::Const(4)) {
-                    self.0 = Some(i.check);
+                    self.found = Some(i.check.value);
                 }
             }
             walk_hir_expr(self, e);
         }
     }
-    let mut finder = IndexCheckFinder(None);
+    let mut finder = IndexCheckFinder { found: None };
     finder.visit_block(&program.functions[0].body);
-    finder.0.expect("the fixture indexes the four-cell array")
+    finder
+        .found
+        .expect("the fixture indexes the four-cell array")
 }
 
 fn program_of(f: HirFunction) -> HirProgram {
@@ -721,6 +764,8 @@ fn test_element_ranges_negative_initial_cells_refuse_the_nonnegative_proposal() 
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         },
     );
     let decl = declare(table(), array_of(HirType::I32, LEN), Some(negative_fill));

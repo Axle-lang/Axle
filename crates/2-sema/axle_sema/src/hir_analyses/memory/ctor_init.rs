@@ -72,11 +72,11 @@ pub(crate) fn run(program: &mut HirProgram) {
             f.set_ctor_inits_all(false);
             continue;
         }
-        // `may_throw` is stamped when a `self.field = <throwing expr>` can unwind
+        // The mask is non-empty when a `self.field = <throwing expr>` can unwind
         // before its store lands, leaving that field (and every field the throw
         // skips) unwritten. Coverage proves the normal path only, so a throwing ctor
         // keeps its memset; the short-circuit also skips the body walk.
-        let covers = !f.may_throw && body_writes_every_field(&f.body, class, field_count);
+        let covers = !f.may_throw() && body_writes_every_field(&f.body, class, field_count);
         f.set_ctor_inits_all(covers);
     }
 }
@@ -203,9 +203,9 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, CompoundOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField,
-        HirFunction, HirFunctionKind, HirIfStmt, HirLValue, HirNodeId, HirParameter, HirStmt,
-        HirStmtKind, HirType, LocalId, ParamId, TypeId, Visibility,
+        AccessBytes, ArithOp, CompoundOp, ErrorMask, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+        HirField, HirFunction, HirFunctionKind, HirIfStmt, HirLValue, HirNodeId, HirParameter,
+        HirStmt, HirStmtKind, HirType, LocalId, ParamId, TypeId, Visibility,
     };
 
     use super::*;
@@ -375,7 +375,7 @@ mod tests {
     /// total: a throw before a `self.field = <throwing expr>` store lands
     /// leaves fields unwritten, and skipping the memset then leaks garbage
     /// the unwind path reads. Coverage alone is not enough — the memset
-    /// must survive. Fails without the `!f.may_throw` guard in `run`.
+    /// must survive. Fails without the `!f.may_throw()` guard in `run`.
     #[test]
     fn test_ctor_init_may_throw_ctor_stays_false() {
         let mut prog = HirProgram::new();
@@ -388,7 +388,7 @@ mod tests {
             sp(),
         );
         let mut f = ctor_with_body(class, body);
-        f.set_may_throw(true);
+        f.set_escapes(ErrorMask::unnamed());
         prog.push_function(f);
         run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);
@@ -408,8 +408,7 @@ mod tests {
             ],
             sp(),
         );
-        let mut f = ctor_with_body(class, body);
-        f.set_may_throw(false);
+        let f = ctor_with_body(class, body);
         prog.push_function(f);
         run(&mut prog);
         assert!(prog.functions[0].ctor_inits_all);

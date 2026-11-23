@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// One value under two names, released by hand through one of them on some
+// paths only. The flag belongs to the value, not to a name, so a `drop` through
+// either name sets the flag the scope exit reads: the path that skipped the
+// branch releases the value once, the path that dropped it releases nothing
+// more.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+@inline(never)
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn dropped_through_the_alias(c : i32) : i32 {
+    let a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        drop b;
+        return 1;
+    }
+    return 0;
+}
+
+fn dropped_through_the_owner(c : i32) : i32 {
+    let a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        drop a;
+        return 1;
+    }
+    return b.n;
+}
+
+fn dropped_or_moved(c : i32) : i32 {
+    let a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        drop b;
+        return 1;
+    }
+    if (c > 2) {
+        return eat(a);
+    }
+    return 0;
+}
+
+fn dropped_through_a_chain(c : i32) : i32 {
+    let a = new Node(c);
+    let b = a;
+    let d = b;
+    if (c > 5) {
+        drop d;
+        return 1;
+    }
+    return a.n;
+}
+
+fn main() : i32 {
+    if (dropped_through_the_alias(9) + dropped_through_the_alias(1) != 1) {
+        return 1;
+    }
+    if (dropped_through_the_owner(9) + dropped_through_the_owner(2) != 3) {
+        return 2;
+    }
+    if (dropped_or_moved(9) != 1 || dropped_or_moved(4) != 4 || dropped_or_moved(1) != 0) {
+        return 3;
+    }
+    if (dropped_through_a_chain(9) + dropped_through_a_chain(3) != 4) {
+        return 4;
+    }
+    return 0;
+}

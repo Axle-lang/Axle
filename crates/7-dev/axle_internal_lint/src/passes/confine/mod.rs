@@ -13,6 +13,7 @@
 //! asks them in [`walk`].
 
 mod function_table;
+mod node_handles;
 mod table;
 mod walk;
 
@@ -23,7 +24,7 @@ use crate::report::{Finding, Report, Rule};
 
 pub(crate) use table::READING_SURFACE_DOOR;
 pub use table::{Confinement, Shape, TABLE};
-use walk::found_in;
+use walk::{found_in, NodeSubject};
 
 /// A row, as a pass. One per row so `--rule` can name each invariant and a
 /// report reads as the rule that was broken rather than as "confinement".
@@ -46,6 +47,12 @@ impl Pass for Confined {
             Shape::HirNodeFieldRead => hir_fields::node_field_names(corpus),
             Shape::HirNodeFieldWrite => hir_fields::stamped_fact_names(corpus),
             _ => None,
+        };
+        // A payload stamp is reached through a pattern, so the write shape
+        // also reads which variants bind one.
+        let payloads = match row.shape {
+            Shape::HirNodeFieldWrite => hir_fields::payload_patterns(corpus),
+            _ => hir_fields::PayloadPatterns::default(),
         };
         // The crate is present and declares none of the node structs: the
         // subject went missing, so every comparison below would answer no.
@@ -72,7 +79,11 @@ impl Pass for Confined {
             if row.doors.iter().any(|d| path.contains(d)) {
                 continue;
             }
-            for (line, found) in found_in(&row.shape, file, node_fields.as_ref()) {
+            let subject = NodeSubject {
+                fields: node_fields.as_ref(),
+                payloads: &payloads,
+            };
+            for (line, found) in found_in(&row.shape, file, subject) {
                 report.push(Finding {
                     rule: row.rule,
                     file: file.path.clone(),

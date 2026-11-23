@@ -568,7 +568,7 @@ the miss path only. An update to a key already present stops paying for it.
 | Bounds check elision for an index read out of an array | Not elided | Nothing states the range of the stored value, so the check stays. Bound the value with `% length` or a loop guard. |
 | Inlining a scalar accessor such as `size()` | Keeps its call | The bounds and nullable analyses need the call. LLVM may still inline it. |
 | Bulk `memset` / `memcpy` over a buffer of runtime length or a parameter | Declined | The loop runs element by element with its per-element check. |
-| Bulk fill/copy beside a statement that writes the range bound or the fill value | Declined | The bulk op evaluates its range and fill value once; the loop re-evaluates them per iteration, so a sibling that moves either keeps the loop scalar. |
+| Bulk fill/copy beside a statement that writes the range bound or the fill value | Declined | The compiler does not order such a write against the single read of the bound and of the fill value, so a sibling that moves either keeps the loop scalar. |
 
 ## See also
 

@@ -479,7 +479,7 @@ locaux mintés par cse/licm/branch_outline.*
 | `returns_fresh_alloc` | `HirFunction` | drop_insertion (V) ; effacé par async_lowering (As — §453) ; importé (B) | thread_result_release, ffi_string_ownership, codegen noalias | conservative(false) |
 | `handover` / `result_release` / `unclaimed_release` | nœud `HirSpawn` | escape::handover (PC) + thread_result_release (A) — §454 | drop_insertion, async_check, codegen spawn | fuite, jamais double release |
 | `unwind_cleanups` + `withheld` | nœud porteur | drop_insertion::unwind (V) — décline `carried_body` (§433) | codegen unwind edge | vide = fuite sur chemin levant |
-| `nonneg_values` / `loop_guard_ranges` / `discharged_faults` / `tail_call_sites` / `cold_if_arms` / `unpredictable_branches` | **tables latérales clé `HirNodeId`** | range / nonneg_params / relational / tail_call / cold_fn / unpredictable_branch (A) | array_count_check_downgrade, assume_utility, short_trip, fault_lower, call_effects, codegen | absent = conservateur |
+| `nonneg_values` / `loop_guard_ranges` / `discharged_faults` / `cold_if_arms` / `unpredictable_branches` | **tables latérales clé `HirNodeId`** | range / nonneg_params / relational / cold_fn / unpredictable_branch (A) | array_count_check_downgrade, assume_utility, short_trip, fault_lower, call_effects, codegen | absent = conservateur |
 | `subclass_closure` / `trait_dispatch_rows` / `rtti_layout` / `field_inline` / `field_layout` / `thread_locality` | tables program clé TypeId | la chaîne `requires` complète (A) | codegen dispatch/rtti/layout | conservateur |
 | `uses_arena` / `uses_hash_key` / `uses_exceptions` | program, scalaires | arena_usage, hash_key_usage (A, dernier), builders | prologue `main` de codegen | conservateur |
 

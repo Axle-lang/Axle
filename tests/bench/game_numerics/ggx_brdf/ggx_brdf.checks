@@ -1,0 +1,31 @@
+# bounds checks — 0 kept (0 in loops), 0 other guards, 14 proven, 0 waived
+## kept
+## proven
+[loop 2] main ggx_brdf.axle:73 store vecs[i * 9 + m * 3 + 0] = v.x
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main ggx_brdf.axle:74 store vecs[i * 9 + m * 3 + 1] = v.y
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main ggx_brdf.axle:75 store vecs[i * 9 + m * 3 + 2] = v.z
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:79 store rough[j] = (0.04 as f32) + (j as f32) * (0.06 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:87 read rough[((i >> 12) & 15) as i32]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:88 read vecs[s * 9 + 0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:89 read vecs[s * 9 + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:90 read vecs[s * 9 + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:91 read vecs[s * 9 + 3]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:92 read vecs[s * 9 + 4]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:93 read vecs[s * 9 + 5]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:94 read vecs[s * 9 + 6]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:95 read vecs[s * 9 + 7]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main ggx_brdf.axle:96 read vecs[s * 9 + 8]
+    Elided by Range (StaticRangeBelowLength)

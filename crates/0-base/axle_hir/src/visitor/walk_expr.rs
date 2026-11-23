@@ -131,6 +131,8 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             strategy: _,
             fill_byte: _,
             headered: _,
+            count_proof: _,
+            data_init: _,
         } => {
             v.visit_expr(value);
             v.visit_expr(count);

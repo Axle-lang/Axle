@@ -23,6 +23,7 @@ impl Dbc {
     ///
     /// Weights add saturating, so an infinite edge never closes a cycle, and a
     /// zero-weight cycle (`x ≤ y ∧ y ≤ x`, an equality) stays satisfiable.
+    #[must_use]
     pub fn is_unsatisfiable(&self, max_hops: u32) -> bool {
         if self.iter().any(|(_, bound)| bound.limit == NEG_INF) {
             return true;

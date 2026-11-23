@@ -12,12 +12,16 @@
 //! with it.
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource};
+use axle_hir::{
+    BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource, PassId, Reason, Stamped,
+};
+
+use axle_sema_kernel::interval::{Interval, NEG_INF};
 
 use super::shape::{CallEffectScan, Mode};
 use super::Cfg;
 use crate::hir_analyses::relational::container::grow::scan_grow_calls;
-use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::domain::terms::Overwrite;
 use crate::hir_analyses::relational::graph::extract::collect_writes;
 use crate::hir_analyses::relational::graph::field_barrier::contains_field_barrier;
 use crate::hir_analyses::relational::graph::record::build_rec;
@@ -31,7 +35,11 @@ impl Cfg<'_> {
             HirExprKind::Index(i) => {
                 self.spine(&mut i.receiver);
                 self.spine(&mut i.idx);
-                self.note_access(&i.receiver, &i.idx, i.len_source, &mut i.check);
+                if let Some(verdict) =
+                    self.note_access(&i.receiver, &i.idx, i.len_source, i.check.value)
+                {
+                    i.set_check(verdict);
+                }
             }
             HirExprKind::ArithBinary(b) => {
                 self.spine(&mut b.lhs);
@@ -161,7 +169,9 @@ impl Cfg<'_> {
             } => {
                 self.spine(receiver);
                 self.spine(idx);
-                self.note_access(receiver, idx, *len_source, check);
+                if let Some(verdict) = self.note_access(receiver, idx, *len_source, check.value) {
+                    lv.set_index_check(verdict);
+                }
             }
             HirLValue::Field { receiver, .. } => self.spine(receiver),
             HirLValue::Deref(inner) => self.spine(inner),
@@ -169,22 +179,24 @@ impl Cfg<'_> {
         }
     }
 
-    /// Record one index access (Build) or flip its guard when the elidable set
-    /// names the node it sits on (Stamp).
+    /// Record one index access (Build) or answer the elision of its guard when
+    /// the elidable set names the node it sits on (Stamp), the verdict the
+    /// caller writes through the access's door.
     ///
     /// Build advances the access counter so each recorded access carries its own
     /// sequence number; Stamp reads no counter, so the two phases need no shared
     /// numbering.
+    #[must_use]
     pub(super) fn note_access(
         &mut self,
         receiver: &HirExpr,
         idx: &HirExpr,
         len_source: HirLenSource,
-        check: &mut BoundsCheckPolicy,
-    ) {
+        check: BoundsCheckPolicy,
+    ) -> Option<Stamped<BoundsCheckPolicy>> {
         match self.mode {
             Mode::Build => {
-                if matches!(*check, BoundsCheckPolicy::Checked) {
+                if matches!(check, BoundsCheckPolicy::Checked) {
                     let seq = self.access_ix;
                     if let Some(rec) = build_rec(
                         &mut self.keys,
@@ -198,16 +210,20 @@ impl Cfg<'_> {
                     }
                 }
                 self.access_ix += 1;
+                None
             }
-            Mode::Stamp => {
-                // Keyed by the receiver node, not a sequence number: the guard
-                // falls only when *every* recorded visit of that node was proven
-                // (see `begin_stamp`), and the real node is what the walk below
-                // reaches — a clone would take the write with it.
-                if self.elide_nodes.contains(&receiver.id) {
-                    *check = BoundsCheckPolicy::Elided;
-                }
-            }
+            // Keyed by the receiver node, not a sequence number: the guard
+            // falls only when *every* recorded visit of that node was proven
+            // (see `begin_stamp`), and the real node is what the walk below
+            // reaches — a clone would take the write with it.
+            Mode::Stamp => self
+                .elide_nodes
+                .contains(&receiver.id)
+                .then_some(Stamped::new(
+                    BoundsCheckPolicy::Elided,
+                    PassId::Relational,
+                    Reason::RelationalUpperAndLower,
+                )),
         }
     }
 
@@ -219,8 +235,8 @@ impl Cfg<'_> {
         if let Mode::Stamp = self.mode {
             return;
         }
-        let mut w: Vec<Term> = Vec::new();
-        collect_writes(expr, &mut w, &self.self_aliases, self.receiver);
+        let mut w: Vec<Overwrite> = Vec::new();
+        collect_writes(expr, &mut w, self.receiver);
         self.cur.writes.extend(w);
         // A call / closure / async can mutate `self` (directly, through a
         // `Shared` alias, or later via a captured field) — conservatively kill
@@ -252,13 +268,10 @@ impl Cfg<'_> {
             if any {
                 self.cur.cs_barrier = true;
                 self.cur.size_effects.extend(effs);
-                // A ceiling is a property of the *term*, not of this node — the
-                // flow re-injects it everywhere, exactly like the `cs ≥ 0` floor.
-                // Keep the tightest seen, so two accessors of differing width on
-                // the same place cannot loosen it.
-                for (k, cap) in caps {
-                    let slot = self.cs_caps.entry(k).or_insert(cap);
-                    *slot = (*slot).min(cap);
+                // A ceiling is a property of the *term*, not of this node: the
+                // flow re-injects it everywhere, like the `cs ≥ 0` floor.
+                for (size, cap) in caps {
+                    self.windows.note(size, Interval::range(NEG_INF, cap));
                 }
                 self.cur.calls.extend(calls);
             }

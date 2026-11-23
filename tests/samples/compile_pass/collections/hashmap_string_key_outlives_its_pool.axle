@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // A `HashMap<string, V>` key survives the death of the pool it came from,
 // because the map holds a copy of its own: `put` acquires its element with a
 // `__string_clone`, never by taking the caller's buffer.

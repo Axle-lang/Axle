@@ -50,7 +50,7 @@ fn buffer(strategy: HirAllocStrategy, confinement: FrameConfinement) -> HirExpr 
             elem: HirType::I64,
             count: Box::new(expr(HirExprKind::Local(LocalId::new(COUNT)), HirType::I64)),
             strategy,
-            runtime_check: Default::default(),
+            count_proof: Box::default(),
             data_init: Default::default(),
             supersedes: None,
             confinement,

@@ -52,6 +52,18 @@ impl NativeTuning {
     }
 }
 
+/// Where the runtime's native hot leaves go in an optimised host build.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NativeLeaves {
+    /// Folded into the module, so the inliner sees them.
+    #[default]
+    Folded,
+    /// Left as calls into the staticlib. The leaves are IR compiled for the
+    /// machine that built the compiler, so a module without them holds only
+    /// what Axle emitted: the same text for one target on every build host.
+    OutOfLine,
+}
+
 /// Whether the build counts its allocations.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AllocStats {

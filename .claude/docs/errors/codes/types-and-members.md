@@ -49,12 +49,12 @@ fn main() : i32 {
 | E0004 | An assignment or call that the declared mutability or visibility refuses | `Cannot assign to immutable variable '{name}'`; `Cannot assign to readonly field '{field}' of '{class}' outside its constructor`; `Cannot access field ...`; `Cannot call ...` | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` | `classes/readonly_write_outside_ctor.axle`, `classes/method_not_visible_from_main.axle` |
 | E0005 | A call, throw or handle consumption raises an exception that is neither caught nor declared in the `!` set | `call to `{callee}` may raise `{exception}`, which is neither caught nor declared in this function's `!` error set` | `error::msg::exception` | `exceptions/finally_throws_unhandled.axle` |
 | E0006 | Call site with the wrong number of arguments | `Wrong number of arguments: expected {expected}, found {found}` | `error::msg::access` (`wrong_argument_count`) | `constructor_wrong_arity.axle` |
-| E0008 | `break` with no enclosing loop | `break outside loop` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
+| E0008 | `break` with no enclosing loop; a `break` in a loop's own test, update or `for` init counts against the loop around it | `break outside loop` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
 | E0009 | Bare `return;` in a function with a non-unit return type | `Missing return value` | `hir_checks/flow/bare_return.rs` | `functions/bare_return_in_typed_fn.axle` |
-| E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle` |
+| E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle`, `flow/match_arm_leaves_local_unassigned.axle` |
 | E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `` `@{name}` is not a recognised annotation `` (hint names the closest known one) | `hir_builder/passes/annotation_check.rs`, `error::msg::annotation` | `annotations/inline_unknown_word.axle` |
 | E0012 | A recognised annotation on a site it does not concern | `` `@{annotation}` does not apply to {site} `` | `error::msg::annotation` (`misplaced_annotation`) | `annotations/inline_on_a_struct.axle` |
-| E0013 | `continue` with no enclosing loop | `continue outside loop` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
+| E0013 | `continue` with no enclosing loop (the same scope rule as E0008) | `continue outside loop` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
 | E0014 | A type name that is not registered | `Undefined type: {type_name}` | `hir_builder/ctx/diagnostics.rs` (`lookup_type_or_err`) | `classes/new_unknown_class.axle` |
 | E0015 | A method call on a type that declares no such method | `Method `{method}` not found on type `{type_name}`` | `error::msg::access` (`method_not_found`) | `classes/edge_call_undefined_method.axle` |
 | E0016 | A field read or write on a type that declares no such field | `Field `{field}` not found on type `{type_name}`` | `hir_builder/expr/access_grp/access.rs` (`resolve_field_or_error`) | `classes/edge_read_undefined_field.axle` |
@@ -184,13 +184,19 @@ fn main() : i32 {
 The resolution lives in one place, `hir_builder/expr/mem/ctor_check.rs`, read by
 both the `new` site and `super`. The chosen constructor is stamped on the
 allocation node (`HirAllocation::ctor_fid`), so codegen calls it rather than
-re-selecting by class. E0774 names every candidate in its message.
+re-selecting by class. Whether an argument fits a parameter is the method
+overloads' own door (`calls::resolution::arg_compatibility`), so the null layer
+is read the same way for a constructor: `(C)` and `(C | null)` are told apart by
+an argument that may be null, and a non-null one fits both (E0774). E0774 names
+every candidate in its message.
 
 **Fix:** pass a value whose type selects exactly one candidate, or give the
 constructors different arities. A call where no candidate takes that many
 arguments stays **E0006**.
 
-Held by `classes/ambiguous_constructor_call.axle`; the resolving form is held by
+Held by `classes/ambiguous_constructor_call.axle`,
+`classes/ambiguous_constructor_null_layer.axle` and
+`tests/samples/compile_pass/classes/ctor_overload_by_nullability.axle`; the resolving form is held by
 `tests/samples/compile_pass/classes/multiple_constructors_resolve_by_arity.axle`.
 `E0773` (a fixed-size field's non-constant `T[N](…)` fill) is the code before it,
 and `E0774` is followed by `E0775`.
@@ -320,7 +326,7 @@ missing or wrong, and each one is refused.
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0031 | `share new T(…)` where `T` is a stdlib handle class: its value is an `i64` registry handle, not a heap struct | `` `share new {name}(...)` is not supported — `{name}` is a stdlib handle class (an `i64` registry handle) `` | `hir_builder/expr/mem/allocation.rs` | `concurrency/shared_handle_class.axle` |
-| E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is assigned or returned into a `Shared<T>` slot | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected at `hir_checks/types/return_type.rs` and `hir_builder/stmt/var_decl.rs` | `memory/plain_new_into_shared.axle` |
+| E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is put into a `Shared<T>` slot (a `let`, store, `return`, argument, field, payload or `super(...)` argument) | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected by `slot_fit::fit_to_declared_slot`, the door every `let`, store, `return`, argument, struct field, enum payload and `super(...)` argument goes through | `memory/plain_new_into_shared.axle` and its `_store`, `_arg`, `_field`, `_payload`, `_super` siblings |
 | E0039 | `share x` / `unshare s` where the payload has no class beneath its pointer wrappers | `` `{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`share`, `unshare`) | `concurrency/shared_wrap_non_class.axle` |
 | E0039 | an ownership verb whose operand is in the wrong tier: `share` of a `Shared<T>` or `Weak<T>`, `unshare` / `downgrade` of anything but a `Shared<T>`, `upgrade` of anything but a `Weak<T>` | `` `{verb}` takes {takes}, but the operand is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`refuse_operand_tier`) | `memory/share_of_a_shared_handle.axle`, `unshare_of_an_owned_object.axle`, `downgrade_of_an_owned_object.axle`, `upgrade_of_a_shared_handle.axle` |
 | E0789 | `share x` where `x` is a `struct` or `enum` value (nullable included), not an owned pointer | `` `{found}` is a struct or an enum value, which has a single owner and cannot be shared `` | `hir_checks/types/shared_value_type.rs` | `memory/share_of_a_struct.axle`, `memory/share_of_an_enum.axle`, `memory/share_of_an_enum_with_a_payload.axle`, `memory/share_of_a_nullable_struct.axle` |
@@ -390,7 +396,9 @@ and the message is per field. A class that declares **no** constructor gets the
 second E0740 message at the field's declaration, because the line the author must
 change is the field, not a constructor that does not exist. A `struct` is exempt
 (its brace literal is checked by E0743), and so is a class synthesised from stdlib
-metadata, whose constructor lives in the stdlib build.
+metadata, whose constructor lives in the stdlib build. An exhaustive `match` whose
+every arm writes the field counts as writing it; one arm that does not still raises
+E0740.
 
 **E0743 and E0744.** A brace literal stores the slots it names and no others, so an
 omitted field keeps its zero bytes: `0` for a number, null for a `string`, an array

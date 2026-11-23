@@ -11,15 +11,17 @@
 //! Wiring only; each file holds one responsibility:
 //! - `operands` — the operand recognisers (affine / quotient / product /
 //!   selection) and the term vocabulary they name;
+//! - `extremum` — the signed `min` / `max` call, bounded by its operands;
 //! - `conditions` — the boolean threading (`&&` / `||` / `!`) and the
 //!   comparison-to-edge folding.
 
 mod conditions;
+mod extremum;
 mod operands;
 
 pub(crate) use conditions::{decompose, to_edge, GuardOutcome};
+pub(crate) use extremum::ExtremumCall;
 pub(crate) use operands::{
-    is_self, len_term_of, mask_operands, operand_affine, operand_term, peel_widening_int_cast,
-    place_of, product_operand, quotient_operand, selection_operands, self_field, term_binding,
-    Selection,
+    int_lit, is_self, len_term_of, mask_operands, operand_affine, operand_term, product_operand,
+    quotient_operand, selection_operands, self_field, term_binding,
 };

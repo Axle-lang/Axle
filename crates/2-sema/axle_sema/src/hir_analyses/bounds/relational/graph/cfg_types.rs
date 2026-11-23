@@ -8,11 +8,11 @@
 use axle_common::IntKind;
 use axle_hir::HirNodeId;
 
-use axle_sema_kernel::relational::{DiffKey, MaxBound};
+use axle_sema_kernel::relational::{Clamp, DiffKey, MaxBound};
 
 use super::record::PendingRec;
 use crate::hir_analyses::relational::container::grow::GrowRec;
-use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::domain::terms::Overwrite;
 
 /// What one argument of a resolved call contributes to the entry-fact query and
 /// to the get/set fault discharge.
@@ -36,6 +36,13 @@ pub(crate) struct ArgKeys {
     pub(crate) own_via_narrowing_peel: bool,
     /// The key of `ContainerSize(arg)` when the argument is a bare place.
     pub(crate) container_size: Option<u32>,
+    /// The key of `Len(arg)` when the argument is a bare place whose length the
+    /// caller already tracks — read, never interned, so a call site adds no key
+    /// to the caller's space.
+    pub(crate) len: Option<u32>,
+    /// The argument's value when it is an integer literal (seen through widening
+    /// casts): a formal bound to it relates to any key as that key relates to κ0.
+    pub(crate) literal: Option<i128>,
 }
 
 /// A resolved call recorded while its node's payload is assembled, before the
@@ -144,6 +151,8 @@ pub(crate) struct ProductRec {
     pub(crate) scale: i128,
     /// The constant added after the scaling.
     pub(crate) offset: i128,
+    /// The integer type of the target, whose maximum the product must stay under.
+    pub(crate) kind: IntKind,
 }
 
 /// A recognised extremum `target = a < b ? a : b` (or its maximum mirror) — the
@@ -196,8 +205,9 @@ pub(crate) struct Payload {
     pub(crate) calls: Vec<PendingCall>,
     /// Difference edges this node assumes (a branch guard). Added to the state.
     pub(crate) assume: Vec<(DiffKey, MaxBound)>,
-    /// Bindings written here — every relation naming one is invalidated.
-    pub(crate) writes: Vec<Term>,
+    /// What the stores here overwrite — every relation naming it is
+    /// invalidated.
+    pub(crate) writes: Vec<Overwrite>,
     /// Keys **rebound** here to a distinct value (`i = parent`, not a
     /// self-shift): the solver *eliminates* (projects out) each one before the
     /// write's kill, so a bound held only transitively through the old value
@@ -241,6 +251,12 @@ pub(crate) struct Payload {
     /// only this floor needs the state, so it joins [`Self::masks`] /
     /// [`Self::quotients`] as a conditional step.
     pub(crate) selections: Vec<SelectionRec>,
+    /// Recognised clamps (`min` / `max` nested in each other): the solver adds
+    /// the bound of each **iff** it proves the clamp's operand and its other
+    /// bound ordered the way the bound needs. The unconditional half is seeded
+    /// directly, as for [`Self::selections`]. `max(min(v, X), B)` is at most `X`
+    /// only when `X >= B`, so the bound waits for the solved state to order them.
+    pub(crate) clamps: Vec<Clamp>,
 }
 
 impl Payload {

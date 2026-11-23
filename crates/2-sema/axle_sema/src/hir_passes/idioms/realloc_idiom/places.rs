@@ -309,7 +309,7 @@ fn slot_copy_bounds(
     if place_key(&read.receiver)? != *src || !read.idx.is_local(counter) {
         return None;
     }
-    Some(if guards(*check) || guards(read.check) {
+    Some(if guards(check.value) || guards(read.check.value) {
         CopyBounds::Checked
     } else {
         CopyBounds::Proven

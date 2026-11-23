@@ -31,6 +31,7 @@ before changing either.
 | [`drop-insertion/ledger.md`](drop-insertion/ledger.md) | which release statements exist (the vocabulary), how a storage backing receives one release (`ReleasePlan`, the filing door, `Origin`), the six withholdings, and the reassignment rules that move a release between names |
 | [`drop-insertion/exits.md`](drop-insertion/exits.md) | when control leaves a block, loop or function, which releases run and in what order: the exit frames (`ExitFrames`), the keep and read sets of an exit, the batch order, the never-returning call, and the return path |
 | [`drop-insertion/reclaim.md`](drop-insertion/reclaim.md) | the value a store displaces for an owned **field** (`field_store`, `Decline`), an owned **local** (the floor and the flow refinement), and a **string accumulator** |
+| [`drop-insertion/drop-flags.md`](drop-insertion/drop-flags.md) | what counts as storage a binding solely owns (`FreshStorage`), and the drop flag a local carries when it leaves only on some paths: candidates, stores, splits, parting members |
 | [`drop-insertion/elements.md`](drop-insertion/elements.md) | the object an element store displaces in a `T[]` slot: the write-only proof, the one admitted read, and the aliasing answer of `callee_returns` |
 | [`drop-insertion/unwind.md`](drop-insertion/unwind.md) | which owned locals a raising site releases on its unwind edge, the interned cleanup sets, and the withheld levels a `try` replays at its rethrow tail |
 | [`drop-insertion/off-ledger.md`](drop-insertion/off-ledger.md) | the releases decided outside the one-release ledger: the `Future<T>` launch handle (`CancelFutureHandle`, selection, stores, the unwind edge) and the `HeapShared<T>` balance |
@@ -59,14 +60,15 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
 | Folder | Answers | Files |
 |---|---|---|
-| `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `callee_returns`, `closure_env`, `join_ownership`, `owned_object` |
-| `bindings/` | what one body's names own, give away or alias | `borrow_alias`, `net_zero_alias`, `moved_out`, `transferred`, `own_params`, `parked_locals`, `explicit_free`, `sole_use_temps`, `classify`, `reclaimable_ty` |
-| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan` and the one filing door), `release/vocab` (`Backed`, `Withheld`, `FieldReader`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
-| `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `branch_owner`, `return_exit`, `throw_exit`, `exit_value`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
-| `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
-| `fields/` | the value a field store displaces | `field_plan`, `field_store`, `snapshot` |
+| `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `path_verdict`, `callee_returns`, `closure_env`, `join_ownership`, `owned_object`, `fresh_locals`, `enum_teardown_check`, `unwind_owners` |
+| `bindings/` | what one body's names own, give away, alias, or hold behind a flag or a snapshot | `borrow_alias`, `net_zero_alias`, `moved_out`, `call_moves`, `value_positions`, `departure_kinds`, `departing`, `transferred`, `own_params`, `caller_owned_params`, `surrendered_scrutinees`, `parked_locals`, `explicit_free`, `hand_release`, `sole_use_temps`, `fresh_storage`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`, `flag_candidates/`, `flag_in_place`, `flag_statements`, `flagged_stores`, `split_store`, `owner_set` |
+| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan` and the one filing door), `release/plan` (`ReleasePlan`), `release/inherited`, `release/lookup`, `release/vocab` (`Backed`, `Withheld`, `FieldReader`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope`, `rearm` (the release a store re-arms in the declaring block, behind one guard) |
+| `decision/` | the release verdict of every owned allocation and store: what each producer proved as kernel facts, and the one answer filed per site ([`ledger.md`](drop-insertion/ledger.md#who-owes-a-site-the-decision)) | `facts`, `heap_site`, `sites`, `store_sites`, `table` |
+| `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `branch_owner`, `return_exit`, `throw_exit`, `exit_value`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates`, `site_decision`, `inline_elements`, `carried_fields` |
+| `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign`, `alias_handoff`, `reclaim_scan`, `value_reads`, `store_rebind`, `store_generation`, `store_transfer`, `joined_displaced`, `flow_escapes` |
+| `fields/` | the value a field store displaces, and the field a `return` takes out of its holder | `field_plan`, `field_store`, `field_writers`, `written_fields`, `store_rule`, `accessor_views`, `disqualifier`, `own_param_moves`, `whole_values`, `decline`, `snapshot`, `taken_field` |
 | `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
-| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `deferred_buffer`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `elem_disqualifier::stores`, `appearance_modes`, `array_aliases`, `taken_element`, `deferred_buffer`, `owned_array_producers`, `param_elements`, `unique_array_params`, `element_reclaim`, `reclaim_proof`, `fresh_arrays`, `binding_life`, `reclaim_lends`, `slot_shapes`, `unique_array_params`, `unrowed_kinds` |
 | `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one
@@ -76,11 +78,19 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
   | Table | Derived once, read by |
   |---|---|
-  | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass, and `owned_string_fields` |
-  | `CleanMoveIns` (`axle_hir_facts::ownership::reclaim`), the clean move-in temps of every body | `fields_with_shared_slots`, `FieldPlan::build`, both `FieldElementOwners` proofs |
+  | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass |
+  | `CleanMoveIns` (`axle_hir_facts::ownership::reclaim`), the clean move-in temps of every body | `FieldPlan::build`, both `FieldElementOwners` proofs |
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
+
+  What a field owns of its payload (an owned `string`, slots no other owner holds) is
+  not derived here: `FieldPlan::build` reads `HirProgram::ownership_proofs`, the
+  decision `synth_dtor` wrote the destructors from (`crates/2-sema/axle_sema/src/hir_builder/synth_dtor/field_payloads.rs`).
 - `walk/walker.rs` holds the per-function state the pass threads; `walk/for_function.rs`
-  builds it.
+  builds it. The readings it assembles from several program tables — which arguments a
+  call moves, what a callee's result hands over, which locals a body moves out — are
+  methods of `ProgramTables`, and a unit test over a real program reads them from the
+  tables the pass computes (`test_support::with_program_tables`), never from tables it
+  rebuilt.
 - The frames of the open blocks, the loop bodies and the `try` bodies live in the
   kernel's `ExitFrames` (`Walker::exits`). The walk opens and closes a frame per block
   and enters a region per loop and per `try`; every exit asks the frames for its list,
@@ -94,7 +104,8 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A local released by hand inside a branch (`if (c) { drop a; return 0; }`), or inside a `defer` / `finally` | The release is taken off the scope stack for the rest of the walk, so the path that skipped the branch leaks. | A ledger that holds a release per path rather than per backing ([`ledger.md`](drop-insertion/ledger.md)) |
+| A local released by hand nested in a branch of a `defer` / `finally` body, or declared outside the block holding it, or stored into in a branch or after the `defer`; or a name dropped inside a branch that no drop flag serves (a set a join touches, a binding that does not own fresh storage) | The release is taken off the scope stack for the rest of the walk (withheld outright for the deferred bodies), so the path that skipped the `drop` leaks. An owner of fresh storage dropped in a branch, through its own name or a copy, carries a drop flag instead and releases on that path, whether or not a store follows; a `drop local` written directly in a `defer` / `finally` of the block declaring the local takes effect where the body registers ([`explicit-drop.md`](../../memory/runtime/explicit-drop.md#what-drop-does-not-do)). A later `a = new T()` in the declaring block, or in the block the `drop` was written in, re-arms the release, whichever name reaching the value the `drop` was written against ([`explicit-drop.md`](../../memory/runtime/explicit-drop.md#a-store-after-a-drop)). | A ledger that holds a release per path rather than per backing ([`ledger.md`](drop-insertion/ledger.md)) |
+| A call result that may name one of several arguments (`AnyInput`, or two on two paths), or a call result stored by an assignment | Every argument it may name is withheld when the name moves (`bindings::result_names`): a leak, never a second release. A result naming one argument (`HirFunction::result_alias` is `Input`) joins that argument's backing at the declaration, as `let b = a;` does, and a flag serves a move on one path | a per-path record of which argument the result was ([`allocation.md`](../analyses/lowering-stamps/allocation.md#the-result-alias)) |
 | A field store that `field_plan` declines (an aliased field, a subclass origin, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable ([`reclaim.md`](drop-insertion/reclaim.md#field-reclaim)) |
 | A reassignment whose value is not a direct fresh allocation, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge ([`reclaim.md`](drop-insertion/reclaim.md#local-reclaim)) |
 | An owning-enum **field** replaced, or torn down with its class | The displaced payload, and the final one, leak: no field cleanup names an enum | a `FieldCleanup` for an owning enum, released from a snapshot of the field, once the stores into the field are proven unique-owner moves |
@@ -110,9 +121,3 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - [`overview.md`](overview.md): where the pass sits among the transforms and checks.
 - [`../../overview/kernels/ownership.md`](../../overview/kernels/ownership.md): the kernel that owns the frames and the ledger.
 - [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md): the teardown the releases call into.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The Module map lists the files of each folder | Files exist that no row names: `walk/inline_elements.rs`, `reclaim/flow_escapes.rs`, `reclaim/store_generation.rs`, `reclaim/store_transfer.rs`, `fields/accessor_views.rs`, `fields/disqualifier.rs`, `fields/own_param_moves.rs`, `fields/whole_values.rs`, `elements/binding_life.rs`, `elements/reclaim_lends.rs`, `elements/slot_shapes.rs` | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/flow_escapes.rs`, `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/slot_shapes.rs` |

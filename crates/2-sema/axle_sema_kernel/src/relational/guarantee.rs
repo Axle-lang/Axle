@@ -15,6 +15,7 @@
 /// number it would have to re-check.
 ///
 /// The items are consumed lazily, so the first `None` stops the walk.
+#[must_use]
 pub fn loosest_guarantee(
     bounds: impl IntoIterator<Item = Option<i128>>,
     at_most: i128,

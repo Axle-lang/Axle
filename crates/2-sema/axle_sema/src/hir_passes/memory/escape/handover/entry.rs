@@ -8,25 +8,29 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
     LocalId, ParamId, TypeId, TypeIndices,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use super::appearances;
+use super::binding::BlockScope;
 use super::fate::FateTables;
-use super::last_use::{self, BlockScope, FunctionFacts};
+use super::joined_tasks;
+use super::last_use::FunctionFacts;
 use super::stamp;
-use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
+use crate::hir_analyses::memory::launch_result::AwaitedValues;
+use crate::hir_passes::memory::drop_insertion::TakenFields;
+use crate::hir_passes::memory::escape::collector::{escapes_beyond_launches, EscapeBody};
+use crate::hir_passes::memory::escape::result_tables::ResultTables;
 
 /// Write the handover of every launch in every function of `program`.
 ///
 /// The tables are read from the program before its bodies are borrowed
 /// mutably; the handle-class set is reached through a split borrow of the
-/// same program, a field no body rewrite touches.
+/// same program, a field no body rewrite touches. `results` are the tables the
+/// escape walk read, so a launch and an awaited call are judged under one proof.
 ///
 /// `returns_owned_string` has not run yet at this point, so the string
 /// producers know only the native shims: an awaited `string` from a user
@@ -34,16 +38,10 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     program: &mut HirProgram,
     ownership: &OwnershipFacts,
+    torn_down: &HashSet<TypeId>,
+    results: &ResultTables,
 ) {
-    let dispatch = TraitDispatch::of(program);
-    let returns_fresh = returns_fresh::compute(program, ownership, &dispatch);
-    let strings = OwnedStringProducers::build(program);
-    let callees = CalleeVerdicts::new(program, returns_fresh::sole_owner_fids(&returns_fresh));
-    let proofs = ResultProofs {
-        ownership,
-        strings: &strings,
-        callees: &callees,
-    };
+    let proofs = results.proofs(ownership);
     let destructors: HashSet<TypeId> = TypeIndices::compute(program)
         .destructors
         .keys()
@@ -56,11 +54,13 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
         functions,
         stdlib_handle_classes,
         stdlib_handle_teardowns,
+        types,
         ..
     } = &mut *program;
+    let calls = results.call_moves(ownership, &*stdlib_handle_teardowns);
     let tables = FateTables {
         ownership,
-        returns_fresh: &returns_fresh,
+        returns_fresh: &results.returns_fresh,
         destructors: &destructors,
         classes: &classes,
         structs: &structs,
@@ -72,6 +72,13 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     for function in functions.iter_mut() {
         let cx = function_facts(function, &tables);
         stamp::stamp_block(&mut function.body, BlockScope::Once, &cx);
+        let taken = TakenFields::of(function, types);
+        let body = EscapeBody {
+            block: &function.body,
+            taken: &taken,
+        };
+        let beyond = escapes_beyond_launches(body, calls, torn_down);
+        joined_tasks::stamp_joined_launches(function, &cx, &beyond);
     }
 }
 
@@ -92,13 +99,14 @@ fn type_ids(program: &HirProgram, kind: impl Fn(&HirTypeDef) -> bool) -> HashSet
 /// (`axle_hir_facts::ownership::rc::classify_init`) is asked against one, the
 /// same shape `drop_insertion` hands it.
 fn function_facts<'a>(f: &HirFunction, tables: &'a FateTables<'a>) -> FunctionFacts<'a> {
-    let rebound = collect_binding_writes(&f.body).locals;
+    let rebound = f.body.binding_writes().locals;
     let awaited = AwaitedValues::of(f, tables.results);
     let mut decls = ObtainedDecls {
         tables,
         awaited: &awaited,
         rebound: &rebound,
         obtained: HashSet::new(),
+        escaped_allocs: HashSet::new(),
     };
     walk_hir_function(&mut decls, f);
     let local_tys: HashMap<LocalId, HirType> =
@@ -110,7 +118,7 @@ fn function_facts<'a>(f: &HirFunction, tables: &'a FateTables<'a>) -> FunctionFa
         .filter(|p| {
             p.ownership.retains_argument()
                 && Some(p.id) != receiver
-                && last_use::param_appearances(&f.body, p.id) == 1
+                && appearances::param_appearances(&f.body, p.id) == 1
         })
         .map(|p| (p.id, p.ty.clone()))
         .collect();
@@ -118,17 +126,20 @@ fn function_facts<'a>(f: &HirFunction, tables: &'a FateTables<'a>) -> FunctionFa
         tables,
         local_tys,
         obtained: decls.obtained,
+        escaped_allocs: decls.escaped_allocs,
         owned_params,
     }
 }
 
-/// Collects the locals whose declaration binds storage this frame obtained.
+/// Collects the locals whose declaration binds storage this frame obtained, and
+/// those bound to an allocation that escaped.
 struct ObtainedDecls<'a, 'b> {
     tables: &'a FateTables<'b>,
     /// Which awaited results this frame owns.
     awaited: &'a AwaitedValues<'a>,
     rebound: &'a HashSet<LocalId>,
     obtained: HashSet<LocalId>,
+    escaped_allocs: HashSet<LocalId>,
 }
 
 impl HirVisit for ObtainedDecls<'_, '_> {
@@ -138,10 +149,25 @@ impl HirVisit for ObtainedDecls<'_, '_> {
                 .init
                 .as_ref()
                 .is_some_and(|init| self.tables.frame_obtained(init, self.awaited));
-            if obtained && !self.rebound.contains(&decl.local) {
+            let rebinds = self.rebound.contains(&decl.local);
+            if obtained && !rebinds {
                 self.obtained.insert(decl.local);
+            }
+            let escaped = decl.init.as_ref().is_some_and(is_escaped_heap_alloc);
+            if escaped && !rebinds {
+                self.escaped_allocs.insert(decl.local);
             }
         }
         walk_hir_stmt(self, stmt);
+    }
+}
+
+/// `true` for a bare `new T()` on the heap whose release belongs to whoever it
+/// escaped to. Nothing is peeled: `drop_insertion` reads exactly this shape
+/// when it decides whether the declaring scope files a release.
+fn is_escaped_heap_alloc(init: &HirExpr) -> bool {
+    match &init.kind {
+        HirExprKind::HeapAlloc(alloc) => alloc.escape.is_released_by_its_new_owner(),
+        _ => false,
     }
 }

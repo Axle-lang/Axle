@@ -46,6 +46,24 @@ side", which is sound (a superset of the concrete set).
 | `widen_thresholds(new, ladder)` | precise widening: snap to tightest ladder threshold |
 | `fit_in(kind)` | `self` when it wholly fits the window of `kind`, ⊤ otherwise (never a wrapped, tighter bound) |
 
+### Integer conversion
+
+`converted(IntConversion { from, to, out_of_range })` is the one door for an
+integer cast. The machine's conversion is "the value modulo `2^bits`, read in
+the target window" for a widening, a truncation and a same-width reinterpret
+alike, so the door keys on the two `IntKind`s and never on the cast's name.
+
+| Case | Answer |
+|---|---|
+| operand (reduced into the `from` window by `as_value_of`) fits `to` | unchanged — `[0, 15]` from `u32` to `i32` stays `[0, 15]` |
+| `OutOfRange::Traps` | the meet with the `to` window: a value it cannot hold never gets past the trap |
+| `OutOfRange::Wraps`, operand inside one lap of `2^bits` | the exact wrapped image — `[-3, -1]` `i8` → `u8` is `[253, 255]` |
+| `OutOfRange::Wraps` otherwise | the whole `to` window: sound, and tighter than ⊤ |
+
+A signed operand reaching below zero converted to an unsigned kind never fits:
+the sign extension sends `-1` to the top of the window, so keeping the operand's
+interval would be unsound. ⊥ stays ⊥.
+
 ### Precise widening
 
 Plain `widen` is correct but blunt: a loop counter's upper bound rockets to `+∞`
@@ -85,6 +103,7 @@ discipline; the consumer decides which cells have no other writer.
 | `join_all(parts)` | ⊔ of a family; the empty family is ⊥ |
 | `stored_in(window)` | what a cell of type `window` holds after the store: `self` when it fits, the whole window when it could wrap (⊥ is answered with the window too — a store that computed nothing is a gap, not unreachable code) |
 | `cell_contents(initial, stores, window)` | the bound on any read: `initial` and every store, each confined to the window |
+| `stored_contents(stores, window)` | the same for a cell no value occupies until a store writes it: the stores alone, each confined; ⊥ when there are none |
 
 The window answer for an overflowing store is tighter than ⊤ and still a superset
 of every wrapped result. `axle_sema`'s `range/sealed_tables` is the consumer: see
@@ -161,6 +180,35 @@ zone through `tighten_into`. Together they compose zones across call boundaries.
 `KeyIntern` — the term → key table with a reserved sentinel, a hard cap and
 deterministic iteration. A term minted past the cap is refused as `None`, and the
 caller leaves that term unrelated, so its checks stay in.
+
+`TypeWindows` — the constant range each term's machine type confines it to. The
+caller notes one window per term (two notes meet), and the table answers the
+window edges `t − κ0 ≤ hi` / `κ0 − t ≤ −lo` to re-assert at every node, plus
+`implies(hi, lo, c)` for a relation the windows alone prove (`#[must_use]`; a
+missing, infinite or contradicted window refuses). The ceilings are what let
+`shifted_wrapping_edges` keep a self-step's floor, since the relations alone
+never bound a term by a constant.
+
+**Premise-gated transfers** — the bound a recognised shape proves only once the
+state proves its premise. Each stores its edges or refuses and stores nothing,
+answering a `#[must_use]` `Gate` (`Applied`, `PremiseUnproven`, `OffsetOverflow`,
+`TargetIsOperand`).
+
+A transfer whose result is stored over one of its own operands refuses with
+`TargetIsOperand` (`ScaleOutcome::TargetIsOperand` for `scale_bound`): its edges
+would relate a key to itself, and a negative self-edge is a contradiction that
+proves everything. `relational::coincident` holds that check once.
+
+| Engine | Shape | Edge | Premise |
+|---|---|---|---|
+| `bound_mask` | `slot = x & m` | `0 ≤ slot ≤ m` | `m ≥ 0` |
+| `bound_quotient` | `t = (b + o) / k` | `0 ≤ t ≤ b + o` | `b + o ≥ 0` |
+| `floor_extremum` | `t = min/max(a, b)` | `t ≥ 0` | both arms `≥ 0` |
+| `bound_clamp` | `max(min(v, X), B)` / mirror (`Clamp`, `Extremum`) | `t ≤ X` / `t ≥ X` | `B ≤ X` / `X ≤ B` |
+| `scale_bound` | `t = b · k + c` | `t ≥ b + c ≥ 0` | `b ≥ 0` and a constant ceiling on `b` (`ScaleOutcome`) |
+| `grown_edges` (read-only) | `cap' = cap · k`, `k ≥ 2` | every `t ≤ cap` becomes `t < cap'` | `cap ≥ 1`; `None` otherwise |
+
+Which assignment is which shape is the caller's recognition.
 
 ## `bounds` — access obligation, discharged from both stores
 

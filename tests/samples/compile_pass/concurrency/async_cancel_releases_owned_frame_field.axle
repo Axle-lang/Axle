@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A coroutine holding an owned object across a suspension, torn down on both
 // paths: cancelled mid-suspend by an expiring `timeout`, and run to completion.
 // The same teardown serves both, so both have to be here — a cancelled frame

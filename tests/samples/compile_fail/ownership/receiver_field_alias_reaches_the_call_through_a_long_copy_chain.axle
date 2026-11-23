@@ -1,0 +1,53 @@
+// EXPECT_ERROR: E0765
+// `self.store` is copied one link per turn down a chain of nine locals, each
+// bound after the call that reads it. `chain8` names the field only on the
+// eighth turn, so the call that hands it to an `own` parameter is refused on the
+// ninth: a loop walked for fewer turns than its chain is long never sees it.
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = new i32[16];
+    }
+}
+
+fn keep(own s : Store) : i32 {
+    return s.buf[0];
+}
+
+class Owner {
+    store : Store,
+    constructor() {
+        self.store = new Store();
+    }
+
+    pub fn spend(self) : i32 {
+        let mut chain1 : Store = new Store();
+        let mut chain2 : Store = new Store();
+        let mut chain3 : Store = new Store();
+        let mut chain4 : Store = new Store();
+        let mut chain5 : Store = new Store();
+        let mut chain6 : Store = new Store();
+        let mut chain7 : Store = new Store();
+        let mut chain8 : Store = new Store();
+        let mut total : i32 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 20) {
+            total = total + keep(chain8);
+            chain8 = chain7;
+            chain7 = chain6;
+            chain6 = chain5;
+            chain5 = chain4;
+            chain4 = chain3;
+            chain3 = chain2;
+            chain2 = chain1;
+            chain1 = self.store;
+            turn = turn + 1;
+        }
+        return total;
+    }
+}
+
+fn main() : i32 {
+    let o : Owner = new Owner();
+    return o.spend();
+}

@@ -10,7 +10,7 @@
 use axle_codegen::OptLevel;
 use axle_common::abi::ARRAY_ALLOC_COUNT_NEGATIVE_MSG;
 
-use super::alloc_stats::build_source_and_run_at;
+use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 use super::arena_matrix_support::{
     assert_arena_array, assert_arena_array_beside_an_exception, assert_balanced_run, assert_runs,
     ABORT_EXIT_CODE,
@@ -21,7 +21,7 @@ use super::arena_matrix_support::{
 /// the size-overflow and out-of-memory aborts.
 fn assert_aborts_on_a_negative_count(tag: &str, source: &str) {
     for level in [OptLevel::O0, OptLevel::O2] {
-        let (code, stderr) = build_source_and_run_at(source, false, tag, level);
+        let (code, stderr) = build_source_and_run_at(source, AllocCounter::Uncounted, tag, level);
         assert_eq!(
             code,
             Some(ABORT_EXIT_CODE),

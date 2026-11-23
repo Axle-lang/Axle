@@ -2,7 +2,6 @@
 // of its receiver — never take the buffer.
 //
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 //
 // `Exception::getMessage` hands its caller a copy of `self.message`, and the
 // exception releases its own field with itself. The container element

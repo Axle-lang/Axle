@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// One value under two names, while a store gives one of them a value of its
+// own on some paths only, and that name is then handed on. Which value leaves
+// with it is a fact of the path: its own when the store ran, the shared one
+// when it did not. The flag of the value that leaves is set where it leaves,
+// so the shared value is released once whichever path ran, by the callee or
+// at the exit, and every value a store gave the name is released once, by
+// the callee, by the next store or at the exit.
+//
+// Three shapes: the name handed on after the branch, handed on under a
+// branch of its own, each run on the paths that store and on those that do
+// not, and handed on then refilled each turn of a loop, which hands on the
+// shared value on its first turn and a value of its own on every later one.
+//
+// exit codes: 1 handed on after the branch · 2 under a branch · 3 in a loop
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+@inline(never)
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn replaced_then_eaten(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    let seen = b.n;
+    if (c > 5) {
+        a = new Node(2);
+    }
+    let r = eat(a);
+    return seen + r;
+}
+
+fn replaced_then_eaten_on_one_path(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    let seen = b.n;
+    if (c > 5) {
+        a = new Node(2);
+    }
+    let mut r = 0;
+    if (c > 2) {
+        r = eat(a);
+    }
+    return seen + r;
+}
+
+fn eaten_then_refilled(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    let mut total = b.n;
+    for (let mut i = 0; i < 3; i = i + 1) {
+        total = total + eat(a);
+        a = new Node(i);
+    }
+    return total + a.n;
+}
+
+fn main() : i32 {
+    if (replaced_then_eaten(9) != 11 || replaced_then_eaten(1) != 2) {
+        return 1;
+    }
+    let one_path = replaced_then_eaten_on_one_path(9) + replaced_then_eaten_on_one_path(4);
+    if (one_path + replaced_then_eaten_on_one_path(1) != 20) {
+        return 2;
+    }
+    if (eaten_then_refilled(5) != 13) {
+        return 3;
+    }
+    return 0;
+}

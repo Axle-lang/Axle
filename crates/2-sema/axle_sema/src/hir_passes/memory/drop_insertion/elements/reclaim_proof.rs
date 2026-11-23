@@ -13,6 +13,8 @@
 //! - a scalar field of a slot's object (`arr[i].v`) — a copied value re-read
 //!   from the slot the next time;
 //! - a write of one of its fields through the slot (`arr[i].v = …`);
+//! - a scalar read or written through the buffer a `T[][]` slot holds
+//!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - for a field, a whole-field store of a fresh, slot-owning buffer.
 //!
@@ -26,7 +28,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+    ParamId, SlotFill, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
@@ -35,6 +38,7 @@ use axle_hir_facts::place::escape::FrameEscapes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::binding_life::BindingLife;
+use super::unrowed_kinds::stmt_kinds_without_row;
 
 /// One array place the proof reasons about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -82,7 +86,7 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) escapes: Option<&'a FrameEscapes>,
     /// The body's `own` parameters. A store of one moves the caller's value
     /// in, exactly as a clean single-owner temp does.
-    pub(super) own_params: &'a HashSet<u32>,
+    pub(super) own_params: &'a HashSet<ParamId>,
     /// Places this body read through an admitted binding.
     pub(super) read_here: HashSet<Place>,
     /// Places this body stores into.
@@ -111,7 +115,7 @@ impl OwnershipScan<'_> {
     }
 
     /// `Some((place, index))` when `expr` reads one slot of a candidate.
-    fn element_read<'e>(&self, expr: &'e HirExpr) -> Option<(Place, &'e HirExpr)> {
+    pub(super) fn element_read<'e>(&self, expr: &'e HirExpr) -> Option<(Place, &'e HirExpr)> {
         let HirExprKind::Index(index) = &expr.kind else {
             return None;
         };
@@ -185,24 +189,17 @@ impl OwnershipScan<'_> {
     }
 
     /// `true` when `value` moves in an object nothing else owns: an allocation
-    /// made here, a null, a clean single-owner temp, a struct literal over
-    /// fresh storage, or a call whose every return path leaves the caller the
-    /// sole owner.
+    /// made here — an object, or the `new T[n]` a `T[][]` slot takes — a null,
+    /// a clean single-owner temp, a struct literal over fresh storage, or a call
+    /// whose every return path leaves the caller the sole owner.
     fn moves_in_unique_object(&self, value: &HirExpr) -> bool {
-        let value = value.peel_transparent();
-        match &value.kind {
-            HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::NullLiteral => true,
-            HirExprKind::Local(id) => self.clean.contains(&id.0),
-            HirExprKind::Param(id) => self.own_params.contains(&id.0),
-            HirExprKind::Call(call) => self.callees.hands_over(&call.target),
-            // A struct value is unique when every pointer inside it was
-            // obtained at the literal.
-            HirExprKind::StructInit(_) => is_fresh_owned_alloc(value),
-            _ => false,
+        match value.slot_fill() {
+            SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
+            SlotFill::LocalRead(local) => self.clean.contains(&local.0),
+            SlotFill::ParamRead(param) => self.own_params.contains(&param),
+            SlotFill::Call(call) => self.callees.hands_over(&call.target),
+            SlotFill::StructLiteral(literal) => is_fresh_owned_alloc(literal),
+            SlotFill::ArrayLiteral(_) | SlotFill::Awaited | SlotFill::Other => false,
         }
     }
 
@@ -213,17 +210,19 @@ impl OwnershipScan<'_> {
     /// writes one object into every slot, the second copies element pointers out
     /// of two arrays, so both make the slots aliases.
     fn is_fresh_buffer(&self, value: &HirExpr) -> bool {
-        match &value.peel_transparent().kind {
-            HirExprKind::NewArray(_) => true,
-            HirExprKind::ArrayInit(elements) => {
-                elements.iter().all(|e| self.moves_in_unique_object(e))
-            }
-            HirExprKind::HeapArrayInit { elements, .. } => {
-                elements.iter().all(|e| self.moves_in_unique_object(e))
-            }
-            HirExprKind::Local(id) => self.clean.contains(&id.0),
-            HirExprKind::Param(id) => self.own_params.contains(&id.0),
-            _ => false,
+        match value.slot_fill() {
+            SlotFill::ZeroedBuffer => true,
+            SlotFill::ArrayLiteral(elements) => elements
+                .iter()
+                .all(|element| self.moves_in_unique_object(element)),
+            SlotFill::LocalRead(local) => self.clean.contains(&local.0),
+            SlotFill::ParamRead(param) => self.own_params.contains(&param),
+            SlotFill::NewObject
+            | SlotFill::Null
+            | SlotFill::StructLiteral(_)
+            | SlotFill::Call(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => false,
         }
     }
 
@@ -323,7 +322,7 @@ impl HirVisit for OwnershipScan<'_> {
                     None => walk_hir_stmt(self, stmt),
                 }
             }
-            _ => walk_hir_stmt(self, stmt),
+            stmt_kinds_without_row!() => walk_hir_stmt(self, stmt),
         }
         if is_loop {
             self.bindings.exit_loop();
@@ -340,6 +339,11 @@ impl HirVisit for OwnershipScan<'_> {
         }
         if let Some(idx) = self.field_write_through_element(lvalue) {
             self.visit_expr(idx);
+            return;
+        }
+        if let Some((idx, inner_idx)) = self.scalar_write_through_element_buffer(lvalue) {
+            self.visit_expr(idx);
+            self.visit_expr(inner_idx);
             return;
         }
         if let HirLValue::Local(id) = lvalue {

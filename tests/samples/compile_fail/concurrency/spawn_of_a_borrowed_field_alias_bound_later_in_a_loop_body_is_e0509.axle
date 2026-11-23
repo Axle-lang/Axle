@@ -1,0 +1,42 @@
+// EXPECT_ERROR: E0509
+// `n` is bound to the borrowed receiver's field at the end of the loop body,
+// after the launch that reads it. On the second turn the launch hands a field
+// the receiver owns to a task that may outlive it.
+class Node {
+    pub n : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+    }
+}
+
+fn read(h : Node) : i64 {
+    return h.n;
+}
+
+class Holder {
+    pub node : Node;
+
+    constructor(own n : Node) {
+        self.node = n;
+    }
+
+    pub fn go(self) : i64 {
+        let mut n : Node = new Node(7);
+        let mut total : i64 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 2) {
+            let f : Future<i64> = spawn read(n);
+            total = total + await f;
+            n = self.node;
+            turn = turn + 1;
+        }
+        return total;
+    }
+}
+
+fn main() : i32 {
+    let holder : Holder = new Holder(new Node(3));
+    let got : i64 = holder.go();
+    return 0;
+}

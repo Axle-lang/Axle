@@ -1,9 +1,9 @@
 //! The **shallow** root of a receiver, and the `(root, field)` key a place is
 //! addressed by.
 //!
-//! # Not [`super::root`]
+//! # Not [`axle_hir::HirExpr::root_binding`]
 //!
-//! [`RootBinding`](super::root::RootBinding) answers *which slot does this
+//! [`RootBinding`](axle_hir::RootBinding) answers *which slot does this
 //! chain ultimately write through*, and descends `Deref` / `AddrOf` to find it.
 //!
 //! This module answers a different question — *which receiver is this field

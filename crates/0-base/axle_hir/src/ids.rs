@@ -269,7 +269,7 @@ impl HirNodeId {
         Self(id)
     }
 
-    /// Whether a fact may be filed against this id.
+    /// Whether this id names one node, so a fact may be filed against it.
     ///
     /// The answer is no for exactly [`Self::SYNTHETIC`], and its own doc says
     /// why: every node no minter issued carries it, so an entry under that key
@@ -281,7 +281,7 @@ impl HirNodeId {
     /// whatever the fact bought, and a fact kept costs whatever reading it
     /// wrongly does — for `nonneg_values`, a bounds check removed from a node
     /// nothing proved.
-    pub const fn is_table_keyable(self) -> bool {
+    pub const fn names_one_node(self) -> bool {
         self.0 != Self::SYNTHETIC.0
     }
 }

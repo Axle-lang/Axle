@@ -4,8 +4,9 @@ use axle_common::{abi, IntBits};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArrayCountCheck, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+    ArrayCountCheck, ArrayCountProof, CountCeiling, DataInit, HirAllocStrategy, HirBlock, HirExpr,
+    HirExprKind, HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, ParamId,
 };
 
 use axle_codegen_kernel::calls::FnParams;
@@ -94,6 +95,16 @@ fn is_call_to(line: &str, callee: &str) -> bool {
 /// `fn mk(n : i32) : own<i32> { return new i32[count]; }` with the stamps
 /// sema would have left, compiled to IR text.
 fn new_array_ir(count: HirExpr, check: ArrayCountCheck, strategy: HirAllocStrategy) -> String {
+    new_array_ir_with_ceiling(count, check, strategy, CountCeiling::Unproven)
+}
+
+/// [`new_array_ir`] with the ceiling sema proved for the count.
+fn new_array_ir_with_ceiling(
+    count: HirExpr,
+    check: ArrayCountCheck,
+    strategy: HirAllocStrategy,
+    count_ceiling: CountCeiling,
+) -> String {
     let new_array = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -102,7 +113,10 @@ fn new_array_ir(count: HirExpr, check: ArrayCountCheck, strategy: HirAllocStrate
             elem: HirType::I32,
             count: Box::new(count),
             strategy,
-            runtime_check: check,
+            count_proof: Box::new(ArrayCountProof {
+                check,
+                ceiling: count_ceiling,
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -312,5 +326,42 @@ fn test_new_array_huge_tier_allocation_is_null_checked() {
     assert!(
         allocation < null_test,
         "the huge allocation must be null-checked after the call — IR:\n{ir}",
+    );
+}
+
+/// The `count × sizeof` product keeps its overflow trap when sema proved no
+/// ceiling, whatever the sign guard says.
+#[test]
+fn test_new_array_unproven_ceiling_keeps_the_size_overflow_trap() {
+    let ir = new_array_ir_with_ceiling(
+        runtime_count(),
+        ArrayCountCheck::None,
+        HirAllocStrategy::LibcMalloc,
+        CountCeiling::Unproven,
+    );
+    assert!(
+        ir.contains(labels::LL_UMUL_OVF_I64),
+        "an unbounded count must keep the checked product — IR:\n{ir}",
+    );
+}
+
+/// A ceiling whose product fits discharges the trap, and the sign guard is a
+/// separate question that stays when unproven.
+#[test]
+fn test_new_array_proven_ceiling_drops_the_size_overflow_trap_but_not_the_sign_guard() {
+    const SMALL_CEILING: u64 = 1000;
+    let ir = new_array_ir_with_ceiling(
+        runtime_count(),
+        ArrayCountCheck::RequireNonNegative,
+        HirAllocStrategy::LibcMalloc,
+        CountCeiling::AtMost(SMALL_CEILING),
+    );
+    assert!(
+        !ir.contains(labels::LL_UMUL_OVF_I64),
+        "a bounded count needs no checked product — IR:\n{ir}",
+    );
+    assert!(
+        ir.contains(labels::LL_ARR_SIZE_CMP),
+        "the ceiling must not discharge the sign guard — IR:\n{ir}",
     );
 }

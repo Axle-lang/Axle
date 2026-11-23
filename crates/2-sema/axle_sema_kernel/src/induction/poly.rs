@@ -157,25 +157,36 @@ impl<K: Ord + Clone> Poly<K> {
 
     /// `self · 2^shift`.
     pub fn shl(&self, shift: u32) -> Option<Self> {
-        let factor = 1i128
-            .checked_shl(shift)
-            .filter(|f| f.unsigned_abs() <= COEFF_BOUND.unsigned_abs())?;
-        self.scale(factor)
+        self.scale(power_of_two_factor(shift)?)
     }
 
+    /// Adds `coefficient` to `monomial`'s term. A refusal leaves `self`
+    /// exactly as it was, so a caller that keeps the value after `None` holds
+    /// no half-applied term.
     fn accumulate(&mut self, monomial: Monomial<K>, coefficient: i128) -> Option<()> {
-        let entry = self.terms.entry(monomial.clone()).or_insert(0);
-        let next = entry.checked_add(coefficient)?;
+        let held = self.terms.get(&monomial).copied().unwrap_or(0);
+        let next = held.checked_add(coefficient)?;
         if next.unsigned_abs() > COEFF_BOUND.unsigned_abs() {
             return None;
         }
-        if next == 0 {
-            self.terms.remove(&monomial);
-        } else {
-            *entry = next;
+        let grows = held == 0 && next != 0;
+        if grows && self.terms.len() >= MAX_TERMS {
+            return None;
         }
-        (self.terms.len() <= MAX_TERMS).then_some(())
+        match next {
+            0 => self.terms.remove(&monomial),
+            _ => self.terms.insert(monomial, next),
+        };
+        Some(())
     }
+}
+
+/// `2^shift` as a multiplier, or `None` when it passes [`COEFF_BOUND`] — which
+/// also keeps `2^127` from reading as the negative `i128::MIN`.
+pub(super) fn power_of_two_factor(shift: u32) -> Option<i128> {
+    1i128
+        .checked_shl(shift)
+        .filter(|f| f.unsigned_abs() <= COEFF_BOUND.unsigned_abs())
 }
 
 #[cfg(test)]
@@ -202,6 +213,25 @@ mod tests {
         let big = Poly::<char>::constant(COEFF_BOUND).unwrap();
         assert_eq!(big.scale(2), None);
         assert_eq!(Poly::key('x').shl(101), None);
+    }
+
+    /// Reddens if `accumulate` inserts before it refuses: the refused call would
+    /// leave a zero-coefficient term for the new monomial behind.
+    #[test]
+    fn test_poly_refused_accumulate_leaves_the_polynomial_unchanged() {
+        let mut poly = Poly::key('y');
+        let before = poly.clone();
+        let x = Poly::key('x');
+        let monomial = x.terms().next().unwrap().0.clone();
+        assert_eq!(poly.accumulate(monomial, COEFF_BOUND + 1), None);
+        assert_eq!(poly, before);
+    }
+
+    #[test]
+    fn test_poly_shl_matches_scale_by_the_power_of_two() {
+        let x = Poly::key('x');
+        assert_eq!(x.shl(3), x.scale(8));
+        assert_eq!(power_of_two_factor(128), None);
     }
 
     #[test]

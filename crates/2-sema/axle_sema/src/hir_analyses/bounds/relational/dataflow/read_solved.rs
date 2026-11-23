@@ -1,6 +1,6 @@
 //! Reading the solved state — what one unit yields to the passes downstream.
 //!
-//! The whole-program fixpoint (`whole_program::refine`) produces a converged
+//! The whole-program fixpoint (`SolveContext::refine`) produces a converged
 //! state per unit; nothing here re-solves anything. This module asks that state
 //! the questions the consumers need answered, once, in the single pass `run`
 //! already performs:
@@ -26,13 +26,14 @@ use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph};
 
+use super::call_site_verdicts::{CallSiteVerdicts, CallVisit, FaultProof, IndexWidth};
 use super::flow;
 use super::merge::{in_state, MergePins};
 use crate::hir_analyses::relational;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::graph::cfg_types;
 use crate::hir_analyses::relational::interproc::interface;
-use crate::hir_analyses::relational::interproc::whole_program;
+use crate::hir_analyses::relational::interproc::whole_program::{self, UnitSolution};
 use crate::hir_analyses::relational::trace;
 
 /// Per call node, what the caller's converged state proves about the actuals,
@@ -57,7 +58,7 @@ pub(crate) const BRIDGED_INDEX_POSITION: usize = 1;
 /// A unit that did not converge yields nothing: no elision, and no interface
 /// fact for its call sites.
 pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitState) -> SolveOutcome {
-    let Some((entry, out)) = solved else {
+    let Some(UnitSolution { entry, out }) = solved else {
         trace::no_converge(unit.name.as_str());
         return SolveOutcome::default();
     };
@@ -166,16 +167,20 @@ impl SolvedUnit<'_> {
             let Lifted::Facts(d) = self.state_entering(site.node) else {
                 continue;
             };
-            if self.bridge_is_discharged(site, &d) {
-                outcome.discharged.insert(site.hir_node);
-                if index_passed_a_width_gated_cast(site) {
-                    outcome.width_fit.insert(site.hir_node);
-                }
-            }
-            let facts = interface_facts_at(name, site, &d);
-            if !facts.is_empty() {
-                outcome.facts.insert(site.hir_node, facts);
-            }
+            let fault = match self.bridge_is_discharged(site, &d) {
+                true => FaultProof::Discharged,
+                false => FaultProof::Kept,
+            };
+            let width = match index_passed_a_width_gated_cast(site) {
+                true => IndexWidth::Fits,
+                false => IndexWidth::Unproven,
+            };
+            outcome.call_sites.record(CallVisit {
+                node: site.hir_node,
+                fault,
+                width,
+                facts: interface_facts_at(name, site, &d),
+            });
         }
     }
 
@@ -267,13 +272,9 @@ fn index_passed_a_width_gated_cast(site: &cfg_types::CallSiteRec) -> bool {
 pub(crate) struct SolveOutcome {
     /// Access sequence numbers whose bounds check the dataflow discharged.
     pub(crate) elide: HashSet<usize>,
-    /// Call nodes proven `0 <= i < ContainerSize(recv)`.
-    pub(crate) discharged: HashSet<HirNodeId>,
-    /// The subset of `discharged` whose index actual was a width-gated
-    /// narrowing cast, so the truncation is value-preserving.
-    pub(crate) width_fit: HashSet<HirNodeId>,
-    /// What this unit's call sites prove about their actuals.
-    pub(crate) facts: InterfaceFacts,
+    /// Every reached visit of a call node: its fault discharge, its width
+    /// witness, and what it proves about the actuals.
+    pub(crate) call_sites: CallSiteVerdicts,
 }
 
 /// The caller's proven relations among one call's actuals, stated over the

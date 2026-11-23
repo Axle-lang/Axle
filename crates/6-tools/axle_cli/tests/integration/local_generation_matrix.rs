@@ -8,7 +8,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::alloc_stats::{build_source_and_run_at, tally_at};
+use super::alloc_stats::{build_source_and_run_at, tally_at, AllocCounter};
 use super::drop_support::assert_drop_count;
 
 /// The exit code a buffer program answers when every read saw a live buffer.
@@ -23,7 +23,7 @@ fn assert_balanced_and_correct(tag: &str, source: &str) {
         "{tag}: {allocs} allocations, {frees} releases at O0"
     );
     for level in [OptLevel::O0, OptLevel::O2] {
-        let (code, stderr) = build_source_and_run_at(source, false, tag, level);
+        let (code, stderr) = build_source_and_run_at(source, AllocCounter::Uncounted, tag, level);
         assert_eq!(
             code,
             Some(ANSWER),

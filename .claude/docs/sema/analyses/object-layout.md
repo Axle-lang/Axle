@@ -65,20 +65,22 @@ a layout diff to be seen.
 ### What codegen does with it
 
 Through one reader, `read::class::inlined_child` (called directly, or through
-`read::place::inlined_field` on an expression), and nowhere else:
+`read::place::refuse_inlined_release` on a release operand), and nowhere else:
 
 | Site | Without the fold | With it |
 |---|---|---|
 | `decl_types::map_field_types` | `ptr` | `%T.Child` by value — and bodies are emitted in topological order (`decl_types::body_order`), since LLVM cannot size a struct holding an opaque one |
 | `mem::field` (read) | GEP, then load | the GEP **is** the value: a class value is its address |
 | `assignment` (write) | allocate, then store the pointer | `alloc::construct_in_place` at the GEP — this is where the allocation disappears |
-| `alloc::free` (`lower_free`, `lower_drop_owned_object`) | `drop self.f` | nothing: a sub-object goes away with its parent |
+| `alloc::free` (`lower_free`, `lower_drop_owned_object`, `lower_drop_trait_object`) | `drop self.f` | an internal error: `field_inline` already deleted the statement, because a sub-object goes away with its parent |
 
-An arena child folded into its parent registers no finalizer: `field_inline` clears it on the constructing node (`field_inline/fold.rs`), so the assignment path constructs the sub-object from the node as it stands.
+An arena child folded into its parent registers no finalizer: `field_inline` clears it on the constructing node (`field_inline/fold.rs`), so the assignment path constructs the sub-object from the node as it stands. The same fold replaces every `Free`, `DropOwnedObject` and `DropTraitObject` over an inlined field (`HirStmtKind::released_object`) with an empty block, in a body and in an unwind-cleanup list alike (a constructor that raises after writing a folded child replays `drop self.f` on its unwind edge); codegen never skips one, it refuses.
 
-> **Unverified:** that a constructor's arguments are evaluated before the storage
-> is zeroed. `alloc::heap::construct_into` confirms the order zero-init, RTTI
-> tag, constructor, but not the argument order.
+A constructor's arguments are evaluated before the storage is obtained and
+zeroed: `alloc::heap::lower_alloc` runs `evaluate_ctor_args`, then
+`allocate_storage`, then `construct_into` (zero-init, RTTI tag, constructor).
+An argument that reads the object being built, or that raises, therefore never
+sees the cleared block.
 
 ### The gate
 

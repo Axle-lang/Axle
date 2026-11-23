@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
+// The reassignment sits in a nested block, so the block that ends it does not
+// outlast the task: the frame cannot release the buffer it displaces behind the
+// await. The buffer is left unreleased rather than freed under the task that
+// still reads it, and the reader sees the value it was launched on.
+use std::concurrent::AtomicI32;
+
+fn reader(buf : i32[], gate : AtomicI32) : i32 {
+    let mut spins : i64 = 0;
+    while (gate.get() == 0) {
+        spins = spins + 1;
+    }
+    return buf[0];
+}
+
+fn main() : i32 {
+    let gate : AtomicI32 = new AtomicI32(0);
+
+    let mut s : i32[] = [7, 7, 7, 7];
+
+    let t : Future<i32> = spawn reader(s, gate);
+
+    if (gate.get() == 0) {
+        s = [99, 99, 99, 99];
+    }
+
+    let f1 : i32[] = [99, 99, 99, 99];
+    let f2 : i32[] = [99, 99, 99, 99];
+    let f3 : i32[] = [99, 99, 99, 99];
+
+    gate.incrementAndGet();
+    let got : i32 = await t;
+    if (got != 7) {
+        return 2;
+    }
+    return 0;
+}

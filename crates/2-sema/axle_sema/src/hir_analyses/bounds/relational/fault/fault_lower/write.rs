@@ -16,7 +16,8 @@ use std::collections::HashMap;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     refresh_subtree_ids, BoundsCheckPolicy, FunctionId, HirAccessor, HirBlock, HirExpr,
-    HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
+    HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId, PassId, Reason,
+    Stamped,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
@@ -324,7 +325,7 @@ fn is_pure(e: &HirExpr) -> bool {
         // An index read with no emitted bounds check is the `getUnchecked` a
         // container's setter uses for its previous-value return: a plain load.
         HirExprKind::Index(i) => {
-            !matches!(i.check, BoundsCheckPolicy::Checked)
+            !matches!(i.check.value, BoundsCheckPolicy::Checked)
                 && is_pure(&i.receiver)
                 && is_pure(&i.idx)
         }
@@ -384,9 +385,11 @@ impl Lower<'_> {
         let mut store = write.store.clone();
         substitute(&mut store, recv, &c.args);
         if let HirExprKind::Assign(a) = &mut store.kind {
-            if let HirLValue::Index { check, .. } = &mut a.target {
-                *check = BoundsCheckPolicy::Elided;
-            }
+            a.target.set_index_check(Stamped::new(
+                BoundsCheckPolicy::Elided,
+                PassId::FaultLower,
+                Reason::RelationalUpperAndLower,
+            ));
         }
         refresh_subtree_ids(&mut store, self.ids);
         Some(store)
@@ -478,7 +481,7 @@ mod tests {
             receiver: Box::new(param(1)),
             idx: Box::new(param(2)),
             idx_signedness: IndexSignedness::default(),
-            check,
+            check: Stamped::synthesised_with(check),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }))
@@ -557,7 +560,7 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             },
@@ -1007,7 +1010,7 @@ class Vec {
         impl HirVisit for Elided {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 if let HirExprKind::Index(index) = &expr.kind {
-                    if index.check == BoundsCheckPolicy::Elided {
+                    if index.check.value == BoundsCheckPolicy::Elided {
                         self.0 += 1;
                     }
                 }
@@ -1015,7 +1018,7 @@ class Vec {
             }
             fn visit_lvalue(&mut self, lvalue: &HirLValue) {
                 if let HirLValue::Index { check, .. } = lvalue {
-                    if *check == BoundsCheckPolicy::Elided {
+                    if check.value == BoundsCheckPolicy::Elided {
                         self.0 += 1;
                     }
                 }

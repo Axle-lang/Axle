@@ -36,6 +36,27 @@ pub fn inlined_field_write_is_not_fresh(id: axle_hir::TypeId) -> String {
     )
 }
 
+/// A release statement reached codegen naming a field `hir_analyses::field_inline`
+/// folded into its parent. The sub-object has no allocation of its own, so the
+/// fold deletes every such release; lowering one would hand the allocator an
+/// interior pointer.
+pub fn release_of_inlined_field(id: axle_hir::TypeId) -> String {
+    format!(
+        "a release statement names an inlined field of class TypeId({}); field_inline deletes those",
+        id.0
+    )
+}
+
+/// A `RefcountDec` reached codegen over a parameter stamped `Borrows`: the
+/// parameter received no co-ownership increment, so the decrement would take a
+/// count its caller still holds.
+pub fn refcount_dec_of_borrowed_parameter(id: axle_hir::ParamId) -> String {
+    format!(
+        "a refcount decrement names parameter ParamId({}) stamped Borrows; sema emits none",
+        id.0
+    )
+}
+
 /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
 pub fn stdlib_handle_not_class(id: axle_hir::TypeId) -> String {
     format!("stdlib handle TypeId({}) is not a class", id.0)

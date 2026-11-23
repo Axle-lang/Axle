@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// An exception raised after the enum field is set, from a method of the
+// holder: the payload is released with the holder on the unwind path.
+exception Boom {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub slot : Slot;
+    constructor() { self.slot = Slot::Full(new Node(1)); }
+    pub fn fail(mut self) : void ! Boom {
+        self.slot = Slot::Full(new Node(2));
+        throw Boom("boom");
+    }
+}
+
+fn main() : i32 {
+    let mut caught : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 5) {
+        let h : Holder = new Holder();
+        try {
+            h.fail();
+        } catch e : Boom {
+            caught = caught + 1;
+        }
+        i = i + 1;
+    }
+    return caught - 5;
+}

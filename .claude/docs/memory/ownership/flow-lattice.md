@@ -17,11 +17,11 @@ binding is an error.
 
 ## Where it lives
 
-`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`, cap 8) rides the shared L0 engine `axle_sema_kernel::dataflow::iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
+`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`) rides the shared L0 door `axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`, built on `iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
 
 ## The lattice
 
-Each binding holds one of these `BindingState` values (`flow/state.rs`) at every program point :
+Each binding holds one of these `BindingState` values (`flow/binding_state.rs`) at every program point :
 
 ```
               ┌─────────┐   ┌───────────┐
@@ -47,7 +47,7 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
 
 There is no separate `LiveShared` lattice state, and the walk does not count refcounts: the `RefcountInc` statements come from `hir_passes::refcount_balance` and the `RefcountDec` statements from `hir_passes::drop_insertion`, both of which run after this walk.
 
-A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` (`flow/state.rs`) resolves each key by these rules, tried in this order :
+A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, `State::meet` (`flow/state.rs`) resolves each key through `BindingState::join` (`flow/binding_state.rs`), by these rules, tried in this order :
 
 | Left branch | Right branch | `meet` result | Why |
 |---|---|---|---|
@@ -61,8 +61,9 @@ A binding is **branch-aware** : it can be `Consumed` on one path and readable on
 | any state | missing (the binding exists on one path only) | kept as it is | a consume on one branch is not dropped by the join |
 
 The `Dropped`, `MaybeDropped` and `MaybeConsumed` rows read left to right, and the join is
-total and associative over the span it keeps (the earliest one); the unit
-tests in `flow/state.rs` pin both properties.
+total and associative over the span it keeps (the earliest one); the algebra
+lives in `flow/binding_state.rs`, and the unit tests in `flow/state.rs` pin both
+properties.
 
 ## Codes the walker emits
 
@@ -74,11 +75,12 @@ partially dropped is reported at that read, and its exit report is withheld.
 | Code | Trigger |
 |---|---|
 | E0501 | `own<T>` consumed on multiple paths (branch-aware). Includes collection-element moves: `HashMap.put` / `HashSet.add` / `ArrayList.add` with `string` / owned / `Weak<U>` args consume like `own` params. `string` arguments are cloned first (`__string_clone` in `string_acquire`), so `m.put(s, v); s.length` does not consume. Includes a store that outlives the source — a constructor parking the value in a field, `h.w = mine` written by hand, and a read of the vacated field of a live object. Includes one binding given to two consuming positions of the same call or constructor (`pair(b, b)`, `new Pair(b, b)`): every argument is read against the entry state, so the site itself remembers the binding it already took and reports the second hand-over at its operand. Includes the loop variable of a slot-cursor `for … of` (`flow/element_views.rs`), dead after a call that may write the iterated container, since it views an element the call can release |
-| E0502 | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Raised once per still-charged field when its object's binding is torn down (block end, loop turn, `return`, end of body), at the span of the transfer. The transfer is keyed on the **field chain** (`h.buf`, `p.l.buf` ≠ `p.r.buf`), so the object stays readable and a refilled field is cleared; a read of the vacated field afterwards is E0501 |
+| E0502 | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Raised once per still-charged field when its object's binding is torn down (block end, loop turn, `return`, end of body), at the span of the transfer. The transfer is keyed on the **field chain** (`h.buf`, `p.l.buf` ≠ `p.r.buf`), so the object stays readable and a refilled field is cleared; a read of the vacated field afterwards is E0501. A local that is another name for the field (`let c = h.buf;`, `flow/field_aliases.rs`) charges the field when it is handed on, as `drop c` releases it |
 | E0504 | `own<T>` argument transferred from a borrowed binding (same guard for `Consumes` container params) |
 | E0505 | Conditional consume — one path taken, another bypassed, later read merges to `MaybeConsumed` |
 | E0506 | A `drop` that covers some paths only — `if (c) { drop a; }` — reported where `a` leaves its scope or the function returns, and on any read of it. The release a `drop` withdraws is withdrawn on every path, so the path that did not drop would release nothing. An early `return` placed before the `drop`, and a `drop` inside an arm that itself returns, are not seen |
 | E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, of the alias/field pair after `drop` through the other spelling, or of a **name for the same storage**: `let b = a;` (or `b = a;`) and the result of a getter returning `a` or a field of it are released with `a`, and a field object read out of `h` is released with `h` (`flow/dependents.rs`). A rebinding of either name ends the relation, so `let old = head; head = head.next; drop old;` leaves `head` readable. A binding of a counted handle (`Shared<T>`, `Weak<T>`) states no relation |
+| E0521 | `share x` of a value the function does not own whole: a parameter it only borrows (`self` included, read through `Tracker::lent_param`, the test E0514 reads), a local naming such a parameter's storage or held inside another binding (`flow/dependents.rs`), a field or an element. Also `unshare s` of a reference the function does not hold: a parameter, `own` included (`Tracker::param`), a field or an element. The refused operand is not consumed. Detail: [`transitions.md`](transitions.md#the-right-to-share), [`transitions.md`](transitions.md#the-right-to-unshare) |
 
 **Reserved in the same range, never minted**: E0503, E0507 and E0508. The slots are held because the refcount nodes they would count are inserted after this walk, so the walk cannot see them. The authoritative source is `axle_sema::error::code::ErrorCode` (`crates/2-sema/axle_sema/src/error/code.rs`, mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
@@ -111,30 +113,71 @@ again by the next turn's header, and the `for` update runs at the latch, after
 the body, where the language puts it. The exit state is the header state with
 the test applied — control leaves a loop on the test's false arm.
 
-Whichever side of the body the test sits on, it drives the same cycle;
-`do … while` is modelled header-first, the same loosening the HIR → CFG descent
-takes for its dominance queries
-(`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`), so the cycle admits zero
-iterations the language does not — and the loop's entry state is a state the
-body really begins a first turn with. Every state the fixpoint holds is one such
-turn produced, so the modelling can cost a later-turn diagnostic but cannot
-invent one.
+Which end of the cycle the test sits on is the language's, decided once by
+`axle_hir_facts::cfg::loop_parts::LoopParts` and read by this walker and by the
+Closeable check alike. A `do … while` runs its body before its first test: the
+test is walked at the latch on the state the body left, the loop's exit state is
+that tested state, and a `continue` reaches the test. A binding consumed before
+the loop and re-initialised by the body is therefore readable by the test.
+
+(The HIR → CFG descent models `do … while` header-first for its dominance
+queries, a loosening that is safe for a *must* question; a flow walker that did
+the same would read the test on a state the first turn never has.)
+
+## A jump goes where it leads
+
+A path that ends in `return`, `throw`, `break` or `continue` is not a way into
+whatever follows, so it constrains nothing there. The walker marks its state as
+having left (`State::leave_path`), and `meet` returns the other side whole when
+one side left.
+
+| Jump | The state goes to |
+|---|---|
+| `break` | the loop's exit, joined with the header state the test's false arm leaves |
+| `continue` | the loop's latch, joined with the body's fall-through before the `for` update runs |
+| `return` | out of the function: nothing joins it |
+| `throw` | the handlers of the innermost enclosing `try`, as one of its raising sites, or out of the function |
+
+The loop is the innermost one whose body holds the jump: the collector is
+open around the body alone, so a jump written in a test or an update reaches the
+enclosing loop, as `LoopParts` decides.
+
+The states are collected per loop turn on `Tracker::loop_jumps`, a
+`axle_sema_kernel::dataflow::loop_jumps::LoopJumps` shared with the closeable and
+assignment walks (innermost frame last, a jump outside every loop refused as a
+value), so a `break` inside a nested loop reaches that loop's exit and the outer
+loop still turns again. Body-local bindings are forgotten from each collected state
+before the join, as at the end of a turn.
+
+So `for (…) { if (c) { eat(a); break; } }` is accepted: the header joins the
+entry and the latch, and no latch state carries the consume. After the loop `a`
+is `MaybeConsumed` — the exit joins the paths that broke with those that did
+not — and a read there is E0505. The same body ending in `continue`, or with no
+jump, is E0505 at the next turn.
 
 ## A handler starts where its `try` can raise
 
 A `catch` is entered from any point its protected block can raise, so its entry
-state is the join of the states at those points — a `throw` statement, and every
+state is the join of the states at those points. That is the lattice's handler
+policy, `HandlerEntry::JoinOfRaisingSites`, stated once on `State` and read
+through the kernel's `ProtectedBlock::join_of_raising_sites` door, which a
+lattice of another policy cannot call
+([`dataflow.md`](../../overview/kernels/dataflow.md#handler_entry--where-a-handler-starts)).
+The raising sites are a `throw` statement, and every
 expression `axle_hir_facts::cfg::unwind` names as a raising site (a call, an
 allocation whose constructor runs, an `await`, a `spawn`), plus the base
 constructor a `super(...)` runs. A binding the block consumed before the raise
 is therefore spent in the handler, and its read there is reported.
 
-A call or an allocation counts only when it can actually raise
-(`raises_into_a_handler`): a callee the walker resolves is asked for its declared
+A call or an allocation — on every storage tier, the arena included — counts only
+when it can actually raise (`cfg::unwind::raises_into_a_handler`, the one answer
+asked before `hir_analyses::may_throw` has run): a callee the walker resolves is asked for its declared
 `!` set, and an empty set means it cannot throw. These keep the edge:
 
 - an unresolved target (vtable slot, function value);
-- a native shim, an `async` frame, a carried body;
+- a native shim, an `async` frame, a carried body (`cfg::unwind::callee_may_raise`:
+  the declared set is not the whole truth there, and the stdlib's lenient `!` sets
+  live in those functions, so the answer errs toward the edge);
 - an `await`, a `spawn` and a timed wait.
 
 So a value consumed by a non-throwing call and read by the `catch` is not a
@@ -159,14 +202,16 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 - Partial-move patterns on struct fields.
 - Closure-capture moves that conflict with later caller-side reads.
 
-`E0280` is retired and its slot is not reused. The walker's module comment calls it an alias of E0501, but no code path mints it. Use E0501 for the family.
+`E0280` is retired and its slot is not reused. No code path mints it. Use E0501 for the family.
 
 ## Current limits
 
 - **Branch-aware**, not value-aware : conditions are not evaluated symbolically.
-- **Loops** converge within 8 rounds (`MAX_LOOP_ITERS`) over the whole cycle —
-  test, body, latch. A cap hit widens to the last state, which may miss a
-  diagnostic but never invents one.
+- **Loops** converge over the whole cycle — test, body, latch — within a turn
+  bound argued from the lattice (`State::loop_ascent_steps`). The join is a
+  *may* join, so a walk cut short holds less consumption than the program
+  reaches and would accept a use after a move: a walk that meets the bound is
+  refused as a typed internal error at the loop, never kept.
 - **Exception classes are not matched to clauses** when a handler's entry is
   joined: a raise inside a nested `try` with clauses is treated as answered by
   them, so a class no clause of that `try` covers is not carried to the handler
@@ -185,7 +230,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 |---|---|---|
 | E0503, E0507, E0508 | Reserved, never minted. | A walk that counts `RefcountInc` / `RefcountDec` nodes, which exist only after this walk. |
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
-| Loop fixpoint cap | A loop cycle that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a cycle needs it, with a sample that proves the need. |
+| Loop fixpoint bound | The bound is per loop: a strict step per binding state, per consuming site and per dependency edge the loop can add, so a settled walk never meets it. A walk that does is an internal error at the loop; the state after it falls back to the entry state. It can reject a valid program and cannot accept an invalid one. | Tighten `State::loop_ascent_steps` only with an argument for the smaller height. |
 | Exception classes vs `catch` clauses | A nested `try` with clauses is taken to answer everything its protected block raises, so a class it does not cover is not forwarded to the enclosing handler. | Match each raising site's class against the clauses, once the walk reads the same throws sets `may_throw` does. |
 
 ## Uncabled / Unwired

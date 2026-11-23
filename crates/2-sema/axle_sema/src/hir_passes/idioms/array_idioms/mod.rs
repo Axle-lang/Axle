@@ -83,7 +83,7 @@ use axle_hir::visitor::{
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, LocalId,
 };
-use axle_hir_facts::place::counts::trusted_buf_counts;
+use axle_hir_facts::place::counts::BufferCounts;
 
 use alias::AliasMap;
 use recognise::NormalisedLoop;
@@ -95,9 +95,8 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
         // The matchers prove a range in range with these, so they are the
         // counts of the bindings this body never re-binds — never the raw
-        // field, which still holds the declaring buffer's count until
-        // `hir_analyses::buf_count` clears it, long after this transform.
-        let buf_counts = trusted_buf_counts(&f.body, &f.locals);
+        // field, which keeps the declaring buffer's count after a re-binding.
+        let buf_counts = BufferCounts::of(&f.body, &f.locals).trusted();
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&f.body),
             buf_counts,
@@ -276,7 +275,7 @@ mod tests {
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, FillByte, HirAllocStrategy, HirArrayFillStmt,
         HirAssignExpr, HirForOfStmt, HirLValue, HirLenSource, HirNodeId, HirRangeBinary, HirType,
-        HirVariableDecl, IndexSignedness, RangeSignedness, ScalarSignedness,
+        HirVariableDecl, IndexSignedness, RangeSignedness, ScalarSignedness, Stamped,
     };
 
     use super::*;
@@ -287,7 +286,7 @@ mod tests {
 
     /// A `LocalId → element-count` proof map covering every buffer local
     /// these tests use (0 and 3) over the `0..8` ranges they build, shaped
-    /// like the one `axle_hir_facts::place::counts::trusted_buf_counts`
+    /// like the one `axle_hir_facts::place::counts::BufferCounts::trusted`
     /// builds.
     fn counts() -> HashMap<LocalId, u64> {
         [(0u32, 8u64), (3, 8)]
@@ -326,6 +325,8 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
+                data_init: Default::default(),
             },
         )
     }
@@ -426,7 +427,7 @@ mod tests {
                         )),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -500,7 +501,7 @@ mod tests {
                 receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),
@@ -527,7 +528,7 @@ mod tests {
                         receiver: Box::new(local(dst_id, HirType::HeapOwned(Box::new(elem)))),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -609,6 +610,8 @@ mod tests {
                         strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: false,
+                        count_proof: Default::default(),
+                        data_init: Default::default(),
                     },
                 )),
                 mutability: Mutability::Mutable,

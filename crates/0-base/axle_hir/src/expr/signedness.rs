@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use crate::TypeId;
+use crate::{PassId, Reason, Stamped, TypeId};
 
 /// Decision for an array index — picks `zext` vs `sext` when
 /// widening the i32 index to i64 for a GEP.
@@ -50,6 +50,73 @@ pub enum BoundsCheckPolicy {
     /// and nothing else may be inferred: the compiler proved nothing here, so
     /// no dominator set is seeded from it and no claim rests on it.
     Waived,
+}
+
+impl BoundsCheckPolicy {
+    /// The policy that follows from `proven` being concluded about an access
+    /// holding `self`.
+    ///
+    /// A proof removes a guard the compiler placed ([`Self::Checked`] becomes
+    /// [`Self::Elided`]) and does nothing else. It does not reclassify the
+    /// author's [`Self::Waived`] as a compiler proof, which would seed a
+    /// dominator set from a bound nobody proved, and nothing here puts a
+    /// removed guard back. [`Stamped::concluded`] is its one caller.
+    #[must_use]
+    pub fn after(self, proven: Self) -> Self {
+        match (self, proven) {
+            (Self::Checked, Self::Elided) => Self::Elided,
+            (Self::Checked, Self::Checked)
+            | (Self::Checked, Self::Waived)
+            | (Self::Elided, Self::Checked)
+            | (Self::Elided, Self::Elided)
+            | (Self::Elided, Self::Waived)
+            | (Self::Waived, Self::Checked)
+            | (Self::Waived, Self::Elided)
+            | (Self::Waived, Self::Waived) => self,
+        }
+    }
+}
+
+impl Stamped<BoundsCheckPolicy> {
+    /// The stamp after `verdict` is concluded about the access holding `self`:
+    /// replaced whole, provenance included, when the policy moves
+    /// ([`BoundsCheckPolicy::after`]), kept when it does not.
+    ///
+    /// So the first proof that elides a guard is the one recorded: a second
+    /// system proving the same access again changes nothing, and a dump names
+    /// the system whose proof the elision rests on. The node doors
+    /// (`HirIndexExpr::set_check`, `HirLValue::set_index_check`) are its
+    /// callers.
+    #[must_use]
+    pub fn concluded(self, verdict: Self) -> Self {
+        match self.value.after(verdict.value) == self.value {
+            true => self,
+            false => verdict,
+        }
+    }
+
+    /// The stamp once the premise of the lowering-time length proof is gone:
+    /// the guard comes back when the elision is that proof's, and every other
+    /// stamp is kept.
+    ///
+    /// The one way a removed guard is put back, and narrow on purpose. Lowering
+    /// proves `xs[i]` under `for (i of 0..xs.length)` on the premise that the
+    /// header reads `xs.length` again on every turn, so `i` is below the length
+    /// of the `xs` the access reads; only the pass that binds that end once
+    /// knows when the premise stops holding. A proof by any other system rests
+    /// on its own premises, and an author's waiver on none, so both stay.
+    #[must_use]
+    pub fn without_symbolic_length_proof(self) -> Self {
+        let symbolic_length_proof = Stamped::new(
+            BoundsCheckPolicy::Elided,
+            PassId::Lowering,
+            Reason::SymbolicLengthGuard,
+        );
+        match self == symbolic_length_proof {
+            true => Stamped::conservative(BoundsCheckPolicy::Checked),
+            false => self,
+        }
+    }
 }
 
 /// Where an indexed receiver's element count comes from.
@@ -230,6 +297,7 @@ pub enum NarrowingFit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PassId, Reason};
 
     // The defaults are safety-critical: an unstamped node must fall to
     // the *conservative* witness (sign-extend / emit-the-guard /
@@ -327,5 +395,74 @@ mod tests {
     fn test_refcount_atomicity_plain_is_plain() {
         assert!(RefcountAtomicity::Plain.is_plain());
         assert_ne!(RefcountAtomicity::Atomic, RefcountAtomicity::Plain);
+    }
+
+    /// A proof by `by` under `why`.
+    fn elided_by(by: PassId, why: Reason) -> Stamped<BoundsCheckPolicy> {
+        Stamped::new(BoundsCheckPolicy::Elided, by, why)
+    }
+
+    #[test]
+    fn test_bounds_check_concluded_takes_the_verdict_on_a_compiler_guard() {
+        let checked = Stamped::conservative(BoundsCheckPolicy::Checked);
+        let verdict = elided_by(PassId::Range, Reason::StaticRangeBelowLength);
+        assert_eq!(checked.concluded(verdict), verdict);
+    }
+
+    #[test]
+    fn test_bounds_check_concluded_keeps_the_first_prover() {
+        let first = elided_by(PassId::Range, Reason::StaticRangeBelowLength);
+        let second = elided_by(PassId::Relational, Reason::RelationalUpperAndLower);
+        assert_eq!(first.concluded(second), first);
+    }
+
+    #[test]
+    fn test_bounds_check_concluded_leaves_an_authors_waiver_a_waiver() {
+        let waived = Stamped::new(
+            BoundsCheckPolicy::Waived,
+            PassId::Lowering,
+            Reason::AuthorWaived,
+        );
+        let verdict = elided_by(PassId::BoundsDom, Reason::DominatingGuard);
+        assert_eq!(waived.concluded(verdict), waived);
+    }
+
+    /// Reddens when the withdrawal keeps the lowering-time length proof: the
+    /// access would read past an array its loop rebinds.
+    #[test]
+    fn test_bounds_check_without_symbolic_length_proof_puts_its_guard_back() {
+        let proof = elided_by(PassId::Lowering, Reason::SymbolicLengthGuard);
+        assert_eq!(
+            proof.without_symbolic_length_proof(),
+            Stamped::conservative(BoundsCheckPolicy::Checked)
+        );
+    }
+
+    /// Reddens when the withdrawal reaches past its own proof: a static range,
+    /// another system's proof and an author's waiver rest on other premises.
+    #[test]
+    fn test_bounds_check_without_symbolic_length_proof_keeps_every_other_stamp() {
+        let kept = [
+            elided_by(PassId::Lowering, Reason::StaticRangeBelowLength),
+            elided_by(PassId::Relational, Reason::RelationalUpperAndLower),
+            Stamped::new(
+                BoundsCheckPolicy::Waived,
+                PassId::Lowering,
+                Reason::AuthorWaived,
+            ),
+            Stamped::conservative(BoundsCheckPolicy::Checked),
+        ];
+        for stamp in kept {
+            assert_eq!(stamp.without_symbolic_length_proof(), stamp);
+        }
+    }
+
+    #[test]
+    fn test_bounds_check_never_puts_a_removed_guard_back() {
+        let elided = BoundsCheckPolicy::Elided;
+        assert_eq!(
+            elided.after(BoundsCheckPolicy::Checked),
+            BoundsCheckPolicy::Elided
+        );
     }
 }

@@ -6,7 +6,7 @@
 //! unwind edge.
 
 use axle_hir::stmt::BranchPredictability;
-use axle_hir::{ColdArm, HirGlobal, HirNodeId, Interval};
+use axle_hir::{ColdArm, HirGlobal, HirNodeId};
 
 use crate::hir_codegen::ProgramCodegen;
 
@@ -69,49 +69,6 @@ pub(in crate::hir_codegen) fn branch_predictability(
     id: HirNodeId,
 ) -> BranchPredictability {
     cg.hir.branch_predictability(id)
-}
-
-/// The largest value sema proved an allocation's element count can take, keyed
-/// by the count expression's node id, or `None` when no finite ceiling was
-/// proved. Read by `crate::hir_codegen::mem::array_size` to decide whether the
-/// byte-size arithmetic can overflow.
-///
-/// The ceiling is the upper end of the interval in `HirProgram::nonneg_values`,
-/// the entry that also answers `count >= 0`, so the two cannot drift.
-///
-/// `None` (no entry, unbounded, `⊥`, or past `u64`) keeps the
-/// checked-arithmetic guard, costing two intrinsics and a branch, never a
-/// wrapped product. `⊥` says the node is unreachable, so reading it as a
-/// ceiling would drop the guard on a claim about no value at all.
-pub(in crate::hir_codegen) fn proven_count_ceiling(
-    cg: &ProgramCodegen<'_, '_>,
-    id: HirNodeId,
-) -> Option<u64> {
-    let Interval::Range { lo, hi } = cg.hir.nonneg_values.get(&id).copied()? else {
-        // `⊥`; `?` already took the absent entry.
-        return None;
-    };
-    // The multiply reads its operand unsigned, so a negative `lo` makes `hi`
-    // say nothing about the value it sees.
-    if lo < 0 {
-        return None;
-    }
-    u64::try_from(hi).ok()
-}
-
-/// Whether sema proved the value at `id` non-negative, the floor half of the
-/// interval [`proven_count_ceiling`] reads the ceiling from. Kept separate
-/// because the guards they discharge cover each other: the sign compare and the
-/// checked byte-size arithmetic must never both fall on one answer.
-///
-/// Every non-answer is `false`; the arms stay named because an absent entry
-/// (nothing proven) and `⊥` (unreachable) are different claims.
-pub(in crate::hir_codegen) fn count_is_nonneg(cg: &ProgramCodegen<'_, '_>, id: HirNodeId) -> bool {
-    match cg.hir.nonneg_values.get(&id) {
-        Some(Interval::Range { lo, .. }) => *lo >= 0,
-        Some(Interval::Empty) => false,
-        None => false,
-    }
 }
 
 /// The interned string behind a `StringId`, or `None` for an id the program does

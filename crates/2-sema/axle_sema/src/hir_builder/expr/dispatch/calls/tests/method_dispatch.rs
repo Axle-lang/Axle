@@ -120,6 +120,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -137,6 +138,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -261,6 +263,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -416,6 +419,7 @@ fn method_call_static_method_injects_no_receiver() {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }],
         return_type: HirType::I32,
         body: HirBlock::empty(sp()),

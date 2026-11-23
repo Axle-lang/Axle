@@ -7,12 +7,12 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts,
-    DataInit, FunctionId, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr,
-    HirBitBinary, HirBlock, HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr,
-    HirFunction, HirFunctionKind, HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirNewArray,
-    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
-    ParamId, TypeId, Visibility,
+    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, DataInit, FunctionId,
+    HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock,
+    HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
+    HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirNewArray, HirNodeId, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, ParamId, Stamped, TypeId,
+    Visibility,
 };
 
 use super::run;
@@ -40,6 +40,7 @@ fn field_read(index: u32) -> HirExpr {
             origin: CLASS,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     )
 }
@@ -52,7 +53,7 @@ fn new_array_expr(count: Box<HirExpr>) -> HirExpr {
             elem: HirType::I32,
             count,
             strategy: HirAllocStrategy::default(),
-            runtime_check: ArrayCountCheck::default(),
+            count_proof: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
@@ -145,7 +146,7 @@ fn read_element(index: u32) -> HirStmt {
                 receiver: Box::new(field_read(index)),
                 idx: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(0))),
                 idx_signedness: Default::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Header,
                 bytes: AccessBytes::default(),
             }),

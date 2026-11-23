@@ -1,0 +1,41 @@
+# bounds checks — 8 kept (0 in loops), 0 other guards, 1 proven, 0 waived
+## kept
+[loop 0] trilinear probe_trilinear.axle:48 read probes[i000 + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] trilinear probe_trilinear.axle:48 read probes[i000 + sx + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] trilinear probe_trilinear.axle:49 read probes[i000 + sy + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k6 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] trilinear probe_trilinear.axle:49 read probes[i000 + sy + sx + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] trilinear probe_trilinear.axle:50 read probes[i000 + sz + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k7 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] trilinear probe_trilinear.axle:50 read probes[i000 + sz + sx + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] trilinear probe_trilinear.axle:51 read probes[i000 + sz + sy + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #6 idx=k8 shift=Some(3) off=0 bound=Key(2) upper=false lower=false
+[loop 0] trilinear probe_trilinear.axle:51 read probes[i000 + sz + sy + sx + c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+## proven
+[loop 1] main probe_trilinear.axle:60 store probes[i] = unit(hash32((i as u32) + 0x5b000000)) * (4.0 as f32)
+    Elided by Range (StaticRangeBelowLength)

@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 42
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A `spawn` that captures a *class-typed field* of a heap object composed in
 // a narrower scope. `spawn worker(job.dayState, released)` extracts the
 // `DayState*` out of `job`'s field into the thunk's capture struct; the worker

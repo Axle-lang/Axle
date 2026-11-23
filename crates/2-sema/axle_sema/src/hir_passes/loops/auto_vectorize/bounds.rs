@@ -117,12 +117,11 @@ impl OwedPrecheck {
 /// The prechecks vectorising `buffers` across `span` owes, or `None` when the
 /// loop must stay scalar — a guard is owed and `lo` could be negative.
 ///
-/// `counts` is the map [`axle_hir_facts::place::counts::trusted_buf_counts`]
+/// `counts` is the map [`BufferCounts::trusted`](axle_hir_facts::place::counts::BufferCounts::trusted)
 /// builds for this function: the constant counts of the bindings the body never
 /// re-binds. The raw field cannot stand in for it — `HirLocal::static_buf_count`
-/// names the **declaring** buffer, and the analysis that clears it on a local
-/// the body re-binds (`hir_analyses::buf_count`) runs after every transform, so
-/// a local now holding a smaller buffer still advertises the first one's count.
+/// names the **declaring** buffer, so a local now holding a smaller buffer still
+/// advertises the first one's count.
 /// Read raw, it makes a literal span look covered, drops the precheck the scalar
 /// access still owes, and the lanes write past the buffer where the scalar loop
 /// would have trapped.
@@ -204,7 +203,7 @@ mod tests {
         HirType, LocalId, ParamId,
     };
 
-    use axle_hir_facts::place::counts::trusted_buf_counts;
+    use axle_hir_facts::place::counts::BufferCounts;
 
     use super::*;
 
@@ -239,7 +238,7 @@ mod tests {
 
     /// The counts of a body that writes nothing — the single-assignment case.
     fn counts_of(locals: &[HirLocal]) -> HashMap<LocalId, u64> {
-        trusted_buf_counts(&HirBlock::new(Vec::new(), Span::dummy()), locals)
+        BufferCounts::of(&HirBlock::new(Vec::new(), Span::dummy()), locals).trusted()
     }
 
     /// A body that re-binds local `id`.
@@ -370,7 +369,7 @@ mod tests {
     fn test_owed_prechecks_rebound_local_owes_a_precheck() {
         let a = array(HirExprKind::Local(LocalId::new(0)));
         let locals = [local_with_count(0, Some(64))];
-        let counts = trusted_buf_counts(&rebinding(0), &locals);
+        let counts = BufferCounts::of(&rebinding(0), &locals).trusted();
         assert_eq!(counts.get(&LocalId::new(0)), None);
         let (zero, hi) = (lit(0), lit(32));
         let owed = owed_prechecks(

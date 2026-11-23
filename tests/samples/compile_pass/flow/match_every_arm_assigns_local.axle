@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// An exhaustive `match` whose every arm assigns a local counts as assigning
+// it: sema refuses a match that does not cover its scrutinee, so no path
+// falls past the arms unassigned.
+enum Shade {
+    Light,
+    Dark,
+}
+
+fn weight(s : Shade) : i32 {
+    let mut x : i32;
+    match s {
+        Shade::Light => { x = 1; }
+        Shade::Dark => { x = 2; }
+    }
+    return x;
+}
+
+fn sign(n : i32) : i32 {
+    let mut y : i32;
+    let ignored : i32 = match n {
+        v if v > 0 => (y = 10),
+        _ => (y = 20),
+    };
+    return y;
+}
+
+fn main() : i32 {
+    if (weight(Shade::Light) != 1) { return 1; }
+    if (weight(Shade::Dark) != 2) { return 2; }
+    if (sign(5) != 10) { return 3; }
+    if (sign(-5) != 20) { return 4; }
+    return 0;
+}

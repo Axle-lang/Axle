@@ -48,12 +48,8 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     last_drop: LastDrop,
     inner: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
+    read::place::refuse_borrowed_release(cg, inner)?;
     let val = cg.lower_expr(inner)?;
-    // A `Borrows` param never received a co-ownership inc, so its matching dec
-    // is net-zero too.
-    if read::place::is_borrowed_param(cg, inner) {
-        return Ok(val);
-    }
     let ptr = val.expect_pointer("refcount_dec")?;
     // A co-owner released later in the same batch keeps the count above one
     // here, so the last-drop test would be a constant `false` and its arm a
@@ -281,6 +277,24 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     if let Some(null_guard) = null_guard {
         null_guard.close(&cg.ir())?;
     }
+    Ok(())
+}
+
+/// Releases a shared block whose object was never constructed: the allocation
+/// obtained it and the constructor raised before any handle existed.
+///
+/// No count is decremented and no destructor runs, since the one reference the
+/// allocation holds was never handed out and the fields were not all written.
+/// The storage goes back through the release a last strong drop would call
+/// ([`free_role`]), so the block's weak side is settled the same way.
+pub(in crate::hir_codegen) fn emit_unconstructed_block_release<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: Pointer<'ctx>,
+) -> Result<(), CodegenError> {
+    let free_sym = runtime_symbol(free_role(cg))?;
+    RuntimeCall::new(cg, free_sym)
+        .arg(ptr)
+        .build(labels::LL_REFCOUNT_FREE_CALL)?;
     Ok(())
 }
 
@@ -586,22 +600,21 @@ mod tests {
         );
     }
 
-    /// A parameter the callee borrows carries no co-ownership to undo, so its
-    /// decrement is elided on both sides.
+    /// Sema emits no count operation over a `Borrows` parameter, so a decrement
+    /// naming one is a fault upstream: lowering it would take a count nobody
+    /// gave. The door refuses it as an internal error instead of transcribing.
     #[test]
-    fn test_refcount_dec_borrowed_parameter_emits_nothing() {
-        let body = touch_body(&TouchSite {
+    fn test_refcount_dec_on_a_borrowed_parameter_is_refused() {
+        let hir = touch_program(&TouchSite {
             param_convention: ParamRcConvention::Borrows,
             names_class: true,
             ..Default::default()
         });
-        assert!(
-            !body.contains("atomicrmw"),
-            "a borrowed parameter's decrement is elided — body:\n{body}"
-        );
-        assert!(
-            !body.contains(&format!("@{}(", symbol::SHARED_FREE)),
-            "a borrowed parameter is never released here — body:\n{body}"
-        );
+        let ctx = Context::new();
+        let Err(refused) = compile_hir_to_module(&hir, &ctx, "t") else {
+            panic!("a decrement over a borrowed parameter compiled");
+        };
+        let message = format!("{refused:?}");
+        assert!(message.contains("stamped Borrows"), "{message}");
     }
 }

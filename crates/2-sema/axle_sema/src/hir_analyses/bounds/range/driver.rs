@@ -22,7 +22,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Node-ids proven `>= 0` with their interval, accumulated across functions
     // then assigned after the mutable-borrow loop closes. A flat union is
     // correct because a *minted* node-id is program-globally unique and never
-    // re-issued, so no key repeats — `HirNodeId::is_table_keyable` keeps the
+    // re-issued, so no key repeats — `HirNodeId::names_one_node` keeps the
     // one id outside that space from being a key at all.
     let mut nonneg_all: HashMap<HirNodeId, Interval> = HashMap::new();
     let mut loop_guards_all: HashMap<HirNodeId, HirLoopGuardRanges> = HashMap::new();

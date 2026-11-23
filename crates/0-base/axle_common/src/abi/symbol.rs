@@ -70,6 +70,9 @@ pub const STATS_BUFFER_REALLOC: &str = "__axle_stats_buffer_realloc";
 // happening — a tool that says otherwise is worse than no tool.
 pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
 pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
+// `axle_string_free` reaches the recycler from inside the staticlib, where the
+// pool-free redirect cannot see it; the owned-string drop is redirected itself.
+pub const STATS_STRING_FREE: &str = "__axle_stats_string_free";
 
 // A thrown exception is a module `malloc` and its release is a runtime function
 // (`EXCEPTION_FREE`): the `free` it performs happens inside the staticlib, so
@@ -249,6 +252,19 @@ pub const ARENA_RUN_FINALIZERS_TO: &str = "axle_arena_run_finalizers_to";
 /// carries one context's arena out and another's back in. A runtime nothing
 /// registered with (its own tests, an embedder) keeps a no-op table.
 pub const ARENA_OPS_REGISTER: &str = "axle_arena_ops_register";
+
+/// `ptr axle_arena_blob_alloc(i64 size)` — reserve the block one execution
+/// context's arena blob lives in, aborting rather than answering null.
+///
+/// The runtime's own allocation, aligned to [`crate::limits::ALLOCATION_ALIGN`]:
+/// a blob is a per-context cache outliving every counted allocation of the
+/// program, so it never goes through the module's `malloc` the
+/// `--alloc-stats` build counts. Pairs with [`ARENA_BLOB_FREE`].
+pub const ARENA_BLOB_ALLOC: &str = "axle_arena_blob_alloc";
+
+/// `void axle_arena_blob_free(ptr blob, i64 size)` — hand back a block of
+/// [`ARENA_BLOB_ALLOC`]; `size` is the one the block was reserved with.
+pub const ARENA_BLOB_FREE: &str = "axle_arena_blob_free";
 
 pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";

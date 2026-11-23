@@ -58,7 +58,7 @@ mod tests {
         IndexSignedness, ProvenRange, RangeSignedness, ScalarSignedness,
     };
 
-    use axle_hir::{HirProgram, LocalId, ParamId};
+    use axle_hir::{HirProgram, LocalId, ParamId, Stamped};
     use axle_sema_kernel::interval::Interval;
 
     use super::*;
@@ -92,7 +92,7 @@ mod tests {
                 )),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::Signed,
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Const(n),
                 bytes: AccessBytes::default(),
             }),
@@ -202,7 +202,7 @@ mod tests {
         impl HirVisit for CheckCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Index(i) = &e.kind {
-                    self.0.push(i.check);
+                    self.0.push(i.check.value);
                 }
                 walk_hir_expr(self, e);
             }

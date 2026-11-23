@@ -227,6 +227,7 @@ mod tests {
             passing: Default::default(),
             abi_attrs: Default::default(),
             slot_class: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -242,6 +243,7 @@ mod tests {
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         );
         let read = ex(

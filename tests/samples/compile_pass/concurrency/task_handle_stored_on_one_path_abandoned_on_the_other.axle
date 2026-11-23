@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A `Future<T>` handle stored into a field on one branch and left alone on the
 // other is owed a cancel on the branch that left it alone, and none on the one
 // that stored it.

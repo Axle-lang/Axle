@@ -102,8 +102,77 @@ What makes a local the owner is where its value was built. A struct literal owns
 carry storage is a fresh allocation (an array literal of strings or objects included, which lowers to a block
 filling a buffer it allocates), the unnamed result of a call proven to hand its value over, a choice between `null`
 and one of those, or a value that owns nothing (an enum without a payload, a struct of numbers):
-`axle_hir_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin, and the release is
-refused rather than made twice.
+`axle_hir_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin as a whole, and its
+release is refused rather than made twice, unless it took other fields over (below).
+
+A field the literal does not take over is a value it only carries, and one answer
+(`reclaim::field_value_is_fresh`, split per field by `reclaim::LiteralTakeover`) settles which is which for every
+reader:
+
+| Reader | A field taken over | A field carried (`Pair { a: node }`) |
+|---|---|---|
+| the release of the binding (`walk::carried_fields`) | released by the struct's destructor | emptied before it runs, unless a store took it over |
+| where the value goes (`bindings::value_positions`) | leaves by the field door | goes where the literal goes |
+| the escape walk (`escape::collector`) | stays on the heap | escapes only when the literal does |
+| a store into the field (`fields::disqualifier`) | releases what it displaces | releases nothing |
+
+So `node` stays with its own name while the struct stays in the frame, and leaves with the struct when the struct is
+returned, stored or kept by a callee (`tests/samples/compile_pass/memory/struct_literal_named_field_released_by_its_owner.axle`).
+
+A literal that takes one field over and carries another is released over the field it took: each carried field is
+set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`). The carried value may live in
+the frame, since nothing but its own name releases it
+(`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`).
+
+A store into a carried field changes what the field holds (`walk::carried_fields`). A store of an object the struct
+is then the only holder of (`two.b = new Node(3)`, by the reading `reclaim::field_value_is_fresh` gives a literal's
+field) **takes the field over**: the destructor releases it, so the exit must not empty the field. Any other store
+gives the field back to a value the struct does not own. The store may run on one path only, so the field gets a
+drop flag:
+
+```
+let mut two : Two = Two { a: new Node(1), b: named };
+let __moved$two = true;                  // b holds a value it does not own
+if (c) {
+    two.b = new Node(3);
+    __moved$two = false;                 // b is the struct's now
+}
+if (__moved$two) { two.b = null; }       // every exit
+StackDtor(&two);
+```
+
+| Step | What it does |
+|---|---|
+| the struct's `let` | declares one flag, set, per carried object field some store names by the local |
+| a store of a fresh object | clears the flag after it runs, so a value that raises leaves it as it was |
+| any other store | sets the flag after it runs |
+| a store left as a block's value | sets the flag before it, since nothing can follow it |
+| each exit | empties the field behind the flag, then runs the destructor |
+
+A field no store names keeps its unconditional emptying and no flag
+(`tests/samples/compile_pass/memory/store_into_a_field_a_literal_carried_releases_once.axle`).
+
+These cases keep no release, and leak:
+
+| Case | Why |
+|---|---|
+| a carried field no null can stand for (an inline struct or enum) | emptying it is not one store |
+| a local the body binds again | a later literal may carry a field this one took |
+| a second store into a field a store already took over | the store releases nothing it displaces |
+| a buffer or a `string` stored into a carried field | its tier is a routing stamp the store does not show, so it is emptied with the field |
+| a store into a carried field left as a block's value | the flag is set before it |
+
+A carried field is disqualified from the field plan: the slot is not its value's only reference, so a store into it
+releases nothing it displaces.
+
+When the literal is what a `return` hands back, the carried name leaves with it and its own release is withheld at
+that exit. The caller then releases the struct, buffers included, when the function is proven to hand back a value
+it owns (`returns_fresh`). A buffer of scalars proves it when it was allocated at its declaration, is named by one
+field of the returned literal only, and is otherwise only indexed, measured or lent:
+`fn makeSB(n) : SB { let xs = new i64[n]; …; return SB { xs: xs, n: n }; }`
+(`tests/samples/compile_pass/memory/struct_returned_with_its_filled_buffer_is_released.axle`). Two fields naming one
+buffer, or the literal bound to a name before it is returned, leave the function unproven: a leak, never two
+releases.
 
 ### An array of structs
 
@@ -296,7 +365,7 @@ The sharing the compiler does build today is the class case, described in [`tran
 | `copy` of a `string[]` field | A buffer of its own naming the same strings, because a `string[]` does not own its strings | a clone per element, the day a `string[]` slot owns its payload |
 | An array of **objects** passed whole to a function | The buffer is freed and the objects are left allocated: an object slot is a pointer the callee can park, where a struct leaves its slot only as a copy | the retention verdict, extended to what a callee does with an element of its parameter |
 | A struct slot overwritten at an index that calls or reads the array (`xs[next()] = …`) | The displaced element's storage is left allocated | the index hoisted into a binding ahead of the store |
-| A `for … of` over an array of structs | The element binding is a second name for the struct, so a store into a field of any struct of that type no longer releases what it displaces | a binding read through the slot's address instead of a copy |
+| A `for … of` over an array of structs | The element binding is a second name for the struct, so a store into a field of any struct of that type does not release what it displaces | a binding read through the slot's address instead of a copy |
 | A nullable struct slot (`Buf?[]`) | Never torn down: the walk does not read the presence tag | a tagged slot shape in `ArrayElementCleanup` |
 | `mut` on an enum or a scalar parameter | By design a copy: the value crosses in a register. `mut` is accepted and changes nothing, which the signature does not say | a refusal of the prefix on such a parameter |
 | By-address passage of a read-only struct above a size threshold | Not implemented; a plain struct parameter is an aggregate by value | the same stamp, and `readonly` from `param_ref_attrs` |

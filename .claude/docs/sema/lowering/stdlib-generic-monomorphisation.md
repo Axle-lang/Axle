@@ -160,6 +160,12 @@ inherited by every instance clone) makes
 `hir_passes::{drop_insertion, refcount_balance, escape::promote_stack_allocations}`
 skip the body.
 
+The field-element read proof (`elements/element_reclaim.rs`, `FieldElementOwners`)
+skips the same bodies, and so does it for a user `drop()`: their slot reads are
+decided by the stdlib build and are not examined user-side. The stores of a carried
+body are still counted by the field plan, so a carried body can disqualify a field
+but never clear one; a read it makes is the one thing the proof does not see.
+
 **`Shared<U>` elements — re-derived per instance.** A `carried_body` collection
 skips `refcount_balance`, so a `Shared<U>` element store in its carried body
 gets no `RefcountInc` (the element was an abstract `TypeParam` at the stdlib

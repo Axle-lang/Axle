@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 33
+// An object a call hands back, stored into a field array, is torn down with
+// the array.
+//
+// `make` returns a fresh `Item`, so the caller is its only owner and the store
+// `self.items[at] = make(v)` is a transfer, exactly like `= new Item(v)`: the
+// holder's teardown releases each element along with the buffer.
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+fn make(v : i32) : Item {
+    return new Item(v);
+}
+
+class Holder {
+    items : Item[] = new Item[2];
+
+    pub fn fill(mut self, at : i64, v : i32) : void {
+        self.items[at] = make(v);
+    }
+
+    pub fn total(self) : i32 {
+        return self.items[0].v + self.items[1].v;
+    }
+}
+
+fn main() : i32 {
+    let mut h = new Holder();
+    h.fill(0, 3);
+    h.fill(1, 30);
+    return h.total();
+}

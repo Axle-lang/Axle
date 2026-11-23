@@ -8,7 +8,7 @@
 //! consumer asks the same question of the same leaves.
 
 use super::{HirExpr, HirFieldExpr, PlaceRef};
-use crate::ids::TypeId;
+use crate::FieldSlot;
 
 impl HirExpr {
     /// The field this expression reads when, seen through casts, it is a
@@ -27,10 +27,9 @@ impl HirExpr {
         }
     }
 
-    /// The `(origin class, field index)` of [`Self::whole_field_read`].
-    pub fn whole_field_key(&self) -> Option<(TypeId, u32)> {
-        let field = self.whole_field_read()?;
-        Some((field.origin, field.index))
+    /// The slot of [`Self::whole_field_read`].
+    pub fn whole_field_key(&self) -> Option<FieldSlot> {
+        Some(self.whole_field_read()?.slot())
     }
 
     /// Every leaf `self`'s value can be, peeling the branching constructs of
@@ -46,13 +45,22 @@ impl HirExpr {
         }
     }
 
-    /// The `(origin class, field index)` of every leaf of `self`'s value that
-    /// is a whole-field read.
-    pub fn field_leaf_keys(&self) -> Vec<(TypeId, u32)> {
+    /// The slot of every leaf of `self`'s value that is a whole-field read.
+    pub fn field_leaf_keys(&self) -> Vec<FieldSlot> {
         self.value_leaves_through_casts()
             .into_iter()
             .filter_map(HirExpr::whole_field_key)
             .collect()
+    }
+}
+
+impl HirFieldExpr {
+    /// The storage this access reads or writes.
+    pub fn slot(&self) -> FieldSlot {
+        FieldSlot {
+            origin: self.origin,
+            index: self.index,
+        }
     }
 }
 
@@ -66,7 +74,7 @@ mod tests {
     use crate::ty::HirType;
     use crate::{
         HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNodeId,
-        HirNullCoalesce, LocalId, ScalarSignedness,
+        HirNullCoalesce, LocalId, ScalarSignedness, TypeId,
     };
 
     const OWNER: u32 = 1;
@@ -75,6 +83,13 @@ mod tests {
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn slot(index: u32) -> FieldSlot {
+        FieldSlot {
+            origin: TypeId::new(OWNER),
+            index,
+        }
     }
 
     fn local() -> HirExpr {
@@ -120,7 +135,7 @@ mod tests {
     fn test_whole_field_key_reads_through_casts() {
         assert_eq!(
             cast(cast(field(FIRST))).whole_field_key(),
-            Some((TypeId::new(OWNER), FIRST))
+            Some(slot(FIRST))
         );
     }
 
@@ -132,16 +147,13 @@ mod tests {
     #[test]
     fn test_field_leaf_keys_follow_both_branches_of_a_ternary() {
         let choice = ternary(field(FIRST), field(SECOND));
-        assert_eq!(
-            choice.field_leaf_keys(),
-            vec![(TypeId::new(OWNER), FIRST), (TypeId::new(OWNER), SECOND)]
-        );
+        assert_eq!(choice.field_leaf_keys(), vec![slot(FIRST), slot(SECOND)]);
     }
 
     #[test]
     fn test_field_leaf_keys_see_a_cast_around_a_branch_and_around_a_leaf() {
         let choice = cast(ternary(cast(field(FIRST)), local()));
-        assert_eq!(choice.field_leaf_keys(), vec![(TypeId::new(OWNER), FIRST)]);
+        assert_eq!(choice.field_leaf_keys(), vec![slot(FIRST)]);
     }
 
     #[test]
@@ -154,10 +166,7 @@ mod tests {
                 branchless: false,
             }),
         );
-        assert_eq!(
-            coalesce.field_leaf_keys(),
-            vec![(TypeId::new(OWNER), SECOND)]
-        );
+        assert_eq!(coalesce.field_leaf_keys(), vec![slot(SECOND)]);
     }
 
     #[test]
@@ -175,10 +184,7 @@ mod tests {
                 arms: vec![arm(field(FIRST)), arm(local()), arm(field(SECOND))],
             }),
         );
-        assert_eq!(
-            arms.field_leaf_keys(),
-            vec![(TypeId::new(OWNER), FIRST), (TypeId::new(OWNER), SECOND)]
-        );
+        assert_eq!(arms.field_leaf_keys(), vec![slot(FIRST), slot(SECOND)]);
     }
 
     #[test]

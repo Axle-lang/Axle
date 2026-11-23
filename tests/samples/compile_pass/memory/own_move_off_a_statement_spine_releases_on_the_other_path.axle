@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 14
+// A name handed to an `own` parameter where only some paths evaluate the call
+// is released on the paths that do not.
+//
+// Each function moves `a` from a place that runs on some paths only: behind
+// `&&`, in the initialiser of a `let` inside a branch, in a `return` inside a
+// branch. The move is marked where the argument is evaluated, so the scope's
+// release of `a` runs exactly on the paths that skipped the call.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn behind_and(c : i32) : i32 {
+    let a = new Node(c);
+    if (c > 5 && eat(a) > 0) {
+        return 1;
+    }
+    return 0;
+}
+
+fn in_an_initialiser(c : i32) : i32 {
+    let a = new Node(c);
+    if (c > 5) {
+        let got = eat(a);
+        return got;
+    }
+    return 0;
+}
+
+fn in_a_return(c : i32) : i32 {
+    let a = new Node(c);
+    if (c > 5) {
+        return eat(a);
+    }
+    return 2;
+}
+
+fn main() : i32 {
+    let low = behind_and(1) + in_an_initialiser(1) + in_a_return(1);
+    let high = behind_and(9) + in_an_initialiser(9) + in_a_return(9);
+    return low + high - 7;
+}

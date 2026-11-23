@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// A bounds guard on `self.len` does not outlive a call that parks the task.
+//
+// `read` checks `i >= self.len`, then waits on the channel, then indexes
+// `self.data`. The channel call is handed a field place, not the receiver, so
+// no argument shows it can rebind anything — but while this task is parked the
+// main task rebinds `data` and `len` through the shared handle. The relational
+// elision must keep the access's own check, which fails on the shrunken buffer
+// and aborts. Were the guard trusted across the wait, the read would run past
+// the one-element array and return garbage or crash instead of exit 1.
+use std::concurrent::Async;
+use std::concurrent::UnboundedChannel;
+
+class Box {
+    data : i64[];
+    len : i64;
+    ch : UnboundedChannel;
+    constructor() {
+        self.data = new i64[8];
+        self.len = 8;
+        self.ch = new UnboundedChannel();
+    }
+    pub fn read(self, i : i64) : i64 ! InterruptedException {
+        if (i < 0 || i >= self.len) { return -1; }
+        let w : i32 = self.ch.receive();
+        return self.data[i];
+    }
+    pub fn shrink(mut self) : void {
+        self.data = new i64[1];
+        self.len = 1;
+    }
+    pub fn wake(self) : void ! InterruptedException { self.ch.send(1); }
+}
+
+fn reader(b : Shared<Box>) : i64 ! InterruptedException {
+    return b.read(5);
+}
+
+fn main() : i32 ! InterruptedException {
+    let b : Shared<Box> = share new Box();
+    let f : Future<i64> = spawn reader(b);
+    await Async::sleep(30);
+    b.shrink();
+    b.wake();
+    let v : i64 = await f;
+    return v as i32;
+}

@@ -1,0 +1,179 @@
+# bounds checks — 12 kept (12 in loops), 0 other guards, 52 proven, 0 waived
+## kept
+[loop 2] main particles_grid.axle:106 store start[c + 1] = start[c + 1] + 1
+    length constant 32769; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 32769
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 32769)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #18 idx=k20 shift=None off=1 bound=Key(4) upper=false lower=false
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 2] main particles_grid.axle:114 store items[cursor[c]] = i
+    length constant 20000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 20000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 20000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 2] main particles_grid.axle:114 read cursor[c]
+    length constant 32768; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 32768
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 32768)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #24 idx=k23 shift=None off=0 bound=Key(5) upper=false lower=false
+[loop 5] main particles_grid.axle:140 read start[nc]
+    length constant 32769; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 32769
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 32769)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #28 idx=k35 shift=None off=0 bound=Key(4) upper=false lower=false
+[loop 5] main particles_grid.axle:140 read start[nc + 1]
+    length constant 32769; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 32769
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 32769)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #29 idx=k35 shift=None off=1 bound=Key(4) upper=false lower=true
+[loop 6] main particles_grid.axle:141 read items[s]
+    length constant 20000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 20000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 20000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #30 idx=k37 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 6] main particles_grid.axle:145 read pos[j * 3 + 0]
+    length constant 60000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #31 idx=k40 shift=None off=0 bound=Key(1) upper=false lower=false
+[loop 6] main particles_grid.axle:146 read pos[j * 3 + 1]
+    length constant 60000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #33 idx=k42 shift=None off=0 bound=Key(1) upper=false lower=false
+[loop 6] main particles_grid.axle:147 read pos[j * 3 + 2]
+    length constant 60000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #35 idx=k44 shift=None off=0 bound=Key(1) upper=false lower=false
+[loop 6] main particles_grid.axle:161 store pos[j * 3 + 0] = pos[j * 3 + 0] + ux * push
+    length constant 60000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 6] main particles_grid.axle:162 store pos[j * 3 + 1] = pos[j * 3 + 1] + uy * push
+    length constant 60000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 6] main particles_grid.axle:163 store pos[j * 3 + 2] = pos[j * 3 + 2] + uz * push
+    length constant 60000; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+## proven
+[loop 2] main particles_grid.axle:73 store pos[i * 3 + k] = RADIUS + unit(hash32(h)) * (BOX - DIAM)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:74 store vel[i * 3 + k] = (unit(hash32(h + 3)) * (2.0 as f32) - (1.0 as f32)) * (3.0 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:82 store vel[i * 3 + 1] = vel[i * 3 + 1] - GRAV * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:85 store pos[a] = pos[a] + vel[a] * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:85 read vel[a]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:86 read pos[a]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:87 store pos[a] = RADIUS
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:88 store vel[a] = -vel[a] * WALL_E
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:88 read vel[a]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:89 read pos[a]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:90 store pos[a] = BOX - RADIUS
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:91 store vel[a] = -vel[a] * WALL_E
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main particles_grid.axle:91 read vel[a]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:98 store start[c] = 0
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:101 read pos[i * 3 + 0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:102 read pos[i * 3 + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:103 read pos[i * 3 + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:105 store cellOf[i] = c
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:109 store start[c + 1] = start[c + 1] + start[c]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:109 read start[c]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:110 store cursor[c] = start[c]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:110 read start[c]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:113 read cellOf[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main particles_grid.axle:115 store cursor[c] = cursor[c] + 1
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] main particles_grid.axle:120 read cellOf[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:145 read pos[i * 3 + 0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:146 read pos[i * 3 + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:147 read pos[i * 3 + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:158 store pos[i * 3 + 0] = pos[i * 3 + 0] - ux * push
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:159 store pos[i * 3 + 1] = pos[i * 3 + 1] - uy * push
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:160 store pos[i * 3 + 2] = pos[i * 3 + 2] - uz * push
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:164 read vel[j * 3 + 0]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 6] main particles_grid.axle:164 read vel[i * 3 + 0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:165 read vel[j * 3 + 1]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 6] main particles_grid.axle:165 read vel[i * 3 + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:166 read vel[j * 3 + 2]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 6] main particles_grid.axle:166 read vel[i * 3 + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:169 store vel[i * 3 + 0] = vel[i * 3 + 0] - imp * ux
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:170 store vel[i * 3 + 1] = vel[i * 3 + 1] - imp * uy
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:171 store vel[i * 3 + 2] = vel[i * 3 + 2] - imp * uz
+    Elided by Range (StaticRangeBelowLength)
+[loop 6] main particles_grid.axle:172 store vel[j * 3 + 0] = vel[j * 3 + 0] + imp * ux
+    Elided by BoundsDom (DominatingGuard)
+[loop 6] main particles_grid.axle:173 store vel[j * 3 + 1] = vel[j * 3 + 1] + imp * uy
+    Elided by BoundsDom (DominatingGuard)
+[loop 6] main particles_grid.axle:174 store vel[j * 3 + 2] = vel[j * 3 + 2] + imp * uz
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] main particles_grid.axle:189 read pos[i * 3 + 0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:190 read pos[i * 3 + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:191 read pos[i * 3 + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:193 read vel[i * 3 + 0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:193 read vel[i * 3 + 0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:193 read vel[i * 3 + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:193 read vel[i * 3 + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:194 read vel[i * 3 + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main particles_grid.axle:194 read vel[i * 3 + 2]
+    Elided by Range (StaticRangeBelowLength)

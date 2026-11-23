@@ -67,7 +67,7 @@ Sema is organised as four sibling top-level modules: the heavy AST→HIR builder
 - `pass.rs` — the generic `Pipeline` / `PipelineEntry` scheduler. `Pipeline::try_new` is the sole constructor and rejects a table whose `requires` labels are unmet or duplicated, in every build profile.
 - `dataflow/` — the monotone-fixpoint engines:
   - least fixpoint: `grow_fixpoint` (whole-set predicate) and `propagate` (worklist over an edge relation);
-  - `forward_dataflow` family (plain / converged / widened);
+  - forward: `solve_forward` over a built CFG, and `forward_dataflow_widened` (delayed widening at loop headers);
   - greatest fixpoint: `refine_greatest_fixpoint`;
   - co-inductive: `assume_verify_loop_invariants`.
 
@@ -108,7 +108,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 
 | Folder | Checks |
 |---|---|
-| `ownership/` | with `flow/`; `closeable_check` E0511 (`Closeable` local without `close()`) |
+| `ownership/` | with `flow/`; `closeable_check` E0511 (`Closeable` local left open on some path) |
 | `exceptions/` | `exception_check` E0005; `type_circuit` E0001 (class/exception circuit separation violation; an exception whose first field is not a `string`) |
 | `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734; `handle_origins` (the launch tracer `async_check` and `exception_check` share) |
 | `traits/` | `trait_conformance` E0026/E0029/E0030; `trait_field_gate` E0709; `trait_handle_dispatch` E0610. `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows` |
@@ -131,17 +131,17 @@ Detail on the less obvious rows:
 
 HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_passes/transforms_schedule/` (entry points `run_pre_check` / `run_post_check`; the toggle table + presets stay in `hir_passes/pipeline.rs`).
 
-- **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
+- **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
 - **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
 - **Analyses-phase rewrite:** `numeric/mersenne_modulo/` is the body of the `mersenne_modulo` row of the analyses table (it reads `range`'s intervals, which no transform row can).
-- **Check-interleaved:** `payload_binder_move`, `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
+- **Check-interleaved:** `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
 - **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded past every id the function has ever minted, not one past the current maximum, since `locals` carries holes; used by `licm`, `self_tail_call`, `drop_insertion`, `upsert_idiom` and async lowering).
 
 #### `hir_analyses/`
 
-Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table (its row type, run context, `optional` marker and the `analysis!` / `rewrite!` macros that write a row live in `hir_analyses/schedule_row.rs`, so the table file holds only the ordered rows; the bounds-family rows — `range` / `bounds_dom` / `bounds_redundancy`, then the relational-fault group through the two `*_post_fault` rows — are split out into `hir_analyses/schedule_bounds.rs` and spliced back at their two points, `template_body` / `realloc_idiom` sitting between them).
+Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table (its row type, run context, `optional` marker and the `analysis!` / `rewrite!` macros that write a row live in `hir_analyses/schedule_row.rs`, so the table file holds only the ordered rows; the bounds-family rows — `range` / `bounds_dom` / `bounds_redundancy`, then the relational-fault group through the three `*_post_fault` rows — are split out into `hir_analyses/schedule_bounds.rs` and spliced back at their two points, `template_body` / `realloc_idiom` sitting between them).
 
-**Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `call_effects_post_fault`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `array_count_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `monitor_exclusion`, `hash_key_usage`.
+**Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `callee_writes`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `tail_call_post_fault`, `call_effects_post_fault`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `callee_writes_final`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `abandoned_release`, `address_taken`, `call_convention`, `failure_record`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `array_count_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `field_receiver`, `monitor_exclusion`, `hash_key_usage`.
 
 **Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/clean_program.rs` because they need a pre-rewrite HIR shape. `returns_owned_string` runs twice: before `string_acquire`, which consults it, and again after it, so a view the transform wrapped in `__string_clone` is seen as the caller's to free.
 
@@ -151,9 +151,10 @@ Rows with no `flips` entry are the ones whose stamp is default-safe, most of the
 
 | Row(s) | Why an un-run pass is safe |
 |---|---|
-| `join_release` / `thread_result_release` | an absent release is a leak, never a double free — mandatory all the same, since the leak is real |
+| `join_release` / `thread_result_release` / `abandoned_release` | an absent release is a leak, never a double free — mandatory all the same, since the leak is real |
 | `scalar_signedness` | defaults to the conservative `Signed` |
 | `nofree` | only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched |
+| `callee_writes` / `callee_writes_final` | an unstamped function reads `Anything`, so every reader keeps its cache, relation and guard |
 | `len_source` / `field_len` | only ever move a length stamp towards a constant |
 | `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `accessor_coalesce` / `positive_range` / `loop_invariant_divisor` | an un-run pass keeps every guard and every faulting call |
 | `thread_locality` | an un-run pass, or a program with no `Shared<T>`, keeps every class on the atomic refcount path |
@@ -162,11 +163,11 @@ Rows with no `flips` entry are the ones whose stamp is default-safe, most of the
 | `nonneg_params` | an un-seeded parameter keeps the signed lowering |
 | `short_trip` | an un-run pass leaves the directive `loop_unroll` chose, which is the back end's default for the loop |
 | `trip_count`, `array_count_check_downgrade`, `assume_utility`, `access_bytes` | a node it never reached keeps the `Reinterpreted` default, which states nothing |
+| `field_receiver` | a field read it never reached keeps `Value`, which loads the receiver whole |
 
 Other cases:
 
 - **Bits raised inside the pass body.** `accessor_shape` and `class_invariants` — they call `mark_analysis_ran` themselves, so grepping for `on_ran` will not find them; read the pass before concluding it has none.
-- **`buf_count`** is the exception among the bitless rows: it *removes* a stale `static_buf_count` rather than adding a stamp, so skipping it restores the hazard its consumers read. What holds it is the asserted `EXPECTED_ORDER` row, not a runtime bit.
 - **Mechanisms, not rows.** Ten modules in `hir_analyses/shared/`: `call_graph`, `callee_lists`, `div_facts`, `enumerated_calls`, `handle_flow`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`. A row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row.
 
 #### `pass/`

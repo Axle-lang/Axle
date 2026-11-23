@@ -31,7 +31,7 @@ use super::facts::OwnedStringFacts;
 /// flag leaks the buffer instead — a leak is safe, a dangling pointer
 /// is not, so the conservative direction is always to drop.
 fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut HashSet<u32>) {
-    for id in axle_hir::collect_local_reads(expr) {
+    for id in expr.local_reads() {
         if candidates.contains(&id.0) {
             out.insert(id.0);
         }
@@ -116,7 +116,7 @@ pub(super) fn disqualified_locals(
             // No inert-value table is in hand here, and `false` is the
             // conservative answer: every value is followed to what it reads.
             owns_nothing: &|_| false,
-            retains_arg: &|target, index| facts.arg_is_moved(target, index),
+            retains_arg: &|target, index| facts.moves_string_into_callee(target, index),
         },
     );
     struct Disqualifier<'a> {
@@ -202,20 +202,20 @@ pub(super) fn disqualified_locals(
             }
             // A write to a candidate local through any mutation form
             // disqualifies it from FFI-string ownership.
-            if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+            if let Some(LocalId(id)) = expr.written_local() {
                 if self.candidates.contains(&id) {
                     self.out.insert(id);
                 }
             }
             // A candidate read whose value escapes into a longer-lived location
             // is dropped — an aggregate field value, a non-body-local lvalue, or
-            // a move into the callee ([`OwnedStringFacts::arg_is_moved`]).
+            // a move into the callee ([`OwnedStringFacts::moves_string_into_callee`]).
             match &expr.kind {
                 HirExprKind::Call(call) => {
                     for (i, arg) in call.args.iter().enumerate() {
                         if let HirExprKind::Local(LocalId(id)) = arg.kind {
                             if self.candidates.contains(&id)
-                                && self.facts.arg_is_moved(&call.target, i)
+                                && self.facts.moves_string_into_callee(&call.target, i)
                             {
                                 self.out.insert(id);
                             }

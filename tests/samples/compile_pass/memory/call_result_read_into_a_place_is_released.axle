@@ -1,0 +1,83 @@
+// EXPECTED_EXIT: 0
+// A call result read through a field releases the result wherever the read
+// lands: added in place to a name, or stored into a field of a name. A struct
+// result that owns a buffer is released the same way.
+//
+// # What this locks
+//
+// `got += make(k).tag` and `h.tag = make(k).tag` evaluate `make(k)`, and
+// nothing in the statement names the result. The place each store writes is
+// reached without calling anything, so the call result is bound ahead of the
+// statement and released at its scope exit.
+// `makeSB(k).n` is the same read over a struct value whose buffer only the
+// struct's destructor releases, which a bound name gives it.
+//
+// Every element bumps a shared counter in its destructor: the counter must end
+// equal to the number of objects built, and the sums must come out exact.
+
+class Log {
+    pub n : i64 = 0;
+}
+
+class Tracked {
+    pub v : i64;
+    log : Shared<Log>;
+
+    constructor(v : i64, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Holder {
+    pub t : Tracked;
+    pub tag : i64;
+
+    constructor(n : i64, log : Shared<Log>) {
+        self.t = new Tracked(n, log);
+        self.tag = n;
+    }
+}
+
+struct SB {
+    pub xs : i64[];
+    pub n : i64;
+}
+
+@inline(never)
+fn make(n : i64, log : Shared<Log>) : Holder {
+    return new Holder(n, log);
+}
+
+@inline(never)
+fn makeSB(n : i64) : SB {
+    let mut xs : i64[] = new i64[n];
+    for (i of 0..n) {
+        xs[i] = i;
+    }
+    return SB { xs: xs, n: n };
+}
+
+@inline(never)
+fn run(log : Shared<Log>) : i64 {
+    let mut got : i64 = 0;
+    let mut h : Holder = new Holder(0, log);
+    for (i of 0..20) {
+        let k : i64 = i as i64 + 1;
+        got += make(k, log).tag;
+        h.tag = make(k, log).tag;
+        got = got + h.tag + makeSB(k).n;
+    }
+    return got;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let got : i64 = run(log);
+    // each round adds k three times: 3 * 210; 41 holders, one object each.
+    return ((got - 630) + (log.n - 41) * 1000) as i32;
+}

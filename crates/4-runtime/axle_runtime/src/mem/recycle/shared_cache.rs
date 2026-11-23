@@ -61,6 +61,7 @@
 use std::cell::UnsafeCell;
 
 use crate::block_cache::BlockCache;
+use crate::shared_block_trace::{trace_shared_block, untrace_shared_block};
 
 /// Payload alignment, read from `shared_obj::ALIGN` — the constant the
 /// allocation layout is built from — rather than restated, so the cache's
@@ -113,7 +114,9 @@ pub unsafe extern "C" fn axle_shared_cache_alloc(total: usize) -> *mut u8 {
     // SAFETY: single-mutator TLS, no re-entrancy (see module doc). The slot
     // carries no drop glue, so it is reachable at every point in a thread's
     // life, `teardown` included.
-    CACHE.with(|c| unsafe { (*c.get()).alloc(total) })
+    let base = CACHE.with(|c| unsafe { (*c.get()).alloc(total) });
+    trace_shared_block(base, total);
+    base
 }
 
 /// Return a `total`-byte block (its **base** pointer) to this thread's
@@ -127,6 +130,7 @@ pub unsafe extern "C" fn axle_shared_cache_alloc(total: usize) -> *mut u8 {
 /// referenced by anyone.
 #[no_mangle]
 pub unsafe extern "C" fn axle_shared_cache_free(base: *mut u8, total: usize) {
+    untrace_shared_block(base);
     // SAFETY: as on the allocation side.
     CACHE.with(|c| unsafe { (*c.get()).free(base, total) });
 }

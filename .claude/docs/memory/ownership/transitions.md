@@ -97,20 +97,76 @@ the shared payload alignment, is refused with **E0766** as well.
 ## Ownership-flow handling
 
 The flow lattice (`hir_checks::ownership::flow`) walks both variants in its
-expression pass. No dedicated code exists for a class payload. A misuse surfaces
-through the `own`-flow codes E0501, E0504, E0505 and E0506. The array refusals
-above carry E0766, raised before either variant is built.
+expression pass. A misuse surfaces through the `own`-flow codes E0501, E0505 and
+E0506, and a `share` of a value the function does not own whole, or an
+`unshare` of a reference it does not hold, is **E0521** (below). The array refusals above carry E0766, raised before either variant is
+built.
 
 | Variant | Effect on the operand |
 |---|---|
-| `ShareOwned`, `share x` | Walked as a read, then the binding becomes `Consumed`. `ReleasedElsewhere::consumed_by_transition` withholds it from `drop_insertion`'s release ledger, so no scope-exit cleanup is filed against it, including the strong-count decrement that a plain move would have left in place. A later read on the same path is **E0501**. |
-| `TryUnwrapShared`, `unshare s` | Walked as a read, then **`Consumed`**. The speculative decrement is the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
+| `ShareOwned`, `share x` | Walked as a read, then the binding becomes `Consumed`. `ReleasedElsewhere::consumed_by_transition` withholds it from `drop_insertion`'s release ledger, so no scope-exit cleanup is filed against it, including the strong-count decrement that a plain move would have left in place. A `share` on some paths only is a door like a move: the owned binding carries a drop flag set at the operand, and the scope exit releases it on the paths that skipped the `share` ([`drop-flags.md`](../../sema/transforms/drop-insertion/drop-flags.md#the-doors)). The kernel states it `DepartureKind::IntoCount`. A later read on the same path is **E0501**. |
+| `TryUnwrapShared`, `unshare s` | Walked as a read, then **`Consumed`** when the function holds the reference ([below](#the-right-to-unshare)). The speculative decrement is the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
 Both transitions consume their operand. `hir_passes::drop_insertion` collects
 every transition operand and excludes it from scope-exit cleanup. The
 transition lowering reclaims the storage itself, so the binding is released
 exactly once. Whether the value was unique or shared is decided at run time by
 the strong-count check below.
+
+### The right to share
+
+`share x` frees `x`'s block and hands a copy to the counted handle. That is one
+release only when nothing else releases `x`, so the function must own `x` whole.
+`hir_checks::ownership::flow::transition_right` asks it of every value the operand can be, a branch of
+`share (c ? a : b)` included, before the binding is consumed:
+
+| Operand | Verdict | Why |
+|---|---|---|
+| a fresh value, an owned local, an `own` parameter, `self` under `own self` | consumed | the function is its only releaser |
+| a parameter it only borrows (`n : T`, `mut n : T`), `self` under `self` / `mut self` | **E0521** | the caller still releases it |
+| a local naming such a parameter's storage (`let c = n;`) | **E0521** | renaming a borrow does not make an owner |
+| a local held inside another binding (`let c = o.child;`) | **E0521** | `o`'s teardown still releases it |
+| a field read (`o.child`), an element read (`xs[0]`) | **E0521** | the object or the array still releases it |
+
+The parameter test is `Tracker::lent_param`, the same one `drop p` reads for
+E0514: releasing a lent object and sharing it are the same second release. A
+local is tied to what holds it through `Dependents::owners_of` and
+`Dependents::holder_of`, the flow-sensitive edges the `drop` side already keeps.
+
+A refused operand stays in its state, so a read after it is not a second
+diagnostic. The fix is a word the language already has: `own n : T`, `own self`,
+or `share new …` for an object counted from the start.
+
+Which way it errs: a part reached through `self`, a loop variable or a call
+whose result names nothing states no edge, and a global, a path or a tuple slot
+is not asked. Those are accepted, a missed diagnostic rather than a refused
+program.
+
+### The right to unshare
+
+`unshare s` releases the reference `s` holds: its decrement is that release,
+on the recovering branch and the contended one alike. That is one release only
+when `s` holds a reference of its own. The same door,
+`TransitionRight::for_unshare`, asks it of every value the operand can be:
+
+| Operand | Verdict | Why |
+|---|---|---|
+| a fresh handle (`unshare make()`), a `Shared<T>` local | consumed | the copy or the call that bound it raised a count of its own |
+| a parameter (`s : Shared<T>`, `mut s`, `own s`, `s : Shared<T> \| null`) | **E0521** | it holds its caller's reference, which the caller releases at its scope exit |
+| a field read (`h.s`, `self.s`), an element read (`xs[0]`) | **E0521** | the object or the array releases that reference at teardown |
+
+`own` does not exempt a parameter. On a counted handle `own` co-owns: no
+reference leaves the caller, whose handle stays live (`Keep::declared`), and
+the callee's count operations are only the ones `refcount_balance` adds where it
+retains the handle. An accepted `unshare` of the parameter would drop the
+caller's count once more than it was raised: the runtime aborts on the
+underflow, or frees the object under a live holder.
+
+The fix needs no new word. The handle is unshared where the reference is held,
+in the caller, or copied into a local first, whose `unshare` answers null for as
+long as the parameter's caller, the object or the array still holds a reference.
+A refused operand stays in its state, as for `share`. A `self` is never a
+`Shared<T>` (E0039), so the receiver row has no `unshare` counterpart.
 
 ## Codegen — emitted
 
@@ -209,12 +265,45 @@ teardown releases it.
   release would be suppressed and the buffer would leak.
 - All four tiers answer alike. The question is what the constructor does with
   the argument, not where the object it builds lives.
+- A retained argument is a **door**
+  ([`drop-flags.md`](../../sema/transforms/drop-insertion/drop-flags.md#the-doors)), and so
+  is the field store a spliced constructor leaves: a local parked in an object on some
+  paths only carries a drop flag, set at the argument, and is released by its scope on the
+  others. A door into an object bound under a rebound local moves nothing, and refuses
+  the name a flag rather than set one there.
 - An argument the constructor only **reads** is lent, as to a function: a
   temporary handed there (`new Holder(new Tag())`, `new Holder(make())`) has no
   other name, so `own_arg_temps` binds it and `drop_insertion` releases it at
   the caller's scope exit. The same question settles both halves, asked of the
   resolved constructor: `allocation_ctor_args(..).retains()` names the argument
   the object keeps, and an `own` parameter counts as kept.
+- The **receiver of a field read** is the same position: `make().surface`
+  runs `make()` first and nothing names the object, so `own_arg_temps` binds
+  it and the read becomes a view into the bound name, released at the scope
+  exit with everything it owns. A `Shared` receiver is a payload view over the
+  handle, and the handle is what is bound.
+- The **value of a store** is walked the
+  same way when its place is reached without acting: a name
+  (`n = n + make().size`, `n += make().size` unless `n`'s address is taken), or
+  a field or an element of a name at an inert index (`h.tag = make().tag`). A
+  store through a pointer, or into a place a call or a non-trivial index
+  computes, is not: the place is evaluated first.
+- A **struct value that owns storage**, returned by a call and read through a
+  field (`makeSB(k).n`), is bound like an object: its release is the struct's
+  destructor, which only a name can be filed against. Handed to a constructor
+  it is the object's, and is not bound.
+- A **cast of a name** is the name's: `h as Holder`, the non-null view of a
+  nullable `h` read inside `if (h != null)`, is not bound, since a second
+  binding would file a second release beside `h`'s own. A cast of an unbound
+  call result (`make() as T | null`) owes the release like the call itself,
+  and so does a `T | null` call result over an owning `T`.
+- A call result that is a **view of one of the call's arguments** (an accessor
+  returning a field) is not named: `OwnershipFacts::result_names_an_argument`,
+  the result-alias door the release side reads, says its storage may be the
+  argument's, which already has an owner. A callee no stamp narrowed (a native
+  declared as returning a receiver field, a function value) answers that it
+  may: a leak at worst. A strong `Shared` result is the
+  exception, since a getter hands back a count of its own.
 - A strong-counted argument is **co-owned, not moved**. The field store raises a
   `RefcountInc`, and the source keeps its own scope-exit decrement, balanced
   against the teardown's. This is the same exclusion that an `EnumCtor` payload
@@ -273,7 +362,15 @@ A value read out of a **field**, not held in a binding (`new Wrapper(h.buf)`),
 is charged to that **field**, not to the root binding. The object it left still
 releases the field at its own teardown. A field still charged at the end of its
 block, loop turn, `return` or function body is refused as **E0502**, so the
-program is not accepted as a double free. An **element** is not charged. A
+program is not accepted as a double free.
+
+A local bound from a field (`let c = h.buf;`) is a second name for it, read off
+`flow/field_aliases.rs`. Handing `c` on charges `c` and the field both, so the
+two spellings of one transfer draw the one E0502. A local written more than once,
+or bound from a field the function stores into after binding it, names no single
+field and charges only itself.
+
+An **element** is not charged. A
 per-slot teardown is emitted only when nothing outside the binding can reach
 the objects its slots hold, so `dst[0] = src[0]` abandons the object rather
 than releasing it twice.
@@ -291,8 +388,8 @@ than releasing it twice.
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md): the 16-byte
   refcount header.
 - [`../../errors/catalogue.md`](../../errors/catalogue.md): the live ownership-flow
-  codes (E0501, E0502, E0504, E0505, E0506) and the reserved E0503 and
-  E0507, which hold ids so the live set reads as a range.
+  codes (E0501, E0502, E0504, E0505, E0506), the `share` / `unshare` refusal E0521, and the
+  reserved E0503 and E0507, which hold ids so the live set reads as a range.
 
 ## Limits / Uncabled
 
@@ -302,6 +399,7 @@ than releasing it twice.
 | `share` and `unshare` of a non-class payload | Refused by `shared_transition_non_class`. | The same array-aware copy as above. |
 | An owned `string` field that the caller's value is parked in | The store reads as `Retained`, so no diagnostic reports that the caller must not keep it. A missing diagnostic, never a wrong one. | A per-field ownership fact read by `Keep::of_stored_type`. |
 | Field charges deeper than the chain bound, and fields reached through an array element | Not charged, so no E0502 is raised for them. | `MAX_FIELD_CHAIN` and `field_chain.rs`. |
+| An enum with an owning payload, read out of a field and handed to an `own` constructor parameter that `ctor_inline` splices (`let c = h.s; new Other(c)`), or stored into a field by hand (`o.t = h.s`) | The spliced store is all the walk sees, and `Keep::of_stored_type` reads an owning enum as `Retained`, a copy, so neither the local nor the field is charged and no E0502 is raised. The unspliced `new Other(h.s)` reads the constructor's declared `own` and is refused. | One verdict for both drivers: the store door reading what the splice erased, or `ctor_inline` leaving such a constructor unspliced. |
 
 ## Uncabled / Unwired
 

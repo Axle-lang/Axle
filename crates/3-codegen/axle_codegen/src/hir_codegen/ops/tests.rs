@@ -11,9 +11,9 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    AccessBytes, ArithExactness, ArithOp, BitOp, BoundsCheckPolicy, CmpOp, DivFacts, DivGuard,
-    FpMode, HirExpr, HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram,
-    HirStmt, HirStmtKind, HirType, IndexSignedness, Interval, ParamAbiAttrs, ParamId, ProvenRange,
+    AccessBytes, ArithExactness, ArithOp, BitOp, CmpOp, DivFacts, DivGuard, FpMode, HirExpr,
+    HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, IndexSignedness, Interval, ParamAbiAttrs, ParamId, ProvenRange,
     ScalarSignedness, SlotClass, Stamped, UnaryOp,
 };
 
@@ -152,6 +152,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -213,6 +214,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -285,7 +287,7 @@ fn unary_logical_not_over_bool_index_verifies() {
             )),
             idx: Box::new(int_lit(0)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -314,6 +316,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -802,6 +805,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -887,6 +891,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -1085,6 +1090,7 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -1624,7 +1630,7 @@ fn test_logical_not_over_bool_element_compares_the_stored_byte() {
                 HirExprKind::IntLiteral(0),
             )),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),

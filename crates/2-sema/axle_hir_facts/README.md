@@ -117,6 +117,14 @@ that calls one, can be vouched for, which is what an `async fn` body refuses
 (`frame_reach`, answering `FrameReach::UnnameableTarget` or `UnnameableFrame`
 beside `Clean` / `Suspends`; `frame_reaches_unnameable` asks it of one body).
 
+`writes` is the second fact over the graph: `summarise` labels each function
+with what a call to it may write in its caller's memory (`CalleeWrites`:
+nothing, scalar stores into named field slots, or anything), seeds every
+unpinned node explicitly — a body's own stores by their `StoreShape`, `Anything` for a body
+that is not a source body, uses the arena or holds an unresolved site — and
+joins the labels up the caller edges. A function `purity` proves to write and
+free nothing is pinned: it keeps the bottom its purity proof gives it.
+
 ### `cfg/` — control flow inside one body
 
 `descent::descend` is the single HIR body → control-flow-graph descent, generic
@@ -140,15 +148,16 @@ Four questions that look like syntax and are not.
   deliberately does **not** strip a projection (`obj.f`, `arr[i]`), which names a
   place *inside* a container. Two spellings that collide here are one
   allocation.
-- `root::root_binding_of_expr` / `_of_lvalue` walk a chain of projections and
+- `HirExpr::root_binding` / `HirLValue::root_binding` (in `axle_hir`, beside the
+  `HirExpr::place_steps` walk they fold) follow a chain of projections and
   indirections down to the `Local` or `Param` that backs them, so a mutation or
   an address-take is attributed to the slot it actually reaches.
 - `index::classify` says how an index expression moves relative to a loop's
   induction variable — fixed, affine, or unpredictable. The third is the access
   whose serial `index → load → store` dependence an unroll factor exists to
   overlap.
-- `counts::trusted_buf_counts` projects `HirLocal::static_buf_count` over the
-  locals `axle_hir::collect_binding_writes` does not report — the bindings a
+- `counts::BufferCounts::trusted` projects `HirLocal::static_buf_count` over the
+  locals `HirBlock::binding_writes` does not report — the bindings a
   body never re-binds, whose count therefore still names the buffer they hold.
   The analysis that clears the field runs after every transform, so a transform
   proving a range against a count reads this map instead of the field.
@@ -160,7 +169,7 @@ receiver, with the `(root, field)` key a place is addressed by.
 
 The "which locals does a body re-bind" walk itself derives no place and needs
 nothing above the HIR, so it lives below this crate, once, as
-`axle_hir::collect_binding_writes` — riding `HirVisit` and its exhaustive
+`HirBlock::binding_writes` — riding `HirVisit` and its exhaustive
 `write` enumeration.
 
 ### `ownership/` — who owns a value, who keeps it, who may release it
@@ -183,8 +192,9 @@ The densest group, and the one where a second opinion is most expensive.
 - `param::capture::captured_params` is the one parameter escape/capture walk,
   read by the refcount convention and by the `readonly` / `writeonly` /
   `nocapture` ABI stamp, so an attribute cannot claim what the convention
-  denies. `CapturePolicy` names the two positions a consumer may relax, each a
-  proof obligation on the consumer that takes it.
+  denies. `CapturePolicy` names the three positions a consumer may relax (a call
+  argument, a re-bind, a `super(…)` receiver), each a proof obligation on the
+  consumer that takes it.
 - `escape::classify_escape` says which store targets place a value where it can
   outlive the frame, and `for_each_value_out` says which sub-expressions a
   control-flow form yields as its value.

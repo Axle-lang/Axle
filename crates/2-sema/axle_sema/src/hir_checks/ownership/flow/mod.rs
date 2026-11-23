@@ -39,8 +39,13 @@
 //!   a later read merges into `MaybeConsumed`.
 //! - **E0506** — use after `drop x`, or a `drop x` that does not cover every
 //!   path that leaves `x`.
+//! - **E0521** — `share x` of a value the function does not own whole: a
+//!   borrowed parameter, a local naming its storage or held inside another
+//!   binding, a field or an element; and `unshare s` of a reference the
+//!   function does not hold: a parameter, a field or an element
+//!   ([`transition_right`]).
 //!
-//! E0280 is an alias of E0501.
+//! E0280 is retired; no path here mints it and its code is not reused.
 //!
 //! E0507 (free in an unreachable branch) needs full reachability analysis,
 //! which this walk does not perform.
@@ -61,9 +66,12 @@
 //! field read out of a binding is keyed by), [`field_aliases`] (locals that name
 //! a field's storage), [`element_views`] (loop variables that view a container's
 //! element), [`dependents`] (the names that read storage another name
-//! releases) and [`explicit_drops`] (bindings released by hand with `drop`).
+//! releases), [`explicit_drops`] (bindings released by hand with `drop`) and
+//! [`transition_right`] (whether the function holds the release a `share` or
+//! an `unshare` hands over).
 
 mod binders;
+mod binding_state;
 mod dependents;
 mod diagnostics;
 mod element_views;
@@ -73,13 +81,16 @@ mod field_chain;
 mod state;
 mod tracker;
 mod transfers;
+mod transition_right;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::{HirFunction, HirProgram, LocalId, ParamId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::result_sources::ResultSources;
+
+use axle_sema_kernel::dataflow::loop_jumps::LoopJumps;
 
 use crate::error::SemanticError;
 
@@ -95,10 +106,10 @@ pub(super) fn check_function(
     errors: &mut Vec<SemanticError>,
 ) {
     // Build (id → name) maps for nicer diagnostics.
-    let local_names: HashMap<u32, String> =
-        f.locals.iter().map(|l| (l.id.0, l.name.clone())).collect();
-    let param_names: HashMap<u32, String> =
-        f.params.iter().map(|p| (p.id.0, p.name.clone())).collect();
+    let local_names: HashMap<LocalId, String> =
+        f.locals.iter().map(|l| (l.id, l.name.clone())).collect();
+    let param_names: HashMap<ParamId, String> =
+        f.params.iter().map(|p| (p.id, p.name.clone())).collect();
 
     let mut state = state::State::default();
     state::seed_params(&f.params, &mut state);
@@ -113,6 +124,7 @@ pub(super) fn check_function(
         errors,
         deferred_frames: Vec::new(),
         raise_scopes: Vec::new(),
+        loop_jumps: LoopJumps::default(),
         reported_charges: Vec::new(),
         scrutinee_owned_binders: binders::ScrutineeOwnedBinders::collect(
             program, &f.body, &f.locals,
@@ -123,6 +135,7 @@ pub(super) fn check_function(
         reported_partial_drops: HashSet::new(),
         sources,
         owning_bindings: dependents::owning_bindings(program, f),
+        receiver: f.receiver_param(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);

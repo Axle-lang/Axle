@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// `xs[i]` under `for (i of 0..xs.length)` needs no guard while `xs` stays the
+// array the loop counts over. The body rebinds `xs` to a one-element array, so
+// the end is read once, at entry, and `i` keeps counting to five. On the second
+// turn `xs[1]` reads past the end of `ys`: the access must keep its guard and
+// trap, not read whatever follows the shorter buffer.
+fn main() : i32 {
+    let mut xs : i32[] = [1, 2, 3, 4, 5];
+    let ys : i32[] = [9];
+    let mut s : i32 = 0;
+    for (i of 0..xs.length) {
+        s = s + xs[i];
+        xs = ys;
+    }
+    return s;
+}

@@ -6,9 +6,10 @@
 // holds the buffer the exception freed with itself, and the allocations that
 // follow hand the bytes back out under it.
 //
-// The release happens inside the runtime and is invisible to `--alloc-stats`,
-// so this sample is a correctness guard, not a tally. The copy itself is
-// asserted by `exception_message_view_escape_ir`.
+// The copy is read back through `??`, a view of the buffer the ownership proof
+// does not follow, so nothing releases it and `--alloc-stats` sees the
+// allocation unreleased: this sample is a correctness guard, not a tally. The
+// copy itself is asserted by `exception_message_view_escape_ir`.
 //
 // exit codes:
 //  1 — the message kept in the nullable changed after the handler ended

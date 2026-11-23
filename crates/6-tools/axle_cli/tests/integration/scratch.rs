@@ -12,10 +12,13 @@
 //! (Ctrl-C, IDE stop) still leaves the file; the per-run unique filenames
 //! its owners build keep such an orphan from blocking the next link.
 //!
-//! Entry: [`ScratchExe::new`] (adopt a path) / [`ScratchExe::path`].
+//! Entry: [`ScratchExe::new`] (adopt a path) / [`ScratchExe::path`], and
+//! [`unique_nonce`] for the per-run part of a scratch name.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A compiled test executable that deletes itself when dropped.
 pub(crate) struct ScratchExe {
@@ -48,4 +51,19 @@ impl Drop for ScratchExe {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
     }
+}
+
+/// Joined to the clock in a scratch name: two tests of one process can read the
+/// same nanosecond, and would then write and read each other's file.
+static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// A suffix no other scratch name of this run carries: the clock in
+/// nanoseconds, then a per-process sequence number.
+pub(crate) fn unique_nonce() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos}_{sequence}")
 }

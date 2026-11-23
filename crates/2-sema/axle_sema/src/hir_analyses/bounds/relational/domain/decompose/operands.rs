@@ -6,7 +6,9 @@
 //! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
 //! dispatches over all expression kinds, so none can hide a new one.
 
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, ParamId};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, ParamId, RootBinding};
+
+use axle_sema_kernel::relational::Extremum;
 
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
@@ -20,7 +22,7 @@ pub(crate) fn operand_affine(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term
     if let Some(t) = bare_term(e, recv) {
         return Some((t, 0));
     }
-    match &peel_widening_int_cast(e).kind {
+    match &e.peel_widening_int_casts().kind {
         HirExprKind::IntLiteral(k) => Some((Term::Zero, *k)),
         HirExprKind::ArithBinary(b) => match b.op {
             ArithOp::Add => {
@@ -96,15 +98,6 @@ pub(crate) fn quotient_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Te
     }
 }
 
-/// Which extremum a selection computes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Selection {
-    /// Below both operands.
-    Min,
-    /// Above both operands.
-    Max,
-}
-
 /// A ternary that selects an extremum **of its own comparison's operands**,
 /// as `(then_arm, else_arm, which)`.
 ///
@@ -126,7 +119,7 @@ pub(crate) enum Selection {
 pub(crate) fn selection_operands(
     e: &HirExpr,
     recv: Option<ParamId>,
-) -> Option<(&HirExpr, &HirExpr, Selection)> {
+) -> Option<(&HirExpr, &HirExpr, Extremum)> {
     let HirExprKind::Ternary(c) = &e.kind else {
         return None;
     };
@@ -141,10 +134,10 @@ pub(crate) fn selection_operands(
     // other one. Anything else (an unrelated condition, a mismatched pair, an
     // equality test) names no extremum.
     let kind = match (cmp.op, then_is_lhs, then_is_rhs) {
-        (CmpOp::Less | CmpOp::LessEq, true, _) => Selection::Min,
-        (CmpOp::Less | CmpOp::LessEq, _, true) => Selection::Max,
-        (CmpOp::Greater | CmpOp::GreaterEq, true, _) => Selection::Max,
-        (CmpOp::Greater | CmpOp::GreaterEq, _, true) => Selection::Min,
+        (CmpOp::Less | CmpOp::LessEq, true, _) => Extremum::Min,
+        (CmpOp::Less | CmpOp::LessEq, _, true) => Extremum::Max,
+        (CmpOp::Greater | CmpOp::GreaterEq, true, _) => Extremum::Max,
+        (CmpOp::Greater | CmpOp::GreaterEq, _, true) => Extremum::Min,
         _ => return None,
     };
     Some((&c.then_expr, &c.else_expr, kind))
@@ -175,7 +168,7 @@ fn same_operand(a: &HirExpr, b: &HirExpr, recv: Option<ParamId>) -> bool {
 /// reason.
 pub(crate) fn product_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128, i128)> {
     // `X + c` / `c + X`, where `X` is the scaled part. A bare scale is `c = 0`.
-    if let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(e).kind {
+    if let HirExprKind::ArithBinary(b) = &e.peel_widening_int_casts().kind {
         if matches!(b.op, ArithOp::Add) {
             if let (Some((t, k)), Some(c)) = (scaled_term(&b.lhs, recv), int_lit(&b.rhs)) {
                 return (c >= 0).then_some((t, k, c));
@@ -191,7 +184,7 @@ pub(crate) fn product_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
 
 /// `base * k` / `k * base` / `base << s`, as `(base, k)` with `k >= 1`.
 fn scaled_term(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
-    match &peel_widening_int_cast(e).kind {
+    match &e.peel_widening_int_casts().kind {
         HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Mul) => {
             if let (Some(t), Some(k)) = (bare_term(&b.lhs, recv), int_lit(&b.rhs)) {
                 return (k >= 1).then_some((t, k));
@@ -214,40 +207,15 @@ fn scaled_term(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
 
 /// A bare tracked term — a binding, `self.field`, or a `.length`, with no
 /// offset. Not a literal (which is `(Zero, k)` via [`operand_affine`]).
-/// Peel **value-preserving** integer casts (target width >= source width) off
-/// `e`, so a relation stated across one is still seen.
-///
-/// Every integer type here is signed, so a widening or same-width cast leaves
-/// both the value and its ordering untouched: `i < (n as i64)` relates exactly
-/// the terms `i` and `n`. A *narrowing* cast can wrap to a different — even
-/// negative — value, changing the comparison, so it is left in place and the
-/// caller simply fails to recognise the operand. That direction is the safe one:
-/// an unrecognised operand drops a fact, and a dropped fact only keeps a check.
-///
-/// Not peeling at all was a silent hole rather than a conservative choice: every
-/// container guard is written `(index as i64) >= self.len`, so the relation
-/// between the index and the length was never recorded — indistinguishable, from
-/// the outside, from a relation that failed to prove.
-pub(crate) fn peel_widening_int_cast(e: &HirExpr) -> &HirExpr {
-    let HirExprKind::Cast(c) = &e.kind else {
-        return e;
-    };
-    // `fits_in`, not `outer >= inner`: `u64 as i64` is a cast between two
-    // 64-bit types that changes the value of everything above `i64::MAX`, so
-    // a width comparison would peel a cast that does not preserve the term.
-    match (e.ty.int_kind(), c.expr.ty.int_kind()) {
-        (Some(outer), Some(inner)) if inner.fits_in(outer) => peel_widening_int_cast(&c.expr),
-        _ => e,
-    }
-}
-
 fn bare_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
-    match &peel_widening_int_cast(e).kind {
-        HirExprKind::Local(id) => Some(Term::Local(id.0)),
-        HirExprKind::Param(id) => Some(Term::Param(id.0)),
+    let peeled = e.peel_widening_int_casts();
+    if let Some(binding) = RootBinding::named_by(peeled) {
+        return Some(Term::from(binding));
+    }
+    match &peeled.kind {
         HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::Field(f.index)),
         // A field of an arbitrary bare place (`arr.count`) — the place-rooted term.
-        HirExprKind::Field(f) => place_of(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
+        HirExprKind::Field(f) => Place::named_by(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
         HirExprKind::ArrayLen(l) => len_term_of(&l.receiver, recv),
         _ => None,
     }
@@ -315,8 +283,10 @@ pub(crate) fn len_term_of(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
         HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::FieldLen(f.index)),
         // A buffer field of an arbitrary bare place (`arr.data`) — its length is
         // the place-rooted `PlaceFieldLen`, so `arr.data[i]` becomes trackable.
-        HirExprKind::Field(f) => place_of(&f.receiver).map(|p| Term::PlaceFieldLen(p, f.index)),
-        _ => place_of(e).map(Term::Len),
+        HirExprKind::Field(f) => {
+            Place::named_by(&f.receiver).map(|p| Term::PlaceFieldLen(p, f.index))
+        }
+        _ => Place::named_by(e).map(Term::Len),
     }
 }
 
@@ -325,7 +295,7 @@ pub(crate) fn len_term_of(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
 const SHIFT_LIMIT: i128 = 63;
 
 /// The integer literal value of `e`, if it is one.
-fn int_lit(e: &HirExpr) -> Option<i128> {
+pub(crate) fn int_lit(e: &HirExpr) -> Option<i128> {
     match &e.kind {
         HirExprKind::IntLiteral(k) => Some(*k),
         _ => None,
@@ -338,16 +308,6 @@ fn int_lit(e: &HirExpr) -> Option<i128> {
 pub(crate) fn operand_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
     match operand_affine(e, recv) {
         Some((t, 0)) => Some(t),
-        _ => None,
-    }
-}
-
-/// The bare binding an array-length receiver names, or `None` for a field /
-/// call / index receiver (whose length key would not be coarse-stable).
-pub(crate) fn place_of(e: &HirExpr) -> Option<Place> {
-    match &e.kind {
-        HirExprKind::Local(id) => Some(Place::Local(id.0)),
-        HirExprKind::Param(id) => Some(Place::Param(id.0)),
         _ => None,
     }
 }

@@ -16,12 +16,15 @@
 //!   written once per class and cannot know that one instance's field was
 //!   released by hand; the slot is where that fact can live.
 
+use std::mem;
+
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
-    NodeBuilder,
+    AccessBytes, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirTryCatchStmt, LocalId, NodeBuilder,
 };
 
+use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     projection_field_key, PlaceRoot,
@@ -61,24 +64,84 @@ impl Walker<'_> {
             Some(stmt) => stmt,
             None => self.operand_release(ptr, span),
         };
-        self.retract_scope_release_of(ptr_local);
+        // From here on the backing a hand-written `drop local` released is spoken
+        // for, unless a drop flag answers which path ran it.
+        match ptr_local.and_then(|local| self.flag_of(local)) {
+            Some(flag) => out.push(self.departure_mark(flag, span)),
+            None => {
+                if let Some(local) = ptr_local {
+                    self.withdraw_release(local, Withheld::ReleasedByHand);
+                }
+            }
+        }
         out.push(release);
         out.extend(clear);
     }
 
-    /// From here on the backing a hand-written `drop local` released is spoken
-    /// for: the scope-exit release of the binding — and of every name merged
-    /// onto its storage — is taken off the stack, so the exits this `drop` does
-    /// not dominate keep theirs and the ones it does run it once.
-    fn retract_scope_release_of(&mut self, local: Option<LocalId>) {
-        let Some(local) = local else {
+    /// The body of a `defer`, with each `drop local` written directly in it
+    /// lowered here, where the `defer` registers.
+    ///
+    /// From that point every exit of the frame runs the body, so the drop
+    /// takes effect there for the exit chain: the local's own scope release
+    /// is withdrawn (or its flag set) exactly as a `drop` written at that
+    /// statement would do, and an exit taken before the `defer` still
+    /// releases the local. A drop nested deeper in the body runs on some
+    /// exits only; the pre-walk withholds its local outright
+    /// (`ReleasedElsewhere::freed_by_deferred_body`) and it is left as written.
+    pub(in super::super) fn lower_deferred_drops(&mut self, body: HirStmt) -> HirStmt {
+        let span = body.span;
+        match body.kind {
+            HirStmtKind::Free(ptr) if ptr.peel_to_local().is_some() => {
+                let mut out = Vec::new();
+                self.free_stmt(ptr, span, &mut out);
+                HirStmt::new(HirStmtKind::Block(HirBlock::new(out, span)), span)
+            }
+            HirStmtKind::Block(mut block) => {
+                for stmt in mem::take(&mut block.stmts) {
+                    match stmt.kind {
+                        HirStmtKind::Free(ptr) if ptr.peel_to_local().is_some() => {
+                            self.free_stmt(ptr, stmt.span, &mut block.stmts);
+                        }
+                        kind => block.stmts.push(HirStmt::new(kind, stmt.span)),
+                    }
+                }
+                HirStmt::new(HirStmtKind::Block(block), span)
+            }
+            kind => HirStmt::new(kind, span),
+        }
+    }
+
+    /// Settle, ahead of a `try`, each `drop local` written directly in its
+    /// `finally` whose local the pre-walk left to this walk.
+    ///
+    /// The `finally` runs on every way out of the `try`, after the exit chain
+    /// of a `return` inside it, so the local's scope release must be gone
+    /// before the `try` body is walked: withdrawn, or its flag set. An exit
+    /// taken before the `try` still releases the local. The drop itself is
+    /// lowered where the walk meets it, inside the `finally`.
+    pub(in super::super) fn settle_finally_drops(
+        &mut self,
+        tc: &HirTryCatchStmt,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let Some(finally_block) = &tc.finally_block else {
             return;
         };
-        let displaced = self
-            .releases
-            .withhold(Backed::Local(local), Withheld::ReleasedByHand);
-        self.honour(displaced);
-        self.drop_scope_entry(local);
+        let dropped = finally_block
+            .stmts
+            .iter()
+            .filter_map(|stmt| stmt.kind.dropped_by_hand())
+            .filter_map(HirExpr::peel_to_local);
+        let unsettled: Vec<LocalId> = dropped
+            .filter(|local| !self.releases.is_withheld(&Backed::Local(*local)))
+            .collect();
+        for local in unsettled {
+            match self.flag_of(local) {
+                Some(flag) => out.push(self.flag_assignment(flag, FlagState::Set, span)),
+                None => self.withdraw_release(local, Withheld::ReleasedByHand),
+            }
+        }
     }
 
     /// The scope-exit statement for the local `ptr` names, when it is a type a
@@ -119,7 +182,11 @@ impl Walker<'_> {
     /// for the siblings and makes a second release of the same slot a no-op
     /// (a null operand is released under a guard). Only a slot that can be
     /// spelled twice is emptied (`HirIndexExpr::names_a_stable_slot`).
-    fn clear_freed_slot(&mut self, ptr: &HirExpr, span: Span) -> Option<HirStmt> {
+    pub(in super::super) fn clear_freed_slot(
+        &mut self,
+        ptr: &HirExpr,
+        span: Span,
+    ) -> Option<HirStmt> {
         let HirExprKind::Index(slot) = &ptr.kind else {
             return None;
         };

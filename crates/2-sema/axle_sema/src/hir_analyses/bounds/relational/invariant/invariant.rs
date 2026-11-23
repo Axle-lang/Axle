@@ -119,7 +119,11 @@ pub(crate) fn class_invariants(
         program,
         calls: EnumeratedCalls::build(program),
         writes: FieldWrites::build(program),
-        tables: SolveTables { helpers, table },
+        tables: SolveTables {
+            program,
+            helpers,
+            table,
+        },
     };
     let mut templates = TemplateInstances::of(program);
     let mut invariants = HashMap::new();

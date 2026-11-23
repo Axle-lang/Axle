@@ -13,14 +13,16 @@
 use axle_hir::{HirExpr, HirExprKind, HirVariableDecl, TypeId};
 
 use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::decision::heap_site::HeapSite;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
 /// The tier a branch's objects live in, as far as one release can serve them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum BranchOwnership {
-    /// Every object is on the heap and confined to this scope: released by
-    /// type, destructor then free.
-    Heap,
+    /// Every object is on the heap and this frame's to release, at `exits`:
+    /// released by type, destructor then free.
+    Heap { exits: ExitPaths },
     /// Every object is a stack object of one class: only its destructor runs,
     /// the frame reclaims the bytes.
     Stack(TypeId),
@@ -33,7 +35,7 @@ pub(in super::super) enum BranchOwnership {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ArmStorage {
     Nothing,
-    Heap,
+    Heap(ExitPaths),
     Stack(TypeId),
     Foreign,
 }
@@ -41,13 +43,24 @@ enum ArmStorage {
 impl ArmStorage {
     /// What two arms together yield: the meet, where `Foreign` absorbs and
     /// differing tiers cannot share one release.
+    ///
+    /// Heap arms owed at different exits share the narrower set when one is
+    /// every exit and the other the normal ones: skipping the release on a
+    /// raise leaks the arm owed there, and never frees one a task still reads.
     fn with(self, other: Self) -> Self {
         match (self, other) {
             (Self::Nothing, kept) | (kept, Self::Nothing) => kept,
-            (Self::Heap, Self::Heap) => Self::Heap,
+            (Self::Heap(a), Self::Heap(b)) => match (a, b) {
+                _ if a == b => Self::Heap(a),
+                (ExitPaths::EveryExit, ExitPaths::NormalExitsOnly)
+                | (ExitPaths::NormalExitsOnly, ExitPaths::EveryExit) => {
+                    Self::Heap(ExitPaths::NormalExitsOnly)
+                }
+                _ => Self::Foreign,
+            },
             (Self::Stack(a), Self::Stack(b)) if a == b => Self::Stack(a),
-            (Self::Heap, Self::Stack(_))
-            | (Self::Stack(_), Self::Heap)
+            (Self::Heap(_), Self::Stack(_))
+            | (Self::Stack(_), Self::Heap(_))
             | (Self::Stack(_), Self::Stack(_))
             | (Self::Foreign, _)
             | (_, Self::Foreign) => Self::Foreign,
@@ -64,22 +77,27 @@ impl Walker<'_> {
             .map(|arm| self.arm_storage(arm))
             .fold(ArmStorage::Nothing, ArmStorage::with);
         match storage {
-            ArmStorage::Heap => BranchOwnership::Heap,
+            ArmStorage::Heap(exits) => BranchOwnership::Heap { exits },
             ArmStorage::Stack(class) => BranchOwnership::Stack(class),
             ArmStorage::Nothing | ArmStorage::Foreign => BranchOwnership::Unowned,
         }
     }
 
-    /// The release `decl` owes for a branching initialiser, or `None` when it
-    /// owes none or the initialiser is not a branch.
-    pub(super) fn branch_release_plan(&self, decl: &HirVariableDecl) -> Option<ReleasePlan> {
+    /// The release `decl` owes for a branching initialiser and the exits it
+    /// runs at, or `None` when it owes none or the initialiser is not a branch.
+    pub(super) fn branch_release_plan(
+        &self,
+        decl: &HirVariableDecl,
+    ) -> Option<(ReleasePlan, ExitPaths)> {
         let init = decl.init.as_ref()?.peel_casts();
         if !init.is_branching_value() || self.owned_object_drop(&decl.ty).is_none() {
             return None;
         }
         match self.branch_ownership(init) {
-            BranchOwnership::Heap => Some(ReleasePlan::ByType),
-            BranchOwnership::Stack(class) => self.stack_branch_plan(decl, class),
+            BranchOwnership::Heap { exits } => Some((ReleasePlan::ByType, exits)),
+            BranchOwnership::Stack(class) => self
+                .stack_branch_plan(decl, class)
+                .map(|plan| (plan, ExitPaths::EveryExit)),
             BranchOwnership::Unowned => None,
         }
     }
@@ -88,7 +106,7 @@ impl Walker<'_> {
     /// the local still names what it was bound to: a rebound or container-elided
     /// local would run it over storage another declaration made.
     fn stack_branch_plan(&self, decl: &HirVariableDecl, class: TypeId) -> Option<ReleasePlan> {
-        let owes_destructor = self.destructors.contains(&class)
+        let owes_destructor = self.tables.destructors.contains(&class)
             && !self.rebound_locals.contains(&decl.local)
             && !self.dtor_elided_containers.contains(&decl.local);
         owes_destructor.then_some(ReleasePlan::StackDtor(class))
@@ -99,8 +117,18 @@ impl Walker<'_> {
         match &arm.kind {
             HirExprKind::NullLiteral => ArmStorage::Nothing,
             HirExprKind::StackAlloc(alloc) => ArmStorage::Stack(alloc.ty),
-            HirExprKind::HeapAlloc(alloc) if alloc.escape.is_confined() => ArmStorage::Heap,
-            HirExprKind::Call(_) if self.call_returns_fresh_owned(Some(arm)) => ArmStorage::Heap,
+            HirExprKind::HeapAlloc(alloc) => {
+                let site = HeapSite::in_place(
+                    arm.id,
+                    alloc.escape,
+                    self.departures.in_place(arm.id).departures(),
+                );
+                site.exits_owed()
+                    .map_or(ArmStorage::Foreign, ArmStorage::Heap)
+            }
+            HirExprKind::Call(_) if self.call_returns_fresh_owned(Some(arm)) => {
+                ArmStorage::Heap(ExitPaths::EveryExit)
+            }
             // An escaping or unproven heap object is somebody else's to
             // release, an arena object is rewound rather than released, and
             // every other shape reads storage that already existed.

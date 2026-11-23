@@ -18,7 +18,7 @@ use std::{env, fs};
 use colored::Colorize;
 
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
-use axle_codegen::OptLevel;
+use axle_codegen::{NativeLeaves, OptLevel};
 
 use super::{build_command, build_project_command, BuildCache, BuildIntent};
 
@@ -60,6 +60,7 @@ impl RunOptions {
             target_features: None,
             pie,
             alloc_stats: false,
+            native_leaves: NativeLeaves::Folded,
             profile: false,
             features,
             codegen_units: None,

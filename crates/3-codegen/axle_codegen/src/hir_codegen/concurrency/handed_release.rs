@@ -27,8 +27,8 @@ use axle_codegen_kernel::ir::{Function, Value};
 use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
 use axle_codegen_kernel::types::Repr;
 
+use super::args_plan::SpawnArgsPlan;
 use super::handover;
-use super::spawn::SpawnArgsPlan;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -52,19 +52,19 @@ impl<'ctx> HandedShape<'ctx> {
     pub(super) fn of(args: &SpawnArgsPlan<'_, 'ctx>) -> Self {
         Self {
             reprs: args.arg_llvm_tys.clone(),
-            tys: args.arg_exprs.iter().map(|arg| arg.ty.clone()).collect(),
-            handover: args
-                .handover
-                .iter()
-                .map(|&handover| handover.clone())
-                .collect(),
+            tys: args.slot_tys(),
+            handover: args.slot_handovers(),
         }
     }
 
     /// Whether any argument is released by whoever takes the launch over.
     pub(super) fn owes_a_release(&self) -> bool {
         self.handover.iter().any(|handover| match handover {
-            ArgHandover::Lent | ArgHandover::Abandoned => false,
+            // A root-transferred argument is a borrow; the release is its
+            // root slot's, which is a transfer of its own.
+            ArgHandover::Lent | ArgHandover::Abandoned | ArgHandover::RootTransferred { .. } => {
+                false
+            }
             ArgHandover::CoOwned { .. } | ArgHandover::Transferred(_) => true,
         })
     }

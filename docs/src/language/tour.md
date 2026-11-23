@@ -431,6 +431,8 @@ The `for … of` head iterates:
 
 `for (v of xs)` binds `v` to each element in turn. Over an array it is the same as `for (i of 0..xs.length) { let v = xs[i]; … }`.
 
+A range's end is evaluated once, when the loop starts. In `for (i of 0..next())` the call runs once, and a body that changes a variable the end reads does not change how many times the loop runs. To re-read a bound on every pass, use a `while` loop.
+
 A string is not iterable directly (**E0517**): index over a range instead, as in `for (i of 0..s.length) { … }`.
 
 `match` is a rich construct in its own right — literal, binding, range,
@@ -1299,6 +1301,12 @@ resource is closed with `close()` at every exit of the block, in reverse
 declaration order — on the normal path and on an uncaught throw — so a
 manually paired `let` + `defer` and the with-resources form lower to the
 same thing. The resource's type must declare `close()`.
+
+For a type that implements `Closeable`, the compiler holds the program to this:
+the resource must be closed on **every** path that ends its life (each `return`,
+each `break` / `continue` leaving its block, the end of its block), or the
+function is refused with `E0511`. A hand-written `close()` that only one branch
+reaches does not count; the two forms above close at every exit.
 
 A `catch` / `finally` tail may follow, as on a bare `try`. The resources
 close **before** the `catch` runs and before the `finally`, which is the

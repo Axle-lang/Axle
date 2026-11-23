@@ -21,7 +21,9 @@
 
 use std::mem;
 
-use axle_hir::{CallEffect, FunctionId, HirCallTarget, HirExpr, HirType, TailPosition};
+use axle_hir::{
+    CallEffect, CallerBuffers, FunctionId, HirCallTarget, HirExpr, HirType, TailPosition,
+};
 
 use axle_codegen_kernel::calls::Callee;
 use axle_codegen_kernel::compare::IntCmp;
@@ -77,9 +79,16 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             }
         }
         HirCallTarget::Builtin(id) => builtins::lower_builtin_call(cg, *id, operands.args),
-        HirCallTarget::VectorBuiltin { shape, op } => {
-            vector_builtins::lower(cg, *shape, *op, operands.args, effect.buffer_bytes)
-        }
+        HirCallTarget::VectorBuiltin { shape, op } => vector_builtins::lower(
+            cg,
+            *shape,
+            *op,
+            operands.args,
+            vector_builtins::LaneBuffer {
+                bytes: effect.buffer_bytes,
+                len_source: effect.buffer_len(),
+            },
+        ),
         HirCallTarget::Method { class, method } => {
             // The class's positional dispatch table names the body, and the
             // returned `FunctionId` gates the poll as for a free function.
@@ -119,7 +128,10 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
 
     // After the arms, which lower the arguments: see the module doc.
     if !effect.preserves_caller_locals {
-        cg.clear_local_load_cache();
+        match effect.caller_buffers() {
+            CallerBuffers::Stay => cg.invalidate_loads_through_buffer(),
+            CallerBuffers::MayMove => cg.clear_local_load_cache(),
+        }
     }
 
     // The stamp says control never comes back: sealing the block here makes every
@@ -459,6 +471,7 @@ mod tests {
                     origin: class,
                     load_attrs: Default::default(),
                     bytes: Default::default(),
+                    receiver_storage: Default::default(),
                 }),
             )
         };

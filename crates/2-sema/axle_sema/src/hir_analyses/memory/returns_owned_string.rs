@@ -181,7 +181,7 @@ fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
 /// borrowed field or an alias, and a caller freeing that would release storage
 /// it does not own.
 fn handed_back_params(f: &HirFunction) -> HashSet<u32> {
-    let written = axle_hir::collect_binding_writes(&f.body).params;
+    let written = f.body.binding_writes().params;
     f.params
         .iter()
         .filter(|p| p.ownership == OwnershipKind::Owned)
@@ -238,7 +238,7 @@ fn holds_owned_locals(
 
 /// Locals written anywhere after their declaration (any assignment form).
 fn reassigned_locals(f: &HirFunction) -> HashSet<LocalId> {
-    axle_hir::collect_local_writes(&f.body)
+    f.body.local_writes()
 }
 
 /// `true` when `expr` produces (or forwards) a freshly-owned string buffer.

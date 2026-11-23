@@ -225,6 +225,8 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
+                data_init: Default::default(),
             },
         );
         // NullCoalesce(lhs=AwaitTimeout, rhs=ArrayRepeat)
@@ -280,6 +282,8 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
+                data_init: Default::default(),
             },
         );
         let mut c = IntCounter::default();
@@ -304,14 +308,14 @@ mod tests {
 
     #[test]
     fn descends_into_both_index_lvalue_fields() {
-        use crate::expr::{BoundsCheckPolicy, HirIndexExpr, IndexSignedness};
+        use crate::expr::{HirIndexExpr, IndexSignedness};
         let e = wrap(
             0,
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(leaf(1)),
                 idx: Box::new(leaf(2)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Default::default(),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

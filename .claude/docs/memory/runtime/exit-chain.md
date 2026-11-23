@@ -86,6 +86,13 @@ projects lives in the object `cur` releases. Returning a field of the alias ther
 hoists the value into a temp ahead of the source's decrement. The block-tail exit
 does the same.
 
+It also includes a read through a borrow alias of the owner (`bindings::borrow_alias`):
+`let p = bufferPtr(store); return stringFromBytesRaw(p as ptr, n);` reads `store`
+through `p`. The question "does a freeable scratch hide in the value" and the set of
+locals the exit spares close over the same relation, so `store` is seen as read, the
+value is hoisted, and `store` is released after it. The block-tail exit asks it the
+same way.
+
 Guard: `tests/samples/compile_pass/memory/net_zero_alias_projection_returned.axle`.
 
 ## Arena objects: a registration, not a walk

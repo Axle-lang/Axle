@@ -14,8 +14,10 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
+use std::num::NonZeroU32;
+
 use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
-use super::AccessBytes;
+use super::{AccessBytes, HirLenSource, IntExtremum};
 use crate::stmt::HirStmt;
 use crate::tables::vector_math::VectorMath;
 use crate::verdict::ProvenRange;
@@ -33,6 +35,22 @@ pub enum TailPosition {
     No,
     /// `return f(args)` with by-value-scalar args — `tail`-qualifiable.
     Tail,
+}
+
+/// Whether a call may move a buffer its caller holds — free it, reallocate
+/// it, or store another buffer's address where the caller keeps one.
+///
+/// Default [`CallerBuffers::MayMove`]: an unstamped call is read as one that
+/// can, which costs a reload of each buffer pointer and never reads a stale
+/// one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CallerBuffers {
+    /// The call may move any buffer whose address reached it.
+    #[default]
+    MayMove,
+    /// The call stores at most scalars into fields and elements, and frees and
+    /// reallocates nothing: every buffer its caller holds stays where it was.
+    Stay,
 }
 
 /// Whether control comes back from a call.
@@ -104,9 +122,22 @@ pub struct CallEffect {
     /// the cache (correct, just unoptimised).
     pub preserves_caller_locals: bool,
     /// For a vector builtin that addresses a buffer (`load`, `store`,
+    /// `storeCompressed`), the constant element count of `args[0]` when one is
+    /// known: the verdict an element access to that buffer carries in
+    /// `HirIndexExpr::len_source`, and the one that picks the GEP shape the lanes
+    /// are addressed through. Stamped by `axle_sema::hir_analyses::len_source`
+    /// through [`Self::set_buffer_len`], read through [`Self::buffer_len`]; every
+    /// other call keeps the default, unread.
+    ///
+    /// Compact on purpose: it sits beside the two flags above in their padding,
+    /// so every call in the program does not grow for a fact a few carry.
+    /// Not persisted: it rests on the declaring local of one build.
+    #[serde(skip)]
+    pub buffer_elements: BufferElementCount,
+    /// For a vector builtin that addresses a buffer (`load`, `store`,
     /// `storeCompressed`): what its lanes may claim about the bytes of
-    /// `args[0]` — the verdict an index into that buffer carries, for the same
-    /// reason. Stamped by `axle_sema::hir_analyses::access_bytes` and read by
+    /// `args[0]` — the verdict an index into that buffer carries in its own
+    /// `bytes`. Stamped by `axle_sema::hir_analyses::access_bytes` and read by
     /// codegen's alias tag; every other call keeps the default, unread.
     ///
     /// Defaults to [`AccessBytes::Reinterpreted`], which states nothing.
@@ -171,6 +202,21 @@ pub struct CallSiteFacts {
     /// knows which routine `x.sin()` is. Codegen offers the kernels on such a
     /// call from a function in `FpMode::Fast`.
     pub vector_math: Option<VectorMath>,
+    /// Which operand a signed `min` / `max` call returns; read through
+    /// [`CallEffect::int_extremum`].
+    ///
+    /// Stamped where the primitive method is resolved, the one place that
+    /// knows `a.min(b)` picks one of its two arguments. The interval
+    /// interpreter and the relational graph bound the result by the operands.
+    pub int_extremum: Option<IntExtremum>,
+    /// Whether a call that does not preserve the caller's locals may move a
+    /// buffer the caller holds; read through [`CallEffect::caller_buffers`],
+    /// written through [`CallEffect::set_caller_buffers`].
+    ///
+    /// Stamped by `axle_sema::hir_analyses::call_effects` on such calls alone,
+    /// and only a `Stay` allocates the group: an absent group answers `MayMove`,
+    /// which drops every cached buffer pointer.
+    pub caller_buffers: CallerBuffers,
 }
 
 impl CallEffect {
@@ -202,10 +248,45 @@ impl CallEffect {
         self.preserves_caller_locals = preserves_caller_locals;
     }
 
+    /// Stamp [`CallSiteFacts::caller_buffers`]; `hir_analyses::call_effects`
+    /// alone concludes it. A `MayMove` allocates nothing: it is what an absent
+    /// group already answers.
+    pub fn set_caller_buffers(&mut self, caller_buffers: CallerBuffers) {
+        match caller_buffers {
+            CallerBuffers::Stay => self.site_mut().caller_buffers = CallerBuffers::Stay,
+            CallerBuffers::MayMove => {
+                if let Some(site) = self.site.as_mut() {
+                    site.caller_buffers = CallerBuffers::MayMove;
+                }
+            }
+        }
+    }
+
+    /// Whether this call may move a buffer its caller holds; `MayMove` when
+    /// nothing was stamped.
+    pub fn caller_buffers(&self) -> CallerBuffers {
+        self.site
+            .as_ref()
+            .map_or(CallerBuffers::MayMove, |site| site.caller_buffers)
+    }
+
     /// Stamp [`Self::buffer_bytes`]; `hir_analyses::access_bytes` alone
     /// concludes it.
     pub fn set_buffer_bytes(&mut self, buffer_bytes: AccessBytes) {
         self.buffer_bytes = buffer_bytes;
+    }
+
+    /// Stamp [`Self::buffer_len`]; `hir_analyses::len_source` alone concludes
+    /// it. Only a constant is kept: the lanes are unchecked, so a header answer
+    /// would guard nothing and address the buffer as `Unknown` does, and a
+    /// count past 32 bits reads as unknown too.
+    pub fn set_buffer_len(&mut self, buffer_len: HirLenSource) {
+        self.buffer_elements = BufferElementCount::of(buffer_len);
+    }
+
+    /// Where the element count of a lane access's buffer comes from.
+    pub fn buffer_len(&self) -> HirLenSource {
+        self.buffer_elements.len_source()
     }
 
     /// Stamp whether control comes back from this call. The one writer of
@@ -264,10 +345,55 @@ impl CallEffect {
         }
     }
 
+    /// Which operand this call returns, when it is a signed `min` / `max`.
+    pub fn int_extremum(&self) -> Option<IntExtremum> {
+        self.site.as_ref().and_then(|facts| facts.int_extremum)
+    }
+
+    /// Stamp `CallSiteFacts::int_extremum`. The one writer is the primitive
+    /// method dispatch; a call that is no such routine allocates nothing.
+    pub fn set_int_extremum(&mut self, extremum: Option<IntExtremum>) {
+        match (self.site.as_mut(), extremum) {
+            (Some(site), _) => site.int_extremum = extremum,
+            (None, None) => {}
+            (None, Some(_)) => self.site_mut().int_extremum = extremum,
+        }
+    }
+
     /// The site facts, allocating the default set on first write. The only way
     /// a pass stamps this call.
     pub fn site_mut(&mut self) -> &mut CallSiteFacts {
         self.site.get_or_insert_with(Box::default)
+    }
+}
+
+/// A buffer's constant element count, held in four bytes.
+///
+/// A lane access needs only "this many elements" or "unknown". A count of zero,
+/// or one that does not fit in 32 bits, reads as unknown: the direction that
+/// keeps the flat address and its guard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BufferElementCount {
+    count: Option<NonZeroU32>,
+}
+
+impl BufferElementCount {
+    /// The compact form of `source`; anything but a representable constant is
+    /// unknown.
+    fn of(source: HirLenSource) -> Self {
+        let count = match source {
+            HirLenSource::Const(n) => u32::try_from(n).ok().and_then(NonZeroU32::new),
+            HirLenSource::Unknown | HirLenSource::Header => None,
+        };
+        BufferElementCount { count }
+    }
+
+    /// The count as the length source an element access reads.
+    fn len_source(self) -> HirLenSource {
+        match self.count {
+            Some(n) => HirLenSource::Const(u64::from(n.get())),
+            None => HirLenSource::Unknown,
+        }
     }
 }
 
@@ -286,8 +412,22 @@ mod tests {
         assert_eq!(e.tail_position, TailPosition::No);
         assert!(!e.preserves_caller_locals);
         assert!(e.site.is_none(), "an unstamped call allocates nothing");
+        assert_eq!(e.caller_buffers(), CallerBuffers::MayMove);
         assert!(!e.never_returns(), "an unstamped call is assumed to return");
         assert!(e.unwind_cleanups().is_empty());
+    }
+
+    /// Only a `Stay` allocates the group; a `MayMove` over a stamped `Stay`
+    /// takes it back.
+    #[test]
+    fn test_set_caller_buffers_allocates_only_for_stay() {
+        let mut e = CallEffect::default();
+        e.set_caller_buffers(CallerBuffers::MayMove);
+        assert!(e.site.is_none(), "MayMove is what an absent group answers");
+        e.set_caller_buffers(CallerBuffers::Stay);
+        assert_eq!(e.caller_buffers(), CallerBuffers::Stay);
+        e.set_caller_buffers(CallerBuffers::MayMove);
+        assert_eq!(e.caller_buffers(), CallerBuffers::MayMove);
     }
 
     #[test]
@@ -366,6 +506,16 @@ mod tests {
         let mut e = CallEffect::default();
         e.set_vector_math(Some(VectorMath::SinF32));
         assert_eq!(e.vector_math(), Some(VectorMath::SinF32));
+    }
+
+    #[test]
+    fn test_set_int_extremum_reads_back_and_none_on_a_bare_call_allocates_nothing() {
+        let mut e = CallEffect::default();
+        e.set_int_extremum(None);
+        assert!(e.site.is_none());
+        assert_eq!(e.int_extremum(), None);
+        e.set_int_extremum(Some(IntExtremum::Min));
+        assert_eq!(e.int_extremum(), Some(IntExtremum::Min));
     }
 
     #[test]

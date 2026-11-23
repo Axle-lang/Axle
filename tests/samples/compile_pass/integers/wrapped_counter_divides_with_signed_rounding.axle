@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// A counter stepped by a small constant is non-negative only while no run
+// steps it past its type's top. Axle's `+` wraps, so one step from near
+// `i64` max leaves it negative, and its division by a power of two must
+// still round toward zero: a logical shift or a mask in its place would
+// return a large positive quotient and a positive remainder.
+
+fn quotient(steps : i32) : i64 {
+    let mut counter : i64 = 9223372036854775000;
+    let mut k : i32 = 0;
+    while (k < steps) {
+        counter = counter + 1001;
+        k = k + 1;
+    }
+    return counter / 8;
+}
+
+fn remainder(steps : i32) : i64 {
+    let mut counter : i64 = 9223372036854775000;
+    let mut k : i32 = 0;
+    while (k < steps) {
+        counter = counter + 1001;
+        k = k + 1;
+    }
+    return counter % 8;
+}
+
+fn main() : i32 {
+    let q : i64 = quotient(1);
+    let r : i64 = remainder(1);
+    if (q != -1152921504606846951) {
+        return 1;
+    }
+    if (r != -7) {
+        return 2;
+    }
+    return 0;
+}

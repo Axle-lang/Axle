@@ -56,7 +56,10 @@ pub(crate) mod shared;
 
 // The rows, re-exported so a folder is organisation and not a path.
 
-pub(crate) use abi::{load_abi_attrs, main_signature, param_abi_attrs, param_ref_attrs};
+pub(crate) use abi::{
+    call_convention, load_abi_attrs, main_signature, param_abi_attrs, param_ref_attrs,
+    return_pointer_claim,
+};
 pub(crate) use arithmetic::{
     assume_utility, div_guard, index_signedness, loop_invariant_divisor, nonneg_params,
     positive_range, scalar_signedness,
@@ -69,17 +72,17 @@ pub(crate) use dispatch::{
     trait_box_synth, trait_dispatch_rows, trait_impl_closure,
 };
 pub(crate) use effects::{
-    arena_usage, call_effects, cold_fn, error_numbering, hash_key_usage, may_throw, nofree, purity,
-    tail_call, tail_expr, termination,
+    arena_usage, call_effects, callee_writes, cold_fn, error_numbering, failure_record,
+    hash_key_usage, may_throw, nofree, purity, tail_call, tail_expr, termination,
 };
-pub(crate) use layout::{access_bytes, field_inline, field_layout, rtti_layout};
-pub(crate) use length::{buf_count, field_len, len_source};
+pub(crate) use layout::{access_bytes, field_inline, field_layout, field_receiver, rtti_layout};
+pub(crate) use length::{field_len, len_source};
 pub(crate) use loops::{
     loop_bounds_hoist, loop_shape, loop_unroll, short_trip, trip_count, unpredictable_branch,
 };
 pub(crate) use memory::{
-    address_taken, alloc_routing, ctor_init, ffi_string_ownership, join_release, loop_arena_scope,
-    monitor_exclusion, returns_owned_string, shared_weak_usage, thread_locality,
+    abandoned_release, address_taken, alloc_routing, ctor_init, ffi_string_ownership, join_release,
+    loop_arena_scope, monitor_exclusion, returns_owned_string, shared_weak_usage, thread_locality,
     thread_result_release, zero_init,
 };
 pub(crate) use shared::{enumerated_calls, inline_expansion, mul_induction, nonneg_facts};

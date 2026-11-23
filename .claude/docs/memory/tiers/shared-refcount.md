@@ -121,7 +121,41 @@ A net-zero alias takes no share, so it is invisible to that order — and to the
 
 A `Shared` binding declared inside a **value-position block** — a `match` arm body `=> { let s = share new T(); s.n }` — is reached the same way: both `drop_insertion` and `refcount_balance` ride `HirStmtRewrite`, whose statement walk re-emits expressions verbatim, so `visitor::rewrite_value_blocks` routes each arm body through `rewrite_block`. The arm body is cleaned as its own scope (the dec lands inside the arm, run on exactly the path the binding is allocated on); without it the binding would leak silently.
 
-`hir_passes::refcount_balance` inserts a matching `RefcountInc(new)` at every alias site : a `let q = p` decl (bare-local or pure-projection init), a `q = p` local reassignment (inc of the new referent + dec of the old one at the site, inc-before-dec so a self-assign never frees transiently), and a co-ownership store into a `Field` / `Index` lvalue (`obj.f = p`, `arr[i] = p`) — `Walker::balance_assign` covers both a statement assignment and a store in a block's tail-result position (a single-expression constructor / method body). An aggregate taking a live reference co-owns it the same way: an `EnumCtor` payload and a **struct literal field** (`Holder { s: p }`) get their inc at the construction, released by `DropEnumPayload` / the struct's destructor. A `Shared` value passed as a plain **call argument** is a **borrow** and receives no inc (a **launch** argument is the exception — the task outlives the call, so it co-owns the value; see the cross-thread table below): the pass stamps incs only at decl / assign alias sites, so a callee that merely reads a `Shared<T>` parameter (`fn process(cache : Shared<Cache>)`) does not touch the count — the inc lands at the *store* inside the callee (`self.cache = cache`), not at the call. A **`return`** is the callee's other way of keeping one: the caller binds a call's result as a sole owner (`scope_exit_dec_due` reads a call as `SoleOwner`) and releases it, so a returned parameter or projection (`return s`, `return self.item`, `return cells[i]`) is inc'd at the `return` — explicit or the body's tail. A returned **local** is not: `drop_insertion` skips the scope-exit dec of a local the exit value reads, so its own count is the one that leaves. No compile-time check compares the counts: the ownership walk runs before either pass, and the `ALLOC_BALANCED` samples are what catch a pair that does not match.
+`hir_passes::refcount_balance` inserts a matching `RefcountInc(new)` at every alias site : a `let q = p` decl (bare-local or pure-projection init), a `q = p` local reassignment (inc of the new referent + dec of the old one at the site, inc-before-dec so a self-assign never frees transiently), and a co-ownership store into a `Field` / `Index` lvalue (`obj.f = p`, `arr[i] = p`) — `Walker::balance_assign` covers both a statement assignment and a store in a block's tail-result position (a single-expression constructor / method body).
+
+An aggregate taking a live reference co-owns it the same way: an `EnumCtor` payload and a **struct literal field** (`Holder { s: p }`, including one nested as a field of another literal) get their inc at the construction, released by `DropEnumPayload` / the struct's destructor.
+
+A `Shared` value passed as a plain **call argument** is a **borrow** and receives no inc (a **launch** argument is the exception — the task outlives the call, so it co-owns the value; see the cross-thread table below): the pass stamps incs only at decl / assign alias sites, so a callee that merely reads a `Shared<T>` parameter (`fn process(cache : Shared<Cache>)`) does not touch the count — the inc lands at the *store* inside the callee (`self.cache = cache`), not at the call.
+
+A **`return`** is the callee's other way of keeping one: the caller binds a call's result as a sole owner (`scope_exit_dec_due` reads a call as `SoleOwner`) and releases it, so a returned parameter or projection (`return s`, `return self.item`, `return cells[i]`) is inc'd at the `return` — explicit or the body's tail. A returned **local** is not: `drop_insertion` skips the scope-exit dec of a local the exit value reads, so its own count is the one that leaves. No compile-time check compares the counts: the ownership walk runs before either pass, and the `ALLOC_BALANCED` samples are what catch a pair that does not match.
+
+### A parameter the callee stores into
+
+A `Shared<T>` parameter the body stores into is read through an entry binding of its own. The parameter is the caller's count, lent: the callee raises none at entry and releases none at exit. A store `s = share new T(..)` puts a count the callee owns into that slot, and every rule that releases a strong count across a store is keyed by a local.
+
+So `rebound_shared_params` (the row of that name, after `ownership` and before `param_rc_convention`) writes the binding an author would, and retargets every read, store and closure capture of the parameter onto it:
+
+```axle
+fn readNew(s : Shared<Node>, log : Shared<Log>) : i32 {
+    // let mut s = s;            ← synthesised; refcount_balance raises the caller's object once
+    s = share new Node(9, log);  // drop_insertion releases the share this store displaces
+    return s.v;                  // and the stored node at the exit
+}
+```
+
+| Path through the body | What the binding releases |
+|---|---|
+| no store runs | the share it raised at entry, at the exit |
+| one store or more | each displaced count at its store (`shared_reclaim`), the last value at the exit |
+| `return s` | nothing: the returned local's count is the caller's |
+
+No drop flag is needed: the binding owns a count from its first statement on, whichever path stores. The cost is one increment and one decrement of the caller's object per call, paid only by a body that stores into a `Shared<T>` parameter.
+
+The binding's copy is a capture, so `param_rc_convention` keeps the parameter `Consumes` (below): a `Borrows` parameter sources no count operation, and codegen refuses one that does. A store the reclaim cannot prove owns its count (an arm aliasing through a call) leaves the displaced share unreleased, as it does for a local — the caller's object leaks, and is never released twice.
+
+A native, async, carried or unreached body (`HirFunction::is_rewritable_body`) is left alone, and keeps the stored count unreleased.
+
+**Guards:** `crates/2-sema/axle_sema/src/hir_passes/memory/rebound_shared_params/tests.rs` counts the operations per path and holds the `Consumes` convention; `tests/samples/compile_pass/memory/shared_parameter_reassigned_in_the_callee_releases_the_new_value.axle` and `tests/samples/compile_pass/memory/shared_parameter_reassigned_on_one_path_releases_the_new_value.axle` run every path and are held to allocation balance by the corpus.
 
 ### Per-parameter `Borrows` / `Consumes` convention
 
@@ -134,7 +168,9 @@ Each parameter files its verdict in the decision journal: `Borrows` under the ru
 
 The capture walk's "a `spawn` retains the parameter" is a fact about the *reference count*; it is not the retention `retains_arg` reads, which comes from `ownership::param::store_away`. That table marks a parameter handed to a launch `Retained` in its own right (a `Shared<T>` one excepted, since its launch raises a count) — see [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md#a-launch-keeps-its-arguments-too).
 
-Under both proofs the pair is elided on **both** sides: `refcount_balance` skips the co-ownership inc it would emit for a `Borrows`-parameter store source, and codegen's `alloc::refcount::{refcount_inc, refcount_dec}` skip the count bump / drop diamond of a bare `Borrows`-parameter operand (through `ProgramCodegen::param_is_borrows`). A wrong `Borrows` is a use-after-free — the skipped dec frees a still-referenced block — so the two proofs gate the stamp and the default stays `Consumes`; the non-retention proof guarantees a `Borrows` parameter never reaches a store, so the two skips only ever *confirm* the elision and can never underflow a live count.
+Under both proofs `refcount_balance` emits no co-ownership inc rooted at a `Borrows` parameter, and that is the one decision: codegen's `alloc::refcount::{refcount_inc, refcount_dec}` transcribe every count operation they receive and never read the stamp. A wrong `Borrows` is a use-after-free, so the two proofs gate the stamp and the default stays `Consumes`. The non-retention proof counts a copy into a local as a capture, so a `Borrows` parameter never sources a count operation at all.
+
+**Guard:** `crates/2-sema/axle_sema/tests/refcount_borrows_agreement.rs` holds, over the `compile_pass` corpus, that no `RefcountInc` / `RefcountDec` sema hands codegen names a `Borrows` parameter, with a floor on both counts.
 
 Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The destructor lookup uses `TypeIndices::destructors` ; the inner class is resolved through `HirType::peel_class_id`, which covers `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` and `Nullable<…>` wrappers.
 

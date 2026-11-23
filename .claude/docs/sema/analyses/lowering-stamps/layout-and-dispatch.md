@@ -25,9 +25,12 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `field_layout` | `HirProgram.field_slots` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index` | the physical slot of each field |
 | `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::refcount_atomicity`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
-| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `optimization::attrs::call_conv::is_fastcc_eligible` | which functions must keep the C calling convention |
+| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `hir_analyses::abi::call_convention`, `hir_analyses::failure_record` | which functions are reached other than by a direct call |
+| `call_convention` | `HirFunction.call_convention` (`CallConvention`) | `hir_analyses::abi::call_convention` (after `address_taken`) | `optimization::attrs::call_conv::is_fastcc_eligible`, with the build's linkage | whether the definition and every direct call may carry `fastcc` |
+| `failure_record` | `HirFunction.failure_record` (`FailureRecord`) | `hir_analyses::effects::failure_record` (after `may_throw` and `address_taken`) | `read::function::takes_failure_slot`, with the build's linkage | whether the signature may carry the failure transport: it can raise and every caller is a direct call |
 | `intrinsic_lowering` | `HirFunction.intrinsic` | `hir_analyses::dispatch::intrinsic_lowering` | the function-call lowerer (`ops::float_intrinsic`) | which libm bindings lower to an `@llvm` intrinsic |
 | primitive method dispatch | `CallSiteFacts.vector_math` | `hir_builder` (`try_numeric_method`) | the function-call lowerer (`ops::vector_math`) | which method calls compute a routine the runtime also carries as a vector kernel |
+| primitive method dispatch | `CallSiteFacts.int_extremum` | `hir_builder` (`try_numeric_method`) | sema: the interval interpreter and the relational graph (codegen reads none) | which signed `min` / `max` call returns one of its two operands |
 | `atomic_lowering` | `HirFunction.atomic_lowering` | `hir_analyses::dispatch::atomic_lowering` | the call lowerer | which stdlib atomic-cell stubs lower to a hardware atomic |
 | `upsert_role` | `HirFunction.upsert_role` | `hir_builder::function::upsert_role` (from the author's annotation) | `hir_passes::idioms::upsert_idiom` (a transform, not codegen) | which container method plays which part of an upsert |
 | `owns_ffi_string` | `HirLocal.owns_ffi_string` | `hir_analyses::memory::ffi_string_ownership` | `read::local::owns_ffi_string` | the scope owns an `AxleString` and must free it on exit |
@@ -219,14 +222,13 @@ A per-**class** verdict on whether an instance may be held by more than one owni
 place. A class stored into a field, or into a slot of a field array, is released by
 the container's destructor on the assumption that the container is its only holder;
 `self.b[0] = self.a[0]` falsifies it, and both destructors then release the object.
-The pass runs once, after `bound-dispatch` (a direct call is what lets it prove a
-callee hands its result over) and before the field cleanups are chosen. It stamps
-and files; it rewrites no expression.
+The pass runs once, after `bound-dispatch` and before the field cleanups are
+chosen. It stamps and files; it rewrites no expression.
 
 | Stamps onto | Field |
 |---|---|
 | `ClassFacts` | `sharing: ClassSharing` (`Sole` default, `Counted`, or `Unrepresentable`), through `set_sharing` |
-| `HirProgram` | `sharing_witnesses: Vec<SharingWitness>`, sorted: one row per site that decided a class's verdict, for every member of its family |
+| `HirProgram.ownership_proofs` | `sharing_witnesses: Vec<SharingWitness>`, sorted: one row per site that decided a class's verdict, for every member of its family |
 | the decision journal | `Subject::ObjectSharing`, one `Declined(Blocker)` per site |
 
 **Algorithm** (`hir_passes/memory/object_sharing/`). A `SharingLedger` from the sema
@@ -239,7 +241,10 @@ kernel (`ownership::sharing`) holds the lattice; this pass files into it.
 2. **File every store** into an owning place: a field, or a slot of an array a field
    holds, of an owned class pointer. The stored value is a unique transfer when it is
    a fresh allocation or `null`, a clean single-owner temp, an `own` parameter, or the
-   result of a call whose callee hands it over (`ReturnedStorage::caller_solely_owns`).
+   result of a call whose callee hands it over. That last answer is
+   `CalleeReturns::hands_over`, the one `drop_insertion` reads: a call through a
+   trait-typed receiver hands over when every body dispatch may reach does, so the
+   store is a transfer here exactly when the caller owes its release there.
    Anything else is a read of a second holder, and the class's family needs a count.
    A slot of an array never equals another slot, so `self.a[0] = self.a[1]` counts.
 3. **A `dyn Trait` slot** unites the trait with its implementers and forbids the family
@@ -292,27 +297,46 @@ It unions three indirect-reference edges that the current HIR surface admits:
 - every async resume function (`async_frame.is_some()`). It is driven only through the
   runtime's `axle_coro_create` function pointer.
 
-Codegen's calling-convention policy reads this set. An `Internal`, non-address-taken
-**free** function gets LLVM `fastcc` on its definition and on every direct call
-site. Both sides go through one predicate, `is_fastcc_eligible`, in
-`optimization/attrs/call_conv.rs`. A decl-to-call convention mismatch is undefined
-behaviour, so neither side has a rule of its own.
+The calling-convention verdict reads this set; codegen does not.
 
-Constructors, destructors, methods and static methods stay `ccc`. They are invoked
-through direct paths outside the call lowerer. A function in `address_taken` stays
-`ccc` on both sides. An empty set (an un-run pass) keeps every function `ccc`, which
-is correct, merely unoptimised.
+## `call_convention`
+
+A per-function stamp, `HirFunction::call_convention` (`CallConvention::C` or
+`Fast`), written through `HirFunction::set_call_convention` after `address_taken`.
+`Fast` is granted to a **free** function that only direct calls of this program
+reach:
+
+| Barred (stays `C`) | Why |
+|---|---|
+| a native symbol | the linker resolves it to a C definition |
+| an `extern "C"` export | C code outside the program calls it |
+| the entry point | the C runtime calls it |
+| a function in `address_taken` | a dispatch row, a spawn thunk or a resume pointer calls it `ccc` |
+| a constructor, destructor, method or static method | `new`, `super(…)`, a scope-exit destructor and the dispatch switch call it through `ccc` paths outside the call lowerer |
+
+Codegen reads the stamp in one predicate, `is_fastcc_eligible`
+(`optimization/attrs/call_conv.rs`), beside the one input that is a property of
+the build, the linkage: `fastcc` lands on the definition and on every direct call
+site of an internal body. A decl-to-call convention mismatch is undefined
+behaviour, so neither side has a rule of its own. An un-run pass keeps every
+function `C`, which is correct, merely unoptimised.
 
 ## `intrinsic_lowering`
 
 A per-function stamp on every faithful-libm `extern "C" fn` binding. It reads
 `HirFunction::link_symbol`. When the symbol is one of the whitelisted one-to-one
-IEEE operations (`sqrt`, `fabs`, `floor`, `ceil`, `trunc`), it stamps
-`HirFunction::intrinsic: Option<IntrinsicLowering>` with the matching variant. Every
-other function keeps `None`. The symbol list is `axle_common::abi::libm_symbol`.
+IEEE operations (`sqrt`, `fabs`, `floor`, `ceil`, `trunc`, and the single-precision
+`floorf` and `ceilf`), it stamps
+`HirFunction::intrinsic: Option<IntrinsicLowering>` with the matching variant, provided
+the binding declares the variant's width: one parameter and a return type that are both
+`f32` for `FloorF32` and `CeilF32`, both `f64` for the others. A binding that names a
+faithful symbol with another signature (`floorf` over `f64`, `floor` over `f32`) keeps
+`None` and stays a plain libm call. Every other function keeps `None`. The symbol list is `axle_common::abi::libm_symbol`.
 
 The function-call lowerer reads `callee.intrinsic` off the resolved callee. A
-`Some(kind)` emits the `@llvm.<op>.f64` intrinsic on the single `f64` argument, which
+`Some(kind)` emits the `@llvm.<op>.f64` intrinsic on the single `f64` argument (`.f32`
+for `FloorF32` and `CeilF32`, which is how an `f32` rounds to an integer without
+widening), which
 LLVM lowers to one native instruction (`sqrtsd`, `vroundsd` and so on). Without the
 stamp the call is a `call` into libm. Codegen never inspects the symbol name to pick
 the intrinsic (CONV-001). The choice is the stamped fact.
@@ -350,6 +374,24 @@ Anywhere else the call is the ordinary one to the stdlib function.
 The stamp lives on the node, in the boxed site facts, so a clone carries it.
 It is not persisted: a carried stdlib body re-read in another build offers no
 kernel, which costs speed and nothing else.
+
+## `CallSiteFacts::int_extremum`
+
+Stamped in the same door as `vector_math` (`try_numeric_method`), from
+`IntExtremum::of_method` on the stdlib function the method resolves to: the
+signed `i32` / `i64` `min` and `max` rows. Past that door the call is an ordinary
+call of `__i32Min` and friends, and nothing in the HIR says it returns one of its
+two arguments.
+
+Two sema readers use it, and codegen none: the interval interpreter takes
+`Interval::min_with` / `max_with` over the argument ranges
+([`range.md`](../value-range/range.md)), and the relational graph bounds the
+result by each operand it can name ([`dataflow.md`](../relational/dataflow.md)).
+
+The stamp lives on the node, in the boxed site facts, so a clone carries it. It
+is not persisted: a stdlib body re-read in another build reads its `min` / `max`
+as an ordinary call, which costs a bound and nothing else. The unsigned rows are
+not stamped.
 
 ## `atomic_lowering`
 
@@ -410,7 +452,7 @@ free:
   non-local lvalue;
 - the local is aliased into another binding (`let o = s`, `out = seg`) or has its
   address taken;
-- the local is handed to a callee that retains it. This is the `arg_is_moved` policy.
+- the local is handed to a callee that retains it. This is the `OwnedStringFacts::moves_string_into_callee` policy.
   It answers by callee kind: a builtin off its retention row; a declared `own`
   parameter, or any `async` callee, moves the buffer; a callee with no body is cleared
   by its declared signature; a callee with a body is moved unless a per-parameter proof

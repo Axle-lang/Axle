@@ -156,6 +156,7 @@ Shape::Rect(4, 5)                Shape::Circle(9)         Shape::Empty
 | Another plain enum (tag only) | Yes | Inline |
 | `Shared<T>` / `Weak<T>` handle | Yes | The handle is released once with the enum |
 | A dynamic array (`T[]`) | Yes | Freed once at scope exit |
+| Any owning payload, in an enum held by a class field | Yes | Released when the field is replaced and when the object is torn down — see [Enums held in a field](#enums-held-in-a-field) |
 | A `struct`, a tuple, a vector, a static `T[N]` array | No (**E0001**) | Use scalar fields, or a class |
 | An enum that itself carries a payload | No (**E0001**) | Hold it through a `Shared<Inner>` payload |
 
@@ -196,6 +197,46 @@ object's destructor and frees it **once**. Moving a local into a payload
 consumes that local, so it is not dropped a second time — the same
 move-tracking that governs `own` parameters (see the
 [memory model](../memory/memory.md)).
+
+### Enums held in a field
+
+An enum stored in a class field owns its payload the same way a local does.
+Assigning the field releases the payload it held, and tearing the object down
+releases the last one:
+
+```axle
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub s : Slot;
+    constructor() { self.s = Slot::Full(new Node(1)); }
+}
+
+fn main() : i32 {
+    let mut h : Holder = new Holder();
+    h.s = Slot::Full(new Node(2));   // Node(1) is released here
+    return 0;                        // Node(2) is released with `h`
+}
+```
+
+The compiler releases the field only when it can see that nothing else holds
+the payload. An enum is an inline value, so copying it out of the field as a
+whole (`let t : Slot = h.s;`, or returning `self.s` from a method and keeping the
+result) makes a second name for the same payload; the field is then left
+unreleased rather than freed under that copy, and the payload lives to the end of
+the program. Reading the payload through a `match` binder does not count as a
+copy. A nullable enum field (`Slot | null`) and a field of a class that has a base
+or a subclass are likewise left unreleased.
+
+Handing such a copy to a function that takes it `own` is refused (**E0502**), as
+handing the field itself is: the callee and the holder would both release the
+payload. Keep the value in its holder and read it there, or hand over the whole
+holder.
 
 ## Enums with behaviour
 

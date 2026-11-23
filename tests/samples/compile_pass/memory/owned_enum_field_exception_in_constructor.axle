@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A constructor sets the enum field and then throws: the payload the field
+// holds is released on the unwind, beside the block the allocation frees; the
+// build that does not throw is released with its scope.
+exception Boom {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub slot : Slot;
+    constructor(fail : bool) ! Boom {
+        self.slot = Slot::Full(new Node(1));
+        if (fail) {
+            throw Boom("ctor");
+        }
+    }
+}
+
+fn main() : i32 {
+    let mut caught : i32 = 0;
+    try {
+        let h : Holder = new Holder(true);
+    } catch e : Boom {
+        caught = 1;
+    }
+    try {
+        let ok : Holder = new Holder(false);
+    } catch e : Boom {
+        caught = 100;
+    }
+    return caught - 1;
+}

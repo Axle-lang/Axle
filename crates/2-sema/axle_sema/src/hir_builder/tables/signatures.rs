@@ -161,6 +161,21 @@ pub(crate) struct SignatureTable {
     /// canonical `Class::__ctor` key holds only the first, so this side table is
     /// what pairs each constructor with its lowered body.
     pub class_ctor_decl_fids: HashMap<TypeId, Vec<axle_hir::FunctionId>>,
+    /// Every user class's and exception's resolved `: Base, Trait` clause,
+    /// written by `passes::preregister_inheritance` before any body lowers and
+    /// taken by the declaration's own lowering. Resolved once: the resolution
+    /// reports its diagnostics and records each trait edge's arguments, which a
+    /// second resolution would repeat.
+    pub inheritance: HashMap<TypeId, InheritanceClause>,
+}
+
+/// A class's or an exception's resolved inheritance clause.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InheritanceClause {
+    /// The base class, when the clause names one.
+    pub base: Option<TypeId>,
+    /// The traits the clause lists, in source order.
+    pub traits: Vec<TypeId>,
 }
 
 impl SignatureTable {

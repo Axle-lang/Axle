@@ -8,18 +8,25 @@ use axle_hir::visitor::HirVisit;
 use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId};
 
 use axle_hir_facts::call::resolve::CtorIndex;
+use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_hir_facts::place::addr_taken;
 use axle_sema_kernel::dataflow;
 
 use super::call_edges::build_dtor_lookup;
-use super::counted_for::collect_addr_taken;
 use super::walker::TerminationWalker;
 
 pub(crate) fn compute(program: &mut HirProgram) {
     let ctors = CtorIndex::build(program);
     let dtor_lookup = build_dtor_lookup(program);
+    let trait_rows = TraitRows::of(program);
     let locals: Vec<(FunctionId, LocalTermination)> = program
         .iter_user_functions()
-        .map(|f| (f.id, classify_local(program, &ctors, &dtor_lookup, f)))
+        .map(|f| {
+            (
+                f.id,
+                classify_local(program, &ctors, &dtor_lookup, &trait_rows, f),
+            )
+        })
         .collect();
     // A `extern "C"` declaration has no Axle body to walk. It is a C-ABI leaf
     // the compiler ships, so it is seeded as proven rather than denied —
@@ -119,14 +126,16 @@ fn classify_local(
     program: &HirProgram,
     ctors: &CtorIndex,
     dtor_lookup: &HashMap<TypeId, FunctionId>,
+    trait_rows: &TraitRows,
     f: &HirFunction,
 ) -> LocalTermination {
-    let addr_taken = collect_addr_taken(&f.body);
+    let address_taken = addr_taken::collect(&f.body);
     let mut walker = TerminationWalker {
         program,
         ctors,
         dtor_lookup,
-        addr_taken: &addr_taken,
+        trait_rows,
+        addr_taken: &address_taken,
         local: LocalTermination::default(),
         loop_depth: 0,
     };

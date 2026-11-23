@@ -25,7 +25,9 @@
 //! synthesis), and the spawn thunk's i64 widen conventions (read by
 //! codegen off `async_frame` / `effective_return_type`).
 
+mod departure_hoist;
 mod extract;
+mod flag_classes;
 mod frame;
 mod frame_release;
 mod normalize;
@@ -49,6 +51,8 @@ use axle_hir_facts::cfg::unwind;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
 
+use departure_hoist::Departures;
+use flag_classes::{CopyComponents, FlagClasses};
 use frame_release::{FieldRelease, FrameSlots};
 use release_nulling::ThrownFields;
 
@@ -151,7 +155,17 @@ fn lower_one(
         slots,
     }
     .null_in(&mut body, ids, &mut program.functions[idx]);
-    let handed_on = release_nulling::handed_on_fields(&body, slots);
+    // A release behind a departure flag stays filed when the flag's set clears
+    // the slots the value leaves (`departure_hoist`'s `//!`).
+    let flags = FlagClasses::of(&body, slots, &program.functions[idx].locals, &layout.locals);
+    let copies = CopyComponents::of(&body, slots);
+    let departures = Departures {
+        slots,
+        flags: &flags,
+        copies: &copies,
+    }
+    .clear_in(&mut body, ids, &mut program.functions[idx]);
+    let handed_on = release_nulling::handed_on_fields(&body, slots, &flags, &copies, &departures);
     released.retain_fields(|field| !handed_on.contains(&field));
 
     // The layout's fields have no release in the body to find.

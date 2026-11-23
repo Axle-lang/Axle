@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use crate::{HirTypeDef, TypeId};
+use crate::{HirType, HirTypeDef, TypeId};
 
 /// `true` when `id` names a heap class: a `Class` definition whose instance
 /// lives behind a pointer, not an inline struct/enum and not a stdlib handle
@@ -37,6 +37,25 @@ pub fn is_struct_value(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
         types.get(id.0 as usize).map(|(_, def)| def),
         Some(HirTypeDef::Struct { .. })
     )
+}
+
+/// `true` when `id` names an enum with at least one payload field that owns a
+/// resource ([`crate::HirType::enum_payload_owns_resource`]) — the enums whose
+/// values need a tag-keyed release wherever they die.
+pub fn is_owning_enum(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
+    match types.get(id.0 as usize).map(|(_, def)| def) {
+        Some(HirTypeDef::Enum { variants, .. }) => variants
+            .iter()
+            .any(|v| v.fields.iter().any(|t| t.enum_payload_owns_resource())),
+        Some(
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. },
+        )
+        | None => false,
+    }
 }
 
 /// What the program knows about a class-shaped element.
@@ -82,4 +101,14 @@ pub struct ClassAnswers {
     pub is_heap_class: bool,
     /// The id names a struct, laid out in the slot that holds it.
     pub is_struct_value: bool,
+}
+
+impl HirType {
+    /// `true` when this type is a value of an enum whose payload owns a
+    /// resource ([`is_owning_enum`]): the type-level half of an enum teardown,
+    /// which a destructor must exist for before any pass has proved the holder
+    /// the payload's only one.
+    pub fn is_owning_enum_in(&self, types: &[(TypeId, HirTypeDef)]) -> bool {
+        matches!(self, HirType::User(held) if is_owning_enum(types, *held))
+    }
 }

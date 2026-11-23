@@ -14,7 +14,7 @@
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirFunction, HirStmt, HirStmtKind};
+use axle_hir::{ArrayElementCleanup, HirFunction, HirStmt, HirStmtKind};
 
 use axle_lexer::tokenize;
 use axle_parser::parse;
@@ -73,6 +73,53 @@ pub(super) fn count_stmts(
     let mut count = Count { counted, n: 0 };
     visitor::walk_hir_block(&mut count, &f.body);
     count.n
+}
+
+/// A class whose constructor calls a method of its own, which only writes the
+/// receiver's fields: the call lends `self` and keeps no copy of it. The tests
+/// that ask what the constructor retains and where its allocation lives append
+/// their own entry code.
+pub(super) const SELF_CALLING_TABLE: &str = "class Table {
+    vals : i32[];
+    constructor(n : i32) {
+        self.vals = new i32[n as i64];
+        for (i of 0..n) { self.fill(i); }
+    }
+    fn fill(mut self, i : i32) : void { self.vals[i as i64] = i; }
+    pub fn at(self, i : i32) : i32 { return self.vals[i as i64]; }
+}
+";
+
+/// The `FreeArray` releases of one function's body, split by whether they walk
+/// the slots of the buffer they free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FreeArrays {
+    /// Releases whose `element_cleanup` releases each slot first.
+    pub walking: usize,
+    /// Releases that free the buffer alone.
+    pub bare: usize,
+}
+
+impl FreeArrays {
+    /// The releases of the user function `name`.
+    pub(super) fn of(program: &HirProgram, name: &str) -> Self {
+        let bare = count_stmts(program, name, |kind| {
+            matches!(
+                kind,
+                HirStmtKind::FreeArray {
+                    element_cleanup: ArrayElementCleanup::None,
+                    ..
+                }
+            )
+        });
+        let all = count_stmts(program, name, |kind| {
+            matches!(kind, HirStmtKind::FreeArray { .. })
+        });
+        Self {
+            walking: all - bare,
+            bare,
+        }
+    }
 }
 
 /// Deserialise the embedded stdlib metadata once per test run so
@@ -173,10 +220,14 @@ mod accessor_coalesce;
 mod arena_placement;
 mod arena_spliced_children;
 mod array_literal_element_width;
+mod async_argument_release;
 mod async_handle_move;
 mod auto_vectorize_const_global_bound;
+mod bound_locals;
 mod bounds_hoist_adversarial;
+mod cast_range;
 mod core;
+mod departing_release;
 mod drop_clears_the_field;
 mod drop_places;
 mod drop_refusals;
@@ -189,6 +240,7 @@ mod field_inline;
 mod for_of_iteration;
 mod generic_application;
 mod global_const_folding;
+mod guard_narrowing;
 mod invariants;
 mod local_generation;
 mod local_nullability;
@@ -208,6 +260,7 @@ mod param_passing;
 mod pipeline_gating;
 mod reach;
 mod reach_dependencies;
+mod relational_array_param_len;
 mod relational_class_invariant_stamp;
 mod relational_constructor_solves;
 mod relational_consume;
@@ -225,6 +278,7 @@ mod site_constructor;
 mod slot_widening;
 mod stdlib_factory_release;
 mod store_consume;
+mod store_verdicts;
 mod strict_errors;
 mod string_concat_fresh;
 mod super_call_self_attrs;

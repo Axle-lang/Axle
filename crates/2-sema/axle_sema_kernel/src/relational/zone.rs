@@ -32,10 +32,14 @@
 
 use std::borrow::Borrow;
 
+use axle_common::IntKind;
+
 use crate::dataflow::lattice::{Lattice, Lifted};
 use crate::dataflow::meet_all;
 use crate::interval::{sat_add, sat_sub};
-use crate::relational::{relax_from, row_bound, Dbc, DiffKey, Graph, MaxBound, SENTINEL_KEY};
+use crate::relational::{
+    relax_from, row_bound, CoincidentKeys, Dbc, DiffKey, Graph, MaxBound, SENTINEL_KEY,
+};
 
 /// Narrow the bound on `dk` toward `c`, keeping the **tighter** of the current and
 /// new bound: the single-edge meet every seed, guard and summary goes through, so
@@ -151,17 +155,38 @@ pub fn lower_edges(dbc: &Dbc, key: u32) -> Vec<(DiffKey, MaxBound)> {
         .collect()
 }
 
+/// The affine scaling [`scale_bound`] is asked about: `target := base · k + c`
+/// computed in a machine integer of `kind`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Scaling {
+    /// The key assigned.
+    pub target: u32,
+    /// The key scaled.
+    pub base: u32,
+    /// The multiplier.
+    pub k: i128,
+    /// The constant added.
+    pub c: i128,
+    /// The integer type of `target`, whose maximum the product must stay under.
+    pub kind: IntKind,
+}
+
 /// The premises [`scale_bound`] discharged, or the one that refused it; traced,
 /// since a silent refusal and an unrecognised scaling look alike from the state.
+#[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ScaleOutcome {
     /// Both premises held; the bounds are now stored.
     Applied,
+    /// `target` is `base` itself (`i := 2·i + 1`): the edges describe the new
+    /// value against the old one, and over a single key they would be a negative
+    /// self-edge, a contradiction that proves everything. Nothing is stored.
+    TargetIsOperand,
     /// `base` is not provably `≥ 0`, so the scaling may run the other way.
     BaseMayBeNegative,
-    /// `base` has no proven ceiling low enough to keep `base · k + c` inside
-    /// [`i64`]. Carries the ceiling found (`POS_INF` when there is none) and the
-    /// largest one that would have been accepted.
+    /// `base` has no proven ceiling low enough to keep `base · k + c` inside the
+    /// target's integer type. Carries the ceiling found (`POS_INF` when there is
+    /// none) and the largest one that would have been accepted.
     MayOverflow { ceiling: i128, headroom: i128 },
     /// The scaling is not of the form this transfer proves anything about
     /// (`k < 1` or `c < 0`), so nothing is stored.
@@ -201,23 +226,31 @@ pub enum ScaleOutcome {
 /// exactly the build where that division would run.
 pub fn scale_bound(
     dbc: &mut Dbc,
-    target: u32,
-    base: u32,
-    k: i128,
-    c: i128,
+    scaling: Scaling,
     max_hops: u32,
     ceiling_hops: u32,
 ) -> ScaleOutcome {
+    let Scaling {
+        target,
+        base,
+        k,
+        c,
+        kind,
+    } = scaling;
     // Decided before anything is read or written: the premises and the headroom divisor.
     if k < 1 || c < 0 {
         return ScaleOutcome::InvalidScaling { k, c };
+    }
+    if let Err(refusal) = CoincidentKeys::check(target, base) {
+        return refusal.into();
     }
 
     // `base ≥ 0`  ⟺  `κ0 − base ≤ 0`.
     if row_bound(&relax_from(dbc, base, max_hops), SENTINEL_KEY) > 0 {
         return ScaleOutcome::BaseMayBeNegative;
     }
-    let headroom = (i64::MAX as i128 - c) / k;
+    // `c ≥ 0` and `kind.max() ≥ 0`: the subtraction cannot overflow.
+    let headroom = (kind.max() - c) / k;
     let ceiling = row_bound(&relax_from(dbc, SENTINEL_KEY, ceiling_hops), base);
     if ceiling > headroom {
         return ScaleOutcome::MayOverflow { ceiling, headroom };
@@ -362,6 +395,69 @@ mod tests {
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
         dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
+    }
+
+    /// [`super::scale_bound`] over an `i64` target, which the tests below that do
+    /// not vary the integer type read through. Shadows the glob import on purpose.
+    fn scale_bound(
+        dbc: &mut Dbc,
+        target: u32,
+        base: u32,
+        k: i128,
+        c: i128,
+        max_hops: u32,
+        ceiling_hops: u32,
+    ) -> ScaleOutcome {
+        let scaling = Scaling {
+            target,
+            base,
+            k,
+            c,
+            kind: IntKind::I64,
+        };
+        super::scale_bound(dbc, scaling, max_hops, ceiling_hops)
+    }
+
+    #[test]
+    fn test_scale_bound_refuses_a_target_that_is_its_base_and_stores_nothing() {
+        // Reddens without the refusal: `i := 2·i + 1` stores `i − i ≤ −1`, a
+        // negative self-edge that makes the store contradictory and proves every
+        // bound afterwards.
+        let mut d = bounded_base(1, 1000);
+        let before = d.clone();
+        assert_eq!(
+            scale_bound(&mut d, 1, 1, 2, 1, 4, 12),
+            ScaleOutcome::TargetIsOperand
+        );
+        assert_eq!(d, before);
+    }
+
+    #[test]
+    fn test_scale_bound_checks_the_ceiling_against_the_target_type_not_i64() {
+        // Reddens when the headroom is taken from `i64`: an `i32` `2·i + 1` with
+        // `i ≤ 2^31 − 1` wraps negative while the transfer would store `l ≥ 1`.
+        let mut d = bounded_base(1, i32::MAX as i128);
+        let before = d.clone();
+        let scaling = Scaling {
+            target: 2,
+            base: 1,
+            k: 2,
+            c: 1,
+            kind: IntKind::I32,
+        };
+        assert!(matches!(
+            super::scale_bound(&mut d, scaling, 4, 12),
+            ScaleOutcome::MayOverflow { .. }
+        ));
+        assert_eq!(d, before);
+        let wide = Scaling {
+            kind: IntKind::I64,
+            ..scaling
+        };
+        assert_eq!(
+            super::scale_bound(&mut d, wide, 4, 12),
+            ScaleOutcome::Applied
+        );
     }
 
     #[test]

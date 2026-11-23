@@ -4,9 +4,10 @@
 //! Entry: a call target and an argument position. Exit: an
 //! [`ArgumentHolders`], the set of parties that may still hold the value once
 //! the call returns. [`OwnershipFacts::retains_arg`],
-//! [`OwnershipFacts::retains_arg_async`], [`OwnershipFacts::moves_into_container`]
-//! and [`OwnershipFacts::lends_arg`] are projections of it, so no reader can ask
-//! a narrower question than the one a sibling answers.
+//! [`OwnershipFacts::retains_arg_async`], [`OwnershipFacts::moves_into_container`],
+//! [`OwnershipFacts::lends_arg`] and [`OwnershipFacts::lends_address`] are
+//! projections of it, so no reader can ask a narrower question than the one a
+//! sibling answers.
 //!
 //! A call through a trait slot names no body, so the answer is the **join** over
 //! every body the slot can run, on all three axes at once. Joining one axis and
@@ -20,7 +21,9 @@
 //! which costs a heap tier or a leak and never a freed-while-held value.
 
 use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{ContainerMove, HirCallTarget, HirProgram, HirType};
+use axle_hir::{ContainerMove, HirCallTarget, HirProgram, HirType, ObjectAddress};
+
+use axle_sema_kernel::ownership::decide::ResultAlias;
 
 use super::OwnershipFacts;
 
@@ -98,6 +101,22 @@ impl ImplementerSet {
 impl OwnershipFacts {
     /// The parties that may hold argument `i` of a call to `target` once it
     /// returns; joined over the bodies of a trait slot.
+    ///
+    /// The one door for "does this call keep argument `i`"; the questions
+    /// below read a subset of it, and a reader picks the one whose subset is
+    /// the question:
+    ///
+    /// | question | answer |
+    /// |---|---|
+    /// | [`Self::retains_arg`] | the callee only |
+    /// | [`Self::retains_arg_async`] | the callee or a coroutine frame |
+    /// | [`Self::moves_into_container`] | an owned container only |
+    /// | [`Self::lends_arg`], [`Self::lends_address`] | nobody (`any()` false), plus a condition on the value |
+    /// | `.any()` | every party: the widest keep |
+    ///
+    /// Reading a narrower subset than the question needs is the unsafe
+    /// direction (a release of storage somebody holds); widening toward
+    /// `.any()` only costs a leak.
     pub fn holders_of(&self, target: &HirCallTarget, i: usize) -> ArgumentHolders {
         match self.slot_bodies(target) {
             Some(bodies) => bodies
@@ -190,15 +209,72 @@ impl OwnershipFacts {
     /// its value is passed to.
     ///
     /// Three halves. Nobody holds it ([`Self::holders_of`]). The call's value
-    /// cannot name it ([`HirType::names_no_storage`]): a getter's view of a
-    /// field of the argument might. And the callee is one this program knows
-    /// whole: a trait slot of a stdlib build can later run a body nobody here
-    /// has read, and the placement it licenses is persisted with the library
-    /// ([`ImplementerSet::Open`]).
+    /// cannot name it ([`Self::result_cannot_name_an_argument`]). And the callee
+    /// is one this program knows whole: a trait slot of a stdlib build can later
+    /// run a body nobody here has read, and the placement it licenses is
+    /// persisted with the library ([`ImplementerSet::Open`]).
+    ///
+    /// Which way it errs: a wrong `true` places the argument in a frame or an
+    /// arena that is reclaimed while the value the call returned still points
+    /// into it, a use-after-free; a wrong `false` keeps the argument on the heap
+    /// and costs an allocator round trip per call.
     pub fn lends_arg(&self, target: &HirCallTarget, i: usize, result: &HirType) -> bool {
-        (result.names_no_storage() || matches!(target, HirCallTarget::VectorBuiltin { .. }))
-            && !self.is_open_trait_slot(target)
-            && !self.holders_of(target, i).any()
+        self.result_cannot_name_an_argument(target, result) && self.nobody_keeps(target, i)
+    }
+
+    /// Whether the value a call to `target` yields, typed `result`, is certain
+    /// not to be a view of one of its arguments.
+    ///
+    /// Two proofs answer it. The type: a primitive or `void` names no storage.
+    /// And the callee's result alias ([`Self::result_alias`], the verdict the
+    /// release side reads): a `string` result of a body whose verdict is
+    /// [`ResultAlias::NoInput`] is a copy that names no argument, which is
+    /// what lets a scratch buffer handed to `bytesToString` stay in its frame.
+    ///
+    /// The alias half is **limited to `string`**, and to a callee that is a body:
+    /// a builtin, a constructor and an extern answer `NoInput` for what they
+    /// compute, not for what a view of their operands could be. An object or an
+    /// array result stays refused because it can embed the argument in a way only
+    /// the callee's retention states, and that is what [`Self::nobody_keeps`] asks
+    /// of the parameter, not of the result.
+    fn result_cannot_name_an_argument(&self, target: &HirCallTarget, result: &HirType) -> bool {
+        if result.names_no_storage() || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
+            return true;
+        }
+        let is_a_string = matches!(result.peel_nullable(), HirType::String);
+        let runs_a_body =
+            self.resolve(target).is_some() || matches!(target, HirCallTarget::TraitMethod { .. });
+        is_a_string && runs_a_body && self.result_alias(target) == ResultAlias::NoInput
+    }
+
+    /// Whether argument `i` of a call to `target` is lent as an **address**:
+    /// nobody keeps it once the call returns, and `result`, what
+    /// [`HirProgram::object_address_in`](axle_hir::HirProgram::object_address_in)
+    /// answers for the call's type, cannot carry it back. The question a
+    /// constructor asks of a call it hands its receiver to: can the object's
+    /// address leave through it.
+    ///
+    /// It asks less of the value than [`Self::lends_arg`]: a `string` a getter
+    /// returns may be the buffer a field of the argument owns, which is
+    /// storage, and is never the argument's address. The holders half is the
+    /// same, so a callee that stores its argument, or a slot that can run such
+    /// a body, still keeps it.
+    ///
+    /// Which way it errs: a wrong `true` lets the object be released, or held
+    /// in a frame slot, while the callee or the call's value still points into
+    /// it; a wrong `false` keeps it with no holder left to release it.
+    pub fn lends_address(&self, target: &HirCallTarget, i: usize, result: ObjectAddress) -> bool {
+        // A lane builtin runs no body, so what it reads and yields is never an
+        // address of the object; the disjunct holds that answer even if the
+        // call's value type is a vector the type walk cannot resolve.
+        (result == ObjectAddress::Absent || matches!(target, HirCallTarget::VectorBuiltin { .. }))
+            && self.nobody_keeps(target, i)
+    }
+
+    /// The holders half both loans share: no party holds argument `i`, and
+    /// the callee is one this program knows whole.
+    fn nobody_keeps(&self, target: &HirCallTarget, i: usize) -> bool {
+        !self.is_open_trait_slot(target) && !self.holders_of(target, i).any()
     }
 
     /// A trait slot whose implementers this program does not hold whole.
@@ -359,6 +435,29 @@ fn main() : i32 { return 0; }
         assert!(!facts.lends_arg(&function_target(&program, "read"), 0, &object));
     }
 
+    /// A reading callee whose value carries no object address lends the
+    /// argument's address; the same callee with a value that may carry one
+    /// does not, and neither does a callee that keeps the argument.
+    #[test]
+    fn test_lends_address_needs_nobody_keeping_and_no_address_in_the_value() {
+        let (program, facts) = facts_of(SLOT);
+        let read = function_target(&program, "read");
+        let take = function_target(&program, "take");
+        assert!(facts.lends_address(&read, 0, ObjectAddress::Absent));
+        assert!(!facts.lends_address(&read, 0, ObjectAddress::Possible));
+        assert!(!facts.lends_address(&take, 0, ObjectAddress::Absent));
+    }
+
+    /// The loan asks the trait-slot question `lends_arg` asks: a stdlib build
+    /// does not hold every implementer.
+    #[test]
+    fn test_lends_address_refuses_a_trait_slot_of_a_stdlib_build() {
+        let mut program = analyze_code(SLOT).expect("the slot fixture compiles");
+        program.is_stdlib_build = true;
+        let facts = OwnershipFacts::build(&program);
+        assert!(!facts.lends_address(&tap_slot(&program), 1, ObjectAddress::Absent));
+    }
+
     /// A lane load reads the elements behind the buffer and yields lanes: it
     /// parks nothing, so the loop an `autovec` rewrite made of a scalar
     /// reduction lends the buffer exactly as the scalar loop did.
@@ -378,6 +477,66 @@ fn main() : i32 { return 0; }
         };
         assert!(facts.lends_arg(&load, 0, &lanes));
         assert!(!facts.retains_arg(&load, 0));
+    }
+
+    /// A native that copies into a fresh string, a function returning a field of
+    /// its argument, and a caller of both so neither body is unreached.
+    const STRING_RESULTS: &str = "use std::text::bytesToString;
+class Holder { pub name : string; constructor(name : string) { self.name = name; } }
+fn name_of(h : Holder) : string { return h.name; }
+fn scratch(n : i64) : string { let mut raw : i8[] = new i8[n]; return bytesToString(raw, n); }
+fn main() : i32 {
+    let h : Holder = new Holder(\"a\");
+    let s : string = scratch(3);
+    let t : string = name_of(h);
+    return s.length + t.length;
+}
+";
+
+    /// `bytesToString` is a native whose result the stdlib contract makes fresh,
+    /// so its alias is `NoInput` and the buffer it reads is lent, not kept.
+    #[test]
+    fn test_lends_arg_a_string_copied_by_a_native_names_no_argument() {
+        let program = analyze_code(STRING_RESULTS).expect("the fixture compiles");
+        let index = function_index(&program, "bytesToString");
+        assert_eq!(program.functions[index].result_alias, ResultAlias::NoInput);
+        let facts = OwnershipFacts::build(&program);
+        let target = function_target(&program, "bytesToString");
+        assert!(facts.lends_arg(&target, 0, &HirType::String));
+    }
+
+    /// The control: the same callee, read as a native the stdlib declares as
+    /// handing back a field of an argument, may return a view of the buffer.
+    #[test]
+    fn test_lends_arg_a_string_of_a_callee_that_may_name_an_argument_is_not_lent() {
+        let mut program = analyze_code(STRING_RESULTS).expect("the fixture compiles");
+        let index = function_index(&program, "bytesToString");
+        for alias in [ResultAlias::AnyInput, ResultAlias::Input { index: 0 }] {
+            program.functions[index].set_result_alias(alias);
+            let facts = OwnershipFacts::build(&program);
+            let target = function_target(&program, "bytesToString");
+            assert!(!facts.lends_arg(&target, 0, &HirType::String), "{alias:?}");
+        }
+    }
+
+    /// A getter's `string` is the buffer a field of its argument owns.
+    #[test]
+    fn test_lends_arg_a_getter_returning_a_field_string_is_not_lent() {
+        let program = analyze_code(STRING_RESULTS).expect("the fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let getter = function_target(&program, "name_of");
+        assert!(!facts.lends_arg(&getter, 0, &HirType::String));
+    }
+
+    /// The alias half answers for a `string` and for nothing that can embed the
+    /// argument: an owned object result stays refused whatever the alias says.
+    #[test]
+    fn test_lends_arg_the_alias_proof_is_limited_to_a_string_result() {
+        let program = analyze_code(STRING_RESULTS).expect("the fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let target = function_target(&program, "bytesToString");
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
+        assert!(!facts.lends_arg(&target, 0, &object));
     }
 
     #[test]

@@ -1,0 +1,10 @@
+# bounds checks — 1 kept (1 in loops), 0 other guards, 1 proven, 0 waived
+## kept
+[loop 1] measure gather_sweep.axle:75 read table[state & mask]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+## proven
+[loop 1] measure gather_sweep.axle:59 store table[i] = i * 2654435761 + 1
+    Elided by Relational (RelationalUpperAndLower)

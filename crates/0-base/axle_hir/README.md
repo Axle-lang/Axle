@@ -62,6 +62,36 @@ their mutability, since the `&mut` is already in the signature), `build/` for
 construction and id refresh, `query/` for read-only derivations, `tables/` for
 the static lookup tables.
 
+**Questions about a subtree are asked of the node, once.** A pass that needs to
+know what a body writes, reads or touches calls the method, never a private
+visitor of its own:
+
+| Question | Door |
+|---|---|
+| which locals / params a subtree reassigns or takes the address of | `HirBlock::binding_writes`, `HirStmt::binding_writes`, `HirExpr::binding_writes`; asked of one binding with `BindingWrites::contains` |
+| which locals / params an expression reads, captures included | `HirExpr::binding_reads`, `HirExpr::local_reads` |
+| which locals a block assigns directly | `HirBlock::local_writes` |
+| which field slots a block stores into or addresses | `HirBlock::field_slot_writes` |
+| what a block can do to a value read from memory | `HirBlock::memory_effects`, with `HirExpr::reads_an_element` |
+| the bare local or parameter an expression names | `RootBinding::named_by` |
+| whether an expression, or a literal, is the all-zero bit pattern | `HirExpr::is_all_zero_bits`, `LiteralRef::is_all_zero_bits` |
+
+**The guards a program keeps are asked of the program.** Every program-wide inventory
+of the guards over the bodies codegen emits rides one walk, `HirProgram::walk_emitted_bodies`
+(`query/emitted_bodies.rs`), which hands each node to a `BodyInventory` with a
+`BodyPosition` (the function and the loops around the node) and skips template
+bodies. The block-level queries above (`binding_writes`, `field_slot_writes`,
+`memory_effects`) answer for one block and do not ride it. Each guard kind answers
+from the stamp that decides it:
+
+| Question | Door |
+|---|---|
+| every indexed access and whether sema left its guard | `HirProgram::indexed_accesses`, `IndexedAccess::keeps_its_guard` |
+| every guard outside an indexed access | `HirProgram::guard_sites` |
+| a `realloc` standing for a growth copy that still checks both buffers | `HirNewArray::guards_its_growth_copy` |
+| a word-access builtin that still checks its buffer | `HirCallTarget::is_checked_word_access` |
+| the access groups a loop checks once before it runs | `HirLoop::bounds_prechecks` |
+
 ## Invariants
 
 - Every `HirExpr` has a resolved `HirType`; every `HirNodeId` is unique within
@@ -73,7 +103,7 @@ the static lookup tables.
   consumer has already indexed (CONV-027, held by
   `check_program_tables_pushed_through_one_door.sh`).
 - A whole-program fact a pass concludes is published through one named door:
-  `set_may_throw_table`, `set_tail_call_sites`, `record_escape_analysis_ran`
+  `set_address_taken`, `record_escape_analysis_ran`
   (CONV-040). Readers use the bare field.
 
 The AST is deliberately **not** a dependency: the HIR is self-contained, and the

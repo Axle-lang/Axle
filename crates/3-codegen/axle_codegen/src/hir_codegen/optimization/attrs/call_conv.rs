@@ -1,5 +1,6 @@
-//! LLVM calling-convention policy — `fastcc` on internal, non
-//! address-taken free functions.
+//! LLVM calling-convention policy — `fastcc` where sema's
+//! `HirFunction::call_convention` is [`CallConvention::Fast`], on a body of
+//! internal linkage.
 //!
 //! Entry: the callee's [`HirFunction`], plus the `CallSite` for a direct
 //! call. Exit: the declaration's convention as a plan value
@@ -11,16 +12,15 @@
 //! ([`decl_conv`]) and every direct call site ([`apply_to_call_site`]) through
 //! the one predicate [`is_fastcc_eligible`].
 //!
-//! Eligibility reads sema's [`HirProgram::address_taken`]: a function reached
-//! through a trait-dispatch slot, a `spawn` thunk or an `async` resume is
-//! called with `ccc`. It is restricted to
-//! `HirFunctionKind::Free` because constructors, destructors, methods and
-//! static methods are called through `ccc` paths outside the `expr/calls.rs`
-//! lowerer (`new`, `super(...)`, scope-exit destructors, the dispatch switch),
-//! while a free function that is not address-taken is reached only through it.
+//! Eligibility is sema's `HirFunction::call_convention`
+//! (`hir_analyses::abi::call_convention`): only a free function that no native
+//! symbol, `extern "C"` export, entry point or taken address exposes to a
+//! caller outside the `expr/calls.rs` lowerer is [`CallConvention::Fast`]. The
+//! linkage is the one input that is a property of the build, so it is asked
+//! here beside the verdict.
 
 use axle_common::abi::LLVM_CALLCONV_FAST;
-use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
+use axle_hir::{CallConvention, FunctionId, HirFunction};
 
 use axle_codegen_kernel::annotate;
 use axle_codegen_kernel::ir::CallSite;
@@ -28,18 +28,14 @@ use axle_codegen_kernel::ir::CallSite;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
 
-/// Whether `f` may carry `fastcc`: an internal-linkage, non-address-taken free
-/// function that is neither native nor `main`. An owned body of a split build
-/// stays `ccc`, being called across object files through a declaration.
+/// Whether `f` may carry `fastcc`: sema's [`CallConvention::Fast`] verdict, on
+/// a body of internal linkage. An owned body of a split build stays `ccc`,
+/// being called across object files through a declaration.
 pub(in crate::hir_codegen) fn is_fastcc_eligible(
     cg: &ProgramCodegen<'_, '_>,
     f: &HirFunction,
 ) -> bool {
-    has_internal_linkage(cg, f)
-        && !read::function::is_native(f)
-        && !f.is_program_entry()
-        && matches!(read::function::kind(f), HirFunctionKind::Free)
-        && !read::function::address_taken(cg, f.id)
+    has_internal_linkage(cg, f) && read::function::call_convention(f) == CallConvention::Fast
 }
 
 /// The two ways a body ends up `internal`: the whole-program knob, and a

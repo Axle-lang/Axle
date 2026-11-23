@@ -11,9 +11,10 @@
 //! carries the locals "definitely assigned so far" and keeps the **intersection**
 //! at a join, so one unassigned path is enough. An arm leaving the join
 //! (`return`, `throw`, a terminal `break` / `continue`) does not constrain it.
-//! A loop body that may run zero times contributes no post-loop assignment; a
-//! `do-while` body runs once unless it can break or continue first. Both
-//! approximations refuse some valid programs, and never accept an unassigned read.
+//! After a loop, a local is assigned when every way out assigned it — the
+//! failing test when the test can fail, and every `break`. The approximations
+//! the walk makes refuse some valid programs, and never accept an unassigned
+//! read.
 //!
 //! Only locals declared without an initialiser **and** of an SSA-fitting scalar
 //! or pointer type are tracked: exactly the bindings `slot_class` can downgrade
@@ -22,17 +23,15 @@
 //! dropped: a flow-only read could misjudge an assignment through the escaped
 //! pointer. Each tracked local is reported at most once.
 
-mod assign_target;
 mod collect;
 
 use std::collections::{HashMap, HashSet};
-use std::mem;
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId,
-};
+use axle_diagnostics::Span;
+use axle_hir::{HirFunction, HirLValue, LocalId};
+use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
+use super::assignment_flow::{AssignmentFacts, AssignmentFlow, Definition};
 use crate::error::SemanticError;
 
 /// Run the definite-assignment rule over one function body.
@@ -42,23 +41,20 @@ pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
         return;
     }
     let names: HashMap<LocalId, String> = f.locals.iter().map(|l| (l.id, l.name.clone())).collect();
-    let mut checker = DefiniteAssignment {
+    let facts = UninitializedReads {
         tracked,
-        assigned: HashSet::new(),
         assigned_anywhere: collect::collect_assigned_anywhere(f),
         reported: HashSet::new(),
         names,
         errors,
     };
-    checker.visit_block(&f.body);
+    AssignmentFlow::new(facts).visit_scope(&f.body);
 }
 
-/// Forward definite-assignment dataflow. `assigned` is the set of
-/// tracked locals proven assigned on every path up to the current
-/// program point.
-struct DefiniteAssignment<'a> {
+/// The E0010 half of the assignment walk: which reads reach a tracked local
+/// that some path leaves unassigned.
+struct UninitializedReads<'a> {
     tracked: HashSet<LocalId>,
-    assigned: HashSet<LocalId>,
     /// Every local assigned somewhere in the function — the baseline a
     /// deferred body is checked against (see [`collect::collect_assigned_anywhere`]).
     assigned_anywhere: HashSet<LocalId>,
@@ -67,319 +63,39 @@ struct DefiniteAssignment<'a> {
     errors: &'a mut Vec<SemanticError>,
 }
 
-impl<'a> DefiniteAssignment<'a> {
-    /// Flag a read of `id` when it is tracked and not yet proven assigned; once
-    /// per local.
-    fn read_local(&mut self, id: LocalId, span: axle_diagnostics::Span) {
-        if self.tracked.contains(&id) && !self.assigned.contains(&id) && self.reported.insert(id) {
-            let name = self.names.get(&id).cloned().unwrap_or_default();
+impl AssignmentFacts for UninitializedReads<'_> {
+    type Key = LocalId;
+
+    /// A bare local is defined by an initialiser or a store to it. A compound
+    /// or inc-dec counts as well: the ICE this rule guards is the pure-read
+    /// path only. A store through a field, an element or a pointer defines
+    /// nothing tracked.
+    fn definition(&self, site: Definition<'_>) -> Option<LocalId> {
+        let local = match site {
+            Definition::Declaration(local) => local,
+            Definition::Store(HirLValue::Local(local))
+            | Definition::Update(HirLValue::Local(local)) => *local,
+            Definition::Store(_) | Definition::Update(_) | Definition::SuperCall => return None,
+        };
+        self.tracked.contains(&local).then_some(local)
+    }
+
+    /// Flag a read of a tracked local not yet proven assigned, once per local.
+    fn read_local(&mut self, local: LocalId, span: Span, assigned: &MustAssigned<LocalId>) {
+        if !self.tracked.contains(&local) || assigned.is_assigned(&local) {
+            return;
+        }
+        if self.reported.insert(local) {
+            let name = self.names.get(&local).cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::use_of_uninitialized_local(&name, span));
         }
     }
 
-    /// Mark `id` assigned from this point on. A no-op for untracked
-    /// locals.
-    fn mark_assigned(&mut self, id: LocalId) {
-        if self.tracked.contains(&id) {
-            self.assigned.insert(id);
-        }
-    }
-
-    /// The post-state of one branch arm, run over a clone so the sibling arm
-    /// starts from the same set.
-    fn run_branch(&mut self, body: impl FnOnce(&mut Self)) -> HashSet<LocalId> {
-        let saved = self.assigned.clone();
-        body(self);
-        mem::replace(&mut self.assigned, saved)
-    }
-
-    /// Visit a statement-position block (a fresh lexical scope), then
-    /// the trailing result expression if any.
-    fn visit_scope(&mut self, block: &HirBlock) {
-        for stmt in &block.stmts {
-            self.visit_stmt(stmt);
-        }
-        if let Some(result) = &block.result {
-            self.visit_expr(result);
-        }
-    }
-
-    /// Join the surviving branch post-states: assigned after the merge only when
-    /// every survivor assigned it. A diverging arm is passed out.
-    fn join(&mut self, survivors: Vec<HashSet<LocalId>>) {
-        match survivors.split_first() {
-            None => {} // every arm diverged — unreachable past here.
-            Some((first, rest)) => {
-                let mut merged = first.clone();
-                for s in rest {
-                    merged.retain(|id| s.contains(id));
-                }
-                self.assigned = merged;
-            }
-        }
-    }
-}
-
-impl<'a> HirVisit for DefiniteAssignment<'a> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(v) => {
-                if let Some(init) = &v.init {
-                    self.visit_expr(init);
-                    self.mark_assigned(v.local);
-                }
-
-                // No initialiser: the local stays unassigned; the
-                // pre-pass already placed it in `tracked`.
-            }
-            HirStmtKind::If(i) => {
-                self.visit_expr(&i.condition);
-                let then_state = self.run_branch(|s| s.visit_scope(&i.then_block));
-
-                // A diverging arm never reaches the merge and must not constrain it.
-                let then_div = i.then_block.leaves_join();
-
-                // An `else if` is itself an `if` statement: recurse through the same join.
-                let (else_state, else_div) = match (i.else_block(), i.else_if()) {
-                    (Some(b), _) => (self.run_branch(|s| s.visit_scope(b)), b.leaves_join()),
-                    (None, Some(ei)) => (self.run_branch(|s| s.visit_stmt(ei)), ei.leaves_join()),
-
-                    // No else: the fall-through arm assigns nothing and never diverges.
-                    (None, None) => (self.assigned.clone(), false),
-                };
-
-                let mut survivors = Vec::new();
-                if !then_div {
-                    survivors.push(then_state);
-                }
-                if !else_div {
-                    survivors.push(else_state);
-                }
-                self.join(survivors);
-            }
-            HirStmtKind::While(w) => {
-                self.visit_expr(&w.condition);
-
-                // Body may run zero times: its assignments do not
-                // survive to the post-loop state.
-                let _ = self.run_branch(|s| s.visit_scope(&w.body));
-            }
-            HirStmtKind::DoWhile(dw) => {
-                // A `break`/`continue` on the first iteration can skip a tail
-                // assignment, so the body's assignments are then discarded
-                // (E0010 may fire on valid code, never the reverse).
-                if dw.body.can_break_or_continue() {
-                    let _ = self.run_branch(|s| s.visit_scope(&dw.body));
-                } else {
-                    self.visit_scope(&dw.body);
-                }
-                self.visit_expr(&dw.condition);
-            }
-            HirStmtKind::ForLoop(fl) => {
-                if let Some(init) = &fl.init {
-                    self.visit_stmt(init);
-                }
-                if let Some(cond) = &fl.condition {
-                    self.visit_expr(cond);
-                }
-
-                // Body and update run only when entered; the update sees the body's assignments.
-                let _ = self.run_branch(|s| {
-                    s.visit_scope(&fl.body);
-                    if let Some(update) = &fl.update {
-                        s.visit_expr(update);
-                    }
-                });
-            }
-            HirStmtKind::ForOf(fo) => {
-                self.visit_expr(&fo.iterable);
-                let _ = self.run_branch(|s| s.visit_scope(&fo.body));
-            }
-
-            // `defer` runs at scope exit: checked against `assigned_anywhere`, so a
-            // local assigned later is fine, one never assigned still fires, and the
-            // body's assignments do not leak into the main flow.
-            HirStmtKind::Defer(inner) => {
-                let baseline = self.assigned_anywhere.clone();
-                let saved = mem::replace(&mut self.assigned, baseline);
-                self.visit_stmt(inner);
-                self.assigned = saved;
-            }
-
-            // A branch join: a throw may precede any try assignment, so each catch
-            // starts from the pre-try state; `finally` runs on every exit and
-            // threads over the post-join state.
-            HirStmtKind::TryCatch(tc) => {
-                let try_state = self.run_branch(|s| s.visit_scope(&tc.try_block));
-                let mut survivors = Vec::new();
-                if !tc.try_block.leaves_join() {
-                    survivors.push(try_state);
-                }
-
-                // `run_branch` restored the pre-try state.
-                for clause in &tc.catches {
-                    let catch_state = self.run_branch(|s| s.visit_scope(&clause.body));
-                    if !clause.body.leaves_join() {
-                        survivors.push(catch_state);
-                    }
-                }
-                self.join(survivors);
-                if let Some(finally_block) = &tc.finally_block {
-                    self.visit_scope(finally_block);
-                }
-            }
-
-            // Enumerated, not `_`: a new branch-joining statement must not be walked
-            // straight-line and read a partial assignment as definite.
-            HirStmtKind::Expression(_)
-            | HirStmtKind::Return(_)
-            | HirStmtKind::Free(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::Synchronized(_)
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::Error => visitor::walk_hir_stmt(self, stmt),
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Local(id) => self.read_local(*id, expr.span),
-            HirExprKind::Assign(a) => {
-                self.visit_expr(&a.value);
-                self.visit_assign_target(&a.target);
-            }
-
-            // Treated as a definition: the ICE this rule guards is the pure-read path only.
-            HirExprKind::Compound(c) => {
-                self.visit_expr(&c.value);
-                self.visit_assign_target(&c.target);
-            }
-            HirExprKind::IncDec(d) => self.visit_assign_target(&d.target),
-            HirExprKind::Ternary(c) => {
-                self.visit_expr(&c.cond);
-                let then_state = self.run_branch(|s| s.visit_expr(&c.then_expr));
-                let else_state = self.run_branch(|s| s.visit_expr(&c.else_expr));
-                self.join(vec![then_state, else_state]);
-            }
-            HirExprKind::Match(m) => {
-                self.visit_expr(&m.scrutinee);
-                let mut survivors = Vec::with_capacity(m.arms.len() + 1);
-                for arm in &m.arms {
-                    let arm_state = self.run_branch(|s| {
-                        if let Some(guard) = &arm.guard {
-                            s.visit_expr(guard);
-                        }
-                        s.visit_expr(&arm.body);
-                    });
-                    survivors.push(arm_state);
-                }
-
-                // A `match` may fall through every arm: the pre-match state survives.
-                survivors.push(self.assigned.clone());
-                self.join(survivors);
-            }
-
-            // Short-circuit: the RHS assignment is conditional, joined with the LHS-only state.
-            HirExprKind::LogicBinary(b) => {
-                self.visit_expr(&b.lhs);
-                let rhs_state = self.run_branch(|s| s.visit_expr(&b.rhs));
-                let lhs_only = self.assigned.clone();
-                self.join(vec![lhs_only, rhs_state]);
-            }
-
-            // The RHS runs only when the LHS is null: conditional like `&&`.
-            HirExprKind::NullCoalesce(nc) => {
-                self.visit_expr(&nc.lhs);
-                let rhs_state = self.run_branch(|s| s.visit_expr(&nc.rhs));
-                let lhs_only = self.assigned.clone();
-                self.join(vec![lhs_only, rhs_state]);
-            }
-
-            // Enumerated, not `_`: a new branch-joining expression must not
-            // over-approximate the assigned set and mask an E0010.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::Prefetch(_)
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::NewArray(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Call(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::Spawn(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::Error => walk_hir_expr(self, expr),
-        }
+    /// A deferred body is checked against everything assigned anywhere: a local
+    /// assigned later is fine, one never assigned still fires.
+    fn deferred_baseline(&self) -> Option<MustAssigned<LocalId>> {
+        Some(MustAssigned::of(self.assigned_anywhere.iter().copied()))
     }
 }
 
@@ -388,8 +104,9 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirElse, HirExpr, HirFunction, HirFunctionKind,
-        HirIfStmt, HirLValue, HirLocal, HirNodeId, HirType, HirVariableDecl,
+        FunctionId, HirAssignExpr, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction,
+        HirFunctionKind, HirIfStmt, HirLValue, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType,
+        HirVariableDecl,
     };
 
     use super::*;
@@ -736,14 +453,11 @@ fn attempt() : i32 {\n\
         );
     }
 
-    /// `match n { v if v > 0 => (x = 1), _ => (x = 2) }` — every arm
-    /// assigns `x`, but sema keeps the pre-match state as an extra
-    /// non-assigning survivor (a `match` need not be proven exhaustive at
-    /// this stage), so the post-match read is still flagged. Locks the
-    /// documented over-approximation rather than letting it silently
-    /// tighten into a false negative.
+    /// `match n { v if v > 0 => (x = 1), _ => (x = 2) }` — every arm assigns
+    /// `x` and the match is exhaustive (lowering refuses one that is not), so
+    /// no path skips the arms and the post-match read is definitely assigned.
     #[test]
-    fn test_definite_assignment_match_every_arm_assigns_still_reports_e0010() {
+    fn test_definite_assignment_exhaustive_match_every_arm_assigns_is_silent() {
         let src = "\
 fn choose(n : i32) : i32 {\n\
     let mut x : i32;\n\
@@ -754,8 +468,54 @@ fn choose(n : i32) : i32 {\n\
     return x;\n\
 }\n\
 ";
+        let hir = analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "an exhaustive match whose every arm assigns must pass, got {:?}",
+            hir.err()
+        );
+    }
+
+    /// The same shape with one arm that leaves `x` unassigned still reports.
+    #[test]
+    fn test_definite_assignment_exhaustive_match_one_arm_skips_reports_e0010() {
+        let src = "\
+fn choose(n : i32) : i32 {\n\
+    let mut x : i32;\n\
+    let dummy : i32 = match n {\n\
+        v if v > 0 => (x = 1),\n\
+        _ => 0,\n\
+    };\n\
+    return x;\n\
+}\n\
+";
         let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+
+    /// A match that does not cover its scrutinee never reaches the flow walk:
+    /// lowering refuses it first, whatever the listed arms assign.
+    #[test]
+    fn test_definite_assignment_non_exhaustive_match_is_refused_before_flow() {
+        let src = "\
+fn choose(n : i32) : i32 {\n\
+    let mut x : i32;\n\
+    let dummy : i32 = match n {\n\
+        1 => (x = 1),\n\
+    };\n\
+    return x;\n\
+}\n\
+";
+        let errs = analyze_code(src).expect_err("must reject the match");
+        let codes = codes_of(&errs);
+        assert!(
+            codes.contains(&ErrorCode::E0001) && format!("{errs:?}").contains("not exhaustive"),
+            "the refusal comes from exhaustiveness, got {errs:?}"
+        );
+        assert!(
+            !codes.contains(&ErrorCode::E0010),
+            "the flow check never sees the refused match, got {errs:?}"
+        );
     }
 
     /// `defer sink = x;` reads `x` before the scope's own `x = 5;`

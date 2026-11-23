@@ -133,7 +133,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `temporal-marker` | No temporal / process markers in a production comment anywhere in the workspace but the two crates that carry the vocabulary to forbid it (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `axle_internal_lint` `process-document-pointer` | No production comment points at the process documents (a `.claude/…` path, a `§N`, a ledger or audit reference) — the reason is stated in the comment's own words |
 | `axle_internal_lint` `hir-fact-call-in-codegen` | No codegen **call** to an `axle_hir` helper that derives a fact from a `&HirExpr`; the helper names are read off `axle_hir`'s own signatures |
-| `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder (CONV-040) |
+| `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder, on a node or on the payload a pattern binds (CONV-040) |
 | `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*` (the append-only half of CONV-027) |
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `axle_internal_lint` `handwritten-hir-function` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
@@ -215,9 +215,10 @@ The HIR-level passes that run by default:
 | Pass | Role |
 |---|---|
 | `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address) and lends the caller's place to such a parameter as `&argument` |
+| `for_of_range_end` | Binds the end of a range `for-of` to a local read once, ahead of the loop, where a body write, a store through a pointer or a call could change it — the language's rule that a range is evaluated when its loop starts |
 | `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local algebraic rewrites in `hir_passes/numeric/peephole.rs` (for example `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`) |
-| `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` stay put — signed rounding asymmetry |
+| `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` by a power of two → logical shift / mask only on a dividend proven `≥ 0` on every run; otherwise they stay, for the signed rounding asymmetry |
 | `self_tail_call` | Self-tail-recursion → `while(true)` loop (TRE) |
 | `licm` | Hoists loop-invariant scalar `let`s into the pre-header |
 | `cse` | Folds a repeated pure-arithmetic subexpression into one temp |

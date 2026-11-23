@@ -380,7 +380,7 @@ impl HirStmtRewrite for ReturnIncWalker<'_> {
 /// release, so each assertion names the field index it reads.
 #[cfg(test)]
 mod source_ownership_tests {
-    use axle_hir::{HirProgram, TypeId};
+    use axle_hir::{FieldSlot, HirProgram, TypeId};
 
     use crate::tests::analyze_code;
 
@@ -426,7 +426,10 @@ mod source_ownership_tests {
         assert!(!ids.is_empty(), "the instance must be minted");
         assert!(
             ids.iter()
-                .any(|id| hir.owned_string_array_fields.contains(&(*id, DATA_FIELD))),
+                .any(|id| hir.owned_string_array_fields.contains(&FieldSlot {
+                    origin: *id,
+                    index: DATA_FIELD
+                })),
             "the backing array must carry the owned-string stamp"
         );
     }
@@ -439,8 +442,14 @@ mod source_ownership_tests {
         let ids = instances_named(&hir, "ArrayList<string>");
         assert!(!ids.is_empty(), "the instance must be minted");
         for id in &ids {
-            assert!(!hir.owned_string_array_fields.contains(&(*id, LEN_FIELD)));
-            assert!(!hir.owned_string_array_fields.contains(&(*id, CAP_FIELD)));
+            assert!(!hir.owned_string_array_fields.contains(&FieldSlot {
+                origin: *id,
+                index: LEN_FIELD
+            }));
+            assert!(!hir.owned_string_array_fields.contains(&FieldSlot {
+                origin: *id,
+                index: CAP_FIELD
+            }));
         }
     }
 
@@ -454,7 +463,7 @@ mod source_ownership_tests {
         assert!(
             !hir.owned_string_array_fields
                 .iter()
-                .any(|(owner, _)| ids.contains(owner)),
+                .any(|slot| ids.contains(&slot.origin)),
             "an integer list owns no string elements"
         );
     }

@@ -135,7 +135,7 @@ once and a site that allocates three times per iteration are the same stamp.
 
 `axle build --alloc-stats` closes that. The build redirects the **linked**
 module's allocator declarations onto counting stand-ins in
-`axle_runtime::alloc_stats`, which print at exit. Ten allocator entries, not four:
+`axle_runtime::alloc_stats`, which print at exit. Twelve allocator entries, not four:
 
 - the libc `malloc` / `calloc` / `realloc` / `free`;
 - the huge tier's sized trio (`__axle_runtime_huge_alloc` / `_huge_calloc` /
@@ -143,7 +143,26 @@ module's allocator declarations onto counting stand-ins in
 - the array-buffer grow (`__axle_runtime_buffer_realloc`), whose `realloc`
   happens inside the staticlib;
 - the string-buffer recycler's pair (`axle_string_pool_alloc` /
-  `axle_string_pool_free`).
+  `axle_string_pool_free`), and the owned-string drop in front of it
+  (`axle_string_free`), which releases from inside the staticlib. A string
+  release is counted only for a buffer the pool shim handed out, so a string the
+  runtime built itself is counted at neither end and the tally never holds a
+  release with no allocation behind it;
+- the exception free (`axle_exception_free`), the release of an object the
+  module `malloc`ed and the runtime hands back.
+
+Past the redirect, the runtime's own releases of a block the module allocated
+(a task's owned result or string result, an owned coroutine-frame slot, a join's
+children buffer) go through one door, `axle_runtime::module_release`, which tells
+the counting shims of each; one counts it only for a block they counted out. An
+ordinary build pays one relaxed load there.
+
+Some blocks are runtime-internal and are **counted at neither end**: the
+coroutine and spawn-argument frames (`axle_spawn_args_alloc` / `_free`) and the
+arena blob of each execution context (`axle_arena_blob_alloc` / `_free`). The
+blob is a per-context cache held until its context is dropped, and the main
+thread's frame drops its own only at process end, after the tally is written;
+counted, it would read as a leak the program does not have.
 
 The authoritative list is
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds
@@ -164,7 +183,7 @@ __axle_exit                                            -> tally writer
   v  at exit: "axle-alloc-stats: allocs=... hist ..."
 ```
 
-An eleventh row is in the table and is not an allocator: `__axle_exit`, swapped for
+The table's last row is not an allocator: `__axle_exit`, swapped for
 the entry that writes the tally. Deciding that at compile time is what lets the
 linker discard the reporter — and the formatting and panic path behind it —
 from a build that did not ask to be measured, so `--alloc-stats` off is
@@ -272,11 +291,4 @@ spot below is its blind spot too, and `axle_mcp` exposes no tool for it.
 | Shared-cache door redirect | Only meaningful where the native leaf is folded in (`-O ≥ 2`, host target), so counting there would depend on the optimisation level. | Same as above, decided per door. |
 | Why a sema pass refused, for passes outside the second tier | Not recorded. Only the second tier of passes reports refusal reasons. | `axle_hir` decision journal, one pass at a time. |
 | `why ir:` at optimisation levels above `-O0` | Not supported: SSA names do not survive the optimiser. | Lowering attribution in `axle_codegen`. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| "Ten allocator entries, not four" in the `--alloc-stats` redirect | The redirect table holds 11 allocator entries plus `__axle_exit`, 12 rows in all | wrong | `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` · `ALLOC_STATS_REDIRECTS` |
-| Redirect families are the libc four, the huge trio, the buffer grow, the string-pool pair, and the exit row | A further family, the exception free (`EXCEPTION_FREE` mapped to `STATS_EXCEPTION_FREE`), is in the table and in its doc comment, and the page does not name it | missing | `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` · `EXCEPTION_FREE`, `STATS_EXCEPTION_FREE` |
 

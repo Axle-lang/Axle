@@ -10,14 +10,35 @@
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
-use axle_hir::{HirBlock, HirStmt};
+use axle_hir::{HirBlock, HirStmt, HirType};
 
 use super::{convert_statement_seq, release_slot};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::into_slot::{lower_into_slot, SlotKind};
 use crate::hir_builder::expr::convert_expression;
 
 pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
+    convert_with_tail_slot(ctx, block, None)
+}
+
+/// [`convert`] for a block whose value is stored into a slot of a known type
+/// (an `expr catch` handler): the trailing expression is lowered in the shape
+/// that slot asks for, so an untyped literal takes the slot's width instead of
+/// its default one.
+pub(crate) fn convert_into_slot(
+    ctx: &mut LowerCtx,
+    block: &AstBlock,
+    slot_ty: &HirType,
+) -> HirBlock {
+    convert_with_tail_slot(ctx, block, Some(slot_ty))
+}
+
+fn convert_with_tail_slot(
+    ctx: &mut LowerCtx,
+    block: &AstBlock,
+    tail_slot: Option<&HirType>,
+) -> HirBlock {
     // Split the AST statements into leading stmts plus an optional trailing
     // expression when the last statement is an unpunctuated expression. The AST
     // carries no "had semicolon" flag, so any trailing expression is lifted
@@ -36,7 +57,10 @@ pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
             if terminated {
                 ctx.err(SemanticError::unreachable_code(e.span));
             }
-            convert_expression(ctx, e)
+            match tail_slot {
+                Some(slot_ty) => lower_into_slot(ctx, e, Some(slot_ty), SlotKind::Binding),
+                None => convert_expression(ctx, e),
+            }
         });
         (stmts, result)
     });

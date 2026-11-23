@@ -15,9 +15,10 @@
 //! `const_fold` and `array_idioms` rewrite the allocation shape `alloc_routing`
 //! and the drop passes read, so they declare
 //! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan); the other
-//! two carry no fact past themselves. The remaining four rows
-//! (`factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`) are
-//! `Lower` in both senses and stay on at the floor.
+//! two carry no fact past themselves. The remaining rows (`for_of_range_end`,
+//! `retention`, `result_alias`, `factory_inline`, `ctor_inline`,
+//! `escape_analyse`, `escape_promote`) are `Lower` in both senses and stay on at
+//! the floor.
 
 use super::*;
 
@@ -47,6 +48,25 @@ pub(super) fn pre_check_schedule(
             requires: &[],
             gate: |t, _| t.param_passing,
             body: RowBody::Rewrite(param_passing::run),
+        }
+        .into_entry(),
+        // The end of each range `for-of` bound once where a second evaluation
+        // could answer differently. Not in the HIR builder: the rule reads which
+        // bindings the whole function hands the address of, a fact a body still
+        // being lowered does not have. After `param_passing`, whose lent
+        // `&place` arguments are part of that fact; ahead of every other row and
+        // every check, so each reads the loop as the program runs it, and ahead
+        // of every elision analysis, which judge afresh the accesses whose
+        // lowering proof it withdraws with the end. `Lower`: left out, an end
+        // the body rewrites through a pointer is read again and the trip count
+        // changes. It moves no owned value, so it destroys nothing.
+        Row {
+            label: "for_of_range_end",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["param_passing"],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(for_of_range_end::run),
         }
         .into_entry(),
         // Declares the drop plan on a narrow verdict: `fold_program` answers
@@ -90,6 +110,34 @@ pub(super) fn pre_check_schedule(
             requires: &[],
             gate: |t, _| t.peephole,
             body: RowBody::Rewrite(array_idioms::run),
+        }
+        .into_entry(),
+        // What each constructor does with its receiver, stamped before the two
+        // inliners below splice bodies into constructors: the escape stamp and
+        // the allocation lowering read this one verdict, so it is taken over the
+        // bodies as written rather than over whichever rewrite each reader ran
+        // after. `Lower`: the raising-constructor release frees a block only on
+        // this verdict. Stamps a function fact and moves no binding, so it
+        // destroys nothing.
+        Row {
+            label: "retention",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::WithInputs(|p, i| retention::run(p, &mut i.faults)),
+        }
+        .into_entry(),
+        // Which argument each function's result names, taken over the bodies as
+        // written like `retention`. `Lower`: the escape stamp and `drop_insertion`
+        // follow a call result back to its argument on this verdict.
+        Row {
+            label: "result_alias",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["retention"],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(result_alias::run),
         }
         .into_entry(),
         // Factory inlining, then ctor inlining, then `escape_promote`: splicing

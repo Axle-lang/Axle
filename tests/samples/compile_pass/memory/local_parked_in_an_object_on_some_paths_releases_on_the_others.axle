@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// A value a local owns, parked in an object on some paths only, is released by
+// the object on those paths and by the local's scope on the others: a store
+// into a field is a door like an `own` argument. Three shapes: a buffer parked
+// in an object built each turn of a loop and then refilled, a constructor the
+// compiler splices into field stores, and one it keeps as a call because its
+// body branches. Every object is released exactly once.
+//
+// exit codes: 1 refill · 2 spliced constructor · 3 constructor kept as a call
+
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+class Bytes {
+    pub data : i8[];
+    pub size : i64;
+    constructor(own data : i8[], size : i64) { self.data = data; self.size = size; }
+}
+
+class Box {
+    pub inner : Node;
+    constructor(own inner : Node) { self.inner = inner; }
+}
+
+class Branchy {
+    pub inner : Node;
+    pub tag : i32;
+    constructor(own inner : Node, tag : i32) {
+        if (tag > 0) {
+            self.tag = tag;
+        } else {
+            self.tag = 0 - tag;
+        }
+        self.inner = inner;
+    }
+}
+
+fn refill(n : i64) : i64 {
+    let mut buf : i8[] = new i8[4];
+    for (k of 0..n) {
+        let held : Bytes = new Bytes(buf, k);
+        buf = new i8[8];
+    }
+    return buf.length;
+}
+
+fn spliced(log : Shared<Log>, take : bool) : i32 {
+    let a : Node = new Node(1, log);
+    let mut r : i32 = 0;
+    if (take) {
+        let b : Box = new Box(a);
+        r = b.inner.v;
+    }
+    return r;
+}
+
+fn kept(log : Shared<Log>, take : bool) : i32 {
+    let a : Node = new Node(2, log);
+    let mut r : i32 = 0;
+    if (take) {
+        let b : Branchy = new Branchy(a, 3);
+        r = b.inner.v + b.tag;
+    }
+    return r;
+}
+
+fn main() : i32 {
+    if (refill(3) != 8) {
+        return 1;
+    }
+    let log : Shared<Log> = share new Log();
+    let s : i32 = spliced(log, true) + spliced(log, false);
+    if (log.n != 2 || s != 1) {
+        return 2;
+    }
+    let k : i32 = kept(log, true) + kept(log, false);
+    if (log.n != 4 || k != 5) {
+        return 3;
+    }
+    return 0;
+}

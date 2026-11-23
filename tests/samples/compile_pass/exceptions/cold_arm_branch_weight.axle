@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // Exercises the A14 `!prof` cold-arm branch weight: an `if` arm that leaves
 // via `throw` — directly, or by unconditionally calling a `cold`
 // (always-throw) helper — is stamped by sema's `cold_fn` and lowered with a

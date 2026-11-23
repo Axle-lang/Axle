@@ -9,7 +9,7 @@
 //! them. Exit: the buffer pointer as an SSA value, allocated in the stamped tier
 //! and filled (or deliberately not) per the plan.
 
-use axle_hir::{ArrayCountCheck, DataInit, HirAllocStrategy, HirExpr};
+use axle_hir::{ArrayCountProof, DataInit, HirAllocStrategy, HirExpr};
 
 use axle_codegen_kernel::ir::Value;
 
@@ -18,7 +18,7 @@ use super::fill::fill_heap_buffer_with;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::ObjectHeaders;
-use crate::hir_codegen::{array_storage, mem, read, ProgramCodegen};
+use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;
 
 /// Whether the fresh buffer's initial content is observable.
@@ -67,7 +67,7 @@ impl BufferLayout {
     }
 }
 
-/// Every sema stamp a `T[count]` / `T[count](value)` node carries. The four
+/// Every sema stamp a `T[count]` / `T[count](value)` node carries. The first four
 /// answer one question between them (what the fresh buffer is and what is
 /// written into it) and travel together through the orchestrator and its
 /// headered twin; two of them are yes/no facts kept as enums so no positional
@@ -86,6 +86,11 @@ pub(in crate::hir_codegen) struct ArrayRepeatPlan {
     pub content: InitialContent,
     /// Bare payload, or header-bearing.
     pub layout: BufferLayout,
+    /// What sema proved about `count`: the guards the headered path emits.
+    pub count_proof: ArrayCountProof,
+    /// What the headered buffer holds when the allocation returns: `Zeroed` is
+    /// the whole zero fill, so no fill follows it.
+    pub data_init: DataInit,
 }
 
 /// `T[count]` / `T[count](value)`: routes the sema-finalised plan to the
@@ -101,6 +106,8 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
         fill_byte,
         content,
         layout,
+        count_proof: _,
+        data_init: _,
     } = plan;
     match layout {
         BufferLayout::Headered => return array_repeat_headered(cg, value, count, plan),
@@ -169,24 +176,13 @@ fn array_repeat_headered<'ctx, 'hir>(
         fill_byte,
         content,
         layout: _,
+        count_proof,
+        data_init,
     } = plan;
-    let zero_fill = fill_byte == Some(0);
-    // The negative-count guard goes when sema proved the interval non-negative;
-    // `0` is a valid header-only allocation.
-    let runtime_check = if read::program::count_is_nonneg(cg, count.id) {
-        ArrayCountCheck::None
-    } else {
-        ArrayCountCheck::RequireNonNegative
-    };
-    // A buffer a following loop fully overwrites needs no zeroing.
-    let init = if zero_fill && content == InitialContent::Filled {
-        DataInit::Zeroed
-    } else {
-        DataInit::Unzeroed
-    };
-    let buffer = mem::new_array(cg, &value.ty, count, strategy, runtime_check, init, None)?;
-    // A zero fill was handled by `init`; only a non-zero fill remains.
-    if content == InitialContent::OverwrittenBeforeRead || zero_fill {
+    let buffer = mem::new_array(cg, &value.ty, count, strategy, count_proof, data_init, None)?;
+    // A zeroed buffer already holds the zero fill; only a non-zero fill remains.
+    let zero_filled = data_init == DataInit::Zeroed && fill_byte == Some(0);
+    if content == InitialContent::OverwrittenBeforeRead || zero_filled {
         return Ok(buffer);
     }
     let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;

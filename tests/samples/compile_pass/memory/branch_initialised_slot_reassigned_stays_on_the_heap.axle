@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A slot declared from a branch keeps its arms on the heap, and the frame
+// releases what the slot holds last as a heap object. The value reassigned into
+// it must therefore stay on the heap as well: promoted to the arena, it would be
+// freed by that release and rewound by the frame's arena reset.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+fn pick(flag : bool) : i32 {
+    let mut n : Node = flag ? new Node(1) : new Node(2);
+    let first : i32 = n.v;
+    n = new Node(10);
+    return first + n.v;
+}
+
+fn main() : i32 {
+    return pick(true) + pick(false) - 23;
+}

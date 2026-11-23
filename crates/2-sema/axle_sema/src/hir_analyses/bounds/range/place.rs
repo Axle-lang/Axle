@@ -12,11 +12,14 @@
 //! merely intended.
 //!
 //! Like every writer in the pass, both only ever write
-//! `BoundsCheckPolicy::Elided`: a missed proof leaves the conservative `Checked`
+//! `BoundsCheckPolicy::Elided`, stamped as the range pass's proof and written
+//! through the access's door: a missed proof leaves the conservative `Checked`
 //! in place, so an un-run pass costs guards and never safety.
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, Reason};
+use axle_hir::{
+    BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, PassId, Reason, Stamped,
+};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -36,14 +39,16 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, mo
         HirLValue::Index {
             receiver,
             idx,
-            check,
             len_source,
             ..
         } => {
             eval(ctx, env, receiver, mode);
             let idx_iv = eval(ctx, env, idx, mode);
-            if mode.stamps() {
-                maybe_elide(receiver, idx_iv, *len_source, check);
+            if !mode.stamps() {
+                return;
+            }
+            if let Some(verdict) = maybe_elide(receiver, idx_iv, *len_source) {
+                lv.set_index_check(verdict);
             }
         }
         HirLValue::Deref(inner) => {
@@ -52,9 +57,10 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, mo
     }
 }
 
-/// Elide the bounds check when `idx` is provably contained in `[0, N)` of the
-/// constant length `N` sema stamped on the access. Only ever writes `Elided`
-/// (never `Checked`) — a missed proof leaves the conservative default in place.
+/// The elision of the bounds check when `idx` is provably contained in `[0, N)`
+/// of the constant length `N` sema stamped on the access, for the caller to
+/// write through the access's door. Only ever answers `Elided` (never
+/// `Checked`) — a missed proof leaves the conservative default in place.
 /// Discharged as the obligation it is, off `idx` deposited into the single
 /// reader: an empty `idx` sits inside every `[0, N)` as a lattice reading, and a
 /// write unguarded on that reading is not a trade this can take.
@@ -64,12 +70,12 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, mo
 /// against — read, not re-derived from the receiver's shape (CONV-001). A
 /// `Header` length is a runtime value this engine has no numeral for, and an
 /// `Unknown` one is no length at all; both decline.
+#[must_use]
 pub(crate) fn maybe_elide(
     receiver: &HirExpr,
     idx: Interval,
     len_source: HirLenSource,
-    check: &mut BoundsCheckPolicy,
-) {
+) -> Option<Stamped<BoundsCheckPolicy>> {
     // Recorded on every path, and the two refusals are deliberately distinct:
     // an unknown length and an index too wide send a reader to opposite ends of
     // their program. Without them a surviving check says only that the interval
@@ -80,22 +86,26 @@ pub(crate) fn maybe_elide(
             Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
             "the receiver has no constant length this engine can read".to_string(),
         );
-        return;
+        return None;
     };
-    if interval_fits_index(idx, i128::from(n), SRC_RANGE) {
-        *check = BoundsCheckPolicy::Elided;
-        note(
-            receiver.id,
-            Outcome::Applied(Reason::StaticRangeBelowLength),
-            format!("index in {idx:?}, length {n}"),
-        );
-    } else {
+    if !interval_fits_index(idx, i128::from(n), SRC_RANGE) {
         note(
             receiver.id,
             Outcome::Declined(Blocker::OperandIntervalTooWide),
             format!("index in {idx:?} is not contained in [0, {n})"),
         );
+        return None;
     }
+    note(
+        receiver.id,
+        Outcome::Applied(Reason::StaticRangeBelowLength),
+        format!("index in {idx:?}, length {n}"),
+    );
+    Some(Stamped::new(
+        BoundsCheckPolicy::Elided,
+        PassId::Range,
+        Reason::StaticRangeBelowLength,
+    ))
 }
 
 /// File the value-range engine's verdict for one access.

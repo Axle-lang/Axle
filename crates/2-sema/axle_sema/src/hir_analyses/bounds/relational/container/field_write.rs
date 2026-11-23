@@ -10,9 +10,15 @@
 //! not hold.
 //!
 //! A write is any of the three store forms [`HirExprKind::write`] reports —
-//! `self.F = v`, `self.F op= v`, `self.F++` / `self.F--` — through `self`, a
-//! proven self-alias (`let r = self; r.F = v`) or any bare local/param (an
-//! unseen alias, or another instance whose class invariant is assumed).
+//! `self.F = v`, `self.F op= v`, `self.F++` / `self.F--` — through any
+//! receiver: `self`, a proven self-alias (`let r = self; r.F = v`), a bare
+//! local or parameter, or a field path (`h.ring.F = v`). Every one but the
+//! first two may be an unseen alias of `self` or another instance whose class
+//! invariant is assumed, so none is left out; only the first two are marked
+//! [`SelfFieldWrite::on_self`]. A store typed against a class that shares no
+//! object with the walked one is left out
+//! ([`axle_hir::HirProgram::may_be_one_object`]): it fills the field of the
+//! same index in an unrelated layout, such as an element of `self.entries`.
 //!
 //! Entry: a body (or an expression subtree) and its receiver. Exit:
 //! [`SelfFieldWrite`] for every such store, in walk order.
@@ -20,13 +26,11 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, ParamId};
+use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, ParamId, TypeId};
 
-use crate::hir_analyses::relational::graph::extract::{
-    is_bare_binding, is_self_or_alias, self_alias_locals,
-};
+use crate::hir_analyses::relational::graph::extract::{is_self_or_alias, self_alias_locals};
 
-/// One write to a field of a receiver that could be `self`.
+/// One write to a field, through a receiver that could be `self`.
 pub(crate) struct SelfFieldWrite<'a> {
     /// The field index written.
     pub(crate) field: u32,
@@ -35,21 +39,30 @@ pub(crate) struct SelfFieldWrite<'a> {
     /// the right-hand side alone does not give.
     pub(crate) value: Option<&'a HirExpr>,
     /// `true` when the receiver is `self` or a proven self-alias — a store that
-    /// genuinely mutates `self`'s field. `false` for a bare local/param that is
-    /// only a *possible* self: a consumer that would **assert** a fact from the
-    /// store (the grow transfer) must not trust it, while one that only keeps a
-    /// check when it sees a store may.
+    /// genuinely mutates `self`'s field. `false` for any other receiver, which
+    /// is only a *possible* self: a consumer that would **assert** a fact from
+    /// the store (the grow transfer) must not trust it, while one that only
+    /// keeps a check when it sees a store may.
     pub(crate) on_self: bool,
+}
+
+/// The class whose fields a walk asks about, and the program that says which
+/// other classes may name the same object.
+#[derive(Clone, Copy)]
+pub(crate) struct FieldOwner<'a> {
+    pub(crate) program: &'a HirProgram,
+    pub(crate) class: TypeId,
 }
 
 /// Invoke `f` for every [`SelfFieldWrite`] in `body`, in walk order.
 pub(crate) fn for_each_self_field_write(
     body: &HirBlock,
     recv: Option<ParamId>,
+    owner: FieldOwner<'_>,
     mut f: impl FnMut(SelfFieldWrite<'_>),
 ) {
     let aliases = self_alias_locals(body, recv);
-    let mut walk = SelfFieldWrites::new(&aliases, recv, &mut f);
+    let mut walk = SelfFieldWrites::new(&aliases, recv, owner, &mut f);
     walk_hir_block(&mut walk, body);
 }
 
@@ -60,6 +73,7 @@ pub(crate) fn for_each_self_field_write(
 pub(super) struct SelfFieldWrites<'a, F> {
     aliases: &'a HashSet<u32>,
     recv: Option<ParamId>,
+    owner: FieldOwner<'a>,
     on_write: F,
 }
 
@@ -67,10 +81,16 @@ impl<'a, F: FnMut(SelfFieldWrite<'_>)> SelfFieldWrites<'a, F> {
     /// A walk over `aliases` / `recv`, calling `on_write` per store. The alias
     /// set must come from the enclosing body ([`self_alias_locals`]) so a
     /// `let r = self` seen earlier in the method is honoured here.
-    pub(super) fn new(aliases: &'a HashSet<u32>, recv: Option<ParamId>, on_write: F) -> Self {
+    pub(super) fn new(
+        aliases: &'a HashSet<u32>,
+        recv: Option<ParamId>,
+        owner: FieldOwner<'a>,
+        on_write: F,
+    ) -> Self {
         Self {
             aliases,
             recv,
+            owner,
             on_write,
         }
     }
@@ -79,24 +99,32 @@ impl<'a, F: FnMut(SelfFieldWrite<'_>)> SelfFieldWrites<'a, F> {
 impl<F: FnMut(SelfFieldWrite<'_>)> HirVisit for SelfFieldWrites<'_, F> {
     fn visit_expr(&mut self, e: &HirExpr) {
         if let Some(ExprWrite::Place(HirLValue::Field {
-            receiver, index, ..
+            receiver,
+            index,
+            origin,
+            ..
         })) = e.kind.write()
         {
-            let on_self = is_self_or_alias(receiver, self.aliases, self.recv);
-            if on_self || is_bare_binding(receiver) {
-                // Only a plain `=` carries the stored value; `op=` and `++`
-                // are read-modify-writes whose RHS is not the field's new value.
-                let value = if let HirExprKind::Assign(a) = &e.kind {
-                    Some(a.value.as_ref())
-                } else {
-                    None
-                };
-                (self.on_write)(SelfFieldWrite {
-                    field: *index,
-                    value,
-                    on_self,
-                });
+            if !self
+                .owner
+                .program
+                .may_be_one_object(*origin, self.owner.class)
+            {
+                walk_hir_expr(self, e);
+                return;
             }
+            // Only a plain `=` carries the stored value; `op=` and `++` are
+            // read-modify-writes whose RHS is not the field's new value.
+            let value = if let HirExprKind::Assign(a) = &e.kind {
+                Some(a.value.as_ref())
+            } else {
+                None
+            };
+            (self.on_write)(SelfFieldWrite {
+                field: *index,
+                value,
+                on_self: is_self_or_alias(receiver, self.aliases, self.recv),
+            });
         }
         walk_hir_expr(self, e);
     }
@@ -107,13 +135,13 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirAssignExpr, HirBlock,
+        AccessBytes, ArithOp, BoundsCheckPolicy, ClassFacts, CompoundOp, HirAssignExpr, HirBlock,
         HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirLValue,
-        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
-        IndexSignedness, LocalId, ParamId, TypeId,
+        HirLenSource, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+        HirVariableDecl, IncDecOp, IndexSignedness, LocalId, ParamId, Stamped, TypeId,
     };
 
-    use super::for_each_self_field_write;
+    use super::{for_each_self_field_write, FieldOwner};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -148,7 +176,7 @@ mod tests {
             )))),
             idx: Box::new(local(4)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }
@@ -168,11 +196,38 @@ mod tests {
         HirBlock::new(stmts, Span::dummy())
     }
 
+    /// A program whose types 0, 1 and 2 are three classes, none the base of
+    /// another: the fixtures type their stores against 1, and 2 is a foreign
+    /// class.
+    fn three_unrelated_classes() -> HirProgram {
+        let mut program = HirProgram::new();
+        for name in ["Zero", "Own", "Foreign"] {
+            program.push_type(HirTypeDef::Class {
+                name: name.to_string(),
+                base: None,
+                traits: Vec::new(),
+                fields: Vec::new(),
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                facts: ClassFacts::default(),
+                span: Span::dummy(),
+            });
+        }
+        program
+    }
+
     /// The `(field, carries a stored value, receiver is self)` triple of each write
     /// the walk reports, in walk order, for a method whose receiver is parameter 0.
     fn writes_of(body: &HirBlock) -> Vec<(u32, bool, bool)> {
         let mut seen = Vec::new();
-        for_each_self_field_write(body, Some(ParamId::new(0)), |write| {
+        let program = three_unrelated_classes();
+        let owner = FieldOwner {
+            program: &program,
+            class: TypeId::new(1),
+        };
+        for_each_self_field_write(body, Some(ParamId::new(0)), owner, |write| {
             seen.push((write.field, write.value.is_some(), write.on_self));
         });
         seen
@@ -242,17 +297,20 @@ mod tests {
         assert_eq!(writes_of(&body), vec![(3, true, true)]);
     }
 
-    /// A store through a field of `self` writes the field of another object, which
-    /// the per-method scan does not own. Reddens when any field receiver is counted.
+    /// A store through a field path (`self.peer.F = v`) may land on `self` or on
+    /// another instance whose invariant is assumed, so it is reported, though
+    /// not as a self write. Reddens when a field-path receiver is dropped: a
+    /// method breaking another instance's invariant was then skipped by the
+    /// invariant fixpoint as one that changes nothing.
     #[test]
-    fn test_for_each_self_field_write_store_through_a_field_of_self_is_not_a_self_write() {
+    fn test_for_each_self_field_write_store_through_a_field_of_self_is_reported_off_self() {
         let inner = node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(node(HirExprKind::SelfExpr)),
             1,
             TypeId::new(1),
         )));
         let body = body_of(vec![assign_statement(field_target(inner, 2))]);
-        assert!(writes_of(&body).is_empty());
+        assert_eq!(writes_of(&body), vec![(2, true, false)]);
     }
 
     /// An element store rewrites contents, not a field, so it is no field write.
@@ -284,5 +342,21 @@ mod tests {
             assign_statement(self_field_target(5)),
         ]);
         assert_eq!(writes_of(&body), vec![(2, true, true), (5, true, true)]);
+    }
+
+    /// A store typed against a class that shares no object with the walked one
+    /// fills a field of an unrelated layout at the same index, so it is left
+    /// out. Reddens when the walk counts every field store by its index alone:
+    /// an `Entry` write then cost `HashMap` the floor of its own `cap`.
+    #[test]
+    fn test_for_each_self_field_write_store_into_an_unrelated_class_is_left_out() {
+        let foreign = HirLValue::Field {
+            receiver: Box::new(local(7)),
+            index: 2,
+            origin: TypeId::new(2),
+            bytes: AccessBytes::default(),
+        };
+        let body = body_of(vec![assign_statement(foreign)]);
+        assert!(writes_of(&body).is_empty());
     }
 }

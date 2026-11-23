@@ -11,7 +11,7 @@
 //! the id they end up carrying is the one the builder mints for that payload, so
 //! nothing here chooses a node number.
 
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, PassId, Reason, Stamped};
 
 use crate::hir_analyses::bounds_redundancy::access::{affine_of, base_of};
 use crate::hir_analyses::bounds_redundancy::scan::{Mode, Pending, Scan};
@@ -24,7 +24,9 @@ impl Scan<'_> {
             HirExprKind::Index(i) => {
                 self.spine(&mut i.receiver);
                 self.spine(&mut i.idx);
-                self.note_access(&i.receiver, &i.idx, &mut i.check);
+                if let Some(verdict) = self.note_access(&i.receiver, &i.idx, i.check.value) {
+                    i.set_check(verdict);
+                }
             }
             HirExprKind::ArithBinary(b) => {
                 self.spine(&mut b.lhs);
@@ -71,7 +73,9 @@ impl Scan<'_> {
             } => {
                 self.spine(receiver);
                 self.spine(idx);
-                self.note_access(receiver, idx, check);
+                if let Some(verdict) = self.note_access(receiver, idx, check.value) {
+                    lv.set_index_check(verdict);
+                }
             }
             HirLValue::Field { receiver, .. } => self.spine(receiver),
             HirLValue::Deref(inner) => self.spine(inner),
@@ -79,8 +83,9 @@ impl Scan<'_> {
         }
     }
 
-    /// Record one index access onto the node being described (Build) or flip
-    /// its guard when the elide set names its sequence number (Stamp). Every
+    /// Record one index access onto the node being described (Build) or answer
+    /// the elision of its guard when the elide set names its sequence number
+    /// (Stamp), the verdict the caller writes through the access's door. Every
     /// index access advances the sequence counter in both phases, so the
     /// numbering stays aligned even for a non-trackable access.
     ///
@@ -88,11 +93,17 @@ impl Scan<'_> {
     /// not, is decided in `super::compute_elide`, so hooking the walk would
     /// report nothing on the pass's common outcome — a function with no
     /// covering dominator, where the Stamp walk never runs.
-    fn note_access(&mut self, receiver: &HirExpr, idx: &HirExpr, check: &mut BoundsCheckPolicy) {
-        match self.mode {
+    #[must_use]
+    fn note_access(
+        &mut self,
+        receiver: &HirExpr,
+        idx: &HirExpr,
+        check: BoundsCheckPolicy,
+    ) -> Option<Stamped<BoundsCheckPolicy>> {
+        let verdict = match self.mode {
             Mode::Build => {
                 let seq = self.access_ix;
-                let checked = matches!(*check, BoundsCheckPolicy::Checked);
+                let checked = matches!(check, BoundsCheckPolicy::Checked);
                 let recognised = base_of(receiver, self.written_locals, self.written_params)
                     .zip(affine_of(idx, self.written_locals));
                 if let Some((base, (var, off))) = recognised {
@@ -105,13 +116,15 @@ impl Scan<'_> {
                         node_id: receiver.id,
                     });
                 }
+                None
             }
-            Mode::Stamp => {
-                if self.elide.contains(&self.access_ix) {
-                    *check = BoundsCheckPolicy::Elided;
-                }
-            }
-        }
+            Mode::Stamp => self.elide.contains(&self.access_ix).then_some(Stamped::new(
+                BoundsCheckPolicy::Elided,
+                PassId::BoundsRedundancy,
+                Reason::DominatingGuard,
+            )),
+        };
         self.access_ix += 1;
+        verdict
     }
 }

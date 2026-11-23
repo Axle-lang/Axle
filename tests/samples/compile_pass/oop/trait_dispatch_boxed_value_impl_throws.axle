@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// A trait whose only class implementer never throws, and whose struct
+// implementer does: the struct reaches the trait-typed slot through a coercion
+// box, so its body is a row the class table does not hold. A caller of the
+// trait call has to be marked as raising, or the `catch` never polls and the
+// exception is lost.
+//
+// exit codes:
+//  1 — the class implementer answered wrongly
+//  2 — the boxed struct's value was wrong
+//  3 — the boxed struct's exception was not caught
+exception Negative : ParseException {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+trait Scorer {
+    fn score(self) : i32 ! Negative;
+}
+
+class Flat : Scorer {
+    base : i32;
+
+    constructor(base : i32) {
+        self.base = base;
+    }
+
+    fn score(self) : i32 ! Negative {
+        return self.base;
+    }
+}
+
+struct Guarded : Scorer {
+    pub base : i32;
+
+    fn score(self) : i32 ! Negative {
+        if (self.base < 0) {
+            throw Negative("negative base");
+        }
+        return self.base + 1;
+    }
+}
+
+fn total(s : Scorer) : i32 ! Negative {
+    return s.score();
+}
+
+fn main() : i32 {
+    let a : Flat = new Flat(7);
+    let ok : Guarded = Guarded { base: 10 };
+    let bad : Guarded = Guarded { base: -1 };
+    let ra : i32 = total(a) catch _ { -1; };
+    if (ra != 7) { return 1; }
+    let rb : i32 = total(ok) catch _ { -2; };
+    if (rb != 11) { return 2; }
+    let rc : i32 = total(bad) catch _ { -3; };
+    if (rc != -3) { return 3; }
+    return 0;
+}

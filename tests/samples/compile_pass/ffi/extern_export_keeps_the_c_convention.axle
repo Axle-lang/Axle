@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// An `extern "C" fn` with a body is called by C code outside the program,
+// which uses the C calling convention. Its definition and its in-program call
+// sites must keep that convention: a private one (`fastcc`) on an exported
+// symbol is a disagreement with every external caller. A plain helper only
+// this program calls may still take the private convention.
+//
+// `extern_export_convention_ir` reads the emitted module for both functions.
+
+@inline(never)
+fn doubled(v : i32) : i32 {
+    return v + v;
+}
+
+extern "C" fn axle_twice_plus(a : i32, b : i32) : i32 {
+    return doubled(a) + b;
+}
+
+fn main() : i32 {
+    if (axle_twice_plus(20, 2) != 42) { return 1; }
+    if (doubled(4) != 8) { return 2; }
+    return 0;
+}

@@ -261,7 +261,8 @@ The emission order is:
    read once each.
 2. **Total**: `total = Σ(1 per plain element) + Σ(length per spread)`.
 3. **Allocate** one header-bearing heap buffer with `mem::new_array_core`,
-   with `runtime_check = false`.
+   which emits no sign guard (a sum of lengths is never negative) and keeps the
+   checked size arithmetic (`CountBound::Unproven`).
 4. **Copy** each segment in order with a write cursor. Each copied slot is
    `RefcountInc`-ed when `copy_inc` is `Some`. The source slots are read with
    `PointerNullability::MaybeNull`, because a source buffer's capacity can be

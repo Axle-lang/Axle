@@ -106,8 +106,9 @@ pub const LL_ARENA_RESET_CUR_CHUNKS: &str = "arena.reset.cur.chunks";
 pub const LL_ARENA_RESET_CUR_BIGS: &str = "arena.reset.cur.bigs";
 pub const LL_ARENA_RESET_CHUNKS_EQ: &str = "arena.reset.chunks.eq";
 pub const LL_ARENA_RESET_BIGS_EQ: &str = "arena.reset.bigs.eq";
-/// The `free` handing one blob back, and the prologue call registering the
-/// four operations with the runtime.
+/// The runtime allocation reserving one blob, the free handing it back, and
+/// the prologue call registering the four operations with the runtime.
+pub const LL_ARENA_OPS_BLOB_ALLOC: &str = "arena.ops.blob.alloc";
 pub const LL_ARENA_OPS_BLOB_FREE: &str = "arena.ops.blob.free";
 pub const LL_ARENA_OPS_REGISTER_CALL: &str = "arena.ops.register";
 /// The pointer an array allocation answers with, whichever allocator produced it:

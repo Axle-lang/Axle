@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     refresh_subtree_ids, FunctionId, HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram,
-    LocalId, NodeIdAllocator, ParamId, TypeId,
+    LocalId, NodeIdAllocator, RootBinding, TypeId,
 };
 
 use axle_sema_kernel::relational::Dbc;
@@ -105,9 +105,9 @@ pub(super) struct Lower<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct LenGuard {
     /// The bounded index binding (`Local`/`Param`).
-    pub(super) idx: Binding,
+    pub(super) idx: RootBinding,
     /// The receiver binding the length accessor is called on.
-    pub(super) recv: Binding,
+    pub(super) recv: RootBinding,
     /// The class + length-accessor field the guard proves `idx <` .
     pub(super) class: TypeId,
     pub(super) field: u32,
@@ -115,13 +115,6 @@ pub(super) struct LenGuard {
     /// `B = recv.len()` satisfies `B <= max(TS)`, so an index cast into any type
     /// at least this wide cannot truncate a value in `[0, B)`.
     pub(super) len_bits: u32,
-}
-
-/// A name a guard talks about: a local or a parameter.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Binding {
-    Local(LocalId),
-    Param(ParamId),
 }
 
 /// Whether the context of a block uses the value of its trailing expression.
@@ -256,7 +249,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirLValue, HirLenSource, HirType, IndexSignedness,
+        HirLValue, HirLenSource, HirType, IndexSignedness, ParamId, Stamped,
     };
 
     use super::*;
@@ -280,7 +273,7 @@ mod tests {
                 receiver: Box::new(expr(HirExprKind::Field(data))),
                 idx: Box::new(expr(HirExprKind::Param(ParamId::new(1)))),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             },

@@ -173,6 +173,20 @@ impl LiteralRef {
             | LiteralRef::Null => None,
         }
     }
+
+    /// `true` when the value is all zero bits in memory: a buffer filled with it
+    /// reads the same as one the allocator zeroed. A string is a pointer to
+    /// interned text, never null; a negative zero has its sign bit set.
+    pub fn is_all_zero_bits(self) -> bool {
+        match self {
+            LiteralRef::Int(value) => value == 0,
+            LiteralRef::Float(value) => value == 0.0 && !value.is_sign_negative(),
+            LiteralRef::Bool(value) => !value,
+            LiteralRef::Char(value) => value == '\0',
+            LiteralRef::Null => true,
+            LiteralRef::Str(_) => false,
+        }
+    }
 }
 
 /// Borrowed view of a control-flow-in-value-position expression — the

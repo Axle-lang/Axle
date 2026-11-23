@@ -97,23 +97,24 @@ pub use tables::{builtin_properties, builtins, intrinsics, primitive_methods, ve
 pub use build::{
     refresh_block_ids, refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids,
     refresh_subtree_ids_mapped, splice_expr, splice_stmts, HirTypeIdRewrite, LeafAction,
-    NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
+    LocalRename, NodeBuilder, NodeIdRemap, ParamRename, PositionalArgs, SpliceMap,
 };
 pub use expr::{
-    AccessBytes, AllocationShape, ArgHandover, BoundsCheckPolicy, CallEffect, CallReturn, Capture,
-    CaptureMode, CaptureSource, ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds,
-    CountSource, EnvTier, ExprWrite, FieldWrite, FoldedRoundTrip, HandedRelease, HirAllocation,
-    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
-    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
-    HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
-    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
-    HirLayoutQuery, HirLenSource, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType,
-    HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary,
-    HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect,
-    ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, ProvenAlign, RangeSignedness,
-    RefcountAtomicity, ScalarSignedness, SpawnResult, SpawnRuntime, TailPosition, UnwindCleanups,
-    UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape, WithheldLevel,
+    AccessBytes, AggregateFlow, AllocationShape, ArgHandover, BoundsCheckPolicy, CallEffect,
+    CallReturn, CallerBuffers, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, CompoundOp,
+    ControlFlowRef, CopyBounds, CountSource, EnvTier, ExprWrite, FieldReceiverStorage, FieldWrite,
+    FoldedRoundTrip, HandedRelease, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
+    HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,
+    HirCallTarget, HirCastExpr, HirClosure, HirCmpBinary, HirCompoundExpr, HirConditional,
+    HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
+    HirJoinCreate, HirLValue, HirLayoutQuery, HirLenSource, HirLogicBinary, HirMatch, HirMatchArm,
+    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce,
+    HirRangeBinary, HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck,
+    HirUnaryExpr, IncDecOp, IndexSignedness, IntExtremum, LiteralRef, LoadAbiAttrs, MutationRef,
+    NarrowingFit, NodeEffect, ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, PlaceStep,
+    PlaceSteps, ProvenAlign, RangeSignedness, RefcountAtomicity, RootBinding, ScalarSignedness,
+    SlotFill, SpawnResult, SpawnRuntime, StorageOrigin, StoreShape, TailPosition, UnwindCleanups,
+    UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape, WithheldLevel, WriteReach,
 };
 pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
@@ -122,23 +123,25 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayRelease, AsyncDropKind,
-    AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering, AtomicOperation,
-    AtomicOrdering, BodyKeep, CalleeReceiver, ClassFacts, ContainerMove, DataInit, DeclaredKind,
-    ErrorMask, ErrorRanks, FpMode, GuardOperands, Heat, HirAccessor, HirAllocStrategy,
-    HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
-    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram,
-    HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, MapUpsertOps, NodeIdAllocator, OwnedChild, ParamAbiAttrs, ParamPassing,
-    ParamRcConvention, Reach, SlotClass, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, UpsertRole,
-    Wait, WhenMethod,
+    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayCountProof, ArrayFormWrite,
+    ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering,
+    AtomicOperation, AtomicOrdering, BodyKeep, CallConvention, CalleeReceiver, CallerElements,
+    ClassFacts, ClauseInstalled, ContainerMove, CountCeiling, DataInit, DeclaredKind,
+    DeclaredNativeResult, ErrorMask, ErrorRanks, FailureRecord, FieldPayloadOwnership, FpMode,
+    FunctionAddress, GuardOperands, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant,
+    HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal,
+    HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound,
+    HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest, IntrinsicLowering,
+    LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress, OwnedChild,
+    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
+    TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
 pub use query::trip_count::const_trip_count;
 pub use query::{
-    collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
-    value_escapes_block,
+    record_binding_write, value_escapes_block, BindingReads, BindingWrites, FieldSlotWrites,
+    MemoryEffects,
 };
 pub use stamp::{PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
@@ -148,8 +151,8 @@ pub use stmt::{
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
     HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel,
     HirPrecheckWindow, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
-    HirTripCount, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, LoopUnrollDirective,
-    NestedItemRef, SlotOwnership,
+    HirTripCount, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, InclusiveStep,
+    LoopUnrollDirective, NestedItemRef, SlotOwnership, StmtSideEffect,
 };
 pub use ty::nullable;
 pub use ty::{
@@ -157,17 +160,24 @@ pub use ty::{
     PrintRendering, RecordPacking, TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, ClassSharing, CtorDisposition,
-    DivFacts, DivGuard, DtorOrigin, Finalization, FrameConfinement, LastDrop, MonitorExclusion,
-    PointerNullability, ProvenRange, Rethrow, RttiLayout, SelfAbiKind, SharingSite, SharingWitness,
-    SharingWitnessKind,
+    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithExactness, CalleeWrites, ClassOrigin,
+    ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot, Finalization,
+    FrameConfinement, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow,
+    ReturnPointerClaim, RttiLayout, SelfAbiKind, SharingSite, SharingWitness, SharingWitnessKind,
+    TraitReleaseBody,
 };
 
 pub use axle_common::VectorizeHint;
-// Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`) never
+// Re-exported so `axle_codegen` (which reads the `ProvenRange` stamps) never
 // takes a direct `axle_sema_kernel` dependency: the field type and its consumer
 // share one `Interval` through this single path.
 pub use axle_sema_kernel::interval::{Interval, POS_INF};
+// Re-exported for the same reason: `HirFunction::receiver_retention`,
+// `HirFunction::result_alias` and `HirFunction::unwind_owner` carry the
+// ownership kernel's verdicts, and their readers reach them through this one path.
+pub use axle_sema_kernel::ownership::decide::{
+    KeptAt, LeakReason, ResultAlias, Retention, UnwindOwner,
+};
 // The layout solver, re-exported so `axle_sema`'s driver reaches it through
 // the same path every other shared L0 type takes. The *result* type comes with
 // it, but nothing stores one: the arrangement is a decision (`field_slots`),

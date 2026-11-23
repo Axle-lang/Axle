@@ -16,7 +16,7 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind,
     HirFieldExpr, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIncDecExpr, HirLValue,
     HirLoopMeta, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl,
-    HirWhileStmt, IncDecOp, LocalId, ParamId, ScalarSignedness,
+    HirWhileStmt, IncDecOp, LocalId, ParamId, ScalarSignedness, TraitBoxRow,
 };
 use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId};
 
@@ -727,8 +727,72 @@ fn test_classify_intrinsic_call_in_bounded_loop_is_not_progressing() {
     assert!(!info.must_progress);
 }
 
-/// A trait-method call dispatches to a body the table cannot name, so it is an
-/// opaque edge and denies both proofs.
+const DISPATCHED_TRAIT: TypeId = TypeId::new(3);
+const FIRST_BOX_CLASS: u32 = 100;
+
+fn dispatch_through_trait() -> HirStmt {
+    stmt(HirStmtKind::Expression(node(HirExprKind::Call(
+        HirCallExpr {
+            target: HirCallTarget::TraitMethod {
+                trait_id: DISPATCHED_TRAIT,
+                method_index: 0,
+            },
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        },
+    ))))
+}
+
+/// `funcs` with one dispatch row of the trait per entry of `implementers`,
+/// each naming that function as its only slot; reads back function 0.
+fn info_with_rows(funcs: Vec<HirFunction>, implementers: &[u32]) -> TerminationInfo {
+    let mut p = HirProgram::default();
+    p.functions = funcs;
+    for (class, body) in implementers.iter().enumerate() {
+        p.trait_box_rows.push(TraitBoxRow {
+            trait_id: DISPATCHED_TRAIT,
+            value_ty: HirType::I32,
+            box_class: TypeId::new(FIRST_BOX_CLASS + class as u32),
+            shims: vec![FunctionId::new(*body)],
+        });
+    }
+    compute(&mut p);
+    p.termination
+        .get(&FunctionId::new(0))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// A trait call returns when every body its dispatch can run does.
+#[test]
+fn test_classify_trait_call_returns_when_every_implementer_does() {
+    let info = info_with_rows(
+        vec![
+            func_id(0, vec![dispatch_through_trait()]),
+            func_id(1, vec![]),
+            func_id(2, vec![]),
+        ],
+        &[1, 2],
+    );
+    assert!(info.will_return);
+}
+
+/// One implementer that spins keeps the whole call from being proven.
+#[test]
+fn test_classify_trait_call_is_refused_when_one_implementer_spins() {
+    let info = info_with_rows(
+        vec![
+            func_id(0, vec![dispatch_through_trait()]),
+            func_id(1, vec![]),
+            func_id(2, vec![spin_forever()]),
+        ],
+        &[1, 2],
+    );
+    assert!(!info.will_return);
+}
+
+/// A trait call with no dispatch row names no body, so it denies both proofs.
 #[test]
 fn test_classify_trait_method_call_is_opaque() {
     let dispatch = node(HirExprKind::Call(HirCallExpr {
@@ -743,4 +807,43 @@ fn test_classify_trait_method_call_is_opaque() {
     let info = info_of(vec![func(vec![stmt(HirStmtKind::Expression(dispatch))])], 0);
     assert!(!info.will_return);
     assert!(!info.must_progress);
+}
+
+/// A limit above `i8::MAX`, the type of the induction in the wrap fixture.
+const NARROW_LIMIT_OVERFLOW: i128 = 1000;
+
+/// `for (let i: i8 = 0; (i as i64) < 1000; i++)`: the header compares in `i64`,
+/// so the limit is one the `i8` induction never reaches — it wraps at 127 and
+/// the loop spins. The comparison must be in the induction's own type.
+#[test]
+fn test_classify_counted_for_compared_wider_than_its_induction_is_not_progressing() {
+    let narrow_induction = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::I8,
+        HirExprKind::Local(LocalId::new(0)),
+    );
+    let mut fl = counted_for(int_lit(NARROW_LIMIT_OVERFLOW), incdec(0), vec![]);
+    fl.condition = Some(node(HirExprKind::CmpBinary(HirCmpBinary {
+        op: CmpOp::Less,
+        lhs: Box::new(narrow_induction),
+        rhs: Box::new(int_lit(NARROW_LIMIT_OVERFLOW)),
+        unified_ty: HirType::I64,
+        signedness: ScalarSignedness::Signed,
+    })));
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(
+        !info.must_progress,
+        "a limit compared wider than the induction may never be reached"
+    );
+}
+
+/// `for (let i = 0; 10 > i; i++)` is the rising count with its test written the
+/// other way round: the shared recogniser reads both spellings.
+#[test]
+fn test_classify_counted_for_limit_written_first_progresses() {
+    let mut fl = counted_for(int_lit(10), incdec(0), vec![]);
+    fl.condition = Some(cmp(CmpOp::Greater, int_lit(10), local(0)));
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(info.must_progress, "`10 > i` is the same test as `i < 10`");
 }

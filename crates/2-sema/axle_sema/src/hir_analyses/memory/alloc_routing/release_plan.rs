@@ -120,6 +120,25 @@ pub(crate) fn reclaimed_with_frame(init: &HirExpr) -> bool {
     )
 }
 
+/// The tier an array buffer allocation routes to, asked of the same classifiers
+/// the router stamps with, or `None` for an expression that allocates no such
+/// buffer. `drop_insertion` runs before the stamp exists, so this is its only
+/// way to tell a buffer its frame or arena reclaims from one a scope releases.
+pub(crate) fn array_buffer_strategy(init: &HirExpr) -> Option<HirAllocStrategy> {
+    match &init.kind {
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok,
+            headered,
+            ..
+        } => Some(decide_array_repeat(value, count, *uninit_ok, *headered)),
+        HirExprKind::NewArray(m) => Some(decide_new_array(m, ArrayHolder::of(&init.ty)).0),
+        HirExprKind::HeapArrayInit { strategy, .. } => Some(*strategy),
+        _ => None,
+    }
+}
+
 fn buffer_drop(
     strat: HirAllocStrategy,
     count: Option<u64>,

@@ -14,6 +14,15 @@
 
 use super::*;
 
+/// The top of `[0, cover]` an OR or XOR of two non-negative operands bounded by
+/// `b` and `d` can reach: unbounded when either is, else the all-ones cover.
+fn or_cover_hi(b: i128, d: i128) -> i128 {
+    match b == POS_INF || d == POS_INF {
+        true => POS_INF,
+        false => all_ones_cover(b | d),
+    }
+}
+
 impl Interval {
     /// `self & mask` for a **constant** `mask`. A non-negative mask bounds the
     /// result to `[0, mask]` (every set bit is within `mask`), the exact fact a
@@ -51,6 +60,36 @@ impl Interval {
         }
     }
 
+    /// The shift counts a shift of a `kind`-wide integer really uses.
+    ///
+    /// The language takes the count modulo the width (`n & (width − 1)`), so a
+    /// count of 9 on an `i8` shifts by 1 and `[7, 9]` covers `{7, 0, 1}`. A
+    /// range that wraps past the width, or spans every residue, is the whole
+    /// `[0, width − 1]`; an unbounded one cannot be narrowed either.
+    ///
+    /// [`Interval::shl_by`] / [`Interval::shr_by`] / [`Interval::ushr_by`] take a
+    /// count as given and are only sound for one inside the width, so a caller
+    /// passes the count through here first.
+    pub fn shift_count_in(self, kind: IntKind) -> Interval {
+        let width = i128::from(kind.bits());
+        let Interval::Range { lo, hi } = self else {
+            return Interval::Empty;
+        };
+        let every_count = Interval::range(0, width - 1);
+        if lo == NEG_INF || hi == POS_INF {
+            return every_count;
+        }
+        let spans_every_residue = match hi.checked_sub(lo) {
+            Some(span) => span >= width - 1,
+            None => true,
+        };
+        let (first, last) = (lo.rem_euclid(width), hi.rem_euclid(width));
+        match spans_every_residue || first > last {
+            true => every_count,
+            false => Interval::range(first, last),
+        }
+    }
+
     /// `self << shift` for a **range** of shift counts.
     ///
     /// A left shift is a multiplication by `2^k`, so a range of counts is a
@@ -77,7 +116,8 @@ impl Interval {
     /// For one value, `v >> k` is monotone in `k`, so the extremes over a range of
     /// counts sit at its endpoints and the join of the two endpoint shifts covers
     /// every count between them. Exact per count ([`Interval::shr`]), hence sound
-    /// over the range.
+    /// over the range, for a count already inside the operand's width, which
+    /// [`Interval::shift_count_in`] establishes.
     pub fn shr_by(self, shift: Interval) -> Interval {
         match shift {
             Interval::Range { lo, hi } if (0..127).contains(&lo) && (0..127).contains(&hi) => {
@@ -159,12 +199,7 @@ impl Interval {
             (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d })
                 if a >= 0 && c >= 0 =>
             {
-                let hi = if b == POS_INF || d == POS_INF {
-                    POS_INF
-                } else {
-                    all_ones_cover(b | d)
-                };
-                Interval::range(a.max(c), hi)
+                Interval::range(a.max(c), or_cover_hi(b, d))
             }
             _ => Interval::top(),
         }
@@ -181,12 +216,7 @@ impl Interval {
             (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d })
                 if a >= 0 && c >= 0 =>
             {
-                let hi = if b == POS_INF || d == POS_INF {
-                    POS_INF
-                } else {
-                    all_ones_cover(b | d)
-                };
-                Interval::range(0, hi)
+                Interval::range(0, or_cover_hi(b, d))
             }
             _ => Interval::top(),
         }

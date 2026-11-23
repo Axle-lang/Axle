@@ -6,11 +6,11 @@
 //! kind breaks this build rather than defaulting to a silent
 //! [`LoopClass::NotALoop`].
 
-use std::collections::HashSet;
-
 use axle_hir::HirStmtKind;
 
-use super::counted_for::{is_bounded_counted_for, Root};
+use axle_hir_facts::place::addr_taken::AddressTaken;
+
+use super::counted_for::is_bounded_counted_for;
 
 /// How one statement kind bears on the forward-progress proof.
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -38,7 +38,7 @@ pub(super) enum LoopClass {
 /// `ReclaimSlot` / `ArrayFill` / `ArrayCopy` / `ArrayMove`) classify as
 /// `NotALoop`: the per-element walk codegen emits for them is a counted
 /// loop over a length read at the loop head, so it always progresses.
-pub(super) fn loop_class(kind: &HirStmtKind, addr_taken: &HashSet<Root>) -> LoopClass {
+pub(super) fn loop_class(kind: &HirStmtKind, addr_taken: &AddressTaken) -> LoopClass {
     match kind {
         HirStmtKind::ForLoop(fl) => match is_bounded_counted_for(fl, addr_taken) {
             true => LoopClass::Proven,

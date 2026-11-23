@@ -27,7 +27,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{
@@ -63,10 +62,7 @@ fn sample() -> (String, PathBuf) {
 fn scratch_path(tag: &str, ext: &str) -> PathBuf {
     let dir = env::temp_dir().join("axle_print_nullable");
     let _ = fs::create_dir_all(&dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nonce = scratch::unique_nonce();
     dir.join(format!("{}_{}_{}.{}", tag, process::id(), nonce, ext))
 }
 

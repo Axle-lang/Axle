@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
+// The returned object is also parked in a holder that outlives the call, and
+// one return reads a slot through an index that is computed: neither array
+// can give its objects up, so they are left to leak and every read sees a
+// live value, at every optimisation level.
+
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+class Holder {
+    pub kept : Item;
+    constructor(own seed : Item) { self.kept = seed; }
+}
+
+@inline(never)
+fn park(mut h : Holder, own items : Item[]) : Item {
+    h.kept = items[0];
+    return items[0];
+}
+
+@inline(never)
+fn shifted(n : i32) : Item {
+    let mut all : Item[] = new Item[3];
+    all[0] = new Item(1);
+    all[1] = new Item(2);
+    all[2] = new Item(3);
+    return all[n + 1];
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(new Item(0));
+    let mut items : Item[] = new Item[2];
+    items[0] = new Item(6);
+    items[1] = new Item(7);
+    let a : Item = park(h, items);
+    let b : Item = shifted(1);
+    return a.v + h.kept.v + b.v - 15;
+}

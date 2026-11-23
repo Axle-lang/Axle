@@ -3,9 +3,11 @@
 //!
 //! A tail runs after the block's statements, so a release appended to them
 //! frees what the tail reads before it reads it. A raw address taken from a
-//! buffer is invisible to any per-binding test: only the order shows it.
+//! buffer is invisible to any per-binding test: only the order shows it. A
+//! `return` that hoists its value ahead of the releases is read the same way.
 
-use axle_hir::{HirFunction, HirProgram, HirStmtKind};
+use axle_hir::visitor::{walk_hir_block, HirVisit};
+use axle_hir::{HirBlock, HirFunction, HirProgram, HirStmtKind};
 
 use super::analyze_code;
 
@@ -118,4 +120,72 @@ fn test_lowering_void_body_last_statement_is_not_the_body_value() {
             .any(|stmt| matches!(stmt.kind, HirStmtKind::Expression(_))),
         "the call stays in the body as a statement"
     );
+}
+
+/// A scratch buffer read through a raw pointer, handed to a producer that
+/// copies the bytes into a string of its own.
+const SCRATCH_BEHIND_A_POINTER: &str = "use std::text::{stringFromBytesRaw, bufferPtr};\n\
+     fn sub(n : i64) : string {\n\
+         let store : i8[] = new i8[n];\n\
+         let p : ptr<i8> = bufferPtr(store);\n\
+         unsafe { return stringFromBytesRaw(p as ptr, n); }\n\
+     }\n\
+     fn main() : i32 { let s : string = sub(5); return 0; }\n";
+
+/// The statements of the block that holds `sub`'s `return`, in order.
+fn return_block(program: &HirProgram) -> Vec<HirStmtKind> {
+    struct Find {
+        found: Vec<HirStmtKind>,
+    }
+    impl HirVisit for Find {
+        fn visit_block(&mut self, block: &HirBlock) {
+            let returns = block
+                .stmts
+                .iter()
+                .any(|stmt| matches!(stmt.kind, HirStmtKind::Return(_)));
+            if returns {
+                self.found = block.stmts.iter().map(|stmt| stmt.kind.clone()).collect();
+            }
+            walk_hir_block(self, block);
+        }
+    }
+    let mut find = Find { found: Vec::new() };
+    find.visit_block(&super::user_fn(program, "sub").body);
+    find.found
+}
+
+/// **A scratch reached through a borrow alias is released at the `return`,
+/// after the value that reads it.** `p` points into `store`; the producer's
+/// string names neither, so the return hoists the value and frees `store`
+/// once, before handing the temp out.
+#[test]
+fn test_drop_insertion_scratch_read_through_a_borrow_alias_is_released_after_the_value() {
+    let program = super::analyze_code_uninlined(SCRATCH_BEHIND_A_POINTER);
+    let releases = super::count_stmts(&program, "sub", |kind| {
+        matches!(
+            kind,
+            HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
+        )
+    });
+    assert_eq!(releases, 1, "`store` is released exactly once");
+    let kinds = return_block(&program);
+    let hoisted = kinds
+        .iter()
+        .position(|kind| matches!(kind, HirStmtKind::VariableDecl(_)))
+        .expect("the returned value is hoisted into a temp");
+    let free = kinds
+        .iter()
+        .position(|kind| {
+            matches!(
+                kind,
+                HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
+            )
+        })
+        .expect("`store` is released in the block that returns");
+    let returned = kinds
+        .iter()
+        .position(|kind| matches!(kind, HirStmtKind::Return(_)))
+        .expect("the block returns");
+    assert!(hoisted < free, "the value reads `store` before it is freed");
+    assert!(free < returned, "`store` is freed before the frame is left");
 }

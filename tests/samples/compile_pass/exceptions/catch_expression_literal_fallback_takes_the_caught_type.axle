@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// The fallback value of an expression `catch` is stored into a slot of the
+// caught expression's type, so a bare literal there takes that width instead of
+// its default `i32` (a store of the wrong width is an internal codegen error).
+// Both the throwing and the non-throwing path are read back.
+
+exception ConfigError : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+fn wide(fail : bool) : i64 ! ConfigError {
+    if (fail) {
+        throw ConfigError("wide");
+    }
+    return 5000000000;
+}
+
+fn real(fail : bool) : f64 ! ConfigError {
+    if (fail) {
+        throw ConfigError("real");
+    }
+    return 2.5;
+}
+
+fn byte(fail : bool) : u8 ! ConfigError {
+    if (fail) {
+        throw ConfigError("byte");
+    }
+    return 200;
+}
+
+fn main() : i32 {
+    let w1 : i64 = wide(true) catch _ { 7; };
+    if (w1 != 7) { return 1; }
+    let w2 : i64 = wide(false) catch _ { 7; };
+    if (w2 != 5000000000) { return 2; }
+
+    let r1 : f64 = real(true) catch _ { 1.5; };
+    if (r1 != 1.5) { return 3; }
+    let r2 : f64 = real(false) catch _ { 1.5; };
+    if (r2 != 2.5) { return 4; }
+
+    let b1 : u8 = byte(true) catch _ { 9; };
+    if (b1 != 9) { return 5; }
+    let b2 : u8 = byte(false) catch _ { 9; };
+    if (b2 != 200) { return 6; }
+
+    return 0;
+}

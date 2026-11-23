@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A class declared below the code that uses it is already a subtype of what it
+// extends and implements: a constructor lowered above `Sum` and `Der` hands a
+// `Shared<Sum>` to a `Shared<Kern>` parameter, a `Sum` to a `Kern` and a `Der`
+// to a `Base`. Declaration order decides nothing a program means.
+
+trait Kern {
+    fn get(self) : i32;
+}
+
+class Base {
+    pub v : i32 = 3;
+
+    constructor() {}
+}
+
+fn viaShared(k : Shared<Kern>) : i32 {
+    return k.get();
+}
+
+fn viaTrait(k : Kern) : i32 {
+    return k.get();
+}
+
+fn viaBase(b : Base) : i32 {
+    return b.v;
+}
+
+class Owner {
+    pub total : i32;
+
+    constructor() {
+        let shared : Shared<Sum> = share new Sum();
+        let plain : Sum = new Sum();
+        let derived : Der = new Der();
+        self.total = viaShared(shared) * 100 + viaTrait(plain) * 10 + viaBase(derived);
+    }
+}
+
+class Sum : Kern {
+    constructor() {}
+
+    fn get(self) : i32 {
+        return 7;
+    }
+}
+
+class Der : Base {
+    constructor() {
+        super();
+    }
+}
+
+fn main() : i32 {
+    let o : Owner = new Owner();
+    return o.total - 773;
+}

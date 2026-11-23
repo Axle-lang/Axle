@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// The end of `for (i of lo..hi)` is evaluated when the loop starts, and the trip
+// count is fixed from then on.
+//
+// # What this locks
+//
+//   * a call in the end runs exactly once, not once per iteration;
+//   * a body that shrinks the local the end reads does not shorten the loop;
+//   * the same for a field the end reads, shrunk through a method of its holder;
+//   * an end the body never writes still bounds the loop as written.
+//
+// If the end were read again at every test of the loop head, the call count
+// would equal the trip count plus one, and the shrinking bound would stop the
+// loops after a couple of passes.
+//
+// exit codes: 1..5 — the case that disagreed
+
+class Tally {
+    pub calls : i32;
+
+    constructor() {
+        self.calls = 0;
+    }
+    pub fn bound(mut self) : i32 {
+        self.calls = self.calls + 1;
+        return 6;
+    }
+}
+
+class Pile {
+    pub size : i32;
+
+    constructor(size : i32) {
+        self.size = size;
+    }
+    pub fn shrink(mut self) : void {
+        self.size = self.size - 1;
+    }
+}
+
+fn main() : i32 {
+    let mut tally : Tally = new Tally();
+    let mut passes : i32 = 0;
+    for (i of 0..tally.bound()) {
+        passes = passes + 1;
+    }
+    if (passes != 6) { return 1; }
+    if (tally.calls != 1) { return 2; }
+
+    let mut n : i32 = 5;
+    let mut shrunk : i32 = 0;
+    for (i of 0..n) {
+        n = n - 1;
+        shrunk = shrunk + 1;
+    }
+    if (shrunk != 5) { return 3; }
+
+    let mut pile : Pile = new Pile(4);
+    let mut removed : i32 = 0;
+    for (i of 0..pile.size) {
+        pile.shrink();
+        removed = removed + 1;
+    }
+    if (removed != 4) { return 4; }
+
+    let fixed : i32 = 3;
+    let mut counted : i32 = 0;
+    for (i of 0..fixed) {
+        counted = counted + 1;
+    }
+    if (counted != 3) { return 5; }
+
+    return 0;
+}

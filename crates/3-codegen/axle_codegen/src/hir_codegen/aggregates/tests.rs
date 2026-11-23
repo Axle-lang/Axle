@@ -4,8 +4,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirAllocStrategy, HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction,
-    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
+    ArrayCountCheck, ArrayCountProof, ArraySize, CountCeiling, DataInit, HirAllocStrategy,
+    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -218,6 +219,8 @@ fn compile_repeat_ir(
             strategy,
             fill_byte,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         },
     );
     let f = HirFunction {
@@ -327,6 +330,8 @@ fn compile_repeat_ir_uninit(
             strategy,
             fill_byte,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         },
     );
     let f = HirFunction {
@@ -479,6 +484,8 @@ fn test_array_repeat_arena_strategy_is_internal_error() {
             // Rejected on the strategy before any fill is emitted.
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         },
     );
     let f = HirFunction {
@@ -715,6 +722,8 @@ fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
             strategy: HirAllocStrategy::LibcMalloc,
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         },
     );
     let f = HirFunction {
@@ -1050,5 +1059,135 @@ fn test_array_repeat_memset_fill_above_threshold_uses_regular_memset_not_inline(
         ir.contains("llvm.memset.p0.i64") || ir.contains("llvm.memset.p0i8.i64"),
         "a 20000-byte constant zero-fill must use the regular (non-inline) memset intrinsic — IR was:\n{}",
         ir,
+    );
+}
+
+/// `fn mk(n : i32) : own<i32> { return i32[n](0); }` headered, so the buffer goes
+/// through the shared `new T[n]` path with the proof sema stamped on the node.
+fn compile_headered_repeat_ir(count_proof: ArrayCountProof) -> String {
+    compile_headered_fill_ir(count_proof, 0, DataInit::Zeroed)
+}
+
+/// [`compile_headered_repeat_ir`] with the fill the node writes and the
+/// `data_init` sema stamped beside it; the fill is one byte, which sema stamps
+/// as the replicated fill byte.
+fn compile_headered_fill_ir(count_proof: ArrayCountProof, fill: u8, data_init: DataInit) -> String {
+    let fill_byte = Some(fill);
+    let count_e = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let value_e = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::IntLiteral(i128::from(fill)),
+    );
+    let repeat = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::ArrayRepeat {
+            value: Box::new(value_e),
+            count: Box::new(count_e),
+            uninit_ok: false,
+            strategy: HirAllocStrategy::LibcMalloc,
+            fill_byte,
+            headered: true,
+            count_proof: Box::new(count_proof),
+            data_init,
+        },
+    );
+    let f = HirFunction {
+        name: "mk".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "n".into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }],
+        return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(repeat)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    module.ir_text()
+}
+
+/// The `data_init` stamped beside a headered fill is what the allocation obeys:
+/// a zero fill is the allocator's own zeroing, a non-zero fill is written over an
+/// unzeroed block. Codegen combines no second stamp to choose.
+#[test]
+fn test_headered_array_repeat_zeroes_the_block_only_when_sema_stamped_it_zeroed() {
+    let zeroed = compile_headered_fill_ir(ArrayCountProof::default(), 0, DataInit::Zeroed);
+    let unzeroed = compile_headered_fill_ir(ArrayCountProof::default(), 7, DataInit::Unzeroed);
+    const CLEARS_THE_BLOCK: &str = "i8 0, i64 %arr.size.add.val";
+    assert!(
+        zeroed.contains(CLEARS_THE_BLOCK),
+        "a block stamped zeroed is cleared by the allocation — IR:\n{zeroed}",
+    );
+    assert!(
+        !unzeroed.contains(CLEARS_THE_BLOCK),
+        "an unzeroed block is not cleared first — IR:\n{unzeroed}",
+    );
+    assert!(
+        unzeroed.contains("i8 7"),
+        "the non-zero fill still writes every slot — IR:\n{unzeroed}",
+    );
+    // The stamp decides, not the fill byte: a zeroed stamp over a non-zero fill
+    // clears the block (the conservative answer an unstamped node gets) and
+    // still writes the fill after it.
+    let stamped_over_fill =
+        compile_headered_fill_ir(ArrayCountProof::default(), 7, DataInit::Zeroed);
+    assert!(
+        stamped_over_fill.contains(CLEARS_THE_BLOCK) && stamped_over_fill.contains("i8 7"),
+        "the stamp, not the fill byte, decides the clearing — IR:\n{stamped_over_fill}",
+    );
+}
+
+/// A headered `T[n](v)` whose count nothing proved keeps both guards: the sign
+/// test and the checked size product. Codegen takes neither decision itself.
+#[test]
+fn test_headered_array_repeat_without_a_proof_keeps_both_count_guards() {
+    let ir = compile_headered_repeat_ir(ArrayCountProof::default());
+    assert!(
+        ir.contains(crate::labels::LL_ARR_SIZE_CMP),
+        "an unproven count must be sign-checked — IR was:\n{ir}",
+    );
+    assert!(
+        ir.contains(crate::labels::LL_UMUL_OVF_I64),
+        "an unproven count must keep the checked product — IR was:\n{ir}",
+    );
+}
+
+/// The proof on the node is what discharges the guards, so the same count with
+/// a stamped proof carries neither.
+#[test]
+fn test_headered_array_repeat_with_a_stamped_proof_drops_both_count_guards() {
+    const SMALL_CEILING: u64 = 1000;
+    let ir = compile_headered_repeat_ir(ArrayCountProof {
+        check: ArrayCountCheck::None,
+        ceiling: CountCeiling::AtMost(SMALL_CEILING),
+    });
+    assert!(
+        !ir.contains(crate::labels::LL_ARR_SIZE_CMP),
+        "a proven non-negative count must not be sign-checked — IR was:\n{ir}",
+    );
+    assert!(
+        !ir.contains(crate::labels::LL_UMUL_OVF_I64),
+        "a bounded count needs no checked product — IR was:\n{ir}",
     );
 }

@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// A factory method called on a receiver read through a field is opened at the
+// call, its receiver evaluated once into a name of the caller.
+//
+// # What this locks
+//
+// The body reads `self` twice (`self.lo`, `self.hi`), so copying the receiver
+// `self.random` into both places would read the field twice. The splice binds
+// the receiver once, ahead of the allocation, as the call does, and the
+// generator becomes the caller's own object: a frame slot instead of a heap
+// allocation and its release on every call.
+//
+// The generator is used and dropped in the same turn of a loop; every round
+// must release what it allocates, and the sum must come out exact.
+
+class Xoro {
+    pub lo : i64;
+    pub hi : i64;
+
+    constructor(lo : i64, hi : i64) {
+        self.lo = lo;
+        self.hi = hi;
+    }
+
+    pub fn next(mut self) : i64 {
+        let s : i64 = self.lo + self.hi;
+        self.hi = self.hi ^ self.lo;
+        self.lo = s;
+        return s;
+    }
+}
+
+class XoroFactory {
+    lo : i64;
+    hi : i64;
+
+    constructor(lo : i64, hi : i64) {
+        self.lo = lo;
+        self.hi = hi;
+    }
+
+    pub fn at(self, x : i32) : Xoro {
+        let s : i64 = (x as i64) * 31;
+        return new Xoro(s ^ self.lo, self.hi);
+    }
+}
+
+class Terrain {
+    pub random : XoroFactory;
+
+    constructor() {
+        self.random = new XoroFactory(7, 11);
+    }
+
+    pub fn noise(self, x : i32) : i64 {
+        let r : Xoro = self.random.at(x);
+        return r.next();
+    }
+}
+
+fn main() : i32 {
+    let t : Terrain = new Terrain();
+    let mut total : i64 = 0;
+    for (x of 0..4) {
+        total = total + t.noise(x);
+    }
+    // (31x ^ 7) + 11 for x in 0..4: 18 + 35 + 68 + 101.
+    return (total - 222) as i32;
+}

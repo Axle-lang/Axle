@@ -8,10 +8,15 @@
 //! releases what that owner releases too.
 //!
 //! Entry: a function body and the callee fact "keeps its argument". Exit: the
-//! locals and parameters named anywhere but as the plain operand of a `return`,
+//! locals and parameters named anywhere but as the plain operand of a `return`
+//! (seen through the casts that keep the object, a nullable widening among them),
 //! the base of an index, a field access or a `.length`, a base of a bulk array
 //! statement (the loop it replaced indexed it), a `let` that only renames
-//! them, or an argument the callee provably does not keep. A rename joins its two
+//! them, the operand of a `drop` (which ends the block rather than handing it
+//! on, unless a rename gives the block a second name), an argument the
+//! callee provably does not keep, or an argument a constructor takes when its
+//! new object is stored back under the same name (`head = new Cell(t, head)`).
+//! A rename joins its two
 //! names to one verdict, so a buffer parked through a second name is parked.
 //!
 //! Which way it errs: every shape not listed counts as parking, which withholds
@@ -26,6 +31,7 @@ use axle_hir::{
     CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     LocalId, ParamId,
 };
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Whether the callee keeps the argument at a position past the call.
 pub(in super::super) type RetainsArgument<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
@@ -53,12 +59,18 @@ pub(in super::super) struct ParkedLocals {
 
 impl ParkedLocals {
     /// The names `body` parks, asking `retains` about every argument that is a
-    /// bare name.
-    pub(in super::super) fn of(body: &HirBlock, retains: RetainsArgument<'_>) -> Self {
+    /// bare name and `facts` what each constructor does with its arguments.
+    pub(in super::super) fn of(
+        body: &HirBlock,
+        facts: &OwnershipFacts,
+        retains: RetainsArgument<'_>,
+    ) -> Self {
         let mut scan = Scan {
+            facts,
             retains,
             parked: HashSet::new(),
             renames: Vec::new(),
+            dropped: Vec::new(),
         };
         // The body's own tail is returned like a `return` operand; a nested
         // block's tail is an intermediate value and is read as a name.
@@ -90,24 +102,55 @@ struct Rename {
 }
 
 struct Scan<'a> {
+    facts: &'a OwnershipFacts,
     retains: RetainsArgument<'a>,
     parked: HashSet<Name>,
     renames: Vec<Rename>,
+    /// The names a `drop` releases directly.
+    dropped: Vec<Name>,
 }
 
 impl Scan<'_> {
     /// An operand the function hands to its caller: a bare name, or a value
     /// block whose tail is one, is returned rather than parked. The block's
     /// statements still run through the scan.
+    ///
+    /// The name is read through the casts that keep its object: `return l`
+    /// into a `T | null` return is `l` wrapped in a nullable widening, and it
+    /// hands the caller the same block. Only the returned operand reads through
+    /// them; an argument or a rename keeps reading the bare name.
     fn visit_returned(&mut self, value: &HirExpr) {
+        let returned_name = |operand: &HirExpr| Name::of(operand.peel_object_casts());
         match &value.kind {
-            HirExprKind::Block(block) if block.result.as_deref().and_then(Name::of).is_some() => {
+            HirExprKind::Block(block)
+                if block.result.as_deref().and_then(returned_name).is_some() =>
+            {
                 for stmt in &block.stmts {
                     self.visit_stmt(stmt);
                 }
             }
-            _ if Name::of(value).is_some() => {}
+            _ if returned_name(value).is_some() => {}
             _ => self.visit_expr(value),
+        }
+    }
+
+    /// `name = new C(.., name, ..)` with a constructor that takes the argument:
+    /// the object the old value goes into is stored back under the same name, so
+    /// the name stays the only holder of both. A constructor that does not take
+    /// it leaves the binding live beside the new object, and any other read of
+    /// the name inside the value parks it as usual. A value that is not a new
+    /// object is read whole.
+    fn visit_stored_into_itself(&mut self, target: LocalId, value: &HirExpr) {
+        let allocation = value.peel_transparent();
+        if allocation.allocation_args().is_none() {
+            self.visit_expr(value);
+            return;
+        }
+        for argument in self.facts.allocation_ctor_args(allocation) {
+            match argument.consumes_local(target) {
+                true => {}
+                false => self.visit_expr(argument.value),
+            }
         }
     }
 
@@ -129,9 +172,26 @@ impl Scan<'_> {
         }
     }
 
+    /// A `drop` of a name ends the block it held and parks nothing: the place is
+    /// dead until a store refills it, and reading it first is refused upstream.
+    /// A dropped name that shares its block with another through a rename is the
+    /// exception, since the other name still reads the released block.
+    fn park_dropped_renames(&mut self) {
+        for name in &self.dropped {
+            let renamed = self
+                .renames
+                .iter()
+                .any(|rename| rename.origin == *name || Name::Local(rename.alias) == *name);
+            if renamed {
+                self.parked.insert(*name);
+            }
+        }
+    }
+
     /// A rename joins its two names: they hold one block, so parking either parks
     /// both. Repeated until nothing joins, so a chain of renames settles.
     fn settle_renames(&mut self) {
+        self.park_dropped_renames();
         loop {
             let before = self.parked.len();
             for rename in &self.renames {
@@ -160,6 +220,9 @@ impl HirVisit for Scan<'_> {
                 }),
                 None => walk_hir_stmt(self, stmt),
             },
+            HirStmtKind::Free(operand) if Name::of(operand).is_some() => {
+                self.dropped.extend(Name::of(operand));
+            }
             HirStmtKind::ArrayFill(_) | HirStmtKind::ArrayCopy(_) | HirStmtKind::ArrayMove(_) => {
                 self.visit_bulk_array(stmt)
             }
@@ -180,6 +243,14 @@ impl HirVisit for Scan<'_> {
             }
             HirExprKind::ArrayLen(len) if Name::of(&len.receiver).is_some() => {}
             HirExprKind::Field(field) if Name::of(&field.receiver).is_some() => {}
+            HirExprKind::Assign(assign) => match assign.target {
+                HirLValue::Local(target) => self.visit_stored_into_itself(target, &assign.value),
+                HirLValue::Param(_)
+                | HirLValue::Field { .. }
+                | HirLValue::Index { .. }
+                | HirLValue::Deref(_)
+                | HirLValue::Error => walk_hir_expr(self, expr),
+            },
             HirExprKind::Call(call) => {
                 if let HirCallTarget::Indirect(callee) = &call.target {
                     self.visit_expr(callee);
@@ -222,7 +293,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArrayBulkMode, BulkBounds, CallEffect, FunctionId, HirArrayCopyStmt, HirAssignExpr,
-        HirCallExpr, HirNodeId, HirRangeBinary, HirType, HirVariableDecl, TypeId,
+        HirCallExpr, HirNodeId, HirProgram, HirRangeBinary, HirType, HirVariableDecl, TypeId,
     };
 
     use super::*;
@@ -311,7 +382,8 @@ mod tests {
 
     fn parked(stmts: Vec<HirStmt>, retains: bool) -> ParkedLocals {
         let body = HirBlock::new(stmts, sp());
-        ParkedLocals::of(&body, &|_, _| retains)
+        let facts = OwnershipFacts::build(&HirProgram::new());
+        ParkedLocals::of(&body, &facts, &|_, _| retains)
     }
 
     /// The local only returned is not parked: the shape the verdict exists for.
@@ -381,6 +453,37 @@ mod tests {
         assert!(found.contains(BUFFER));
     }
 
+    /// `drop <local>;`
+    fn drops(local: LocalId) -> HirStmt {
+        statement(HirStmtKind::Free(read(local)))
+    }
+
+    /// A `drop` ends the block the name held; it hands it to nobody.
+    #[test]
+    fn test_parked_locals_a_dropped_local_is_not_parked() {
+        let found = parked(
+            vec![
+                declare(BUFFER, expr(HirExprKind::Error)),
+                drops(BUFFER),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A name that shares its block with a dropped one still reads released
+    /// storage, so the drop parks both.
+    #[test]
+    fn test_parked_locals_a_dropped_rename_parks_its_origin() {
+        let found = parked(
+            vec![declare(ALIAS, read(BUFFER)), drops(ALIAS), returns(BUFFER)],
+            false,
+        );
+        assert!(found.contains(ALIAS));
+        assert!(found.contains(BUFFER));
+    }
+
     /// A parameter handed back and nothing else is not parked.
     #[test]
     fn test_parked_locals_a_param_only_returned_is_not_parked() {
@@ -412,6 +515,7 @@ mod tests {
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: Default::default(),
+            receiver_storage: Default::default(),
         }))
     }
 
@@ -533,5 +637,96 @@ mod tests {
             false,
         );
         assert!(found.contains(BUFFER));
+    }
+
+    /// The accumulation shapes the scan is asked about, read off real
+    /// front-end output.
+    const LISTS: &str = "class Cell {
+    pub v : i64;
+    pub next : Cell | null;
+    constructor(v : i64, own next : Cell | null) {
+        self.v = v;
+        self.next = next;
+    }
+}
+fn build(n : i64) : Cell | null {
+    let mut head : Cell | null = null;
+    for (i of 0..n) {
+        head = new Cell(i, head);
+    }
+    return head;
+}
+fn handOff(n : i64) : Cell | null {
+    let head : Cell | null = new Cell(0, null);
+    let other : Cell | null = new Cell(n, head);
+    return other;
+}
+class Tally {
+    pub v : i64;
+    pub next : Tally | null;
+    constructor(v : i64, next : Tally | null) {
+        self.v = v;
+        self.next = null;
+    }
+}
+fn rebuildIgnoring(n : i64) : Tally | null {
+    let mut head : Tally | null = null;
+    for (i of 0..n) {
+        head = new Tally(i, head);
+    }
+    return head;
+}
+fn widened(v : i64) : Cell | null {
+    let l : Cell = new Cell(v, null);
+    return l;
+}
+fn main() : i32 { return 0; }
+";
+
+    /// Whether `function` of `LISTS` parks its local `name`, every argument
+    /// read as kept.
+    fn parks(function: &str, name: &str) -> bool {
+        let program = crate::tests::analyze_code_uninlined(LISTS);
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .unwrap_or_else(|| panic!("the fixture declares `{function}`"));
+        let local = f
+            .locals
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap_or_else(|| panic!("`{function}` declares `{name}`"))
+            .id;
+        let facts = OwnershipFacts::build(&program);
+        ParkedLocals::of(&f.body, &facts, &|_, _| true).contains(local)
+    }
+
+    /// `head = new Cell(i, head)` puts the old list in the new cell and the
+    /// cell back under `head`: nothing else holds either.
+    #[test]
+    fn test_parked_locals_a_name_rebuilt_around_itself_is_not_parked() {
+        assert!(!parks("build", "head"));
+    }
+
+    /// A constructor that ignores the argument leaves the old value live beside
+    /// the new object, so the name is parked.
+    #[test]
+    fn test_parked_locals_a_name_rebuilt_by_a_constructor_that_ignores_it_is_parked() {
+        assert!(parks("rebuildIgnoring", "head"));
+    }
+
+    /// Built into an object stored under another name, the list has a second
+    /// holder.
+    #[test]
+    fn test_parked_locals_a_name_built_into_another_name_is_parked() {
+        assert!(parks("handOff", "head"));
+    }
+
+    /// `return l` into a `Cell | null` return is `l` under a nullable widening:
+    /// the cast keeps the object, so the name is handed back, not parked.
+    #[test]
+    fn test_parked_locals_a_name_returned_through_a_nullable_widening_is_not_parked() {
+        assert!(!parks("widened", "l"));
     }
 }

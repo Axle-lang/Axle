@@ -15,7 +15,7 @@ use axle_hir::{
 use axle_sema_kernel::induction::{LevelId, Poly};
 
 use super::canon::{Canonicalizer, Level};
-use super::counted::{self, CountedShape, LoopForm};
+use super::counted::{self, CountDirection, CountedShape, LoopForm};
 use super::cursor::{self, BodyLocals, CursorStep};
 use crate::place::addr_taken::AddressTaken;
 
@@ -180,6 +180,30 @@ fn test_of_for_body_write_is_not_counted() {
     assert_eq!(shape.form, LoopForm::For);
     let written = for_loop(vec![stmt(assign(I, int(0)))]);
     assert!(counted::of_for(&written, &AddressTaken::default()).is_none());
+}
+
+/// `for (i = n; 0 < i; i--)` counts down. The rising door refuses it, so no
+/// consumer reasoning about a rising induction is handed it; the door that
+/// reads either way names the direction, and a step away from the limit is no
+/// count at all.
+#[test]
+fn test_of_for_either_way_reads_a_falling_count_the_rising_door_refuses() {
+    let falling = |update| HirForLoopStmt {
+        init: Some(Box::new(decl(I, local(N)))),
+        condition: Some(less(int(0), local(I))),
+        update: Some(update),
+        body: block(vec![stmt(assign(X, local(I)))]),
+        bounds_prechecks: Vec::new(),
+        meta: Default::default(),
+    };
+    let down = falling(inc(I, IncDecOp::PostDec));
+    assert!(counted::of_for(&down, &AddressTaken::default()).is_none());
+    let counted =
+        counted::of_for_either_way(&down, &AddressTaken::default()).expect("a falling counted for");
+    assert_eq!(counted.direction, CountDirection::Down);
+    assert_eq!((counted.shape.induction, counted.shape.step), (I, 1));
+    let away = falling(inc(I, IncDecOp::PostInc));
+    assert!(counted::of_for_either_way(&away, &AddressTaken::default()).is_none());
 }
 
 #[test]

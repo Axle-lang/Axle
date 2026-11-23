@@ -53,10 +53,9 @@ pub fn compile_workspace_emit(
     // The journal is filled by the analysis, and only while a recorder is live,
     // so the bracket spans `analyze` rather than the emission that reads the log
     // — the same shape the single-source path takes.
-    let recorder = if emit == EmitKind::Decisions {
-        axle_hir::decision::recorder()
-    } else {
-        None
+    let recorder = match emit.reads_the_journal() {
+        true => axle_hir::decision::recorder(),
+        false => None,
     };
     let analysed = analyze(
         &front.crate_inputs,

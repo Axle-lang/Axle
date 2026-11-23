@@ -3,11 +3,15 @@
 //! `for`, raw.
 //!
 //! One recogniser for the three forms, so the consumers that ask "is this a
-//! counted loop" read one answer. The answer is the **shape**, never a verdict:
-//! whether the induction can wrap before it reaches its limit, whether the limit
-//! moves, whether the loop may leave early — those are the consumer's to judge,
-//! and this module hands them the types they need to (the induction's, the
-//! limit's, the width the header compares in).
+//! counted loop" read one answer. A C-style `for` may also count down
+//! ([`of_for_either_way`]); that answer is a [`CountedFor`], never a bare
+//! [`CountedShape`], so a consumer that reasons about a rising induction cannot
+//! be handed a falling one. The answer is the **shape**, never a verdict:
+//! whether the limit moves, whether the loop may leave early — those are the
+//! consumer's to judge, and this module hands them what they need to. The one
+//! question every consumer asks of the shape alone, whether the induction
+//! reaches its limit before it can wrap, is answered once, by
+//! [`CountedShape::reaches_limit_before_wrapping`].
 //!
 //! # Which way it errs
 //!
@@ -37,7 +41,8 @@ pub enum LoopForm {
     For,
 }
 
-/// A counted loop: `i` takes `first, first + step, …` while `i < limit`.
+/// A counted loop read as an upward count: `i` takes `first, first + step, …`
+/// while `i < limit`. A falling C-style `for` is carried mirrored, by [`CountedFor`].
 #[derive(Clone, Debug)]
 pub struct CountedShape<'h> {
     pub form: LoopForm,
@@ -53,8 +58,43 @@ pub struct CountedShape<'h> {
     /// The width the header compares in (the comparison's unified type, or the
     /// range's element type).
     pub compare_ty: HirType,
-    /// Iteration-to-iteration increment, a positive literal.
+    /// Iteration-to-iteration distance toward the limit, a positive literal:
+    /// the count is mirrored for [`CountDirection::Down`], never negated.
     pub step: u32,
+}
+
+impl CountedShape<'_> {
+    /// Whether the induction reaches its limit before it can wrap: a unit step,
+    /// and a header compared in the induction's own type.
+    ///
+    /// With the strict test the shape guarantees, the value one step past the
+    /// last iteration is the limit itself, which that type holds. A larger step
+    /// can jump past the type's maximum, and a comparison in a wider type can
+    /// name a limit the induction never reaches.
+    pub fn reaches_limit_before_wrapping(&self) -> bool {
+        self.step == 1 && self.compare_ty == self.induction_ty
+    }
+}
+
+/// Which way a counted loop's induction moves toward its limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountDirection {
+    /// `i < limit`, the induction stepped up.
+    Up,
+    /// `i > limit`, the induction stepped down.
+    Down,
+}
+
+/// A C-style `for` counted in either direction.
+///
+/// For [`CountDirection::Down`] the shape reads as its mirror: `i` takes
+/// `first, first - step, …` while `i > limit`.
+#[derive(Clone, Debug)]
+pub struct CountedFor<'h> {
+    /// Which way the induction variable moves.
+    pub direction: CountDirection,
+    /// The loop read as an upward count, mirrored when `direction` is down.
+    pub shape: CountedShape<'h>,
 }
 
 /// The counted shape of `for (i of lo..hi)`: an identifier pattern over an
@@ -89,7 +129,7 @@ pub fn of_for_of(fo: &HirForOfStmt) -> Option<CountedShape<'_>> {
 /// The counted shape of `while (i < n) { …; i = i + s }`: the step is the body's
 /// last statement (or its tail), and nothing else writes `i`.
 pub fn of_while<'h>(w: &'h HirWhileStmt, addr: &AddressTaken) -> Option<CountedShape<'h>> {
-    let header = Header::of(&w.condition)?;
+    let header = Header::of(&w.condition, CountDirection::Up)?;
     let (step_expr, prefix) = trailing_step(&w.body)?;
     let others = writes_to(header.induction, prefix, &[&w.condition]);
     header.counted(LoopForm::While, &w.condition, step_expr, others, addr)
@@ -98,8 +138,33 @@ pub fn of_while<'h>(w: &'h HirWhileStmt, addr: &AddressTaken) -> Option<CountedS
 /// The counted shape of `for (i = e; i < n; i = i + s) { … }`: the update is the
 /// step and the body never writes `i`.
 pub fn of_for<'h>(fl: &'h HirForLoopStmt, addr: &AddressTaken) -> Option<CountedShape<'h>> {
+    for_shape(fl, addr, CountDirection::Up)
+}
+
+/// The counted shape of a C-style `for` in either direction: [`of_for`]'s rising
+/// count, else its mirror `for (i = e; i > n; i = i - s)`.
+///
+/// The rising reading is asked first, so a header both readings could parse
+/// (`a < b` over two locals) keeps the answer [`of_for`] gives it.
+pub fn of_for_either_way<'h>(
+    fl: &'h HirForLoopStmt,
+    addr: &AddressTaken,
+) -> Option<CountedFor<'h>> {
+    [CountDirection::Up, CountDirection::Down]
+        .into_iter()
+        .find_map(|direction| {
+            for_shape(fl, addr, direction).map(|shape| CountedFor { direction, shape })
+        })
+}
+
+/// The one reading of a C-style `for` both doors above share, for one direction.
+fn for_shape<'h>(
+    fl: &'h HirForLoopStmt,
+    addr: &AddressTaken,
+    direction: CountDirection,
+) -> Option<CountedShape<'h>> {
     let condition = fl.condition.as_ref()?;
-    let header = Header::of(condition)?;
+    let header = Header::of(condition, direction)?;
     let init_names_induction = match fl.init.as_deref().map(|s| &s.kind) {
         Some(HirStmtKind::VariableDecl(d)) => d.local == header.induction && d.init.is_some(),
         Some(HirStmtKind::Expression(e)) => {
@@ -115,23 +180,31 @@ pub fn of_for<'h>(fl: &'h HirForLoopStmt, addr: &AddressTaken) -> Option<Counted
     header.counted(LoopForm::For, condition, update, others, addr)
 }
 
-/// The header test `i < n` (or `n > i`) of a counted loop.
+/// The header test of a counted loop: `i < n` (or `n > i`) for a rising count,
+/// `i > n` (or `n < i`) for a falling one.
 struct Header<'h> {
     induction: LocalId,
     induction_ty: HirType,
     limit: &'h HirExpr,
     compare_ty: HirType,
+    direction: CountDirection,
 }
 
 impl<'h> Header<'h> {
-    fn of(cond: &'h HirExpr) -> Option<Self> {
+    fn of(cond: &'h HirExpr, direction: CountDirection) -> Option<Self> {
         let HirExprKind::CmpBinary(cb) = &cond.kind else {
             return None;
         };
-        let (i_side, n_side) = match cb.op {
+        // Strict tests only: a `<=` against the type's maximum holds for every
+        // value, so the count it guards never ends.
+        let (below, above) = match cb.op {
             CmpOp::Less => (&cb.lhs, &cb.rhs),
             CmpOp::Greater => (&cb.rhs, &cb.lhs),
-            _ => return None,
+            CmpOp::Eq | CmpOp::NotEq | CmpOp::LessEq | CmpOp::GreaterEq => return None,
+        };
+        let (i_side, n_side) = match direction {
+            CountDirection::Up => (below, above),
+            CountDirection::Down => (above, below),
         };
         let HirExprKind::Local(induction) = i_side.kind else {
             return None;
@@ -141,6 +214,7 @@ impl<'h> Header<'h> {
             induction_ty: i_side.ty.clone(),
             limit: n_side,
             compare_ty: cb.unified_ty.clone(),
+            direction,
         })
     }
 
@@ -155,7 +229,7 @@ impl<'h> Header<'h> {
         others: u32,
         addr: &AddressTaken,
     ) -> Option<CountedShape<'h>> {
-        let step = unit_step(step_expr, self.induction)?;
+        let step = step_toward_limit(step_expr, self.induction, self.direction)?;
         if addr.locals.contains(&self.induction)
             || others != 0
             || writes_in_expr(self.induction, step_expr) != 1
@@ -198,10 +272,16 @@ pub fn trailing_step(body: &HirBlock) -> Option<(&HirExpr, &[HirStmt])> {
     }
 }
 
-/// The literal `s ≥ 1` of `i = i + s` / `i = s + i` / `i += s` / `i++` / `++i`.
-fn unit_step(e: &HirExpr, i: LocalId) -> Option<u32> {
+/// The literal `s ≥ 1` a write moves `i` by toward its limit: `i = i + s` /
+/// `i = s + i` / `i += s` / `i++` / `++i` for a rising count, their mirrors for
+/// a falling one.
+fn step_toward_limit(e: &HirExpr, i: LocalId, direction: CountDirection) -> Option<u32> {
     let delta = step_delta(e, i)?;
-    u32::try_from(delta).ok().filter(|s| *s >= 1)
+    let toward = match direction {
+        CountDirection::Up => delta,
+        CountDirection::Down => delta.checked_neg()?,
+    };
+    u32::try_from(toward).ok().filter(|s| *s >= 1)
 }
 
 /// The literal a write `e` adds to `local` — `c = c + k`, `c = k + c`,

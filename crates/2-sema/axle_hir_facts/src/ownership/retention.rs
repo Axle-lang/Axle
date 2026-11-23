@@ -28,15 +28,17 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::{
-    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram,
-    HirTypeDef,
+    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram, LocalId,
 };
+
+use axle_sema_kernel::ownership::decide::{ResultAlias, Retention};
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::call::trait_rows::TraitRows;
 use crate::ownership::param::keep::Keep;
 use crate::ownership::param::store_away;
 
+mod aliases;
 mod kept;
 mod stored_types;
 #[cfg(any(test, feature = "testing"))]
@@ -53,7 +55,9 @@ pub struct OwnershipFacts {
     /// The rung each parameter's declaration keeps its argument at, by
     /// `FunctionId.0` → param index ([`Keep::declared`]).
     param_declared: Vec<Vec<Keep>>,
-    /// Class method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`.
+    /// Method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`, the slots
+    /// [`axle_hir::HirTypeDef::method_slots`] names, so a struct or enum method resolves
+    /// here exactly as `HirProgram::resolve_call_fid` resolves it.
     method_fids: Vec<Vec<u32>>,
     /// `is_async` by `FunctionId.0` — an async callee heap-frames every
     /// argument regardless of the declared convention.
@@ -82,6 +86,15 @@ pub struct OwnershipFacts {
     /// Whether `trait_rows` is every implementer the value will ever meet
     /// ([`OwnershipFacts::lends_arg`]).
     implementers: ImplementerSet,
+    /// What each function does with its receiver, indexed by `FunctionId.0`:
+    /// the stamp `hir_passes::memory::retention` wrote
+    /// ([`HirFunction::receiver_retention`]),
+    /// read here rather than solved again.
+    receivers: Vec<Retention>,
+    /// Which argument each function's result names, indexed by `FunctionId.0`:
+    /// the stamp `hir_passes::memory::result_alias` wrote
+    /// ([`HirFunction::result_alias`]).
+    results: Vec<ResultAlias>,
 }
 
 /// One value argument of a `new Class(..)` site, with what the constructor
@@ -109,6 +122,13 @@ impl ConstructorArgument<'_> {
     pub fn consumes(self) -> bool {
         self.keep == Keep::Sole
     }
+
+    /// The argument is exactly the bare name `local` and the constructor takes
+    /// it: the binding is dead once the constructor returns, so a store of the
+    /// new object back under `local` leaves one holder.
+    pub fn consumes_local(self, local: LocalId) -> bool {
+        self.value.reads_local() == Some(local) && self.consumes()
+    }
 }
 
 impl OwnershipFacts {
@@ -127,16 +147,17 @@ impl OwnershipFacts {
         let method_fids = program
             .types
             .iter()
-            .map(|(_, def)| match def {
-                HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } => {
-                    methods.iter().map(|fid| fid.0).collect()
-                }
-                _ => Vec::new(),
-            })
+            .map(|(_, def)| def.method_slots().iter().map(|fid| fid.0).collect())
             .collect();
         let trait_rows = TraitRows::of(program);
         let store_away = store_away::build(program, &trait_rows);
         let is_async = program.functions.iter().map(|f| f.is_async).collect();
+        let receivers = program
+            .functions
+            .iter()
+            .map(|f| f.receiver_retention)
+            .collect();
+        let results = program.functions.iter().map(|f| f.result_alias).collect();
         let container_move = program
             .functions
             .iter()
@@ -163,7 +184,32 @@ impl OwnershipFacts {
             inert_value_types,
             trait_rows,
             implementers: ImplementerSet::of(program),
+            receivers,
+            results,
         }
+    }
+
+    /// Whether the constructor a `new Class(..)` site runs may leave a copy of the
+    /// object it builds somewhere that outlives the frame — the object's address
+    /// then escapes through the constructor, not through any use of the result.
+    ///
+    /// A site that names no constructor runs none (`site_constructor` settles
+    /// every class whose chain declares one), so nothing can park the receiver.
+    /// A constructor whose body this compilation cannot read
+    /// ([`Retention::Unread`]) is a stdlib one compiled into `stdlib.bc`, and the
+    /// stdlib build refuses any such constructor its own solve did not find
+    /// contained (`build_modules/constructor_retention.rs`), so it parks
+    /// nothing. Read as parking, every stdlib object would be handed to a
+    /// holder that does not exist and never be released. The one verdict the
+    /// allocation lowering frees a raising constructor's block on, so a block
+    /// one reader keeps off the stack is a block the other does not free.
+    pub fn allocation_may_park_receiver(&self, alloc: &HirExpr) -> bool {
+        alloc.allocation_ctor_fid().is_some_and(|fid| {
+            matches!(
+                self.receivers.get(fid.0 as usize),
+                Some(Retention::Kept { .. })
+            )
+        })
     }
 
     /// A call target's `FunctionId.0`, or `None` for a target with no static
@@ -406,6 +452,65 @@ fn take(own b : Box) : i32 { return b.v; }
 fn same(b : Box) : Box { return new Box(b.v); }
 fn main() : i32 { return 0; }
 ";
+
+    /// A struct with one reading method and one that keeps its argument: a
+    /// value type whose methods a call names as a `(type, slot)` pair, as it
+    /// names a class's.
+    const VALUE_TYPE_METHODS: &str =
+        "class Box { pub v : i32; constructor(v : i32) { self.v = v; } }
+struct Spot {
+    pub n : i32 = 0;
+    pub fn read(self, b : Box) : i32 { return b.v + self.n; }
+    pub fn take(self, own b : Box) : i32 { return b.v; }
+}
+fn main() : i32 { return 0; }
+";
+
+    /// The `(type, slot)` target of the method `method` of the type `type_name`.
+    fn method_target(program: &HirProgram, type_name: &str, method: &str) -> HirCallTarget {
+        let (class, def) = program
+            .types
+            .iter()
+            .find(|(_, def)| def.name() == type_name)
+            .unwrap_or_else(|| panic!("the guard program declares no `{type_name}`"));
+        let slot = def
+            .method_slots()
+            .iter()
+            .position(|fid| program.functions[fid.0 as usize].name.ends_with(method))
+            .unwrap_or_else(|| panic!("`{type_name}` declares no `{method}`"));
+        HirCallTarget::Method {
+            class: *class,
+            method: axle_hir::MethodId::new(slot as u32),
+        }
+    }
+
+    /// A struct method resolves to its body, as the program's own resolver
+    /// resolves it: left unresolved, every argument of every value-type
+    /// method call read as kept.
+    #[test]
+    fn test_resolve_a_value_type_method_names_its_body() {
+        let program = analyze_code(VALUE_TYPE_METHODS).expect("the fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        for (type_name, method) in [("Spot", "read"), ("Spot", "take")] {
+            let target = method_target(&program, type_name, method);
+            assert_eq!(
+                facts.resolve(&target),
+                program.resolve_call_fid(&target).map(|fid| fid.0),
+                "`{type_name}.{method}`"
+            );
+            assert!(facts.resolve(&target).is_some(), "`{type_name}.{method}`");
+        }
+    }
+
+    /// Resolved, a struct method answers for its parameters: a borrowed one is
+    /// lent, an `own` one is kept.
+    #[test]
+    fn test_retains_arg_a_struct_method_answers_for_its_parameters() {
+        let program = analyze_code(VALUE_TYPE_METHODS).expect("the fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        assert!(!facts.retains_arg(&method_target(&program, "Spot", "read"), 1));
+        assert!(facts.retains_arg(&method_target(&program, "Spot", "take"), 1));
+    }
 
     #[test]
     fn test_lends_arg_a_reading_callee_with_a_scalar_value_lends() {

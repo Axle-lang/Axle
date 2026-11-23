@@ -35,7 +35,9 @@ use axle_hir::{ArrayElementCleanup, HirExpr};
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
 use crate::error::CodegenError;
-use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot, FreeDoor};
+use crate::hir_codegen::alloc::array_free::{
+    emit_dtor_then_free, emit_free_buffer_slot, emit_free_string_slot, FreeDoor,
+};
 use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::alloc::trait_drop;
@@ -111,6 +113,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // The slot was null-checked above.
             trait_drop::release(cg, *trait_id, elem, PointerNullability::NonNull)?
         }
+
+        // A displaced inner buffer of a `T[][]`: `place` reads the slot, so its
+        // type is the buffer's.
+        ArrayElementCleanup::FreeBuffer => emit_free_buffer_slot(cg, &place.ty, elem)?,
     }
     guard.close(&cg.ir())?;
     Ok(())

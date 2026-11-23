@@ -1,0 +1,38 @@
+// EXPECT_ERROR: E0509
+// `n` names the borrowed receiver's field and is rebound on one path only. On
+// the other path the launch still hands a field the receiver owns to a task that
+// may outlive it.
+class Node {
+    pub n : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+    }
+}
+
+fn read(h : Node) : i64 {
+    return h.n;
+}
+
+class Holder {
+    pub node : Node;
+
+    constructor(own n : Node) {
+        self.node = n;
+    }
+
+    pub fn go(self, fresh : bool) : Future<i64> {
+        let mut n : Node = self.node;
+        if (fresh) {
+            n = new Node(7);
+        }
+        return spawn read(n);
+    }
+}
+
+fn main() : i32 {
+    let holder : Holder = new Holder(new Node(3));
+    let f : Future<i64> = holder.go(false);
+    let got : i64 = await f;
+    return 0;
+}

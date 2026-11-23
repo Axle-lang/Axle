@@ -20,7 +20,10 @@
 //!    lowered before a later class still resolves inherited access.
 //! 4. [`check_inheritance`] validates the extends graph once every class id is
 //!    registered.
-//! 5. [`lower_declarations`] builds each `HirFunction` / `HirTypeDef`,
+//! 5. [`preregister_inheritance`] resolves every class's and exception's
+//!    `: Base, Trait` clause onto its reserved slot, so a body lowered before a
+//!    later class still sees what that class extends and implements.
+//! 6. [`lower_declarations`] builds each `HirFunction` / `HirTypeDef`,
 //!    overwriting the placeholders from step 1.
 //!
 //! The helpers take the slice of state they touch (`&mut IdTable`,
@@ -44,6 +47,7 @@ mod global_const_literals;
 mod global_const_operands;
 mod global_constants;
 mod inheritance_check;
+mod inheritance_clause;
 pub(crate) mod link_libs;
 mod lower_decls;
 mod method_tables;
@@ -128,6 +132,13 @@ fn class_decl_map(ast: &Program) -> HashMap<&str, &ClassDecl> {
 /// bodies.
 pub(super) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
     let mut v = preregister_signatures::SignatureVisitor;
+    declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+/// Pass 2.7 — resolve every class's and exception's inheritance clause before
+/// any body lowers. See [`inheritance_clause`].
+pub(super) fn preregister_inheritance(ctx: &mut LowerCtx, ast: &Program) {
+    let mut v = inheritance_clause::InheritanceClauseVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 

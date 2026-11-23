@@ -77,7 +77,7 @@ pub(super) fn release_handed<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     for (index, arg) in args.iter().enumerate() {
         match arg.handover {
-            ArgHandover::Lent | ArgHandover::Abandoned => {}
+            ArgHandover::Lent | ArgHandover::Abandoned | ArgHandover::RootTransferred { .. } => {}
             ArgHandover::CoOwned { class, .. } => {
                 let ptr = arg.value.expect_pointer(msg::SPAWN_CO_OWNED_ARG)?;
                 emit_refcount_dec_with_drop(

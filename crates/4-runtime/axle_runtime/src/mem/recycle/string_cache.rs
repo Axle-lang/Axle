@@ -45,6 +45,7 @@
 use std::cell::UnsafeCell;
 
 use crate::block_cache::BlockCache;
+use crate::module_release::{ModuleRelease, MODULE_RELEASES};
 
 /// A string buffer's alignment requirement: the `i64` length header at its base.
 const ALIGN: usize = 8;
@@ -101,6 +102,9 @@ pub unsafe extern "C" fn axle_string_pool_alloc(total: usize) -> *mut u8 {
 /// by [`axle_string_pool_alloc`] for the same `total`, no longer referenced.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_pool_free(base: *mut u8, total: usize) {
+    // Recorded first: once the block is back, this thread may be handed the
+    // same address and count it out again.
+    MODULE_RELEASES.record(ModuleRelease::StringBlock { base, total });
     // SAFETY: as on the allocation side.
     CACHE.with(|c| unsafe { (*c.get()).free(base, total) });
 }

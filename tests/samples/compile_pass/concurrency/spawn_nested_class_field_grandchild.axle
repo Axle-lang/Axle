@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 42
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A `spawn` whose argument is itself a *class-typed field read* of a heap
 // object composed in a narrower scope, where the worker then dereferences a
 // second, nested class-typed slot: `spawn worker(o.job)` captures `Job*` out

@@ -3,11 +3,12 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArraySize, DataInit, FillByte, HirAllocStrategy,
-    HirArithBinary, HirArrayFillStmt, HirArrayLen, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirField, HirFieldExpr, HirFunction, HirLValue, HirLenSource, HirLocal, HirNewArray, HirNodeId,
-    HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    HirVariableDecl, LocalId, ParamId, RangeSignedness, ScalarSignedness, SlotClass, Visibility,
+    AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, ArraySize, DataInit, FillByte,
+    HirAllocStrategy, HirArithBinary, HirArrayFillStmt, HirArrayLen, HirAssignExpr, HirBlock,
+    HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLValue, HirLenSource, HirLocal,
+    HirNewArray, HirNodeId, HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, HirVariableDecl, LocalId, ParamId, RangeSignedness, ScalarSignedness,
+    SlotClass, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -289,7 +290,10 @@ fn test_receiver_base_ptr_param_and_local_with_one_id_do_not_share_a_cached_load
             elem: HirType::I32,
             count: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(FILL_LEN))),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -409,6 +413,7 @@ fn test_place_base_ptr_pointer_field_receiver_is_read_and_stored_through() {
             origin: outer,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     push_function(

@@ -49,6 +49,45 @@ the site.
   it may be the exception itself.
   - An `async fn` has none: its locals move into the coroutine frame after this pass.
 
+### Fields a raising constructor wrote
+
+A constructor that raises leaves the block its allocation obtained to the caller, and the
+object is not built, so its destructor does not run. A field the constructor already wrote
+would leak with it, and the destructor cannot release it: it would run the author's `drop()`
+on an object never built and read fields no store reached. What can be said is which stores
+dominate a raise.
+
+A store `self.f = v` that is a statement of the constructor's own body runs before every raise
+that follows it in that body. The walk (`fields/written_fields.rs`) files one
+`CleanupEntry::ReleaseWrittenField` at that store, holding the field's release as the
+destructor builds it (`synth_dtor::field_cleanup`, over the store's own `self`). The entry is
+owed at **raising exits only** (`ExitPaths::RaisingExitsOnly`): `raise_of` keeps it, and
+`batch`, the one door every emitter passes through with its `ExitEdge`, drops it from a normal
+exit, where the object is built and its destructor owns the field.
+
+| Shape in the constructor | The raise releases |
+|---|---|
+| a store, then a raise (a `throw`, or a call that raises) | the field's current value |
+| a raise before the store | nothing: the slot was never written |
+| two stores, a raise between | the first field only |
+| a field stored twice, then a raise | the value it holds, once; the displaced one is the overwrite reclaim's |
+| a store in a branch, a loop or a `try` | nothing: the store does not dominate the raise, a declared leak (`FieldWrittenOffSpine`) |
+| a field written by `super(..)` | nothing: the base constructor releases its own |
+| a receiver the constructor parks | nothing: neither the block nor a field (`ReceiverParked`) |
+
+Which fields owe the release is `HirFunction::unwind_owner`, `Allocation { fields }`: the
+kernel's `decide_unwind` over the field plan's sole-held fields of the class, so a field
+handed on, aliased out or moved in from something else is not named. It is stamped in the
+prologue, right after the plan is solved, and read by the walk to file the entries. A
+`try` inside the constructor withholds the entry like any scope entry below its floor: it runs
+only if the exception leaves the frame. Each entry is filed `Released` in the
+constructor's `FieldDecisions` table (`FieldScope::Constructor`), and a named field the
+body writes only off its own statement list is filed `Leaked { FieldWrittenOffSpine }`.
+`check_written_fields` closes the pass against the verdict, both ways: an entry the
+verdict does not name is an internal error, and a named field on the list that no entry
+covers is left unfiled by the close. Both the declared leaks and the unfiled fields are
+listed under `AXLE_OWNERSHIP_AUDIT`, by `release_audit` alone.
+
 A site is stamped with the bindings live when it is reached. An exit evaluates its
 value either ahead of its chain or after it, and the stamp follows: a value run first
 is stamped with everything live, a value left in the terminator past the chain

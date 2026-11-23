@@ -32,7 +32,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Spa
             SlotFit::ThinRefused => {
                 ret_expr.ty = HirType::Error;
             }
-            SlotFit::Boxed | SlotFit::ThinAdopted | SlotFit::Open => {}
+            SlotFit::Boxed | SlotFit::ThinAdopted | SlotFit::PlainNewRefused | SlotFit::Open => {}
         }
     }
     HirStmt::new(HirStmtKind::Return(hir), span)

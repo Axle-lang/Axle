@@ -4,10 +4,11 @@
 
 use axle_hir::{HirFunctionKind, HirProgram, TypeId, TypeIndices};
 
+use super::facts::{CtorFieldInit, CtorRules};
 use super::fields::{inherited_field_indices, required_fields};
 use super::no_constructor::report_classes_with_no_constructor;
-use super::walk::{CtorFieldInit, CtorRules};
 use crate::error::SemanticError;
+use crate::hir_checks::flow::assignment_flow::AssignmentFlow;
 use crate::hir_checks::harness;
 
 /// Run both rules over every constructor in `program`.
@@ -37,18 +38,18 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             super_required: base_needs_super.as_deref(),
             inherited: &inherited,
         };
-        let mut checker = CtorFieldInit::new(
+        let mut flow = AssignmentFlow::new(CtorFieldInit::new(
             class,
             program.type_def(class).name().to_owned(),
             rules,
             errors,
-        );
-        checker.visit_scope(&f.body);
+        ));
+        flow.visit_scope(&f.body);
         // The fall-through exit is a normal completion too — unless the whole
         // body diverges (every path returns / throws before the end), in which
         // case there is no fall-through to check.
         if !f.body.leaves_join() {
-            checker.report_missing(f.body.span);
+            flow.complete_at(f.body.span);
         }
     });
 }

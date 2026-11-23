@@ -4,26 +4,26 @@
 use std::collections::HashSet;
 
 use axle_hir::query::BindingWrites;
-use axle_hir::{collect_binding_writes, HirProgram, LocalId};
+use axle_hir::{HirProgram, LocalId};
 
 use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
 
 use super::access::Access;
 use super::miss::{file_access, file_whole_body, AccessCover, CoverMiss};
 use super::scan::Scan;
+use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated,
 /// covered index guard across the program's rewritable bodies.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_rewritable_functions_mut() {
-        // The proof `index_signedness` already established and stamped — read,
-        // not recomputed. Its pass runs earlier in the same schedule, so the
-        // field is fresh here.
-        let nonneg = &f.nonneg_locals;
+        // The lower-bound witness every other consumer reads: the literal seeds
+        // with the relational proof on top.
+        let nonneg = &proven_nonneg_locals(&f.body, NonnegPremise::BoundedExecution);
         let BindingWrites {
             locals: written_locals,
             params: written_params,
-        } = collect_binding_writes(&f.body);
+        } = f.body.binding_writes();
 
         let mut scan = Scan::new_build(&written_locals, &written_params);
         scan.walk(&mut f.body);

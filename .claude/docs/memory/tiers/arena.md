@@ -76,6 +76,10 @@ FFI, emitted once
                                      → the program's four arena operations, registered from the
                                        entry prologue; the runtime calls through them around a switch
 
+FFI, emitted (the blob's block; runtime-internal, never counted by `--alloc-stats`)
+  axle_arena_blob_alloc(size)        → the block of one blob, `ALLOCATION_ALIGN`-aligned; aborts rather than answer null
+  axle_arena_blob_free(blob, size)   → hand the block back, with the size it was reserved at
+
 internal, emitted
   __axle_program_arena_ops_blob_new()   → one zeroed blob: the five globals as the program spells them
   __axle_program_arena_ops_save(blob)   → the live globals into the blob
@@ -87,6 +91,7 @@ Source: `axle_runtime/src/mem/arena/` (the `axle_runtime::arena` module path
 stays flat via a `#[path]` alias in `lib.rs`) — `mod.rs` holds the C surface
 above, `state.rs` the running context's arena and the one borrow that reaches
 it, `slot.rs` the arena a context parks while it is not the one running,
+`blob.rs` the block of one blob (`axle_arena_blob_alloc` / `_free`),
 `chunk.rs` the fixed-size block, `bump.rs` the cursor and the two ways an
 oversized request is served, `legacy.rs` the whole-pool entry points no
 compiled program calls (`axle_arena_allocate`, `axle_arena_reset`), and
@@ -136,6 +141,12 @@ operations over it (`axle_arena_ops_register`, emitted from the entry prologue)
 rather than four named symbols: the globals carry `internal` linkage the
 runtime could not reach. `save` moves the live globals into one context's blob,
 `load` moves another's back, and the pair is an involution.
+
+The blob's block comes from the runtime (`axle_arena_blob_alloc` / `_free`), not
+from the module's `malloc` / `free`. The blob lives as long as its context, and
+the main thread's frame releases its own only at process end, so a counted
+allocation would show as a leak in the `--alloc-stats` tally; the runtime-owned
+pair is uncounted at both ends, which keeps the tally from skewing.
 
 ### Where each slot lives, and when it is released
 
@@ -222,6 +233,22 @@ Sema runs two escape passes back-to-back inside
    [Destructors on rewind](#destructors-on-rewind--a-registration-not-a-walk));
    a stdlib handle class, and a class whose non-trivial verdict names no
    destructor function, are skipped.
+
+A constructor argument the object **keeps** (an `own` parameter) never lands in
+the arena, and neither does anything it carries. The object's destructor frees
+the argument with `libc::free`, and an arena block cannot be freed that way.
+
+| Handed to an `own` constructor parameter | What stays off the arena |
+|---|---|
+| `new Node(..)` | the `Node` |
+| `Slot::Full(new Node(..))` | the payload `Node`, freed by the enum teardown in the destructor |
+| `Pair { s: Slot::Full(new Node(..)), k: 2 }` | every allocation a field holds, nested payloads included |
+
+The operands come from `HirExpr::aggregate_flow`. Guards:
+`crates/2-sema/axle_sema/src/hir_passes/memory/escape/kept_aggregate_tests.rs`,
+`tests/samples/compile_pass/memory/enum_payload_handed_to_an_own_constructor_parameter_lives_on_the_heap.axle`
+and
+`tests/samples/compile_pass/memory/struct_literal_handed_to_an_own_constructor_parameter_keeps_its_fields_on_the_heap.axle`.
 
 A **borrow read-through** constructor argument (the container reads its
 fields and stores no reference) is NOT an arena trigger — it stack-promotes,
@@ -357,7 +384,7 @@ is `tests/bench/memory/arena_micro/arena_micro.axle`.
 
 ## When codegen emits the mark and the rewind
 
-For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema: the `hir_analyses::effects::arena_usage` pass walks each body once and stamps `HirFunction.uses_arena`. Codegen reads that flag off the enclosing `HirFunction` (`current_fn().uses_arena`) and never re-walks the HIR — arena-free functions pay nothing.
+For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema: the `hir_analyses::effects::arena_usage` pass walks each body once and stamps `HirFunction.uses_arena`. Codegen reads that flag off the enclosing `HirFunction` (`current_fn().uses_arena`) and never re-walks the HIR — arena-free functions pay nothing. The pass runs once, ahead of the rewrites that declare they destroy no fact, so the claim is checked rather than trusted: `axle_sema/tests/arena_stamp_agreement.rs` recomputes the answer from every corpus function's final body and refuses a body holding an arena allocation under a `false` stamp.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)
@@ -521,7 +548,8 @@ choice, not the only way to get cleanup out of an arena.
   `Checker` (`loop_arena_scope/checker.rs`) then disqualifies the loop when
   any arena value is returned/thrown, passed at a call position that does
   not lend it (`OwnershipFacts::lends_arg`: the callee keeps it, or the
-  call's value is not a number, `bool`, `char` or `void`; a lane operation, the
+  call's value is not a number, `bool`, `char`, `void` or a `string` copied by a callee
+whose result alias is `NoInput`; a lane operation, the
   `VectorBuiltin` an auto-vectorised loop reads a buffer through, always lends), handed to a
   task, embedded in an aggregate (`StructInit` / `ArrayInit` /
   `TupleInit` / `EnumCtor` / `ArrayRepeat`), taken by `&`, laundered

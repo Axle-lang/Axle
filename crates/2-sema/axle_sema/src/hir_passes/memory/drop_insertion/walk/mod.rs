@@ -6,6 +6,9 @@
 
 pub(super) mod block_tail;
 pub(super) mod branch_owner;
+pub(super) mod carried_fields;
+#[cfg(test)]
+mod carried_fields_tests;
 pub(super) mod decl;
 pub(super) mod element_store;
 pub(super) mod emit_dec;
@@ -16,6 +19,7 @@ pub(super) mod for_function;
 pub(super) mod inline_elements;
 pub(super) mod return_exit;
 pub(super) mod rewrite;
+pub(super) mod site_decision;
 pub(super) mod stmt;
 pub(super) mod terminates;
 pub(super) mod throw_exit;

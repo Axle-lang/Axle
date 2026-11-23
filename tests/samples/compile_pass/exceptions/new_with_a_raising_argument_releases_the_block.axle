@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// An allocation evaluates its constructor's arguments before it obtains the
+// block, so an argument that raises leaves nothing behind: no block was taken,
+// and none has to be released on the unwind edge.
+//
+// `make(true)` is the construction whose argument raises; `make(false)` is the
+// control whose argument returns, so the object is built and the caller drops it.
+//
+// exit codes: 1 — the construction with a raising argument did not raise
+//             2 — the control built a wrong object
+//             3 — the control raised
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+@inline(never)
+fn argument(refuse : bool) : string ! Boom {
+    if (refuse) {
+        throw Boom("refused");
+    }
+    return "kept";
+}
+
+class Holder {
+    pub s : string;
+    constructor(s : string) {
+        self.s = s;
+    }
+}
+
+@inline(never)
+fn make(refuse : bool) : Holder ! Boom {
+    return new Holder(argument(refuse));
+}
+
+fn main() : i32 {
+    try { let h = make(true); return 1; } catch e : Boom { }
+
+    try {
+        let h = make(false);
+        if (h.s.length != 4) { return 2; }
+    } catch e : Boom { return 3; }
+    return 0;
+}

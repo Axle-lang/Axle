@@ -138,6 +138,50 @@ fn main() : i32 {
     );
 }
 
+/// A holder whose `Future` field is only ever given a launch: the value awaited
+/// through the field is its awaiter's, as through a local handle.
+const FIELD_CONSUMER: &str = "class Slot { pub(file) f : Future<Node>; constructor() {} }
+fn consume(ctr : Shared<Counter>) : i32 {
+    let mut s : Slot = new Slot();
+    s.f = spawn fresh(7, ctr);
+    let p : Node = await s.f;
+    return p.v;
+}
+fn main() : i32 { return consume(share new Counter()) - 7; }
+";
+
+/// Every store into the field is a launch, so the awaiter of the field owns the
+/// value. Reddens when the `Field` arm of `ResultProofs::summarise` stops
+/// reading the field fact: the count falls to 0.
+#[test]
+fn test_drop_insertion_awaited_field_stored_only_from_launches_is_released() {
+    let released = object_releases(FIELD_CONSUMER, "consume", "p");
+    assert_eq!(released, 1, "every store into the field is a proven launch");
+}
+
+/// One store from a parameter makes the field unproven for every reader: that
+/// handle may name a launch whose value another owner releases. The rebinding
+/// function is called, so the pass reaches it.
+#[test]
+fn test_drop_insertion_awaited_field_with_a_store_from_a_parameter_is_not_released() {
+    let released = object_releases(
+        "class Slot { pub(file) f : Future<Node>; constructor() {} }
+fn rebind(mut s : Slot, f : Future<Node>) : void { s.f = f; }
+fn consume(ctr : Shared<Counter>) : i32 {
+    let mut s : Slot = new Slot();
+    s.f = spawn fresh(7, ctr);
+    let p : Node = await s.f;
+    rebind(s, spawn fresh(8, ctr));
+    return p.v;
+}
+fn main() : i32 { return consume(share new Counter()) - 7; }
+",
+        "consume",
+        "p",
+    );
+    assert_eq!(released, 0, "an unproven store leaves the field unproven");
+}
+
 /// The element cleanup of the `string[]` an `await all` binds in `joined`.
 fn joined_string_cleanup(source: &str) -> Option<ArrayElementCleanup> {
     let program = tests::analyze_code_uninlined(source);

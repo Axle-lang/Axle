@@ -137,8 +137,8 @@ destructeur est synthétisé peut placer ses enfants dans l'arène et ne pas les
   `McStreamReport`) : ce n'est pas de l'arène, c'est un placement dans la trame de
   l'appelant (retour par valeur ou `sret`). Entrée `§674`.
 - **Le bug de réutilisation d'une case de pile en boucle**
-  (`pending_features/codegen_incomplete/loop_object_escapes_to_outer_local.axle`) : un
-  bug de tier existant (`§673`) ; la phase 1 ne doit pas le rendre pire : la portée d'arène
+  (`compile_pass/memory/loop_object_escapes_to_outer_local.axle`) : un
+  bug de tier, corrigé depuis ; la phase 1 ne doit pas le rendre pire : la portée d'arène
   par itération refuse un objet qui sort de son itération par un local externe.
 - **Préalables de la phase 3** : `§663` (case écrasée sans `drop()`) et `§664`
   (`dyn Trait[]` sans destruction) ; le finaliseur copie leur parcours, qui doit être juste

@@ -3,40 +3,10 @@
 //! re-implementing walker logic here.
 
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, ParamId};
-
-/// A scalar a fill loop's bound or induction is read from: a local, or a
-/// parameter of the enclosing function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Binding {
-    /// A local binding of the function body.
-    Local(LocalId),
-    /// A parameter of the function.
-    Param(ParamId),
-}
-
-impl Binding {
-    /// Whether the function takes this binding's address, so a store through a
-    /// pointer can change it where no statement names it.
-    pub(super) fn is_address_taken(
-        self,
-        taken: &axle_hir_facts::place::addr_taken::AddressTaken,
-    ) -> bool {
-        match self {
-            Binding::Local(id) => taken.locals.contains(&id),
-            Binding::Param(id) => taken.params.contains(&id),
-        }
-    }
-
-    /// The binding `expr` reads bare, or `None` for any other expression.
-    pub(super) fn read_by(expr: &HirExpr) -> Option<Self> {
-        match &expr.kind {
-            HirExprKind::Local(id) => Some(Self::Local(*id)),
-            HirExprKind::Param(id) => Some(Self::Param(*id)),
-            _ => None,
-        }
-    }
-}
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, RootBinding,
+    WriteReach,
+};
 
 /// Visitor that flips `found = true` the first time it sees a
 /// reference to `target`.
@@ -146,25 +116,8 @@ pub(super) fn stmt_can_divert(stmt: &HirStmt) -> bool {
 /// the operand of an `&target` address-of. A plain read (the canonical
 /// `arr[idx]` read of the induction variable) does not trip it.
 struct BindingMutationFinder {
-    target: Binding,
+    target: RootBinding,
     found: bool,
-}
-
-impl BindingMutationFinder {
-    /// `true` when `lvalue` writes through `target` at its root —
-    /// `target = …`, `target[..] = …`, `target.f = …` all root on
-    /// the same binding, so any of them mutating the induction variable or the
-    /// count invalidates the exhaustive-cover proof.
-    fn lvalue_roots_on_target(&self, lvalue: &HirLValue) -> bool {
-        match lvalue {
-            HirLValue::Local(id) => self.target == Binding::Local(*id),
-            HirLValue::Param(id) => self.target == Binding::Param(*id),
-            HirLValue::Index { receiver, .. } | HirLValue::Field { receiver, .. } => {
-                Binding::read_by(receiver) == Some(self.target)
-            }
-            HirLValue::Deref(_) | HirLValue::Error => false,
-        }
-    }
 }
 
 impl HirVisit for BindingMutationFinder {
@@ -172,26 +125,13 @@ impl HirVisit for BindingMutationFinder {
         if self.found {
             return;
         }
-        match &expr.kind {
-            HirExprKind::Assign(a) if self.lvalue_roots_on_target(&a.target) => {
-                self.found = true;
-                return;
-            }
-            HirExprKind::Compound(c) if self.lvalue_roots_on_target(&c.target) => {
-                self.found = true;
-                return;
-            }
-            HirExprKind::IncDec(d) if self.lvalue_roots_on_target(&d.target) => {
-                self.found = true;
-                return;
-            }
-            HirExprKind::AddrOf(inner) => {
-                if Binding::read_by(inner) == Some(self.target) {
-                    self.found = true;
-                    return;
-                }
-            }
-            _ => {}
+        let written = expr
+            .kind
+            .write()
+            .and_then(|write| write.binding(WriteReach::Rooted));
+        if written == Some(self.target) {
+            self.found = true;
+            return;
         }
         visitor::walk_hir_expr(self, expr);
     }
@@ -202,7 +142,7 @@ impl HirVisit for BindingMutationFinder {
 /// to reject a fill loop whose induction variable is rewritten inside
 /// the body: with the index mutated, the `0..N` range cannot prove each
 /// index is visited exactly once, so the zero-fill must be retained.
-pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: Binding) -> bool {
+pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: RootBinding) -> bool {
     let mut f = BindingMutationFinder {
         target: binding,
         found: false,
@@ -216,13 +156,33 @@ pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: Binding) -> bool 
     f.found
 }
 
+/// `true` when `block` mutates `binding` in a statement or in its tail value,
+/// which lives outside `block.stmts`.
+pub(super) fn block_mutates_binding(block: &HirBlock, binding: RootBinding) -> bool {
+    let in_tail = match &block.result {
+        Some(tail) => expr_mutates_binding(tail, binding),
+        None => false,
+    };
+    stmts_mutate_binding(&block.stmts, binding) || in_tail
+}
+
+/// `true` when every iteration runs the whole of `body` once with `induction`
+/// holding the value its range gave it: nothing leaves early and nothing writes
+/// the induction, in a statement or in the tail value.
+///
+/// A skipped store or a rewritten index stops the range from proving that each
+/// index is visited exactly once.
+pub(super) fn block_runs_every_iteration_unchanged(body: &HirBlock, induction: LocalId) -> bool {
+    !block_can_divert(body) && !block_mutates_binding(body, RootBinding::Local(induction))
+}
+
 /// `true` when `expr` mutates `local` — the expression-level sibling of
 /// [`stmts_mutate_binding`], for a block's tail `result` value (which lives
 /// outside `body.stmts`). A for-of body whose tail expression rewrites the
 /// induction index (`idx = …` / `idx++` / `&idx`) breaks the same
 /// exhaustive-cover proof `stmts_mutate_binding` guards, so it must reject
 /// the elision just as a statement-position mutation does.
-pub(super) fn expr_mutates_binding(expr: &HirExpr, binding: Binding) -> bool {
+pub(super) fn expr_mutates_binding(expr: &HirExpr, binding: RootBinding) -> bool {
     let mut f = BindingMutationFinder {
         target: binding,
         found: false,

@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0511
+// A call that builds a `Closeable` hands the caller the duty to close it.
+//
+// The sibling rule for accessors — a call whose result is a view of one of its
+// arguments owes no `close()` — must not widen into every call: `make()` returns
+// a fresh object nothing else owns, so binding it and never closing it still
+// leaks and is still reported.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn make(fd : i64) : Pipe {
+    return new Pipe(fd);
+}
+
+fn main() : i32 {
+    let p : Pipe = make(3);
+    return 0;
+}

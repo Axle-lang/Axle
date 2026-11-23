@@ -11,7 +11,7 @@
 //! The write path resolves the real backing pointer through [`place_base_ptr`]
 //! so the store lands in the owning storage, not a copy.
 
-use axle_hir::{HirExpr, HirFieldExpr, HirType, LoadAbiAttrs};
+use axle_hir::{FieldReceiverStorage, HirExpr, HirFieldExpr, HirType, LoadAbiAttrs};
 
 use axle_codegen_kernel::ir::{Pointer, Value};
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
@@ -46,28 +46,31 @@ fn attach_dereferenceable<'ctx, 'hir>(
     Ok(())
 }
 
-/// The base pointer a field **read** takes off `receiver`.
+/// The base pointer a field **read** takes off `receiver`, by the storage sema
+/// stamped (`hir_analyses::field_receiver`).
 ///
 /// A struct stored inline in an array (`arr[i].f`, `arr[i].inner.f`) is
 /// addressed in the array's own storage through [`place_base_ptr`]; lowering it
 /// as a value would load the whole element and spill it to read one member.
-///
-/// Every other receiver is lowered, then pointer-or-spilled: only an array or
-/// pointer receiver can be addressed as an index place, and a class element is
-/// a pointer the value path loads.
+/// Every other receiver is lowered, then pointer-or-spilled.
 ///
 /// The inline case borrows the write path's addressing but labels the index GEP
 /// as a read's.
 fn field_read_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
+    storage: FieldReceiverStorage,
     tmp_label: &str,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    if read::place::is_inline_struct_element(cg, receiver) {
-        return place_base_ptr(cg, receiver, tmp_label, labels::LL_INDEX_GEP);
+    match storage {
+        FieldReceiverStorage::InlineArrayElement => {
+            place_base_ptr(cg, receiver, tmp_label, labels::LL_INDEX_GEP)
+        }
+        FieldReceiverStorage::Value => {
+            let value = cg.lower_expr(receiver)?;
+            cg.as_ptr_or_spill(value, tmp_label)
+        }
     }
-    let value = cg.lower_expr(receiver)?;
-    cg.as_ptr_or_spill(value, tmp_label)
 }
 
 /// `obj.field`: a GEP at `index` on `origin`'s struct layout, then a load. The
@@ -84,13 +87,14 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         origin,
         load_attrs,
         bytes,
+        receiver_storage,
     } = access;
     let st = cg.resolve_struct_type(origin)?;
 
     // `(*p).f` addresses the bytes `p` names, so the access promises nothing
     // about their type or their alignment.
     let tag = AliasTag::of(bytes);
-    let recv_ptr = field_read_base_ptr(cg, receiver, labels::LL_RECV_TMP)?;
+    let recv_ptr = field_read_base_ptr(cg, receiver, receiver_storage, labels::LL_RECV_TMP)?;
 
     // From the *logical* index: `field_tbaa_plan` shifts past the header itself.
     let field_tbaa = tbaa::field_tbaa_plan(cg, origin, index);
@@ -153,6 +157,8 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         origin,
         load_attrs,
         bytes,
+        // A null-guarded receiver is a pointer, never an element held inline.
+        receiver_storage: _,
     } = access;
 
     // The field's **declared** type, not a peel of `result_ty`: the peel cannot

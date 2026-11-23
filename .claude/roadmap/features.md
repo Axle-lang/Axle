@@ -94,6 +94,8 @@
 | `§24` | Aucune orthographe CLI pour éteindre une feature | — | Projet, CLI, modules et point d'entrée |
 | `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | — | Projet, CLI, modules et point d'entrée |
 | `§8` | SIMD — follow-ups | — | SIMD |
+| `§847` | Une chaîne garde tel quel un échappement inconnu, et `${` ne s'écrit pas littéralement | 🟢 | Surface du langage — types, syntaxe, ergonomie |
+| `§852` | Affecter une valeur non nulle ne rend pas la variable non nulle (`n = 7;`, `n ??= 7;`) | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 
 ---
 
@@ -1470,7 +1472,7 @@ formes statiques `Shared::*` / `Weak::upgrade` n'existent plus. Restent :
 
 **Taille** : M. **Sévérité** : surface (décision de langage).
 
-**Dépendances** : §482 (le défaut de `drop` qui reste).
+**Dépendances** : aucune.
 
 ---
 
@@ -1594,6 +1596,79 @@ des samples d'exécution.
 **Dépendances** : §112 (motifs de tuple, pour la déstructuration
 multidimensionnelle), §230 (`for…of`), §484 (surface mémoire et stockage des
 matrices), `../audit/proposals/types-and-contracts/refinement-contracts.md` (contrats).
+
+### §847 — Une chaîne garde tel quel un échappement inconnu, et `${` ne s'écrit pas littéralement 🟢
+
+```axle
+println("a\qb");      // affiche a\qb : une faute de frappe (\q pour \t) devient du texte
+let x = 2;
+println("\${x}");     // affiche \2 : `\$` n'est pas un échappement, le trou s'ouvre quand même
+```
+
+Un `char` refuse tout échappement qu'il ne connaît pas (erreur de lexeur) ; une chaîne le garde
+tel quel. C'est un choix écrit (`.claude/docs/language/types.md`, « An escape names a character
+or is refused ») et figé par `test_unescape_string_unknown_escape_is_kept_as_written`
+(`crates/1-frontend/axle_lexer/src/literals.rs`). Il a deux conséquences :
+
+- une faute dans un échappement passe sans diagnostic ;
+- aucune forme n'écrit `${` littéral dans une chaîne. Le contournement est `"$" + "{x}"`.
+
+**Ce qui bloque** : une décision de langage, entre deux voies qui peuvent se combiner :
+
+| Voie | Effet | Coût |
+|---|---|---|
+| refuser un échappement inconnu dans une chaîne, comme dans un `char` | la faute devient une erreur ; `"\${x}"` est refusé, ce qui renvoie au contournement | aucune syntaxe ; compter avant les `\` du corpus suivis d'un caractère hors de la liste |
+| ajouter `\$` aux échappements | `"\${x}"` écrit `${x}` | une forme nouvelle, à approuver |
+
+**Où** : `crates/1-frontend/axle_lexer/src/literals.rs` (`unescape_string`),
+`.claude/docs/language/types.md`, `docs/src/language/tour.md` (chaînes).
+
+**Garde** : le test de lexeur ci-dessus inversé selon la voie retenue ; un `compile_fail` sur
+`"a\qb"` si l'échappement inconnu est refusé.
+
+**Taille** : S. **Sévérité** : 🟢 (surface ; aucune faute de compilation).
+
+### §852 — Affecter une valeur non nulle ne rend pas la variable non nulle 🟢
+
+```axle
+let mut n : i32 | null = null;
+n = 7;
+let s = n.toString();   // E0001 « the binding is not proven non-null in this scope »
+n ??= 7;
+let t = n.toString();   // même refus
+```
+
+La preuve de non-nullité (`null_scope`) ne s'apprend que d'un test : `if (x != null)`, ou le
+`else` d'un `if (x == null) return`. Une affectation ne fait que l'**effacer**, quand la valeur
+peut être nulle (`invalidate_null_narrowing`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/assignment/narrowing.rs`). `??=` passe par la même
+porte (`logical_compound`, `assignment/compound.rs`) : sa valeur, `n ?? 7`, est non nulle par
+construction, mais rien ne marque la variable. L'opérateur dont le seul rôle est de rendre une
+variable utilisable la laisse aussi inutilisable qu'avant.
+
+**Ce qui bloque** : la règle de portée de la preuve.
+
+- Une affectation dans une branche ne prouve rien après la jonction, si l'autre chemin ne l'a pas
+  faite.
+- La preuve doit tomber au retour d'une boucle, et sur toute écriture possiblement nulle (ce
+  second point est déjà tenu).
+- Un appel qui prend la variable en `mut` peut la remettre à `null`.
+
+La preuve s'écrit dans le cadre de l'affectation, avec la discipline qu'applique déjà un test.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/assignment/{narrowing,compound}.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/leaves/identifier.rs` (`nullable_smart_cast`).
+
+**Docs** : `.claude/docs/sema/typing/type-narrowing.md`.
+
+**Garde** :
+
+- un `compile_pass` pour `n = 7; n.toString()` et pour `n ??= 7; n.toString()` ;
+- un `compile_fail` où une seule branche affecte une valeur non nulle avant une lecture après la
+  jonction ;
+- un `compile_fail` où un appel `mut` sépare l'affectation de la lecture.
+
+**Taille** : S à M. **Sévérité** : 🟢 (refus d'un programme sûr, contournable par un test).
 
 ---
 
@@ -2804,21 +2879,22 @@ Les cas où la propriété ou le recyclage d'un champ ne suit pas encore le flot
 
 The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
 `Unique`/`Aliased` lattice on the kernel engine
-`axle_sema_kernel::dataflow::forward_dataflow` over a HIR→CFG,
+`axle_sema_kernel::dataflow::solve_forward` over a HIR→CFG,
 `drop_insertion::local_cfg` / `local_flow`). Two follow-ups remain:
 - The **field** reclaim (`drop_insertion::field_plan`) is still
   flow-insensitive (whole-program disqualification). A flow-sensitive field
-  version could ride the same `forward_dataflow` + a whole-program CFG.
-- The ownership `flow` walker (`hir_checks/ownership/flow/walk/`), which
-  hand-rolls its own forward-lattice + branch-`meet` + loop fixpoint, is the
-  natural second consumer of `forward_dataflow` — migrating it consolidates
-  sema's dataflow on the one kernel engine.
+  version could ride the same `solve_forward` + a whole-program CFG.
+- The ownership `flow` walker (`hir_checks/ownership/flow/walk/`) settles its
+  loops through the kernel's `dataflow::loop_cycle`, but still hand-rolls its
+  forward lattice and its branch `meet`. It is the natural second consumer of
+  `solve_forward` — migrating it consolidates sema's dataflow on the one
+  kernel engine.
 - **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs` (module `field_plan`, déclaré dans `mod.rs`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs` (`eligible_reassigned_locals`) pour le côté local, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/`.
 - **Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Local reclaim > The floor »).
-- **Ce qui bloque** : la reprise flow-sensible des champs demande un CFG de programme entier ; le noyau `axle_sema_kernel::dataflow::forward_dataflow` existe déjà.
+- **Ce qui bloque** : la reprise flow-sensible des champs demande un CFG de programme entier ; le noyau `axle_sema_kernel::dataflow::solve_forward` existe déjà.
 - **Garde** : un `compile_pass` de réaffectation de champ `Shared` suivie d'un rebranchement conditionnel, avec compte de libérations.
 - **Taille** : M (champ) ; M (migration du walker `flow`).
-- **Dépendances** : aucune hors `forward_dataflow`.
+- **Dépendances** : aucune hors `solve_forward`.
 
 ---
 
@@ -2980,7 +3056,7 @@ copie.
 
 **Où** : `.claude/docs/memory/philosophy.md` (la fuite documentée comme conception),
 `crates/2-sema/axle_sema/src/hir_checks/ownership/`.
-**Taille** : M. **Sévérité** : 🟠. **Dépendances** : §482.
+**Taille** : M. **Sévérité** : 🟠. **Dépendances** : aucune.
 
 ---
 

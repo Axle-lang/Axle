@@ -17,6 +17,29 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
         self.backings.find(name)
     }
 
+    /// The backing `id` denotes now: itself, unless a merge since folded it
+    /// into another.
+    ///
+    /// A caller keeping a side table keyed by [`BackingId`] reads it through
+    /// this, so an entry filed before an [`Self::alias`] still answers for the
+    /// merged storage instead of going silent.
+    pub fn resolve(&self, id: BackingId) -> BackingId {
+        self.backings.resolve(id)
+    }
+
+    /// Every name that reaches the storage `name` reaches, `name` among them,
+    /// in the order they first reached it; empty for a name never seen.
+    ///
+    /// "Who else still names this value" is asked here rather than of a set
+    /// kept beside the ledger, so the answer is the identity the release is
+    /// filed by: a store that moved a name off the backing has taken it out.
+    pub fn names_reaching(&self, name: &K) -> &[K] {
+        match self.backings.find(name) {
+            Some(backing) => self.backings.members(backing),
+            None => &[],
+        }
+    }
+
     /// The shape of the storage `name` reaches, whoever releases it — and
     /// whether or not anybody does.
     pub fn plan(&self, name: &K) -> Option<&P> {
@@ -81,6 +104,12 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
     /// the whole structure exists to make true rather than to check. Every
     /// filing has a plan for the same reason: [`Self::claim`] records one
     /// before it files, and nothing else files.
+    ///
+    /// The holder is the name the release was filed under, not a promise that
+    /// the name still reaches that storage: a [`Self::rebind`] leaves the old
+    /// backing filed under the name that left it, and [`Self::withdraw`] before
+    /// the rebind is what hands the release to an alias instead. Whether a
+    /// holder still reaches its storage is [`Self::holds_release`].
     pub fn claims(&self) -> impl Iterator<Item = (&K, &P)> {
         self.filed
             .iter()

@@ -35,20 +35,29 @@ ignore = [
     # concatenation). Suggested replacements (`pastey`,
     # `with_builtin_macros`) require API churn for cosmetics.
     { id = "RUSTSEC-2024-0436", reason = "paste is feature-complete; no safe upgrade exists per the advisory itself" },
-    # RUSTSEC-2026-0367 / -0368 / -0369 / -0429 — `zip` 8.x, reached only
-    # through `xwin` 0.10 (`axle_toolchain`), which pins `zip = "8"`; the fix
-    # is in `zip` 9, which no released `xwin` accepts, and a git source is
-    # refused by `[sources]` below. All four are defects of
-    # `ZipArchive::extract` / `ZipStreamReader::extract`. `xwin` calls
-    # neither — it opens entries with `by_index` / `by_index_raw` and writes
-    # the bytes itself (`xwin/src/unpack.rs`) — and every archive it opens was
-    # downloaded from Microsoft and checked against the SHA-256 the package
-    # manifest names (`Ctx::get_and_validate`). `axle.exe` does not link
-    # `zip` at all. Remove these four when `xwin` moves to `zip` 9.
+    # RUSTSEC-2026-0367 / -0368 / -0369 / -0429 / -0545 / -0546 / -0547 /
+    # -0548 — `zip` 8.x, reached only through `xwin` 0.10 (`axle_toolchain`),
+    # which pins `zip = "8.0"`; every fix is in `zip` 9, which no released
+    # `xwin` accepts, and a git source is refused by `[sources]` below.
+    #
+    # None reaches code `xwin` compiles or calls. It builds `zip` with
+    # `default-features = false` and `deflate-flate2` alone, so the AES
+    # decryption (`aes-crypto`, -0545) and the Shrink / Reduce / Implode
+    # decoders (`legacy-zip`, -0547) are not compiled. It opens entries with
+    # `ZipArchive::by_index` / `by_index_raw` and writes the bytes itself
+    # (`xwin/src/unpack.rs`), so neither `ZipArchive::extract` (-0367, -0368,
+    # -0369, -0429, -0546) nor `ZipStreamReader` (-0548) runs. Every archive it
+    # opens was downloaded from Microsoft and checked against the SHA-256 the
+    # package manifest names (`Ctx::get_and_validate`), and `axle.exe` does
+    # not link `zip` at all. Remove these when `xwin` moves to `zip` 9.
     { id = "RUSTSEC-2026-0367", reason = "zip extract(): not called by xwin, the crate's only user here" },
     { id = "RUSTSEC-2026-0368", reason = "zip extract(): not called by xwin, the crate's only user here" },
     { id = "RUSTSEC-2026-0369", reason = "zip extract(): not called by xwin, the crate's only user here" },
     { id = "RUSTSEC-2026-0429", reason = "zip extract(): not called by xwin, the crate's only user here" },
+    { id = "RUSTSEC-2026-0545", reason = "zip AES decryption: xwin builds zip without the aes-crypto feature" },
+    { id = "RUSTSEC-2026-0546", reason = "zip extract(): not called by xwin, the crate's only user here" },
+    { id = "RUSTSEC-2026-0547", reason = "zip legacy decoders: xwin builds zip without the legacy-zip feature" },
+    { id = "RUSTSEC-2026-0548", reason = "zip ZipStreamReader: not used by xwin, which reads through ZipArchive" },
 ]
 
 [licenses]

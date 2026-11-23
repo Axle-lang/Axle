@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0521
+// A field belongs to the object it is read out of, and that object releases
+// it at teardown even when the function owns the object: `share o.child` would
+// give the child a second owner.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class Out {
+    pub child : Node;
+    constructor(own c : Node) { self.child = c; }
+}
+
+fn main() : i32 {
+    let o : Out = new Out(new Node(1));
+    let s : Shared<Node> = share o.child; // E0521: `o` still releases its child
+    return s.v - 1;
+}

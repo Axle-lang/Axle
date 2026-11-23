@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A constructor that calls one of its own methods lends `self` to it and keeps
+// no copy, so the object stays where its frame can release it: the buffer it
+// fills is freed with it, every iteration. The constructor may raise, the shape
+// the stack tier and the raising-path release both read the receiver verdict for.
+
+class Table {
+    pub count : i32 = 0;
+    vals      : i32[];
+
+    constructor(n : i32) ! IOException {
+        if (n < 0) {
+            throw IOException("negative");
+        }
+        self.vals = new i32[n as i64];
+        for (i of 0..n) {
+            self.fill(i);
+        }
+        self.count = n;
+    }
+
+    fn fill(mut self, i : i32) : void {
+        self.vals[i as i64] = i;
+    }
+
+    pub fn at(self, i : i32) : i32 {
+        return self.vals[i as i64];
+    }
+}
+
+fn useIt(n : i32) : i32 ! IOException {
+    let t : Table = new Table(n);
+    return t.at(1);
+}
+
+fn main() : i32 {
+    let mut s : i32 = 0;
+    for (let mut k : i32 = 0; k < 100; k = k + 1) {
+        try {
+            s = s + useIt(4);
+        } catch e : IOException {
+            s = s - 1;
+        }
+    }
+    return s - 100;
+}

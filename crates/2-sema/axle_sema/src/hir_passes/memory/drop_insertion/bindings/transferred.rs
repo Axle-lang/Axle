@@ -33,7 +33,7 @@ pub(in super::super) struct Transferred {
 
 impl Transferred {
     /// The transferred names of `f`, given the locals and parameters its body
-    /// writes (`axle_hir::collect_binding_writes`).
+    /// writes (`axle_hir::HirBlock::binding_writes`).
     pub(in super::super) fn of(
         f: &HirFunction,
         written_locals: &HashSet<LocalId>,
@@ -90,8 +90,6 @@ impl HirVisit for TransferredLocals<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::collect_binding_writes;
-
     use axle_hir::naming;
 
     use super::*;
@@ -106,7 +104,7 @@ mod tests {
             .iter()
             .find(|f| f.name.ends_with(function))
             .expect("the fixture declares the function");
-        let writes = collect_binding_writes(&f.body);
+        let writes = f.body.binding_writes();
         let transferred = Transferred::of(f, &writes.locals, &writes.params);
         let params: Vec<String> = f
             .params
@@ -142,21 +140,6 @@ fn borrowedOnly(xs : i64[]) : i64 {
             vec!["xs".to_string()]
         );
         assert!(transferred_names(source, "borrowedOnly").0.is_empty());
-    }
-
-    /// `let c = xs` names the transferred buffer, so the local is transferred too.
-    #[test]
-    fn test_transferred_a_local_renamed_from_an_own_parameter_is_transferred() {
-        let (params, locals) = transferred_names(
-            "fn renamed(own xs : i64[]) : i64 {
-    let c : i64[] = xs;
-    return c[0];
-}
-",
-            "renamed",
-        );
-        assert_eq!(params, vec!["xs".to_string()]);
-        assert_eq!(locals, vec!["c".to_string()]);
     }
 
     /// The receiver is injected rather than passed, so an `own self` is not among

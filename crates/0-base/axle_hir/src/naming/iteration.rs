@@ -52,6 +52,13 @@ pub const FOR_ARRAY_LOCAL: &str = "$for_array";
 /// The induction variable of the counted loop an array `for-of` becomes.
 pub const FOR_INDEX_LOCAL: &str = "$for_index";
 
+/// The binding that holds the end of a range loop, evaluated once at entry.
+pub const FOR_RANGE_END_LOCAL: &str = "$for_range_end";
+
+/// The binding that holds the start of a range loop when it is evaluated ahead
+/// of a hoisted end, so the two keep their written order.
+pub const FOR_RANGE_START_LOCAL: &str = "$for_range_start";
+
 /// The binding that holds a computed iterable for the length of its loop.
 pub const FOR_ITERATOR_LOCAL: &str = "$for_iterator";
 
@@ -75,6 +82,8 @@ mod tests {
         for name in [
             FOR_ARRAY_LOCAL,
             FOR_INDEX_LOCAL,
+            FOR_RANGE_END_LOCAL,
+            FOR_RANGE_START_LOCAL,
             FOR_ITERATOR_LOCAL,
             FOR_CURSOR_LOCAL,
             FOR_SLOT_LOCAL,

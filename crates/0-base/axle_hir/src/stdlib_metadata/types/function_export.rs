@@ -144,6 +144,19 @@ pub struct HirFunctionExport {
     /// call: it can miss a bad program, never refuse a good one.
     #[serde(default)]
     pub wait: crate::Wait,
+    /// The argument position (a method's receiver is `0`) the result is,
+    /// whole, on every return path: the `ResultAlias::Input` the build that
+    /// compiled the body solved for it. A native's Rust body states nothing
+    /// here, so a stdlib method that hands its receiver back is written as an
+    /// Axle body ending in `return self`.
+    ///
+    /// The consumer receives the function bodiless and would read its result
+    /// as fresh:`let c = b.addArg(x)` then names the builder twice and
+    /// releases it twice, and `return sb.append(x)` leaves `sb` in the frame it
+    /// escapes. Which way the default runs: `None` is that fresh reading, so a
+    /// writer that does not set it changes nothing.
+    #[serde(default)]
+    pub returned_argument: Option<usize>,
 }
 
 impl HirFunctionExport {

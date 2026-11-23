@@ -63,7 +63,61 @@ impl<'a> PassPipeline<'a> {
     }
 }
 
+/// The function passes that fold what a transformation leaves behind: an
+/// `instcombine` that does not verify its fixpoint (see
+/// [`run_pipeline`](crate::machine::run_pipeline) for why the check stays off),
+/// then `simplifycfg`.
+///
+/// A macro rather than a `const` so a caller splices it into its own spec with
+/// `concat!`, and every pipeline that cleans up after itself spells the
+/// unverified instcombine through this one literal.
+#[macro_export]
+macro_rules! cleanup_function_passes {
+    () => {
+        "instcombine<no-verify-fixpoint>,simplifycfg"
+    };
+}
+
+/// The pass name whose textual form verifies its own fixpoint.
+const INSTCOMBINE: &str = "instcombine";
+
+/// The parameter that turns that verification off.
+const NO_VERIFY_FIXPOINT: &str = "no-verify-fixpoint";
+
+/// Whether `spec` names an `instcombine` that would verify its fixpoint.
+///
+/// Written as text, `instcombine` checks that one iteration reached a fixpoint
+/// and calls `report_fatal_error` when it did not: the whole compiler stops on
+/// valid input, with no diagnostic. Missing the fixpoint in one iteration is a
+/// bound of LLVM's, not a fault of the program; the `default<O…>` pipelines
+/// build their own instcombine without the check.
+fn names_verifying_instcombine(spec: &str) -> bool {
+    spec.match_indices(INSTCOMBINE).any(|(at, _)| {
+        // A pass name starts the spec or follows a separator: `aggressive-instcombine`
+        // is another pass, which verifies nothing.
+        let starts_a_name = spec[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|before| matches!(before, '(' | ','));
+        if !starts_a_name {
+            return false;
+        }
+        let rest = &spec[at + INSTCOMBINE.len()..];
+        let params = rest
+            .strip_prefix('<')
+            .and_then(|inner| inner.split_once('>'))
+            .map(|(params, _)| params);
+        match params {
+            Some(params) => !params.split(';').any(|p| p == NO_VERIFY_FIXPOINT),
+            None => true,
+        }
+    })
+}
+
 /// Run `pipeline` over `module`, aimed at `machine`.
+///
+/// A spec naming an `instcombine` without `no-verify-fixpoint` is refused before
+/// LLVM sees it: that pass aborts the process instead of returning an error.
 ///
 /// # Errors
 /// [`IrError::Shape`] carrying LLVM's own text when it refuses the spec or a
@@ -73,6 +127,13 @@ pub fn run_pipeline(
     machine: &Machine,
     pipeline: PassPipeline<'_>,
 ) -> IrResult<()> {
+    let spec = pipeline.full_spec();
+    if names_verifying_instcombine(&spec) {
+        return Err(IrError::shape_detail(
+            VERIFYING_INSTCOMBINE,
+            spec.into_owned(),
+        ));
+    }
     let module = module.llvm();
     let opts = PassBuilderOptions::create();
     match pipeline.merge_functions {
@@ -80,12 +141,17 @@ pub fn run_pipeline(
         MergeFunctions::No => {}
     }
     module
-        .run_passes(&pipeline.full_spec(), machine.llvm(), opts)
+        .run_passes(&spec, machine.llvm(), opts)
         .map_err(|e| IrError::shape_detail(PIPELINE_FAILED, e.to_string()))
 }
 
 /// LLVM refused the pipeline: an unparseable spec, or a pass that failed.
 const PIPELINE_FAILED: &str = "run_pipeline: the pass manager refused the pipeline";
+
+/// The spec carries an `instcombine` that would abort the process on a missed
+/// fixpoint.
+const VERIFYING_INSTCOMBINE: &str =
+    "run_pipeline: an `instcombine` must be written `instcombine<no-verify-fixpoint>`";
 
 #[cfg(test)]
 mod tests {
@@ -111,5 +177,54 @@ mod tests {
         };
 
         assert_eq!(&*pipeline.full_spec(), "function(simplifycfg),globaldce");
+    }
+
+    /// A bare `instcombine` verifies its fixpoint and aborts the process when one
+    /// iteration does not reach it, so the door refuses it.
+    #[test]
+    fn test_names_verifying_instcombine_bare_pass_is_refused() {
+        assert!(names_verifying_instcombine(
+            "function(loop-vectorize,instcombine,simplifycfg)"
+        ));
+        assert!(names_verifying_instcombine("instcombine"));
+    }
+
+    /// Parameters other than `no-verify-fixpoint` leave the check on.
+    #[test]
+    fn test_names_verifying_instcombine_other_params_are_refused() {
+        assert!(names_verifying_instcombine(
+            "function(instcombine<max-iterations=2>)"
+        ));
+    }
+
+    /// The parameter alone, or beside another, turns the check off; a spec with no
+    /// instcombine at all is not the door's business.
+    #[test]
+    fn test_names_verifying_instcombine_unverified_pass_is_accepted() {
+        assert!(!names_verifying_instcombine(
+            "function(loop-vectorize,instcombine<no-verify-fixpoint>,simplifycfg)"
+        ));
+        assert!(!names_verifying_instcombine(
+            "instcombine<max-iterations=2;no-verify-fixpoint>"
+        ));
+        assert!(!names_verifying_instcombine("default<O3>"));
+    }
+
+    /// The shared cleanup carries an instcombine, and one the door accepts.
+    #[test]
+    fn test_cleanup_function_passes_carry_an_unverified_instcombine() {
+        let cleanup = cleanup_function_passes!();
+        assert!(cleanup.contains(INSTCOMBINE));
+        assert!(!names_verifying_instcombine(cleanup));
+    }
+
+    /// A pass whose name only ends in `instcombine` is another pass: the door
+    /// leaves it alone.
+    #[test]
+    fn test_names_verifying_instcombine_a_longer_pass_name_is_not_refused() {
+        assert!(!names_verifying_instcombine(
+            "function(aggressive-instcombine,simplifycfg)"
+        ));
+        assert!(!names_verifying_instcombine("aggressive-instcombine"));
     }
 }

@@ -1,6 +1,6 @@
 # Effects — `may_throw`
 
-`may_throw` decides which exception classes can leave each function. The verdict is an error mask per function, stamped on `HirFunction::escapes`, with two older boolean shadows kept in step.
+`may_throw` decides which exception classes can leave each function. The verdict is an error mask per function, stamped on `HirFunction::escapes`; "may this function raise at all" is a question asked of that mask, never a second stored fact.
 
 **Why.** Codegen emits a post-call failure poll only where a call may raise. A wrong "cannot throw" deletes a poll and lets an exception cross a call unhandled; a wrong "may throw" only costs a poll. Every unresolved site therefore taints, and the arms below state the reason for each exception to that rule.
 
@@ -26,12 +26,19 @@ the mask's `unnamed` bit rather than a rank. The pass runs again after
 so a function that lost its last throw site stops being polled; the second run
 only shrinks the set.
 
-Two older carriers survive beside the mask and are written in the same loop, so
-they cannot disagree: `HirProgram::may_throw: HashSet<FunctionId>` (read
-through `HirProgram::may_throw_for`) and the per-node `HirFunction.may_throw:
-bool` (written by `HirFunction::set_may_throw`; the program set by
-`HirProgram::set_may_throw_table`). Both are the mask's shadow — `!escapes.is_empty()` — and a test pins the
-equality on a real program, which is what lets either be retired.
+**One carrier, two doors.** The mask is the only fact. The yes-or-no question
+has two doors, both projections of it:
+
+| Door | Asked by |
+|---|---|
+| `HirFunction::may_throw()` — `!escapes.is_empty()` | a reader holding the node: `ctor_init`, `branch_outline`, the hoist gate, `licm`'s snapshot, `hir_dump`, `hir_analyses::abi::return_pointer_claim` |
+| `HirProgram::may_throw_for(id)` — the same answer for an id, `false` for one the program does not carry | codegen's post-call poll, `read::function::may_throw` |
+
+A function `push_function` copies under a fresh id keeps its source's mask, so
+the copy answers what its body says; a stored id set would have answered
+`false` for it until the next run. The mask is not serialised: a carried body's
+verdict is recomputed in every compilation, as every body's is. A test pins
+the two doors to the mask on a real program.
 
 Which body a call site enters is not resolved here. It comes from
 `axle_hir_facts::call` — the one resolution six passes read — which
@@ -84,8 +91,11 @@ at all. The scanner therefore inserts every row's `FunctionId` as an ordinary
 call edge, and the fixpoint joins them. Tainting instead would mark every
 function containing a virtual call as throwing, and its callers with it. The
 rows are not filled at this pass's position in the schedule, so it derives its
-own copy from the same pure `axle_hir_facts::call::trait_rows::build_table`, through `build_by_trait` — one
-copy of the resolution, so the two cannot disagree about which bodies are reachable.
+own copy through `axle_hir_facts::call::trait_rows::TraitRows::of` — one
+expansion of a trait's targets, the rows of the coercion boxes included (a
+struct, enum or primitive reaches a trait-typed slot through a box whose shim is
+not in the class table yet), so the two cannot disagree about which bodies are
+reachable.
 
 > **Unverified:** the codegen side of this claim (a `switch` on `__type_id` whose
 > default arm aborts) was not traced; only the sema side, `may_throw.rs` and
@@ -150,7 +160,7 @@ callers believing it cannot throw.
 **Who reads it, and what each turns it into.** The set is not only codegen's
 poll: `hir_analyses::memory::ctor_init` reads it as `ctor_inits_all` — a
 constructor that can unwind keeps its pre-construction zero-fill, one that
-cannot drops it — and `hir_passes::branch_outline` (`&& !f.may_throw`) and
+cannot drops it — and `hir_passes::branch_outline` (`&& !f.may_throw()`) and
 `licm`'s hoist gate both refuse a call that may raise. A rule that adds or
 removes a member therefore moves a `memset` and two optimisation opportunities
 in the same step as the poll, which is why the seeding rule above is stated
@@ -200,8 +210,3 @@ shown to name a class nobody named), and the verdict is recomputed by
 - [`stable-callees.md`](stable-callees.md): reads `may_throw` as one of its refusals.
 - [`../effects.md`](../effects.md): the index of the effects pages.
 
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| `HirProgram::may_throw` and `HirFunction::may_throw` | Kept beside `HirFunction::escapes` as shadows; a test pins equality | Retire both once every reader reads the mask |

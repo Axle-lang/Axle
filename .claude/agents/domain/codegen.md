@@ -59,8 +59,8 @@ None, and that is the point. You are the **reader** half of every table in
 
 The declared dispatchers are the only places a `match &expr.kind` is legitimate:
 `expr/dispatcher.rs`, `stmt/dispatcher.rs`, `assignment/mod.rs`,
-`concurrency/spawn.rs`, `mem/index/gep.rs`, `mem/index/receiver.rs`,
-`loops/range/compare.rs`, `expr/args.rs`, `read/place.rs`. The last two are
+`concurrency/spawn.rs`, `mem/index/receiver.rs`, `loops/range/compare.rs`, `expr/args.rs`,
+`read/place.rs`. The last two are
 addressing unpackers — they resolve a location, they decide nothing.
 
 ## Your traps

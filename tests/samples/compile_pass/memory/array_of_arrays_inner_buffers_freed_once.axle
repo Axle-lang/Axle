@@ -1,22 +1,21 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
 // A `T[][]` — a dynamic array whose elements are themselves dynamic array
-// pointers — and the one thing that makes it different from every other
-// owning-element array: the outer buffer does **not** own its elements.
+// pointers — whose inner buffers are released both by hand and by the outer
+// buffer's teardown, and must be released once.
 //
-// `ArrayElementCleanup::classify` returns `None` for an array element type, so
-// the outer buffer's scope-exit walk releases the outer allocation and touches
-// no slot. That is the correct answer — an inner pointer may be aliased,
-// borrowed, or owned elsewhere — but it means the inner buffers are the
-// author's to release, and the two releases must not collide: freeing each
-// inner buffer by hand while the outer array still holds those same pointers
-// and then runs its own teardown is precisely the arrangement that would
-// double-free if the classification ever widened to `DtorThenFree`.
+// Every slot is filled with a fresh buffer and only read or written through, so
+// the outer buffer is proven the one route to its inner ones and its scope-exit
+// walk frees each buffer still in its slot. A `drop outer[i]` at a literal
+// index empties that slot as it releases it, so the walk meets null there and
+// skips it: freeing each inner buffer by hand while the outer array still holds
+// the slots, then running its own teardown, is precisely the arrangement that
+// would double-free if the emptying store were ever lost.
 //
 // The inner buffers are also freed in a different order than they were
-// allocated, and one slot is deliberately left null (never allocated) so a
-// walk that did fire would meet the null-skip. 200 turns turn a double free
-// into a crash rather than a coincidence.
+// allocated, and one slot is deliberately left null (never allocated) so the
+// walk meets the null-skip there too. 200 turns turn a double free into a
+// crash rather than a coincidence.
 
 fn round(turn : i64) : i64 {
     let mut outer : i64[][] = new i64[][4];
@@ -30,8 +29,8 @@ fn round(turn : i64) : i64 {
     for (i of 0..3) {
         sum = sum + outer[i][0] + outer[i][3];
     }
-    // Released back-to-front, while `outer` still holds every pointer and is
-    // about to run its own scope-exit teardown on the outer buffer.
+    // Released back-to-front, each slot emptied as it goes, while `outer` is
+    // about to run its own scope-exit walk over every slot.
     drop outer[2];
     drop outer[0];
     drop outer[1];

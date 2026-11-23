@@ -13,15 +13,16 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, ParamId,
+    ArithOp, ExprWrite, FieldSlot, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    ParamId, RootBinding,
 };
 
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::hir_analyses::relational::domain::decompose::{
-    is_self, operand_term, peel_widening_int_cast, place_of, term_binding,
+    int_lit, is_self, operand_term, term_binding,
 };
-use crate::hir_analyses::relational::domain::terms::{Place, Term};
+use crate::hir_analyses::relational::domain::terms::{Overwrite, Place, Term};
 
 /// The `LocalId`s (as `u32`) that may alias `self` — a local bound
 /// (transitively) to `self` via `let r = self` / `r = self`, and any local
@@ -129,84 +130,21 @@ pub(crate) fn is_self_or_alias(e: &HirExpr, aliases: &HashSet<u32>, recv: Option
     is_self(e, recv) || is_self_alias(e, aliases)
 }
 
-/// `true` when `e` is a bare `Local`/`Param` — a receiver that could alias `self`
-/// (an unseen alias) or be *another instance of the same class*. A field store
-/// through one must be treated as a **kill** of that field's relation even when
-/// it is not a proven self-alias: the class invariant is assumed for every
-/// instance, so a store that breaks it on any instance makes it untrustworthy.
-pub(crate) fn is_bare_binding(e: &HirExpr) -> bool {
-    matches!(&e.kind, HirExprKind::Local(_) | HirExprKind::Param(_))
-}
-
-/// The bare-binding terms (`Local` / `Param`) that appear as a mutation target
-/// (`=`, `op=`, `++` / `--`) **or whose address is taken** (`&q`) anywhere in
-/// `body`. A guard `q > self.f` is only trustworthy at a *later* call `M(q)` when
-/// `q` is **not** in this set: Axle permits reassigning a non-`mut` param, and
-/// once `&q` escapes to a pointer `p`, a later `*p = …` can change `q` between
-/// the guard and the call — either way breaking the `q`-value identity a guarded
-/// discharge relies on. Used by both the positivity and grow-precondition
-/// Pattern-B discharges.
-pub(crate) fn reassigned_terms(body: &HirBlock) -> HashSet<Term> {
-    let mut walk = ReassignedTerms::default();
-    walk_hir_block(&mut walk, body);
-    walk.terms
-}
-
-#[derive(Default)]
-struct ReassignedTerms {
-    terms: HashSet<Term>,
-}
-
-impl ReassignedTerms {
-    fn note_target(&mut self, target: &HirLValue) {
-        match target {
-            HirLValue::Local(id) => {
-                self.terms.insert(Term::Local(id.0));
-            }
-            HirLValue::Param(id) => {
-                self.terms.insert(Term::Param(id.0));
-            }
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => {}
-        }
-    }
-
-    fn note_operand(&mut self, operand: &HirExpr) {
-        match &operand.kind {
-            HirExprKind::Local(id) => {
-                self.terms.insert(Term::Local(id.0));
-            }
-            HirExprKind::Param(id) => {
-                self.terms.insert(Term::Param(id.0));
-            }
-            _ => {}
-        }
-    }
-}
-
-impl HirVisit for ReassignedTerms {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        match e.kind.write() {
-            Some(ExprWrite::Place(target)) => self.note_target(target),
-            // `&q`: `q`'s value can change through the resulting pointer.
-            Some(ExprWrite::AddrOf(operand)) => self.note_operand(operand),
-            None => {}
-        }
-        walk_hir_expr(self, e);
-    }
-}
-
 /// The affine form `base + off` of an index expression, over a bare binding
 /// base (`a[i]` → `(i, 0)`, `a[i + 2]` → `(i, 2)`, `a[i - 1]` → `(i, -1)`), or
 /// `None` for any other shape (a call, a nested index, `k * i`). Mirrors
 /// `bounds_redundancy::access::affine_of` — an unmodelled index is untracked.
+///
+/// A literal index `a[7]` is `κ0 + 7`: its upper half is a fact about the
+/// length alone, which a caller can supply when the buffer is a parameter.
 pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
     if let Some(t) = base_term(idx, recv) {
         return Some((t, 0));
     }
-    let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(idx).kind else {
+    if let Some(k) = int_lit(idx.peel_widening_int_casts()) {
+        return Some((Term::Zero, k));
+    }
+    let HirExprKind::ArithBinary(b) = &idx.peel_widening_int_casts().kind else {
         return None;
     };
     match b.op {
@@ -249,7 +187,7 @@ pub(crate) fn affine_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term
 /// Returns `(base, shift, off)`. Order is not normalised — the consumer must
 /// hold for *either* assignment, since `a[i + n]` and `a[n + i]` are one shape.
 pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Term, Term, i128)> {
-    let HirExprKind::ArithBinary(b) = &peel_widening_int_cast(idx).kind else {
+    let HirExprKind::ArithBinary(b) = &idx.peel_widening_int_casts().kind else {
         return None;
     };
     if !matches!(b.op, ArithOp::Add) {
@@ -283,19 +221,13 @@ pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
 /// queried — and a field term is coarse-stable: `KeyMap::kill_keys` drops it on a
 /// write to the field, and a call barrier drops every field relation.
 fn base_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
-    match &peel_widening_int_cast(e).kind {
-        HirExprKind::Local(id) => Some(Term::Local(id.0)),
-        HirExprKind::Param(id) => Some(Term::Param(id.0)),
-        HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::Field(f.index)),
-        HirExprKind::Field(f) => place_of(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
-        _ => None,
+    let peeled = e.peel_widening_int_casts();
+    if let Some(binding) = RootBinding::named_by(peeled) {
+        return Some(Term::from(binding));
     }
-}
-
-/// The integer literal value of `e`, if it is one.
-fn int_lit(e: &HirExpr) -> Option<i128> {
-    match &e.kind {
-        HirExprKind::IntLiteral(k) => Some(*k),
+    match &peeled.kind {
+        HirExprKind::Field(f) if is_self(&f.receiver, recv) => Some(Term::Field(f.index)),
+        HirExprKind::Field(f) => Place::named_by(&f.receiver).map(|p| Term::PlaceField(p, f.index)),
         _ => None,
     }
 }
@@ -342,79 +274,71 @@ pub(crate) fn len_of_target(t: Term) -> Option<Term> {
     }
 }
 
-/// Collect every written binding (`=`, `op=`, `++`/`--`, `&x`) in an expression
-/// subtree, descending through the exhaustive [`HirVisit`] walk so a nested
+/// Collect what every store in an expression subtree overwrites (`=`, `op=`,
+/// `++`/`--`, `&x`), descending through the exhaustive [`HirVisit`] walk so a nested
 /// write (a call argument, a value block) is still caught.
 ///
 /// *Which* expressions write is [`axle_hir::HirExprKind::write`]'s answer. A
 /// kill set that misses a write keeps a stale relation alive, which is how a
 /// proven bound outlives the fact it rested on, so the enumeration is
 /// deliberately somewhere a new expression kind cannot slip past it.
-pub(crate) fn collect_writes(
-    expr: &HirExpr,
-    out: &mut Vec<Term>,
-    aliases: &HashSet<u32>,
-    recv: Option<ParamId>,
-) {
+pub(crate) fn collect_writes(expr: &HirExpr, out: &mut Vec<Overwrite>, recv: Option<ParamId>) {
     struct WriteWalk<'a> {
-        out: &'a mut Vec<Term>,
-        aliases: &'a HashSet<u32>,
+        out: &'a mut Vec<Overwrite>,
         recv: Option<ParamId>,
     }
     impl HirVisit for WriteWalk<'_> {
         fn visit_expr(&mut self, expr: &HirExpr) {
             match expr.kind.write() {
-                Some(ExprWrite::Place(lv)) => lvalue_binding(lv, self.out, self.aliases, self.recv),
+                Some(ExprWrite::Place(lv)) => self.out.extend(lvalue_overwrite(lv)),
                 Some(ExprWrite::AddrOf(inner)) => {
-                    if let Some(t) = operand_term(inner, self.recv).and_then(term_binding) {
-                        self.out.push(t);
-                    }
+                    self.out.extend(escaped_overwrite(inner, self.recv))
                 }
                 None => {}
             }
             walk_hir_expr(self, expr);
         }
     }
-    WriteWalk { out, aliases, recv }.visit_expr(expr);
+    WriteWalk { out, recv }.visit_expr(expr);
 }
 
-/// The bare binding an lvalue target names (a `Local`/`Param` store, or a
-/// binding written through an index/field/deref place), pushed to `out`.
-fn lvalue_binding(
-    lv: &HirLValue,
-    out: &mut Vec<Term>,
-    aliases: &HashSet<u32>,
-    recv: Option<ParamId>,
-) {
+/// What a store into `lv` overwrites.
+///
+/// A field store names its field, whatever the receiver: `self`, a local
+/// alias of a guarded place, a field path or another instance all reach the
+/// same storage, and only the field index survives every spelling. An element
+/// store moves no binding, no field and no length.
+fn lvalue_overwrite(lv: &HirLValue) -> Option<Overwrite> {
     match lv {
-        HirLValue::Local(id) => out.push(Term::Local(id.0)),
-        HirLValue::Param(id) => out.push(Term::Param(id.0)),
-        // A store to a field through `self` or a proven self-alias invalidates
-        // the self-rooted term; through a bare local/param it invalidates the
-        // **place-rooted** term an invariant instantiated for that place
-        // (`arr.data = …` breaks `arr.cap <= arr.data.length`, and killing only
-        // the self-rooted spelling leaves that relation standing). Both are
-        // pushed for a bare binding, an unproven alias possibly being `self`.
-        // Under-killing lets a false invariant survive — a reproduced OOB.
-        HirLValue::Field {
-            receiver, index, ..
-        } if is_self_or_alias(receiver, aliases, recv) || is_bare_binding(receiver) => {
-            out.push(Term::Field(*index));
-            if let Some(place) = place_of(receiver) {
-                out.push(Term::PlaceField(place, *index));
-            }
-        }
-        // A store through a complex (non-bare) field/index/deref receiver rebinds
-        // no tracked self term.
-        HirLValue::Index { .. } | HirLValue::Field { .. } | HirLValue::Deref(_) => {}
-        HirLValue::Error => {}
+        HirLValue::Local(id) => Some(Overwrite::Binding(Term::Local(id.0))),
+        HirLValue::Param(id) => Some(Overwrite::Binding(Term::Param(id.0))),
+        HirLValue::Field { index, origin, .. } => Some(Overwrite::Field(FieldSlot {
+            origin: *origin,
+            index: *index,
+        })),
+        HirLValue::Deref(_) => Some(Overwrite::AnyField),
+        HirLValue::Index { .. } | HirLValue::Error => None,
     }
+}
+
+/// What taking the address of `inner` may later overwrite: the binding it
+/// names, or the field it reads, through a pointer the analysis does not
+/// follow.
+fn escaped_overwrite(inner: &HirExpr, recv: Option<ParamId>) -> Option<Overwrite> {
+    if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &inner.kind {
+        return Some(Overwrite::Field(f.slot()));
+    }
+    operand_term(inner, recv)
+        .and_then(term_binding)
+        .map(Overwrite::Binding)
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness, TypeId};
+    use axle_hir::{
+        HirArithBinary, HirFieldExpr, HirNodeId, HirType, LocalId, ScalarSignedness, TypeId,
+    };
 
     use super::*;
 
@@ -469,6 +393,12 @@ mod tests {
     }
 
     #[test]
+    fn test_affine_index_literal_is_an_offset_from_zero() {
+        assert_eq!(affine_index(&lit(7), None), Some((Term::Zero, 7)));
+        assert_eq!(affine_index(&lit(-1), None), Some((Term::Zero, -1)));
+    }
+
+    #[test]
     fn test_affine_index_non_affine_shapes_are_untracked() {
         // `5 * i` and `lit - local` are not affine offsets over a base binding.
         assert_eq!(
@@ -481,38 +411,86 @@ mod tests {
         );
     }
 
-    /// A store into a field through a **bare local/param** kills the *place-rooted*
-    /// term an invariant was instantiated with, not only the self-rooted one:
-    /// `b.data = new i64[1]` must break `b.cap <= b.data.length`, and a kill
-    /// naming only `Field(0)` leaves that relation standing — a reproduced OOB.
-    #[test]
-    fn test_field_store_through_a_bare_binding_kills_the_place_rooted_term() {
-        let store = HirLValue::Field {
-            receiver: Box::new(local(7)),
-            index: 0,
+    fn field_store(receiver: HirExpr, index: u32) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(receiver),
+            index,
             origin: TypeId::new(1),
             bytes: Default::default(),
-        };
-        let mut out = Vec::new();
-        lvalue_binding(&store, &mut out, &HashSet::new(), None);
-        assert!(
-            out.contains(&Term::PlaceField(Place::Local(7), 0)),
-            "a bare-binding receiver kills the place-rooted term: {out:?}"
-        );
+        }
     }
 
-    /// The self-rooted spelling alone: `self` is no bare binding, so its store
-    /// kills the term a class invariant is written in and nothing else.
+    fn field_read(receiver: HirExpr, index: u32) -> HirExpr {
+        node(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(receiver),
+            index,
+            TypeId::new(1),
+        )))
+    }
+
+    /// Every spelling of a field store overwrites the same thing: the guarded
+    /// name, a local alias of it, `self`, and a field path that reaches the
+    /// object through another one. The path was the spelling that killed
+    /// nothing, so a store into `h.bag.len` left `b.size()` standing.
     #[test]
-    fn test_field_store_through_self_kills_only_the_self_rooted_term() {
-        let store = HirLValue::Field {
-            receiver: Box::new(node(HirExprKind::SelfExpr)),
-            index: 2,
-            origin: TypeId::new(1),
+    fn test_lvalue_overwrite_field_store_names_the_field_whatever_the_receiver() {
+        let receivers = [
+            local(7),
+            local(8),
+            node(HirExprKind::SelfExpr),
+            field_read(local(9), 3),
+        ];
+        for receiver in receivers {
+            let store = field_store(receiver, 2);
+            let slot = FieldSlot {
+                origin: TypeId::new(1),
+                index: 2,
+            };
+            assert_eq!(lvalue_overwrite(&store), Some(Overwrite::Field(slot)));
+        }
+    }
+
+    /// A store through a pointer may land in any field of any object.
+    #[test]
+    fn test_lvalue_overwrite_store_through_a_pointer_overwrites_any_field() {
+        let store = HirLValue::Deref(Box::new(local(4)));
+        assert_eq!(lvalue_overwrite(&store), Some(Overwrite::AnyField));
+    }
+
+    /// A binding store names the binding; an element store moves no binding,
+    /// field or length.
+    #[test]
+    fn test_lvalue_overwrite_binding_and_element_stores() {
+        let local_store = HirLValue::Local(LocalId::new(5));
+        assert_eq!(
+            lvalue_overwrite(&local_store),
+            Some(Overwrite::Binding(Term::Local(5)))
+        );
+        let element = HirLValue::Index {
+            receiver: Box::new(local(5)),
+            idx: Box::new(lit(0)),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
             bytes: Default::default(),
         };
-        let mut out = Vec::new();
-        lvalue_binding(&store, &mut out, &HashSet::new(), Some(ParamId::new(0)));
-        assert_eq!(out, vec![Term::Field(2)]);
+        assert_eq!(lvalue_overwrite(&element), None);
+    }
+
+    /// `&b.len` lets a later store through the pointer reach the field, so the
+    /// escape overwrites it; `&x` overwrites the binding.
+    #[test]
+    fn test_escaped_overwrite_of_a_field_and_of_a_binding() {
+        assert_eq!(
+            escaped_overwrite(&field_read(local(7), 1), None),
+            Some(Overwrite::Field(FieldSlot {
+                origin: TypeId::new(1),
+                index: 1,
+            }))
+        );
+        assert_eq!(
+            escaped_overwrite(&local(7), None),
+            Some(Overwrite::Binding(Term::Local(7)))
+        );
     }
 }

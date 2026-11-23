@@ -21,11 +21,13 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirProgram,
+    naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
     HirStmt, HirStmtKind, LocalId,
 };
 
+use super::test_support::flagged_names;
 use crate::tests::analyze_code_uninlined;
+use crate::tests::user_fn;
 
 /// The local each release statement under a walk names, in the order it is met.
 #[derive(Default)]
@@ -78,14 +80,6 @@ impl HirVisit for StampedCalls {
         }
         walk_hir_expr(self, expr);
     }
-}
-
-fn function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
-    program
-        .functions
-        .iter()
-        .find(|f| f.name == name)
-        .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
 }
 
 fn local_named(f: &HirFunction, name: &str) -> LocalId {
@@ -168,7 +162,7 @@ fn pick(n : i64, c : bool) : i64[] {
 }
 ",
     );
-    let f = function(&program, "pick");
+    let f = user_fn(&program, "pick");
     let (a, b) = (local_named(f, "a"), local_named(f, "b"));
     assert_eq!(
         releases_in(&first_if(f).then_block),
@@ -187,7 +181,7 @@ fn pick(n : i64, c : bool) : i64[] {
 #[test]
 fn test_early_return_releases_every_live_array_in_reverse_declaration_order() {
     let program = analyze_code_uninlined(TWO_ARRAYS_EARLY_RETURN);
-    let f = function(&program, "early");
+    let f = user_fn(&program, "early");
     let (a, b) = (local_named(f, "a"), local_named(f, "b"));
     assert_eq!(
         releases_in(&f.body),
@@ -218,7 +212,7 @@ fn scan(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "scan");
+    let f = user_fn(&program, "scan");
     let (inner, outer) = (local_named(f, "inner"), local_named(f, "outer"));
     assert_eq!(
         releases_in(&f.body),
@@ -250,7 +244,7 @@ fn skip(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "skip");
+    let f = user_fn(&program, "skip");
     let (inner, outer) = (local_named(f, "inner"), local_named(f, "outer"));
     assert_eq!(
         releases_in(&f.body),
@@ -279,7 +273,7 @@ fn nested(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "nested");
+    let f = user_fn(&program, "nested");
     let (inner, outer) = (local_named(f, "inner"), local_named(f, "outer"));
     assert_eq!(
         releases_in(&f.body),
@@ -302,7 +296,7 @@ fn dropped(n : i64) : i64 {
 }
 ",
     );
-    let f = function(&program, "dropped");
+    let f = user_fn(&program, "dropped");
     let a = local_named(f, "a");
     assert_eq!(
         releases_in(&f.body),
@@ -329,8 +323,8 @@ fn caller(n : i64) : i64 {
 }
 ",
     );
-    let caller = function(&program, "caller");
-    let consume = function(&program, "consume");
+    let caller = user_fn(&program, "caller");
+    let consume = user_fn(&program, "consume");
     assert!(
         releases_in(&caller.body).is_empty(),
         "the storage left with the call, so the caller owes no release"
@@ -354,7 +348,7 @@ fn guard(own xs : i64[], c : bool) : i64 {
 }
 ",
     );
-    let releases = releases_in(&function(&program, "guard").body);
+    let releases = releases_in(&user_fn(&program, "guard").body);
     assert_eq!(releases.len(), 2, "one release per path: {releases:?}");
     assert_eq!(
         releases[0], releases[1],
@@ -374,7 +368,7 @@ fn peek(xs : i64[]) : i64 {
 ",
     );
     assert!(
-        releases_in(&function(&program, "peek").body).is_empty(),
+        releases_in(&user_fn(&program, "peek").body).is_empty(),
         "a borrowed parameter is the caller's storage"
     );
 }
@@ -396,7 +390,7 @@ fn swap(n : i64) : i64 {
 }
 ",
     );
-    let f = function(&program, "swap");
+    let f = user_fn(&program, "swap");
     let a = local_named(f, "a");
     let displaced_copy = releases_in(&f.body)[0];
     assert_ne!(
@@ -440,7 +434,7 @@ fn alias(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "alias");
+    let f = user_fn(&program, "alias");
     assert_eq!(
         releases_in(&first_if(f).then_block).len(),
         1,
@@ -466,7 +460,7 @@ fn view(xs : i64[]) : i64 {
 ",
     );
     assert!(
-        releases_in(&function(&program, "view").body).is_empty(),
+        releases_in(&user_fn(&program, "view").body).is_empty(),
         "an alias of a borrowed parameter inherits the caller's ownership"
     );
 }
@@ -490,7 +484,7 @@ fn scoped(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "scoped");
+    let f = user_fn(&program, "scoped");
     let (t, outer) = (local_named(f, "t"), local_named(f, "outer"));
     assert_eq!(
         releases_in(&first_if(f).then_block),
@@ -518,7 +512,7 @@ fn scoped(n : i64, c : bool) : i64 {
 ",
     );
     assert!(
-        releases_in(&function(&program, "scoped").body).is_empty(),
+        releases_in(&user_fn(&program, "scoped").body).is_empty(),
         "a buffer the frame alone reaches is reclaimed with the frame"
     );
 }
@@ -543,7 +537,7 @@ fn scan(n : i64, c : bool) : i64 {
 ",
     );
     assert!(
-        releases_in(&function(&program, "scan").body).is_empty(),
+        releases_in(&user_fn(&program, "scan").body).is_empty(),
         "the iteration's rewind reclaims the buffer, so no path frees it"
     );
 }
@@ -570,7 +564,7 @@ fn find(n : i64) : i64 {
 }
 ",
     );
-    let f = function(&program, "find");
+    let f = user_fn(&program, "find");
     let (t, outer) = (local_named(f, "t"), local_named(f, "outer"));
     assert_eq!(
         releases_in(&f.body),
@@ -595,7 +589,7 @@ fn either(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "either");
+    let f = user_fn(&program, "either");
     let a = local_named(f, "a");
     assert!(
         releases_in(&first_if(f).then_block).is_empty(),
@@ -627,7 +621,7 @@ fn loopExit(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "loopExit");
+    let f = user_fn(&program, "loopExit");
     let a = local_named(f, "a");
     assert_eq!(
         releases_in(&f.body),
@@ -665,7 +659,7 @@ fn nest(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "nest");
+    let f = user_fn(&program, "nest");
     let (inner, mid, outer) = (
         local_named(f, "inner"),
         local_named(f, "mid"),
@@ -705,7 +699,7 @@ fn deep(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "deep");
+    let f = user_fn(&program, "deep");
     let (u, t, outer) = (
         local_named(f, "u"),
         local_named(f, "t"),
@@ -733,7 +727,7 @@ fn read(n : i64) : i64 {
 }
 ",
     );
-    assert_return_value_is_computed_before_the_release(function(&program, "read"));
+    assert_return_value_is_computed_before_the_release(user_fn(&program, "read"));
 }
 
 /// An element read returned directly is hoisted the same way: the element is
@@ -750,7 +744,7 @@ fn first(n : i64) : i64 {
 }
 ",
     );
-    assert_return_value_is_computed_before_the_release(function(&program, "first"));
+    assert_return_value_is_computed_before_the_release(user_fn(&program, "first"));
 }
 
 /// A call's unwind edge replays only the owners live at that call: none before
@@ -771,7 +765,7 @@ fn stamp(n : i64) : i64 {
 }
 ",
     );
-    let f = function(&program, "stamp");
+    let f = user_fn(&program, "stamp");
     let a = local_named(f, "a");
     let mut calls = StampedCalls::default();
     calls.visit_block(&f.body);
@@ -804,7 +798,7 @@ fn after(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "after");
+    let f = user_fn(&program, "after");
     let outer = local_named(f, "outer");
     let mut calls = StampedCalls::default();
     calls.visit_block(&f.body);
@@ -815,10 +809,11 @@ fn after(n : i64, c : bool) : i64 {
     );
 }
 
-/// An `own` parameter the body hands on is released by nobody in the callee:
-/// the arm that forwards it leaves nothing behind for this frame to free.
+/// An `own` parameter the body hands on along one arm only is released by the
+/// callee on that arm and by this frame on the other: the forwarding arm frees
+/// it only behind the flag its departure set, so nothing is freed twice.
 #[test]
-fn test_handed_on_own_parameter_is_not_released_by_its_callee() {
+fn test_handed_on_own_parameter_is_released_only_behind_its_flag() {
     let program = analyze_code_uninlined(
         "
 fn consume(own xs : i64[]) : i64 {
@@ -833,17 +828,30 @@ fn pick(own xs : i64[], c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "pick");
+    let f = user_fn(&program, "pick");
+    let mut unguarded = Releases::default();
+    first_if(f)
+        .then_block
+        .stmts
+        .iter()
+        .filter(|stmt| !matches!(stmt.kind, HirStmtKind::If(_)))
+        .for_each(|stmt| unguarded.visit_stmt(stmt));
     assert!(
-        releases_in(&first_if(f).then_block).is_empty(),
-        "the forwarding arm must not free the storage it handed to `consume`"
+        unguarded.locals.is_empty(),
+        "the forwarding arm frees nothing outside the guard of the flag it set"
+    );
+    assert_eq!(
+        flagged_names(f),
+        vec![naming::owned_param_binding_name("xs")],
+        "the parameter's binding carries the flag that tells the two arms apart"
     );
 }
 
-/// A hand `drop` inside a branch releases once, and the `return` that follows
-/// it in the same arm releases nothing more.
+/// A hand `drop` inside a branch releases, and the `return` that follows it in
+/// the same arm releases again behind the flag the `drop` set, so it frees
+/// nothing more at run time.
 #[test]
-fn test_explicit_drop_in_a_branch_releases_once_before_the_return() {
+fn test_explicit_drop_in_a_branch_releases_again_only_behind_its_flag() {
     let program = analyze_code_uninlined(
         "
 fn dropThen(n : i64, c : bool) : i64 {
@@ -854,11 +862,17 @@ fn dropThen(n : i64, c : bool) : i64 {
 }
 ",
     );
-    let f = function(&program, "dropThen");
+    let f = user_fn(&program, "dropThen");
     let a = local_named(f, "a");
     assert_eq!(
         releases_in(&first_if(f).then_block),
-        vec![a],
-        "the drop releases the array; the return after it finds nothing left to free"
+        vec![a, a],
+        "the drop releases the array; the return after it releases behind the flag"
+    );
+    assert!(
+        f.locals
+            .iter()
+            .any(|local| local.name.starts_with("__moved$")),
+        "the path that skips the branch is told apart by a flag"
     );
 }

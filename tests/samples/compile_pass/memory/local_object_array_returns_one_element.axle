@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A body returns one object out of an array it built. The object is taken out
+// of its slot before the teardown walks the others, on every return path.
+
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+@inline(never)
+fn choose(first : bool) : Item {
+    let mut all : Item[] = new Item[3];
+    all[0] = new Item(7);
+    all[1] = new Item(8);
+    all[2] = new Item(9);
+    let i : i32 = 2;
+    if (first) {
+        return all[0];
+    }
+    return all[i];
+}
+
+fn main() : i32 {
+    let a : Item = choose(true);
+    let b : Item = choose(false);
+    return a.v + b.v - 16;
+}

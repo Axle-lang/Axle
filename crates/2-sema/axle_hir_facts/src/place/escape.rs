@@ -37,8 +37,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_local_reads, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, TypeId,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, TypeId,
 };
 use axle_sema_kernel::ownership::Reach;
 
@@ -206,7 +206,7 @@ impl Scan<'_, '_> {
             | HirExprKind::ArithBinary(_)
             | HirExprKind::StringConcat { .. } => HashSet::new(),
             HirExprKind::Call(_) if matches!(value.ty, HirType::String) => HashSet::new(),
-            _ => collect_local_reads(value),
+            _ => value.local_reads(),
         }
     }
 

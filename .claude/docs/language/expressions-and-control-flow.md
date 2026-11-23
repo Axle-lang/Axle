@@ -134,6 +134,17 @@ for ($for_index of 0..xs.length) { let v = xs[$for_index]; … }
 
 That equivalence is the definition of the array form. Sema desugars it, so `v` binds what `xs[i]` reads and the iterable is evaluated once.
 
+**A range is evaluated once too.** In `for (i of lo..hi)` the start and the end are read when the loop is entered, and the trip count is fixed from then on: a call in `hi` runs once, and a body that shrinks a name or a field `hi` reads does not shorten the loop. Sema binds an end that a body write or a program state could change to an immutable `$for_range_end` local ahead of the loop (the pre-check pass `hir_passes/loops/for_of_range_end.rs`, which runs once the whole function is lowered). An end the body cannot change stays in place, since reading it again answers the same:
+
+| End | Stays in place when the body |
+|---|---|
+| a literal, a constant, a parameter or local, arithmetic over those, the length of an array held in a name | never writes a name it reads; and when the function takes the address of one of those names anywhere (`&n`), also stores through no pointer and calls nothing |
+| a field read, or a field's array length | also stores into no field, stores through no pointer, calls nothing, awaits nothing and takes no address |
+| the same, reading an element | also stores into no element |
+| anything else (a call, for instance) | never: it is read once, before the loop |
+
+When the end is read once, the start is read once first, unless it is a literal, so the two keep the order they are written in. For a per-iteration read, write a `while`.
+
 The loop takes what the type *says* is a run of elements. A `new T[n]` buffer is a `T[]` and is accepted. A pointer to one heap object is refused: iterating it would walk off its end.
 
 #### The two protocols

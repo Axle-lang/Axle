@@ -187,7 +187,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, RangeSignedness,
+        HirType, IndexSignedness, RangeSignedness, Stamped,
     };
 
     use super::*;
@@ -196,7 +196,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    /// Shaped like the map `axle_hir_facts::place::counts::trusted_buf_counts`
+    /// Shaped like the map `axle_hir_facts::place::counts::BufferCounts::trusted`
     /// builds for a binding the body never re-binds.
     fn counts(pairs: &[(u32, u64)]) -> HashMap<LocalId, u64> {
         pairs
@@ -270,7 +270,7 @@ mod tests {
                 receiver: Box::new(local(array_local, arr_ty())),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

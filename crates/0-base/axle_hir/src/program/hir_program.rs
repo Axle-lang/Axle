@@ -13,6 +13,7 @@ use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
 use super::facts::loop_guard::HirLoopGuardRanges;
+use super::facts::ownership_proofs::OwnershipProofs;
 use super::facts::return_bound::HirReturnBound;
 use super::mint::node_id_alloc::NodeIdWatermark;
 use super::model::dispatch_tables::{
@@ -110,6 +111,20 @@ pub struct HirProgram {
     /// Populated by `stdlib_class::native_fn` from
     /// `HirFunctionExport::returns_borrowed_field`.
     pub stdlib_opaque_returns: HashSet<FunctionId>,
+    /// Stdlib functions whose result is, whole, the argument at this position
+    /// (a method's receiver is `0`): an Axle body the stdlib build solved as
+    /// handing one back (`StringBuilder::append` and the `ProcessBuilder`
+    /// setters are `return self`).
+    ///
+    /// The function reaches this compilation bodiless, and a bodiless result
+    /// reads as fresh: `let c = b.addArg(x)` would make `c` a second owner of
+    /// `b` and release the builder twice. An entry makes the result alias that
+    /// argument, exactly as a visible `return self` does.
+    ///
+    /// Direction: absence is the fresh reading. Populated by
+    /// `stdlib_class::native_fn` and `stdlib_class::free_function` from
+    /// `HirFunctionExport::returned_argument`.
+    pub stdlib_returned_arguments: HashMap<FunctionId, usize>,
     /// Functions a call to which **re-raises an exception its producer
     /// captured** (`Thread.join` re-stashes whatever the body threw). The
     /// declared `!` set cannot carry it: the raise is *dynamic*. `may_throw`
@@ -135,17 +150,6 @@ pub struct HirProgram {
     /// Read with [`Self::node_id_watermark`], publish with
     /// [`Self::set_node_id_watermark`].
     pub(super) node_ids: NodeIdWatermark,
-    /// Functions whose body **may** propagate an exception to the caller —
-    /// through a `throw`, a declared `!` set, or a call to a member of this set.
-    /// Populated by `hir_analyses::may_throw::compute`; [`HirFunction::escapes`]
-    /// names the classes.
-    ///
-    /// Codegen skips the `axle_has_exception` poll after a callee proven
-    /// non-throwing. Native, extern and unresolved targets are members, and a
-    /// call graph `compute` cannot resolve taints **every** function: the read
-    /// ([`HirProgram::may_throw_for`]) is a bare `contains` with no "did the
-    /// analysis run" guard, so an empty set drops every poll.
-    pub may_throw: HashSet<FunctionId>,
     /// Each exception class, densely ranked most-derived-first — the domain an
     /// escaping set is indexed on. Written by `hir_analyses::error_numbering`.
     pub errors: ErrorRanks,
@@ -175,11 +179,6 @@ pub struct HirProgram {
     /// Per-function termination summary from `hir_analyses::termination`,
     /// driving `willreturn` / `mustprogress`.
     pub termination: HashMap<FunctionId, TerminationInfo>,
-    /// `HirNodeId`s of `Call` expressions in tail position. `tail_call::compute`
-    /// is the sole writer and `call_effects` folds it into each call's own
-    /// `tail_position`, which codegen reads; reading it here would be a second
-    /// derivation.
-    pub tail_call_sites: HashSet<HirNodeId>,
     /// The proven [`Interval`] of every integer expression the `range` analysis
     /// proved `>= 0`, keyed by `HirNodeId`, recorded only where codegen reads it:
     /// a `Call` argument (`llvm.assume(arg >= lo)`, plus `<= hi` when `hi` is
@@ -405,14 +404,14 @@ pub struct HirProgram {
     /// without the bitmask a program reaching codegen with an analysis missing
     /// would silently consume the conservative-but-wrong default.
     pub analyses_run: AnalysesRun,
-    /// `(class TypeId, field index)` of every generic-collection instance whose
+    /// The [`crate::FieldSlot`] of every generic-collection instance whose
     /// backing array holds **owned** `string` elements — a template field `T[]`
     /// monomorphised to `string[]` (`HashMap<string, _>.keys`). Stamped by
     /// `stdlib_class::instantiate`; `synth_dtor` classifies the field as
     /// [`crate::ArrayElementCleanup::FreeString`] so the instance destructor
     /// frees each live slot. A plain user `string[]` field is never stamped, so
     /// its possibly aliased elements are left alone.
-    pub owned_string_array_fields: HashSet<(TypeId, u32)>,
+    pub owned_string_array_fields: HashSet<crate::FieldSlot>,
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** never to cross a
     /// `spawn` boundary: never captured into a `spawn` argument or retained
     /// parameter/return, never handed to a body-less `extern "C"` function, and
@@ -428,12 +427,9 @@ pub struct HirProgram {
     /// keeps every class atomic: correct, merely unoptimised. Populated by
     /// `hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,
-    /// The sites that decided each class's [`crate::ClassSharing`], sorted: one
-    /// row per store that gave an instance a second holder, and one per
-    /// obstacle to counting. Empty until `hir_passes::memory::object_sharing` ran,
-    /// which reads as "no class was found to need a count". Written through
-    /// [`HirProgram::set_sharing_witnesses`]; read by the introspection tools.
-    pub sharing_witnesses: Vec<crate::SharingWitness>,
+    /// What the program proves about who owns the object a construction builds;
+    /// see [`OwnershipProofs`].
+    pub ownership_proofs: OwnershipProofs,
 }
 
 #[cfg(test)]

@@ -19,7 +19,7 @@ use axle_sema_kernel::graph::build::{Frontier, Jump, LoopPlan, Shape};
 
 use super::Cfg;
 use crate::hir_analyses::relational::domain::decompose::{operand_affine, to_edge, GuardOutcome};
-use crate::hir_analyses::relational::domain::terms::{Rel, Term};
+use crate::hir_analyses::relational::domain::terms::{Overwrite, Rel, Term};
 use crate::hir_analyses::relational::graph::cfg_types::Payload;
 
 impl Cfg<'_> {
@@ -40,7 +40,9 @@ impl Cfg<'_> {
                 if self.mode.is_build() {
                     // A fresh binding: writing it drops any stale relation
                     // (there is none, but the discipline is uniform).
-                    self.cur.writes.push(Term::Local(d.local.0));
+                    self.cur
+                        .writes
+                        .push(Overwrite::Binding(Term::Local(d.local.0)));
                 }
                 if let Some(init) = d.init.as_mut() {
                     self.spine(init);
@@ -192,9 +194,13 @@ impl Cfg<'_> {
                 // The loop variable is a fresh binding each iteration: any
                 // relation an earlier round left on it is stale.
                 match &fs.pattern {
-                    HirForPattern::Identifier(v) => self.cur.writes.push(Term::Local(v.0)),
+                    HirForPattern::Identifier(v) => {
+                        self.cur.writes.push(Overwrite::Binding(Term::Local(v.0)))
+                    }
                     HirForPattern::Destructure(vs) => {
-                        self.cur.writes.extend(vs.iter().map(|v| Term::Local(v.0)));
+                        self.cur
+                            .writes
+                            .extend(vs.iter().map(|v| Overwrite::Binding(Term::Local(v.0))));
                     }
                 }
                 let header = self.take_payload();
@@ -362,7 +368,7 @@ impl Cfg<'_> {
         let BindingWrites {
             locals: written_locals,
             params: written_params,
-        } = axle_hir::collect_binding_writes(&fs.body);
+        } = fs.body.binding_writes();
         if written_locals.contains(v) {
             return Payload::default();
         }

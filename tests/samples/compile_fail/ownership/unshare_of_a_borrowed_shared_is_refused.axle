@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0521
+// A `Shared<T>` parameter holds its caller's reference, and `unshare` releases
+// the reference it is given whether or not it recovers the object. The caller
+// still releases its handle at its own scope exit, so the count would drop
+// twice for one reference and the object would be released while `main` holds it.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn take(s : Shared<Node>) : i32 {
+    let o : Node | null = unshare s; // E0521: `s` is the caller's reference
+    if (o != null) { return o.v; }
+    return 0;
+}
+
+fn main() : i32 {
+    let s : Shared<Node> = share new Node(5);
+    let r : i32 = take(s);
+    return r - s.v;
+}

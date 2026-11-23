@@ -29,6 +29,9 @@
 //! - `bindings` — per-binding facts: borrow and net-zero aliases, moved-out and
 //!   transferred names, parked names, hand-written frees, the cleanup-shape
 //!   classification;
+//! - `decision` — the kernel `SiteFacts` each producer states for an allocation
+//!   site, the decision it earns and the table that files it, read by the walk
+//!   to learn which exits release a binding;
 //! - `ledger` — the release vocabulary (`release`, `withheld`), the batch order,
 //!   the open-set audit, the origin table and the cleanup frame (`scope`);
 //! - `walk` — the walker and its per-statement, per-declaration, per-return and
@@ -61,6 +64,7 @@
 //! prepends — so it registers directly and the ledger never sees it.
 
 mod bindings;
+mod decision;
 mod driver;
 mod elements;
 mod fields;
@@ -82,5 +86,15 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
+/// Who holds a call argument once the call returns: the door the escape walk
+/// reads too, so the verdict it stamps and the release filed here agree.
+pub(in crate::hir_passes::memory) use bindings::call_moves::CallMoves;
 /// The pass entry point: insert every scope-exit cleanup this program owes.
 pub use driver::run;
+
+/// The pass's name: its row in the check schedule, and the pass a
+/// broken-invariant diagnostic of it names.
+pub(crate) const PASS_NAME: &str = "drop_insertion";
+pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
+/// The callee verdicts the destructor synthesis reads before this pass runs.
+pub(crate) use program::callee_returns::{CalleeReturns, ProgramCallees};

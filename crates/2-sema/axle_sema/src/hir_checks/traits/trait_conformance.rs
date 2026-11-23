@@ -373,6 +373,7 @@ mod tests {
             rc_convention: Default::default(),
             body_keep: Default::default(),
             nullability: Default::default(),
+            caller_elements: Default::default(),
             passing: Default::default(),
         };
         let rest: Vec<HirParameter> = params
@@ -390,6 +391,7 @@ mod tests {
                 rc_convention: Default::default(),
                 body_keep: Default::default(),
                 nullability: Default::default(),
+                caller_elements: Default::default(),
                 passing: Default::default(),
             })
             .collect();
@@ -682,6 +684,7 @@ mod tests {
                     rc_convention: Default::default(),
                     body_keep: Default::default(),
                     nullability: Default::default(),
+                    caller_elements: Default::default(),
                     passing: Default::default(),
                 })
                 .collect(),

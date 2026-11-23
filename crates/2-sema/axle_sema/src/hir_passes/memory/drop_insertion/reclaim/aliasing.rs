@@ -10,13 +10,20 @@
 
 use axle_hir::{HirArraySegment, HirExpr, HirExprKind};
 
-use axle_hir_facts::ownership::reclaim::{arg_is_moved, ctor_alloc_args};
+use axle_hir_facts::ownership::reclaim::ctor_alloc_args;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// The operands of `expr` itself (not of its sub-expressions) that a local's
-/// value flows into as a second owner: the value of a store, an argument the
-/// callee moves, an element / field / payload of an aggregate, and an argument
-/// a constructed object retains.
+/// value flows into as a second owner: the value of a store, an argument any
+/// party keeps past the call (the callee, a container it fills, the coroutine
+/// frame of an `async` callee), an element / field / payload of an aggregate,
+/// an argument a constructed object retains, and the operand a `share`
+/// consumes.
+///
+/// The call answer is [`OwnershipFacts::holders_of`] whole, the widest one the
+/// move collector (`bindings::moved_out`) can give: a reclaim reads its escapes
+/// here and nowhere else, so an argument the collector calls moved and this
+/// rule calls lent would free storage its new holder still reads.
 ///
 /// A read *out of* an operand (`s[i]`, a borrowed argument, a spread source
 /// whose slots are copied) is not an aliasing position.
@@ -37,9 +44,10 @@ pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) ->
             call.args
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| arg_is_moved(facts, &call.target, *i))
+                .filter(|(i, _)| facts.holders_of(&call.target, *i).any())
                 .map(|(_, arg)| arg),
         ),
+        HirExprKind::ShareOwned(inner) => operands.push(inner),
         HirExprKind::StructInit(init) => operands.extend(init.fields.iter().map(|f| &f.value)),
         HirExprKind::ArrayInit(elements)
         | HirExprKind::TupleInit(elements)
@@ -96,7 +104,6 @@ pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) ->
         | HirExprKind::AddrOf(_)
         | HirExprKind::RefcountInc { .. }
         | HirExprKind::RefcountDec { .. }
-        | HirExprKind::ShareOwned(_)
         | HirExprKind::TryUnwrapShared(_)
         | HirExprKind::Downgrade(_)
         | HirExprKind::UpgradeWeak(_)

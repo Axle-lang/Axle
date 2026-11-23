@@ -216,7 +216,7 @@ use std::collections::ArrayList;
 
 fn total(h : ArrayList<i64>) : i64 {
     let mut s : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < h.size()) {
         s = s + (h.get(i) ?? 0);
         i = i + 1;
@@ -239,5 +239,38 @@ fn main() : i32 {
     assert_eq!(
         shape.ternaries, 0,
         "nothing is left for the guarded rewrite"
+    );
+}
+
+/// The twin: an `i32` counter compared against an `i64` size. The header says
+/// nothing about the counter's own maximum, so the counter could wrap negative
+/// under a list longer than `i32` can count, and the lower half of the guard
+/// has to stay.
+#[test]
+fn test_coalesce_a_narrow_counter_against_a_wider_size_keeps_the_lower_guard() {
+    let source = r#"
+use std::collections::ArrayList;
+
+fn total(h : ArrayList<i64>) : i64 {
+    let mut s : i64 = 0;
+    let mut i : i32 = 0;
+    while (i < h.size()) {
+        s = s + (h.get(i) ?? 0);
+        i = i + 1;
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(4);
+    return total(h) as i32;
+}
+"#;
+    let program = analyze_code(source).expect("fixture must analyse");
+    let shape = shape_of(&program, "total");
+    assert!(
+        shape.get_calls + shape.ternaries > 0,
+        "a counter that can wrap negative must not be read as a raw access"
     );
 }

@@ -9,10 +9,14 @@
 //! `E0014 Undefined type` and a harness that built its own metadata would
 //! measure that instead of what it meant to.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{fs, mem};
 
+use axle_ast::Program;
 use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::HirProgram;
+
+use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
 /// The workspace's `tests/samples` directory.
 ///
@@ -103,4 +107,34 @@ pub fn stdlib_metadata() -> StdlibMetadata {
         }
     }
     meta
+}
+
+/// The `compile_pass` sample `relative` at `path`, read and parsed.
+///
+/// Panics naming the sample when it does not read, lex or parse. The contract
+/// says it compiles (`samples.rs` holds it to that), and a sweep that skipped it
+/// would count its floor over the samples left, so a broken sample would leave
+/// every sweep it belongs to without a word.
+///
+/// Allowed unused: each harness compiles this module on its own.
+#[allow(dead_code)]
+pub fn parsed_pass_sample(relative: &str, path: &Path) -> Program {
+    let source = fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("compile_pass sample {relative} does not read: {e}"));
+    let tokens = axle_lexer::tokenize(&source)
+        .unwrap_or_else(|e| panic!("compile_pass sample {relative} does not lex: {e:?}"));
+    axle_parser::parse(tokens)
+        .unwrap_or_else(|e| panic!("compile_pass sample {relative} does not parse: {e:?}"))
+}
+
+/// The `compile_pass` sample `relative` at `path`, analysed under `meta` to its
+/// final program. Panics naming the sample at any stage that refuses it, for the
+/// reason [`parsed_pass_sample`] states.
+///
+/// Allowed unused: each harness compiles this module on its own.
+#[allow(dead_code)]
+pub fn lowered_pass_sample(relative: &str, path: &Path, meta: &StdlibMetadata) -> HirProgram {
+    let program = parsed_pass_sample(relative, path);
+    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta))
+        .unwrap_or_else(|e| panic!("compile_pass sample {relative} does not analyse: {e:?}"))
 }

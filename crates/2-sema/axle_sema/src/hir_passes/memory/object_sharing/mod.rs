@@ -14,7 +14,7 @@
 //! a `dyn` slot it is held through) counted.
 //!
 //! The verdict is stamped on [`axle_hir::ClassFacts::sharing`], the sites that
-//! decided it on [`axle_hir::HirProgram::sharing_witnesses`], and each site is
+//! decided it on [`axle_hir::program::OwnershipProofs::sharing_witnesses`], and each site is
 //! filed on the decision journal. The pass reads, stamps and rewrites no
 //! expression.
 //!
@@ -24,9 +24,12 @@
 //! as a second holder, so a wrong answer costs a class a count it did not need,
 //! never a double release.
 //!
-//! Entry: the program after `bound-dispatch`, so a trait call with one body is
-//! already a direct call whose result can be proven. Exit: every class carrying
-//! facts has a verdict; running again recomputes it from scratch.
+//! Entry: the program after `bound-dispatch`. A call result is read through
+//! `CalleeReturns`, the answer `drop_insertion` reads, so a trait call is a
+//! transfer when every body it may dispatch to hands its result over.
+//!
+//! Exit: every class carrying facts has a verdict; running again recomputes it
+//! from scratch.
 
 mod families;
 mod places;
@@ -37,14 +40,12 @@ mod walk;
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
+use crate::hir_analyses::memory::ProgramCallees;
 
 /// Compute and stamp the sharing verdict of every class.
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
-    let dispatch = TraitDispatch::of(program);
-    let returns_fresh = returns_fresh::compute(program, &ownership, &dispatch);
-    let sharing = walk::file_stores(program, &ownership, &returns_fresh);
+    let callees = ProgramCallees::solved_returns(program, &ownership);
+    let sharing = walk::file_stores(program, callees.returns());
     stamp::stamp(program, &sharing);
 }

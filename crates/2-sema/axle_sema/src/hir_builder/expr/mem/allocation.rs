@@ -17,8 +17,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, ArrayCountCheck, ArraySize, DataInit, HirAllocStrategy, HirAllocation,
-    HirArenaAllocation, HirExpr, HirExprKind, HirType, TypeId,
+    ArenaId, ArraySize, DataInit, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr,
+    HirExprKind, HirType, TypeId,
 };
 
 use crate::error::SemanticError;
@@ -293,7 +293,7 @@ pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Sp
             elem,
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
-            runtime_check: ArrayCountCheck::default(),
+            count_proof: Box::default(),
             data_init,
             supersedes: None,
             confinement: Default::default(),

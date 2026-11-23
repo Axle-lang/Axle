@@ -5,7 +5,8 @@
 //! The rule stated here for each argument: the task owns or co-owns it for its
 //! whole run. A `Shared<T>` is co-owned; an owned value the frame never names
 //! again is handed over, unless the task may hand back a value that names it
-//! (a target returning a field of its argument); a stdlib handle is left open;
+//! (a target returning a field of its argument); an argument reading a field of
+//! such an object hands the object over whole; a stdlib handle is left open;
 //! everything else stays with the frame.
 //!
 //! Part of the escape pass because it answers the same question one level
@@ -19,11 +20,19 @@
 //! `async` is a function body by then, and an `async` lambda is refused before
 //! any launch in it is read.
 //!
+//! What no handover gives the task stays with the frame, and one case of that is
+//! the frame's to release: an object every task launched on which the frame
+//! awaits on every normal path ([`joined_tasks`]).
+//!
 //! [`entry`] gathers the tables, [`fate`] answers per argument, [`last_use`]
-//! per statement, and [`stamp`] writes.
+//! per statement, [`stamp`] writes, and [`joined_tasks`] refines the allocation
+//! verdict from what the handovers left lent.
 
+mod appearances;
+mod binding;
 mod entry;
 mod fate;
+mod joined_tasks;
 mod last_use;
 mod stamp;
 #[cfg(test)]

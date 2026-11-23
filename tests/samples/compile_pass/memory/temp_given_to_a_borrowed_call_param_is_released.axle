@@ -24,9 +24,7 @@ fn peek(n : Node) : i32 {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let first : i32 = peek(new Node(1, log));
-    let second : i32 = peek(new Node(2, log));
-    let r : i32 = first + second;
+    let r : i32 = peek(new Node(1, log)) + peek(new Node(2, log));
     if (r != 3) {
         return 1;
     }

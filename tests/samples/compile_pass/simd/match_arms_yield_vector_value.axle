@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A `match` expression whose arms yield a vector: the arms merge on an
+// `<4 x double>` value and the reduce happens after the merge.
+//
+// The scalar twin `simd/enum_match_selects_simd_kernel.axle` reduces inside each
+// arm, so its match merges on an `f64`; this one holds the vector merge.
+//
+//   base = <1, 2, 3, 4>, scalar sum 10.0
+//   Add   → each lane + 1 → sum 14.0
+//   Scale → each lane × 3 → sum 30.0
+//   Zero  → sum 0.0
+//   total → 44.0
+
+enum Op {
+    Add,
+    Scale,
+    Zero,
+}
+
+// The match's VALUE is a vector — every arm must agree on `<4 x double>`.
+fn apply(op : Op, v : f64x4) : f64x4 {
+    return match op {
+        Add => v + f64x4.splat(1.0),
+        Scale => v * f64x4.splat(3.0),
+        Zero => f64x4.splat(0.0),
+    };
+}
+
+fn main() : i32 {
+    let base : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
+
+    if (apply(Op::Add, base).sum() != 14.0) { return 1; }
+    if (apply(Op::Scale, base).sum() != 30.0) { return 2; }
+    if (apply(Op::Zero, base).sum() != 0.0) { return 3; }
+
+    let total : f64 = apply(Op::Add, base).sum()
+        + apply(Op::Scale, base).sum()
+        + apply(Op::Zero, base).sum();
+    if (total != 44.0) { return 4; }
+    return 0;
+}

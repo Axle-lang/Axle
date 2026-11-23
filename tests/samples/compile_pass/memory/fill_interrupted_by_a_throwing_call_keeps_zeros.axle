@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A fill loop whose stored value comes from a function that declares an
+// exception leaves the slots the loop never reached zeroed when the exception is
+// caught.
+//
+// # What this locks
+//
+// The callee throws partway through the fill. The slots before the throw hold
+// the callee's results; every later slot must still read zero, because the
+// allocation's zero-fill is what the program observes there. A callee that may
+// raise never lets the zero-fill be dropped.
+
+exception StopFill {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn step(i : i32) : i32 ! StopFill {
+    if (i == 15000) {
+        throw StopFill("stop");
+    }
+    return i + 1;
+}
+
+fn main() : i32 {
+    let mut a : i32[] = new i32[20000];
+    let mut caught : i32 = 0;
+    try {
+        for (i of 0..20000) {
+            a[i] = step(i);
+        }
+    } catch e : StopFill {
+        caught = 1;
+    }
+    let mut written : i32 = 0;
+    let mut zeroed : i32 = 0;
+    for (i of 0..20000) {
+        if (a[i] == 0) {
+            zeroed = zeroed + 1;
+        } else {
+            written = written + 1;
+        }
+    }
+    // Slots 0..15000 were written; 15000..20000 were not reached.
+    return (written - 15000) + (zeroed - 5000) + (1 - caught);
+}

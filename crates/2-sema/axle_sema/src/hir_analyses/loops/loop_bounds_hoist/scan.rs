@@ -16,11 +16,11 @@ use std::collections::HashSet;
 use axle_hir::builtins::builtin_writes_caller_memory;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind,
-    LocalId, NodeEffect,
+    FieldSlot, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind,
+    LocalId, NodeEffect, StmtSideEffect,
 };
 
-use super::keys::{array_key, ArrayKey, FieldSlot};
+use super::keys::{array_key, ArrayKey};
 use super::run::ProgramFacts;
 use super::writes::Mutated;
 
@@ -38,9 +38,6 @@ pub(super) struct RegionFacts<'f> {
     /// The first one found stands for the region — a second one changes nothing
     /// about what has to go.
     pub(super) relocator: Option<&'static str>,
-    /// Every user function the region calls whose body the call resolved to,
-    /// in the order met: the edges [`super::stable_callees`] closes over.
-    pub(super) callees: Vec<FunctionId>,
 }
 
 /// The relocator a call that is not provably inert files.
@@ -58,7 +55,6 @@ pub(super) fn scan_region<'f>(
             mutated: Mutated::new(&program.families),
             declared: HashSet::new(),
             relocator: None,
-            callees: Vec::new(),
         },
         program,
     };
@@ -80,34 +76,38 @@ impl BodyScan<'_> {
         self.facts.relocator.get_or_insert(what);
     }
 
-    /// Judge a call off the stamp of the function it names. A target that names
-    /// no single function ([`HirCallTarget::TraitMethod`],
-    /// [`HirCallTarget::Indirect`], …), or a function with no stable verdict,
-    /// keeps the guard; a stable callee leaves the array alone but its field
-    /// stores are writes of this region, so the bound and the indices are asked
-    /// against them too.
+    /// Judge a call off the stamps of every function it can run: the one it
+    /// names, or each implementer of a [`HirCallTarget::TraitMethod`] slot. A
+    /// target whose bodies are not all known ([`HirCallTarget::Indirect`], a
+    /// trait slot with no whole set, …), or any one of them with no stable
+    /// verdict, keeps the guard. Stable callees leave the array alone but their
+    /// field stores are writes of this region, so the bound and the indices are
+    /// asked against them too.
     fn note_call(&mut self, c: &HirCallExpr) {
         if !runs_user_code(&c.target) {
             return;
         }
         let program = self.program;
-        let stored = program
-            .callee_of(&c.target)
-            .and_then(|callee| Some((callee, program.stable.stored_slots(callee)?)));
-        let Some((callee, slots)) = stored else {
+        let reached = program.callees_of(&c.target).and_then(|callees| {
+            callees
+                .into_iter()
+                .map(|callee| program.stable.stored_slots(callee))
+                .collect::<Option<Vec<_>>>()
+        });
+        let Some(reached) = reached else {
             self.note_relocator(CALL_MAY_MOVE_AN_ARRAY);
             return;
         };
-        self.facts.callees.push(callee);
-        for slot in slots {
+        for slot in reached.into_iter().flatten() {
             self.facts.mutated.record_slot(*slot);
         }
     }
 }
 
 impl HirVisit for BodyScan<'_> {
-    /// Enumerated for the same reason [`BodyScan::visit_expr`] is: a statement
-    /// left unclassified leaves `relocator` empty, and the loop is hoisted.
+    /// Read off [`HirStmtKind::side_effect`], exhaustive for the same reason
+    /// [`BodyScan::visit_expr`] is: a statement left unclassified leaves
+    /// `relocator` empty, and the loop is hoisted.
     ///
     /// This pass is scheduled after `drop_insertion`, so a loop body
     /// legitimately contains the cleanup family — and none of those statements
@@ -118,58 +118,27 @@ impl HirVisit for BodyScan<'_> {
     /// a release hands a block back to the allocator, so both are relocators
     /// that the expression walk alone would never see.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(decl) => {
-                self.facts.declared.insert(decl.local);
-            }
-
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            self.facts.declared.insert(decl.local);
+        }
+        match stmt.kind.side_effect() {
             // Runs a user destructor, or releases a block the allocator may
             // hand straight back to the next allocation.
-            HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::ReclaimSlot { .. } => {
-                self.note_relocator("a release or destructor in the body")
-            }
+            StmtSideEffect::Releases => self.note_relocator("a release or destructor in the body"),
 
-            // A base constructor, invoked with no `Call` node to classify.
-            HirStmtKind::SuperCall(_) => self.note_relocator("a constructor call in the body"),
+            StmtSideEffect::RunsBaseConstructor => {
+                self.note_relocator("a constructor call in the body")
+            }
 
             // A monitor is a synchronisation point: another thread that holds
             // it may reallocate a shared array between two iterations, and
             // the program is race-free by the lock, not by accident.
-            HirStmtKind::Synchronized(_) => self.note_relocator("a synchronized block in the body"),
+            StmtSideEffect::Synchronizes => self.note_relocator("a synchronized block in the body"),
 
-            // Everything else reaches an array only through the expressions the walk
-            // below visits: the control-flow statements, `Expression`, `Return`, `Throw`,
-            // `Block`, `Defer`, the bulk element writes, a nested item, and an unlowered one.
-            HirStmtKind::Expression(_)
-            | HirStmtKind::Return(_)
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => {}
+            // A bulk element write leaves the length and the buffer in place,
+            // and every other statement reaches an array only through the
+            // expressions the walk below visits.
+            StmtSideEffect::WritesElements { .. } | StmtSideEffect::ThroughItsExpressions => {}
         }
         walk_hir_stmt(self, stmt);
     }
@@ -286,7 +255,7 @@ mod tests {
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::stable_callees::StableCallees;
     use axle_common::Mutability;
-    use axle_hir::{HirVariableDecl, ParamId};
+    use axle_hir::{HirVariableDecl, ParamId, Stamped};
 
     fn no_pure_callees() -> ProgramFacts {
         ProgramFacts::default()
@@ -350,7 +319,7 @@ mod tests {
                 receiver: Box::new(array_local(0)),
                 idx: Box::new(local(1)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source,
                 bytes: AccessBytes::default(),
             }),
@@ -442,6 +411,79 @@ mod tests {
         );
     }
 
+    /// A trait call is judged off every body its slot can run: the loop keeps
+    /// its precheck only when all of them are stable, and files the slots of
+    /// all of them.
+    #[test]
+    fn test_scan_region_trait_call_is_judged_by_every_body_its_slot_reaches() {
+        const TRAIT: TypeId = TypeId::new(6);
+        const FIRST_BOX_CLASS: u32 = 100;
+        let slot = FieldSlot {
+            origin: TypeId::new(2),
+            index: 1,
+        };
+        let program_with = |stable: StableCallees, rows: Vec<Vec<u32>>| {
+            let mut hir = axle_hir::HirProgram::default();
+            for (class, shims) in rows.into_iter().enumerate() {
+                hir.trait_box_rows.push(axle_hir::TraitBoxRow {
+                    trait_id: TRAIT,
+                    value_ty: HirType::I32,
+                    box_class: TypeId::new(FIRST_BOX_CLASS + class as u32),
+                    shims: shims.into_iter().map(FunctionId::new).collect(),
+                });
+            }
+            ProgramFacts {
+                stable,
+                trait_rows: axle_hir_facts::call::trait_rows::TraitRows::of(&hir),
+                ..Default::default()
+            }
+        };
+        fn scanned(program: &ProgramFacts, method_index: u32) -> RegionFacts<'_> {
+            let mut call = plain_call(0);
+            if let HirExprKind::Call(c) = &mut call.kind {
+                c.target = HirCallTarget::TraitMethod {
+                    trait_id: TRAIT,
+                    method_index,
+                };
+            }
+            let mut body = body_indexing_by(HirLenSource::Header);
+            body.stmts
+                .push(HirStmt::new(HirStmtKind::Expression(call), Span::dummy()));
+            scan_region(&body, &[], program)
+        }
+
+        let all_stable = program_with(
+            StableCallees::storing([
+                (FunctionId::new(4), vec![slot]),
+                (FunctionId::new(5), vec![]),
+            ]),
+            vec![vec![4], vec![5]],
+        );
+        let facts = scanned(&all_stable, 0);
+        assert_eq!(facts.relocator, None);
+        assert!(facts.mutated.stores_to(slot));
+
+        let one_unstable = program_with(
+            StableCallees::storing_nothing([FunctionId::new(4)]),
+            vec![vec![4], vec![5]],
+        );
+        assert_eq!(
+            scanned(&one_unstable, 0).relocator,
+            Some(CALL_MAY_MOVE_AN_ARRAY),
+            "one implementer with no stable verdict keeps the guard"
+        );
+        assert_eq!(
+            scanned(&all_stable, 1).relocator,
+            Some(CALL_MAY_MOVE_AN_ARRAY),
+            "a slot a row lacks is not a whole set"
+        );
+        assert_eq!(
+            scanned(&program_with(StableCallees::default(), vec![]), 0).relocator,
+            Some(CALL_MAY_MOVE_AN_ARRAY),
+            "a trait nobody implements names no body"
+        );
+    }
+
     /// A stable callee that stores a field leaves the array alone, yet the
     /// store is a write of the region: a bound or an index reading that slot
     /// must see it, or the precheck would speak for a value the call moved.
@@ -462,7 +504,6 @@ mod tests {
         ));
         let facts = scan_region(&body, &[], &program);
         assert_eq!(facts.relocator, None);
-        assert_eq!(facts.callees, vec![FunctionId::new(4)]);
         assert!(facts.mutated.stores_to(slot));
         assert!(!facts.mutated.stores_to(FieldSlot {
             origin: TypeId::new(2),

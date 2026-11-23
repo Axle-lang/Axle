@@ -8,6 +8,8 @@
 //!
 //! Entry: `render(unit, fn_filter)` — all functions, or one by name.
 
+use std::fmt::Debug;
+
 use serde_json::{json, Value};
 
 use axle_hir::{HirFunction, HirFunctionKind};
@@ -60,7 +62,6 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         is_async,
         is_native,
         c_export,
-        may_throw,
         escapes,
         return_nullability,
         returns_owned_string,
@@ -81,6 +82,14 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         intrinsic,
         atomic_lowering,
         accessor,
+        receiver_retention,
+        result_alias,
+        unwind_owner,
+        failure_record,
+        call_convention,
+        writes_when_called,
+        trait_release_body,
+        return_pointer_claim,
         self_abi,
         visibility,
         is_template_body,
@@ -111,13 +120,13 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         reach,
     } = f;
 
-    json!({
+    let mut record = json!({
         "name": name,
         "kind": kind_tag(kind),
         "is_async": is_async,
         "is_native": is_native,
         "c_export": c_export,
-        "may_throw": may_throw,
+        "may_throw": f.may_throw(),
         "escapes": escapes_of(unit, escapes),
         "return_nullability": format!("{return_nullability:?}"),
         "returns_owned_string": returns_owned_string,
@@ -153,7 +162,24 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "throws": throws.iter().map(|t| pretty_type(types, t)).collect::<Vec<_>>(),
         "params": params.len(),
         "locals": locals.len(),
-    })
+    });
+    // Set after the literal: more keys would take `json!` past its recursion
+    // limit.
+    record["receiver_retention"] = debug_text(&receiver_retention);
+    record["result_alias"] = debug_text(&result_alias);
+    record["unwind_owner"] = debug_text(&unwind_owner);
+    record["failure_record"] = debug_text(&failure_record);
+    record["call_convention"] = debug_text(&call_convention);
+    record["writes_when_called"] = debug_text(&writes_when_called);
+    record["trait_release_body"] = debug_text(&trait_release_body);
+    record["return_pointer_claim"] = debug_text(&return_pointer_claim);
+    record
+}
+
+/// A value rendered by its `Debug` form, the spelling every enum-valued fact of
+/// the record carries.
+fn debug_text(value: &impl Debug) -> Value {
+    Value::String(format!("{value:?}"))
 }
 
 /// What the object-sharing analysis concluded about each class this program
@@ -170,6 +196,7 @@ fn class_records(unit: &Unit) -> Vec<Value> {
         .filter(|(_, _, facts)| facts.origin.layout_is_mutable_here())
         .map(|(id, def, facts)| {
             let because: Vec<Value> = hir
+                .ownership_proofs
                 .sharing_witnesses
                 .iter()
                 .filter(|w| w.class == *id)

@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // std/path::Path — backslash separators and drive (`X:`) prefixes are
 // parsed by the pure-name operations; output uses `/`.
 use std::io::path::Path;

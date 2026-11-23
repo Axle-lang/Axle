@@ -10,6 +10,7 @@ use axle_hir::{
     MethodId, NodeIdAllocator, TypeId,
 };
 
+use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use super::bound_invariance::bound_is_invariant;
@@ -18,7 +19,7 @@ use super::scan::{scan_region, RegionFacts};
 use super::sites::SiteEnv;
 use super::stable_callees::StableCallees;
 use super::verdict::loop_declined;
-use crate::hir_analyses::index_signedness::compute_nonneg_locals;
+use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
 /// Stamp loop bounds prechecks across every source body
 /// ([`axle_hir::HirFunction::is_source_body`]).
@@ -35,12 +36,12 @@ use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 /// codegen. So the stdlib collections DO get the elision — just on the instance,
 /// never the template.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut facts = ProgramFacts {
+    let facts = ProgramFacts {
+        stable: StableCallees::of(program),
         methods: program.method_functions().collect(),
         families: super::writes::ClassFamilies::of(program),
-        ..ProgramFacts::default()
+        trait_rows: TraitRows::of(program),
     };
-    StableCallees::derive(program, &mut facts);
     // `super::groups::hoist` splices cloned bounds, bases and receivers into the
     // prechecks; it re-stamps them from this allocator to keep node ids unique
     // program-wide (I-SEMA-5).
@@ -54,7 +55,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .collect();
         // Read off the whole body: a loop's induction is bound by its header,
         // outside the loop body a covered index sits in.
-        let nonneg = compute_nonneg_locals(&function.body);
+        let nonneg = proven_nonneg_locals(&function.body, NonnegPremise::ValuesOnly);
         let mut hoister = Hoister {
             ids: &mut ids,
             program: &facts,
@@ -78,6 +79,9 @@ pub(in crate::hir_analyses) struct ProgramFacts {
     pub(super) methods: HashMap<(TypeId, MethodId), FunctionId>,
     /// The class each field store is recorded against ([`writes`]).
     pub(super) families: super::writes::ClassFamilies,
+    /// The bodies a call through a trait-typed receiver can run, class rows and
+    /// coercion boxes alike.
+    pub(super) trait_rows: TraitRows,
 }
 
 impl ProgramFacts {
@@ -85,6 +89,23 @@ impl ProgramFacts {
     /// dispatches at run time or names no body.
     pub(super) fn callee_of(&self, target: &HirCallTarget) -> Option<FunctionId> {
         target.named_function(|class, method| self.methods.get(&(class, method)).copied())
+    }
+
+    /// Every body a call can run, or `None` when the set is not known to be
+    /// whole.
+    ///
+    /// A trait call reaches one body per implementer: the type arguments of the
+    /// application are ignored, which only widens the set. The set is closed
+    /// because the dispatch `switch` codegen emits is keyed on exactly these rows.
+    pub(super) fn callees_of(&self, target: &HirCallTarget) -> Option<Vec<FunctionId>> {
+        if let HirCallTarget::TraitMethod {
+            trait_id,
+            method_index,
+        } = target
+        {
+            return self.trait_rows.bodies(*trait_id, *method_index);
+        }
+        self.callee_of(target).map(|callee| vec![callee])
     }
 }
 

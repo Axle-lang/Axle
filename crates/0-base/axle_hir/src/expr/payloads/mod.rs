@@ -12,6 +12,7 @@ mod arena_finalizer;
 mod call;
 mod concurrency;
 mod control;
+mod handover;
 mod operators;
 #[cfg(test)]
 mod tests;
@@ -22,5 +23,6 @@ pub use alloc::*;
 pub use call::*;
 pub use concurrency::*;
 pub use control::*;
+pub use handover::*;
 pub use operators::*;
 pub use type_ops::*;

@@ -8,14 +8,14 @@ use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 
 /// Entry point — run the per-function two-pass analysis.
 ///
-/// The non-negative-local set is **stamped** on the function
-/// ([`axle_hir::HirFunction::nonneg_locals`]) as well as consumed here, so the
-/// relational passes read the field instead of re-walking each body.
+/// The non-negative-local set is also stamped on the function
+/// ([`axle_hir::HirFunction::nonneg_locals`]) for the introspection tools; the
+/// analyses read the fuller witness, `relational::proven_nonneg_locals`.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         let nonneg_set = nonneg::compute_nonneg_locals(&f.body);
         stamp::stamp_block(&mut f.body, &nonneg_set);
-        f.nonneg_locals = nonneg_set;
+        f.set_nonneg_locals(nonneg_set);
     }
 }
 

@@ -1,5 +1,7 @@
 //! Linkage and calling-convention stamping on the declarations codegen emits.
 
+use axle_hir::CallConvention;
+
 use super::*;
 
 /// With the `internal_linkage_default` knob on, every user fn
@@ -11,7 +13,10 @@ fn internal_linkage_default_keeps_main_external() {
 
     let mut hir = HirProgram::new();
     hir.push_function(trivial_int_return_fn("main", 0, false));
-    hir.push_function(trivial_int_return_fn("helper", 1, false));
+    // Stamped as sema's `call_convention` stamps an internal free function.
+    let mut helper = trivial_int_return_fn("helper", 1, false);
+    helper.set_call_convention(CallConvention::Fast);
+    hir.push_function(helper);
     hir.push_function(trivial_int_return_fn("native_shim", 2, true));
 
     let ir_default = Compiler::new("e4_default")
@@ -34,7 +39,7 @@ fn internal_linkage_default_keeps_main_external() {
     );
     assert!(
         ir.contains("define internal fastcc i32 @helper"),
-        "helper must be internal (and fastcc — an internal, non-address-taken free fn); got:\n{}",
+        "helper must be internal (and fastcc — its stamp, on an internal body); got:\n{}",
         ir
     );
     assert!(
@@ -44,10 +49,10 @@ fn internal_linkage_default_keeps_main_external() {
     );
 }
 
-/// `fastcc` is stamped on an internal, non-address-taken free function's
-/// `define` AND its direct `call` site, symmetrically; a function marked
-/// address-taken (standing in for a `trait_dispatch_rows` member, reached by
-/// trait dispatch with `ccc`) stays `ccc` on both sides. A decl↔call
+/// `fastcc` is stamped on the `define` AND the direct `call` site of a function
+/// sema granted [`CallConvention::Fast`], symmetrically; a function left on
+/// [`CallConvention::C`] (standing in for a `trait_dispatch_rows` member,
+/// reached by trait dispatch with `ccc`) stays `ccc` on both sides. A decl↔call
 /// convention mismatch would fail the `module.verify()` every emit entry point
 /// runs, so a clean emit is itself part of the assertion.
 ///
@@ -77,8 +82,9 @@ fn fastcc_is_stamped_symmetrically_as_codegen_emits_it() {
         )
     };
 
-    // id 0: leaf free helper — fastcc-eligible.
-    let helper = trivial_int_return_fn("helper", 0, false);
+    // id 0: leaf free helper — granted fastcc.
+    let mut helper = trivial_int_return_fn("helper", 0, false);
+    helper.set_call_convention(CallConvention::Fast);
     // id 1: a free function standing in for a trait vtable member.
     let worker = trivial_int_return_fn("worker", 1, false);
     // id 2: main calls worker as a statement, helper in the return — both
@@ -102,9 +108,8 @@ fn fastcc_is_stamped_symmetrically_as_codegen_emits_it() {
     hir.push_function(helper);
     hir.push_function(worker);
     hir.push_function(main);
-    // Simulate sema's `address_taken` stamp: `worker` sits in a vtable
-    // slot, so codegen keeps it `ccc`.
-    hir.address_taken.insert(FunctionId::new(1));
+    // `worker` sits in a vtable slot, so sema leaves it on the C convention:
+    // the default stamp.
 
     let ir = Compiler::new("fastcc_sym")
         .with_internal_linkage_default(DefaultLinkage::Internal)
@@ -127,6 +132,6 @@ fn fastcc_is_stamped_symmetrically_as_codegen_emits_it() {
     );
     assert!(
         !ir.contains("fastcc i32 @worker"),
-        "an address-taken function must not be fastcc anywhere; got:\n{ir}"
+        "a function left on the C convention must not be fastcc anywhere; got:\n{ir}"
     );
 }

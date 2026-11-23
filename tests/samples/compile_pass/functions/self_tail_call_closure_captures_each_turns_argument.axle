@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// A function whose tail call to itself becomes a loop rebinds its parameters
+// on every turn. A closure built in the body captures the parameter's value
+// on the turn that builds it, not the value the first call passed in.
+fn apply(f : () => i32) : i32 {
+    return f();
+}
+
+fn walk(n : i32, acc : i32) : i32 {
+    let seen : i32 = apply(() => n);
+    if (n == 0) { return acc + seen; }
+    return walk(n - 1, acc + seen);
+}
+
+fn main() : i32 {
+    return walk(3, 0) - 6;
+}

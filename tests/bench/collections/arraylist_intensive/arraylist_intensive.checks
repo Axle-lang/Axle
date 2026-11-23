@@ -1,0 +1,145 @@
+# bounds checks — 25 kept (14 in loops), 1 other guards, 13 proven, 18 waived
+## kept
+[loop 0] ArrayList<i64>.elementAt - read self.field#0[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(3) upper=false lower=false
+[loop 1] ArrayList<i64>.removeAt - store self.field#0[local#2] = local#1[local#3]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k8 shift=None off=0 bound=Key(3) upper=false lower=true
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 1] ArrayList<i64>.removeAt - read local#1[local#3]
+    length read from the header; index proven non-negative
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k9 shift=None off=0 bound=Key(4) upper=false lower=true
+[loop 0] ArrayList<i64>.pop - read self.field#0[local#0]
+    length read from the header; index sign unknown
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #0 idx=k2 shift=None off=0 bound=Key(4) upper=true lower=false
+[loop 1] ArrayList<i64>.indexOf - read self.field#0[local#0]
+    length read from the header; index proven non-negative
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: relational ObligationNeverPosed — nothing — the access never reached the domain; report it: #0 no lifted state at this access
+[loop 0] ArrayList<i64>.__swap - read self.field#0[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] ArrayList<i64>.__swap - read self.field#0[param#2]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k3 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] ArrayList<i64>.__partition - read self.field#0[local#0]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] ArrayList<i64>.__partition - read self.field#0[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k3 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] ArrayList<i64>.__partition - read self.field#0[param#2]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k6 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] ArrayList<i64>.__partition - read self.field#0[param#1]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k3 shift=None off=0 bound=Key(2) upper=false lower=true
+[loop 0] ArrayList<i64>.__partition - read self.field#0[param#2]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k6 shift=None off=0 bound=Key(2) upper=false lower=true
+[loop 0] ArrayList<i64>.__partition - read self.field#0[local#0]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #5 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=true
+[loop 0] ArrayList<i64>.__partition - read self.field#0[local#0]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #6 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=true
+[loop 2] ArrayList<i64>.__partition - read self.field#0[local#2]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #7 idx=k8 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 2] ArrayList<i64>.__partition - read self.field#0[local#3]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #8 idx=k9 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 1] ArrayList<i64>.__insertionSort - read self.field#0[local#0]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(4) upper=false lower=false
+[loop 2] ArrayList<i64>.__insertionSort - read self.field#0[local#2]
+    length read from the header; index sign unknown
+    no verdict filed for nodes 1932 (access), 1933 (receiver), 1935 (index)
+[loop 2] ArrayList<i64>.__insertionSort - store self.field#0[(local#2 + 1)] = self.field#0[local#2]
+    length read from the header; index sign unknown
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #1 idx=k5 shift=None off=1 bound=Key(4) upper=true lower=false
+[loop 2] ArrayList<i64>.__insertionSort - read self.field#0[local#2]
+    length read from the header; index sign unknown
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #2 idx=k5 shift=None off=0 bound=Key(4) upper=true lower=false
+[loop 1] ArrayList<i64>.__insertionSort - store self.field#0[(local#2 + 1)] = local#1
+    length read from the header; index sign unknown
+    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #3 idx=k5 shift=None off=1 bound=Key(4) upper=true lower=false
+[loop 1] ArrayList<i64>.__siftDown - read self.field#0[(param#1 + local#1)]
+    length read from the header; index sign unknown
+    no verdict filed for nodes 2130 (access), 2131 (receiver), 2133 (index)
+[loop 1] ArrayList<i64>.__siftDown - read self.field#0[((param#1 + local#1) + 1)]
+    length read from the header; index sign unknown
+    no verdict filed for nodes 2136 (access), 2137 (receiver), 2139 (index)
+[loop 1] ArrayList<i64>.__siftDown - read self.field#0[local#2]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k5 shift=None off=0 bound=Key(6) upper=false lower=false
+[loop 1] ArrayList<i64>.__siftDown - read self.field#0[(param#1 + local#1)]
+    length read from the header; index sign unknown
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k7 shift=Some(3) off=0 bound=Key(6) upper=false lower=false
+[loop 0] ArrayList<i64>.__growTo - realloc-copy new unzeroed i64[param#1]
+    the copy a realloc replaced, checked against both buffers
+## proven
+[loop 1] main - read local#3.field#0[local#10 as i64]
+    Waived by Lowering (AuthorWaived)
+[loop 1] main - read local#3.field#0[local#18 as i64]
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.elementAtChecked - read self.field#0[param#1]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] ArrayList<i64>.add - store self.field#0[self.field#1] = param#1
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] ArrayList<i64>.get - read self.field#0[param#1]
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.getOrDefault - read self.field#0[param#1]
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.getUnchecked - read self.field#0[param#1]
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.set - store self.field#0[param#1] = param#2
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.setUnchecked - store self.field#0[param#1] = param#2
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.replace - read self.field#0[param#1]
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.replace - store self.field#0[param#1] = param#2
+    Waived by Lowering (AuthorWaived)
+[loop 0] ArrayList<i64>.removeAt - read self.field#0[param#1]
+    Elided by Relational (RelationalUpperAndLower)
+[loop 0] ArrayList<i64>.__swap - store self.field#0[param#1] = self.field#0[param#2]
+    Elided by BoundsDom (DominatingGuard)
+[loop 0] ArrayList<i64>.__swap - store self.field#0[param#2] = local#0
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] ArrayList<i64>.__radixSort - read self.field#0[local#3]
+    Waived by Lowering (AuthorWaived)
+[loop 2] ArrayList<i64>.__radixSort - read self.field#0[local#12]
+    Waived by Lowering (AuthorWaived)
+[loop 2] ArrayList<i64>.__radixSort - store local#10[local#13] += 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - read local#6[local#14]
+    Waived by Lowering (AuthorWaived)
+[loop 2] ArrayList<i64>.__radixSort - store local#10[local#15] += 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - read local#10[local#17]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - store local#10[local#17] = local#16
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - read self.field#0[local#19]
+    Waived by Lowering (AuthorWaived)
+[loop 2] ArrayList<i64>.__radixSort - read local#10[local#21]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - store local#10[local#21] = (local#22 + 1)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - store local#6[local#22] = local#20
+    Waived by Lowering (AuthorWaived)
+[loop 2] ArrayList<i64>.__radixSort - read local#6[local#23]
+    Waived by Lowering (AuthorWaived)
+[loop 2] ArrayList<i64>.__radixSort - read local#10[local#25]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - store local#10[local#25] = (local#26 + 1)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] ArrayList<i64>.__radixSort - store self.field#0[local#26] = local#24
+    Waived by Lowering (AuthorWaived)
+[loop 1] ArrayList<i64>.__radixSort - store self.field#0[local#27] = local#6[local#27]
+    Waived by Lowering (AuthorWaived)
+[loop 1] ArrayList<i64>.__radixSort - read local#6[local#27]
+    Waived by Lowering (AuthorWaived)

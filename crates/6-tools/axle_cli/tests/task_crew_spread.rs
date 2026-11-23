@@ -18,7 +18,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process;
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
@@ -67,10 +66,7 @@ fn sample(name: &str) -> (String, PathBuf) {
 fn scratch_path(stem: &str) -> PathBuf {
     let dir = env::temp_dir().join("axle_task_crew_spread");
     let _ = fs::create_dir_all(&dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nonce = scratch::unique_nonce();
     dir.join(format!("{stem}_{}_{}.exe", process::id(), nonce))
 }
 

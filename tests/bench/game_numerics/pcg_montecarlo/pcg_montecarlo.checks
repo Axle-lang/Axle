@@ -1,0 +1,17 @@
+# bounds checks — 0 kept (0 in loops), 0 other guards, 7 proven, 0 waived
+## kept
+## proven
+[loop 1] main pcg_montecarlo.axle:63 store hist[bucket] = hist[bucket] + 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main pcg_montecarlo.axle:68 read hist[0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main pcg_montecarlo.axle:68 read hist[1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main pcg_montecarlo.axle:68 read hist[2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main pcg_montecarlo.axle:68 read hist[3]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main pcg_montecarlo.axle:68 read hist[4]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main pcg_montecarlo.axle:68 read hist[5]
+    Elided by Range (StaticRangeBelowLength)

@@ -79,6 +79,53 @@ impl HirProgram {
         self.types.get(id.0 as usize).map(|(_, def)| def)
     }
 
+    /// Install a reserved class's or exception's inheritance clause ahead of the
+    /// rest of its definition.
+    ///
+    /// The subtype relation (`class_implements`, the base chain) reads `base` and
+    /// `traits` off the type table while bodies are still being lowered, so a
+    /// declaration lowered above the class would otherwise see a class that
+    /// implements nothing and refuse a valid coercion. Only those two fields are
+    /// written; the slot stays a reservation until [`Self::set_type`]. A slot that
+    /// is not a reserved class or exception is left untouched, and the answer
+    /// says so: a clause that lands nowhere leaves the subtype relation short.
+    #[must_use]
+    pub fn set_reserved_inheritance(
+        &mut self,
+        id: TypeId,
+        base: Option<TypeId>,
+        traits: Vec<TypeId>,
+    ) -> ClauseInstalled {
+        if !self.reserved_types.contains(&id) {
+            return ClauseInstalled::No;
+        }
+        match self.types.get_mut(id.0 as usize).map(|(_, def)| def) {
+            Some(
+                HirTypeDef::Class {
+                    base: slot_base,
+                    traits: slot_traits,
+                    ..
+                }
+                | HirTypeDef::Exception {
+                    base: slot_base,
+                    traits: slot_traits,
+                    ..
+                },
+            ) => {
+                *slot_base = base;
+                *slot_traits = traits;
+                ClauseInstalled::Yes
+            }
+            Some(
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Trait { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. },
+            )
+            | None => ClauseInstalled::No,
+        }
+    }
+
     /// Overwrite the type definition at `id`, preserving the id — the type
     /// counterpart of [`Self::set_function`]. This is what ends a reservation:
     /// afterwards [`Self::resolved_def`] hands the definition out.
@@ -132,4 +179,14 @@ impl HirProgram {
         self.strings.push(s);
         id
     }
+}
+
+/// Whether [`HirProgram::set_reserved_inheritance`] wrote the clause onto its
+/// slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClauseInstalled {
+    /// The slot was a reserved class or exception and now carries the clause.
+    Yes,
+    /// The slot was not a reservation of a class or an exception.
+    No,
 }

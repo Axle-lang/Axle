@@ -16,7 +16,9 @@ use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::handles::stores::AroundStatement;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{
+    CleanupEntry, ExitPaths, ScopeSerial,
+};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
 
 impl Walker<'_> {
@@ -89,6 +91,7 @@ impl Walker<'_> {
     /// `defer b.close()` written under `let b` runs while `b` is still
     /// whole. Codegen sees no `Defer` statement at all.
     fn register_defer(&mut self, body: HirStmt) {
+        let body = self.lower_deferred_drops(body);
         if self
             .exits
             .register(CleanupEntry::Defer(Box::new(body)))
@@ -120,7 +123,22 @@ impl Walker<'_> {
     /// store that hands an abandoned buffer to a local declared elsewhere — the
     /// release is owed when *that* local's block exits, and nowhere else.
     pub(in super::super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
-        let entry = CleanupEntry::Release(local);
+        self.register_release_in(local, serial, ExitPaths::EveryExit);
+    }
+
+    /// [`Self::register_cleanup_in`] for a release that runs only at the exits
+    /// `paths` names.
+    pub(in super::super) fn register_release_in(
+        &mut self,
+        local: LocalId,
+        serial: ScopeSerial,
+        paths: ExitPaths,
+    ) {
+        let entry = match paths {
+            ExitPaths::EveryExit => CleanupEntry::Release(local),
+            ExitPaths::NormalExitsOnly => CleanupEntry::ReleaseAfterTasks(local),
+            ExitPaths::RaisingExitsOnly => CleanupEntry::ReleaseOnRaise(local),
+        };
         if self.exits.register_in(serial, entry).is_err() {
             self.report_drift();
         }
@@ -138,7 +156,11 @@ impl Walker<'_> {
     pub(in super::super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
-            HirStmtKind::VariableDecl(decl) => self.handle_variable_decl(decl, span, out),
+            HirStmtKind::VariableDecl(decl) => {
+                let flag = self.flag_intent(&decl);
+                self.handle_variable_decl(decl, span, flag, out);
+                self.settle_drop_flag(flag, span, out);
+            }
             HirStmtKind::Return(expr) => self.handle_return(expr, span, out),
             HirStmtKind::Throw(throw) => self.handle_throw(throw, span, out),
             HirStmtKind::While(mut s) => {
@@ -169,9 +191,14 @@ impl Walker<'_> {
                     self.reaching_value_blocks(|walker| {
                         visitor::rewrite_value_blocks_in_stmt(walker, &mut init);
                     });
-                    let mut scratch = Vec::with_capacity(1);
+                    let mut scratch = Vec::new();
                     self.handle_stmt(init, &mut scratch);
-                    s.init = scratch.into_iter().next().map(Box::new);
+                    let mut produced = scratch.into_iter();
+                    s.init = produced.next().map(Box::new);
+                    // What follows the binding is its drop flag's declaration:
+                    // the header has no block to hold it, and the flag must
+                    // exist before the loop for every exit to read it.
+                    out.extend(produced);
                 }
                 // The condition and update expressions run each iteration
                 // with the owned locals live; a throwing call in either needs
@@ -183,6 +210,7 @@ impl Walker<'_> {
                     self.stamp_throwing_calls(update, span);
                 }
                 self.walk_loop_body(&mut s.body);
+                self.reach_update_blocks(&mut s.update);
                 out.push(HirStmt::new(HirStmtKind::ForLoop(s), span));
             }
             HirStmtKind::ForOf(mut s) => {
@@ -198,15 +226,18 @@ impl Walker<'_> {
             // ownership is unchanged.
             HirStmtKind::Defer(body) => self.register_defer(*body),
             HirStmtKind::Break => {
+                self.mark_hand_releases_jumped();
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Break, span));
             }
             HirStmtKind::Free(ptr) => self.free_stmt(ptr, span, out),
             HirStmtKind::Continue => {
+                self.mark_hand_releases_jumped();
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
             HirStmtKind::TryCatch(mut tc) => {
+                self.settle_finally_drops(&tc, span, out);
                 self.rewrite_try_catch(&mut tc);
                 out.push(HirStmt::new(HirStmtKind::TryCatch(tc), span));
             }
@@ -239,9 +270,17 @@ impl Walker<'_> {
                 // store has run, so the value it is replaced by reads a live
                 // buffer and a raise inside it leaves the field untouched.
                 let mut displaced_field_release = None;
+                let mut carried_flag_write = None;
                 let mut displaced_local_release = Vec::new();
                 let around = match &mut other {
                     HirStmtKind::Expression(e) => {
+                        // A flagged name is marked handed on ahead of the call,
+                        // so every edge that leaves the call reads the mark.
+                        out.extend(self.flag_moves_before(e, span));
+                        // A name this statement hands to a callee stops holding
+                        // its release before the unwind snapshot is taken, so a
+                        // raise in the call never releases what the callee took.
+                        self.note_own_moves(e);
                         // The store may be a value-less buffer's acquisition:
                         // file its release before the unwind snapshot, so the
                         // edge sees the slot it would release.
@@ -249,8 +288,13 @@ impl Walker<'_> {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
+                        self.flagged_store(e, span, out);
+                        self.rearm_after_hand_release(e);
+                        self.rearm_caller_owned_store(e);
                         displaced_local_release = mem::take(&mut self.store_epilogue);
                         displaced_field_release = self.handle_field_store(e, out);
+                        carried_flag_write = self.carried_flag_after_store(e, span);
+                        self.file_written_field_release(e);
                         self.reclaim_element_store(e, span, out);
                         self.around_hand_over(e, span)
                     }
@@ -267,6 +311,7 @@ impl Walker<'_> {
                 visitor::walk_stmt_rewrite(self, HirStmt::new(other, span), out);
                 out.extend(displaced_local_release);
                 out.extend(displaced_field_release);
+                out.extend(carried_flag_write);
                 out.extend(around.after);
             }
         }

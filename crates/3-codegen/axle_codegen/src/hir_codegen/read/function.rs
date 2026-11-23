@@ -6,9 +6,10 @@
 
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout,
-    FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint,
-    InlineRequest, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
+    ClosureEnvLayout, FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind,
+    HirParameter, HirType, InlineHint, InlineRequest, IntrinsicLowering, ReturnPointerClaim,
+    SelfAbiKind, TraitReleaseBody, TypeId,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -29,30 +30,14 @@ use crate::hir_codegen::ProgramCodegen;
 /// links it computes. Shaping a signature there would ship a definition whose
 /// caller declares another one, so a blob never tags anything.
 ///
-/// The rest names the edges that keep a signature out of the transport's
-/// reach: a native symbol the linker resolves, an `extern "C"` export
-/// something outside calls, the entry point the C runtime calls, a coroutine
-/// machine the reactor drives, a constructor the allocation path calls, a
-/// destructor the runtime invokes through a function pointer, and any function
-/// whose address is taken — a dispatch row, a spawn target, a first-class
-/// value. Each has a caller holding no failure record to hand over.
+/// The edges that keep a signature out of the transport's reach are sema's
+/// verdict, `HirFunction::failure_record`; the linkage is the one input that is
+/// a property of the build, so it is asked here beside it.
 pub(in crate::hir_codegen) fn takes_failure_slot(
     cg: &ProgramCodegen<'_, '_>,
     f: &HirFunction,
 ) -> bool {
-    call_conv::has_internal_linkage(cg, f)
-        && !f.escapes.is_empty()
-        && !is_native(f)
-        && !c_export(f)
-        && !f.is_program_entry()
-        && !f.is_async
-        && f.async_frame.is_none()
-        && f.closure_env.is_none()
-        && !matches!(
-            f.kind,
-            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. }
-        )
-        && !cg.hir.address_taken.contains(&f.id)
+    call_conv::has_internal_linkage(cg, f) && f.failure_record == FailureRecord::Admitted
 }
 
 /// The failure axis `f`'s signature carries.
@@ -226,10 +211,14 @@ pub(in crate::hir_codegen) fn closure_env(f: &HirFunction) -> Option<&ClosureEnv
     f.closure_env.as_ref()
 }
 
-/// Whether a `return` in this function may claim `nonnull` on the returned
-/// pointer.
-pub(in crate::hir_codegen) fn return_nullability(f: &HirFunction) -> PointerNullability {
-    f.return_nullability
+/// Whether the declaration may state `nonnull` and `noundef` on the returned
+/// pointer — the verdict sema concluded from the frame's nullness proof, the
+/// effective return type and the exception set.
+pub(in crate::hir_codegen) fn return_claims_nonnull(f: &HirFunction) -> bool {
+    match f.return_pointer_claim {
+        ReturnPointerClaim::NonNull => true,
+        ReturnPointerClaim::Unclaimed => false,
+    }
 }
 
 /// Whether the returned value is provably a fresh allocation nothing else
@@ -238,10 +227,13 @@ pub(in crate::hir_codegen) fn returns_fresh_alloc(f: &HirFunction) -> bool {
     *f.returns_fresh_alloc
 }
 
-/// Whether the function's own body may propagate an exception to its caller —
-/// the per-node mirror of [`may_throw`]'s id-keyed set.
-pub(in crate::hir_codegen) fn body_may_throw(f: &HirFunction) -> bool {
-    f.may_throw
+/// Whether the function is the shared release of a trait's objects, whose
+/// `DropTraitObject` is the dispatch itself rather than a site that calls it.
+pub(in crate::hir_codegen) fn is_trait_release_dispatcher(f: &HirFunction) -> bool {
+    match f.trait_release_body {
+        TraitReleaseBody::Dispatcher => true,
+        TraitReleaseBody::Ordinary => false,
+    }
 }
 
 /// Whether the function's body can reach an arena allocation, so codegen emits
@@ -273,11 +265,12 @@ pub(in crate::hir_codegen) fn is_cold(cg: &ProgramCodegen<'_, '_>, id: FunctionI
     cg.hir.cold_functions.contains(&id)
 }
 
-/// Whether the function's address is taken anywhere in the program. Gates the
-/// `fastcc` calling convention, which is only sound when every call site is a
-/// direct call the declaration and the site agree on.
-pub(in crate::hir_codegen) fn address_taken(cg: &ProgramCodegen<'_, '_>, id: FunctionId) -> bool {
-    cg.hir.address_taken.contains(&id)
+/// The calling convention sema granted the function (stamped by
+/// `hir_analyses::abi::call_convention`). The declaration and every direct call read
+/// this one answer, so a disagreement is not a diagnostic but undefined
+/// behaviour; `fastcc` also needs the internal linkage the build decides.
+pub(in crate::hir_codegen) fn call_convention(f: &HirFunction) -> CallConvention {
+    f.call_convention
 }
 
 /// Borrow the definition of `id`, or `None` for an id the program does not

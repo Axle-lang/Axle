@@ -1,7 +1,7 @@
 //! Recursive walker — drives the lattice through statements and
 //! expressions. Branch joins (`if` / `Ternary`) clone
 //! the state per arm and `meet` the results; a loop is iterated as the cycle
-//! it is (header test, body, latch) to a fixpoint with a hard cap of 8 turns;
+//! it is (header test, body, latch) to a fixpoint within a turn bound argued from the loop's size;
 //! a handler is entered from the join of its `try`'s raising sites.
 //!
 //! Split across siblings so each visitor stays under a single
@@ -18,7 +18,9 @@ mod branches;
 mod expr;
 mod stmt;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId};
+
+use axle_sema_kernel::dataflow::handler_entry::HandlerLattice;
 
 use super::state::State;
 use super::tracker::Tracker;
@@ -48,7 +50,7 @@ pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut Stat
 /// match forces handling the walk, but cannot force the forget tail.
 pub(crate) fn walk_scoped_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
     walk_block(t, block, state);
-    let mut locals: Vec<u32> = Vec::new();
+    let mut locals: Vec<LocalId> = Vec::new();
     branches::collect_block_locals(block, &mut locals);
     t.leave_scope(state, &locals);
 }
@@ -63,7 +65,7 @@ pub(crate) fn walk_scoped_block(t: &mut Tracker<'_>, block: &HirBlock, state: &m
 pub(crate) fn walk_branch_body(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     expr::walk_expr(t, expr, state);
     if let HirExprKind::Block(b) = &expr.kind {
-        let mut locals: Vec<u32> = Vec::new();
+        let mut locals: Vec<LocalId> = Vec::new();
         branches::collect_block_locals(b, &mut locals);
         t.leave_scope(state, &locals);
     }
@@ -90,7 +92,7 @@ pub(crate) fn walk_protected_block(
     t.open_raise_scope();
     walk_scoped_block(t, block, state);
     let mut raises = t.close_raise_scope();
-    let mut locals: Vec<u32> = Vec::new();
+    let mut locals: Vec<LocalId> = Vec::new();
     branches::collect_block_locals(block, &mut locals);
     for raise in &mut raises {
         raise.forget_local_keys(&locals);
@@ -104,7 +106,7 @@ pub(crate) fn walk_protected_block(
 /// (`match`, `match-type`, `try`/`catch`) collapses through the same
 /// `meet` reduction rather than re-spelling the accumulator by hand.
 pub(crate) fn meet_all(branches: impl IntoIterator<Item = State>) -> Option<State> {
-    branches.into_iter().reduce(|acc, s| acc.meet(&s))
+    State::merge(branches.into_iter().collect())
 }
 
 /// Walk a popped deferred frame LIFO. Each deferred body gets its

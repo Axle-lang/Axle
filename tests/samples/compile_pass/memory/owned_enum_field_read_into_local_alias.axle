@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A whole-enum read of the field into a local, for an object payload and a
+// string payload: each copy is read in place by a `match`, so it is a view the
+// holder outlives and the destructor still releases both fields, once.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+enum Label { Plain, Text(string) }
+
+class Holder {
+    pub slot : Slot;
+    pub label : Label;
+    constructor() {
+        self.slot = Slot::Full(new Node(5));
+        self.label = Label::Text("t" + 5.toString());
+    }
+}
+
+fn make() : Holder {
+    let h : Holder = new Holder();
+    return h;
+}
+
+fn main() : i32 {
+    let h : Holder = make();
+    let s : Slot = h.slot;
+    let l : Label = h.label;
+    let a : i32 = match s { Slot::Full(n) => n.v, Slot::Empty => 100 };
+    let b : i32 = match l { Label::Text(t) => t.length, Label::Plain => 100 };
+    return a + b - 7;
+}

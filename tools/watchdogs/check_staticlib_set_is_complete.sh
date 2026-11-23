@@ -29,6 +29,8 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
+# `.claude/worktrees/` holds agent checkouts of the whole repository, fixtures
+# included; both scans prune it so the gate reads this tree only.
 GATE="check_staticlib_set_is_complete"
 SSOT="crates/0-base/axle_common/src/abi/libraries.rs"
 
@@ -92,7 +94,7 @@ while IFS= read -r rel; do
             violations+="    ${rel}:${lineno}: ${line}"$'\n'
         fi
     done < <(grep -nE 'cargo([[:space:]]+\+[^[:space:]]+)?([[:space:]]+xwin)?[[:space:]]+build([[:space:]]|$)' "$ROOT/$rel" 2>/dev/null)
-done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name '*.md' -o -name 'Cargo.toml' \) -type f -printf '%P\n')
+done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' -o -path './.claude/worktrees' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name '*.md' -o -name 'Cargo.toml' \) -type f -printf '%P\n')
 
 # Drop the comment forms the scanned manifests use: `#` for TOML/YAML and
 # `<!-- … -->` for WiX. Line-based, so a block comment's opening and closing
@@ -142,7 +144,7 @@ while IFS= read -r rel; do
     if [ "$named" -ge 2 ] && [ "$named" -lt "${#STEMS[@]}" ]; then
         copy_violations+="    ${rel}: ships ${named} of ${#STEMS[@]} archives, missing:${missing}"$'\n'
     fi
-done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' -o -path './tools/watchdogs/fixtures' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name 'Cargo.toml' -o -name '*.wxs' -o -name '*.wxs.in' \) -type f -printf '%P\n')
+done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' -o -path './.claude/worktrees' -o -path './tools/watchdogs/fixtures' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name 'Cargo.toml' -o -name '*.wxs' -o -name '*.wxs.in' \) -type f -printf '%P\n')
 
 if [ -n "$copy_violations" ]; then
     echo "${GATE}: FAIL — a job publishes the Axle archives and leaves one out"

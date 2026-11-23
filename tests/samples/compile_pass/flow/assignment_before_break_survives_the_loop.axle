@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A loop is left only through the ways out it has. A `while (true)` has no
+// failing test, so every exit is a `break`, and each one here follows the
+// assignment. A `do … while` body runs before its test, so the test's exit and
+// the `break` both follow it too. A local assigned on each of them is assigned
+// after the loop.
+
+fn first_positive(xs : i64[]) : i64 {
+    let mut found : i64;
+    let mut i : i64 = 0;
+    while (true) {
+        if (xs[i] > 0) {
+            found = xs[i];
+            break;
+        }
+        i = i + 1;
+    }
+    return found;
+}
+
+fn last_before_three(n : i64) : i64 {
+    let mut last : i64;
+    let mut i : i64 = 0;
+    do {
+        last = i;
+        if (i == 3) {
+            break;
+        }
+        i = i + 1;
+    } while (i < n);
+    return last;
+}
+
+fn main() : i32 {
+    let xs : i64[] = [0, 0, 7];
+    if (first_positive(xs) != 7) { return 1; }
+    if (last_before_three(5) != 3) { return 2; }
+    if (last_before_three(2) != 1) { return 3; }
+    return 0;
+}

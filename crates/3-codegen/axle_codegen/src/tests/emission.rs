@@ -55,10 +55,10 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
 /// through the inliner, so the attribute is observable.
 #[test]
 fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, ReturnPointerClaim};
 
     let sp = Span::dummy();
-    let make = HirFunction {
+    let mut make = HirFunction {
         name: "make".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
         returns_fresh_alloc: Stamped::conservative(true),
@@ -66,6 +66,7 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
         span: sp,
         ..Default::default()
     };
+    make.set_return_pointer_claim(ReturnPointerClaim::NonNull);
     let mut hir = HirProgram::new();
     hir.push_function(make);
 
@@ -92,8 +93,10 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
 /// alias the caller's storage, so a `noalias` there would miscompile.
 #[test]
 fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
+    use axle_hir::ReturnPointerClaim;
+
     let sp = Span::dummy();
-    let identity = HirFunction {
+    let mut identity = HirFunction {
         name: "identity".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
         returns_fresh_alloc: Stamped::conservative(false),
@@ -101,6 +104,7 @@ fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
         span: sp,
         ..Default::default()
     };
+    identity.set_return_pointer_claim(ReturnPointerClaim::NonNull);
     let mut hir = HirProgram::new();
     hir.push_function(identity);
 
@@ -243,6 +247,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }],
         return_type: HirType::I32,
         body: HirBlock::new(

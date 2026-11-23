@@ -5,13 +5,16 @@
 //! the pass builds its walker from one through [`Walker::for_function`] — the
 //! construction the pass itself uses. A second copy of it would be a second
 //! model of the pass's state, and it drifts the way any duplicated fact does.
+//!
+//! A test over a real front-end program reads the tables the pass computes for
+//! it, through [`with_program_tables`], rather than assembling them by hand.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirType, HirTypeDef,
-    LocalId, NodeIdAllocator, TypeId, UnwindCleanups,
+    naming, FunctionId, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirType,
+    HirTypeDef, LocalId, NodeIdAllocator, TypeId, UnwindCleanups,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
@@ -22,6 +25,7 @@ use super::elements::owned_array_producers::OwnedArrayProducers;
 use super::fields::field_plan::FieldPlan;
 use super::program::callee_returns::TraitDispatch;
 use super::program::closure_env::ClosureEnvDrop;
+use super::program::program_facts::ProgramFacts;
 use super::program::program_tables::ProgramTables;
 use super::program::returns_fresh::ReturnedStorage;
 use super::unwind::unwind_reach::Raised;
@@ -54,7 +58,7 @@ pub(super) struct Fixture {
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     handle_teardowns: HashMap<TypeId, FunctionId>,
     native_fns: HashSet<u32>,
-    opaque_returns: HashSet<u32>,
+    unminted_returns: HashSet<u32>,
     raw_index_fns: HashSet<u32>,
     /// What each function declares it throws, indexed by function id.
     pub(super) declared_throws: Vec<Raised>,
@@ -86,7 +90,7 @@ impl Fixture {
             returns_owned_closure: Vec::new(),
             handle_teardowns: HashMap::new(),
             native_fns: HashSet::new(),
-            opaque_returns: HashSet::new(),
+            unminted_returns: HashSet::new(),
             raw_index_fns: HashSet::new(),
             declared_throws: Vec::new(),
             types: Vec::new(),
@@ -132,7 +136,7 @@ impl Fixture {
             raw_index_fns: &self.raw_index_fns,
             declared_throws: &self.declared_throws,
             types: &self.types,
-            opaque_returns: &self.opaque_returns,
+            unminted_returns: &self.unminted_returns,
             handle_teardowns: &self.handle_teardowns,
             results: ResultProofs {
                 ownership: &self.facts,
@@ -150,6 +154,32 @@ impl Fixture {
             },
         )
     }
+}
+
+/// Lend `body` the [`ProgramTables`] the pass computes for `program`, built by
+/// [`ProgramFacts::of`] as the driver builds them.
+pub(super) fn with_program_tables<R>(
+    program: &HirProgram,
+    body: impl FnOnce(ProgramTables<'_>) -> R,
+) -> R {
+    let facts = ProgramFacts::of(program);
+    body(facts.tables(&program.types, &program.stdlib_handle_teardowns))
+}
+
+/// The locals of `f` the pass gave a drop flag, by the names the author wrote,
+/// in the function's own order.
+///
+/// The flag planner reads a body as it enters the pass, and a test only holds
+/// the body the pass left: a mark wraps the operand of the door it guards, and
+/// a deferred body is copied onto the exits. The flag the pass declared is what
+/// the plan decided, read off the output.
+pub(super) fn flagged_names(f: &HirFunction) -> Vec<String> {
+    let declared: HashSet<&str> = f.locals.iter().map(|local| local.name.as_str()).collect();
+    f.locals
+        .iter()
+        .filter(|local| declared.contains(naming::moved_flag_temp(local.id).as_str()))
+        .map(|local| local.name.clone())
+        .collect()
 }
 
 /// Hand `body` a bare walker and return the diagnostics it recorded.

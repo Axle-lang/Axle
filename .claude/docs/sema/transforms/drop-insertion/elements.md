@@ -22,12 +22,29 @@ storage obtained at that literal. A `T[N]` laid out in the frame is asked the sa
 proof; it has no buffer and no length header, so its release is one `StackDtor`
 per slot, on that slot's address (`walk/inline_elements.rs`).
 
+A slot of a local **`T[][]`** holds a buffer, and owes the same release once the
+binding is proven the one route to it (`ArrayElementCleanup::FreeBuffer`, under
+`ElementOwnership::buffers`): the teardown frees each non-null inner buffer, and an
+overwriting store frees the one it displaces. A fresh `new U[n]` is the unique owner
+a slot takes; the inner buffer's own slots are judged with no evidence, so a
+`Shared<V>[][]` keeps no walk. A class field or an enum payload never grants the
+evidence: a `drop()` may free its rows by hand.
+
 The uses that leave a buffer the only route to its elements are an allowlist, and everything else refuses:
 a statement-position store of a unique owner, `arr.length`, a field read or written through a slot
-(`arr[i].f`, `arr[i].f = v`), an element lent to a parameter proven to keep nothing, and — for a buffer whose slots
-hold values — the whole buffer lent to one (`OwnershipFacts::slots_hold_values`). The stricter reclaim proof clears
-the same lend, a scalar read through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`), and a store
-at an index that is arithmetic over names and literals.
+(`arr[i].f`, `arr[i].f = v`), a scalar read or written through the buffer a `T[][]` slot holds (`arr[i][j]`,
+`arr[i].length`, `arr[i][j] = v`), an element lent to a parameter proven to keep nothing, and — for a buffer whose
+slots hold values — the whole buffer lent to one (`OwnershipFacts::slots_hold_values`). The stricter reclaim proof
+clears the same lend, a scalar read or written through a buffer an element holds (`arr[i].buf[k]`,
+`arr[i].buf.length`, or the slot's own buffer `arr[i][k]`, `arr[i][k] = v`), and a store at an index that is
+arithmetic over names and literals.
+
+The lend is decided in one place, `CalleeReturns::lends_buffer_of` (`program/callee_returns.rs`): the buffer's
+slots hold values and the callee keeps nothing. Each walk only asks whether the argument is one of *its*
+candidates (a `LocalId` for the teardown walk, a `Place` for the reclaim walk), so the two proofs cannot
+conclude differently about the same array. The walks share no other row table: the reclaim walk is keyed by
+`Place` and refuses more (a second name, a storage-naming projection), so what they share is the lend and the list
+of HIR kinds neither has a row for (`elements/unrowed_kinds.rs`).
 
 What makes a buffer whose slots owe that walk is a fact about the **binding**,
 and it is asked wherever the binding receives its value:
@@ -89,7 +106,11 @@ walk and leaks what a store overwrites — never a second release.
 
 "Aliasing" is asked in one place. `program/callee_returns.rs` answers what a call
 hands the caller, and a store, a return path and the ledger's acquisition all
-read it there:
+read it there. The passes before the walks — `synth_dtor`, `object_sharing`,
+`result_alias` — reach it through `hir_analyses::memory::ProgramCallees`, solved by
+`solved_returns` without the taken-element refinement: proving less, never more,
+which the file's *Which way the early table errs* section states and `drop_insertion`
+checks.
 
 - a `Function` / `Method` target resolves to one body and takes that body's
   verdict;
@@ -149,16 +170,110 @@ allowlist.
 | Element read outside a cleared position | disqualifies | the object goes somewhere the walk cannot follow; the alias `k` gets the same verdict |
 | `arr.length` | cleared | reads the header, never a slot |
 | `arr[i].f`, `k.f`, `arr[i].f = v` | cleared | the object stays in its slot and one field is read or written; an owned field value belongs to the object, released by its destructor when the per-slot walk runs it |
+| `arr[i][j]`, `arr[i].length`, `arr[i][j] = v` (and `+=`) of a `T[][]`, the scalar unable to carry storage | cleared | the inner buffer's address is used and dropped inside the expression, so the slot keeps its one name (`elements/elem_disqualifier/through_slot.rs`); an object read out of an inner buffer, or written into one, disqualifies |
 | Argument `arr[i]` to a non-retaining parameter | cleared | the callee borrows the object for the call; without this row `arr[i].play()` and `println(arr[i].name)` would disqualify every real program, a method receiver being argument 0 |
 | Compound store `arr[i] += x` | disqualifies | reads the old slot before storing, an element read in an unexamined position |
+| Statement-position `arr = <buffer acquired here>` on a candidate not filled by a store | cleared | every value the name holds is judged by the same rows, and the displaced one is released at the store with its slots; refused afterwards if any `let k = arr[i]` names one of its objects, which would outlive that mid-scope release |
 | Rebinding the array or an alias (lvalue `Local`) | disqualifies | the name stands for storage the walk never examined; asked on the lvalue so every present and future assignment spelling is covered |
 | Hand `drop arr` | cleared | it is the teardown itself and withholds the scope-exit release, so the walk it lowers to is the only one that visits the slots |
 | Hand `drop arr[i]` | cleared | it empties its slot, so the array's own walk finds nothing there and still visits the siblings |
+| Bare candidate handed to an asked `own` parameter, under `OwnArgs::HandOver` | cleared | the call is the end of the caller's story; the question is what the caller gave up |
+| `let k = arr[i]`, under `OwnArgs::HandOver` | disqualifies | the second name outlives the hand-over, and the callee releases the object it names |
+| `return arr[i]` at a stable object slot (`HirIndexExpr::names_a_stable_slot`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
+| `let b = arr`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
+
+## An `own` array parameter
+
+A parameter is not acquired by the scope, so the candidate rule refuses it: only
+the callers know whether the objects in its slots have another name. The answer
+is split in two, and both halves must hold before the callee's teardown walks the
+slots.
+
+```
+ callers                                   callee
+ ┌────────────────────────────┐            ┌─────────────────────────────┐
+ │ elements/unique_array_params│  stamp    │ elements/param_elements      │
+ │ every site hands a sole    ├──────────►│ the body keeps the objects   │
+ │ owner (kernel handover)    │ caller_    │ alone (the rows above)       │
+ └────────────────────────────┘ elements   └──────────────┬──────────────┘
+                                                          ▼
+                                    entry binding joins sole_object_owners
+```
+
+1. **The callers.** `UniqueArrayParams` asks every direct call of a free
+   function's `own` array parameter whose slots owe a release. A site hands
+   `Unique` for a buffer acquired right there, or a local its caller's proof
+   clears with the hand-over counted as the departure (`OwnArgs::HandOver`); it
+   hands `Forwarded` for the caller's own parameter cleared the same way. A call
+   under a `spawn` (the one launch that reaches this pass: an `async { … }` block is refused
+   before it), from a body the pass does not read, or through any other
+   spelling is unproven, and so is a slot `EnumeratedCalls` does not list
+   completely. The kernel's `ownership::handover` solves the least fixpoint: one
+   unproven site refuses the slot for all callers, and a relay cycle with no
+   proven entry stays refused. The verdict is stamped on
+   `HirParameter::caller_elements` by `set_caller_elements`.
+2. **The callee.** `ElementFacts::sole_owners_with_params` runs the same proof
+   over a copy of the body where the stamped parameter's readings are retargeted
+   onto a stand-in binding admitted as a candidate. When it survives, the entry
+   binding `enter_body` mints for the parameter joins `sole_object_owners`, and
+   its `FreeArray` carries the per-slot walk.
+
+A refusal anywhere leaves the slots unwalked: a leak, never a release of an object
+a caller still reaches.
+
+## A returned element
+
+`return arr[i]`, where `arr`'s teardown walks its slots, hands one object out of
+a buffer that is about to be released. The walk takes it out first
+(`walk/return_exit.rs`, `take_returned_element`):
+
+```
+let __ret = arr[i];     // the object, bound before any release
+arr[i] = null;          // the per-slot walk skips an empty slot
+free_array(arr) [walk]  // the siblings and the buffer
+return __ret;
+```
+
+The element proof clears exactly this `return` and the walk takes out exactly
+the slots the proof cleared: both ask `elements/taken_element.rs`
+(`TakenElement`), so a walked buffer never reaches the chain still holding the
+returned object. The slot must be spelled twice to the same place, a bare array
+and an index that is a literal or a name, and hold an object pointer.
+
+The caller then owns the object, and `program/returns_fresh` says so. The arrays
+each body walks are only known once the element verdicts are, so the prelude
+computes the return verdicts a second time (`compute_taking`) after
+`UniqueArrayParams`, with `TakenElementOwners` naming, per body, the locals and
+the `own` parameters its walk will tear down. Such a path is `SoleOwner`, never
+`FreshAlloc`: the pointer existed before the call. The readers that ran before
+keep the first table, which proves less, never more.
+
+Only the `return` itself takes the object out. `let k = arr[i]; return k;`
+leaves it in its slot, so `path_storage`, which also judges initialisers, does
+not read the table.
+
+## A second name
+
+`let b = arr` puts a second name on the buffer. While `arr` is not re-bound the
+two reach one storage and the ledger releases it once, through `arr`. When a
+statement of `arr`'s own block re-binds it to a value that is not a name
+(`arr = mk();`), `b` is the only name of the old buffer, and the store hands it
+the release (`reclaim/alias_handoff.rs`, [`reclaim.md`](reclaim.md#a-second-name-inherits-the-old-value)).
+
+Whichever name releases, its teardown walks the slots only when the proof
+cleared that name. `elements/array_aliases.rs` (`ArrayAliases`) collects every
+immutable `let b = arr` over a candidate and makes `b` a candidate; the
+appearance walk clears the declaration, judges `b`'s own appearances with the
+same rows, and spreads a refusal, and a re-binding, over the whole group. The
+element-store reclaim judges one name at a time, so it is not seeded with a
+grouped name.
 
 ## Limits
 
 | Item | State | Where it would plug in |
 |---|---|---|
+| `return arr[i]` at a computed index, or an element bound to a local and returned through it | The element read leaves the proof and the exit retains the whole array: nothing is freed | a take-out that evaluates the index once |
+| A buffer re-bound under a branch or in a loop while a second name holds the old one | The stored name keeps the old value's release, and a value a store displaces leaks | a release conditional on the store having run |
 | An element store into a buffer `element_reclaim` refuses (an element read or alias anywhere, a non-fresh value, an effectful index) | The displaced object leaks until teardown; nothing is freed twice | the `elements/element_reclaim.rs` rows |
 
 ## See also

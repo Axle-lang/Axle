@@ -16,14 +16,19 @@ this order:
    release. It is owed at that local's own block.
 2. Otherwise, when `field_plan` proves the field single-owner, the old value is
    snapshotted before the store and released from the snapshot right after it. The
-   release uses the destructor's own `FreeArray`, `DropObject` or `FreeString` shape
-   (`synth_dtor::field_cleanup`).
+   release uses the destructor's own `FreeArray`, `DropObject`, `FreeString` or
+   `EnumPayload` shape (`synth_dtor::field_cleanup`).
 3. Otherwise the old value is left alone, and the ledger holds the `Decline` that
    says why.
 
 ```
 self.f = V;   ──►   let old = self.f;  self.f = V;  release(old);
 ```
+
+A live reader wins over every refusal: the store files the displaced value as
+handed on to that local, whatever `Decline` the store would otherwise have hit.
+The reader's own block releases the value, so filing the refusal (a declared
+leak) would claim a leak that does not happen.
 
 The release follows the store, as a `Shared<T>` field's does
 ([below](#a-sharedt-field)), and both bind their snapshot through
@@ -45,7 +50,7 @@ its value came from, and files a second name into the kernel's `SharingLedger`; 
 only while that struct's arity is `Sole`
 ([`aggregates.md`](../../../memory/ownership/aggregates.md#what-a-field-store-releases)).
 
-The decline reasons are `Decline` in `fields/field_store.rs`:
+The decline reasons are `Decline` in `fields/decline.rs`, the constructor and spliced-container rule `FieldStoreRule` in `fields/store_rule.rs`:
 
 | `Decline` | Why the old value is left alone |
 |---|---|
@@ -55,6 +60,7 @@ The decline reasons are `Decline` in `fields/field_store.rs`:
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
 | `NotStraightLine` | a constructor store inside a branch or nested block, where whether an earlier store ran is not known |
 | `NotSelfReceiver` | a constructor store whose receiver is not `self` |
+| `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or the base constructor for a field a base class declares |
 
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
 rewritten. A field qualifies when it is a single-owner owned slot of a standalone
@@ -64,22 +70,82 @@ hands its result over, or an `own` parameter the body names exactly once (the ca
 gave it up, and a second mention would be a second holder; `fields/own_param_moves.rs`).
 Any doubt leaks, and nothing is double-freed.
 
+A struct literal writes its fields too. A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
+holds a value its own name keeps releasing, so the literal disqualifies it: a later `two.b = V` releases nothing it
+displaces. Which fields a literal carries is `reclaim::LiteralTakeover`, asked with the temps the release side asks
+the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
+write never becomes a candidate.
+
+### A field holding an enum
+
+An enum field whose payload owns a resource (`enum Slot { Empty, Full(Node) }`) is a
+single-owner slot like the rest, with one difference in the release: `DropEnumPayload`
+reads a local, so the snapshot temp of step 2 is the operand
+(`let old = h.s; h.s = V; DropEnumPayload(old)`), and no copy is needed. The enum is an
+inline value, so a whole-enum read out of the field (`let t = h.s`) copies the payload
+pointers: it is held as a view, judged like the one an accessor returns (below), and
+disqualifies the field when it escapes or may outlive a store or a release of its holder. A store qualifies when it moves a fresh enum in
+(`is_fresh_owned_alloc` accepts an enum constructor whose owning operands are fresh). A
+`match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
+a candidate.
+
+The same plan decides the destructor: `synth_dtor` writes every enum teardown as a candidate,
+and the prologue prunes the ones this plan does not keep, then checks the rest against it
+(`synth_dtor/enum_teardown.rs`, [`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
+The plan is solved once and is the single proof; replacement and teardown cannot disagree on
+a field.
+
 ### A field a method returns
 
 A function that returns `recv.f` (an accessor: `return self.f`, or the body's own
 tail) hands the caller a view, and does not by itself make `f` ineligible. The
-field is disqualified where a call to an accessor has its result **bound**
+field is disqualified where a call to an accessor has its result **kept**
 (`fields/accessor_views.rs`):
 
 | Position of the call | Verdict |
 |---|---|
 | inside one expression (`out.raw()[0]`, `h.raw().len`) | stays eligible |
-| `let` initialiser, assignment or compound value, `return`, a non-primitive block tail, an aggregate or constructor operand, a `for` iterable | disqualifies |
+| `let` initialiser, a `for` iterable | the view lives in this function: disqualifies only when the function can store into the field, or reads the local as anything but an array in place (below) |
+| assignment or compound value, `return`, a non-primitive block tail, an aggregate or constructor operand | disqualifies |
 | argument a callee may retain | disqualifies |
 | argument of a call whose own result names storage (it may hand the view back) | disqualifies |
 | result of a trait-slot call, a function value, or a callee that does not resolve | disqualifies every viewed field |
 
-A call whose result is a primitive or `void` cannot carry a view and binds nothing.
+A call whose result is a primitive or `void` cannot carry a view and keeps nothing.
+
+**A view held by a local.** `let raw = b.raw();` cannot outlive the function that
+binds it, so the buffer is at risk only while something stores a new one into the
+field. A whole field read straight into a local is the same view without the call,
+for a buffer of scalars (`let data = self.data;`, indexed in a hot loop) and for an
+enum (`let t = h.s`), as long as the holder is a name and not a temporary; such a
+view is also lost when the function may release its holder
+(`FieldWriters::may_release_a_holder`).
+
+A buffer whose slots hold objects is never a view. Its slots are released by the
+holder's destructor on the field's shared-slot proof, which sees the stores into the
+field and not a store through a local alias of its buffer (`let d = self.items;
+d[0] = other.obj;`), so the alias keeps the field disqualified. Two facts decide,
+both gathered by the field walk:
+
+- *How the local is read.* Indexing it (`raw[i]`, as a read or a write), its
+  length and iterating it (`for (x of raw)`) keep the view in place. Any other
+  read (a `return`, a copy into another local, an argument, a store, an operand)
+  lets the view leave, and the field is disqualified as for a kept call.
+- *What the function can store.* `fields/field_writers.rs` records, per function,
+  the fields it stores into and the functions it calls, and answers which
+  functions may store a given field: a direct store, a store reached through a
+  callee, or code the walk cannot follow, which counts as a store of every field
+  (a call that names no body, a function value or lambda, a launch, a suspension,
+  a `synchronized` body, an address taken, a `super` call, a constructor the site
+  does not resolve, a method call on a class some other class extends). A callee
+  that is a native shim that returns stores no Axle field; one declared
+  `@wait(parks)` counts as a store of every field, since the task it parks lets
+  another one store while the view is held.
+
+A held view whose function reaches no store of the field leaves it eligible, so
+the displaced buffer is released; any doubt keeps the field disqualified and the
+buffer leaks. The calls the function makes are the ones the call graph names, so
+a callee that is only a reader keeps the field eligible too.
 
 The value is followed through the constructs that select it. A `c ? h.data : x`, a
 `match` arm, an `a ?? h.f` and a block tail are each read leaf by leaf, casts around a
@@ -103,7 +169,7 @@ buffer is then overwritten), and no pass tracks a move at element granularity.
 
 - When the field's element cleanup would release a slot the move already handed on
   (`ArrayElementCleanup::releases_a_moved_element`: `FreeString`, `DtorThenFree`,
-  `TraitObject`, `ValueDtor`, and `WeakDec`, whose move has no matching increment), the reclaim
+  `TraitObject`, `ValueDtor`, `FreeBuffer`, and `WeakDec`, whose move has no matching increment), the reclaim
   asks `elements::element_reclaim::FieldElementOwners::never_read` — the same
   written-never-read scan `element_reclaim` uses.
 - A field whose slots nothing reads anywhere in the program keeps the walk.
@@ -118,6 +184,11 @@ receiver: only a store through `self` is about this object's `zero_init` value. 
 store through another object's receiver (`parent.next = …`) neither displaces a
 value this constructor placed nor marks the pair as stored, so the first `self`
 store of that field is still its initialisation.
+
+"Nothing displaced" is filed as `StoreReclaims`, a store releasing nothing, only when
+no store of `self` reached the field before in any position and the field is the
+constructor's own class's. A base field, or one a branch already stored, may hold a
+value: that store is a declared leak (`EarlierWriteUnplaced`), never a silent one.
 
 ### A `Shared<T>` field
 
@@ -149,8 +220,9 @@ this one read one answer about whether a slot holds a value.
 ## Local reclaim
 
 A store into an owned local ends one **generation** of its value and begins the next
-(`reclaim/store_generation.rs`). `s = V` settles three questions, in this order, and
-a case nobody can prove keeps leaking and never releases a value twice.
+(`reclaim/store_generation.rs`; moving the name onto the backing a store from another
+local joins is `reclaim/store_rebind.rs`). `s = V` settles three questions, in this
+order, and a case nobody can prove keeps leaking and never releases a value twice.
 
 1. **Who owns the old value.** When `s` is its sole owner at this store (the floor
    or a flow site, below) the pass prepends `mk_dec_stmt(s)`. This is the same
@@ -181,7 +253,7 @@ a case nobody can prove keeps leaking and never releases a value twice.
    allocation or a call handing its result over: a call that may return its
    argument would be released as the value it just produced.
 
-   The statement after the store is parked in `Walker::store_epilogue`. The
+   The statement after the store is parked in the `store_epilogue` field of `Walker`. The
    statement walk splices it after the store; a store that is a block's tail
    makes `finalize_block_tail` run the store ahead of the frame's exit entries
    and put the release right behind it.
@@ -192,6 +264,8 @@ stores; the store a statement or a block's tail *is* is moved by
 its shape, not its id, so a nested store sharing the statement's id is still moved.
 
 ### One verdict for every path
+
+The reads of the stored value are answered in `reclaim/value_reads.rs`; the one walk the local reclaim reads is `reclaim/reclaim_scan.rs`.
 
 The walk visits a loop body or a branch once, so the verdict of step 2 is emitted
 once and must hold on every path to `s`'s exit, including the paths that skip the
@@ -208,6 +282,26 @@ store (`TransferEvidence::verdict`).
 inherits the first buffer, each `c` is released at the end of its round, and `a`
 reads a released buffer once the loop has ended (Limits).
 
+### A second name inherits the old value
+
+`let b = a; a = mk();`: the store's value is not a name, so nothing moves `a`
+onto another backing, and `b` still reaches the old one. When nothing releases
+the old value at the store and the store is a statement of `a`'s own block,
+`reclaim/alias_handoff.rs` (`hand_displaced_to_alias`) settles both values:
+
+1. `a`'s filing on the old backing is withdrawn;
+2. `b` files the old value's release in **its** declaring block, through the
+   filing door (`file_release_in`), under the plan the old value had;
+3. `a` is rebound to fresh storage and files its new value through the re-arm
+   door (`ledger/rearm.rs`, see [`ledger.md`](ledger.md#a-store-that-re-arms-a-release)),
+   as a `let` of that value would: a value no producer proves this body obtained
+   earns no release.
+
+The site decision is the store's `HandedOn`. A store under a branch or in a loop
+is refused: a path that skips it would leave `a` holding the value `b` now
+releases. A strong `Shared<T>`, a flagged name, a withheld backing or a heir of
+another type refuses too, and the old value leaks as before.
+
 ### The floor
 
 `reclaim::local_reclaim::eligible_reassigned_locals` is flow-insensitive. A local qualifies
@@ -221,11 +315,17 @@ when all of these hold:
   payload operand is: a `Shared<T>` operand always is, its count being balanced by
   `refcount_balance`; a read of a borrowed object or string is not);
 - it is reassigned at least once;
-- no move or alias takes its value out — a store, a moved argument, an aggregate
-  operand (struct, array, tuple, enum payload, concat slot) or a retaining
-  constructor argument, stated once in `reclaim/aliasing.rs` and read by both
-  stages;
-- every assigned value is a direct fresh allocation of a tier the free matches.
+- no move or alias takes its value out — a store, an argument any party keeps
+  past the call (the callee, a container it fills, the coroutine frame of an
+  `async` callee: `OwnershipFacts::holders_of` whole, the widest answer the move
+  collector gives), an aggregate operand (struct, array, tuple, enum payload,
+  concat slot), a retaining constructor argument or the operand a `share`
+  consumes, stated once in `reclaim/aliasing.rs` and read by both stages;
+- every assigned value owns what it holds: a direct fresh allocation, a `null` (which
+  supersedes a value without taking one), or a call whose callee hands its result over
+  (`owns_result`, `caller_solely_owns`);
+- no assigned value is a huge-tier (mmap) allocation, since the free would use the wrong
+  allocator for it (`wrong_tier_def`).
 
 The move predicates are shared with `field_plan` through
 `axle_hir_facts::ownership::reclaim`.
@@ -268,10 +368,20 @@ never removes one that the floor found.
   of one of its `if` statements when the arm mentions `c` no more and never falls
   through (`if (..) { buf = bigger; break; }`). After a transfer `s` owns what `c`
   owned, so the next store of a loop may release it.
+- **Moved out later:** a local whose value moves out (an `own` argument, a
+  retaining constructor) is a candidate like any other. Its move is an escape the
+  analysis places, so a store ahead of it displaces a value only `s` holds and one
+  after it does not; the move collector's set is not consulted, for the candidate
+  or for a transfer's source (the collector counts the transfer itself as a move
+  out of the source's block). `buf = bigger` in a growth loop before
+  `return new Bytes(buf, used)` releases each buffer it outgrows
+  (`tests/samples/compile_pass/memory/grown_buffer_handed_to_an_owner_releases_each_superseded_buffer.axle`).
 - **Guard:** the walker releases at a flow site only when `s` holds the release of its
-  backing. A transfer the walker declined (plans or types differ, the source lives
-  in a block that outlives the target) leaves the source holding it, and the next
-  store of `s` releases nothing.
+  backing, or holds none only because its value moves out later
+  (`Withheld::MovedOut`, no other name on it): the site proves the displaced value
+  reached no escape, so it is still `s`'s alone. A transfer the walker declined
+  (plans or types differ, the source lives in a block that outlives the target)
+  leaves the source holding it, and the next store of `s` releases nothing.
 
 Candidates are the locals with a reclaimable type and a fresh initialiser whose
 assigned values never cross the huge-tier boundary, aliased ones included. The
@@ -308,8 +418,13 @@ fact carried to it first.
 
 ## String accumulators
 
-A `string` is off the reclaim path above, because its superseded value may be read by
-the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_reclaim.rs`.
+A string accumulator is reclaimed by the same store decision as any owned local,
+`reclaim_reassigned_local`. The accumulator set is its proof of sole ownership in
+place of the floor and the flow sites, and the store files `StoreReclaims` like
+any other released store. `reclaim/string_reclaim.rs` owns the set, the
+scope-exit release of the final value — filed through the one door as this body's
+acquisition, `file_release_acquired(.., ByType)`, so a hand release of the
+accumulator withholds it like any other — and the returned copy.
 
 - **Qualifies:** a **string accumulator**. The predicate
   `hir_analyses::memory::string_accumulator` states the rule once
@@ -318,10 +433,19 @@ the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_recla
   either a copy or the whole returned value, and no closure capture. The body must
   also not be async, carried, or one that launches a task, builds a lambda or an
   async block.
-- **Rewrite:** at each store, `let old = s; s = V; StringFree(old)`, which is what
-  `release_superseded` emits. The old value is registered for a scope-exit
-  `StringFree` as well. The new value is computed first, so `s = s + s` reads the
-  old buffer before it is freed.
+- **The nullable lift:** a `string | null` local qualifies by the same rule, with
+  `null` and a `NullableWrap` of an owning value counting as owning. The release
+  skips a null, so the store that displaces the initial `null` frees nothing. The
+  snapshot and its `StringFree` keep the local's nullable type. This is what owns
+  the copy a handler stores into a nullable declared outside its `try`
+  (`kept = e.message`; [`../../../memory/runtime/propagated-exception.md`](../../../memory/runtime/propagated-exception.md#a-handlers-message-kept-in-a-nullable)).
+  A nullable read through `??`, `?.` or `!` is a view the predicate does not follow,
+  so it stays unreleased.
+- **Rewrite:** at each store, `let old = s; s = V; StringFree(old)`: the snapshot
+  path `release_over_snapshot`, whose release `mk_dec_stmt_over` shapes from the
+  local's type. The final value is registered for a scope-exit `StringFree` when
+  the accumulator is declared. The new value is computed first, so `s = s + s`
+  reads the old buffer before it is freed.
 - **Otherwise:** any other read, write, capture, launch or async body leaves the
   local alone.
 
@@ -341,10 +465,3 @@ the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_recla
 - [`ledger.md`](ledger.md): the filing door, `BeforeFieldStore` and the reassignment rules these releases use.
 - [`elements.md`](elements.md): the element store, the other place a store reclaims.
 - [`../drop-insertion.md`](../drop-insertion.md): the index and the combined limits.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The floor admits a local whose every assigned value is "a direct fresh allocation of a tier the free matches" | The floor gate is `!non_fresh_def`, which also admits a `null` store and a call whose callee hands its result over (`owns_result`, `caller_solely_owns`). The tier check (`wrong_tier_def`) is the only extra condition | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs`: `note_assigned`, `floor_of` |
-| String accumulator: "The old value is registered for a scope-exit `StringFree` as well" | The scope-exit `StringFree` is registered by `after_declaration` for the accumulator local, so it frees the final value. `release_superseded` frees the superseded value at the store and registers nothing for it | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/string_reclaim.rs`: `after_declaration`, `release_superseded` |

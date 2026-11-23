@@ -21,13 +21,13 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    CtorDisposition, FieldWrite, HirExpr, HirExprKind, HirFunctionKind, HirProgram, HirStmt,
-    HirStmtKind, LocalId, TypeId,
+    CtorDisposition, FieldSlot, FieldWrite, HirExpr, HirExprKind, HirFunctionKind, HirProgram,
+    HirStmt, HirStmtKind, LocalId, TypeId,
 };
 
 /// The `(declaring class, field index)` pairs written outside construction.
 pub(super) struct OverwrittenFields {
-    pairs: HashSet<(TypeId, u32)>,
+    pairs: HashSet<FieldSlot>,
 }
 
 impl OverwrittenFields {
@@ -47,7 +47,10 @@ impl OverwrittenFields {
     /// Whether field `index` of `class` is written outside its object's
     /// construction anywhere in the program.
     pub(super) fn holds(&self, class: TypeId, index: u32) -> bool {
-        self.pairs.contains(&(class, index))
+        self.pairs.contains(&FieldSlot {
+            origin: class,
+            index,
+        })
     }
 }
 
@@ -65,11 +68,11 @@ struct BodyWrites<'a> {
     in_constructor: bool,
     spliced: HashSet<LocalId>,
     initialised: HashSet<(Constructed, u32)>,
-    pairs: &'a mut HashSet<(TypeId, u32)>,
+    pairs: &'a mut HashSet<FieldSlot>,
 }
 
 impl<'a> BodyWrites<'a> {
-    fn new(in_constructor: bool, pairs: &'a mut HashSet<(TypeId, u32)>) -> Self {
+    fn new(in_constructor: bool, pairs: &'a mut HashSet<FieldSlot>) -> Self {
         BodyWrites {
             in_constructor,
             spliced: HashSet::new(),
@@ -114,7 +117,7 @@ impl HirVisit for BodyWrites<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let Some(write) = expr.field_write() {
             if !self.is_construction(&write) {
-                self.pairs.insert((write.origin, write.index));
+                self.pairs.insert(write.slot());
             }
         }
         walk_hir_expr(self, expr);

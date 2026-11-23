@@ -197,7 +197,7 @@ impl HirVisit for OwnExprs {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            HirExprKind::Index(i) => self.note(&i.idx, i.check),
+            HirExprKind::Index(i) => self.note(&i.idx, i.check.value),
             HirExprKind::Call(call) => {
                 if let Some(word) = checked_word_read(call) {
                     self.note(word.idx, BoundsCheckPolicy::Checked);
@@ -214,7 +214,7 @@ impl HirVisit for OwnExprs {
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         // An element store `arr[i] = v` is an access like any other.
         if let HirLValue::Index { idx, check, .. } = lvalue {
-            self.note(idx, *check);
+            self.note(idx, check.value);
         }
         walk_hir_lvalue(self, lvalue);
     }
@@ -229,7 +229,7 @@ mod tests {
     };
 
     use super::*;
-    use axle_hir::HirElse;
+    use axle_hir::{HirElse, Stamped};
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -249,7 +249,7 @@ mod tests {
                 receiver: Box::new(array),
                 idx: Box::new(expr(HirType::I32, HirExprKind::Local(LocalId::new(1)))),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Header,
                 bytes: AccessBytes::default(),
             }),

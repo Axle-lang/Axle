@@ -53,7 +53,7 @@ impl Fixture {
         );
         write(
             root,
-            "crates/0-base/axle_hir/src/stmt/mod.rs",
+            "crates/0-base/axle_hir/src/stmt/kind.rs",
             "pub enum HirStmtKind {\n    Return,\n}\n",
         );
         write(

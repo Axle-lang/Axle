@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A constructor that stores `self` into its argument hands the object's address
+// to a holder that outlives the frame that allocated it. The block therefore
+// stays on the heap: an arena bump would be rewound at the allocating frame's
+// exit and the holder would read recycled storage.
+//
+// exit codes: 1 — the registry did not keep the object
+//             any other — the parked object was read after its storage was reused
+class Registry {
+    pub last : Pinned | null;
+
+    constructor() {
+        self.last = null;
+    }
+}
+
+class Pinned {
+    pub tag : i32;
+
+    constructor(mut reg : Registry) {
+        self.tag = 7;
+        reg.last = self;
+    }
+}
+
+@inline(never)
+fn adopt(reg : Registry) : void {
+    let p = new Pinned(reg);
+}
+
+@inline(never)
+fn scribble() : i32 {
+    let a = new Registry();
+    let b = new Registry();
+    return 0;
+}
+
+fn main() : i32 {
+    let reg : Registry = new Registry();
+    adopt(reg);
+    let ignored = scribble();
+    let kept : Pinned | null = reg.last;
+    if (kept != null) {
+        return kept.tag - 7;
+    }
+    return 1;
+}

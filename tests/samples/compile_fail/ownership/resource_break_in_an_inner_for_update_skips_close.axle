@@ -1,0 +1,31 @@
+// EXPECT_ERROR: E0511
+// The `break` in the inner `for`'s update is not the inner loop's: a loop's
+// jumps are written in its body, and the update is evaluated outside it, so
+// this one leaves the outer `while`. That skips the `close()` after the inner
+// loop, and the pipe opened by the outer body is left open on that exit.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn drain(n : i32) : i32 ! IOException {
+    let mut turns : i32 = 0;
+    while (turns < n) {
+        let p : Pipe = new Pipe(3);
+        for (let mut k : i32 = 0; k < 10; match k { 3 => { break; } _ => { k = k + 1; } }) {
+            turns = turns + 1;
+        }
+        p.close();
+    }
+    return turns;
+}
+
+fn main() : i32 ! IOException {
+    return drain(10);
+}

@@ -84,9 +84,10 @@ teardown finds nothing left to release. Identity decides this, not the spelling:
 
 `let a = h.buf;` makes `a` a second name for the field's storage.
 `hir_checks::ownership::flow::field_aliases` lists the locals bound once to a field
-place (or to another such alias) and never re-pointed. A field the body also stores
-into is excluded: `let old = h.buf; h.buf = fresh; drop old;` releases the storage the
-field held before the store, and the field's own release must not free it again. A `drop`
+place (or to another such alias) and never re-pointed. An alias whose field the body
+stores into after binding it is excluded: `let old = h.buf; h.buf = fresh; drop old;`
+releases the storage the field held before the store, and the field's own release must
+not free it again. A store the alias follows does not exclude it. A `drop`
 through either spelling marks the other dead.
 
 A **whole** binding is aliased the same way: `let b = a;` and `b = a;` name one object,
@@ -109,18 +110,106 @@ A `drop` takes the binding's scope-exit release off the stack where it stands, s
 `drop` does not precede — a `return` written above it — still releases the buffer, and the
 exits after it release nothing more. The retraction is per walk position, not per path: a
 `drop` inside a branch removes the release for everything that follows the branch too, so
-the path that skipped the branch leaks. A `drop` inside a `defer` or a `finally` is
-withheld from the scope exit outright, since that body runs at several exits and no walk
-position says where it takes effect. Both leak; neither releases twice.
+the path that skipped the branch would leak. An owner of fresh storage is the exception,
+whether the `drop` names it or a copy of it (`let b = a;`), and whether or not a store follows:
+its value carries a drop flag
+([`drop-flags.md`](../../sema/transforms/drop-insertion/drop-flags.md)), so the path that
+skipped the `drop` still releases. Any other name keeps the leak unless a store re-arms it
+(next section).
 
-A `drop a;` ends the current generation of `a` and nothing starts the next one: the
-withholding is keyed to the name, so a later `a = new Node()` is a value the scope exit
-never releases and the store releases nothing before it (the ledger holds the name as
-released by hand). The leak is the safe side, because the path that reaches the store
-through a `break`, a `continue` or a handler cannot be told apart from the one that falls
-through, and a release filed once at the scope exit would free the dropped value twice
-on the first of them. A store from a local (`a = c`) after the `drop` follows the same
-rule, and carries the by-hand withholding onto the storage it joins.
+A `drop local` written directly in a `defer` or a `finally` has a walk position after all: the
+`defer` registers where it stands, and the `finally` runs on every way out of its `try`. When
+the local is declared earlier in the block holding the `defer` or the `try`, freed by no other
+deferred body, and stored into only by statements of that block written before the `defer` or
+the `try`, the release is retracted there — at the `defer` (the
+`drop` is lowered into the deferred body, `Walker::lower_deferred_drops`) or ahead of the `try`
+(`Walker::settle_finally_drops`) — or its flag set. An exit taken before that point still
+releases the local; every later exit runs the deferred body, which releases it. A store
+before the `defer` is an ordinary store: it releases the value it displaces, and the `drop`
+reaches the last value stored (`let mut a = new T(1); a = new T(2); defer { drop a; }` releases
+both). Any other `drop` inside a `defer` or a `finally` (nested in a branch of the body, of a
+local declared elsewhere, or of a name stored into in a branch or after the `defer`) is withheld
+from the scope exit outright, since that body runs at several exits and no walk position says
+where it takes effect, or which of several values it reaches. Both leak; neither releases twice.
+
+## A store after a `drop`
+
+A `drop a;` ends the current generation of `a`. The store that starts the next one
+(`a = new Node()`, or a call that hands its result over) gives the name a release again,
+through `drop_insertion::bindings::hand_release`: the name leaves the withheld backing
+for a fresh one, filed as an owned object in the block that declared the binding, so the
+scope exit releases the new value once. The store itself releases nothing before it,
+because the `drop` already did.
+
+A release filed at the scope exit is a double free on any path that reaches that exit
+with the dropped object still in the name, so the store re-arms only where none can:
+
+| Store | Re-armed |
+|---|---|
+| directly in the block that declared the binding | yes, wherever the `drop` was: every later statement of that block is reached only through the store |
+| in the block the `drop` was written in, with no `break` or `continue` walked since and no `try` open | yes: a loop body `{ drop a; a = new T(..); }`, a branch arm |
+| anywhere else (`drop a; if (c) { a = new T(); }`), or a value that is not a heap allocation or a hand-over call | no: the value leaks, the safe side |
+
+The record is of the **value**, not of the name the `drop` was written against. After
+`let b = a;`, `drop b; a = new Node(2);` re-arms `a`: the `drop` released what `a` reaches
+too, and the store gives `a` a value nobody else releases. A record kept against another name
+answers a store only when nothing was written against the stored name itself — a name the
+pre-walk saw leave, or one dropped by hand, may depart after the store in a way the walk does
+not see. The record stays with the names still on the released value, so a store into one of
+them is answered the same way.
+
+A `drop` on a backing already withheld — moved out, dropped in a `defer` or `finally`,
+or dropped before and not re-armed — records nothing, so a store after it files nothing.
+
+A tail store parked in a block's result is lifted into a statement when its target is
+named by a `drop`, so the release is filed after the unwind snapshot of the stored
+value is taken: a constructor that raises must not release the name it was about to
+replace. A store from a local (`a = c`) after the `drop` is not re-armed, and carries the
+by-hand withholding onto the storage it joins.
+
+## A store after an `own` move
+
+Passing a local to an `own` parameter ends its generation the way a `drop` does: the
+callee releases the value, and the name is withheld from the scope exit for the whole
+body. `b = grow(b, ..)`, or `eat(a); a = new Node(2);`, then stores a value nobody
+releases. The same module gives it back, under the same block rule and the same store
+requirements as above, plus two more:
+
+- the store may be a `new T[n]` outside the frame's reclaim as well as a heap object, and
+  the binding may be a dynamic array as well as an owned object;
+- the name must leave **nowhere but** an `own` argument of a call that a statement (or a
+  block tail) evaluates unconditionally. `moved_out` records, beside the moved set, the
+  names whose every departure is such a call — the departures the walk sees. A name that
+  also leaves through a field store, a spawn, an enum payload, a constructor, a deferred
+  statement, or a call under a condition, a loop header or a short-circuit has one the walk
+  cannot see, and a release filed for the value stored after it would run a second time.
+  A `let` initialiser is not one of those statements for this reading: the walk notes a
+  spine call on an expression statement and a block tail only, so a name a `let` initialiser
+  moves is not re-armed and the stored value leaks. The drop-flag candidates count that call
+  on the spine because a flag is minted from the pre-walk's own count, not from the walk's
+  hand-release notes.
+
+The walk notes a spine call as it passes, exactly as it notes a `drop`: a name still on the
+backing `moved_out` withheld is recorded; a name a store already re-armed holds a release
+of its own, which the next move takes off at once, before the call's unwind snapshot, so a
+raise in the call never releases a value the callee took.
+
+| Shape | Result |
+|---|---|
+| `eat(a); a = new T();` in one block | the new value is released at the scope exit, once |
+| `let b = a; eat(b); a = new T();` | the same: the move is recorded against the value `a` reaches too |
+| `for (..) { b = grow(b, ..); }`, or the same in a branch holding move and store | released once at the declaring block's exit, whichever path ran |
+| `eat(a); a = new T(); eat(a);` | the second move takes the re-armed release off: nothing at the exit |
+| `if (c) { eat(a); } a = new T();` | a drop flag answers it: the displaced value is released on the path that skipped the move, the new value at the exit ([`drop-flags.md`](../../sema/transforms/drop-insertion/drop-flags.md)) |
+| a name that also leaves by a field store, spawn or any unseen call | not re-armed: the stored value leaks |
+
+## Fresh storage and drop flags
+
+The stores above re-arm a release only where no path can reach the exit with the old value
+still in the name. A name that leaves on some paths only is served by a **drop flag**
+instead, and what counts as fresh storage is one definition shared by every reader. Both
+are the mechanism of `drop_insertion`, owned by
+[`drop-flags.md`](../../sema/transforms/drop-insertion/drop-flags.md).
 
 ## See also
 
@@ -128,6 +217,7 @@ rule, and carries the by-hand withholding onto the storage it joins.
 - [`synthesised-destructors.md`](synthesised-destructors.md): the destructor body
   and the field release shapes, which an explicit `drop` reuses.
 - [`exit-chain.md`](exit-chain.md): the scope-exit release a local `drop` replaces.
+- [`../../sema/transforms/drop-insertion/drop-flags.md`](../../sema/transforms/drop-insertion/drop-flags.md): fresh storage and the drop flags.
 - [`../../language/expressions-and-control-flow.md`](../../language/expressions-and-control-flow.md#drop-x-releases-a-value-by-hand): the user-facing rules.
 
 ## Uncabled / Unwired

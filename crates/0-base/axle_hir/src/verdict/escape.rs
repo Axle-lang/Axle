@@ -46,23 +46,52 @@ pub enum AllocEscape {
     /// The value dies with its frame, so the frame owes its release, but a
     /// frame slot cannot hold it: a later iteration or a later value of the
     /// local that holds it still reads it after a stack promotion would have
-    /// reused that storage, or the object runs a destructor at an overwrite the
-    /// slot's single teardown cannot honour.
+    /// reused that storage, the object runs a destructor at an overwrite the
+    /// slot's single teardown cannot honour, or an awaited call's coroutine
+    /// frame reads it through its address while its caller keeps it.
     ///
     /// Told apart from [`Self::Escapes`] because the two answer the release
     /// question oppositely: an escaping value is released by whoever it escaped
     /// to, this one by nobody but its frame. Read as `Escapes`, every such
     /// object leaked.
     OutlivesItsSlot,
+    /// A reference to the value survives the scope that allocated it only
+    /// because tasks were launched on it, and the frame awaits every one of
+    /// them on every path to its exits: the frame owes the release, after the
+    /// awaits.
+    ///
+    /// Told apart from [`Self::Escapes`] because the release question has the
+    /// opposite answer, and from [`Self::OutlivesItsSlot`] because the value
+    /// is still reachable from another thread until the awaits, so it is never
+    /// a frame slot and a monitor on it is never private. The release is owed
+    /// at the frame's normal exits only: a path that leaves by raising may
+    /// leave a task running, and freeing under it is the use-after-free the
+    /// escape guarded against.
+    EscapesToJoinedTasks,
 }
 
 impl AllocEscape {
-    /// `true` when the scope that allocated this value is the one that must
-    /// release it.
-    pub fn is_confined(self) -> bool {
+    /// `true` when whoever the value escaped to releases it, so the frame files
+    /// no release of its own.
+    pub fn is_released_by_its_new_owner(self) -> bool {
         match self {
-            AllocEscape::Confined | AllocEscape::OutlivesItsSlot => true,
-            AllocEscape::Unproven | AllocEscape::Escapes => false,
+            AllocEscape::Escapes => true,
+            AllocEscape::Unproven
+            | AllocEscape::Confined
+            | AllocEscape::OutlivesItsSlot
+            | AllocEscape::EscapesToJoinedTasks => false,
+        }
+    }
+
+    /// `true` when no thread but the frame's own can reach the value: the only
+    /// verdict under which a monitor on it excludes nobody.
+    pub fn is_private_to_its_frame(self) -> bool {
+        match self {
+            AllocEscape::Confined => true,
+            AllocEscape::Unproven
+            | AllocEscape::Escapes
+            | AllocEscape::OutlivesItsSlot
+            | AllocEscape::EscapesToJoinedTasks => false,
         }
     }
 
@@ -71,7 +100,10 @@ impl AllocEscape {
     pub fn is_stack_promotable(self) -> bool {
         match self {
             AllocEscape::Confined => true,
-            AllocEscape::Unproven | AllocEscape::Escapes | AllocEscape::OutlivesItsSlot => false,
+            AllocEscape::Unproven
+            | AllocEscape::Escapes
+            | AllocEscape::OutlivesItsSlot
+            | AllocEscape::EscapesToJoinedTasks => false,
         }
     }
 

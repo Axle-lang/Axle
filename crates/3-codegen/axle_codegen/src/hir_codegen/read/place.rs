@@ -15,10 +15,19 @@
 //! [`local_storage`] unpacks the one shape a lowerer cannot address otherwise:
 //! the storage a `match` scrutinee names. Nothing is derived — the stamp that
 //! asked for it names the binder, not the place.
+//!
+//! [`receiver_form`] unpacks the place an indexed, measured or written receiver
+//! names, for the address resolution in `mem/index/receiver.rs`. The form is the
+//! variant itself, with its payload: what the address is built from given the
+//! form is the type's answer (`HirType::slot_holds_buffer_pointer`), asked by
+//! the lowerer that emits it.
 
-use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirType, LocalId, TypeId};
+use axle_hir::{
+    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, LocalId, ParamId, ParamRcConvention,
+};
 
 use super::class;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 
 /// The local a `match` scrutinee names, when it is a bare `Local` — the
@@ -34,20 +43,44 @@ pub(in crate::hir_codegen) fn local_storage(expr: &HirExpr) -> Option<LocalId> {
     }
 }
 
-/// The class stored **inside** its parent that `expr` names, or `None` when
-/// `expr` names something else — a field left behind a pointer, an array
-/// element, a local.
+/// Refuses a release operand that names a class stored **inside** its parent.
 ///
-/// The one caller is the release path: a sub-object has no allocation of its
-/// own, so a `free` of it must emit nothing. Handing `free` the GEP would pass
-/// an interior pointer to the allocator.
-pub(in crate::hir_codegen) fn inlined_field(
+/// A sub-object has no allocation of its own: `hir_analyses::field_inline`
+/// deletes every release statement over one, so reaching a lowerer with one is
+/// a fault upstream, and lowering it would hand the allocator an interior
+/// pointer.
+pub(in crate::hir_codegen) fn refuse_inlined_release(
     cg: &ProgramCodegen<'_, '_>,
-    expr: &HirExpr,
-) -> Option<TypeId> {
-    match &expr.kind {
-        HirExprKind::Field(f) => class::inlined_child(cg, f.origin, f.index),
-        _ => None,
+    operand: &HirExpr,
+) -> Result<(), CodegenError> {
+    let HirExprKind::Field(f) = &operand.kind else {
+        return Ok(());
+    };
+    match class::inlined_child(cg, f.origin, f.index) {
+        Some(child) => Err(internal_err(msg::release_of_inlined_field(child))),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a count decrement over a parameter sema proved `Borrows`.
+///
+/// Such a parameter never received a co-ownership increment, so a decrement
+/// would take a count nobody gave and free a block its caller still owns. Sema
+/// emits no count operation on one; this makes that guarantee local instead of
+/// a property only the corpus checks.
+pub(in crate::hir_codegen) fn refuse_borrowed_release(
+    cg: &ProgramCodegen<'_, '_>,
+    operand: &HirExpr,
+) -> Result<(), CodegenError> {
+    let HirExprKind::Param(id) = &operand.kind else {
+        return Ok(());
+    };
+    let borrows = cg
+        .current_param(*id)
+        .is_some_and(|param| param.rc_convention == ParamRcConvention::Borrows);
+    match borrows {
+        true => Err(internal_err(msg::refcount_dec_of_borrowed_parameter(*id))),
+        false => Ok(()),
     }
 }
 
@@ -59,35 +92,97 @@ pub(in crate::hir_codegen) fn indexed_element(expr: &HirExpr) -> Option<&HirInde
     }
 }
 
-/// Whether `expr` names a parameter sema proved `Borrows`: it never received a
-/// co-ownership bump, so a count operation on it is net zero and is skipped.
-pub(in crate::hir_codegen) fn is_borrowed_param(
-    cg: &ProgramCodegen<'_, '_>,
-    expr: &HirExpr,
-) -> bool {
-    match &expr.kind {
-        HirExprKind::Param(id) => cg.param_is_borrows(*id),
-        _ => false,
-    }
+/// The place a receiver names, as far as addressing its storage is concerned.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) enum ReceiverForm<'e> {
+    /// A local binding: its slot is the storage, or holds its address.
+    Local(LocalId),
+    /// A parameter binding.
+    Param(ParamId),
+    /// `parent.field`: addressed inside the parent's own storage.
+    Field(&'e HirFieldExpr),
+    /// `parent[i]`: addressed through the shared index GEP, as a place.
+    Index(&'e HirIndexExpr),
+    /// `*p`: the pointer itself is the address.
+    Deref(&'e HirExpr),
+    /// Any other expression: it names no storage of its own, so its value is
+    /// the only thing to address.
+    Computed,
 }
 
-/// Whether `expr` names a struct **stored inline in an array element**:
-/// `arr[i]` itself, or a struct-typed field chain rooted at one.
-///
-/// A field read takes the place path only for such a receiver — addressing the
-/// element in the array's own storage rather than loading it whole and
-/// spilling a copy to read one member. Every level above the index must answer
-/// `struct` from the type table: a class there is a pointer, and the value path
-/// is the one that loads a pointer before addressing through it.
-pub(in crate::hir_codegen) fn is_inline_struct_element(
-    cg: &ProgramCodegen<'_, '_>,
-    expr: &HirExpr,
-) -> bool {
-    let is_struct = matches!(&expr.ty, HirType::User(id) if cg.hir.is_struct_type(*id));
-    is_struct
-        && match &expr.kind {
-            HirExprKind::Index(_) => true,
-            HirExprKind::Field(f) => is_inline_struct_element(cg, &f.receiver),
-            _ => false,
-        }
+/// The form of `receiver`. Every `HirExprKind` is named and none is caught by a
+/// wildcard, so a variant added to the HIR breaks here until it is classified.
+pub(in crate::hir_codegen) fn receiver_form(receiver: &HirExpr) -> ReceiverForm<'_> {
+    match &receiver.kind {
+        HirExprKind::Local(id) => ReceiverForm::Local(*id),
+        HirExprKind::Param(id) => ReceiverForm::Param(*id),
+        HirExprKind::Field(field) => ReceiverForm::Field(field),
+        HirExprKind::Index(index) => ReceiverForm::Index(index),
+        HirExprKind::Deref(inner) => ReceiverForm::Deref(inner),
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Global(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::Call(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::NewArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => ReceiverForm::Computed,
+    }
 }

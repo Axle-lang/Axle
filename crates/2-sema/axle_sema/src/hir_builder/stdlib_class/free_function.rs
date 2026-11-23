@@ -141,7 +141,9 @@ fn push_native_fn(
         // consuming stdlib module's `rewrite_stdlib_names` re-mangles it.
         hf.link_symbol = Some(ffi_symbol);
         hf.set_returns_fresh_alloc(export.returns_fresh_alloc_stamp());
-        ctx.program.push_function(hf)
+        let fid = ctx.program.push_function(hf);
+        ctx.program.declare_stdlib_result(fid, export);
+        fid
     })
 }
 

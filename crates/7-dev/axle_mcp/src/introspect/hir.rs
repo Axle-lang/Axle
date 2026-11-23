@@ -142,7 +142,7 @@ fn function_json(hir: &HirProgram, f: &axle_hir::HirFunction) -> Value {
         "locals_immutable": immutable,
         "locals_mutable": f.locals.len() - immutable,
         "returns": pretty_type(&hir.types, &f.return_type),
-        "may_throw": f.may_throw,
+        "may_throw": f.may_throw(),
         "uses_arena": f.uses_arena,
     })
 }

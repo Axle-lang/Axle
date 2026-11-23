@@ -43,10 +43,21 @@ pub(in super::super) enum CleanupEntry {
     /// A binding this block releases. The release *shape* is resolved at
     /// emit time from `local_tys` and the plan the ledger holds.
     Release(LocalId),
+    /// A binding this block releases at its normal exits only, because tasks
+    /// launched on it were awaited by then: a path that leaves by raising may
+    /// leave one running, and the release would free the object under it.
+    ReleaseAfterTasks(LocalId),
+    /// A binding this block releases where it is left by raising only.
+    ReleaseOnRaise(LocalId),
     /// The body of a source `defer`, taken over at its registration point.
     /// It is emitted at every exit this frame reaches, ahead of every
     /// release registered before it.
     Defer(Box<HirStmt>),
+    /// The release of a field a raising constructor has written, run only
+    /// where the constructor raises: on a normal exit the object is built and
+    /// its destructor owns the field. The statements are a template, copied
+    /// with fresh node ids at each unwind edge that runs them.
+    ReleaseWrittenField(Vec<HirStmt>),
 }
 
 impl CleanupEntry {
@@ -54,8 +65,66 @@ impl CleanupEntry {
     /// every caller that reasons about *locals* wants.
     pub(in super::super) fn released_local(&self) -> Option<LocalId> {
         match self {
-            CleanupEntry::Release(local) => Some(*local),
-            CleanupEntry::Defer(_) => None,
+            CleanupEntry::Release(local)
+            | CleanupEntry::ReleaseAfterTasks(local)
+            | CleanupEntry::ReleaseOnRaise(local) => Some(*local),
+            CleanupEntry::Defer(_) | CleanupEntry::ReleaseWrittenField(_) => None,
+        }
+    }
+
+    /// `true` for the body of a source `defer`: user code, which the chain it
+    /// sits in may not reorder around a value the exit evaluates.
+    pub(in super::super) fn is_deferred_body(&self) -> bool {
+        matches!(self, CleanupEntry::Defer(_))
+    }
+
+    /// Which exits of the frame run this entry.
+    pub(in super::super) fn exit_paths(&self) -> ExitPaths {
+        match self {
+            CleanupEntry::ReleaseAfterTasks(_) => ExitPaths::NormalExitsOnly,
+            CleanupEntry::ReleaseOnRaise(_) | CleanupEntry::ReleaseWrittenField(_) => {
+                ExitPaths::RaisingExitsOnly
+            }
+            CleanupEntry::Release(_) | CleanupEntry::Defer(_) => ExitPaths::EveryExit,
+        }
+    }
+}
+
+/// Which way a frame is left.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in super::super) enum ExitEdge {
+    /// The exits the body takes on purpose: a fall-through, a `return`, a jump.
+    #[default]
+    Normal,
+    /// An unwind edge or a `throw`.
+    Raising,
+}
+
+/// Which exits of a frame run an entry registered in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum ExitPaths {
+    /// Every exit: a fall-through, a `return`, a jump out, and each unwind edge
+    /// and `throw` that leaves the frame.
+    EveryExit,
+    /// The exits the body takes on purpose. An unwind edge and a `throw` skip
+    /// the entry, which leaks what it releases on those paths and frees it on
+    /// none.
+    NormalExitsOnly,
+    /// The unwind edges and `throw`s that leave the frame. A normal exit skips
+    /// the entry: the storage it releases belongs to whatever the body built.
+    RaisingExitsOnly,
+}
+
+impl ExitPaths {
+    /// Whether an entry registered for these paths runs when the frame is left
+    /// by `edge`: the one rule every emitter and every raise reads.
+    pub(in super::super) fn runs_on(self, edge: ExitEdge) -> bool {
+        match (self, edge) {
+            (ExitPaths::EveryExit, _) => true,
+            (ExitPaths::NormalExitsOnly, ExitEdge::Normal) => true,
+            (ExitPaths::NormalExitsOnly, ExitEdge::Raising) => false,
+            (ExitPaths::RaisingExitsOnly, ExitEdge::Normal) => false,
+            (ExitPaths::RaisingExitsOnly, ExitEdge::Raising) => true,
         }
     }
 }

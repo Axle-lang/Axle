@@ -29,148 +29,245 @@ use std::ops::RangeInclusive;
 
 use axle_common::limits;
 
-use axle_sema_kernel::dataflow::back_edge_targets;
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::relational::query_diff;
+use axle_sema_kernel::relational::{self, SENTINEL_KEY};
 
-use super::fixpoint::{in_state_of, Candidate, Round, Unit};
-use super::keys::{interface_basis, local_key};
-use super::sites::{call_sites_of, site_proves};
-use crate::hir_analyses::relational::dataflow::flow::node_kills;
+use super::candidate::Candidate;
+use super::fixpoint::Round;
+use super::sites::CallSites;
+use super::unit::{Unit, UnitSolution};
+use crate::hir_analyses::relational::dataflow::flow;
 
-/// The `(node, index key, bound key)` triples the unit's own accesses and call
-/// sites consult — the only pairs a loop invariant can serve.
-fn consulted_pairs(unit: &Unit) -> Vec<(usize, u32, u32)> {
-    let mut out = Vec::new();
-    for rec in unit.scan.accesses() {
-        out.push((rec.node, rec.idx_key, rec.len_key));
+/// An `(index, bound)` pair a unit consults at one node — the only pairs a loop
+/// invariant can serve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct ConsultedPair {
+    node: usize,
+    index: u32,
+    bound: u32,
+}
+
+/// An entry candidate read out of the candidate list, so the list can grow
+/// while it is walked.
+#[derive(Clone, Copy)]
+struct EntryPrecondition {
+    unit: usize,
+    hi: u32,
+    lo: u32,
+}
+
+/// A loop's body as a node range, with what each node of its unit kills.
+///
+/// The range is exact for the structured CFG the builder produces: a header is
+/// pushed before its body, and every node of the body is numbered after it, so
+/// a node lies in the loop iff it falls in the range.
+struct LoopScope<'k> {
+    nodes: RangeInclusive<usize>,
+    kills: &'k [Vec<u32>],
+}
+
+impl LoopScope<'_> {
+    fn contains(&self, node: usize) -> bool {
+        self.nodes.contains(&node)
     }
-    for cs in unit.scan.call_sites() {
-        for recv_cs in cs.args.iter().filter_map(|a| a.container_size) {
-            for idx in cs.args.iter().filter_map(|a| a.own) {
-                if idx != recv_cs {
-                    out.push((cs.node, idx, recv_cs));
-                }
-            }
+
+    /// Whether `bound` is invalidated anywhere inside the loop.
+    ///
+    /// An invariant exists to survive an invalidation. A bound the loop never
+    /// touches is already carried by the ordinary solve — proposing it costs a
+    /// full round of the fixpoint and can only re-prove what is already known.
+    fn invalidates(&self, bound: u32) -> bool {
+        self.kills
+            .iter()
+            .enumerate()
+            .any(|(node, killed)| self.contains(node) && killed.contains(&bound))
+    }
+}
+
+impl Unit<'_> {
+    /// The pairs the unit's own accesses and call sites consult.
+    fn consulted_pairs(&self) -> Vec<ConsultedPair> {
+        let accesses = self.scan.accesses().iter().map(|access| ConsultedPair {
+            node: access.node,
+            index: access.idx_key,
+            bound: access.len_key,
+        });
+        let calls = self.scan.call_sites().iter().flat_map(|site| {
+            let sizes = site.args.iter().filter_map(|arg| arg.container_size);
+            sizes.flat_map(move |size| {
+                site.args
+                    .iter()
+                    .filter_map(|arg| arg.own)
+                    .filter(move |&index| index != size)
+                    .map(move |index| ConsultedPair {
+                        node: site.node,
+                        index,
+                        bound: size,
+                    })
+            })
+        });
+        let mut pairs: Vec<ConsultedPair> = accesses.chain(calls).collect();
+        pairs.sort_unstable();
+        pairs.dedup();
+        pairs
+    }
+
+    /// The loop `header` opens: from the header to the furthest node that
+    /// branches back to it.
+    fn loop_scope<'k>(&self, header: usize, kills: &'k [Vec<u32>]) -> LoopScope<'k> {
+        let last = self.scan.preds()[header]
+            .iter()
+            .copied()
+            .filter(|&pred| pred >= header)
+            .max()
+            .unwrap_or(header);
+        LoopScope {
+            nodes: header..=last,
+            kills,
         }
     }
-    out.sort_unstable();
-    out.dedup();
-    out
+
+    /// Whether `hi − lo ≤ 0` is a **bounds** shape — the only kind this engine
+    /// consumes.
+    ///
+    /// Two forms qualify: an upper bound `x ≤ some length` (`lo` is a length or
+    /// size term), and a lower bound `0 ≤ x` (`hi` is κ0). Every other ordered
+    /// pair of interface terms is a relation no access can be discharged by, and
+    /// the unrestricted square is far larger than the handful that carry a proof.
+    fn is_bounds_shape(&self, hi: u32, lo: u32) -> bool {
+        hi == SENTINEL_KEY || self.scan.keys.bound_keys().contains(&lo)
+    }
+
+    /// The bases of the scaling transfers the loop computes (`l = 2*i + 1`,
+    /// `l = i / 2`).
+    fn scaling_bases_in(&self, scope: &LoopScope<'_>) -> Vec<u32> {
+        self.scan
+            .payloads()
+            .iter()
+            .enumerate()
+            .filter(|(node, _)| scope.contains(*node))
+            .flat_map(|(_, payload)| {
+                let products = payload.products.iter().map(|product| product.base);
+                let quotients = payload.quotients.iter().map(|quotient| quotient.base);
+                products.chain(quotients)
+            })
+            .collect()
+    }
 }
 
-/// The node range a loop header's body spans: from the header to the furthest
-/// node that branches back to it.
-///
-/// Exact for the structured CFG this builder produces — a header is pushed
-/// before its body, and every node of the body is numbered after it — so a node
-/// lies in the loop iff it falls in the range. Used to scope a candidate to the
-/// loop that actually contains the access it would serve.
-fn loop_body_range(unit: &Unit, header: usize) -> RangeInclusive<usize> {
-    let last = unit.scan.preds()[header]
-        .iter()
-        .copied()
-        .filter(|&p| p >= header)
-        .max()
-        .unwrap_or(header);
-    header..=last
+impl Round {
+    /// The candidates worth verifying, in three passes: the loop invariants each
+    /// unit's own accesses need, the entry preconditions its callers might
+    /// establish, and each entry precondition carried into the loops that lose it.
+    pub(super) fn propose(&self, units: &[Unit]) -> Vec<Candidate> {
+        let mut proposal = Proposal::default();
+        for (index, unit) in units.iter().enumerate() {
+            if let Some(solution) = self.solution(index) {
+                proposal.add_loop_invariants(index, unit, solution);
+            }
+        }
+        for index in 0..units.len() {
+            proposal.add_entry_preconditions(index, units, self);
+        }
+        proposal.carry_entries_into_loops(units);
+        proposal.candidates
+    }
 }
 
-/// Is `bound` invalidated anywhere inside the loop `body`?
-///
-/// An invariant exists to survive an invalidation. A bound the loop never
-/// touches is already carried by the ordinary solve — proposing it costs a full
-/// round of the fixpoint and can only re-prove what is already known. On
-/// `dijkstra_heap`'s `main` this is the difference between proposing against
-/// every static array (`off`, `adj`, `wgt`, `dist`, never invalidated) and
-/// proposing only against the container the loop's calls actually forget.
-fn invalidated_in(kills: &[Vec<u32>], body: &RangeInclusive<usize>, bound: u32) -> bool {
-    kills
-        .iter()
-        .enumerate()
-        .any(|(node, ks)| body.contains(&node) && ks.contains(&bound))
+/// The candidates one proposal collects, in the order its passes add them.
+#[derive(Default)]
+struct Proposal {
+    candidates: Vec<Candidate>,
 }
 
-/// Is `hi − lo ≤ 0` a **bounds** shape — the only kind this engine consumes?
-///
-/// Two forms qualify: an upper bound `x ≤ some length` (`lo` is a length or size
-/// term), and a lower bound `0 ≤ x` (`hi` is κ0). Every other ordered pair of
-/// interface terms is a relation no access can be discharged by, and proposing
-/// it costs a full round of the fixpoint for nothing, and the unrestricted
-/// square is far larger than the handful that carry a proof.
-fn is_bounds_shape(unit: &Unit, hi: u32, lo: u32) -> bool {
-    hi == 0 || unit.scan.keys.bound_keys().contains(&lo)
-}
-
-/// Propose the candidates worth verifying.
-pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
-    let mut out = Vec::new();
-    for (u, unit) in units.iter().enumerate() {
-        let Some((entry, states)) = &round.states[u] else {
-            continue;
-        };
+impl Proposal {
+    /// The loop invariants a unit's own accesses need: a pair consulted inside a
+    /// loop, lost at its header, over a bound the loop invalidates.
+    fn add_loop_invariants(&mut self, index: usize, unit: &Unit, solution: &UnitSolution) {
         let bound_keys = unit.scan.keys.bound_keys();
         if bound_keys.is_empty() {
-            continue;
+            return;
         }
-        let wanted = consulted_pairs(unit);
-        let kills = node_kills(&unit.scan);
-        for (header, is_loop) in back_edge_targets(unit.scan.preds()).iter().enumerate() {
-            if !is_loop {
-                continue;
-            }
-            let Lifted::Facts(at_header) = in_state_of(unit, states, entry, header) else {
+        let consulted = unit.consulted_pairs();
+        let kills = flow::node_kills(&unit.scan);
+        for header in unit.loop_headers() {
+            let Lifted::Facts(at_header) = solution.state_entering(unit, header) else {
                 continue;
             };
-            let body = loop_body_range(unit, header);
+            let unproven = |hi: u32, lo: u32| {
+                relational::query_diff(&at_header, hi, lo, limits::REL_MAX_HOPS) > 0
+            };
+            let scope = unit.loop_scope(header, &kills);
             let mut seen = HashSet::new();
-            // A lower bound is a loop invariant too, and one kind of index cannot get
-            // it otherwise: the base of a scaling transfer the loop computes (`l = 2*i
-            // + 1` bounds `l` only once `i >= 0`, and `i` takes its value from `l`), a
-            // premise depending on its own conclusion one iteration back.
-            //
-            // Restricted to those bases: everywhere else the lower bound already has a
-            // dominating guard or `nonneg`'s definitional proof, and a candidate
-            // re-proving what is known still costs a full fixpoint round.
-            for (node, p) in unit.scan.payloads().iter().enumerate() {
-                if !body.contains(&node) {
-                    continue;
-                }
-                let bases = p
-                    .products
-                    .iter()
-                    .map(|prod| prod.base)
-                    .chain(p.quotients.iter().map(|q| q.base));
-                for base in bases {
-                    if base != 0
-                        && invalidated_in(&kills, &body, base)
-                        && seen.insert((0, base))
-                        && query_diff(&at_header, 0, base, limits::REL_MAX_HOPS) > 0
-                    {
-                        out.push(Candidate::Loop {
-                            unit: u,
-                            header,
-                            hi: 0,
-                            lo: base,
-                        });
-                    }
+
+            // A lower bound is a loop invariant too, and one kind of index cannot
+            // get it otherwise: the base of a scaling transfer the loop computes
+            // (`l = 2*i + 1` bounds `l` only once `i >= 0`, and `i` takes its value
+            // from `l`), a premise depending on its own conclusion one iteration
+            // back. Everywhere else the lower bound already has a dominating guard
+            // or `nonneg`'s definitional proof.
+            for base in unit.scaling_bases_in(&scope) {
+                let wanted = base != SENTINEL_KEY && scope.invalidates(base);
+                if wanted && seen.insert((SENTINEL_KEY, base)) && unproven(SENTINEL_KEY, base) {
+                    self.candidates.push(Candidate::Loop {
+                        unit: index,
+                        header,
+                        hi: SENTINEL_KEY,
+                        lo: base,
+                    });
                 }
             }
-            for &(node, hi, lo) in &wanted {
-                // Consulted **inside this loop**, lost at the header, and the
-                // bound is a real length/size term. A pair consulted in a sibling
-                // loop is nothing this header can help; one the header already
-                // proves needs no guess.
-                if body.contains(&node)
-                    && hi != lo
-                    && bound_keys.contains(&lo)
-                    && invalidated_in(&kills, &body, lo)
-                    && seen.insert((hi, lo))
-                    && query_diff(&at_header, hi, lo, limits::REL_MAX_HOPS) > 0
+
+            // A pair consulted in a sibling loop is nothing this header can help;
+            // one the header already proves needs no guess.
+            for pair in &consulted {
+                let wanted = scope.contains(pair.node)
+                    && pair.index != pair.bound
+                    && bound_keys.contains(&pair.bound)
+                    && scope.invalidates(pair.bound);
+                if wanted
+                    && seen.insert((pair.index, pair.bound))
+                    && unproven(pair.index, pair.bound)
                 {
-                    out.push(Candidate::Loop {
-                        unit: u,
+                    self.candidates.push(Candidate::Loop {
+                        unit: index,
                         header,
+                        hi: pair.index,
+                        lo: pair.bound,
+                    });
+                }
+            }
+        }
+    }
+
+    /// The entry preconditions of the unit at `index`: every ordered pair of
+    /// interface terms in a bounds shape that some call site does not already
+    /// prove.
+    ///
+    /// Unfiltered by what the body indexes with: a parameter is often consumed
+    /// *transitively* — `heap_pop(h, size)` reads `h.get(size - 1)`, so `size` is
+    /// never an index yet `size <= h.size()` is the precondition it needs. Small
+    /// by construction, so the square is affordable. A pair every site already
+    /// proves is granted outright and needs no guess.
+    fn add_entry_preconditions(&mut self, index: usize, units: &[Unit], round: &Round) {
+        let unit = &units[index];
+        let sites = CallSites::of(units, unit);
+        if sites.is_empty() {
+            return;
+        }
+        let to_canonical: HashMap<u32, u32> = unit
+            .interface_basis()
+            .into_iter()
+            .map(|key| (key.local, key.canonical))
+            .collect();
+        for (&local_hi, &hi) in &to_canonical {
+            for (&local_lo, &lo) in &to_canonical {
+                let worth_guessing = hi != lo
+                    && unit.is_bounds_shape(local_hi, local_lo)
+                    && !sites.all_prove(units, round, hi, lo);
+                if worth_guessing {
+                    self.candidates.push(Candidate::Entry {
+                        unit: index,
                         hi,
                         lo,
                     });
@@ -178,66 +275,50 @@ pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
             }
         }
     }
-    for (u, unit) in units.iter().enumerate() {
-        let sites = call_sites_of(units, unit);
-        if sites.is_empty() {
-            continue;
-        }
-        let to_canonical: HashMap<u32, u32> = interface_basis(unit)
-            .into_iter()
-            .map(|(c, l)| (l, c))
+
+    /// Re-proposes each entry precondition as an invariant at every loop of its
+    /// own function that invalidates its bound.
+    ///
+    /// A precondition assumed at entry is worth nothing at a call site inside a
+    /// loop unless it is **loop-carried**: the loop's own calls forget the
+    /// container size each iteration and the header merge drops a relation held
+    /// only across the body. Derived from the entry candidates rather than from
+    /// every expressible interface pair — carrying what is actually assumed, not
+    /// everything that could be stated.
+    fn carry_entries_into_loops(&mut self, units: &[Unit]) {
+        // Read out first: carrying an entry appends loop candidates to the list
+        // being walked.
+        let entries: Vec<EntryPrecondition> = self
+            .candidates
+            .iter()
+            .filter_map(|candidate| match *candidate {
+                Candidate::Entry { unit, hi, lo } => Some(EntryPrecondition { unit, hi, lo }),
+                Candidate::Loop { .. } => None,
+            })
             .collect();
-        // Every ordered pair of interface terms, unfiltered by what the body indexes
-        // with: a parameter is often consumed *transitively* — `heap_pop(h, size)`
-        // reads `h.get(size - 1)`, so `size` is never an index yet `size <= h.size()`
-        // is the precondition it needs. Small by construction, so the square is affordable.
-        for (&local_hi, &hi) in &to_canonical {
-            for (&local_lo, &lo) in &to_canonical {
-                // Already guaranteed everywhere ⟹ `interproc_fault` grants it
-                // outright and no guess is needed.
-                if hi != lo
-                    && is_bounds_shape(unit, local_hi, local_lo)
-                    && !sites.iter().all(|s| site_proves(units, round, s, hi, lo))
-                {
-                    out.push(Candidate::Entry { unit: u, hi, lo });
-                }
-            }
+        for entry in entries {
+            self.carry_entry(units, entry);
         }
     }
-    // A precondition assumed at entry is worth nothing at a call site inside a loop
-    // unless it is **loop-carried**: the loop's own calls forget the container size
-    // each iteration and the header merge drops a relation held only across the body.
-    // So each entry candidate is re-proposed as an invariant at every loop of its own
-    // function that invalidates its bound.
-    //
-    // Derived from the entry candidates rather than from every expressible
-    // interface pair — carrying what is actually assumed, not everything that
-    // could be stated.
-    let entries: Vec<Candidate> = out
-        .iter()
-        .copied()
-        .filter(|c| matches!(c, Candidate::Entry { .. }))
-        .collect();
-    for c in entries {
-        let Candidate::Entry { unit, hi, lo } = c else {
-            continue;
-        };
-        let u = &units[unit];
-        let (Some(local_hi), Some(local_lo)) = (local_key(u, hi), local_key(u, lo)) else {
-            continue;
+
+    fn carry_entry(&mut self, units: &[Unit], entry: EntryPrecondition) {
+        let EntryPrecondition {
+            unit: index,
+            hi,
+            lo,
+        } = entry;
+        let unit = &units[index];
+        let (Some(local_hi), Some(local_lo)) = (unit.local_key(hi), unit.local_key(lo)) else {
+            return;
         };
         if local_hi == local_lo {
-            continue;
+            return;
         }
-        let kills = node_kills(&u.scan);
-        for (header, is_loop) in back_edge_targets(u.scan.preds()).iter().enumerate() {
-            if !is_loop {
-                continue;
-            }
-            let body = loop_body_range(u, header);
-            if invalidated_in(&kills, &body, local_lo) {
-                out.push(Candidate::Loop {
-                    unit,
+        let kills = flow::node_kills(&unit.scan);
+        for header in unit.loop_headers() {
+            if unit.loop_scope(header, &kills).invalidates(local_lo) {
+                self.candidates.push(Candidate::Loop {
+                    unit: index,
                     header,
                     hi: local_hi,
                     lo: local_lo,
@@ -245,5 +326,4 @@ pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
             }
         }
     }
-    out
 }

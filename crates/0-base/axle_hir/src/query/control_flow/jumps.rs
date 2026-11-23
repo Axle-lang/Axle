@@ -37,19 +37,16 @@ impl HirBlock {
     }
 
     /// `true` when this block contains a `break` that targets the enclosing loop
-    /// (a nested loop swallows its own `break`). Drives the infinite-loop
-    /// divergence arms of [`HirStmt::terminates`].
+    /// (a nested loop swallows the `break` of its body, not one in its update).
+    /// Drives the infinite-loop divergence arms of [`HirStmt::terminates`].
     pub(super) fn can_break(&self) -> bool {
         self.can_jump(LoopJump::Break)
     }
 
     /// `true` when this block contains a `break` **or** `continue` that targets the
-    /// enclosing loop (a nested loop swallows its own). A do-while's first
-    /// iteration is guaranteed to run its body to the end **only** when neither can
-    /// fire — either jump can skip a tail statement (a `continue` jumps to the
-    /// condition test, a `break` out of the loop), so a definite-assignment pass
-    /// must not thread a do-while body's assignments straight through when this
-    /// holds.
+    /// enclosing loop (a nested loop swallows the jumps of its body). When this
+    /// holds, an iteration can end before the body's last statement, so what
+    /// that statement establishes is not established on every iteration.
     pub fn can_break_or_continue(&self) -> bool {
         self.can_jump(LoopJump::BreakOrContinue)
     }
@@ -155,11 +152,17 @@ impl HirStmt {
             HirStmtKind::Return(Some(e)) => e.can_jump(jumps),
             HirStmtKind::VariableDecl(v) => v.init.as_ref().is_some_and(|e| e.can_jump(jumps)),
 
-            // Nested loops swallow their own `break` / `continue`.
-            HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_) => false,
+            // A nested loop's jump targets enclose its body alone: a jump in its
+            // body is its own, one written in its test, update or init leaves it
+            // toward the loop this search is about.
+            HirStmtKind::While(w) => w.condition.can_jump(jumps),
+            HirStmtKind::DoWhile(dw) => dw.condition.can_jump(jumps),
+            HirStmtKind::ForLoop(fl) => {
+                fl.init.as_deref().is_some_and(|s| s.can_jump(jumps))
+                    || fl.condition.as_ref().is_some_and(|c| c.can_jump(jumps))
+                    || fl.update.as_ref().is_some_and(|u| u.can_jump(jumps))
+            }
+            HirStmtKind::ForOf(fo) => fo.iterable.can_jump(jumps),
 
             // Cannot reach a `break` / `continue` that targets this loop.
             // Enumerated explicitly (no wildcard) so a new `HirStmtKind` forces a
@@ -236,7 +239,8 @@ mod tests {
     use crate::expr::{HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern};
     use crate::ids::{HirNodeId, LocalId, TypeId};
     use crate::stmt::{
-        HirCatchClause, HirElse, HirIfStmt, HirSynchronizedStmt, HirTryCatchStmt, HirWhileStmt,
+        HirCatchClause, HirElse, HirForLoopStmt, HirIfStmt, HirSynchronizedStmt, HirTryCatchStmt,
+        HirWhileStmt,
     };
     use crate::ty::HirType;
 
@@ -379,6 +383,22 @@ mod tests {
     fn test_block_can_break_nested_loop_swallows_its_break_is_false() {
         let body = block(vec![while_stmt(block(vec![break_stmt()]))]);
         assert!(!body.can_break());
+    }
+
+    /// A `break` in a nested `for`'s update is written outside that loop's
+    /// body, so it leaves the loop around the `for`: this body can break.
+    #[test]
+    fn test_block_can_break_through_a_nested_for_update_is_true() {
+        let breaking_update = unit_expr(HirExprKind::Block(Box::new(block(vec![break_stmt()]))));
+        let nested = stmt(HirStmtKind::ForLoop(HirForLoopStmt {
+            init: None,
+            condition: None,
+            update: Some(breaking_update),
+            body: block(vec![]),
+            meta: Default::default(),
+            bounds_prechecks: Vec::new(),
+        }));
+        assert!(block(vec![nested]).can_break());
     }
 
     #[test]

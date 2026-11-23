@@ -2,6 +2,8 @@
 
 use axle_common::abi::llvm_md;
 
+use axle_codegen_kernel::types::FloatBits;
+
 use super::*;
 
 // ── Indexed factories — exact text ──────────────────────────────────
@@ -253,8 +255,18 @@ fn test_int_intrinsic_stems_are_pairwise_distinct() {
 
 #[test]
 fn test_ll_float_unary_intrinsic_formats_op() {
-    assert_eq!(ll_float_unary_intrinsic("sqrt"), "llvm.sqrt.f64");
-    assert_eq!(ll_float_unary_intrinsic("fabs"), "llvm.fabs.f64");
+    assert_eq!(
+        ll_float_unary_intrinsic("sqrt", FloatBits::B64),
+        "llvm.sqrt.f64"
+    );
+    assert_eq!(
+        ll_float_unary_intrinsic("fabs", FloatBits::B64),
+        "llvm.fabs.f64"
+    );
+    assert_eq!(
+        ll_float_unary_intrinsic("floor", FloatBits::B32),
+        "llvm.floor.f32"
+    );
 }
 
 #[test]

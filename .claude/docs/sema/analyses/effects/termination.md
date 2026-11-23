@@ -21,14 +21,29 @@ counted-`for` proof (`counted_for.rs`). Stamps two facts on each
 - `must_progress` — every loop makes **forward progress**, which is
   sound even when `will_return` is false. It is set when no call appears
   inside a loop, every call reaches a proven-returning callee, and every
-  loop in the body is a *proven-bounded counted `for`*: a loop-owned
-  induction (`for (let i = init; …)`) stepped by exactly ±1 (`i++` /
-  `i += 1` / `i = i + 1`, and the `--` mirror) toward a **loop-invariant**
-  bound under a **strict** `<` / `>`. Strictness matters: `i <= n` with
-  `n` at the type maximum would wrap past it and spin forever, so it is
-  rejected — the same wrapping-integer hazard the value-range analyses
-  guard against. A moving bound (rebound in the body) or an address-taken
-  induction/bound is refused.
+  loop in the body is a *proven-bounded counted `for`*. Strictness matters:
+  `i <= n` with `n` at the type maximum would wrap past it and spin forever,
+  so it is rejected — the same wrapping-integer hazard the value-range
+  analyses guard against.
+
+### The counted `for`
+
+The shape is not recognised here. `counted_for.rs` asks the one counted-loop
+recogniser every consumer reads, `axle_hir_facts::loops::counted`, through
+`of_for_either_way`: an induction stepped toward its limit under a strict `<` or
+`>`, either spelling, either direction, written by nothing but its own step, its
+address never taken. The proof adds what a `mustprogress` claim needs on top:
+
+| Rigour on top of the shape | Refuses |
+|---|---|
+| the induction is declared by the header (`for (let i = …; …)`) | a reused enclosing binding |
+| the step is exactly one | `i += 2`, which can jump past the type's maximum |
+| the header compares in the induction's own type | an `i8` counter tested against `1000` in `i64`, which wraps before it gets there |
+| the limit is a literal, or a binding neither rebound in the body nor address-taken | a limit that moves with the count |
+
+A falling count comes back as a `CountedFor` naming its direction, never as a
+bare `CountedShape`, so the hoist, `short_trip` and the idioms, which reason
+about a rising induction, cannot be handed one.
 
 The loop classifier is an **exhaustive** `match` over `HirStmtKind`
 (CONV-003 / CONV-028): a new statement variant breaks the build rather
@@ -56,9 +71,15 @@ it. A body-less leaf — an `extern "C"` declaration, a `Builtin` /
 `VectorBuiltin` intrinsic — is assumed to return: both are leaves the compiler
 ships and controls, and denying them would forfeit `willreturn` on essentially
 every function in a real program while closing no reachable hazard. An unknown
-target — a vtable slot, a function pointer, a cross-module import, or a class
-with no registered constructor — could reach any body at all and denies both
-proofs.
+target — a function pointer, a cross-module import, a class with no registered
+constructor, or a trait slot whose dispatch rows are not known whole — could
+reach any body at all and denies both proofs.
+
+A call through a trait-typed receiver is the exception that is closed: codegen's
+dispatch `switch` is keyed on exactly the rows `TraitRows` holds (class rows and
+coercion boxes), so the walk records one edge per implementer and the call
+returns when each of them does. The pass reads `TraitRows::of` itself because
+`trait_dispatch_rows` is published later in the schedule.
 
 Two families of call edge are inserted by sema/codegen rather than written as a
 `Call` node, and both are gated:

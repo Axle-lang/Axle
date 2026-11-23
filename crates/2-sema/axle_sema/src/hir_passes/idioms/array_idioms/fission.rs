@@ -29,8 +29,7 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    collect_local_reads, HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt,
-    HirStmtKind, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
 };
 
 use super::alias::peel_local;
@@ -113,7 +112,7 @@ fn touched_locals(
     let roots: [Option<LocalId>; 2] = match &bulk.kind {
         HirStmtKind::ArrayFill(f) => {
             extend_range_reads(&mut touched, &f.range);
-            touched.extend(collect_local_reads(&f.value));
+            touched.extend(f.value.local_reads());
             [peel_local(&f.dst), None]
         }
         HirStmtKind::ArrayCopy(c) => {
@@ -136,7 +135,7 @@ fn touched_locals(
 /// the bulk op, so a sibling write to one of them changes its extent.
 fn extend_range_reads(touched: &mut HashSet<LocalId>, range: &HirRangeBinary) {
     for bound in [&range.lo, &range.hi] {
-        touched.extend(collect_local_reads(bound));
+        touched.extend(bound.local_reads());
     }
 }
 
@@ -184,7 +183,7 @@ mod tests {
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr,
         HirIndexExpr, HirLenSource, HirNodeId, HirRangeBinary, HirType, HirVariableDecl,
-        IndexSignedness, ScalarSignedness,
+        IndexSignedness, ScalarSignedness, Stamped,
     };
 
     use std::collections::HashMap;
@@ -215,7 +214,7 @@ mod tests {
     /// these tests use (0 and 4), sized generously (16) so both the
     /// `0..8` fills and the `a[i] = a[i + 1]` shift — whose source reaches
     /// index 8 — are provably in range. Mirrors what
-    /// `axle_hir_facts::place::counts::trusted_buf_counts` builds.
+    /// `axle_hir_facts::place::counts::BufferCounts::trusted` builds.
     fn counts() -> HashMap<LocalId, u64> {
         [(0u32, 16u64), (4, 16)]
             .into_iter()
@@ -262,7 +261,7 @@ mod tests {
                         receiver: Box::new(local(dst_id, HirType::HeapOwned(Box::new(elem)))),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -315,7 +314,7 @@ mod tests {
                         receiver: Box::new(receiver(dst_id)),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: Stamped::conservative(BoundsCheckPolicy::Checked),
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     },
@@ -327,7 +326,7 @@ mod tests {
                             receiver: Box::new(receiver(src_id)),
                             idx: Box::new(local(idx_id, HirType::I64)),
                             idx_signedness: IndexSignedness::default(),
-                            check: BoundsCheckPolicy::default(),
+                            check: Stamped::conservative(BoundsCheckPolicy::Checked),
                             len_source: HirLenSource::Unknown,
                             bytes: AccessBytes::default(),
                         }),
@@ -358,6 +357,8 @@ mod tests {
                             strategy: HirAllocStrategy::default(),
                             fill_byte: None,
                             headered: false,
+                            count_proof: Default::default(),
+                            data_init: Default::default(),
                         },
                     )),
                     mutability: Mutability::Mutable,
@@ -473,7 +474,7 @@ mod tests {
                             )),
                             idx: Box::new(local(1, HirType::I64)),
                             idx_signedness: IndexSignedness::default(),
-                            check: BoundsCheckPolicy::default(),
+                            check: Stamped::conservative(BoundsCheckPolicy::Checked),
                             len_source: HirLenSource::Unknown,
                             bytes: AccessBytes::default(),
                         }),
@@ -553,7 +554,7 @@ mod tests {
                 receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
                 idx: Box::new(idx_plus_one),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),
@@ -634,6 +635,8 @@ mod tests {
                         strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: false,
+                        count_proof: Default::default(),
+                        data_init: Default::default(),
                     },
                 )),
                 mutability: Mutability::Mutable,

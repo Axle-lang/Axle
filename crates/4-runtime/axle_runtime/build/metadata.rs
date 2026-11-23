@@ -92,6 +92,10 @@ fn exported_functions(hir: &HirProgram) -> Vec<HirFunctionExport> {
             // `@wait(parks)` or its `Returns` default: as above, the consumer
             // receives the function bodiless.
             wait: f.wait,
+
+            // A body handing back one of its arguments whole, as the solve read
+            // it here; a native's stamp is the fresh reading.
+            returned_argument: f.result_alias.whole_input(),
         })
         .collect()
 }

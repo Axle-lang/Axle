@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A function returning a view of an exception's message has that view cloned
 // at its return (`string_acquire`), so the caller owns a fresh buffer and must
 // release it. The clone is a `__string_clone`, recognized as an owning

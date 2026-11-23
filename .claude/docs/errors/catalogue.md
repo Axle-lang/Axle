@@ -52,7 +52,7 @@ and keeps no variant.
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |
 | `E0005` | Unhandled exception | live | `error/msg/exception.rs`, `hir_checks/exceptions/exception_check.rs` |
 | `E0006` | Wrong number of arguments | live | `error/msg/access.rs`, `error/msg/concurrency.rs` |
-| `E0008` | Break outside loop | live | `error/msg/flow.rs` |
+| `E0008` | Break outside loop (a jump in a loop's own test, update or `for` init belongs to the enclosing loop) | live | `error/msg/flow.rs` |
 | `E0009` | Missing return value (bare `return;` in a non-void function) | live | `error/msg/flow.rs` |
 | `E0010` | Read of a possibly-uninitialized local (definite-assignment) | live | `error/msg/flow.rs` |
 | `E0011` | An `@<name>` on a declaration, method, or field is not in the closed vocabulary `hir_builder::annotation` maintains, an axis annotation (`@float`, `@heat`, `@layout`) carries no value or one outside its closed set, or a `@link` names a field it does not have | live | `error/msg/annotation.rs` |
@@ -77,7 +77,7 @@ and keeps no variant.
 | `E0031` | `share new` on a stdlib handle class (i64 handle can't be refcounted) | live | `error/msg/oop.rs` |
 | `E0032` | Inheritance cycle — a class's `extends` chain reaches itself | live | `error/msg/oop.rs` |
 | `E0033` | Multiple base classes in a `:` supertype list (single inheritance only) | live | `error/msg/oop.rs` |
-| `E0034` | Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot | live | `error/msg/oop.rs` |
+| `E0034` | Plain `new T(...)` (owned, no refcount header) put into a `Shared<T>` slot: a binding, store, return, argument, field, payload | live | `error/msg/oop.rs` |
 | `E0036` | Cross-crate item does not exist in the named dependency | live | `error/msg/name.rs` |
 | `E0037` | Signed and unsigned integers mixed in one operation — the join is refused rather than resolved, because picking a side would silently decide the answer | live | `error/msg/arith.rs` |
 | `E0038` | Unary `-` applied to an unsigned integer — the operation wraps and has an answer, which is why it is refused: the spelling says one thing and the value says another | live | `error/msg/arith.rs` |
@@ -91,19 +91,20 @@ and keeps no variant.
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
 | `E0294` | Index proven negative. | live | `error/msg/bounds.rs` |
 | `E0501` | `own<T>` consumed multiple times along a control-flow path. Refines E0280 with branch-awareness. | live | `error/code.rs`, `error/msg/ownership.rs` |
-| `E0502` | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Points at the transfer, where the value left; a read of the vacated field afterwards is E0501. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0502` | A field's value handed to a new owner — directly, or through a local bound from the field (`let c = h.buf; new Wrapper(c)`) — while the object it was read out of still releases that field at teardown: two owners of one allocation, released twice. Points at the transfer, where the value left; a read of the vacated field afterwards is E0501. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0504` | `own<T>` argument transferred from a binding the caller only borrowed. The caller can't move what it doesn't own. The same code refuses an `own self` method called through a `Shared<T>` handle, which lends its object and cannot give it away. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0505` | Conditional consume: one branch consumed the binding, another reached past it without consuming, and a later read merges them into a `MaybeConsumed` state. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0506` | Use after free — a binding read after `drop x` has dropped it; or a `drop x` on some paths only. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0508` | Refcount imbalance. The count ran before the refcount nodes existed, so it could never fire. | reserved | `error/code.rs` |
 | `E0509` | A launch (`spawn`, `Thread::run`, `Thread::create`) is handed something the caller keeps: the address of a caller-local (`spawn fn(&local, …)`), or a borrowed object — a non-`own` parameter, the borrowed receiver, a field read out of either, a local bound to one. The task can outlive the caller's frame, so it would read freed storage. | live | `error/msg/concurrency.rs` |
 | `E0510` | Double consumption of the same handle — a `Future<T>` handle is a one-shot consumable, drained on the first `await f`, `f.timeout(ms)` or `await all fs`; through a copy, an array element, or a call that drains its parameter alike. | live | `error/msg/concurrency.rs` |
-| `E0511` | A local of a `Closeable`-implementing class went out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would leak. | live | `error/msg/ownership.rs` |
+| `E0511` | A local of a `Closeable`-implementing class, or an `own` parameter of one, is left without a `close()` on some path that ends its life (a `return`, a `break` / `continue` leaving its block, the end of its block). The runtime resource (file descriptor, socket, mutex guard, …) would leak on that path. | live | `error/msg/ownership.rs` |
 | `E0512` | Reserved slot — no factory mints it. `new T[n]` over a refcount- or destructor-bearing element type compiles safely: a refcount element always gets its per-element walk, a destructor-bearing one gets it against ownership evidence and leaks its elements without… | reserved | — |
 | `E0513` | A `borrowed` / `mut` reference binding escapes the owner that lent it — returned from the function, or stored into a field; an owning field read out of one (`m.store`) escapes the same way when stored. A borrow is a second-class reference: only `own` /… | live | `error/msg/ownership.rs` |
 | `E0514` | `drop p` where `p` is a parameter the callee only borrowed. The caller still owns the buffer and releases it at scope exit, so the callee's release is a double free the call site cannot learn about… | live | `error/msg/ownership.rs` |
 | `E0517` | `for … of <expr>` iterable is none of a `Range<T>`, an array, or a class that declares an iteration protocol (`hasNext` / `next`, or `nextSlot` / `elementAt`). | live | `error/msg/flow.rs` |
 | `E0518` | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`). The loop induction steps by 1 and is carried in an integer… | live | `error/msg/flow.rs` |
+| `E0521` | `share x` where the function does not own `x` whole: a parameter it only borrows (`self` included), a local naming such a parameter's storage or held inside another binding, a field or an element. The counted handle would release an object something else still releases. Also `unshare s` where `s` holds a reference something else releases: a parameter (`own` included), a field or an element. | live | `error/msg/ownership.rs` |
 | `E0601` | A trait bound `<T: Trait>` is not satisfied by the concrete type supplied at the call site (`save(socket)` where `Socket` is not `Serialize`). The diagnostic points at the… | live | `error/msg/oop.rs` |
 | `E0602` | A `match type` arm marked `unsupported "msg"` is selected — either by a concrete scrutinee or at a generic instantiation. Raised in sema so the residual `Error` node never… | live | `error/msg/oop.rs` |
 | `E0603` | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position,… | live | `error/msg/oop.rs` |
@@ -223,7 +224,6 @@ protocol holds them.
 | `E0503` | no rule: the live flow set is E0501, E0502, E0504, E0505, E0506 | reserved | `error/code.rs` header |
 | `E0507` | an unreachable-`free` rule, which needs a reachability analysis the flow walk does not perform | reserved | `error/code.rs` header |
 | `E0520` | `unshare` of a `Shared<T>` whose uniqueness is not provable | reserved | `codes/ownership-and-bounds.md` |
-| `E0521` | `share` of a borrowed value | reserved | `codes/ownership-and-bounds.md` |
 | `E0522` | `share` of a value already consumed on this path | reserved | `codes/ownership-and-bounds.md` |
 | `E0526` | the dynamic-array alias case, handled conservatively by the cleanup pass | reserved | `codes/ownership-and-bounds.md` |
 | `E0607` | a future monomorphisation diagnostic | reserved | `error/code.rs` header |

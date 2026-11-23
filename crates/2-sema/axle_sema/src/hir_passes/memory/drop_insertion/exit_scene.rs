@@ -142,7 +142,7 @@ impl ExitScene {
             ..Default::default()
         });
         self.facts = OwnershipFacts::build(&program);
-        self.fresh_arrays = FreshArrayProducers::of(&program);
+        self.fresh_arrays = FreshArrayProducers::of(&program, &self.facts);
         self
     }
 

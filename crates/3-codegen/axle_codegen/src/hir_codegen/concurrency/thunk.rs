@@ -23,7 +23,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AsyncDropKind, HirType};
+use axle_hir::{AbandonedBlockRelease, AsyncDropKind, HirType};
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
@@ -39,8 +39,9 @@ use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget, WalkedRelease};
 use super::{coro_create, discard};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, FreeDoor};
+use crate::hir_codegen::concurrency::args_plan::SpawnArgsPlan;
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
-use crate::hir_codegen::concurrency::spawn::{ConstructorLaunch, SpawnArgsPlan, SpawnKind};
+use crate::hir_codegen::concurrency::spawn::{ConstructorLaunch, SpawnKind};
 use crate::hir_codegen::exceptions::post_call_check;
 use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
@@ -129,8 +130,8 @@ fn thunk_key<'ctx>(
         target,
         result,
         arg_reprs: args_plan.arg_llvm_tys.clone(),
-        arg_tys: args_plan.arg_exprs.iter().map(|a| a.ty.clone()).collect(),
-        handover: args_plan.handover.iter().map(|&h| h.clone()).collect(),
+        arg_tys: args_plan.slot_tys(),
+        handover: args_plan.slot_handovers(),
     }
 }
 
@@ -181,8 +182,11 @@ fn emit_thunk<'ctx, 'hir>(
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
             // Registered on THIS task's carrier, whose task table and reactor
             // are its own; the scheduler's teardown frees the frame.
+            let target_args = unpacked
+                .get(..args_plan.arg_exprs.len())
+                .ok_or_else(|| internal_err(msg::SPAWN_THUNK_ARGS_SHORTER_THAN_TARGET))?;
             let fut =
-                coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
+                coro_create::build_coro_frame_and_register(cg, resume, frame_type, target_args)?;
             let fut_handle = returned::narrow::<Int>(fut, symbol::CORO_CREATE)?;
             let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
             let site = cg.ir().call(
@@ -317,9 +321,12 @@ impl<'ctx> ConstructorLaunch<'ctx> {
     /// A constructor that raises leaves its object reachable from nothing: the
     /// pointer encodes as a plain word, so the consumer's exception poll drops
     /// the handle unread. The object is freed on the raised edge, where the
-    /// handle is dead, and nowhere else. A `Discarded` result already selects
-    /// null on that edge ([`discard::release_discarded`]), so the two releases
-    /// never free one object twice.
+    /// handle is dead, and nowhere else — and only when the site's unwind edge
+    /// carries [`AbandonedBlockRelease::HeapFree`] (`hir_analyses::abandoned_release`,
+    /// the verdict the plain `new` path reads): a constructor that parked `self`
+    /// leaves the block to leak rather than dangle. A `Discarded` result
+    /// already selects null on that edge ([`discard::release_discarded`]), so
+    /// the two releases never free one object twice.
     fn emit<'hir>(
         &self,
         cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -339,7 +346,13 @@ impl<'ctx> ConstructorLaunch<'ctx> {
         call_args.extend(unpacked_args.iter().copied());
         cg.ir().call(self.ctor, &call_args, labels::LL_CTOR_CALL)?;
         if cg.callee_may_throw(self.ctor_fid) {
-            free_if_raised(cg, self_ptr)?;
+            match self.abandoned {
+                AbandonedBlockRelease::HeapFree => free_if_raised(cg, self_ptr)?,
+                AbandonedBlockRelease::Withheld => {}
+                AbandonedBlockRelease::SharedRelease => {
+                    return Err(internal_err(msg::SPAWN_CTOR_SHARED_BLOCK_RELEASE));
+                }
+            }
         }
         Ok(self_ptr)
     }
@@ -535,6 +548,7 @@ mod tests {
             arg_exprs: &exprs,
             arg_llvm_tys: Vec::new(),
             handover: Vec::new(),
+            roots: Vec::new(),
         };
         let scalar: Value = cg
             .ir()
@@ -583,6 +597,7 @@ mod tests {
             ctor_fid: FunctionId::new(0),
             struct_ty: class,
             class_id: TypeId::new(9),
+            abandoned: AbandonedBlockRelease::Withheld,
         };
 
         let err = launch.emit(&mut cg, &[]).err();

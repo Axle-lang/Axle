@@ -27,7 +27,18 @@
 //! storage**, [`Containment::Inside`]. A consumer that refuses on this relation
 //! therefore refuses a little more than the program does, never less. A
 //! bodiless native is taken to return a fresh value unless the stdlib declares
-//! it returns a borrowed field.
+//! it returns one of its arguments whole, or a borrowed field.
+//!
+//! # Who reads it
+//!
+//! The checks that refuse a program by following a binding through a call
+//! (`hir_checks::ownership`, the closeable check), which need how the result
+//! sits in the argument ([`Containment`]) and where a wrong answer is a
+//! refusal more or less, not a release. What the
+//! release side decides from a call result (a release withheld, a temporary
+//! named, an allocation kept off the frame) reads
+//! [`OwnershipFacts::arguments_named_by_result`](crate::ownership::retention::OwnershipFacts::arguments_named_by_result)
+//! instead, whose unknowns all answer on the leak side.
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (a pure fact, no
 //! stamp, no diagnostic).
@@ -36,8 +47,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind,
-    HirType, PlaceRef,
+    DeclaredNativeResult, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirFunction, HirProgram,
+    HirStmt, HirStmtKind, HirType, PlaceRef,
 };
 
 use super::storage_names::{may_name_storage, StorageName, StorageNames};
@@ -111,10 +122,8 @@ impl ResultSources {
             rows: TraitRows::of(program),
         };
         for f in program.functions.iter().filter(|f| f.is_native) {
-            if program.stdlib_opaque_returns.contains(&f.id) {
-                sources
-                    .summaries
-                    .insert(f.id, opaque_native_summary(program, f));
+            if let Some(summary) = declared_native_summary(program, f) {
+                sources.summaries.insert(f.id, summary);
             }
         }
         let bodies: Vec<&HirFunction> = program
@@ -202,6 +211,18 @@ impl ResultSources {
             }
         }
         union
+    }
+}
+
+/// What the stdlib declares a native's result is, when it declares more than
+/// a fresh value: one of its arguments whole, or a borrowed field.
+fn declared_native_summary(program: &HirProgram, native: &HirFunction) -> Option<Summary> {
+    match program.declared_native_result(native.id) {
+        DeclaredNativeResult::Argument(position) => {
+            Some(Summary::from([(position, Containment::Whole)]))
+        }
+        DeclaredNativeResult::ReceiverField => Some(opaque_native_summary(program, native)),
+        DeclaredNativeResult::Minted => None,
     }
 }
 

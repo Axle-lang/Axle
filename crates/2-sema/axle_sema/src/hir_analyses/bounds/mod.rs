@@ -29,7 +29,10 @@ mod adversarial_tests {
     //! a probe that never sees a stamp would otherwise pass as a proof.
 
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
-    use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
+    use axle_hir::{
+        BoundsCheckPolicy, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, PassId,
+        Stamped,
+    };
 
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;
@@ -62,24 +65,28 @@ mod adversarial_tests {
     /// order the walk reaches them, with the policy each carries. A store's target
     /// is an lvalue, not an expression, so both shapes are collected.
     fn checks_in(program: &HirProgram, name: &str) -> Vec<BoundsCheckPolicy> {
-        struct Checks(Vec<BoundsCheckPolicy>);
+        struct Checks {
+            policies: Vec<BoundsCheckPolicy>,
+        }
         impl HirVisit for Checks {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 if let HirExprKind::Index(index) = &expr.kind {
-                    self.0.push(index.check);
+                    self.policies.push(index.check.value);
                 }
                 walk_hir_expr(self, expr);
             }
             fn visit_lvalue(&mut self, lvalue: &HirLValue) {
                 if let HirLValue::Index { check, .. } = lvalue {
-                    self.0.push(*check);
+                    self.policies.push(check.value);
                 }
                 walk_hir_lvalue(self, lvalue);
             }
         }
-        let mut checks = Checks(Vec::new());
+        let mut checks = Checks {
+            policies: Vec::new(),
+        };
         walk_hir_block(&mut checks, &function_named(program, name).body);
-        checks.0
+        checks.policies
     }
 
     /// The number of accesses in `name` that carry the elided policy.
@@ -88,6 +95,70 @@ mod adversarial_tests {
             .iter()
             .filter(|check| **check == BoundsCheckPolicy::Elided)
             .count()
+    }
+
+    /// The system each elided access in `name` names as its prover, in walk
+    /// order. An access still guarded names nothing.
+    fn provers_in(program: &HirProgram, name: &str) -> Vec<PassId> {
+        struct Provers {
+            passes: Vec<PassId>,
+        }
+        impl Provers {
+            fn note(&mut self, check: &Stamped<BoundsCheckPolicy>) {
+                if check.value == BoundsCheckPolicy::Elided {
+                    self.passes.push(check.by);
+                }
+            }
+        }
+        impl HirVisit for Provers {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if let HirExprKind::Index(index) = &expr.kind {
+                    self.note(&index.check);
+                }
+                walk_hir_expr(self, expr);
+            }
+            fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+                if let HirLValue::Index { check, .. } = lvalue {
+                    self.note(check);
+                }
+                walk_hir_lvalue(self, lvalue);
+            }
+        }
+        let mut provers = Provers { passes: Vec::new() };
+        walk_hir_block(&mut provers, &function_named(program, name).body);
+        provers.passes
+    }
+
+    /// Each system records itself on the access it proved, so a guard that
+    /// disappears can be traced to the proof it rests on.
+    #[test]
+    fn test_each_elision_system_names_itself_on_its_probe() {
+        let p = lowered(
+            r#"
+fn probeLiteral() : i32 {
+    let a : i32[8] = i32[8];
+    return a[3];
+}
+fn probeDominated(i : i64) : i32 {
+    let a : i32[8] = i32[8];
+    let x : i32 = a[i];
+    let y : i32 = a[i];
+    return x + y;
+}
+fn probeRelational(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    if (n <= a.length) {
+        for (let mut i : i64 = 0; i < n; i = i + 1) {
+            s = s + (a[i] as i64);
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(provers_in(&p, "probeLiteral"), vec![PassId::Lowering]);
+        assert_eq!(provers_in(&p, "probeDominated"), vec![PassId::BoundsDom]);
+        assert_eq!(provers_in(&p, "probeRelational"), vec![PassId::Relational]);
     }
 
     // ---- relational: a C-style loop under a dominating length guard ----------
@@ -112,6 +183,82 @@ fn probeCovered(a : i32[], n : i64) : i64 {
         assert_eq!(
             checks_in(&p, "probeCovered"),
             vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_relational_narrow_counter_under_its_own_header_elides_the_access() {
+        // The twin of the wrapping probe below: an `i32` counter compared against
+        // an `i32` bound in its own width cannot step past its maximum, whatever
+        // the width, so the lower half of the guard is provable.
+        let p = lowered(
+            r#"
+fn probeNarrowGuarded(a : i32[], n : i32) : i64 {
+    let mut s : i64 = 0;
+    if (n as i64 <= a.length) {
+        let mut i : i32 = 0;
+        while (i < n) {
+            s = s + (a[i] as i64);
+            i = i + 1;
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(
+            checks_in(&p, "probeNarrowGuarded"),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_relational_narrow_counter_compared_in_a_wider_type_keeps_the_check() {
+        // `i < n` is read in `i64`, so it says nothing about the `i8`'s own
+        // maximum: the counter wraps to -128 and the guard still holds.
+        let p = lowered(
+            r#"
+fn probeNarrowWraps(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    if (n <= a.length) {
+        let mut i : i8 = 0;
+        while (i < n) {
+            s = s + (a[i] as i64);
+            i += 1;
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(
+            checks_in(&p, "probeNarrowWraps"),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_relational_narrow_counter_stepped_twice_keeps_the_check() {
+        // The second step runs on a value the header never saw.
+        let p = lowered(
+            r#"
+fn probeSteppedTwice(a : i32[], n : i32) : i64 {
+    let mut s : i64 = 0;
+    if (n as i64 <= a.length) {
+        let mut i : i32 = 0;
+        while (i < n) {
+            s = s + (a[i] as i64);
+            i += 1;
+            i += 1;
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(
+            checks_in(&p, "probeSteppedTwice"),
+            vec![BoundsCheckPolicy::Checked]
         );
     }
 

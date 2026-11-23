@@ -241,7 +241,11 @@ impl DomElision {
             HirExprKind::Index(i) => {
                 self.process_expr(seen, &mut i.receiver);
                 self.process_expr(seen, &mut i.idx);
-                note_index(seen, &i.receiver, &i.idx, i.len_source, &mut i.check);
+                if let Some(verdict) =
+                    note_index(seen, &i.receiver, &i.idx, i.len_source, i.check.value)
+                {
+                    i.set_check(verdict);
+                }
                 return;
             }
 
@@ -389,7 +393,9 @@ impl DomElision {
             } => {
                 self.process_expr(seen, receiver);
                 self.process_expr(seen, idx);
-                note_index(seen, receiver, idx, *len_source, check);
+                if let Some(verdict) = note_index(seen, receiver, idx, *len_source, check.value) {
+                    lv.set_index_check(verdict);
+                }
             }
             HirLValue::Field { receiver, .. } => self.process_expr(seen, receiver),
             HirLValue::Deref(inner) => self.process_expr(seen, inner),
@@ -407,7 +413,7 @@ mod tests {
         HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr,
         HirFieldExpr, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId,
         HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId,
-        ScalarSignedness, TypeId,
+        ScalarSignedness, Stamped, TypeId,
     };
 
     use super::*;
@@ -446,6 +452,7 @@ mod tests {
                 index: 0,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     }
@@ -489,7 +496,7 @@ mod tests {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source,
                 bytes: AccessBytes::default(),
             }),
@@ -507,7 +514,7 @@ mod tests {
                     receiver: Box::new(recv),
                     idx: Box::new(idx),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Checked,
+                    check: Stamped::conservative(BoundsCheckPolicy::Checked),
                     len_source,
                     bytes: AccessBytes::default(),
                 },
@@ -599,7 +606,7 @@ mod tests {
     /// shape is wrong — a test panic is the assertion, CONV-033).
     fn check_of(e: &HirExpr) -> BoundsCheckPolicy {
         match &e.kind {
-            HirExprKind::Index(i) => i.check,
+            HirExprKind::Index(i) => i.check.value,
             _ => panic!("expected Index, got {:?}", e.kind),
         }
     }
@@ -616,7 +623,7 @@ mod tests {
         let HirLValue::Index { check, .. } = &a.target else {
             panic!("expected an Index target");
         };
-        *check
+        check.value
     }
 
     /// Read the `check` of a read `arr[i]` sitting as the RHS of the `k`-th
@@ -670,7 +677,7 @@ mod tests {
         };
         assert_eq!(
             *check,
-            BoundsCheckPolicy::Checked,
+            Stamped::conservative(BoundsCheckPolicy::Checked),
             "the write's own guard (runtime-first) stays"
         );
         assert_eq!(
@@ -1093,7 +1100,7 @@ mod tests {
                     receiver: Box::new(recv),
                     idx: Box::new(idx),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Checked,
+                    check: Stamped::conservative(BoundsCheckPolicy::Checked),
                     len_source,
                     bytes: AccessBytes::default(),
                 },

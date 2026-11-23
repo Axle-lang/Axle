@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// An enum value built at the call and handed to an `own` constructor parameter
+// gives its payload to the object built: that object's destructor releases the
+// payload with the allocator. The payload therefore stays off the frame's arena,
+// whether it reaches the constructor in place or through a binding, and its
+// destructor runs exactly once.
+
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Other {
+    pub t : Slot;
+    constructor(own s : Slot) { self.t = s; }
+}
+
+fn in_place(log : Shared<Log>) : i32 {
+    let o : Other = new Other(Slot::Full(new Node(1, log)));
+    return 1;
+}
+
+fn through_a_local(log : Shared<Log>) : i32 {
+    let s : Slot = Slot::Full(new Node(2, log));
+    let o : Other = new Other(s);
+    return 1;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let a : i32 = in_place(log);
+    if (log.n != 1) { return 10 + log.n; }
+    let b : i32 = through_a_local(log);
+    if (log.n != 2) { return 20 + log.n; }
+    return a + b - 2;
+}

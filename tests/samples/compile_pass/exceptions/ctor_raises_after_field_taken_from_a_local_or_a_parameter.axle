@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// A value moved into a field by a constructor that then raises is released
+// once: through the field, not also through the local or the `own` parameter
+// it came from, and not through a `try` that catches the raise inside the
+// constructor, where the object is still being built.
+exception Boom {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class FromLocal {
+    pub node : Node;
+    constructor(fail : bool) ! Boom {
+        let made : Node = new Node(5);
+        self.node = made;
+        if (fail) {
+            throw Boom("after the move");
+        }
+    }
+}
+
+class FromParameter {
+    pub node : Node;
+    constructor(own given : Node, fail : bool) ! Boom {
+        self.node = given;
+        if (fail) {
+            throw Boom("after the move");
+        }
+    }
+}
+
+class Guarded {
+    pub node : Node;
+    constructor(fail : bool) {
+        self.node = new Node(1);
+        try {
+            if (fail) {
+                throw Boom("caught here");
+            }
+        } catch e : Boom {
+        }
+    }
+}
+
+fn main() : i32 {
+    let mut caught : i32 = 0;
+    try {
+        let a : FromLocal = new FromLocal(true);
+    } catch e : Boom {
+        caught += 1;
+    }
+    try {
+        let b : FromParameter = new FromParameter(new Node(9), true);
+    } catch e : Boom {
+        caught += 10;
+    }
+    let kept : Guarded = new Guarded(true);
+    try {
+        let ok : FromLocal = new FromLocal(false);
+        let moved : FromParameter = new FromParameter(new Node(4), false);
+        if (ok.node.v + moved.node.v + kept.node.v != 10) {
+            return 2;
+        }
+    } catch e : Boom {
+        return 3;
+    }
+    return caught - 11;
+}

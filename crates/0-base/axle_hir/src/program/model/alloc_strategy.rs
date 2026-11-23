@@ -110,11 +110,82 @@ pub enum ArrayCountCheck {
     RequireNonNegative,
 }
 
+impl ArrayCountCheck {
+    /// The guard left once `proof` is known: a guard is only ever discharged,
+    /// never put back.
+    pub fn discharged_by(self, proof: Self) -> Self {
+        match (self, proof) {
+            (Self::None, _) | (_, Self::None) => Self::None,
+            (Self::RequireNonNegative, Self::RequireNonNegative) => Self::RequireNonNegative,
+        }
+    }
+}
+
 impl Default for ArrayCountCheck {
     /// Conservative default: emit the guard. `alloc_routing::run`
     /// downgrades to [`Self::None`] when the count is provably
     /// non-negative.
     fn default() -> Self {
         Self::RequireNonNegative
+    }
+}
+
+/// The largest element count sema proved an array allocation can be asked for.
+///
+/// Discharges the `count × sizeof(elem)` overflow trap: the product cannot wrap
+/// when the ceiling times the element size fits, so the checked arithmetic is
+/// dead weight. A separate fact from [`ArrayCountCheck`], which discharges the
+/// sign test; the two guards cover each other, so neither is dropped on the
+/// strength of the other's proof.
+///
+/// Per-compilation: stamped by `hir_analyses::array_count_check_downgrade`
+/// from `range`'s intervals and never serialised, so a body carried in the
+/// stdlib metadata arrives `Unproven` and is re-stamped by the compile that
+/// consumes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum CountCeiling {
+    /// No finite, non-negative upper bound is known: the checked arithmetic stays.
+    #[default]
+    Unproven,
+    /// The count is at most this many elements, and never negative.
+    AtMost(u64),
+}
+
+impl CountCeiling {
+    /// The ceiling once `other` is known too. Both bound the same count, so the
+    /// smaller holds, and an unproven side adds nothing.
+    pub fn tightened_by(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::AtMost(mine), Self::AtMost(theirs)) => Self::AtMost(mine.min(theirs)),
+            (Self::AtMost(bound), Self::Unproven) | (Self::Unproven, Self::AtMost(bound)) => {
+                Self::AtMost(bound)
+            }
+            (Self::Unproven, Self::Unproven) => Self::Unproven,
+        }
+    }
+}
+
+/// What sema proved about the element count of one array allocation, read by
+/// codegen to decide which of its two guards to emit.
+///
+/// Defaults to the conservative answer on both axes: a sign test and checked
+/// size arithmetic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct ArrayCountProof {
+    /// Whether the `count >= 0` guard is emitted.
+    pub check: ArrayCountCheck,
+    /// The ceiling that discharges the size-overflow trap.
+    pub ceiling: CountCeiling,
+}
+
+impl ArrayCountProof {
+    /// What the allocation records once `proof` is known. One rule for both
+    /// halves: the sign guard is only ever discharged, never put back, and the
+    /// ceiling only ever tightens.
+    pub fn concluded_by(self, proof: Self) -> Self {
+        ArrayCountProof {
+            check: self.check.discharged_by(proof.check),
+            ceiling: self.ceiling.tightened_by(proof.ceiling),
+        }
     }
 }

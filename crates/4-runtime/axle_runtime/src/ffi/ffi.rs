@@ -15,7 +15,7 @@ use core::time::Duration;
 
 use crate::os_time::{self, Monotonic};
 use crate::task::tcb::current_task_handle;
-use crate::{alloc_stats, carrier, halt, os_sleep, wait};
+use crate::{alloc_report, carrier, halt, os_sleep, wait};
 
 // ============ System Functions (available to lli) ============
 
@@ -44,7 +44,7 @@ pub extern "C" fn __axle_exit(code: i32) -> ! {
 /// deciding at codegen lets the linker drop the chain.
 #[no_mangle]
 pub extern "C" fn __axle_stats_exit(code: i32) -> ! {
-    alloc_stats::report();
+    alloc_report::report();
     // Through [`crate::halt`], for the reason `__axle_exit` gives — and it
     // matters more here, because this function shares a codegen unit with that
     // one: an undefined `std::process::exit` in this object is followed by the

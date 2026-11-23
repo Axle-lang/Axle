@@ -16,7 +16,11 @@
 //! Scope: every owned-field shape that leaks otherwise — `T[]` (`FreeArray`),
 //! `HeapShared<T>` (`RefcountDec`), single-object `HeapOwned<T>` (dtor-then-`free`)
 //! and `HeapWeak<T>` (`WeakDec`, without which the parent's weak slot never reaches
-//! zero and the cycle-break a `Weak` edge provides never reclaims the block).
+//! zero and the cycle-break a `Weak` edge provides never reclaims the block) and
+//! an enum-typed field whose payload owns a resource (`EnumPayload`, released by
+//! tag over a bound copy). Every such field gets its teardown as a candidate; the
+//! one field plan `drop_insertion` solves once the transforms have run keeps the
+//! candidates it proves have no second holder ([`enum_teardown`]).
 //!
 //! Inheritance follows the derived-before-base chain: a destructor (synthesised
 //! or explicit) releases the class's **own** fields only, then invokes the
@@ -36,12 +40,13 @@ use axle_hir::{
     ParamId, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::CleanMoveIns;
-
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
+use crate::hir_passes::LocalMinter;
 
+pub(crate) mod enum_teardown;
 mod explicit_tail;
 pub(crate) mod field_cleanup;
+pub(crate) mod field_payloads;
 pub(crate) mod owned_string_fields;
 mod plan;
 pub(crate) mod shared_slots;
@@ -81,19 +86,17 @@ fn class_crate_map(program: &HirProgram) -> HashMap<TypeId, CrateId> {
 /// each synthesised one, and the tail each explicit one gains.
 pub(crate) fn run(program: &mut HirProgram) {
     let string_facts = OwnedStringFacts::build(program);
-    let owned_strings = owned_string_fields::owned_string_fields(program, &string_facts);
-    let teardowns = TeardownSet::of(program, &owned_strings);
+    let payloads = field_payloads::decide(program, &string_facts);
+    let teardowns = TeardownSet::of(program, &payloads.owned_strings);
     let (plans, tails) = {
         let trait_ids = trait_ids(program);
-        let clean_move_ins = CleanMoveIns::of(program, string_facts.ownership());
-        let shared_slots = shared_slots::fields_with_shared_slots(program, &clean_move_ins);
         let facts = DtorFacts {
             explicit: teardowns.explicit(),
             all_dtors: teardowns.all(),
             owned_string: &program.owned_string_array_fields,
-            owned_strings: &owned_strings,
+            owned_strings: &payloads.owned_strings,
             trait_ids: &trait_ids,
-            shared_slots: &shared_slots,
+            shared_slots: &payloads.shared_slots,
             types: &program.types,
             handle_classes: &program.stdlib_handle_classes,
         };
@@ -101,6 +104,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let tails = ExplicitTail::of_program(program, &teardowns, &facts, string_facts.ownership());
         (plans, tails)
     };
+    program.set_field_payloads(payloads);
     // What the stamp reads to tell a synth-only destructor from a user one.
     let synthesised: HashSet<TypeId> = plans.iter().map(|plan| plan.class_id).collect();
 
@@ -110,14 +114,18 @@ pub(crate) fn run(program: &mut HirProgram) {
             tail.append(program, &mut ids);
         }
         for plan in plans {
+            // A synthesised destructor starts with no locals; those its release
+            // statements bind are the only ones it has.
+            let mut minter = LocalMinter::from_seed(0);
             let body = build_body(
                 &mut ids,
+                &mut minter,
                 plan.class_id,
                 plan.span,
                 &plan.owned,
                 plan.chain_base,
             );
-            let destructor = HirFunction {
+            let mut destructor = HirFunction {
                 name: naming::dtor_of(&plan.class_name),
                 kind: HirFunctionKind::Destructor {
                     class: plan.class_id,
@@ -134,6 +142,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 crate_id: plan.crate_id,
                 ..Default::default()
             };
+            minter.commit_to(&mut destructor);
             program.push_function(destructor);
         }
         program.restore_node_id_allocator(ids);

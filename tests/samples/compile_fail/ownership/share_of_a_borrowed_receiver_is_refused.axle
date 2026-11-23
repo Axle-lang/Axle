@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0521
+// A `self` receiver is borrowed for the call: the caller keeps the object and
+// releases it. `share self` would give it a second owner; `own self` is the
+// receiver that hands the object over.
+class Cell {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    pub fn shared(self) : Shared<Cell> {
+        return share self; // E0521: the receiver is only borrowed
+    }
+}
+
+fn main() : i32 {
+    let c : Cell = new Cell(1);
+    let s : Shared<Cell> = c.shared();
+    return s.v - 1;
+}

@@ -13,7 +13,7 @@
 pub(super) use super::plan::{Addressing, GepPlan};
 
 use axle_common::IntBits;
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLenSource, IndexSignedness};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirLenSource, IndexSignedness};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
@@ -24,7 +24,6 @@ use super::length::{emit_bounds_trap, load_dynamic_array_len, IndexGuard};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape};
-use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -47,50 +46,21 @@ pub(in crate::hir_codegen) struct IndexAccess<'a> {
     /// Where this receiver's element count lives — the one field that decides
     /// both the length the guard compares against and the GEP source type the
     /// access is addressed through, so the two cannot name different buffers.
-    pub len_source: axle_hir::HirLenSource,
+    pub len_source: HirLenSource,
 }
 
 impl<'a> IndexAccess<'a> {
-    /// An access with no guard — a vector builtin's multi-lane `load` / `store`,
-    /// where a single-element bounds check would be the wrong question and the
-    /// intrinsic is unchecked by contract.
+    /// An access with no guard whose length sema stamped — a vector builtin's
+    /// multi-lane `load` / `store`, where a single-element bounds check would be
+    /// the wrong question and the intrinsic is unchecked by contract, and the
+    /// gather prefetch, which weighs the table against the host's cache by the
+    /// same stamp.
     ///
     /// A vector builtin addresses its buffer through a call argument, not an
-    /// [`axle_hir::HirIndexExpr`], so no per-access `len_source` stamp exists.
-    /// The declaring local's [`axle_hir::HirLocal::static_buf_count`] is the
-    /// same stamp `hir_analyses::len_source` folds into an ordinary access, and
-    /// is already cleared for every re-bound local, so a surviving count names
-    /// a single-assignment buffer.
-    ///
-    /// `check` is `Elided` by the builtin's contract, so no guard can disagree
-    /// with the length resolved here.
-    pub fn unchecked(cg: &ProgramCodegen<'_, '_>, receiver: &'a HirExpr, idx: &'a HirExpr) -> Self {
-        let len_source = match &receiver.kind {
-            HirExprKind::Local(id) => read::local::static_buffer_count(cg, *id)
-                .map_or(HirLenSource::Unknown, HirLenSource::Const),
-            _ => HirLenSource::Unknown,
-        };
-        IndexAccess {
-            receiver,
-            idx,
-            idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
-            len_source,
-        }
-    }
-
-    /// An unguarded access whose length sema **did** stamp — the gather
-    /// prefetch's, which reads the stamp to weigh the table against the host's
-    /// cache and hands the same field here so the GEP shape is picked from it
-    /// too.
-    ///
-    /// Separate from [`Self::unchecked`] because a stamp exists here; resolving
-    /// a count from the declaring local beside it would be a second opinion.
-    pub fn hinted(
-        receiver: &'a HirExpr,
-        idx: &'a HirExpr,
-        len_source: axle_hir::HirLenSource,
-    ) -> Self {
+    /// [`axle_hir::HirIndexExpr`]: its `len_source` is the
+    /// `CallEffect::buffer_len` `hir_analyses::len_source` stamped on the call.
+    /// `check` is `Elided`, so no guard can disagree with it.
+    pub fn unguarded(receiver: &'a HirExpr, idx: &'a HirExpr, len_source: HirLenSource) -> Self {
         IndexAccess {
             receiver,
             idx,
@@ -231,7 +201,7 @@ fn discharge_bounds<'ctx, 'hir>(
     idx_val: Int<'ctx>,
     ptr: Pointer<'ctx>,
     check: axle_hir::BoundsCheckPolicy,
-    len_source: axle_hir::HirLenSource,
+    len_source: HirLenSource,
 ) -> Result<IndexProof<'ctx>, CodegenError> {
     Ok(match (check, len_source) {
         // A compile-time count, from the type or from the declaring local's
@@ -301,7 +271,7 @@ fn discharge_bounds<'ctx, 'hir>(
 fn gep_shape<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &axle_hir::HirExpr,
-    len_source: axle_hir::HirLenSource,
+    len_source: HirLenSource,
 ) -> Result<ElemGep<'ctx>, CodegenError> {
     // `peel_array` matches static `T[N]` and dynamic `T[]` alike; only a static
     // array is inline in its parent. A dynamic array lowers to an opaque pointer,
@@ -400,10 +370,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArrayCountCheck, BoundsCheckPolicy, DataInit, HirAllocStrategy,
-        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLenSource,
-        HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, IndexSignedness, LocalId, ParamId, ScalarSignedness,
+        AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, DataInit,
+        HirAllocStrategy, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
+        HirIndexExpr, HirLenSource, HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirType, HirVariableDecl, IndexSignedness, LocalId, ParamId, PassId, Reason,
+        ScalarSignedness, Stamped,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -455,7 +426,7 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check,
+                check: Stamped::new(check, PassId::Lowering, Reason::SynthesisedInBounds),
                 len_source,
                 bytes: AccessBytes::default(),
             }),
@@ -500,7 +471,10 @@ mod tests {
                 elem: HirType::I32,
                 count: Box::new(literal(i128::from(BUFFER_ELEMENTS))),
                 strategy: HirAllocStrategy::LibcMalloc,
-                runtime_check: ArrayCountCheck::None,
+                count_proof: Box::new(ArrayCountProof {
+                    check: ArrayCountCheck::None,
+                    ..Default::default()
+                }),
                 data_init: DataInit::Unzeroed,
                 supersedes: None,
                 confinement: Default::default(),

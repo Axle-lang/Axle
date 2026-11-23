@@ -139,7 +139,7 @@ Key invariants:
 - A final `return <expr>` with `__state = DONE` signals completion; the
   value is widened to `i64` by the same convention the spawn thunk uses.
 
-Six sub-modules plus `mod`, which orchestrates them:
+Nine sub-modules plus `mod`, which orchestrates them:
 
 - `normalize` — hoists every `await` into its own `let __awN = await …;`
   statement, the segmenter's single suspension shape.
@@ -151,6 +151,12 @@ Six sub-modules plus `mod`, which orchestrates them:
 - `release_nulling` — after the rewrite, names the frame fields the coroutine
   owns (the descriptor a teardown walks) and splices a null store after each
   of their releases.
+- `frame_release` — which release each frame field takes at teardown
+  (`FieldRelease::preferred`).
+- `flag_classes` — which frame fields a drop flag guards the release of, and
+  which fields one payload may sit in at once.
+- `departure_hoist` — clears a departing value's slots at the statement it
+  leaves at, so a raise inside that statement finds them already clear.
 - `extract` — the pure statement analysis that recognises the suspension shape
   and mints the `return;` terminators.
 - `segments` — splits the statement stream at the await sites and assembles
@@ -301,6 +307,49 @@ outside its releases (a projection `p.a` does not count), and those stay off
 the descriptor: a leak on cancel, never a double free. For a `T[]` field the
 projections are `buf[i]` and `buf.length`; a `for … of buf` or passing `buf` on
 reads it whole.
+
+**A copy between two frame fields widens the payload's component.** `q = p`
+puts one payload in two slots; a store of one frame field into another is not a
+hand-on, it links the two (`flag_classes::CopyComponents`, closed over chains,
+flow-insensitive). The descriptor then holds at most one entry per payload:
+
+| The component | What is filed |
+|---|---|
+| a member is read whole outside a placed departure | nothing of the component |
+| two released members share a guard (both unguarded, or one flag), one of them a member that can be an entry | nothing of the component |
+| two released members share a guard, both kept off by their flag (below) | each other released member: neither of the two reaches the descriptor (`FlagClasses::share_a_guard_among_entries`) |
+| one released member, or several under distinct flags | each released member; the others (a moved-in parameter the binding copied) stay off |
+
+A flag belongs to one value at a time, so releases under two distinct flags free
+two values. Two members under a `LocalRole::DropFlag` (a parted member's slot and
+the snapshot a store into it takes) hold that flag's value, never the value
+another member is released for under a flag of its own.
+
+A value's release must sit in one slot for its whole life, since the descriptor is
+fixed. `drop_insertion` therefore prefers parting to the split in an `async fn`: a
+member stored into after `let b = a;` parts from the value, which hands the
+value's release to a hidden name at the declaration, before any suspension
+([`drop-flags.md`](../sema/transforms/drop-insertion/drop-flags.md)). The snapshot a
+split takes at the store is a second slot the value moves to mid-life, so a member
+parting refuses (one that is dropped, for instance) keeps the split, and its value
+stays off the descriptor: a leak on cancel.
+
+**A departure clears the slots where the value leaves.** A flagged release
+(`if (!flag) { release frame.x }`) is filed only if each path that skips it also
+empties the slot. A flag `drop_insertion` stamped `LocalRole::DepartureFlag` is
+set right before the statement the value leaves at, so `departure_hoist` clears
+there: each slot of the value's component the statement reads is lifted into a
+temporary, every released slot the flag guards is nulled, and the statement
+runs on the temporaries, so a raise inside it finds the slots clear.
+
+| The flag | What is filed |
+|---|---|
+| a departure flag guarding one slot, its set followed by a statement reading the value whole | the release it guards |
+| a departure flag guarding several slots (an unwind edge before a store names the old slot) | nothing it guards |
+| a departure set followed by no read of the value (an `await` normalised in between) | nothing it guards |
+| a `LocalRole::DropFlag` (a set leaves a value the name does not own, or is chosen at run time, as where a parted member leaves) | nothing it guards |
+
+Every refusal is a leak on cancel, never a double free.
 
 **An owned `T[]` field is released by a function codegen emits for it.** The
 runtime has no primitive for an array (the element walk and the buffer's
@@ -504,9 +553,3 @@ deliberately never spells it.
 | Release of a headerless or size-tracked `T[]` buffer in a coroutine frame when the coroutine is cancelled | Not released. Two statements release the field differently, so neither is filed, and the buffer leaks on cancel. The frame's array entry (`AsyncFrameArrayDrop`) covers the other buffers. | Reconcile the two release kinds for one field, selected in `release_nulling`. |
 | Release of a `dyn Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
 | Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| "Six sub-modules plus `mod`": `normalize`, `frame`, `rewrite`, `release_nulling`, `extract`, `segments` | There are seven: `frame_release.rs` (`FieldRelease`, `preferred`) is also a sibling, cited by the teardown section but absent from the list | missing | `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/frame_release.rs`, `FieldRelease` |

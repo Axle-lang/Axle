@@ -13,7 +13,7 @@ use axle_hir::{
     ArithOp, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirDoWhileStmt, HirExpr,
     HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirLValue,
     HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-    HirWhileStmt, IncDecOp, LocalId, RangeSignedness, ScalarSignedness,
+    HirWhileStmt, IncDecOp, LocalId, RangeSignedness, ScalarSignedness, Stamped,
 };
 
 use super::*;
@@ -328,7 +328,7 @@ fn store_through(
         receiver: Box::new(local(1)),
         idx: Box::new(index),
         idx_signedness: Default::default(),
-        check,
+        check: Stamped::synthesised_with(check),
         len_source,
         bytes: Default::default(),
     };
@@ -360,7 +360,7 @@ fn store_expr(index: HirExpr) -> HirExpr {
                 receiver: Box::new(local(1)),
                 idx: Box::new(index),
                 idx_signedness: Default::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Header,
                 bytes: Default::default(),
             },
@@ -381,7 +381,7 @@ fn update_check(block: &HirBlock) -> BoundsCheckPolicy {
     let HirLValue::Index { check, .. } = &a.target else {
         panic!("the assignment must target an index");
     };
-    *check
+    check.value
 }
 
 /// A `for (; 1; arr[<index>] = 0) { if (1) { continue; } }`: the update is

@@ -97,7 +97,7 @@ five refusals:
 | `OrderError` | Rejected because |
 |---|---|
 | `MissingRequire` | a required label is never declared, declared later, or only as a later row's `provides` |
-| `DuplicateLabel` | the label is the row id, so a duplicate makes any `requires` on it ambiguous — a dependency could be satisfied by the wrong homonym |
+| `DuplicateLabel` | the label is the row id, or one a row `provides` that is already available, so a duplicate makes any `requires` on it ambiguous — a dependency could be satisfied by the wrong homonym |
 | `ForbiddenPredecessor` | a `forbids` label already ran: whatever this row reads has been rewritten out from under it |
 | `OptimiseBeforeVerify` | rule one above |
 | `RequiresOptionalPass` | rule two above |

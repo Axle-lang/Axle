@@ -16,18 +16,19 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::analysis::PurityInfo;
-use axle_hir::{FunctionId, HirNodeId, HirProgram, TypeId};
+use axle_hir::{FunctionId, HirProgram, TypeId};
 
 use super::container::grow::{grow_helpers, GrowHelper};
-use super::dataflow::read_solved::{solve, InterfaceFacts, SolveOutcome};
+use super::dataflow::call_site_verdicts::CallSiteVerdicts;
+use super::dataflow::read_solved::{solve, SolveOutcome};
 use super::dataflow::units::{Tier, UnitSources};
 use super::dataflow::width_stamp;
 use super::graph::field_barrier::WriteFacts;
+use super::graph::parking_callees::ParkingCallees;
 use super::interproc::sealed_callees::{RecordedCallers, SealedCallees};
 use super::interproc::size_ctx::SizeCtx;
 use super::interproc::size_effect::{size_effects, SizeEffects};
-use super::interproc::whole_program::{self, Unit, UnitState};
+use super::interproc::whole_program::{SolveContext, Unit, UnitState};
 use super::invariant::class_invariant::publish_class_invariants;
 use super::invariant::{HelperPreconditions, InvEdge};
 use super::methods::MethodTable;
@@ -51,11 +52,15 @@ pub(super) struct RelationalInputs {
     invariants: HashMap<TypeId, Vec<InvEdge>>,
     helper_preconditions: HelperPreconditions,
     effects: SizeEffects,
-    /// The per-function purity summary, lifted out of the program so the units can
-    /// hold it: the units outlive the mutable stamping walk, and a borrow of
-    /// `program.purity` would keep the program shared while it is stamped. Read
-    /// through [`WriteFacts`] to lift a field barrier a call no longer justifies.
-    purity: HashMap<FunctionId, PurityInfo>,
+    /// The functions summarised as writing nothing in their callers' memory,
+    /// lifted out of the program so the units can hold them: the units outlive
+    /// the mutable stamping walk, and a borrow of `program.functions` would keep
+    /// the program shared while it is stamped. Read through [`WriteFacts`] to
+    /// lift a field barrier a call no longer justifies.
+    writes_nothing: HashSet<FunctionId>,
+    /// The functions a call to which may park the task, lifted for the same
+    /// reason; a call to one is a field barrier whatever it was handed.
+    parking: ParkingCallees,
 }
 
 impl RelationalInputs {
@@ -70,14 +75,16 @@ impl RelationalInputs {
         // Owned copy: the units must not borrow `program` (they are re-solved while
         // `program` is stamped mutably), exactly as `effects` and `table` are lifted
         // rather than borrowed.
-        let purity = program.purity.clone();
+        let writes_nothing = program.functions_writing_nothing();
+        let parking = ParkingCallees::of(program);
         Self {
             helpers,
             table,
             invariants,
             helper_preconditions,
             effects,
-            purity,
+            writes_nothing,
+            parking,
         }
     }
 
@@ -102,9 +109,17 @@ impl RelationalInputs {
             size_ctx,
             invariants: &self.invariants,
             helper_preconditions: &self.helper_preconditions,
-            write_facts: WriteFacts::new(&self.table, &self.purity),
+            write_facts: WriteFacts::new(&self.table, &self.writes_nothing, &self.parking),
         };
         sources.units(program, tier)
+    }
+
+    /// What every solve of a unit reads besides the unit.
+    fn solve_context(&self) -> SolveContext<'_> {
+        SolveContext {
+            helpers: &self.helpers,
+            table: &self.table,
+        }
     }
 
     /// The whole-program states, or `None` in an open world.
@@ -127,12 +142,7 @@ impl RelationalInputs {
             trace::wp_open_world();
             return None;
         }
-        Some(whole_program::refine(
-            units,
-            &self.helpers,
-            &self.table,
-            &sealed,
-        ))
+        Some(self.solve_context().refine(units, &sealed))
     }
 
     /// The whole-program greatest fixpoint — loop invariants and entry
@@ -150,7 +160,9 @@ impl RelationalInputs {
                 .zip(&solved)
                 .map(|(unit, state)| solve(unit, state))
                 .collect(),
-            None => whole_program::solve_each_alone(units, &self.helpers, &self.table, solve)
+            None => self
+                .solve_context()
+                .solve_each_alone(units, solve)
                 .unwrap_or_else(|| units.iter().map(|unit| solve(unit, &None)).collect()),
         }
     }
@@ -159,10 +171,9 @@ impl RelationalInputs {
     /// reconstructed from a precompiled generic body takes no part in the
     /// whole-program tier (see [`Tier`]).
     fn solve_local(&self, units: &mut [Unit]) -> Vec<HashSet<usize>> {
-        whole_program::solve_each_alone(units, &self.helpers, &self.table, |unit, state| {
-            solve(unit, state).elide
-        })
-        .unwrap_or_else(|| units.iter().map(|unit| solve(unit, &None).elide).collect())
+        self.solve_context()
+            .solve_each_alone(units, |unit, state| solve(unit, state).elide)
+            .unwrap_or_else(|| units.iter().map(|unit| solve(unit, &None).elide).collect())
     }
 }
 
@@ -170,9 +181,9 @@ impl RelationalInputs {
 /// published and stamped.
 #[derive(Default)]
 struct Findings {
-    discharged_faults: HashSet<HirNodeId>,
-    width_fit_casts: HashSet<HirNodeId>,
-    interface_facts: InterfaceFacts,
+    /// Every visit of every call node, folded so a node keeps only what all
+    /// of its visits prove.
+    call_sites: CallSiteVerdicts,
     /// Per function, the access sequence numbers whose bounds check is elided.
     elisions: HashMap<FunctionId, HashSet<usize>>,
 }
@@ -180,9 +191,7 @@ struct Findings {
 impl Findings {
     /// Fold one whole-program unit's outcome into the tables the consumers read.
     fn absorb(&mut self, function: FunctionId, outcome: SolveOutcome) {
-        self.discharged_faults.extend(outcome.discharged);
-        self.width_fit_casts.extend(outcome.width_fit);
-        self.interface_facts.extend(outcome.facts);
+        self.call_sites.absorb(outcome.call_sites);
         self.record_elisions(function, outcome.elide);
     }
 
@@ -200,9 +209,10 @@ impl Findings {
     /// the callee's canonical interface keys; the interprocedural tier reads it and
     /// therefore never re-runs the forward dataflow.
     fn publish(&mut self, program: &mut HirProgram) {
-        width_stamp::stamp(program, &self.width_fit_casts);
-        program.set_discharged_faults(mem::take(&mut self.discharged_faults));
-        program.set_call_interface_facts(mem::take(&mut self.interface_facts));
+        let call_sites = mem::take(&mut self.call_sites);
+        width_stamp::stamp(program, &call_sites.width_fit());
+        program.set_discharged_faults(call_sites.discharged());
+        program.set_call_interface_facts(call_sites.interface_facts());
     }
 
     /// Stamp the elisions — the only mutable walk, and the only place the real

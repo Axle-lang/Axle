@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// An object named before a struct literal stores it is released by the name,
+// once, whatever the literal does with it.
+//
+// # What this locks
+//
+// A literal owns its fields only when every one that carries storage was
+// allocated in it (`Pair { a: new Node(n) }`): it then releases them with
+// itself. A literal handed a name (`Pair { a: node }`) owns nothing, so the
+// value goes where the literal goes: it stays with `node` while the struct
+// stays in the frame, and leaves with the struct when the struct leaves.
+// Reading the named field as a departure into the struct left the object with
+// no releaser at all.
+//
+// The three shapes: a fresh field (the literal releases it), a named field (the
+// name releases it), and one name stored by a literal built at every turn of a
+// loop and handed to a function that only reads it.
+
+class Node {
+    pub n : i32;
+    vals  : f64[];
+    constructor(n : i32) {
+        self.n = n;
+        self.vals = new f64[n as i64];
+    }
+}
+
+struct Pair {
+    a : Node;
+    k : i32 = 0;
+}
+
+fn fresh(n : i32) : i32 {
+    let p : Pair = Pair { a: new Node(n), k: 1 };
+    return p.a.n + p.k;
+}
+
+fn named(n : i32) : i32 {
+    let node : Node = new Node(n);
+    let p : Pair = Pair { a: node, k: 1 };
+    return p.a.n + p.k;
+}
+
+fn weigh(pair : Pair) : i32 {
+    let node : Node = pair.a;
+    return node.n + pair.k;
+}
+
+fn shared_across_turns(n : i32) : i32 {
+    let node : Node = new Node(n);
+    let mut sum : i32 = 0;
+    for (turn of 0..2) {
+        let pair : Pair = Pair { a: node, k: turn };
+        sum = sum + weigh(pair);
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    for (round of 0..50) {
+        total = total + fresh(4) + named(4) + shared_across_turns(4);
+    }
+    return total - 950;
+}

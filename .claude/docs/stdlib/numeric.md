@@ -41,9 +41,11 @@ Each operation with a natural receiver resolves through the primitive-method tab
 | `u8` `u16` `u32` `u64` | `min` `max` | same width |
 | `u8` `u16` `u32` `u64` | `toHex` `toBin` | `string` |
 
-`f32` mirrors `f64` row for row, so that no width lacks an operation its neighbour has. Every `f32` function delegates to its `f64` twin through the exact widening cast, `x as f64`, and narrows the result back.
+`f32` mirrors `f64` row for row, so that no width lacks an operation its neighbour has. Most `f32` functions delegate to their `f64` twin through the exact widening cast, `x as f64`, and narrow the result back. The exceptions are `round` and the three `*ToInt` methods, which stay in single precision (below).
 
 `round` rounds half away from zero, through `libm::round`, and narrows to `i64`. `round` and the three `*ToInt` methods narrow through an `as i64` cast. That cast lowers to the saturating `fptosi.sat` intrinsic, so an out-of-range magnitude clamps and `NaN` maps to `0` rather than being undefined. The result is total.
+
+The `f32` versions of those four do not widen. `floorToInt` and `ceilToInt` round with `libm::floorf` / `libm::ceilf` (the `FloorF32` / `CeilF32` intrinsic lowerings, `llvm.floor.f32` / `llvm.ceil.f32`), `round` with `libm::roundf`, and `truncToInt` is the cast alone. The conversion then reads the `f32` itself (`fptosi.sat.i64.f32`). The widening is exact, so the results equal the `f64` path's for every input; what it cost was a `fpext` between the rounding and the conversion. `tests/samples/compile_pass/numeric/f32_round_to_int_matches_f64.axle` pins the values and `crates/6-tools/axle_cli/tests/integration/f32_round_to_int_ir.rs` the absence of the widening.
 
 `min` and `max` on `f64` answer `b` when either operand is `NaN`. That is the comparison's answer, not a choice: `a < b` is false whenever a NaN is involved, so the fall-through returns `b`. The two argument orders are therefore not interchangeable.
 

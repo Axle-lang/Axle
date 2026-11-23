@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0740
+// A `match` runs exactly one arm, so a field survives it only when every arm
+// writes it. The `_` arm leaves `child` zero.
+class Node {
+    v : i32;
+    constructor(x : i32) { self.v = x; }
+}
+class Holder {
+    child : Shared<Node>;
+    constructor(a : i32) {
+        match a {
+            1 => { self.child = share new Node(1); }
+            2 => { self.child = share new Node(2); }
+            _ => { }
+        }
+    }
+}
+fn main() : i32 {
+    let h : Holder = new Holder(1);
+    return 0;
+}

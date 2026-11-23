@@ -278,7 +278,7 @@ impl EdgeScan<'_> {
         } = edge
         {
             if let TraitPolicy::Expand(rows) = self.traits {
-                if let Some(bodies) = rows.get(&trait_id) {
+                if let Some(bodies) = rows.rows_of(trait_id) {
                     // Every body the slot can reach, because codegen emits a
                     // `switch` over exactly these rows keyed on the receiver's
                     // `__type_id`, whose default arm aborts. A receiver outside
@@ -429,6 +429,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+    use crate::call::trait_rows::TraitRows;
     use crate::test_support::analyze_code;
 
     fn build_opaque(src: &str) -> (HirProgram, CallSites) {
@@ -643,8 +644,10 @@ fn ask(s : Speaker) : i64 {
             .find(|(_, def)| def.name() == "Speaker")
             .map(|(id, _)| *id)
             .expect("the trait must be registered");
-        let mut rows: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
-        rows.insert(trait_id, vec![vec![FunctionId::new(speak as u32)]]);
+        let rows = TraitRows::from_table(HashMap::from([(
+            trait_id,
+            vec![vec![FunctionId::new(speak as u32)]],
+        )]));
         let sites = build(&hir, EdgeSemantics::EverySite, TraitPolicy::Expand(&rows))
             .expect("the graph must build");
 

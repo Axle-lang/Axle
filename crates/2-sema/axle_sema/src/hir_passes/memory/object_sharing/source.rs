@@ -6,33 +6,29 @@ use std::collections::HashSet;
 use axle_common::OwnershipKind;
 use axle_hir::{HirExpr, HirExprKind, HirFunction, LocalId};
 use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, is_fresh_owned_alloc};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::ownership::Source;
 
 use super::places::OwningPlace;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_analyses::memory::CalleeReturns;
 
 /// What is known about the values one function stores.
 pub(super) struct StoredValues<'a> {
     function: &'a HirFunction,
-    ownership: &'a OwnershipFacts,
-    returns_fresh: &'a [ReturnedStorage],
+    /// What each call hands its caller — the answer `drop_insertion` reads, so
+    /// a store is a unique transfer here exactly when the caller's release of
+    /// the same call is owed there.
+    callees: CalleeReturns<'a>,
     /// Locals holding one fresh allocation that is moved in at most once.
     clean: HashSet<u32>,
 }
 
 impl<'a> StoredValues<'a> {
-    pub(super) fn of(
-        function: &'a HirFunction,
-        ownership: &'a OwnershipFacts,
-        returns_fresh: &'a [ReturnedStorage],
-    ) -> Self {
+    pub(super) fn of(function: &'a HirFunction, callees: CalleeReturns<'a>) -> Self {
         Self {
             function,
-            ownership,
-            returns_fresh,
-            clean: clean_move_in_locals(function, ownership),
+            callees,
+            clean: clean_move_in_locals(function, callees.facts),
         }
     }
 
@@ -62,20 +58,12 @@ impl<'a> StoredValues<'a> {
             }
         }
         if let HirExprKind::Call(call) = &value.kind {
-            return if self.hands_over(&call.target) {
+            return if self.callees.hands_over(&call.target) {
                 Source::Moved
             } else {
                 Source::Place(OwningPlace::CallResult)
             };
         }
         Source::Place(OwningPlace::read_by(value).unwrap_or(OwningPlace::Unproven))
-    }
-
-    fn hands_over(&self, target: &axle_hir::HirCallTarget) -> bool {
-        self.ownership.resolve(target).is_some_and(|callee| {
-            self.returns_fresh
-                .get(callee as usize)
-                .is_some_and(|stored| stored.caller_solely_owns())
-        })
     }
 }

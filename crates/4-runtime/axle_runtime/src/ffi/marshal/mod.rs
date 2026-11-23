@@ -62,6 +62,7 @@ pub use exception::raise;
 // build standalone; the asserts tie them to the canonical limits.
 mod string_free;
 pub use string_free::axle_string_free;
+pub(crate) use string_free::PoolBlock;
 const _: () = assert!(string_free::HEADER == limits::STRING_HEADER_SIZE as usize);
 const _: () = assert!(string_free::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_TAG);
 // The total a release keys its size class on — computed on both ends (the

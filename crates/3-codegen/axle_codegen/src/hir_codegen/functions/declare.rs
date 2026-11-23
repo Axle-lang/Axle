@@ -199,7 +199,7 @@ trait DeclaredAttrs {
     /// false.
     ///
     /// - **Axle fns** — a throw stashes a thread-local and returns normally (the
-    ///   polling model, `exceptions::post_call_check`); `program.may_throw`
+    ///   polling model, `exceptions::post_call_check`); `may_throw_for`
     ///   decides where the poll goes, never whether the stack unwinds.
     /// - **Native FFI fns** — they expand to plain `extern "C"` fns whose
     ///   `panic!` aborts the process rather than unwinding across the boundary.
@@ -363,7 +363,7 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{HirBlock, HirProgram, HirType};
+    use axle_hir::{CallConvention, HirBlock, HirProgram, HirType};
 
     use axle_codegen_kernel::ir::Context;
 
@@ -509,12 +509,14 @@ mod tests {
         );
     }
 
-    /// Under the internal-linkage default a free function nobody takes the
-    /// address of is `fastcc`, and its direct calls agree.
+    /// Under the internal-linkage default a function sema granted
+    /// `CallConvention::Fast` is `fastcc`, and its direct calls agree.
     #[test]
     fn test_internal_free_function_is_declared_fastcc() {
         let mut hir = HirProgram::new();
-        hir.push_function(user_fn("probe_fast", HirType::I32));
+        let mut probe = user_fn("probe_fast", HirType::I32);
+        probe.set_call_convention(CallConvention::Fast);
+        hir.push_function(probe);
         let opts = CodegenOptions {
             internal_linkage_default: true,
             ..Default::default()

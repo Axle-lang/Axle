@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// `try (p : T = init) { … }` closes the resource at every exit of its block, the
+// early `return` inside it included, so the body needs no `close()` of its own.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    pub fn id(self) : i64 {
+        return self.fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn firstOrSecond(first : bool) : i64 ! IOException {
+    try (p : Pipe = new Pipe(9)) {
+        if (first) {
+            return p.id();
+        }
+    }
+    return 0;
+}
+
+fn main() : i32 ! IOException {
+    if (firstOrSecond(true) != 9) { return 1; }
+    if (firstOrSecond(false) != 0) { return 2; }
+    return 0;
+}

@@ -9,11 +9,11 @@ use axle_ast::Mutability;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArenaId, ArrayCountCheck, ArraySize, ContainerMove, DataInit, FunctionId,
-    HirAllocStrategy, HirArenaAllocation, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
-    HirExpr, HirExprKind, HirForPattern, HirFunction, HirLValue, HirNewArray, HirNodeId,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, HirThrowStmt, HirType, HirVariableDecl,
-    HirWhileStmt, LocalId, ParamId, TypeId,
+    AccessBytes, ArenaId, ArraySize, ContainerMove, DataInit, FunctionId, HirAllocStrategy,
+    HirArenaAllocation, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+    HirForPattern, HirFunction, HirLValue, HirNewArray, HirNodeId, HirParameter, HirProgram,
+    HirStmt, HirStmtKind, HirThrowStmt, HirType, HirVariableDecl, HirWhileStmt, LocalId, ParamId,
+    TypeId,
 };
 
 use super::origin::ArenaOrigins;
@@ -74,7 +74,7 @@ fn new_array(strategy: HirAllocStrategy) -> HirExpr {
             elem: HirType::I64,
             count: Box::new(expr(HirExprKind::IntLiteral(1), HirType::I64)),
             strategy,
-            runtime_check: ArrayCountCheck::default(),
+            count_proof: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

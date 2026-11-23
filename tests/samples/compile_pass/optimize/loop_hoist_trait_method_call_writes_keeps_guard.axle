@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// The control for `loop_hoist_trait_method_call.axle`: one implementer of the
+// slot re-points the array the loop indexes, so a precheck taken before the
+// loop would speak for the old buffer. The call is judged on every body the
+// slot can run, and the loop keeps its per-iteration guards. The result is
+// checked: a hoist that kept the precheck would trap at the loop entry on the
+// two-element array the loop starts with, and exit non-zero.
+trait Mover {
+    fn shift(mut self) : i32;
+}
+
+class Buf : Mover {
+    pub(file) data : i32[];
+
+    constructor() {
+        self.data = [10, 20];
+    }
+    fn shift(mut self) : i32 {
+        self.data = [1, 2, 3, 4];
+        return 0;
+    }
+}
+
+class Idle : Mover {
+    fn shift(mut self) : i32 {
+        return 0;
+    }
+}
+
+@inline(never)
+fn walk(b : Buf, mut m : Mover, n : i32) : i32 {
+    let mut t : i32 = 0;
+    for (i of 0..n) {
+        t = t + b.data[i];
+        m.shift();
+    }
+    return t;
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    if (walk(b, b, 4) != 19) { return 1; }
+    return 0;
+}

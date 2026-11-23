@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A name handed to an `own` parameter on one branch and stored into a field
+// through `*&` on the other. The store reads the name through a wrapper no
+// drop flag marks, so the name carries no flag: its release is withheld on
+// every path rather than run on the path where the field holds it.
+class Keeper {
+    pub(file) data : i64[] | null;
+
+    constructor() {}
+}
+
+fn sink(own xs : i64[]) : void {}
+
+fn park(mut s : Keeper, n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 6;
+    if (n > 0) {
+        sink(a);
+    } else {
+        unsafe { s.data = *&a; }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut k : Keeper = new Keeper();
+    let x : i64 = park(k, 1);
+    let y : i64 = park(k, 0);
+    return (x + y) as i32;
+}

@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0521
+// `c` is a second name for the object `n` names, and the function only
+// borrows `n`: renaming a borrowed object does not make the function its
+// owner.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn keep(n : Node) : Shared<Node> {
+    let c : Node = n;
+    return share c; // E0521: `c` names the object `n` lends
+}
+
+fn main() : i32 {
+    let n : Node = new Node(1);
+    let s : Shared<Node> = keep(n);
+    return s.v - 1;
+}

@@ -36,7 +36,7 @@ tables. The Limits table at the end lists what is not yet cabled.
    - **Struct methods** — `HirTypeDef::Struct` carries `methods: Vec<FunctionId>` + `method_tables`. An instance method receives its receiver **by reference** (`&receiver`, a pointer typed `HeapOwned<User>`), so a `mut self` write is visible to the caller. An **associated function** (no receiver, called `Struct::assoc(…)`) lowers to a `HirCallTarget::Method` with no receiver prepended.
    - **Enum methods** — `HirTypeDef::Enum` carries identical `methods` + `method_tables`. An instance method receives its receiver **by value** (not `&receiver`), so `self` lowers to a `Param` read of the enum value. This lets `match self` dispatch on the variant tag. A `mut self` body mutates its local copy only.
    - Receiver kind (instance vs associated) is decided by the AST's leading `self` parameter (`self`-named, `Inferred` type), stripped by `convert_method` (class **and** struct — nothing downstream distinguishes them) / `convert_enum_method`.
-9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction.may_throw` is settled.
+9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction::escapes` is settled, and with it `HirFunction::may_throw()`.
 10. **Errors sorted deterministically.** When `analyze_with_opts` returns `Err(vec)`, the vec is sorted by `(span.start, code)`.
 11. **Identifier spans are exposed for LSP-shaped consumers.**
 
@@ -108,15 +108,17 @@ tables. The Limits table at the end lists what is not yet cabled.
     The gate that follows is the same two steps in the same order at each
     boundary, and one function takes the first:
     `coerce::slot_fit::fit_to_declared_slot` boxes a header-less value into a
-    trait slot or gives a named function the thin `extern "C"` shape, and
-    answers with a `SlotFit`. The second step, assignability under
+    trait slot, gives a named function the thin `extern "C"` shape, or refuses
+    a plain `new` aimed at a `Shared<T>` slot (E0034), and answers with a
+    `SlotFit`. The second step, assignability under
     `AssignContext::VariableInit` (`CallArgument` at an argument), runs only
     when the answer is `SlotFit::Open`: a box and an adoption make the types
     agree, and a refusal has already reported the reason. The two coercions
     name disjoint slots (a trait, a function type), so their order inside the
     door is immaterial and stated once. The doors that call it are the `let`
     (`stmt::var_decl`), the store (`assignment::assign`, which covers a local, a
-    field and an element), the `return`, a struct literal's field and
+    field and an element), the `return`, a struct literal's field, an enum
+    constructor's payload, a `super(...)` argument and
     `signature::coerce_call_args`, which a resolved call, an indirect call, a
     `new` and a trait-dispatched call (`check_contract_args`) all share.
 
@@ -129,7 +131,8 @@ tables. The Limits table at the end lists what is not yet cabled.
        hir_builder::expr::coerce::into_slot::lower_into_slot
                      │
         1. slot_fit::fit_to_declared_slot
-           (trait boxing, or thin extern "C" degradation) ──Boxed / ThinAdopted / ThinRefused──▶ settled
+           (trait boxing, thin extern "C" degradation, plain `new` into Shared)
+           ──Boxed / ThinAdopted / ThinRefused / PlainNewRefused──▶ settled
                      │ Open
         2. assignability under AssignContext::VariableInit ──▶ agree: lowered / refuse: diagnostic
     ```

@@ -18,6 +18,17 @@
 //! un-inlined `C::__ctor` stays in the program for an escaping `new C(...)` and
 //! for every site the gate refuses.
 //!
+//! A constructor that declares what it throws is inside the gate only for a
+//! container nothing outlives. The spliced stores run in the caller with no
+//! constructor call around them, so a child that raises leaves the container a
+//! named local half built: the scope's release frees what was written (the block
+//! is zeroed, because a raising constructor never proves it writes every field),
+//! and the unwind edge replays that release. A container that escapes has no such
+//! release, so its block and the children already stored in it would leak; the
+//! call owns that edge (it frees what it built and the block it abandoned), and
+//! an escaping container gains nothing from the splice, which exists for the
+//! promotions.
+//!
 //! # Why it is a pre-check row
 //!
 //! The splice must run before `escape_promote` for promotion to see the inlined
@@ -33,15 +44,29 @@ use std::mem;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
     CtorDisposition, DtorOrigin, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
     NodeIdAllocator, ParamId, TypeId,
 };
 
 use substitute::CtorSubst;
 
+use crate::hir_passes::escape;
+
+/// Whether a constructor declares what it throws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CtorThrows {
+    /// The constructor's own signature lists an exception, so the stores spliced
+    /// from its body can raise in the caller.
+    Declared,
+    /// Nothing the body does can raise.
+    Never,
+}
+
 /// One inlinable constructor, snapshotted under a shared borrow of the
 /// program before the mutable splicing walk begins.
 struct EligibleCtor {
+    /// Whether the spliced stores can raise.
+    throws: CtorThrows,
     /// The ctor's receiver parameter (index 0) — substituted to the
     /// container local.
     self_param: ParamId,
@@ -61,15 +86,33 @@ pub(crate) fn run(program: &mut HirProgram) {
     if eligible.is_empty() {
         return;
     }
+    let escaping = escaping_sites_of_raising_constructors(program, &eligible);
     let mut ids = program.take_node_id_allocator();
     for f in program.iter_rewritable_functions_mut() {
         let mut splicer = Splicer {
             eligible: &eligible,
+            escaping: &escaping,
             ids: &mut ids,
         };
         splicer.visit_block(&mut f.body);
     }
     program.restore_node_id_allocator(ids);
+}
+
+/// The allocations whose value outlives its scope, asked only when some eligible
+/// constructor raises: the walk is a program-wide analysis, paid for by a program
+/// that has a use for it.
+fn escaping_sites_of_raising_constructors(
+    program: &HirProgram,
+    eligible: &HashMap<FunctionId, EligibleCtor>,
+) -> HashSet<HirNodeId> {
+    let any_raises = eligible
+        .values()
+        .any(|ctor| ctor.throws == CtorThrows::Declared);
+    match any_raises {
+        true => escape::escaping_allocations(program),
+        false => HashSet::new(),
+    }
 }
 
 /// Phase A — the set of constructors whose class is safe to inline and whose
@@ -107,7 +150,7 @@ fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
         {
             continue;
         }
-        if !ctor.is_rewritable_body() {
+        if !ctor.may_be_spliced_into_call_site() {
             continue;
         }
         if !ctor_is_inlinable(ctor, class, fields, self_param, &has_dtor) {
@@ -116,6 +159,10 @@ fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
         out.insert(
             ctor.id,
             EligibleCtor {
+                throws: match ctor.throws.is_empty() {
+                    true => CtorThrows::Never,
+                    false => CtorThrows::Declared,
+                },
                 self_param,
                 value_param_count: ctor.params.len().saturating_sub(1),
                 body: ctor_body_as_statements(ctor),
@@ -287,6 +334,9 @@ fn rhs_is_field_init_ok(field_ty: &HirType, value: &HirExpr, has_dtor: &HashSet<
 /// covered automatically.
 struct Splicer<'a> {
     eligible: &'a HashMap<FunctionId, EligibleCtor>,
+    /// The allocations that escape, which a raising constructor's container must
+    /// not be among.
+    escaping: &'a HashSet<HirNodeId>,
     ids: &'a mut NodeIdAllocator,
 }
 
@@ -310,6 +360,12 @@ impl HirVisitMut for Splicer<'_> {
 }
 
 impl Splicer<'_> {
+    /// Whether a raising constructor stays a call at the allocation `site`: its
+    /// container escapes, or no verdict can be filed against its id.
+    fn keeps_the_call(&self, site: HirNodeId) -> bool {
+        !site.names_one_node() || self.escaping.contains(&site)
+    }
+
     /// If `stmt` is `let p = new C(pure args)` for an eligible class `C`,
     /// empty the allocation's args, stamp the site, and return the
     /// substituted ctor body to splice after the decl. Else `None`.
@@ -319,6 +375,7 @@ impl Splicer<'_> {
         };
         let container = decl.local;
         let init = decl.init.as_mut()?;
+        let site_id = init.id;
         let alloc = match &mut init.kind {
             HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => a,
             _ => return None,
@@ -331,6 +388,9 @@ impl Splicer<'_> {
         let (self_param, body) = {
             let ec = alloc.ctor_fid.and_then(|fid| self.eligible.get(&fid))?;
             if alloc.args.len() != ec.value_param_count {
+                return None;
+            }
+            if ec.throws == CtorThrows::Declared && self.keeps_the_call(site_id) {
                 return None;
             }
             (ec.self_param, ec.body.clone())
@@ -363,7 +423,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField,
-        HirLValue, HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId, Visibility,
+        HirLValue, HirNodeId, HirParameter, HirStmt, HirVariableDecl, InlineRequest, LocalId,
+        ParamId, Visibility,
     };
 
     use super::*;
@@ -604,6 +665,25 @@ mod tests {
         );
     }
 
+    /// A constructor kept out of line (`HirFunction::is_kept_out_of_line`: an
+    /// `@inline(never)` request, a cold split) keeps its call: the splice reads
+    /// the same door as every other inliner. The source refuses an annotation
+    /// on a constructor, so the request is set on the HIR.
+    #[test]
+    fn test_run_constructor_kept_out_of_line_is_not_spliced() {
+        let mut p = make_program();
+        p.functions[0].inline_request = InlineRequest::Never;
+        run(&mut p);
+        assert_eq!(
+            caller_stmts(&p).len(),
+            1,
+            "no body is spliced after the decl"
+        );
+        for (_, ctor) in alloc_dispositions(&p) {
+            assert_eq!(ctor, CtorDisposition::Invoked);
+        }
+    }
+
     /// A site the gate refuses keeps the default that emits the call — the
     /// direction that constructs every object exactly once. A disposition
     /// written on a refused site would run the constructor over an object no
@@ -757,6 +837,121 @@ fn main() : i32 {
         let program = pair_program("y + 1", "let p : Pair = new Pair(twice(1), 2); return p.n;");
         let a = first_let_alloc(&program, "main").expect("main binds an allocation");
         assert_eq!(a.ctor, CtorDisposition::Invoked, "the call is not spliced");
+        assert_eq!(a.args.len(), 2, "the arguments stay on the call");
+    }
+
+    /// The source the raising-constructor tests share: `Pair`'s constructor is the
+    /// straight line of leaf stores the splice accepts, and `Leaf`'s raises.
+    /// `BUILD_BODY` is the one thing a case varies.
+    const RAISING_PAIR_TEMPLATE: &str = "
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+class Leaf {
+    pub(file) v : i32;
+    constructor(v : i32) ! Boom {
+        self.v = v;
+        if (v < 0) { throw Boom(\"negative\"); }
+    }
+}
+class Pair {
+    pub(file) a : Leaf;
+    pub(file) b : Leaf;
+    constructor(x : i32, y : i32) ! Boom {
+        self.a = new Leaf(x);
+        self.b = new Leaf(y);
+    }
+}
+BUILD_FN
+fn main() : i32 {
+    try { return build(1, 2); } catch e : Boom { return 2; }
+}
+";
+
+    /// The disposition of the allocation the first `let` of `function` binds.
+    fn first_let_disposition(program: &HirProgram, function: &str) -> Option<CtorDisposition> {
+        let f = crate::tests::user_fn(program, function);
+        f.body.stmts.iter().find_map(|s| match &s.kind {
+            HirStmtKind::VariableDecl(d) => d.init.as_ref()?.alloc_ctor_disposition(),
+            _ => None,
+        })
+    }
+
+    /// A raising constructor building a container its function never lets out.
+    const CONFINED_BUILD: &str = "fn build(x : i32, y : i32) : i32 ! Boom {
+    let p : Pair = new Pair(x, y);
+    return p.a.v + p.b.v;
+}";
+
+    /// A constructor that declares what it throws is spliced into a container
+    /// nothing outlives: the container is a named local, so its scope release and
+    /// the unwind edge free what the stores wrote, and the promotions keep the
+    /// stack and arena placement the splice exists for.
+    #[test]
+    fn test_pipeline_throwing_constructor_of_a_confined_container_is_inlined() {
+        let source = RAISING_PAIR_TEMPLATE.replace("BUILD_FN", CONFINED_BUILD);
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        assert_eq!(
+            first_let_disposition(&program, "build"),
+            Some(CtorDisposition::InlinedAtSite),
+            "the confined container takes its constructor's body"
+        );
+    }
+
+    /// The promotion the splice buys survives a raising constructor: the
+    /// container and both children leave the heap, so the function allocates
+    /// nothing with `malloc`.
+    #[test]
+    fn test_pipeline_raising_ctor_of_a_confined_container_keeps_children_off_heap() {
+        use axle_hir::visitor::{walk_hir_expr, HirVisit};
+        struct HeapAllocations {
+            count: usize,
+        }
+        impl HirVisit for HeapAllocations {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if matches!(expr.kind, HirExprKind::HeapAlloc(_)) {
+                    self.count += 1;
+                }
+                walk_hir_expr(self, expr);
+            }
+        }
+        let source = RAISING_PAIR_TEMPLATE.replace("BUILD_FN", CONFINED_BUILD);
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let mut heap = HeapAllocations { count: 0 };
+        heap.visit_block(&crate::tests::user_fn(&program, "build").body);
+        assert_eq!(heap.count, 0, "the container and its children are promoted");
+    }
+
+    /// A container that is returned has no scope release, so a splice would leak
+    /// its block and the children stored before a later one raises: the call is
+    /// kept, because it frees what it built and the block it abandoned.
+    #[test]
+    fn test_pipeline_throwing_constructor_of_an_escaping_container_keeps_the_call() {
+        let source = RAISING_PAIR_TEMPLATE.replace(
+            "BUILD_FN",
+            "fn make(x : i32, y : i32) : Pair ! Boom {
+    let p : Pair = new Pair(x, y);
+    return p;
+}
+fn build(x : i32, y : i32) : i32 ! Boom {
+    let p : Pair = make(x, y);
+    return p.a.v;
+}",
+        );
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        assert_eq!(
+            first_let_disposition(&program, "make"),
+            Some(CtorDisposition::Invoked),
+            "an escaping container keeps the constructor call"
+        );
+        let f = crate::tests::user_fn(&program, "make");
+        let HirStmtKind::VariableDecl(d) = &f.body.stmts[0].kind else {
+            panic!("make binds its container first");
+        };
+        let init = d.init.as_ref().expect("the declaration keeps its init");
+        let HirExprKind::HeapAlloc(a) = &init.kind else {
+            panic!("an escaping container stays a heap allocation");
+        };
         assert_eq!(a.args.len(), 2, "the arguments stay on the call");
     }
 

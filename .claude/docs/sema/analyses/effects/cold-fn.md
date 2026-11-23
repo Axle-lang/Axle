@@ -37,6 +37,14 @@ condition node, and read by codegen's `stmt::if_stmt` lowering to attach a
 Both stamps are advisory — a miss only forgoes a layout hint, never
 affects correctness.
 
+**Not recomputed after the analyses-phase rewrites.** Both run before
+`fault_lower`, `accessor_coalesce` and `narrowing_roundtrip`, and nothing checks
+them against the rewritten bodies, by design: a stale verdict misplaces a layout
+hint and changes no result. The facts computed in the same window that a
+miscompile rides on are held instead — `tail_call_post_fault` recomputes the tail
+sites, and `axle_sema/tests/stamp_freshness.rs` holds `ctor_inits_all` and
+`no_free` to the final bodies.
+
 ## See also
 
 - [`may-throw.md`](may-throw.md): the throw sites a cold function is made of.

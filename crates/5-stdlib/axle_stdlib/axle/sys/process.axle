@@ -271,6 +271,12 @@ fn abort() : void {
  * after `waitFor()` returns. The program is named to the constructor and
  * every further argv entry is one `addArg(arg)`, because Axle marshals no
  * array of strings across the FFI boundary.
+ *
+ * The four setters are Axle bodies that edit the builder through a native and
+ * end in `return self`. The build solves that body as handing its receiver
+ * back and exports the verdict, so a binding of a chain is a second name for
+ * the same builder, released once. A native's Rust body could not tell a
+ * consumer that.
  */
 class ProcessBuilder {
     handle : i64;
@@ -287,27 +293,51 @@ class ProcessBuilder {
      * Append one argument to argv; returns `self` for chaining.
      * @param arg  a single argv entry, passed verbatim (no shell splitting).
      */
-    pub extern "C" fn addArg(self, arg : string) : ProcessBuilder;
+    pub fn addArg(self, arg : string) : ProcessBuilder {
+        self.__addArg(arg);
+        return self;
+    }
 
     /**
      * Set the child's working directory; returns `self` for chaining.
      * @param dir  directory the child starts in; defaults to the parent's cwd.
      */
-    pub extern "C" fn setDirectory(self, dir : string) : ProcessBuilder;
+    pub fn setDirectory(self, dir : string) : ProcessBuilder {
+        self.__setDirectory(dir);
+        return self;
+    }
 
     /**
      * Set one environment variable for the child; returns `self` for chaining.
      * @param key    environment variable name to set in the child's environment.
      * @param value  value to bind for the spawned child only.
      */
-    pub extern "C" fn setEnv(self, key : string, value : string) : ProcessBuilder;
+    pub fn setEnv(self, key : string, value : string) : ProcessBuilder {
+        self.__setEnv(key, value);
+        return self;
+    }
 
     /**
      * Inherit the parent's stdin/stdout/stderr instead of capturing them;
      * returns `self` for chaining. With this set, `getStdout` / `getStderr`
      * on the resulting `Process` are empty.
      */
-    pub extern "C" fn inheritIO(self) : ProcessBuilder;
+    pub fn inheritIO(self) : ProcessBuilder {
+        self.__inheritIO();
+        return self;
+    }
+
+    /** The edit behind `addArg`: append `arg` to the builder's argv. */
+    extern "C" fn __addArg(self, arg : string) : void;
+
+    /** The edit behind `setDirectory`: record the child's working directory. */
+    extern "C" fn __setDirectory(self, dir : string) : void;
+
+    /** The edit behind `setEnv`: add one variable to the child's environment. */
+    extern "C" fn __setEnv(self, key : string, value : string) : void;
+
+    /** The edit behind `inheritIO`: hand the child the parent's stdio. */
+    extern "C" fn __inheritIO(self) : void;
 
     /**
      * Spawn the configured command and return a handle to the child.

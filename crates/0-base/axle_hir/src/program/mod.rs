@@ -28,39 +28,48 @@ pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation, At
 pub use crate::tables::intrinsics::IntrinsicLowering;
 pub use analyses_run::AnalysesRun;
 pub use axle_common::DataInit;
+pub use doors::ClauseInstalled;
 pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use facts::loop_guard::{GuardOperands, HirLoopGuardRanges};
+pub use facts::ownership_proofs::{FieldPayloadOwnership, OwnershipProofs};
 pub use facts::return_bound::HirReturnBound;
 pub use fingerprint::hash_program;
 pub use hir_program::HirProgram;
 pub use mint::node_id_alloc::NodeIdAllocator;
 pub use mint::node_id_uniqueness::duplicate_node_ids;
-pub use model::alloc_strategy::{ArrayCountCheck, HirAllocStrategy};
+pub use model::alloc_strategy::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
+pub use model::analysis_doors::ArrayFormWrite;
 pub use model::annotation_value::AnnotationValue;
 pub use model::async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use model::binding::{
-    ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
-    SlotClass, UpsertRole,
+    ContainerMove, HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs,
+    ParamRcConvention, SlotClass,
 };
 pub use model::body_keep::BodyKeep;
+pub use model::caller_elements::CallerElements;
 pub use model::dispatch_tables::{
     ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };
 pub use model::function::HirFunction;
-pub use model::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
+pub use model::function_hints::{
+    CallConvention, FailureRecord, FpMode, FunctionAddress, Heat, InlineHint, InlineRequest, Wait,
+};
 pub use model::function_kind::HirFunctionKind;
 pub use model::lambda::HirLambda;
+pub use model::object_address::ObjectAddress;
 pub use model::owned_children::OwnedChild;
 pub use model::param_passing::ParamPassing;
 pub use model::reach::Reach;
 pub use model::type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
+pub use model::upsert::{MapUpsertOps, UpsertRole};
 pub use query::accessor::HirAccessor;
 pub use query::call_resolve::CalleeReceiver;
 pub use query::hierarchy::{base_chain_of, base_chain_walk, class_base_of};
+pub use query::native_result::DeclaredNativeResult;
 pub use query::trait_queries::{class_implements, collect_trait_closure, trait_chain_reaches};
 
 #[cfg(test)]

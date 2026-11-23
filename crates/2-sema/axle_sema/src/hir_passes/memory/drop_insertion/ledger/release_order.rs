@@ -20,7 +20,7 @@ use axle_hir::{CleanupSetId, HirExprKind, HirFunction, HirStmt, HirStmtKind, Hir
 
 use axle_hir::visitor;
 
-use super::scope::CleanupEntry;
+use super::scope::{CleanupEntry, ExitEdge};
 use crate::hir_passes::memory::drop_insertion::walk::terminates;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -35,11 +35,21 @@ impl Walker<'_> {
     /// was emitted last, and a release wrongly held `RuledOut` emits no free at
     /// all: the object leaks, and nothing goes red.
     ///
+    /// The batch holds the entries that run on `edge` and no others: an entry
+    /// owed at raising exits only never reaches a normal exit, and one owed at
+    /// normal exits only never reaches a raise, whatever list the caller
+    /// collected.
+    ///
     /// The batch is cut after the first `defer` that leaves the frame, which is
     /// where the emitter stops ([`Self::push_entry`]). A co-owner whose release
     /// sits past that cut is never emitted, so counting it would rule out a
     /// release that is then the last one run.
-    pub(in super::super) fn batch(&mut self, mut entries: Vec<CleanupEntry>) -> Vec<CleanupEntry> {
+    pub(in super::super) fn batch(
+        &mut self,
+        mut entries: Vec<CleanupEntry>,
+        edge: ExitEdge,
+    ) -> Vec<CleanupEntry> {
+        entries.retain(|entry| entry.exit_paths().runs_on(edge));
         let reached = entries
             .iter()
             .position(|e| matches!(e, CleanupEntry::Defer(body) if terminates::stmt_exits(body)))
@@ -60,8 +70,12 @@ impl Walker<'_> {
         let mut key: Vec<LocalId> = Vec::with_capacity(entries.len());
         for entry in entries {
             match entry {
-                CleanupEntry::Release(local) => key.push(*local),
-                CleanupEntry::Defer(_) => return CleanupSetId::UNSHAREABLE,
+                CleanupEntry::Release(local)
+                | CleanupEntry::ReleaseAfterTasks(local)
+                | CleanupEntry::ReleaseOnRaise(local) => key.push(*local),
+                CleanupEntry::Defer(_) | CleanupEntry::ReleaseWrittenField(_) => {
+                    return CleanupSetId::UNSHAREABLE
+                }
             }
         }
         if key.is_empty() {
@@ -94,15 +108,15 @@ impl Walker<'_> {
     pub(super) fn mark_release_order(&mut self, entries: &[CleanupEntry]) {
         let mut last_of_root: HashMap<LocalId, usize> = HashMap::new();
         for (i, entry) in entries.iter().enumerate() {
-            if let CleanupEntry::Release(local) = entry {
-                last_of_root.insert(self.release_root(*local), i);
+            if let Some(local) = entry.released_local() {
+                last_of_root.insert(self.release_root(local), i);
             }
         }
         self.ruled_out.clear();
         for (i, entry) in entries.iter().enumerate() {
-            if let CleanupEntry::Release(local) = entry {
-                if last_of_root.get(&self.release_root(*local)) != Some(&i) {
-                    self.ruled_out.insert(*local);
+            if let Some(local) = entry.released_local() {
+                if last_of_root.get(&self.release_root(local)) != Some(&i) {
+                    self.ruled_out.insert(local);
                 }
             }
         }
@@ -221,7 +235,7 @@ mod tests {
     fn test_batch_rules_out_a_release_a_co_owner_follows() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        w.batch(vec![release(0), release(1)]);
+        w.batch(vec![release(0), release(1)], ExitEdge::Normal);
         assert!(w.ruled_out.contains(&LocalId::new(0)));
     }
 
@@ -231,7 +245,10 @@ mod tests {
     fn test_batch_does_not_count_a_co_owner_past_a_leaving_defer() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        let emitted = w.batch(vec![release(0), returning_defer(), release(1)]);
+        let emitted = w.batch(
+            vec![release(0), returning_defer(), release(1)],
+            ExitEdge::Normal,
+        );
         assert_eq!(emitted.len(), 2, "the batch ends at the leaving defer");
         assert!(w.ruled_out.is_empty());
     }
@@ -263,7 +280,7 @@ mod tests {
         let mut w = Fixture::walker(&mut fx);
         w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
         w.shared_roots.insert(LocalId::new(1), LocalId::new(2));
-        w.batch(vec![release(0), release(1), release(2)]);
+        w.batch(vec![release(0), release(1), release(2)], ExitEdge::Normal);
         assert!(w.ruled_out.contains(&LocalId::new(0)));
         assert!(w.ruled_out.contains(&LocalId::new(1)));
         assert!(
@@ -278,7 +295,7 @@ mod tests {
     fn test_batch_rules_out_nothing_when_no_releases_share_an_allocation() {
         let mut fx = Fixture::new();
         let mut w = Fixture::walker(&mut fx);
-        w.batch(vec![release(0), release(1)]);
+        w.batch(vec![release(0), release(1)], ExitEdge::Normal);
         assert!(w.ruled_out.is_empty());
     }
 
@@ -289,7 +306,7 @@ mod tests {
         let mut fx = Fixture::new();
         let mut w = Fixture::walker(&mut fx);
         w.shared_roots.insert(LocalId::new(1), LocalId::new(0));
-        w.batch(vec![release(1), release(0)]);
+        w.batch(vec![release(1), release(0)], ExitEdge::Normal);
         assert!(w.ruled_out.contains(&LocalId::new(1)));
         assert!(
             !w.ruled_out.contains(&LocalId::new(0)),
@@ -303,7 +320,10 @@ mod tests {
     fn test_batch_does_not_cut_at_a_defer_that_falls_through() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        let emitted = w.batch(vec![release(0), falls_through_defer(), release(1)]);
+        let emitted = w.batch(
+            vec![release(0), falls_through_defer(), release(1)],
+            ExitEdge::Normal,
+        );
         assert_eq!(emitted.len(), 3, "only a defer that leaves cuts the batch");
         assert!(w.ruled_out.contains(&LocalId::new(0)));
     }
@@ -314,9 +334,9 @@ mod tests {
     fn test_batch_clears_the_verdict_of_an_earlier_batch() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        w.batch(vec![release(0), release(1)]);
+        w.batch(vec![release(0), release(1)], ExitEdge::Normal);
         assert!(w.ruled_out.contains(&LocalId::new(0)));
-        w.batch(vec![release(0)]);
+        w.batch(vec![release(0)], ExitEdge::Normal);
         assert!(
             w.ruled_out.is_empty(),
             "a stale verdict would strip the release of its test"
@@ -329,7 +349,7 @@ mod tests {
     fn test_batch_leaves_an_alias_released_alone_unruled() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        w.batch(vec![release(0)]);
+        w.batch(vec![release(0)], ExitEdge::Normal);
         assert!(w.ruled_out.is_empty());
     }
 
@@ -393,8 +413,36 @@ mod tests {
     fn test_batch_cuts_at_a_leaving_defer_at_the_head() {
         let mut fx = Fixture::new();
         let mut w = Fixture::walker(&mut fx);
-        let emitted = w.batch(vec![leaving_defer(), release(0)]);
+        let emitted = w.batch(vec![leaving_defer(), release(0)], ExitEdge::Normal);
         assert_eq!(emitted.len(), 1, "the batch ends at the leaving defer");
         assert!(w.ruled_out.is_empty());
+    }
+
+    fn field_release() -> CleanupEntry {
+        CleanupEntry::ReleaseWrittenField(vec![HirStmt::new(
+            HirStmtKind::Return(None),
+            Span::new(0, 1),
+        )])
+    }
+
+    /// A release owed at raising exits only never reaches a normal exit, and a
+    /// release owed at normal exits only never reaches a raise, whatever list
+    /// the caller collected: the batch is the one filter both edges read.
+    #[test]
+    fn test_batch_keeps_each_entry_to_the_edges_it_is_owed_at() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        let after_tasks = CleanupEntry::ReleaseAfterTasks(LocalId::new(2));
+        let entries = || vec![release(0), field_release(), after_tasks.clone()];
+        let normal = w.batch(entries(), ExitEdge::Normal);
+        let raising = w.batch(entries(), ExitEdge::Raising);
+        let kinds = |batch: &[CleanupEntry]| -> Vec<bool> {
+            batch
+                .iter()
+                .map(|entry| matches!(entry, CleanupEntry::ReleaseWrittenField(_)))
+                .collect()
+        };
+        assert_eq!(kinds(&normal), vec![false, false]);
+        assert_eq!(kinds(&raising), vec![false, true]);
     }
 }

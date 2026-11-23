@@ -5,17 +5,20 @@
 //! store classification is [`super::assign`].
 
 use std::collections::{HashMap, HashSet};
+use std::iter;
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType, LocalId};
+use axle_hir::{AggregateFlow, HirExpr, HirExprKind, HirNodeId, HirType, LocalId};
 
 use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
+use super::route::EscapeRoute;
 use crate::hir_passes::memory::escape::seal::ReassignSource;
 use crate::hir_passes::memory::escape::{peel_escape_receiver, OriginMap};
 
 pub(super) struct FrameWalker<'a> {
-    /// Allocs that directly appear in a frame-escape position.
-    pub(super) direct: HashSet<HirNodeId>,
+    /// Allocs that directly appear in a frame-escape position, with the first
+    /// position the walk found each in.
+    pub(super) direct: HashMap<HirNodeId, EscapeRoute>,
     /// `parent_alloc → [child_alloc]` — child stored inside parent's
     /// constructor args / struct field / array element. If parent
     /// frame-escapes, so does child (fixpoint propagation).
@@ -31,7 +34,7 @@ pub(super) struct FrameWalker<'a> {
     /// `(target_local, source)` for every reassignment to a local slot — the
     /// allocations its RHS materialises and any alias source local.
     pub(super) reassigns: Vec<(LocalId, ReassignSource)>,
-    pub(super) local_origins: &'a OriginMap,
+    pub(super) local_origins: &'a OriginMap<'a>,
     pub(super) facts: &'a OwnershipFacts,
     /// Bindings of the inlined containers whose owned children live in the arena
     /// with them. An owned object stored through one is held by the container
@@ -62,7 +65,7 @@ impl<'a> FrameWalker<'a> {
         child_hosts: &'a HashSet<LocalId>,
     ) -> Self {
         Self {
-            direct: HashSet::new(),
+            direct: HashMap::new(),
             held_by_alloc: HashMap::new(),
             held_by_local: HashMap::new(),
             escaped_local_slots: HashSet::new(),
@@ -90,6 +93,12 @@ impl<'a> FrameWalker<'a> {
 
     /// The walk under [`Self::collect_alloc_ids`]: a receiver is peeled to its
     /// container without being asked about its own count.
+    ///
+    /// A struct literal or an enum value carries the operands it stores
+    /// ([`AggregateFlow::Stores`]), so whoever keeps the value keeps them: an
+    /// `own` constructor parameter handed `Slot::Full(new Node(..))` leaves the
+    /// payload to the destructor of the object built, which frees it with the
+    /// allocator.
     fn collect_reached_alloc_ids(
         set: &mut HashSet<HirNodeId>,
         expr: &HirExpr,
@@ -97,6 +106,12 @@ impl<'a> FrameWalker<'a> {
     ) {
         if let Some(recv) = peel_escape_receiver(expr) {
             return Self::collect_reached_alloc_ids(set, recv, origins);
+        }
+        if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
+            for operand in operands {
+                Self::collect_alloc_ids(set, operand, origins);
+            }
+            return;
         }
         match &expr.kind {
             HirExprKind::HeapAlloc(_)
@@ -110,6 +125,11 @@ impl<'a> FrameWalker<'a> {
             HirExprKind::Local(id) => {
                 set.extend(origins.origins_of_local(*id));
             }
+            HirExprKind::Call(_) | HirExprKind::Await(_) => {
+                for arg in origins.arguments_named_by(expr) {
+                    Self::collect_reached_alloc_ids(set, arg, origins);
+                }
+            }
             // A block's tail escapes with the block; `visit_block` does not mark
             // a nested tail, so `is_fn_body_tail` stays sound only by this peel.
             HirExprKind::Block(b) => {
@@ -121,13 +141,18 @@ impl<'a> FrameWalker<'a> {
         }
     }
 
-    /// File `expr` as read in a frame-escape position: its allocs, and the local
-    /// slot it names, escape.
-    pub(super) fn mark_frame(&mut self, expr: &HirExpr) {
+    /// File `expr` as read in a frame-escape position, through `route`: its
+    /// allocs, and the local slot it names, escape. An allocation keeps the
+    /// first route the walk found it on.
+    pub(super) fn mark_frame(&mut self, expr: &HirExpr, route: EscapeRoute) {
         // The place `*&p` or a block ending in `p` names is `p`'s, as the release
         // side reads it.
         let expr = expr.peel_transparent();
-        Self::collect_alloc_ids(&mut self.direct, expr, self.local_origins);
+        let mut reached = HashSet::new();
+        Self::collect_alloc_ids(&mut reached, expr, self.local_origins);
+        for node in reached {
+            self.direct.entry(node).or_insert(route);
+        }
         self.record_escaped_slot(expr);
     }
 
@@ -141,10 +166,18 @@ impl<'a> FrameWalker<'a> {
         self.record_reached_slot(expr);
     }
 
-    /// The walk under [`Self::record_escaped_slot`], peeling receivers.
+    /// The walk under [`Self::record_escaped_slot`], peeling receivers and the
+    /// operands an aggregate stores, as [`Self::collect_reached_alloc_ids`]
+    /// does: a slot named inside a kept literal is kept with it.
     fn record_reached_slot(&mut self, expr: &HirExpr) {
         if let Some(recv) = peel_escape_receiver(expr) {
             return self.record_reached_slot(recv);
+        }
+        if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
+            for operand in operands {
+                self.record_escaped_slot(operand);
+            }
+            return;
         }
         match &expr.kind {
             HirExprKind::Local(id) => {
@@ -152,6 +185,11 @@ impl<'a> FrameWalker<'a> {
             }
             HirExprKind::Cast(c) => self.record_reached_slot(&c.expr),
             HirExprKind::AddrOf(inner) => self.record_reached_slot(inner),
+            HirExprKind::Call(_) | HirExprKind::Await(_) => {
+                for arg in self.local_origins.arguments_named_by(expr) {
+                    self.record_reached_slot(arg);
+                }
+            }
             // Parity with `collect_alloc_ids`: a slot read through a
             // value-position block's tail is recorded.
             HirExprKind::Block(b) => {
@@ -172,7 +210,11 @@ impl<'a> FrameWalker<'a> {
         for a in allocs {
             self.reassigns.push((target, ReassignSource::Origin(a)));
         }
-        if let Some(src) = rhs.peel_to_local() {
+        let named = self
+            .local_origins
+            .arguments_named_by(rhs.peel_transparent());
+        let sources = iter::once(rhs).chain(named);
+        for src in sources.filter_map(HirExpr::peel_to_local) {
             self.reassigns.push((target, ReassignSource::Alias(src)));
         }
     }
@@ -184,7 +226,7 @@ impl<'a> FrameWalker<'a> {
     pub(super) fn place_child(&mut self, child: &HirExpr) {
         match self.alloc_stack.last().copied() {
             Some(parent) => self.add_alloc_dep(parent, child),
-            None => self.mark_frame(child),
+            None => self.mark_frame(child, EscapeRoute::InAnAggregateValue),
         }
     }
 
@@ -200,7 +242,7 @@ impl<'a> FrameWalker<'a> {
     /// may store the closure and call it after this frame is gone.
     pub(super) fn place_ctor_arg(&mut self, container: HirNodeId, arg: ConstructorArgument<'_>) {
         if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
-            self.mark_frame(arg.value);
+            self.mark_frame(arg.value, EscapeRoute::KeptByTheObjectBuilt);
         } else {
             self.add_alloc_dep(container, arg.value);
         }

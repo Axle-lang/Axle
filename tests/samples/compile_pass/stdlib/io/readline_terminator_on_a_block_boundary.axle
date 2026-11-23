@@ -39,12 +39,12 @@ fn main() : i32 ! IOException, FileNotFoundException {
     bw.write("\ry\n");
     bw.close();
 
-    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
-    if (!br.readLine().equals(first)) { return 1; }
-    let expected : string = second + "\ry";
-    if (!br.readLine().equals(expected)) { return 2; }
-    if (br.hasMoreLines()) { return 3; }
-    br.close();
+    try (br : BufferedReader = new BufferedReader(new FileInputStream(path))) {
+        if (!br.readLine().equals(first)) { return 1; }
+        let expected : string = second + "\ry";
+        if (!br.readLine().equals(expected)) { return 2; }
+        if (br.hasMoreLines()) { return 3; }
+    }
 
     let f : File = new File(path);
     f.delete();

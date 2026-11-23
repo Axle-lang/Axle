@@ -1,7 +1,7 @@
 //! Shared HIR-walk collectors — the reusable "walk a subtree, gather the
 //! locals" helpers that retire per-consumer bespoke `impl HirVisit`
 //! structs. A consumer wanting the set of locals a value reads calls
-//! [`collect_local_reads`] instead of re-declaring a one-off visitor.
+//! [`HirExpr::local_reads`] instead of re-declaring a one-off visitor.
 //!
 //! Lives in `axle_hir` (L1): a pure HIR walk over `HirExpr` / `HirBlock`,
 //! usable by any HIR consumer.
@@ -10,7 +10,8 @@ use std::collections::HashSet;
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{
-    CaptureSource, ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId,
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirStmt, LocalId, ParamId, RootBinding,
+    WriteReach,
 };
 
 /// Tracks whether a specific local binding escapes the block being walked.
@@ -19,7 +20,7 @@ struct Escape {
     escapes: bool,
 }
 /// Where a read of the tracked binding sits inside one expression node.
-/// A **total, infallible** classification: [`Escape::classify`] maps every
+/// A **total, infallible** classification: [`Escape::read_of_binding`] maps every
 /// `HirExprKind` to exactly one variant and cannot panic, so the walker
 /// reasons over these four cases instead of the whole HIR surface.
 enum BoundRead<'a> {
@@ -40,10 +41,10 @@ impl Escape {
     fn is_binding(&self, expr: &HirExpr) -> bool {
         matches!(&expr.kind, HirExprKind::Local(id) if *id == self.binding)
     }
-    /// Classify `expr` against the tracked binding. Total and infallible —
+    /// How `expr` reads the tracked binding. Total and infallible —
     /// enumerated with no `_`, so a new `HirExprKind` must be classified
     /// here rather than silently defaulting (CONV-003/028).
-    fn classify<'a>(&self, expr: &'a HirExpr) -> BoundRead<'a> {
+    fn read_of_binding<'a>(&self, expr: &'a HirExpr) -> BoundRead<'a> {
         match &expr.kind {
             // The address is a place expression that may name the binding, so the
             // walk descends into it. This asks about *escape*, and a prefetch is
@@ -134,7 +135,7 @@ impl HirVisit for Escape {
         // `escapes` moves false → true monotonically, so continuing the
         // walk after it is set only re-confirms it — the final value is
         // the same with or without an early-out.
-        match self.classify(expr) {
+        match self.read_of_binding(expr) {
             BoundRead::Whole => self.escapes = true,
             BoundRead::Field => {}
             BoundRead::Indexed(idx) => self.visit_expr(idx),
@@ -179,56 +180,90 @@ pub fn value_escapes_block(block: &HirBlock, local: LocalId) -> bool {
     e.escapes
 }
 
-/// Every `LocalId` that appears as a read (a `Local(id)` expression)
-/// anywhere in `expr`'s subtree. Write targets are *not* included — a
-/// consumer that also needs assignment lvalues wants a different walk.
-pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
-    struct Reads {
-        locals: HashSet<LocalId>,
+impl HirExpr {
+    /// Every `LocalId` that appears as a read (a `Local(id)` expression)
+    /// anywhere in this expression's subtree. Write targets are *not* included —
+    /// a consumer that also needs assignment lvalues wants a different walk.
+    pub fn local_reads(&self) -> HashSet<LocalId> {
+        self.binding_reads().locals
     }
-    impl HirVisit for Reads {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if let HirExprKind::Local(id) = expr.kind {
-                self.locals.insert(id);
-            }
-            walk_hir_expr(self, expr);
-        }
-        fn visit_capture_source(&mut self, source: &crate::CaptureSource) {
-            // A closure captures its source binding by reading it in the
-            // creating frame — count a captured local as a read.
-            if let CaptureSource::Local(id) = source {
-                self.locals.insert(*id);
-            }
-        }
+
+    /// Every local and parameter read anywhere in this expression's subtree —
+    /// [`HirExpr::local_reads`] with the parameters alongside. Write targets are
+    /// not included.
+    pub fn binding_reads(&self) -> BindingReads {
+        let mut reads = BindingReads::default();
+        reads.visit_expr(self);
+        reads
     }
-    let mut r = Reads {
-        locals: HashSet::new(),
-    };
-    r.visit_expr(expr);
-    r.locals
 }
 
-/// Every `LocalId` written (an assignment target whose root resolves to a
-/// bare local) anywhere in `block`. A `Field` / `Index` / `Deref` write
-/// reaches its root through a receiver the canonical descent visits as a
-/// read, so only a direct `Local` write target lands here.
-pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
-    struct Writes {
-        locals: HashSet<LocalId>,
+/// The bindings an expression reads ([`HirExpr::binding_reads`]).
+#[derive(Debug, Default)]
+pub struct BindingReads {
+    /// Locals read.
+    pub locals: HashSet<LocalId>,
+    /// Parameters read.
+    pub params: HashSet<ParamId>,
+}
+
+impl BindingReads {
+    /// Whether none of these reads is among `writes`: the expression answers the
+    /// same after code that performs exactly those writes.
+    pub fn is_disjoint_from(&self, writes: &BindingWrites) -> bool {
+        self.locals.is_disjoint(&writes.locals) && self.params.is_disjoint(&writes.params)
     }
-    impl HirVisit for Writes {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if let Some(id) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
-                self.locals.insert(id);
+}
+
+impl HirVisit for BindingReads {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Local(id) = expr.kind {
+            self.locals.insert(id);
+        }
+        if let HirExprKind::Param(id) = expr.kind {
+            self.params.insert(id);
+        }
+        walk_hir_expr(self, expr);
+    }
+
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        // A closure captures its source binding by reading it in the creating
+        // frame — count a captured binding as a read.
+        match source {
+            CaptureSource::Local(id) => {
+                self.locals.insert(*id);
             }
-            walk_hir_expr(self, expr);
+            CaptureSource::Param(id) => {
+                self.params.insert(*id);
+            }
+            CaptureSource::SelfRecv => {}
         }
     }
-    let mut w = Writes {
-        locals: HashSet::new(),
-    };
-    walk_hir_block(&mut w, block);
-    w.locals
+}
+
+impl HirBlock {
+    /// Every `LocalId` written (an assignment target whose root resolves to a
+    /// bare local) anywhere in this block. A `Field` / `Index` / `Deref` write
+    /// reaches its root through a receiver the canonical descent visits as a
+    /// read, so only a direct `Local` write target lands here.
+    pub fn local_writes(&self) -> HashSet<LocalId> {
+        struct Writes {
+            locals: HashSet<LocalId>,
+        }
+        impl HirVisit for Writes {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if let Some(id) = expr.written_local() {
+                    self.locals.insert(id);
+                }
+                walk_hir_expr(self, expr);
+            }
+        }
+        let mut w = Writes {
+            locals: HashSet::new(),
+        };
+        walk_hir_block(&mut w, self);
+        w.locals
+    }
 }
 
 /// Record into `locals` / `params` any *binding* reassignment or address-of
@@ -237,13 +272,12 @@ pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
 /// binding's own value intact and is ignored; an address-taken local or
 /// parameter IS a write, since the pointer may store through it.
 ///
-/// *Which* expressions write is [`HirExprKind::write`]'s answer, never a list
-/// restated here: that match is exhaustive, so an expression kind that starts
-/// carrying a place breaks its build until it is classified. Spelled as a
-/// second hand-rolled `match` it would have an invisible "writes nothing" and a
-/// missed variant would read exactly like a binding nothing reassigns.
+/// *Which* expressions write is [`HirExprKind::write`]'s answer and *which
+/// binding* one reaches is [`crate::ExprWrite::binding`] at [`WriteReach::Rebinding`];
+/// both matches are exhaustive, so an expression kind that starts carrying a
+/// place breaks their build until it is classified.
 ///
-/// This is the "binding-write" set — DISTINCT from [`collect_local_writes`],
+/// This is the "binding-write" set — DISTINCT from [`HirBlock::local_writes`],
 /// which tracks only bare `Local` targets (no params, no `AddrOf`). Keep
 /// them apart: a caller wanting the invariance/stability write-set needs the
 /// params + address-of; one wanting definite-assignment locals does not.
@@ -252,47 +286,56 @@ pub fn record_binding_write(
     locals: &mut HashSet<LocalId>,
     params: &mut HashSet<ParamId>,
 ) {
-    match expr.kind.write() {
-        Some(ExprWrite::Place(target)) => match target {
-            HirLValue::Local(l) => {
-                locals.insert(*l);
-            }
-            HirLValue::Param(p) => {
-                params.insert(*p);
-            }
-            // A store *through* a place changes the pointee, never the binding
-            // that names it; `Error` never reaches a consumer.
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => {}
-        },
-        // `&x` hands the address out; anything may store through it, so the
-        // operand's root binding is written from here on. `&x.field` names the
-        // pointee, not the binding, so only a bare leaf counts.
-        Some(ExprWrite::AddrOf(inner)) => {
-            if let HirExprKind::Local(l) = &inner.kind {
-                locals.insert(*l);
-            } else if let HirExprKind::Param(p) = &inner.kind {
-                params.insert(*p);
-            }
+    let Some(write) = expr.kind.write() else {
+        return;
+    };
+    match write.binding(WriteReach::Rebinding) {
+        Some(RootBinding::Local(id)) => {
+            locals.insert(id);
+        }
+        Some(RootBinding::Param(id)) => {
+            params.insert(id);
         }
         None => {}
     }
 }
 
-/// The [`BindingWrites`] set of a whole `block` — one walk
-/// applying [`record_binding_write`] at every node, so every consumer of "may
-/// this binding be treated as fixed?" reads one answer.
-///
-/// **Which way it errs.** Over-reporting a write only declines a fold;
-/// *under*-reporting one substitutes a value the running program does not hold,
-/// which downstream becomes a wrong bounds proof and then an out-of-bounds
-/// access. Every unclassified shape therefore counts as a write.
-pub fn collect_binding_writes(block: &HirBlock) -> BindingWrites {
-    let mut writes = BindingWrites::default();
-    walk_hir_block(&mut writes, block);
-    writes
+impl HirBlock {
+    /// The [`BindingWrites`] set of this whole block — one walk applying
+    /// [`record_binding_write`] at every node, so every consumer of "may this
+    /// binding be treated as fixed?" reads one answer.
+    ///
+    /// **Which way it errs.** Over-reporting a write only declines a fold;
+    /// *under*-reporting one substitutes a value the running program does not
+    /// hold, which downstream becomes a wrong bounds proof and then an
+    /// out-of-bounds access. Every unclassified shape therefore counts as a
+    /// write.
+    pub fn binding_writes(&self) -> BindingWrites {
+        let mut writes = BindingWrites::default();
+        walk_hir_block(&mut writes, self);
+        writes
+    }
+}
+
+impl HirStmt {
+    /// The [`BindingWrites`] set of this statement's whole subtree — the
+    /// statement twin of [`HirBlock::binding_writes`], with the same per-node
+    /// rule ([`record_binding_write`]).
+    pub fn binding_writes(&self) -> BindingWrites {
+        let mut writes = BindingWrites::default();
+        writes.visit_stmt(self);
+        writes
+    }
+}
+
+impl HirExpr {
+    /// The [`BindingWrites`] set of this expression's whole subtree — the
+    /// expression twin of [`HirBlock::binding_writes`].
+    pub fn binding_writes(&self) -> BindingWrites {
+        let mut writes = BindingWrites::default();
+        writes.visit_expr(self);
+        writes
+    }
 }
 
 impl HirVisit for BindingWrites {
@@ -303,13 +346,28 @@ impl HirVisit for BindingWrites {
 }
 
 /// The bindings a body reassigns or takes the address of
-/// ([`collect_binding_writes`]).
+/// ([`HirBlock::binding_writes`]).
 #[derive(Debug, Default)]
 pub struct BindingWrites {
     /// Locals reassigned or address-taken.
     pub locals: HashSet<LocalId>,
     /// Parameters reassigned or address-taken.
     pub params: HashSet<ParamId>,
+}
+
+impl BindingWrites {
+    /// `true` when `root` is among the names written.
+    pub fn contains(&self, root: RootBinding) -> bool {
+        match root {
+            RootBinding::Local(id) => self.locals.contains(&id),
+            RootBinding::Param(id) => self.params.contains(&id),
+        }
+    }
+
+    /// `true` when nothing is written.
+    pub fn is_empty(&self) -> bool {
+        self.locals.is_empty() && self.params.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -319,10 +377,91 @@ mod tests {
     use super::*;
     use crate::expr::HirFieldExpr;
     use crate::ids::TypeId;
-    use crate::{HirNodeId, HirStmt, HirStmtKind, HirType};
+    use crate::{HirAssignExpr, HirLValue, HirNodeId, HirStmtKind, HirType};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        expr(id, HirExprKind::Local(LocalId::new(id)))
+    }
+
+    fn assign(target: HirLValue) -> HirExpr {
+        expr(
+            1,
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(expr(2, HirExprKind::IntLiteral(0))),
+            }),
+        )
+    }
+
+    fn statement(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    #[test]
+    fn test_binding_writes_contains_answers_by_the_kind_of_the_binding() {
+        let mut writes = BindingWrites::default();
+        assert!(writes.is_empty());
+        writes.locals.insert(LocalId::new(1));
+        assert!(!writes.is_empty());
+        assert!(writes.contains(RootBinding::Local(LocalId::new(1))));
+        assert!(!writes.contains(RootBinding::Param(ParamId::new(1))));
+    }
+
+    #[test]
+    fn test_binding_writes_of_stmt_finds_a_nested_rebinding_and_an_address_of() {
+        let call_arg = expr(3, HirExprKind::AddrOf(Box::new(local(5))));
+        let block = expr(
+            4,
+            HirExprKind::Block(Box::new(HirBlock {
+                stmts: vec![statement(assign(HirLValue::Local(LocalId::new(7))))],
+                result: Some(Box::new(call_arg)),
+                span: Span::dummy(),
+            })),
+        );
+        let writes = statement(block).binding_writes();
+        assert_eq!(
+            writes.locals,
+            HashSet::from([LocalId::new(7), LocalId::new(5)])
+        );
+        assert!(writes.params.is_empty());
+    }
+
+    #[test]
+    fn test_binding_writes_of_expr_ignores_a_store_through_a_binding() {
+        let store = assign(HirLValue::Deref(Box::new(local(3))));
+        let writes = store.binding_writes();
+        assert!(writes.locals.is_empty());
+        assert!(writes.params.is_empty());
+    }
+
+    #[test]
+    fn test_binding_reads_collects_locals_and_params_and_checks_disjointness() {
+        let both = expr(
+            3,
+            HirExprKind::Block(Box::new(HirBlock {
+                stmts: vec![statement(local(1))],
+                result: Some(Box::new(expr(2, HirExprKind::Param(ParamId::new(4))))),
+                span: Span::dummy(),
+            })),
+        );
+        let reads = both.binding_reads();
+        assert_eq!(reads.locals, HashSet::from([LocalId::new(1)]));
+        assert_eq!(reads.params, HashSet::from([ParamId::new(4)]));
+        let writes_param = assign(HirLValue::Param(ParamId::new(4))).binding_writes();
+        let writes_other = assign(HirLValue::Local(LocalId::new(9))).binding_writes();
+        assert!(!reads.is_disjoint_from(&writes_param));
+        assert!(reads.is_disjoint_from(&writes_other));
+    }
+
+    #[test]
+    fn test_binding_writes_of_expr_reports_a_param_reassignment() {
+        let store = assign(HirLValue::Param(ParamId::new(2)));
+        let writes = store.binding_writes();
+        assert_eq!(writes.params, HashSet::from([ParamId::new(2)]));
     }
 
     /// `&p` hands out the address of a parameter's slot exactly as `&x` does a
@@ -340,13 +479,13 @@ mod tests {
     #[test]
     fn a_local_leaf_collects_its_id() {
         let e = expr(5, HirExprKind::Local(LocalId::new(5)));
-        assert_eq!(collect_local_reads(&e), HashSet::from([LocalId::new(5)]));
+        assert_eq!(e.local_reads(), HashSet::from([LocalId::new(5)]));
     }
 
     #[test]
     fn a_non_local_leaf_collects_nothing() {
         let lit = expr(1, HirExprKind::IntLiteral(0));
-        assert!(collect_local_reads(&lit).is_empty());
+        assert!(lit.local_reads().is_empty());
     }
 
     fn block_with(e: HirExpr) -> HirBlock {

@@ -175,7 +175,7 @@ fn new_array_positive_literal_skips_runtime_check() {
         elem: HirType::I32,
         count: Box::new(lit_int(16, HirType::I32)),
         strategy: HirAllocStrategy::default(),
-        runtime_check: ArrayCountCheck::default(),
+        count_proof: Box::default(),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: Default::default(),
@@ -195,7 +195,7 @@ fn new_array_dynamic_count_keeps_runtime_check() {
             HirExprKind::Local(LocalId::new(0)),
         )),
         strategy: HirAllocStrategy::default(),
-        runtime_check: ArrayCountCheck::default(),
+        count_proof: Box::default(),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: Default::default(),
@@ -211,7 +211,7 @@ fn new_array_huge_total_routes_huge_alloc() {
         elem: HirType::I32,
         count: Box::new(lit_int(800_000, HirType::I32)),
         strategy: HirAllocStrategy::default(),
-        runtime_check: ArrayCountCheck::default(),
+        count_proof: Box::default(),
         data_init: DataInit::Unzeroed,
         supersedes: None,
         confinement: Default::default(),
@@ -228,7 +228,7 @@ fn test_decide_new_array_huge_zeroed_total_routes_huge_calloc() {
         elem: HirType::I32,
         count: Box::new(lit_int(800_000, HirType::I32)),
         strategy: HirAllocStrategy::default(),
-        runtime_check: ArrayCountCheck::default(),
+        count_proof: Box::default(),
         data_init: DataInit::Zeroed,
         supersedes: None,
         confinement: Default::default(),
@@ -242,7 +242,7 @@ fn confined_new_array(elem: HirType, count: HirExpr) -> HirNewArray {
         elem,
         count: Box::new(count),
         strategy: HirAllocStrategy::default(),
-        runtime_check: ArrayCountCheck::default(),
+        count_proof: Box::default(),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: FrameConfinement::Confined,
@@ -411,7 +411,7 @@ mod router {
             panic!("expected NewArray");
         };
         assert_eq!(m.strategy, HirAllocStrategy::StackAlloca);
-        assert_eq!(m.runtime_check, axle_hir::ArrayCountCheck::None);
+        assert_eq!(m.count_proof.check, axle_hir::ArrayCountCheck::None);
         assert_eq!(
             m.data_init,
             DataInit::Zeroed,
@@ -430,7 +430,7 @@ mod router {
         };
         assert_eq!(m.strategy, HirAllocStrategy::ArenaBump);
         assert_eq!(
-            m.runtime_check,
+            m.count_proof.check,
             axle_hir::ArrayCountCheck::RequireNonNegative
         );
         assert_eq!(m.data_init, DataInit::Zeroed);
@@ -444,6 +444,8 @@ mod router {
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
+            data_init: Default::default(),
         }
     }
 
@@ -479,6 +481,54 @@ mod router {
         };
         assert_eq!(fill_byte, Some(0), "a zero fill stamps the memset byte 0");
         assert_eq!(strategy, HirAllocStrategy::StackAlloca);
+    }
+
+    fn repeat_data_init(kind: HirExprKind) -> DataInit {
+        let HirExprKind::ArrayRepeat { data_init, .. } = route(kind).kind else {
+            panic!("expected ArrayRepeat");
+        };
+        data_init
+    }
+
+    /// The allocation provides the zero fill itself, so a zero fill is `Zeroed`;
+    /// every other fill is written over an unzeroed block.
+    #[test]
+    fn test_router_array_repeat_stamps_data_init_from_the_fill() {
+        let zero = array_repeat(int_lit(0, HirType::I32), int_lit(8, HirType::I64));
+        assert_eq!(repeat_data_init(zero), DataInit::Zeroed);
+        let nonzero = array_repeat(int_lit(-1, HirType::I32), int_lit(8, HirType::I64));
+        assert_eq!(repeat_data_init(nonzero), DataInit::Unzeroed);
+        let open_coded = array_repeat(int_lit(0x1234_5678, HirType::I32), int_lit(8, HirType::I64));
+        assert_eq!(repeat_data_init(open_coded), DataInit::Unzeroed);
+    }
+
+    /// A buffer `unzeroed_alloc` proved fully overwritten is never cleared.
+    #[test]
+    fn test_router_array_repeat_overwritten_before_read_is_unzeroed() {
+        let HirExprKind::ArrayRepeat {
+            value,
+            count,
+            strategy,
+            fill_byte,
+            headered,
+            count_proof,
+            data_init,
+            ..
+        } = array_repeat(int_lit(0, HirType::I32), int_lit(8, HirType::I64))
+        else {
+            panic!("expected ArrayRepeat");
+        };
+        let elided = HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok: true,
+            strategy,
+            fill_byte,
+            headered,
+            count_proof,
+            data_init,
+        };
+        assert_eq!(repeat_data_init(elided), DataInit::Unzeroed);
     }
 
     #[test]

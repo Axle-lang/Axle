@@ -10,6 +10,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::into_slot::{self, SlotKind};
+use crate::hir_builder::expr::coerce::slot_fit;
 
 /// If `namespace::name` names an enum variant, lower it to an `EnumCtor`.
 /// The variant's (name, index, discriminant, field types) are snapshotted
@@ -95,7 +96,7 @@ fn lower_enum_ctor(
     // buffer, the nullable wrap — by the one door every such boundary uses.
     // With the wrong number of arguments no slot can be paired with a value.
     let paired = args.len() == v.field_tys.len();
-    let payload: Vec<HirExpr> = args
+    let mut payload: Vec<HirExpr> = args
         .iter()
         .enumerate()
         .map(|(position, arg)| {
@@ -113,8 +114,11 @@ fn lower_enum_ctor(
         ));
         return ctx.make_error(span, HirType::User(v.enum_id));
     }
-    for (arg, fty) in payload.iter().zip(v.field_tys.iter()) {
+    for (arg, fty) in payload.iter_mut().zip(v.field_tys.iter()) {
         if matches!(arg.ty, HirType::Error) {
+            continue;
+        }
+        if slot_fit::fit_to_declared_slot(ctx, arg, fty).settles_assignability() {
             continue;
         }
         if !ctx.is_assignable_in(&arg.ty, fty, AssignContext::VariableInit) {

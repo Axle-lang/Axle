@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// An `own` array of strings the callee reads a length out of and returns a
+// fresh buffer from: nothing the exit hands out names the array, so the callee
+// releases it.
+fn lengths(own words : string[], n : i64) : i64[] {
+    let mut out : i64[] = new i64[n];
+    let mut i : i64 = 0;
+    while (i < n) {
+        out[i] = words[i].length as i64;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() : i32 {
+    let mut total : i64 = 0;
+    let mut k : i64 = 0;
+    while (k < 10) {
+        let mut words : string[] = new string[2];
+        words[0] = "ab" + k.toString();
+        words[1] = "cde" + k.toString();
+        let sizes : i64[] = lengths(words, 2);
+        total = total + sizes[0] + sizes[1];
+        k = k + 1;
+    }
+    return (total - 70) as i32;
+}

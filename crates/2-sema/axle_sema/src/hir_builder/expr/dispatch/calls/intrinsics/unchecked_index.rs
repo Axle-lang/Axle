@@ -35,7 +35,7 @@ use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{
     AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue,
-    HirLenSource, HirType, IndexSignedness,
+    HirLenSource, HirType, IndexSignedness, PassId, Reason, Stamped,
 };
 
 use crate::assignability::AssignContext;
@@ -141,7 +141,11 @@ fn lower_unchecked_get(
             // re-stamps every index node once the function is lowered, and
             // codegen's `zext` / `sext` choice reads that stamp (CONV-001).
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Waived,
+            check: Stamped::new(
+                BoundsCheckPolicy::Waived,
+                PassId::Lowering,
+                Reason::AuthorWaived,
+            ),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -174,7 +178,11 @@ fn lower_unchecked_set(
         // index targets as well as reads; the default is not what codegen
         // ends up reading.
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Waived,
+        check: Stamped::new(
+            BoundsCheckPolicy::Waived,
+            PassId::Lowering,
+            Reason::AuthorWaived,
+        ),
         // An `unsafe` unchecked store: the guard is gone by the caller's own
         // assertion, so there is no length for anything to read.
         len_source: HirLenSource::Unknown,

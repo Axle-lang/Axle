@@ -15,7 +15,7 @@ use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
 
 use super::container::grow::{grow_helpers, node_grow_keys};
 use super::dataflow::flow::{node_kills, run_dataflow, SolveEdges};
-use super::dataflow::nonneg::nonneg_locals;
+use super::dataflow::nonneg::{proven_nonneg_locals, NonnegPremise};
 use super::dataflow::units::Tier;
 use super::domain::terms::{Place, Term};
 use super::fault::interproc_fault::entry_facts;
@@ -29,7 +29,6 @@ use super::invariant::invariant_solve::{ConstructorSolves, ExitVerdict, SolveTab
 use super::invariant::InvEdge;
 use super::methods::MethodTable;
 use super::run::{run, RelationalInputs};
-use crate::hir_analyses::index_signedness;
 
 /// Does `fn_name`'s **interprocedural entry fact** prove
 /// `Param(size_param) <= ContainerSize(Param(recv_param))`?
@@ -150,6 +149,7 @@ pub(crate) fn constructor_verdicts(
     let helpers = grow_helpers(program);
     let table = MethodTable::build(program);
     let tables = SolveTables {
+        program,
         helpers: &helpers,
         table: &table,
     };
@@ -175,6 +175,7 @@ pub(crate) fn constructor_field_relations(program: &HirProgram, class_name: &str
     let helpers = grow_helpers(program);
     let table = MethodTable::build(program);
     let tables = SolveTables {
+        program,
         helpers: &helpers,
         table: &table,
     };
@@ -286,8 +287,7 @@ pub(crate) fn proves_size_strict_under_precondition(
     ) else {
         return false;
     };
-    let mut nonneg = index_signedness::compute_nonneg_locals(&body);
-    nonneg.extend(nonneg_locals(&body));
+    let nonneg = proven_nonneg_locals(&body, NonnegPremise::BoundedExecution);
     let grow_keys = node_grow_keys(&mut scan, &helpers, &table);
     let floor_edges = nonneg_edges(&scan.keys, &nonneg);
     let kills = node_kills(&scan);

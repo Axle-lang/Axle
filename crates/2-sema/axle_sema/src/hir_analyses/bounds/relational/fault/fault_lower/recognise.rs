@@ -31,7 +31,7 @@ use axle_hir::{
     HirStmt, HirStmtKind, LogicOp, ParamId, TypeId,
 };
 
-use crate::hir_analyses::relational::domain::decompose::{peel_widening_int_cast, self_field};
+use crate::hir_analyses::relational::domain::decompose::self_field;
 use crate::hir_analyses::relational::domain::ty_facts::int_bits;
 
 /// The upper-bound target a recognised bounded accessor checks its index
@@ -156,7 +156,7 @@ fn upper_bound(e: &HirExpr, recv: Option<ParamId>) -> Option<(usize, u32)> {
     if !matches!(b.op, CmpOp::GreaterEq) {
         return None;
     }
-    let p = param_pos(peel_widening_int_cast(&b.lhs))?;
+    let p = param_pos(b.lhs.peel_widening_int_casts())?;
     let f = self_field(&b.rhs, recv)?;
     Some((p, f))
 }
@@ -169,7 +169,7 @@ fn lower_zero(e: &HirExpr) -> Option<usize> {
     if !matches!(b.op, CmpOp::Less) {
         return None;
     }
-    let p = param_pos(peel_widening_int_cast(&b.lhs))?;
+    let p = param_pos(b.lhs.peel_widening_int_casts())?;
     matches!(&b.rhs.kind, HirExprKind::IntLiteral(0)).then_some(p)
 }
 

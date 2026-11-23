@@ -13,7 +13,7 @@
 //!
 //! **Every id that enters the predecessor lists is validated as it enters.**
 //! A predecessor is an index into these very lists, and the engines built on
-//! them ([`crate::dataflow::forward_dataflow`],
+//! them ([`crate::dataflow::forward_dataflow_widened`],
 //! [`crate::graph::dominators::DomTree::from_preds`]) dereference it directly.
 //!
 //! So both writers — [`push`](CfgGraph::push)'s `entry_preds` and
@@ -25,9 +25,11 @@
 //! The graph names no domain type: node ids are bare `usize`, and the payload
 //! `N` is a caller generic, so it stays L0 (R-09). The
 //! [`preds()`](CfgGraph::preds) view feeds
-//! [`crate::dataflow::forward_dataflow`] directly.
+//! [`crate::dataflow::forward_dataflow_widened`] directly.
 
 use std::fmt::{self, Display, Formatter};
+
+use crate::graph::dominators::invert;
 
 /// A predecessor-graph accumulator with a per-node payload `N`.
 #[derive(Debug)]
@@ -145,7 +147,7 @@ impl<N> CfgGraph<N> {
     }
 
     /// The predecessor lists, ready to feed
-    /// [`crate::dataflow::forward_dataflow`].
+    /// [`crate::dataflow::forward_dataflow_widened`].
     pub fn preds(&self) -> &[Vec<usize>] {
         &self.preds
     }
@@ -158,16 +160,7 @@ impl<N> CfgGraph<N> {
     /// A successor view lets a cycle or forward-dataflow consumer read
     /// out-edges without hand-rolling a transpose of [`preds`](Self::preds).
     pub fn succ(&self) -> Vec<Vec<usize>> {
-        let n = self.preds.len();
-        let mut succ = vec![Vec::new(); n];
-        for (to, sources) in self.preds.iter().enumerate() {
-            for &from in sources {
-                if from < n {
-                    succ[from].push(to);
-                }
-            }
-        }
-        succ
+        invert(&self.preds, self.preds.len())
     }
 
     /// The per-node payloads, index-aligned with [`preds`](Self::preds).

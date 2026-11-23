@@ -1,0 +1,115 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// An `async fn` cancelled at a suspension releases the objects its frame still
+// holds, also when a drop flag or a copy between two names guards the body's
+// release: the teardown frees what the slot holds, and the body clears a slot
+// whenever the value leaves it, through a release or a hand-on. A member stored
+// into after the suspension, on every path or under a branch, parts from the
+// value it was copied from, whose release then sits in one slot the teardown
+// frees. Completion releases each object once on either path.
+//
+// exit codes:
+//  1..5, 7 — a shape completed with the wrong value
+//  6    — a cancel did not raise TimeoutException
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn eat(own n : Node) : i32 { return n.v; }
+
+async fn plain(c : i32, naps : i64) : i32 {
+    let a = new Node(c);
+    await Async::sleep(naps);
+    return a.v;
+}
+
+async fn pure_copy(c : i32, naps : i64) : i32 {
+    let a = new Node(c);
+    let b = a;
+    await Async::sleep(naps);
+    return a.v + b.v;
+}
+
+async fn copied(c : i32, naps : i64) : i32 {
+    let a = new Node(c);
+    let b = a;
+    await Async::sleep(naps);
+    if (c > 5) {
+        return eat(b);
+    }
+    return a.v;
+}
+
+async fn stored_after(c : i32, naps : i64) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(naps);
+    a = new Node(2);
+    if (c > 5) {
+        return a.v + eat(b);
+    }
+    return a.v;
+}
+
+async fn stored_on_branch(c : i32, naps : i64) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(naps);
+    if (c > 1) {
+        a = new Node(2);
+    }
+    if (c > 5) {
+        return a.v + eat(b);
+    }
+    return a.v;
+}
+
+async fn moved_on_branch(c : i32, naps : i64) : i32 {
+    let a = new Node(c);
+    if (c > 5) {
+        eat(a);
+    }
+    await Async::sleep(naps);
+    return c;
+}
+
+fn completes() : i32 {
+    for (c of [1, 9]) {
+        if ((await plain(c, 1)) != c) { return 1; }
+        if ((await pure_copy(c, 1)) != c + c) { return 2; }
+        if ((await copied(c, 1)) != c) { return 3; }
+        let stored = await stored_after(c, 1);
+        if ((c > 5 && stored != 2 + c) || (c <= 5 && stored != 2)) { return 4; }
+        if ((await moved_on_branch(c, 1)) != c) { return 5; }
+        let branch = await stored_on_branch(c, 1);
+        if ((c > 5 && branch != 2 + c) || (c <= 5 && branch != c)) { return 7; }
+    }
+    return 0;
+}
+
+fn cancel(f : Future<i32>) : i32 {
+    try {
+        let never = f.timeout(1);
+        return 6;
+    } catch t : TimeoutException {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let done = completes();
+    if (done != 0) { return done; }
+    for (i of 0..64) {
+        let c = (i % 2) * 8 + 1;
+        let mut wrong = cancel(plain(c, 60000));
+        wrong = wrong + cancel(pure_copy(c, 60000));
+        wrong = wrong + cancel(copied(c, 60000));
+        wrong = wrong + cancel(stored_after(c, 60000));
+        wrong = wrong + cancel(stored_on_branch(c, 60000));
+        wrong = wrong + cancel(moved_on_branch(c, 60000));
+        if (wrong != 0) { return 6; }
+    }
+    return 0;
+}

@@ -4,7 +4,7 @@
 //! — are the ones with a derived subject, and the ones carrying state across
 //! the walk: a field is the rule's subject only when the value it belongs to
 //! came from a HIR accessor, so the walk tracks the identifiers currently bound
-//! to one.
+//! to one ([`NodeHandles`]).
 //!
 //! Test code is skipped structurally — `#[cfg(test)]` guards an item, so what
 //! it guards is never visited — and that is deliberate for this family: a
@@ -13,47 +13,35 @@
 
 use std::collections::BTreeSet;
 
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
-use super::function_table::{FunctionTableBindings, PatIdents};
+use super::function_table::FunctionTableBindings;
+use super::node_handles::NodeHandles;
 use super::table::Shape;
-use crate::passes::hir_fields::NODE_STRUCTS;
+use crate::passes::hir_fields::PayloadPatterns;
 use crate::passes::{impl_item_is_test_gated, item_is_test_gated, line_of};
 
-/// The accessors that hand out a HIR node. One half of the anchor of
-/// [`Shape::HirNodeFieldRead`]: the field read is the rule's subject when the
-/// value it reads came from one of these.
-const NODE_ACCESSORS: [&str; 3] = ["current_local", "current_param", "current_fn"];
-
-/// The other half: a parameter typed as one of [`NODE_STRUCTS`] holds a node for
-/// the whole body, so a field read off it is the same finding. Without this the
-/// rule is bounded by *how the node arrived* — a lowerer taking
-/// `f: &HirFunction` would read every stamp off it with nothing red, which is
-/// the leak a rule naming the node rather than its provenance has to close.
-fn is_hir_node_type(ty: &syn::Type) -> bool {
-    match ty {
-        syn::Type::Reference(r) => is_hir_node_type(&r.elem),
-        syn::Type::Paren(p) => is_hir_node_type(&p.elem),
-        syn::Type::Group(g) => is_hir_node_type(&g.elem),
-        syn::Type::Path(p) => p
-            .path
-            .segments
-            .last()
-            .is_some_and(|s| NODE_STRUCTS.contains(&s.ident.to_string().as_str())),
-        _ => false,
-    }
+/// What a node shape asks about: the fields its rule covers, and the patterns
+/// that bind a payload stamp.
+pub(super) struct NodeSubject<'a> {
+    /// The fields the HIR node structs declare, when the corpus holds them.
+    pub(super) fields: Option<&'a BTreeSet<String>>,
+    /// The payload patterns `axle_hir` declares, read by the write shape.
+    pub(super) payloads: &'a PayloadPatterns,
 }
 
 /// Every site in `file` matching `shape`, as `(line, what was written)`.
 pub(super) fn found_in(
     shape: &Shape,
     file: &crate::corpus::SourceFile,
-    subject: Option<&BTreeSet<String>>,
+    subject: NodeSubject<'_>,
 ) -> Vec<(usize, String)> {
     let mut walk = Walk {
         shape,
-        subject,
-        handles: BTreeSet::new(),
+        subject: subject.fields,
+        payloads: subject.payloads,
+        nodes: NodeHandles::default(),
         fn_table: FunctionTableBindings::default(),
         out: Vec::new(),
     };
@@ -65,10 +53,10 @@ struct Walk<'a> {
     shape: &'a Shape,
     /// The fields the HIR node structs declare, when the corpus holds them.
     subject: Option<&'a BTreeSet<String>>,
-    /// Identifiers currently bound to a value a [`NODE_ACCESSORS`] call handed
-    /// out — through `let`, a `let … else`, or a closure parameter applied to
-    /// such a value. A subject field read off one of these is the finding.
-    handles: BTreeSet<String>,
+    payloads: &'a PayloadPatterns,
+    /// Identifiers currently bound to a node, and to a payload stamp's place.
+    /// A subject field read or written off one of these is the finding.
+    nodes: NodeHandles,
     /// The identifiers bound to a function of the program's function table, for
     /// [`Shape::FunctionNameAsIdentity`].
     fn_table: FunctionTableBindings,
@@ -84,49 +72,6 @@ impl Walk<'_> {
             self.shape,
             Shape::HirNodeFieldRead | Shape::HirNodeFieldWrite
         )
-    }
-
-    /// `true` when `expr` evaluates to a HIR node: a call to one of
-    /// [`NODE_ACCESSORS`], any of the wrappers that preserve the value (`?`,
-    /// `&`, a paren or group), or an identifier already bound to one.
-    fn is_hir_node_expr(&self, expr: &syn::Expr) -> bool {
-        match expr {
-            syn::Expr::MethodCall(call) => {
-                NODE_ACCESSORS.contains(&call.method.to_string().as_str())
-                    || self.is_hir_node_expr(&call.receiver)
-            }
-            syn::Expr::Call(call) => match &*call.func {
-                syn::Expr::Path(p) => p
-                    .path
-                    .segments
-                    .last()
-                    .is_some_and(|s| NODE_ACCESSORS.contains(&s.ident.to_string().as_str())),
-                _ => false,
-            },
-            syn::Expr::Try(t) => self.is_hir_node_expr(&t.expr),
-            syn::Expr::Reference(r) => self.is_hir_node_expr(&r.expr),
-            syn::Expr::Paren(p) => self.is_hir_node_expr(&p.expr),
-            syn::Expr::Group(g) => self.is_hir_node_expr(&g.expr),
-            syn::Expr::Path(p) => p
-                .path
-                .get_ident()
-                .is_some_and(|i| self.handles.contains(&i.to_string())),
-            _ => false,
-        }
-    }
-
-    /// Bind every identifier a closure's parameters name, when the closure is
-    /// an argument to a call applied to a node — `local.map(|l| …)`, where
-    /// `local` already holds one. Any other argument shape binds nothing.
-    fn bind_closure_params(&mut self, arg: &syn::Expr) {
-        let syn::Expr::Closure(closure) = arg else {
-            return;
-        };
-        for input in &closure.inputs {
-            let mut idents = PatIdents { out: Vec::new() };
-            idents.visit_pat(input);
-            self.handles.extend(idents.out);
-        }
     }
 }
 
@@ -196,20 +141,28 @@ impl<'ast> Visit<'ast> for Walk<'_> {
     /// parameters are bound here, which is the only place they enter.
     fn visit_signature(&mut self, sig: &'ast syn::Signature) {
         if self.anchors_nodes() {
-            self.handles.clear();
-            for input in &sig.inputs {
-                let syn::FnArg::Typed(typed) = input else {
-                    continue;
-                };
-                if !is_hir_node_type(&typed.ty) {
-                    continue;
-                }
-                let mut idents = PatIdents { out: Vec::new() };
-                idents.visit_pat(&typed.pat);
-                self.handles.extend(idents.out);
-            }
+            self.nodes.enter(sig);
         }
         visit::visit_signature(self, sig);
+    }
+
+    /// `HirExprKind::Index(i)`: the payload a carrier variant binds is one more
+    /// handle, for the write shape only — a payload's fields are read wherever
+    /// a lowerer dispatches on the node, and only the write is confined.
+    fn visit_pat_tuple_struct(&mut self, pat: &'ast syn::PatTupleStruct) {
+        if matches!(self.shape, Shape::HirNodeFieldWrite) {
+            self.nodes.bind_payload(pat, self.payloads);
+        }
+        visit::visit_pat_tuple_struct(self, pat);
+    }
+
+    /// `HirLValue::Index { check, .. }`: the stamped field a struct pattern
+    /// binds is a place, and `*check = …` writes the stamp.
+    fn visit_pat_struct(&mut self, pat: &'ast syn::PatStruct) {
+        if let (Shape::HirNodeFieldWrite, Some(subject)) = (self.shape, self.subject) {
+            self.nodes.bind_places(pat, self.payloads, subject);
+        }
+        visit::visit_pat_struct(self, pat);
     }
 
     /// `let local = cg.current_local(id);` / `let Some(f) = cg.current_fn()
@@ -220,10 +173,8 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         }
         if self.anchors_nodes() {
             if let Some(init) = &local.init {
-                if self.is_hir_node_expr(&init.expr) {
-                    let mut idents = PatIdents { out: Vec::new() };
-                    idents.visit_pat(&local.pat);
-                    self.handles.extend(idents.out);
+                if self.nodes.is_node(&init.expr) {
+                    self.nodes.bind(&local.pat);
                 }
             }
         }
@@ -249,10 +200,14 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         if matches!(self.shape, Shape::HirNodeFieldWrite) {
             if let (Some(subject), syn::Expr::Field(f)) = (self.subject, &*assign.left) {
                 if let syn::Member::Named(id) = &f.member {
-                    if subject.contains(&id.to_string()) && self.is_hir_node_expr(&f.base) {
+                    if subject.contains(&id.to_string()) && self.nodes.is_node(&f.base) {
                         self.out.push((line_of(id.span()), format!(".{id} = …")));
                     }
                 }
+            }
+            if let Some(place) = self.nodes.holds_place(&assign.left) {
+                let line = line_of(assign.left.span());
+                self.out.push((line, format!("*{place} = …")));
             }
         }
         visit::visit_expr_assign(self, assign);
@@ -279,9 +234,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         if matches!(self.shape, Shape::HirNodeFieldWrite)
             && !matches!(&*f.expr, syn::Expr::Range(_))
         {
-            let mut idents = PatIdents { out: Vec::new() };
-            idents.visit_pat(&f.pat);
-            self.handles.extend(idents.out);
+            self.nodes.bind(&f.pat);
         }
         visit::visit_expr_for_loop(self, f);
     }
@@ -308,7 +261,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             }
             Shape::HirNodeFieldRead => {
                 if let (Some(subject), syn::Member::Named(id)) = (self.subject, &field.member) {
-                    if subject.contains(&id.to_string()) && self.is_hir_node_expr(&field.base) {
+                    if subject.contains(&id.to_string()) && self.nodes.is_node(&field.base) {
                         self.out.push((line_of(id.span()), format!(".{id}")));
                     }
                 }
@@ -348,9 +301,9 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         // A closure applied to a node takes the node as its argument: its
         // parameter is one more handle. Bound before the descent so the body
         // below sees it.
-        if self.anchors_nodes() && self.is_hir_node_expr(&call.receiver) {
+        if self.anchors_nodes() && self.nodes.is_node(&call.receiver) {
             for arg in &call.args {
-                self.bind_closure_params(arg);
+                self.nodes.bind_closure_params(arg);
             }
         }
         if matches!(self.shape, Shape::FunctionNameAsIdentity) {
@@ -388,10 +341,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
                 }
             }
             if covered.len() == sets.len() {
-                let line = m
-                    .arms
-                    .first()
-                    .map_or(0, |a| line_of(syn::spanned::Spanned::span(&a.pat)));
+                let line = m.arms.first().map_or(0, |a| line_of(a.pat.span()));
                 self.out.push((
                     line,
                     format!("a `match` resolving all {} rungs", sets.len()),

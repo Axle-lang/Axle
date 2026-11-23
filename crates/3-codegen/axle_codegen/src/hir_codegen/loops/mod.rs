@@ -302,6 +302,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
                     arena_finalizers_per_iteration: fo.meta.arena_finalizers_per_iteration,
                     bounds_prechecks: &fo.bounds_prechecks,
                     trip_count: fo.meta.trip_count,
+                    inclusive_step: fo.meta.inclusive_step,
                 },
             )
         }

@@ -1,0 +1,78 @@
+//! **Invariant**: no count operation sema hands codegen names a parameter
+//! stamped `Borrows`.
+//!
+//! Whether a parameter's co-ownership pair is net zero is decided once, by
+//! `param_rc_convention`'s proof and `refcount_balance`'s elision. Codegen
+//! transcribes every `RefcountInc` / `RefcountDec` it receives, so a count
+//! operation over a `Borrows` parameter would bump or drop a count the caller
+//! never lent: a leak on an inc, a use-after-free on a dec.
+//!
+//! The sweep carries two floors, so a corpus that holds no `Borrows` parameter
+//! or no count operation on a parameter cannot pass it vacuously.
+
+mod support;
+
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, ParamId, ParamRcConvention};
+
+/// The bare parameters the count operations of one body name.
+#[derive(Default)]
+struct CountedParams {
+    params: Vec<ParamId>,
+}
+
+impl HirVisit for CountedParams {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } =
+            &expr.kind
+        {
+            if let HirExprKind::Param(id) = &inner.kind {
+                self.params.push(*id);
+            }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+fn borrows(f: &HirFunction, id: ParamId) -> bool {
+    f.params
+        .iter()
+        .any(|p| p.id == id && p.rc_convention == ParamRcConvention::Borrows)
+}
+
+#[test]
+fn test_no_count_operation_names_a_borrows_parameter() {
+    let meta = support::stdlib_metadata();
+    let mut borrows_params = 0;
+    let mut counted_params = 0;
+    let mut disagreements = Vec::new();
+    for (name, path) in support::collect_samples() {
+        if support::expect_pass(&name) != Some(true) {
+            continue;
+        }
+        let program = support::lowered_pass_sample(&name, &path, &meta);
+        for f in &program.functions {
+            borrows_params += f
+                .params
+                .iter()
+                .filter(|p| p.rc_convention == ParamRcConvention::Borrows)
+                .count();
+            let mut counted = CountedParams::default();
+            counted.visit_block(&f.body);
+            counted_params += counted.params.len();
+            for id in counted.params.into_iter().filter(|id| borrows(f, *id)) {
+                disagreements.push(format!("  {name}: `{}` param#{}", f.name, id.0));
+            }
+        }
+    }
+    assert!(
+        borrows_params > 0 && counted_params > 0,
+        "the corpus holds {borrows_params} `Borrows` parameters and {counted_params} count \
+         operations on a parameter; with either at zero this sweep compares nothing"
+    );
+    assert!(
+        disagreements.is_empty(),
+        "a count operation names a `Borrows` parameter, which codegen would transcribe:\n{}",
+        disagreements.join("\n")
+    );
+}

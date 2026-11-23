@@ -267,6 +267,7 @@ mod tests {
                     body_keep: Default::default(),
                     nullability: Default::default(),
                     passing: Default::default(),
+                    ..Default::default()
                 },
                 HirParameter {
                     id: ParamId::new(1),
@@ -281,6 +282,7 @@ mod tests {
                     body_keep: Default::default(),
                     nullability: Default::default(),
                     passing: Default::default(),
+                    ..Default::default()
                 },
             ],
             return_type: HirType::String,

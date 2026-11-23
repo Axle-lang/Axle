@@ -124,10 +124,25 @@ decision rather than an omission.
 
 ## Receiver storage — `mem/index/receiver.rs`
 
-`receiver_base_ptr` resolves the pointer the GEP is built on. The question is
-whether the binding's storage slot **is** the buffer, or merely **holds its
-address**. `HirType::slot_holds_buffer_pointer` is the one answer both this site
-and the load-cache seeding in `stmt/var_decl.rs` read.
+`receiver_base_ptr` resolves the pointer the GEP is built on. The place a
+receiver names (a binding, a field of an addressable parent, an index place, a
+dereference, or a computed value) is the `ReceiverForm` that
+`read::place::receiver_form` unpacks from the node, with one `match` naming
+every `HirExprKind` and no wildcard, so a new variant breaks the reading surface
+until it is classified. `receiver.rs` matches only on the form and emits the
+address it calls for; it holds no `HirExprKind` arm.
+
+The form serves every receiver, not only an index's: an `arr.length`, a vector
+builtin's buffer, a word read, a loop idiom and a field write all reach the same
+two doors.
+
+A store (`place_base_ptr`) never falls back to a spilled copy for a receiver
+that names storage: a binding addresses its slot, a field recurses into its
+parent's storage, an index place takes the shared index GEP.
+
+The question is whether the binding's storage slot **is** the buffer, or merely
+**holds its address**. `HirType::slot_holds_buffer_pointer` is the one answer
+both this site and the load-cache seeding in `stmt/var_decl.rs` read.
 
 | Receiver type | Slot contains | GEP base |
 |---|---|---|
@@ -209,7 +224,7 @@ is the one in the table above.
 | Field GEP and its cache | `mem/field.rs`, `mem/index/field_gep.rs` |
 | Index GEP steps | `mem/index/gep.rs`: `widen_index`, `discharge_bounds`, `gep_shape`, `emit_or_reuse_gep` |
 | The proof type | `crates/3-codegen/axle_codegen_kernel/src/builder/bounds.rs`, `IndexProof` |
-| Receiver base | `mem/index/receiver.rs`, `receiver_base_ptr` |
+| Receiver base | `mem/index/receiver.rs`, `receiver_base_ptr` / `place_base_ptr`; the form in `read/place.rs`, `receiver_form` |
 | Header accessors | `mem/object_header.rs` |
 | Guard and trap | `mem/index/length.rs`, `emit_bounds_trap` |
 

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{self, Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use axle_cli::pipeline::compile_to_binary;
@@ -171,10 +171,7 @@ fn build_and_run(key: &str) -> ProblemOutcome {
     // `<stem>.exe` locked, making lld-link fail the next build with
     // "permission denied"; the unique name means each run writes a fresh
     // file and never races a stale handle.
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nonce = scratch::unique_nonce();
     let exe = ScratchExe::new(out_dir.join(format!("{}_{}_{}.exe", stem, process::id(), nonce)));
 
     let build_started = Instant::now();

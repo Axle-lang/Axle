@@ -113,6 +113,7 @@ mod tests {
             passing: Default::default(),
             slot_class: Default::default(),
             abi_attrs: Default::default(),
+            ..Default::default()
         }
     }
 

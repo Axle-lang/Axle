@@ -28,6 +28,7 @@ use super::{
 use crate::error::SemanticError;
 use crate::hir_builder::annotation::Site;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
+use crate::hir_builder::tables::InheritanceClause;
 
 /// What both lowerings take from the shared body: the resolved supertypes, the
 /// flattened fields, and the method list. The tables the members fill —
@@ -64,7 +65,7 @@ fn lower_shared_body(
     // Resolve inheritance *before* recording the field layout so the base's
     // fields can be prepended. Resolving the base may lazily synthesise a
     // stdlib type — fine, since only the base's layout matters here.
-    let (base, traits) = class_inherit::lower_class_inheritance(ctx, id, decl, span);
+    let InheritanceClause { base, traits } = class_inherit::inheritance_of(ctx, id, decl, span);
 
     // A derived type inherits its base's fields and adds its own. Re-declared names
     // dedupe (own shadows inherited) so each name keeps one slot, holding the

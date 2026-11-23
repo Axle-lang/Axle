@@ -98,6 +98,19 @@ impl HirStmtKind {
     }
 }
 
+impl<'a> HirLoop<'a> {
+    /// The loop's hoisted bounds prechecks; a `do-while` runs its body before
+    /// any test and has none.
+    pub fn bounds_prechecks(&self) -> &'a [HirBoundsPrecheck] {
+        match self {
+            HirLoop::ForOf(fo) => &fo.bounds_prechecks,
+            HirLoop::While(w) => &w.bounds_prechecks,
+            HirLoop::For(fl) => &fl.bounds_prechecks,
+            HirLoop::DoWhile(_) => &[],
+        }
+    }
+}
+
 impl<'a> HirLoopMut<'a> {
     /// The loop read-only, for a question asked before writing.
     pub fn as_loop(&self) -> HirLoop<'_> {

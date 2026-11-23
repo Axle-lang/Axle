@@ -1,19 +1,26 @@
 //! Per-field cleanup classification and statement synthesis for the
 //! destructor synthesiser: maps an owned field type to its release
-//! shape (`FreeArray` / `RefcountDec` / `DropObject` / `WeakDec`) and
-//! builds the matching `self.field` cleanup statement.
+//! shape (`FreeArray` / `RefcountDec` / `DropObject` / `WeakDec` /
+//! `EnumPayload`) and builds the matching `self.field` cleanup statements.
 //!
 //! Entry invariant: the field index is the flattened layout index; exit
-//! invariant: the emitted statement releases exactly that field, and
-//! [`is_owned_heap_field`] stays in lockstep with [`owned_field_cleanup`].
+//! invariant: the emitted statements release exactly that field, and
+//! [`is_owned_heap_field`] answers as [`owned_field_cleanup`] does for every
+//! shape the type alone decides; the two registry-dependent shapes (a value
+//! with a teardown, an owning enum) are the exceptions its doc names.
 
 use std::collections::HashSet;
 
+use axle_common::Mutability;
+
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, PointerNullability, TypeId,
+    naming, ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl, LocalRole, NodeIdAllocator,
+    ParamId, PointerNullability, TypeId,
 };
+
+use crate::hir_passes::LocalMinter;
 
 /// The release owed by a field whose value owns a heap allocation this pass
 /// knows how to perform, `None` for a field that owns nothing.
@@ -126,9 +133,15 @@ pub(crate) fn owned_field_cleanup(
         // Without this arm the inner value has no binding, so no scope exit reaches it.
         HirType::User(tid) if has_dtor.contains(tid) => Some(FieldCleanup::NestedValue(*tid)),
 
+        // A field holding an enum whose payload owns a resource: an inline value
+        // with no allocation of its own, released by its tag. Whether this object
+        // is the payload's only holder is not the type's to say: the teardown is
+        // written as a candidate and the field plan prunes the unproven ones.
+        HirType::User(tid) if ty.is_owning_enum_in(types) => Some(FieldCleanup::EnumPayload(*tid)),
+
         // Scalars, `Unit`, a tuple of them, a function value, a `Future` handle,
-        // a `Range`, a `Nullable` over anything the arm above does not name, a
-        // `User` value with no teardown,
+        // a `Range`, a `Nullable` over anything the arms above do not name, a
+        // `User` value with no teardown (a payload-free enum included),
         // a `TypeParam` in an uninstantiated template, and the error type: none is
         // heap this object owns.
         HirType::I8
@@ -165,6 +178,10 @@ pub(crate) fn owned_field_cleanup(
 /// circular. `synthesize_destructors` closes that loop instead — a type owns
 /// heap storage if one of its fields does, *or* if one of its fields is a
 /// value of a type that does — and hands the closed set back as `has_dtor`.
+/// An enum field is the same kind of exception: whether its payload owns
+/// anything is the type table's answer, so [`super::teardown_set::TeardownSet`]
+/// counts it by [`HirType::is_owning_enum_in`] and the field plan decides later which
+/// teardowns stay.
 /// For every other shape the Some/None decision still depends only on the
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.
@@ -204,6 +221,19 @@ pub(crate) enum FieldCleanup {
     /// struct with owning fields. No allocation to free: the destructor runs
     /// over the field's address, in place.
     NestedValue(TypeId),
+    /// A field holding an enum **value** whose payload owns a resource. The enum
+    /// is inline, so the release is the tag-keyed payload teardown over a bound
+    /// copy of the field's value (`DropEnumPayload` reads a local). The `TypeId`
+    /// is the enum.
+    EnumPayload(TypeId),
+}
+
+impl FieldCleanup {
+    /// `true` for the shape whose release is only sound when the program proves
+    /// the field's payload has no second holder.
+    pub(crate) fn is_enum_payload(&self) -> bool {
+        matches!(self, FieldCleanup::EnumPayload(_))
+    }
 }
 
 /// One field to release: its layout index and the cleanup shape.
@@ -213,48 +243,94 @@ pub(crate) struct OwnedField {
     pub(crate) cleanup: FieldCleanup,
 }
 
-/// The cleanup statement for one owned field: `FreeArray { self.field }`
-/// for a dynamic array, `RefcountDec(self.field)` for a `Shared<U>`.
+/// The cleanup statements for one owned field: `FreeArray { self.field }`
+/// for a dynamic array, `RefcountDec(self.field)` for a `Shared<U>`, a bound
+/// copy followed by its tag-keyed payload release for an enum.
 ///
 /// The `self.field` receiver is the `self` parameter — the same shape
 /// `access::self_field_ref` builds for implicit field access, so
-/// codegen resolves the field GEP from the layout index.
-pub(crate) fn field_cleanup_stmt(
+/// codegen resolves the field GEP from the layout index. `minter` mints the
+/// copy an enum release binds, and its locals belong to the function the
+/// statements land in.
+pub(crate) fn field_cleanup_stmts(
     ids: &mut NodeIdAllocator,
+    minter: &mut LocalMinter,
     class_id: TypeId,
     span: axle_diagnostics::Span,
     field: &OwnedField,
-) -> HirStmt {
+) -> Vec<HirStmt> {
     let receiver = HirExpr::new(
         ids.fresh(),
         span,
         HirType::heap_owned_class(class_id),
         HirExprKind::Param(ParamId::new(0)),
     );
-    field_cleanup_stmt_with_receiver(ids, receiver, class_id, span, field)
+    field_cleanup_stmts_with_receiver(ids, minter, receiver, class_id, span, field)
 }
 
-/// Like [`field_cleanup_stmt`] but for an arbitrary receiver expression
+/// Like [`field_cleanup_stmts`] but for an arbitrary receiver expression
 /// (already node-id-refreshed by the caller) instead of the implicit
-/// `self` parameter.
-///
-/// Used by the reassignment-reclaim pass to release the *old* value of
-/// `receiver.field` at a `receiver.field = …` store, where the receiver is the
-/// store's own receiver, not `Param(0)`.
-pub(crate) fn field_cleanup_stmt_with_receiver(
+/// `self` parameter: the explicit destructor's tail names its own `self`
+/// parameter, and a store that overwrites a field releases the old value
+/// through the receiver the store named.
+pub(crate) fn field_cleanup_stmts_with_receiver(
     ids: &mut NodeIdAllocator,
+    minter: &mut LocalMinter,
     receiver: HirExpr,
     class_id: TypeId,
     span: axle_diagnostics::Span,
     field: &OwnedField,
-) -> HirStmt {
+) -> Vec<HirStmt> {
     let field_expr = HirExpr::new(
         ids.fresh(),
         span,
         field.ty.clone(),
         HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), field.index, class_id)),
     );
-    field_cleanup_stmt_over(ids, field_expr, span, field)
+    match &field.cleanup {
+        FieldCleanup::EnumPayload(enum_ty) => {
+            enum_payload_release(minter, field_expr, *enum_ty, span)
+        }
+        FieldCleanup::FreeArray(_)
+        | FieldCleanup::RefcountDec
+        | FieldCleanup::DropObject(_)
+        | FieldCleanup::WeakDec
+        | FieldCleanup::FreeString
+        | FieldCleanup::NestedValue(_) => {
+            vec![field_cleanup_stmt_over(ids, field_expr, span, field)]
+        }
+    }
+}
+
+/// `let copy = <held>; DropEnumPayload(copy)`: the tag-keyed release reads a
+/// local, so the enum value is bound first. The copy is not a second owner; its
+/// release is this statement and nothing registers another, because the
+/// declaration reads a field place the container owns.
+fn enum_payload_release(
+    minter: &mut LocalMinter,
+    held: HirExpr,
+    enum_ty: TypeId,
+    span: axle_diagnostics::Span,
+) -> Vec<HirStmt> {
+    let ty = held.ty.clone();
+    let local = minter.fresh_in_role(
+        naming::field_release_temp,
+        ty.clone(),
+        span,
+        LocalRole::FieldReleaseCopy,
+    );
+    let declaration = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: naming::field_release_temp(local),
+            ty,
+            init: Some(held),
+            mutability: Mutability::Immutable,
+        }),
+        span,
+    );
+    let release = HirStmt::new(HirStmtKind::DropEnumPayload { local, enum_ty }, span);
+    vec![declaration, release]
 }
 
 /// The cleanup statement for one owned field's value, read through `field_expr`: the
@@ -263,6 +339,10 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
 /// A snapshot lets the release run after the store that displaced the value,
 /// so the value being stored is computed, and the field rebound, while the old
 /// one is still alive and no longer the field's.
+///
+/// An enum field's release is keyed on a local, so `field_expr` has to be the
+/// snapshot local's read; any other operand is evaluated and left, which leaks
+/// and never releases twice.
 pub(crate) fn field_cleanup_stmt_over(
     ids: &mut NodeIdAllocator,
     field_expr: HirExpr,
@@ -338,12 +418,24 @@ pub(crate) fn field_cleanup_stmt_over(
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
+        FieldCleanup::EnumPayload(enum_ty) => match field_expr.reads_local() {
+            Some(local) => HirStmt::new(
+                HirStmtKind::DropEnumPayload {
+                    local,
+                    enum_ty: *enum_ty,
+                },
+                span,
+            ),
+            None => HirStmt::new(HirStmtKind::Expression(field_expr), span),
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{ArenaId, ArraySize, FnAbi, FunctionSig, HirType, SlotOwnership, TypeId};
+    use axle_hir::{
+        ArenaId, ArraySize, FnAbi, FunctionSig, HirEnumVariant, HirType, SlotOwnership, TypeId,
+    };
 
     use super::*;
 
@@ -556,6 +648,119 @@ mod tests {
         assert!(cleanup(&HirType::User(TypeId::new(5))).is_none());
     }
 
+    /// A one-entry type table holding an enum at index 0, whose single variant
+    /// carries `payload`.
+    fn enum_table(payload: HirType) -> Vec<(TypeId, HirTypeDef)> {
+        let span = axle_diagnostics::Span::new(0, 1);
+        vec![(
+            TypeId::new(0),
+            HirTypeDef::Enum {
+                name: "Slot".into(),
+                backing: HirType::I32,
+                variants: vec![HirEnumVariant {
+                    name: "Full".into(),
+                    fields: vec![payload],
+                    discriminant: 0,
+                    span,
+                }],
+                implements: Vec::new(),
+                methods: Vec::new(),
+                span,
+            },
+        )]
+    }
+
+    fn cleanup_in(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> Option<FieldCleanup> {
+        owned_field_cleanup(
+            ty,
+            &no_dtors(),
+            &HashSet::new(),
+            types,
+            &HashSet::new(),
+            ElementOwnership::default(),
+            false,
+        )
+    }
+
+    #[test]
+    fn test_an_owning_enum_field_releases_its_payload_by_tag() {
+        let types = enum_table(HirType::String);
+        match cleanup_in(&HirType::User(TypeId::new(0)), &types) {
+            Some(FieldCleanup::EnumPayload(enum_ty)) => assert_eq!(enum_ty, TypeId::new(0)),
+            other => panic!("expected EnumPayload, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_a_scalar_payload_enum_field_owns_nothing() {
+        let types = enum_table(HirType::I32);
+        assert!(cleanup_in(&HirType::User(TypeId::new(0)), &types).is_none());
+    }
+
+    #[test]
+    fn test_a_nullable_enum_field_is_not_released() {
+        // The payload release is keyed on the bare enum type; a `Slot | null`
+        // field is left to leak rather than released through a wrong shape.
+        let types = enum_table(HirType::String);
+        let ty = HirType::Nullable(Box::new(HirType::User(TypeId::new(0))));
+        assert!(cleanup_in(&ty, &types).is_none());
+    }
+
+    #[test]
+    fn test_an_enum_field_release_binds_a_copy_and_drops_it_by_tag() {
+        let span = axle_diagnostics::Span::new(0, 1);
+        let mut ids = NodeIdAllocator::new(0);
+        let mut minter = LocalMinter::from_seed(0);
+        let field = OwnedField {
+            index: 0,
+            ty: HirType::User(TypeId::new(0)),
+            cleanup: FieldCleanup::EnumPayload(TypeId::new(0)),
+        };
+        let stmts = field_cleanup_stmts(&mut ids, &mut minter, TypeId::new(5), span, &field);
+        let [declaration, release] = stmts.as_slice() else {
+            panic!("a bound copy and its drop, got {} statements", stmts.len());
+        };
+        let HirStmtKind::VariableDecl(copy) = &declaration.kind else {
+            panic!("the copy is declared first");
+        };
+        assert!(
+            matches!(
+                copy.init.as_ref().map(|init| &init.kind),
+                Some(HirExprKind::Field(_))
+            ),
+            "the copy reads the field place"
+        );
+        assert!(
+            matches!(
+                &release.kind,
+                HirStmtKind::DropEnumPayload { local, enum_ty }
+                    if *local == copy.local && *enum_ty == TypeId::new(0)
+            ),
+            "the drop is keyed on the copy and the enum"
+        );
+        let mut locals = Vec::new();
+        minter.append_to(&mut locals);
+        let [minted] = locals.as_slice() else {
+            panic!("the copy is the one local minted, got {}", locals.len());
+        };
+        assert_eq!(minted.id, copy.local);
+        assert_eq!(minted.role, LocalRole::FieldReleaseCopy);
+    }
+
+    #[test]
+    fn test_a_non_enum_field_release_is_one_statement() {
+        let span = axle_diagnostics::Span::new(0, 1);
+        let mut ids = NodeIdAllocator::new(0);
+        let mut minter = LocalMinter::from_seed(0);
+        let field = OwnedField {
+            index: 0,
+            ty: HirType::String,
+            cleanup: FieldCleanup::FreeString,
+        };
+        let stmts = field_cleanup_stmts(&mut ids, &mut minter, TypeId::new(5), span, &field);
+        assert_eq!(stmts.len(), 1);
+    }
+
     #[test]
     fn test_the_presence_of_a_cleanup_does_not_depend_on_the_registry() {
         // `is_owned_heap_field` asks with an empty registry and a borrowed string
@@ -584,6 +789,7 @@ mod tests {
                 ElementOwnership {
                     strings: SlotOwnership::Owned,
                     objects: SlotOwnership::Owned,
+                    buffers: SlotOwnership::Owned,
                 },
                 false,
             );

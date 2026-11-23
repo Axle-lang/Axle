@@ -27,7 +27,6 @@
 | `§194` | Aucun test de bout en bout ne voit le `probe-stack` d'un thunk de `spawn` ou de `join` | 🟡 | Tests, fuzzing et CI |
 | `§X9` | Profils de test : environnement, redirection réseau, serveurs à démarrer | 🟡 | Tests, fuzzing et CI |
 | `§X13` | Suite d'évaluation agents, avec cliquet | 🟡 | Tests, fuzzing et CI |
-| `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | 🟢 | Tests, fuzzing et CI |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | 🟡 | Tests, fuzzing et CI |
 | `§471` | Le formateur reconstruit commentaires, lignes vides et étendues depuis les octets | 🟡 | CLI, projet et chaîne de build |
 | `§16.2` | Property-based tests (proptest) | — | Tests, fuzzing et CI |
@@ -582,58 +581,6 @@ réussite baisse de plus de N points par rapport à la référence.
 
 **Garde** : chaque tâche a sa solution de référence verte en CI.
 
-### §276 — Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » 🟢
-
-`alloc_balanced::every_marked_sample_releases_what_it_allocates` échoue sur
-`tests/samples/compile_pass/classes/class_string_field_from_own_param_is_released.axle` :
-`allocs=1 frees=2 sized_freed_bytes=11`. Le fichier de test **documente déjà** ce
-cas — « a string-heavy sample reports more releases than allocations », les deux
-compteurs comptant deux populations différentes — et ceux-là sont
-délibérément **non marqués** ; cet échantillon porte le marqueur alors qu'il
-appartient à cette famille.
-
-Le rouge est **antérieur à la branche de travail courante**, vérifié par A/B :
-un arbre de travail sur `HEAD` (87b35c122) donne la lecture identique
-(`-O 2` → `allocs=1 frees=2`, `-O 1` → `allocs=1 frees=1`). Le second `free` est
-`axle_string_pool_free` — l'IR à `-O 2` montre `Box::__dtor` (le champ `string`)
-puis `free` (l'objet) : rien n'est libéré deux fois, c'est l'*allocation* de la
-chaîne qui passe par un chemin que la redirection ne compte pas.
-
-**Où** : `crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`,
-`tests/samples/compile_pass/classes/class_string_field_from_own_param_is_released.axle`,
-`crates/4-runtime/axle_runtime/src/mem/heap/global_alloc.rs` (le drapeau à lire).
-**Docs** : `.claude/docs/memory/README.md`.
-**Taille** : M. **Dépendances** : aucune.
-
-**Pour le fermer** — une seule voie : compter, dans un build `--alloc-stats`,
-les allocations que le **runtime** fait pour lui-même. Le tampon d'une
-concaténation naît dans une `String` Rust de l'archive (donc sous l'allocateur
-global, invisible à la redirection du module) et se libère par
-`axle_string_pool_free`, que le module appelle : deux populations, un
-déséquilibre qui ne veut rien dire. La voie courte — retirer le marqueur de
-l'échantillon — est **écartée** : le marqueur est la seule garde du fix qui l'a
-posé, puisque ses codes de sortie n'observent pas une fuite (un tampon fuité
-garde le bon texte). Il faut donc un drapeau runtime (positionné par un prologue
-que codegen émet dans un build instrumenté) lu par l'allocateur global de
-`mem/heap/global_alloc.rs` — ~40 lignes, et un chargement plus une branche par
-allocation dans les builds ordinaires.
-
-**Garde** : le balayage vert, et un échantillon « string » marqué qui reste
-équilibré — sans quoi la voie 2 se vérifie sur du vide.
-
-**Le balayage est rouge sur cinq autres échantillons** (mesuré à `HEAD` propre, avant
-tout changement de la branche) : `arrays/concat_chained_rvalue` (320 allocations pour
-256 libérations), `exceptions/unwind_edge_and_rethrow_tail_release_a_local_once` (2/1),
-`loops/for_of_iterator_throws` (2/0), `loops/for_of_mutates_collection` (10/17) et
-`loops/for_of_owning_collections` (14/19). Pour `for_of_iterator_throws` l'IR à `-O1`
-montre que l'objet itéré est promu sur la pile : les deux allocations comptées sont les
-exceptions lancées, que le runtime libère par `axle_exception_free`, un chemin que la
-redirection ne compte pas, comme pour la chaîne ci-dessus. Les deux derniers
-échantillons libèrent plus qu'ils n'allouent et sont à regarder séparément : un excès de
-libérations n'a pas la même cause qu'un tampon que le runtime libère.
-**Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
-
-
 ### §362 — Deux échantillons « parked then returned » fuient à `-O1` 🟡
 
 Le balayage `ALLOC_BALANCED` construit à `-O2`, où l'optimiseur peut retirer ou
@@ -984,7 +931,7 @@ donnée avec assurance est pire que pas de réponse pour un agent. Deux sources,
 **Taille** : M.
 **Première étape** : exposer le seul fait statique « tier de stockage » par symbole, sans mesure.
 
-**Ce qui le bloque** : **§42 / §276**. Le compteur d'allocations n'est juste qu'en
+**Ce qui le bloque** : **§42**. Le compteur d'allocations n'est juste qu'en
 **différentiel**. Un outil qui exposerait `alloc_stats` en absolu rendrait à un agent
 des déséquilibres qui ne veulent rien dire, avec l'air d'un fait.
 
@@ -1572,7 +1519,7 @@ boucle qui accepte une amélioration de 2 % dans le bruit fait une marche aléat
 - **Métadonnées matérielles** jointes à chaque mesure (§18.4) : la taille du L2 varie
   d'une machine à l'autre, une décision prise sur la machine de dev ne vaut pas pour la
   cible.
-- Allocations : **différentiel uniquement** tant que §42 / §276 ne sont pas fermées.
+- Allocations : **différentiel uniquement** tant que §42 n'est pas fermée.
 
 **Constat (vérifié)** : `axle bench --baseline` rend l'intervalle bootstrap et « not significant » (`crates/6-tools/axle_bench/src/resample.rs`) ; `axle profile` existe (`crates/6-tools/axle_bench/README.md`). Les compteurs matériels ne sont pas branchés.
 
@@ -1940,7 +1887,7 @@ dont l'en-tête dit lui-même « recouvrement à trancher avant de reprendre ».
 | §X9 profils de test | §X8 | — |
 | §X10 build depuis AST | format de `--emit ast`, formatter | SaaS |
 | §X11 ancrage MCP | §X1 | §X13 |
-| §X12 coût | §42 / §276 | — |
+| §X12 coût | §42 | — |
 | §X16 MD5 | — | — |
 
 ---
@@ -3033,7 +2980,6 @@ ou un garde doc).
 
 **Dépendances** : §417 (l'autre garde manquante de la même frontière).
 
-
 ---
 
 ### §471 — Le formateur reconstruit commentaires, lignes vides et étendues depuis les octets : l'AST ne les porte pas
@@ -3189,3 +3135,53 @@ lecteurs d'IR remplacées par ceux de `test_support` ; un montage de programme p
 **Garde** : chaque test rougit sous une mutation d'une ligne du code testé.
 
 **Taille** : L.
+
+### §771 — Le test réseau du port fermé échoue quand un autre test reprend le port 🟢
+
+`native::net::sys::tests::test_connect_to_a_closed_port_is_an_error`
+(`crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs`) ouvre une écoute sur le port 0, lit le port
+attribué, ferme l'écoute, puis attend qu'une connexion à ce port échoue. Entre la fermeture et la
+connexion, un autre test du même binaire peut recevoir ce port : la connexion réussit et le test
+échoue (« a closed port must refuse the connection »). Vu une fois dans `cargo test --workspace` ;
+5 exécutions seules, 5 vertes.
+
+**Pistes** : garder l'écoute ouverte avec un arriéré nul n'est pas portable ; plutôt viser une
+adresse sans écoute garantie (port réservé par le test, ou `127.0.0.1` d'un autre préfixe de
+boucle sous Linux), ou sérialiser les tests réseau du binaire.
+
+**Garde** : le test vert 50 fois de suite sous `cargo test -p axle_stdlib --lib` en parallèle.
+
+### §825 — Cent soixante-dix-huit liens rustdoc internes ne résolvent pas, et aucune porte ne le voit 🟡
+
+`cargo doc -p axle_hir -p axle_sema -p axle_hir_facts -p axle_sema_kernel --no-deps
+--document-private-items` imprime 178 `warning: unresolved link` (2026-11-22). `axle_doccheck`
+résout les chemins cités d'un commentaire, pas ses liens rustdoc entre crochets : un lien vers une
+méthode supprimée (`CtorFieldInit::report_missing`, corrigé) ou un champ déplacé
+(`HirProgram::sharing_witnesses`, corrigé) passe toutes les portes.
+
+| Exemple | Où |
+|---|---|
+| `HirProgram::nonneg_values`, `extend_nonneg_values`, `loop_guard_ranges` | `axle_sema` |
+| `MAX_INHERITANCE_DEPTH`, `is_assignable`, `ProvenRange::ProvenButInert` | `axle_sema` |
+
+**Correctif visé** : corriger les 178, puis faire de `RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links"
+cargo doc --no-deps --document-private-items` une ligne de la définition de done et de la CI.
+
+**Garde** : la ligne CI, vue rouge sur un lien cassé exprès.
+
+**Taille** : M.
+
+### §857 — Le plancher d'IR des benchmarks en O2 n'est tenu que sous Windows 🟡
+
+`bench_ir_floor::test_bench_ir_o2_stays_at_the_floor` ne tourne que sur un hôte Windows
+(`#[cfg(windows)]`). Même feuilles natives hors ligne (`NativeLeaves::OutOfLine`), le module O2
+d'un hôte Linux diffère de la table : l'inliner y atteint le bitcode du runtime
+(`RUNTIME_BITCODE`), compilé pour la machine qui a construit le compilateur. Le plancher O1 et le
+test des pièges O1/O2 tournent partout.
+
+**Piste** : mesurer sans les blobs compilés sur l'hôte, ou tenir une table par hôte, mesurée sur
+chacun, puis rendre le test à tous les hôtes.
+
+**Garde** : le test O2 sans son `#[cfg(windows)]`, vert sur la CI Linux et sous Windows.
+
+**Taille** : S.

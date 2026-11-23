@@ -287,6 +287,7 @@ fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -416,6 +417,7 @@ fn param_passthrough_compiles() {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     };
     let body = HirBlock::new(
         vec![HirStmt::new(

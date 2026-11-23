@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // An `async fn` whose result cannot name its argument (`return h.n.v;` — a
 // scalar) takes that argument over: the caller surrenders it, and the frame's
 // teardown runs its release when the frame is disposed. The caller's scope exit

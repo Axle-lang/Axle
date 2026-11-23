@@ -87,8 +87,9 @@ Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répèt
 
 - **`axle_sema_kernel`** — l'ordonnanceur de passes (`Schedule`, `try_new` et ses
   arêtes `requires` / `forbids`, les tiers `Verify` / `Lower` / `Optimise`), les
-  moteurs de point fixe (`grow_fixpoint`, `worklist`, `iterate_to_fixpoint`, la
-  famille `forward_dataflow`) et les domaines abstraits (`interval`, la zone
+  moteurs de point fixe (`grow_fixpoint`, `worklist`, `iterate_to_fixpoint`,
+  `solve_forward` pour le point fixe sur un CFG, `forward_dataflow_widened` pour la résolution
+  par tours avec élargissement) et les domaines abstraits (`interval`, la zone
   `relational`, l'oracle `bounds`, la justification `provenance`).
 - **`axle_codegen_kernel`** — `FnBuilder`, **la porte unique et gardée** de toute
   construction d'IR : les garde-fous terminateur / φ / typage sont là et nulle

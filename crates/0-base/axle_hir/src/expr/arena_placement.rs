@@ -31,7 +31,7 @@ mod tests {
 
     use crate::expr::{HirExpr, HirExprKind, HirNewArray};
     use crate::ids::{HirNodeId, LocalId};
-    use crate::program::{ArrayCountCheck, DataInit, HirAllocStrategy};
+    use crate::program::{DataInit, HirAllocStrategy};
     use crate::ty::HirType;
     use crate::verdict::FrameConfinement;
 
@@ -49,7 +49,7 @@ mod tests {
                 elem,
                 count: Box::new(expr(HirType::I64, count)),
                 strategy: HirAllocStrategy::default(),
-                runtime_check: ArrayCountCheck::default(),
+                count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: FrameConfinement::default(),

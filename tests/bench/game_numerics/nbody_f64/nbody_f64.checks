@@ -1,0 +1,81 @@
+# bounds checks — 0 kept (0 in loops), 0 other guards, 39 proven, 0 waived
+## kept
+## proven
+[loop 1] main nbody_f64.axle:51 store x[i] = (unit(hash32(b + 1)) * 2.0 - 1.0) * 10.0
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:52 store y[i] = (unit(hash32(b + 2)) * 2.0 - 1.0) * 10.0
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:53 store z[i] = (unit(hash32(b + 3)) * 2.0 - 1.0) * 10.0
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:54 store vx[i] = (unit(hash32(b + 4)) * 2.0 - 1.0) * 0.5
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:55 store vy[i] = (unit(hash32(b + 5)) * 2.0 - 1.0) * 0.5
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:56 store vz[i] = (unit(hash32(b + 6)) * 2.0 - 1.0) * 0.5
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:57 store m[i] = 0.5 + unit(hash32(b + 7))
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:65 read x[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:66 read y[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:67 read z[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main nbody_f64.axle:72 read x[j]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main nbody_f64.axle:73 read y[j]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main nbody_f64.axle:74 read z[j]
+    Elided by Range (StaticRangeBelowLength)
+[loop 3] main nbody_f64.axle:76 read m[j]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:81 store ax[i] = sx
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:82 store ay[i] = sy
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:83 store az[i] = sz
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:86 store vx[i] = vx[i] + ax[i] * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:86 read ax[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:87 store vy[i] = vy[i] + ay[i] * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:87 read ay[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:88 store vz[i] = vz[i] + az[i] * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:88 read az[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:89 store x[i] = x[i] + vx[i] * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:89 read vx[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:90 store y[i] = y[i] + vy[i] * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:90 read vy[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:91 store z[i] = z[i] + vz[i] * DT
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main nbody_f64.axle:91 read vz[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:100 read x[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:101 read y[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:102 read z[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:103 read m[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:103 read vx[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:103 read vx[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:103 read vy[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:103 read vy[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:103 read vz[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nbody_f64.axle:103 read vz[i]
+    Elided by Range (StaticRangeBelowLength)

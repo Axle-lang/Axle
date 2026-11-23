@@ -16,7 +16,10 @@ pub mod own_arg_temps;
 pub(crate) mod param_rc_convention;
 pub(crate) mod payload_binder_move;
 pub mod ptr_offset;
+pub(crate) mod rebound_shared_params;
 pub mod refcount_balance;
+pub(crate) mod result_alias;
+pub(crate) mod retention;
 pub mod string_acquire;
 
 pub mod drop_insertion;

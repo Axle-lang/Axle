@@ -4,8 +4,9 @@
 //! Every one projects a fact sema stamped, and codegen derives no nullness or
 //! aliasing fact of its own:
 //!
-//! - `nonnull` — from `return_nullability` read against the effective return
-//!   type: a pointer-typed return the type says is never null is non-null.
+//! - `nonnull` — from `return_pointer_claim`, which sema concluded from the
+//!   frame's nullness proof read against the effective return type and from the
+//!   function's exception set.
 //! - `noundef` — that fact's companion: the value must be well-defined rather
 //!   than `undef`, so LLVM may assume it and not poison-widen a use.
 //! - `noalias` — from `returns_fresh_alloc`: the callee returns a block nothing
@@ -13,11 +14,10 @@
 //! - `dereferenceable(N)` — the pointee is a sized, live value, stated at the
 //!   return slot the same way the parameter door states it.
 //!
-//! `may_throw` is the gate that withholds `nonnull` / `noundef` from a function
-//! whose unwind edge returns `undef`: both are claims about the returned
-//! *value*, and a throwing function has a path that returns none. `noalias` is
-//! exempt, since an `undef` return aliases nothing. Why each is sound is in the
-//! attrs page.
+//! A function whose unwind edge returns `undef` is never claimed: `nonnull` and
+//! `noundef` are claims about the returned *value*, and a throwing function has
+//! a path that returns none. `noalias` is exempt, since an `undef` return
+//! aliases nothing. Why each is sound is in the attrs page.
 //!
 //! The plan is assembled as data, then attached by the annotate door
 //! (`apply_fn_plan`), so a derivation is testable by equality with no LLVM
@@ -34,17 +34,17 @@ use crate::hir_codegen::{read, ProgramCodegen};
 
 /// The whole return-position plan.
 ///
-/// `may_throw` disqualifies every claim about the returned *value* (see
-/// the attrs page) — `noalias` excepted, since an `undef` return aliases
-/// nothing, so it is gated on the freshness proof alone.
+/// A withheld `return_pointer_claim` disqualifies every claim about the
+/// returned *value* (see the attrs page) — `noalias` excepted, since an
+/// `undef` return aliases nothing, so it is gated on the freshness proof
+/// alone.
 pub(in crate::hir_codegen) fn plan(
     cg: &ProgramCodegen<'_, '_>,
     effective_return: &HirType,
     f: &HirFunction,
 ) -> ReturnAttrPlan {
     let mut attrs = Vec::new();
-    let nonnull = read::function::return_nullability(f).admits_nonnull_attr(effective_return)
-        && !read::function::body_may_throw(f);
+    let nonnull = read::function::return_claims_nonnull(f);
     if nonnull {
         attrs.push(AttrKind::Nonnull);
         attrs.push(AttrKind::Noundef);
@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn plan(
 mod tests {
     use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{HirProgram, PointerNullability, Stamped, TypeId};
+    use axle_hir::{HirProgram, ReturnPointerClaim, Stamped, TypeId};
 
     use axle_codegen_kernel::ir::Context;
     use axle_codegen_kernel::types::Packing;
@@ -115,12 +115,13 @@ mod tests {
     }
 
     /// A function with no fact stamped but the two the plan reads.
-    fn stamped(returns_fresh: bool, may_throw: bool) -> HirFunction {
-        HirFunction {
-            may_throw,
+    fn stamped(returns_fresh: bool, claim: ReturnPointerClaim) -> HirFunction {
+        let mut f = HirFunction {
             returns_fresh_alloc: Stamped::conservative(returns_fresh),
             ..Default::default()
-        }
+        };
+        f.set_return_pointer_claim(claim);
+        f
     }
 
     /// A non-null pointer return earns the nullness pair and the pointee's
@@ -133,7 +134,7 @@ mod tests {
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
-            plan(&cg, &owned(), &stamped(false, false)),
+            plan(&cg, &owned(), &stamped(false, ReturnPointerClaim::NonNull)),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
@@ -141,7 +142,7 @@ mod tests {
             }
         );
         assert_eq!(
-            plan(&cg, &owned(), &stamped(true, false)),
+            plan(&cg, &owned(), &stamped(true, ReturnPointerClaim::NonNull)),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef, AttrKind::Noalias],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
@@ -150,72 +151,44 @@ mod tests {
         );
     }
 
-    /// A `may_throw` function returns `undef` on its unwind edge, so every
-    /// claim about the *value* is one its own body breaks — `noundef` would
-    /// let LLVM prune the caller's catch dispatch, and a byte count would
-    /// promise storage behind an `undef`. `noalias` survives: an `undef`
-    /// return aliases nothing.
+    /// The plan states what sema claimed and nothing the type alone suggests: a
+    /// raising function returns `undef` on its unwind edge, so sema withholds
+    /// the claim, and every statement about the *value* — the nullness pair
+    /// and a byte count — goes with it. `noalias` survives: an `undef` return
+    /// aliases nothing.
     #[test]
-    fn test_plan_of_a_throwing_return_keeps_only_noalias() {
+    fn test_plan_of_an_unclaimed_return_keeps_only_noalias() {
         let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
-            plan(&cg, &owned(), &stamped(true, true)),
+            plan(&cg, &owned(), &stamped(true, ReturnPointerClaim::Unclaimed)),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Noalias],
                 dereferenceable: None,
                 align: None,
             }
         );
+        assert_eq!(
+            plan(
+                &cg,
+                &owned(),
+                &stamped(false, ReturnPointerClaim::Unclaimed)
+            ),
+            ReturnAttrPlan::default()
+        );
     }
 
-    /// Nothing to state: a scalar return is not a pointer, a `weak<T>`
-    /// payload may already be freed, and a pointee codegen cannot resolve
-    /// has no size to promise.
+    /// A claimed return whose pointee codegen cannot resolve has no size to
+    /// promise: the nullness pair stands, the byte count does not.
     #[test]
-    fn test_plan_states_nothing_without_a_live_sized_nonnull_pointee() {
+    fn test_plan_states_no_size_for_a_pointee_it_cannot_resolve() {
         let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
-        assert_eq!(
-            plan(&cg, &HirType::I64, &stamped(false, false)),
-            ReturnAttrPlan::default()
-        );
-        for ret in [
-            HirType::HeapWeak(Box::new(HirType::User(CLASS_ID))),
-            HirType::HeapOwned(Box::new(HirType::User(TypeId::new(99)))),
-        ] {
-            assert_eq!(
-                plan(&cg, &ret, &stamped(false, false)).dereferenceable,
-                None
-            );
-        }
-    }
-
-    /// A `shared<T>` return can be a zeroed slot's null (`return cells[i]`),
-    /// so it states nothing until sema proved every returned value.
-    #[test]
-    fn test_plan_of_a_shared_return_states_nullness_only_when_proven() {
-        let context = Context::new();
-        let hir = HirProgram::default();
-        let cg = cg_with_class(&context, &hir);
-        let shared = HirType::HeapShared(Box::new(HirType::User(CLASS_ID)));
-        assert_eq!(
-            plan(&cg, &shared, &stamped(false, false)),
-            ReturnAttrPlan::default()
-        );
-        let proven = HirFunction {
-            return_nullability: PointerNullability::NonNull,
-            ..stamped(false, false)
-        };
-        assert_eq!(
-            plan(&cg, &shared, &proven),
-            ReturnAttrPlan {
-                attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
-                dereferenceable: Some(CLASS_SIZE_BYTES),
-                align: Some(ProvenAlignment::claim(CLASS_ALIGN_BYTES).expect("a power of two")),
-            }
-        );
+        let unknown = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(99))));
+        let planned = plan(&cg, &unknown, &stamped(false, ReturnPointerClaim::NonNull));
+        assert_eq!(planned.attrs, vec![AttrKind::Nonnull, AttrKind::Noundef]);
+        assert_eq!(planned.dereferenceable, None);
     }
 }

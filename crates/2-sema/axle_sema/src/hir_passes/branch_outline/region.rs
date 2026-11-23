@@ -25,9 +25,9 @@ use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ExprWrite, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, ParamId, SelfAbiKind,
+    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, ParamId, RootBinding,
+    SelfAbiKind,
 };
-use axle_hir_facts::place::root::{root_binding_of_lvalue, RootBinding};
 
 /// Where the region sits in the body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,7 +212,7 @@ impl Scan<'_> {
                 .program
                 .resolve_call_fid(target)
                 .and_then(|fid| self.program.try_function(fid))
-                .is_none_or(|callee| callee.may_throw),
+                .is_none_or(HirFunction::may_throw),
             HirCallTarget::TraitMethod { .. }
             | HirCallTarget::Constructor(_)
             | HirCallTarget::Indirect(_)
@@ -282,9 +282,9 @@ impl HirVisit for Scan<'_> {
             // A store into a field or an element of a binding writes that
             // binding: an outer value is handed to the new function by value,
             // so a write through it would land in the copy.
-            Some(ExprWrite::Place(lvalue)) => match root_binding_of_lvalue(lvalue) {
+            Some(ExprWrite::Place(lvalue)) => match lvalue.root_binding() {
                 Some(RootBinding::Local(local)) => {
-                    self.written_locals.insert(LocalId::new(local));
+                    self.written_locals.insert(local);
                 }
                 Some(RootBinding::Param(_)) => self.refused = true,
                 None => {}

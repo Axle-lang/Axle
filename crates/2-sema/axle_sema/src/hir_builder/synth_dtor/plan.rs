@@ -14,11 +14,12 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    CrateId, ElementOwnership, HirBlock, HirExpr, HirExprKind, HirField, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
+    CrateId, ElementOwnership, FieldSlot, HirBlock, HirExpr, HirExprKind, HirField, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
-use super::field_cleanup::{field_cleanup_stmt, owned_field_cleanup, OwnedField};
+use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
+use crate::hir_passes::LocalMinter;
 
 /// A class that needs a synthesised destructor, with everything the
 /// body builder needs — collected under a shared borrow of the
@@ -53,9 +54,9 @@ pub(super) struct DtorFacts<'a> {
     /// routes through `DtorThenFree`.
     pub(super) all_dtors: &'a HashSet<TypeId>,
     /// `(class, field)` of every collection backing array whose elements it owns.
-    pub(super) owned_string: &'a HashSet<(TypeId, u32)>,
+    pub(super) owned_string: &'a HashSet<FieldSlot>,
     /// `(class, field)` of every `string` field whose allocation it owns.
-    pub(super) owned_strings: &'a HashSet<(TypeId, u32)>,
+    pub(super) owned_strings: &'a HashSet<FieldSlot>,
     /// Every type that names a trait: a `dyn Trait[]` field releases its slots
     /// through the trait's run-time dispatch, so its element type must be read
     /// as a trait and not as an opaque `User`.
@@ -63,7 +64,7 @@ pub(super) struct DtorFacts<'a> {
     /// `(class, field)` of every `T[]` field some store fills with a value that
     /// is not a unique owner: its objects may also sit in another owner's slot,
     /// so the destructor must not release them.
-    pub(super) shared_slots: &'a HashSet<(TypeId, u32)>,
+    pub(super) shared_slots: &'a HashSet<FieldSlot>,
     /// The program's type table and stdlib handle set, so an element cleanup
     /// tells a heap class from an inline struct/enum or a handle.
     pub(super) types: &'a [(TypeId, HirTypeDef)],
@@ -89,7 +90,10 @@ impl DtorFacts<'_> {
             .enumerate()
             .skip(own_from)
             .filter_map(|(i, f)| {
-                let key = (tid, i as u32);
+                let key = FieldSlot {
+                    origin: tid,
+                    index: i as u32,
+                };
                 let strings = if self.owned_string.contains(&key) {
                     SlotOwnership::Owned
                 } else {
@@ -106,7 +110,12 @@ impl DtorFacts<'_> {
                     self.trait_ids,
                     self.types,
                     self.handle_classes,
-                    ElementOwnership { strings, objects },
+                    ElementOwnership {
+                        strings,
+                        objects,
+                        // No field proof reaches a `T[][]`'s inner buffers.
+                        buffers: SlotOwnership::Borrowed,
+                    },
                     self.owned_strings.contains(&key),
                 )
                 .map(|cleanup| OwnedField {
@@ -201,8 +210,12 @@ pub(super) fn plan_for_class(
 /// in reverse declaration order (LIFO, mirroring scope-exit cleanup),
 /// then the base-destructor chain call — derived releases before base,
 /// mirroring construction order.
+///
+/// `minter` mints the locals a field release binds (an enum's copy); they belong
+/// to the destructor the block becomes the body of.
 pub(super) fn build_body(
     ids: &mut NodeIdAllocator,
+    minter: &mut LocalMinter,
     class_id: TypeId,
     span: axle_diagnostics::Span,
     owned: &[OwnedField],
@@ -211,7 +224,7 @@ pub(super) fn build_body(
     let mut stmts: Vec<HirStmt> = owned
         .iter()
         .rev()
-        .map(|field| field_cleanup_stmt(ids, class_id, span, field))
+        .flat_map(|field| field_cleanup_stmts(ids, minter, class_id, span, field))
         .collect();
     if let Some(base) = chain_base {
         stmts.push(base_dtor_chain_stmt(

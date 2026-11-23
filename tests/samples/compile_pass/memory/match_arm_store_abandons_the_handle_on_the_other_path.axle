@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A `Future<T>` handle stored in the tail of a braced `match` arm — reached
 // from a `match` that is a statement by itself — is handed over on that arm, so
 // the exit cancel must reach only the path that left the handle alone.
@@ -11,9 +10,10 @@
 // a value position the store is a plain read of the handle, the local is never
 // cleared, and the abandoned path never releases the task's result.
 //
-// Not `ALLOC_BALANCED`: the release runs when the runtime settles the abandoned
-// outcome, which the allocation counter does not observe; what is asserted is
-// the destructor count of the task's result.
+// The counter sees both outcomes balanced: the abandoned result is released by
+// the runtime when it settles the outcome, and the awaited one by the awaiter,
+// which owns it because every store into `Holder.f` is a launch. The destructor
+// count of each result is asserted besides.
 //
 // exit codes:
 //  1 — the abandoned result was not destroyed exactly once

@@ -19,7 +19,11 @@
 //! all read them.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{CallEffect, CleanupSetId, HirExpr, HirExprKind, HirStmt, UnwindEdge};
+use axle_hir::{
+    CallEffect, CleanupSetId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, UnwindEdge,
+};
+
+use crate::ownership::retention::OwnershipFacts;
 
 /// Whether `expr` is a raising site — one whose unwind edge must replay the
 /// owned-local cleanups live around it.
@@ -31,6 +35,50 @@ use axle_hir::{CallEffect, CleanupSetId, HirExpr, HirExprKind, HirStmt, UnwindEd
 /// the platform may refuse it the stack, fault handler or thread it needs.
 pub fn carries_unwind_edge(expr: &HirExpr) -> bool {
     !matches!(carrier(&expr.kind), Carrier::Quiet)
+}
+
+/// Whether a handler around `expr` can be entered from it, asked by a check that
+/// runs before `hir_analyses::may_throw` has concluded.
+///
+/// [`carries_unwind_edge`] names the node kinds that can raise; a call and an
+/// allocation — on every storage tier alike, an allocation raising through its
+/// constructor, which is an ordinary call — are then narrowed by what the callee
+/// declares. Every other raising node (`await`, `spawn`, a timed wait) keeps its
+/// edge, because a task may complete exceptionally whatever its target declares.
+///
+/// Which way it errs: towards the edge. A callee the resolver cannot name (a
+/// vtable slot, a function value, a builtin) and an allocation whose constructor
+/// was not resolved keep it, and [`callee_may_raise`] answers `true` for every
+/// function whose declared set is not the whole truth.
+pub fn raises_into_a_handler(program: &HirProgram, facts: &OwnershipFacts, expr: &HirExpr) -> bool {
+    if !carries_unwind_edge(expr) {
+        return false;
+    }
+    let callee = if let HirExprKind::Call(call) = &expr.kind {
+        facts.resolve(&call.target)
+    } else if expr.allocation_ctor_type().is_some() {
+        expr.allocation_ctor_fid().map(|fid| fid.0)
+    } else {
+        return true;
+    };
+    match callee.and_then(|fid| program.functions.get(fid as usize)) {
+        Some(function) => callee_may_raise(function),
+        None => true,
+    }
+}
+
+/// Whether a call to `callee` can raise, judged from what the program declares.
+///
+/// A checked program attests every `throw`, so an empty `!` set means the body
+/// cannot raise. The declared set is not the whole truth for a native shim, an
+/// `async` frame or a body carried across from another build — the stdlib's
+/// lenient `!` sets live there — so those answer `true`.
+pub fn callee_may_raise(callee: &HirFunction) -> bool {
+    !callee.throws.is_empty()
+        || callee.is_native
+        || callee.is_async
+        || callee.async_frame.is_some()
+        || callee.carried_body
 }
 
 /// Whether evaluating `expr` can leave the frame before it yields its value —
@@ -595,5 +643,43 @@ mod tests {
                 node.kind
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod raise_tests {
+    use super::*;
+    use crate::test_support::analyze_code;
+
+    fn function_of(hir: &HirProgram, name: &str) -> HirFunction {
+        hir.functions
+            .iter()
+            .find(|f| f.name == name)
+            .expect("function present")
+            .clone()
+    }
+
+    #[test]
+    fn test_callee_may_raise_follows_the_declared_set() {
+        let hir = analyze_code(
+            "exception Boom : RuntimeException {\n    constructor(m : string) { super(m); }\n}\nfn fail() : void ! Boom {\n    throw Boom(\"x\");\n}\nfn calm() : i32 {\n    return 1;\n}\nfn main() : i32 {\n    calm();\n    return 0;\n}\n",
+        )
+        .expect("compiles");
+        assert!(callee_may_raise(&function_of(&hir, "fail")));
+        assert!(!callee_may_raise(&function_of(&hir, "calm")));
+    }
+
+    #[test]
+    fn test_callee_may_raise_keeps_every_function_whose_declaration_is_not_the_truth() {
+        let hir = analyze_code("fn main() : i32 {\n    return 0;\n}\n").expect("compiles");
+        let mut native = function_of(&hir, "main");
+        native.is_native = true;
+        assert!(callee_may_raise(&native));
+        let mut suspended = function_of(&hir, "main");
+        suspended.is_async = true;
+        assert!(callee_may_raise(&suspended));
+        let mut carried = function_of(&hir, "main");
+        carried.carried_body = true;
+        assert!(callee_may_raise(&carried));
     }
 }

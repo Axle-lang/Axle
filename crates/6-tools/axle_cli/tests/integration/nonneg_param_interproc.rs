@@ -21,7 +21,6 @@
 //!   the stamped half flips.
 
 use std::process;
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
@@ -106,10 +105,7 @@ fn unstamped_param_division_stays_signed_at_o0() {
 fn build_at(name: &str, source: &str, source_path: &str, opt: OptLevel) -> ScratchExe {
     let out_dir = env::temp_dir().join("axle_nonneg_param_exec");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nonce = crate::scratch::unique_nonce();
     let ext = if cfg!(windows) { ".exe" } else { "" };
     let exe =
         ScratchExe::new(out_dir.join(format!("{name}_{opt:?}_{}_{nonce}{ext}", process::id())));

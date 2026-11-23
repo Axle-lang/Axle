@@ -1,14 +1,15 @@
 //! Frame-escape collection — the read-only walk that decides which allocations
 //! must stay on the heap because the frame outlives them.
 //!
-//! Entry: [`collect_frame_escape`] over a function body. Exit: the set of
-//! `HirNodeId`s that escape the **function**; every other `HeapAlloc`, whose
-//! only escape positions are scope-local, is eligible for the arena rewrite in
-//! `promote.rs`.
+//! Entry: [`collect_frame_escape`] over a function body. Exit: the
+//! `HirNodeId`s that escape the **function**, each with the [`EscapeRoute`]
+//! that ruled it out; every other `HeapAlloc`, whose only escape positions are
+//! scope-local, is eligible for the arena rewrite in `promote.rs`.
 //!
 //! Submodules: [`walker`] (the state and the peel rules), [`assign`] (where a
 //! store ties its value), [`visit`] (the exhaustive descent), [`collect`] (the
-//! reassignment seal and the container-edge fixpoint).
+//! reassignment seal and the container-edge fixpoint), [`route`] (why each
+//! value escapes).
 //!
 //! # Where this walk deliberately differs from the stack walk
 //!
@@ -37,7 +38,9 @@
 
 mod assign;
 mod collect;
+mod route;
 mod visit;
 mod walker;
 
 pub(super) use collect::collect_frame_escape;
+pub(super) use route::EscapeRoute;

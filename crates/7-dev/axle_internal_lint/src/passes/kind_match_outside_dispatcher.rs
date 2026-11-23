@@ -46,12 +46,11 @@ const WHITELIST: &[&str] = &[
     // Emission-routing helpers that unpack one variant for an addressing path.
     "crates/3-codegen/axle_codegen/src/hir_codegen/assignment/mod.rs",
     "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs",
     "crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/compare.rs",
     "crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs",
-    // A declared unpacker in the reading surface: recovers the (class, field)
-    // pair a stamped layout decision is keyed on. The answer is the stamp's.
+    // The declared unpackers of the reading surface: the (class, field) pair a
+    // stamped layout decision is keyed on, and the place a receiver names. The
+    // answer is the stamp's or the type's, never the variant's.
     "crates/3-codegen/axle_codegen/src/hir_codegen/read/place.rs",
 ];
 

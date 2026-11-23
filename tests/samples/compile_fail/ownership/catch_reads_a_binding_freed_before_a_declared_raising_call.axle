@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0506
+// A handler is entered from every call that can raise. `fail` declares a `!`
+// set, so the `drop` before it is visible in the `catch`.
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Box {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn fail() : void ! Boom {
+    throw Boom("x");
+}
+
+fn main() : void {
+    let buf : Box = new Box(7);
+    try {
+        drop buf;
+        fail();
+    } catch e : Boom {
+        let read : i32 = buf.value;
+    }
+}

@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A `share new` takes its refcounted block before the constructor runs, so a
+// constructor that raises abandons a block no handle names yet. The raising edge
+// returns it through the refcounted release, once.
+//
+// `make(-1)` raises after the constructor wrote its field; `make(3)` is the
+// control whose constructor completes and whose handle the caller drops.
+//
+// exit codes: 1 — the construction that must raise did not
+//             2 — the control built a wrong object
+//             3 — the control raised
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+class Cell {
+    pub v : i32;
+    constructor(v : i32) ! Boom {
+        self.v = v;
+        if (v < 0) {
+            throw Boom("negative");
+        }
+    }
+}
+
+@inline(never)
+fn make(v : i32) : Shared<Cell> ! Boom {
+    return share new Cell(v);
+}
+
+fn main() : i32 {
+    try { let c = make(-1); return 1; } catch e : Boom { }
+
+    try {
+        let c = make(3);
+        if (c.v != 3) { return 2; }
+    } catch e : Boom { return 3; }
+    return 0;
+}

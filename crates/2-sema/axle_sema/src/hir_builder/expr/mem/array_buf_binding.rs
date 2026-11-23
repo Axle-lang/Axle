@@ -36,9 +36,9 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArrayCountCheck, ArraySize, BoundsCheckPolicy, DataInit, HirAllocStrategy,
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNewArray, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, IndexSignedness,
+    AccessBytes, ArraySize, DataInit, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr,
+    HirExprKind, HirLValue, HirLenSource, HirNewArray, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, IndexSignedness, Stamped,
 };
 
 use crate::hir_builder::ctx::LowerCtx;
@@ -99,8 +99,8 @@ pub(super) fn desugar_into_dynamic_slot(
 /// dynamic-array local. Node and binding carry the same `T[]`: that is what
 /// `new T[n]` produces, and it is the truthful type for a buffer whose
 /// `[capacity|length]` header the slot's index and free both read.
-/// `data_init` stays zeroed (its default), and `runtime_check` is left at its
-/// default for `alloc_routing` to finalise (it drops the non-negative guard on
+/// `data_init` stays zeroed (its default), and `count_proof` is left at its
+/// default for `alloc_routing` to seed (it drops the non-negative guard on
 /// the literal count).
 fn new_array_decl(
     ctx: &mut LowerCtx,
@@ -118,7 +118,7 @@ fn new_array_decl(
             elem: elem_ty.clone(),
             count: Box::new(count_expr),
             strategy: HirAllocStrategy::default(),
-            runtime_check: ArrayCountCheck::default(),
+            count_proof: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
@@ -177,7 +177,7 @@ fn slot_store(
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Elided,
+                check: Stamped::synthesised_in_bounds(),
                 len_source: HirLenSource::Const(buf.count),
                 bytes: AccessBytes::default(),
             },

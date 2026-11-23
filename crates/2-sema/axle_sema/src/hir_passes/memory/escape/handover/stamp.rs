@@ -14,18 +14,19 @@
 //! answered first, read-only, and applied after the statement's own walk so
 //! the baseline never overwrites it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut};
 use axle_hir::{ArgHandover, HirBlock, HirExpr, HirExprKind, HirSpawn, HirVisitMut, SpawnRuntime};
 
-use super::last_use::{handed_positions, top_launch_mut, BlockScope, FunctionFacts};
+use super::binding::BlockScope;
+use super::last_use::{handed_at, top_launch_mut, FunctionFacts, Handed, RootedArgument};
 
 /// Stamp every launch in `block`, nested blocks included. `scope` says whether
 /// `block` may run more than once per call.
 pub(super) fn stamp_block(block: &mut HirBlock, scope: BlockScope, cx: &FunctionFacts<'_>) {
-    let handed: Vec<Vec<usize>> = (0..block.stmts.len())
-        .map(|k| handed_positions(block, k, scope, cx))
+    let handed: Vec<Handed> = (0..block.stmts.len())
+        .map(|k| handed_at(block, k, scope, cx))
         .collect();
     for (stmt, handed) in block.stmts.iter_mut().zip(handed) {
         let mut baseline = Baseline {
@@ -45,16 +46,25 @@ pub(super) fn stamp_block(block: &mut HirBlock, scope: BlockScope, cx: &Function
     }
 }
 
-/// Upgrade the named arguments at `positions` to transferred, with the release
-/// their local's type is owed.
-fn hand_over(spawn: &mut HirSpawn, positions: &[usize], cx: &FunctionFacts<'_>) {
-    let positions: HashSet<usize> = positions.iter().copied().collect();
+/// Upgrade the named arguments in `handed` to transferred, with the release
+/// their local's type is owed, and the arguments reading a field of an object
+/// the task takes to the root transfer carrying that object's release.
+fn hand_over(spawn: &mut HirSpawn, handed: &Handed, cx: &FunctionFacts<'_>) {
+    let named: HashSet<usize> = handed.named.iter().copied().collect();
+    let rooted: HashMap<usize, &RootedArgument> =
+        handed.rooted.iter().map(|arg| (arg.index, arg)).collect();
     let handover: Vec<ArgHandover> = spawn
         .launch_args()
         .iter()
         .enumerate()
         .map(|(index, arg)| {
-            let release = if positions.contains(&index) {
+            if let Some(rooted) = rooted.get(&index) {
+                return ArgHandover::RootTransferred {
+                    root: rooted.root,
+                    release: rooted.release.clone(),
+                };
+            }
+            let release = if named.contains(&index) {
                 cx.tables.release_of(&arg.ty)
             } else {
                 None

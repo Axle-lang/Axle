@@ -22,7 +22,7 @@ use std::fs;
 use axle_codegen::{labels, OptLevel};
 use axle_common::abi::symbol;
 
-use super::alloc_stats::build_source_and_run_at;
+use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 use super::ir_text::function_body;
 use super::support::{call_needle, emit_ir_raw, workspace_root};
 
@@ -143,8 +143,12 @@ fn test_a_buffer_rebound_in_its_loop_reads_its_length_through_the_slot() {
 fn test_a_buffer_grown_by_reading_its_own_length_runs_correctly_at_o2() {
     let source = fs::read_to_string(workspace_root().join(READS_OWN_LENGTH))
         .expect("the sample is readable");
-    let (code, stderr) =
-        build_source_and_run_at(&source, false, "array_header_after_alloc", OptLevel::O2);
+    let (code, stderr) = build_source_and_run_at(
+        &source,
+        AllocCounter::Uncounted,
+        "array_header_after_alloc",
+        OptLevel::O2,
+    );
     assert_eq!(
         code,
         Some(0),

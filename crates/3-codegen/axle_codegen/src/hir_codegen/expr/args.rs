@@ -50,9 +50,7 @@ pub(in crate::hir_codegen) fn lower_args<'ctx>(
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<CallArgs<'ctx>, CodegenError> {
-    let mut out = CallArgs::with_capacity(args.len());
-    push_lowered_args(cg, &mut out, ArgList { args, proofs })?;
-    Ok(out)
+    Ok(call_list(None, lower_arg_values(cg, args, proofs)?))
 }
 
 /// [`lower_args`] with one already-lowered value first, typically a method
@@ -64,29 +62,38 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<CallArgs<'ctx>, CodegenError> {
-    let mut out = CallArgs::with_capacity(args.len() + 1);
-    out.push(first);
-    push_lowered_args(cg, &mut out, ArgList { args, proofs })?;
-    Ok(out)
+    Ok(call_list(Some(first), lower_arg_values(cg, args, proofs)?))
 }
 
-/// The arguments of one call site and what was proved about them.
-struct ArgList<'a> {
-    args: &'a [HirExpr],
-    proofs: ArgProofs<'a>,
-}
-
-/// Lowers each argument and appends it to `out`: the one owner of the
-/// per-argument convention, shared by both entry points.
-fn push_lowered_args<'ctx>(
+/// The evaluated arguments of a call whose receiver does not exist yet, so the
+/// caller can place the receiver with [`call_list`] after the
+/// evaluation. An allocation evaluates its constructor's arguments before it
+/// obtains the block, and an argument that raises then abandons nothing.
+///
+/// The one owner of the per-argument convention, shared by every entry point.
+pub(in crate::hir_codegen) fn lower_arg_values<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    out: &mut CallArgs<'ctx>,
-    list: ArgList<'_>,
-) -> Result<(), CodegenError> {
-    for (i, a) in list.args.iter().enumerate() {
-        out.push(lower_arg(cg, a, list.proofs.at(i))?);
+    args: &[HirExpr],
+    proofs: ArgProofs<'_>,
+) -> Result<Vec<Value<'ctx>>, CodegenError> {
+    let mut values = Vec::with_capacity(args.len());
+    for (index, arg) in args.iter().enumerate() {
+        values.push(lower_arg(cg, arg, proofs.at(index))?);
     }
-    Ok(())
+    Ok(values)
+}
+
+/// The call list made of `receiver` (when there is one) followed by `values`.
+pub(in crate::hir_codegen) fn call_list<'ctx>(
+    receiver: Option<Value<'ctx>>,
+    values: Vec<Value<'ctx>>,
+) -> CallArgs<'ctx> {
+    let mut out = CallArgs::with_capacity(values.len() + 1);
+    if let Some(receiver) = receiver {
+        out.push(receiver);
+    }
+    out.extend(values);
+    out
 }
 
 /// Lowers a single argument, applying ABI shaping: a static `T[N]` is passed as

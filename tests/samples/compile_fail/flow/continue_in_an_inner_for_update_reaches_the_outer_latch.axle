@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0010
+// The `continue` in the inner `for`'s update is not the inner loop's: its jumps
+// are written in its body, and the update is evaluated outside it. So this one
+// starts the outer loop's next turn, skipping `step = 1`, and the outer update
+// reads `step` on a path that never assigned it.
+
+fn walk(n : i64) : i64 {
+    let mut step : i64;
+    let mut seen : i64 = 0;
+    for (let mut i : i64 = 0; i < n; i = i + step) {
+        for (let mut k : i64 = 0; k < n; match k { 3 => { continue; } _ => { k = k + 1; } }) {
+            seen = seen + 1;
+        }
+        step = 1;
+    }
+    return seen;
+}
+
+fn main() : i32 {
+    return walk(5) as i32;
+}

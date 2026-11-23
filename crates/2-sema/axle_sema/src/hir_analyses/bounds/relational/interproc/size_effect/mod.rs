@@ -31,6 +31,7 @@ use crate::hir_analyses::relational::fault::fault_lower::length_return;
 use crate::hir_analyses::relational::methods::MethodTable;
 
 mod derive;
+mod tracked;
 use derive::Ctx;
 
 /// A sound lower bound on a function's effect on a tracked container's size
@@ -512,5 +513,101 @@ class Seed {
                 "`Gauge` has no array and `Seed` is not read through `size`"
             );
         }
+    }
+
+    /// A container whose size field is written in every spelling a store can
+    /// take: through the tracked receiver, through another name that may be the
+    /// same object, and through a pointer; plus calls that reach it or not.
+    const SPELLINGS: &str = r#"
+class Bag {
+    pub data : i64[];
+    pub len : i64;
+    pub cap : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = new i64[8];
+    }
+    pub fn size(self) : i64 { return self.len; }
+    pub fn dropFour(mut self) : void { self.len -= 4; }
+    pub fn dropOne(mut self) : void { self.len--; }
+    pub fn growTwo(mut self) : void { self.len += 2; }
+    pub fn bump(mut self) : void { self.len++; }
+    pub fn emptyOther(mut self, mut other : Bag) : void { other.len = 0; }
+    pub fn emptyThroughAlias(mut self) : void {
+        let mut o : Bag = self;
+        o.len = 0;
+    }
+    pub fn emptyThroughPointer(mut self) : void {
+        let mut p = &self.len;
+        *p = 0;
+    }
+    pub fn clearOther(mut self, mut other : Bag) : void { emptied(other); }
+    pub fn touchOtherCap(mut self, mut other : Bag) : void { capped(other); }
+    pub fn readOther(mut self, other : Bag) : i64 { return other.len; }
+    pub fn callPure(mut self) : i64 { return twice(self.cap); }
+}
+fn emptied(mut b : Bag) : void { b.len = 0; }
+fn capped(mut b : Bag) : void { b.cap = 1; }
+fn twice(n : i64) : i64 { return n * 2; }
+"#;
+
+    fn spellings() -> (HirProgram, SizeEffects) {
+        let prog = analyze_code(SPELLINGS).expect("analyze");
+        let effects = size_effects(&prog);
+        (prog, effects)
+    }
+
+    /// A decrement in either compound spelling shrinks the size. Reddens when
+    /// only `self.len = …` is read as a store: `-=` and `--` were then summarised
+    /// as non-shrinking, and a caller kept `i < b.size()` across them.
+    #[test]
+    fn test_size_effect_compound_and_decrement_stores_are_unknown() {
+        let (prog, e) = spellings();
+        assert_eq!(effect(&prog, &e, "dropFour"), SizeEffect::Unknown);
+        assert_eq!(effect(&prog, &e, "dropOne"), SizeEffect::Unknown);
+    }
+
+    /// The growing compound spellings are appends of their literal.
+    #[test]
+    fn test_size_effect_compound_add_and_increment_are_appends() {
+        let (prog, e) = spellings();
+        assert_eq!(effect(&prog, &e, "growTwo"), SizeEffect::AtLeast(2));
+        assert_eq!(effect(&prog, &e, "bump"), SizeEffect::AtLeast(1));
+    }
+
+    /// A store into the size through any name but the tracked receiver may be
+    /// the same object. Reddens when such a store is skipped as "not the
+    /// receiver": the summary then said `self` kept its size while the caller
+    /// handed the same container as `other`, or the body emptied an alias.
+    #[test]
+    fn test_size_effect_store_through_another_name_is_unknown() {
+        let (prog, e) = spellings();
+        assert_eq!(effect(&prog, &e, "emptyOther"), SizeEffect::Unknown);
+        assert_eq!(effect(&prog, &e, "emptyThroughAlias"), SizeEffect::Unknown);
+        assert_eq!(
+            effect(&prog, &e, "emptyThroughPointer"),
+            SizeEffect::Unknown
+        );
+    }
+
+    /// A call not handed the receiver still reaches it through an alias when it
+    /// stores the size's field; one storing only another field, or nothing,
+    /// does not. Reddens when an unhanded call is read as harmless whatever it
+    /// writes, and when the write summary is ignored altogether.
+    #[test]
+    fn test_size_effect_unhanded_call_reads_the_callee_write_summary() {
+        let (prog, e) = spellings();
+        assert_eq!(effect(&prog, &e, "clearOther"), SizeEffect::Unknown);
+        assert_eq!(effect(&prog, &e, "touchOtherCap"), SizeEffect::AtLeast(0));
+        assert_eq!(effect(&prog, &e, "callPure"), SizeEffect::AtLeast(0));
+    }
+
+    /// Reading another instance's size changes nothing.
+    #[test]
+    fn test_size_effect_read_through_another_name_is_non_shrinking() {
+        let (prog, e) = spellings();
+        assert_eq!(effect(&prog, &e, "readOther"), SizeEffect::AtLeast(0));
+        assert_eq!(effect(&prog, &e, "size"), SizeEffect::AtLeast(0));
     }
 }

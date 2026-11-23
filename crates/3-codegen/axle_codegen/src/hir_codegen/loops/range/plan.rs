@@ -4,7 +4,9 @@
 //! Exit: nothing derived — every field here is copied off the HIR.
 
 use axle_common::VectorizeHint;
-use axle_hir::{HirBlock, HirBoundsPrecheck, HirExpr, HirForPattern, HirTripCount, HirType};
+use axle_hir::{
+    HirBlock, HirBoundsPrecheck, HirExpr, HirForPattern, HirTripCount, HirType, InclusiveStep,
+};
 
 /// Everything [`super::for_of_range`] needs, every field read off the
 /// sema-stamped `HirForOfStmt`; this engine derives none of them.
@@ -42,4 +44,8 @@ pub(in crate::hir_codegen) struct RangeLoopPlan<'h> {
     /// weight. The literal bounds sit in `iterable`, yet the count is not derived
     /// from them here.
     pub(in crate::hir_codegen) trip_count: HirTripCount,
+    /// `HirLoopMeta::inclusive_step`: whether an inclusive range's last step
+    /// stays inside the counter type, which decides an unconditional latch
+    /// over the wrap-guarded one.
+    pub(in crate::hir_codegen) inclusive_step: InclusiveStep,
 }

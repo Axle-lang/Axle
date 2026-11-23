@@ -26,8 +26,10 @@ sema pass  ──writes──▶  HIR field  ──read by──▶  codegen fun
 | `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` | the field load may be marked `!nonnull` and `!dereferenceable` |
 | `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
 | `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
-| `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::call_effects` (projects `program.tail_call_sites`) | `expr/calls.rs` (LLVM `tail`) | the call may carry the LLVM `tail` qualifier |
-| `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear before the call) | the call cannot disturb the caller's cached loads |
+| `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::tail_call` (and its rerun `tail_call_post_fault`) | `expr/calls.rs` (LLVM `tail`) | the call may carry the LLVM `tail` qualifier |
+| `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear after the call) | the call cannot disturb the caller's cached loads |
+| `CallEffect::caller_buffers()` (on `CallSiteFacts`) | `CallerBuffers` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (which caches the clear takes) | a call that disturbs the caller's loads still moves no buffer; not persisted |
+| `HirFieldExpr.receiver_storage` | `FieldReceiverStorage` | `hir_analyses::layout::field_receiver` | `mem/field.rs::field_read_base_ptr` | the receiver is a struct held inline in an array element, addressed where it sits; not persisted |
 
 The parameter stamps are the only ones that name a whole group of bits:
 `ParamAbiAttrs` is the single ABI-attribute surface a parameter carries, and
@@ -122,6 +124,26 @@ then look clean, and it would be stamped `readonly` on the pointer the base
 constructor writes its fields through. The walk therefore captures the
 receiver on the statement itself: the fact is that the pointer reaches a
 callee.
+
+**An interior address.** `&p.f` and `&p[i]` capture `p` under the default
+policy: nothing at the node bounds what the receiver of the pointer does with
+it, and `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on
+that answer. One consumer relaxes it. `drop_insertion`'s hand-off set
+(`own_params::captured_by_body`) sets `CapturePolicy::interior_address` to
+`InteriorAddress::FollowedByTheLedger`, under which the address is a read of
+its place, wherever it goes.
+
+The proof is the consumer's. A parameter the walk leaves clean is named through
+an entry binding, so the pointer is an alias of that binding exactly as a
+local's element address is, and the exit releases follow it:
+
+| The pointer | The `own` parameter |
+|---|---|
+| read before the exit (`return *q`) | released after the read |
+| handed out (`return base`, a call whose value may name it) | kept: never released, a leak |
+| stored into a field or an element (`h.p = &xs[0]`) | released at the exit; the stored pointer dangles, as for a local |
+
+`&p`, the address of the parameter's own slot, is taken under every policy.
 
 ## `load_abi_attrs`
 
@@ -218,32 +240,86 @@ Writer: `hir_analyses::layout::access_bytes`. The row runs after every
 transform and analysis that builds an access. For the miscompile this rule
 prevents, see [`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md).
 
+## `field_receiver`
+
+Stamps a `FieldReceiverStorage` verdict on every `Field` read: how the read
+reaches its receiver's storage.
+
+| Verdict | When | Codegen consequence |
+|---|---|---|
+| `InlineArrayElement` | the receiver is a `struct` and is `arr[i]`, or a field read stamped `InlineArrayElement` | the field is addressed off the element GEP (`place_base_ptr`) |
+| `Value` (default) | every other receiver | the receiver is lowered, then spilled if it is an aggregate |
+
+**Why.** Lowering `arr[i]` as a value loads the whole element and spills it
+to read one member. A class element is a pointer, which the value path loads
+before addressing through it, so every level above the index must be a struct.
+
+**Default.** `Value` is correct for any receiver, so a node built after the
+pass costs a copy and never a wrong address. The field is `#[serde(skip)]`
+for the same reason: every build re-stamps the bodies it emits.
+
+Writer: `hir_analyses::layout::field_receiver`, post-order, so a field chain
+is answered one level at a time. The row runs beside `access_bytes`, after
+every transform that builds a field read.
+
 ## `call_effects`
 
-Stamps two per-call-site facts on `HirCallExpr.effect`.
-
-**`tail_position`.** A projection of `program.tail_call_sites` (computed by
-`tail_call`) onto the owning call node: `TailPosition::No` becomes
-`TailPosition::Tail`. Codegen reads the field and applies the LLVM `tail`
-qualifier, instead of consulting a `HirNodeId`-keyed set at every call.
+Stamps two per-call-site facts on `HirCallExpr.effect`. The third,
+`tail_position`, is stamped by `tail_call` itself (and again by
+`tail_call_post_fault`): `TailPosition::Tail` on a recognised site,
+`TailPosition::No` on every other call, so the rerun clears a `Tail` a
+rewrite made stale. The fact lives on the call it describes, so a rewrite
+that re-mints a node id cannot separate them; codegen reads the field and
+applies the LLVM `tail` qualifier.
 
 **`preserves_caller_locals`.** Whether this specific call provably cannot
 disturb the caller-visible state codegen caches: locals in `local_load_cache`,
 heap pointers in `heap_ptr_cache`. It is `true` for:
 
-- a non-throwing `Function` target whose arguments are all by-value scalars
-  (no pointer could alias a caller local);
+- a `Function` target whose error mask lets nothing out and whose arguments
+  are all by-value scalars (no pointer could alias a caller local); an id the
+  program holds no mask for refuses;
+- a `Function`, or a `Method` resolved through the method table, whose error
+  mask lets nothing out and whose write summary
+  (`HirFunction::writes_when_called`) is `Nothing`: it stores through no
+  argument, so a pointer argument is harmless;
 - a side-effect-free `Builtin`;
 - a pure `VectorBuiltin`.
 
-It is `false` for methods, constructors, throwing calls and calls with a
-pointer argument. Codegen clears the caches exactly when it is `false`
-(`expr/calls.rs`).
+It is `false` for trait methods, constructors, throwing calls and calls with a
+pointer argument to a callee the summary does not prove to write nothing.
+Codegen clears the caches exactly when it is `false`
+(`expr/calls.rs`), and `caller_buffers` says which.
+
+**`caller_buffers`.** Whether a call may free, reallocate or re-point a buffer
+the caller holds.
+
+| Verdict | When | Codegen consequence |
+|---|---|---|
+| `Stay` | a non-preserving, non-throwing `Function` or resolved `Method` whose write summary is at most `ScalarStores` | the value caches go and the cached buffer pointers stay (`invalidate_loads_through_buffer`) |
+| `MayMove` (default) | every other non-preserving call | every cache goes (`clear_local_load_cache`) |
+
+A preserving call is given nothing: codegen keeps every cache across it and
+never reads this verdict. The verdict rides the boxed `CallSiteFacts`, and only
+a `Stay` allocates it: an inline byte would widen `CallEffect`, and with it
+every `HirExpr`, past its pinned size.
+
+The summary is the whole proof. A store into a by-address parameter, a store
+through a pointer, a non-scalar stored anywhere, a release, a task launched,
+an arena reset and a call the graph cannot follow (a closure, an open trait
+slot) each raise it to `Anything`. A task launched over a borrowed buffer is
+refused outright (E0509). At the optimisation floor the `callee_writes` row
+does not run, so every callee reads `Anything` and every call `MayMove`.
 
 This is a per-call fact, because it depends on *this* call's arguments. So it
 lives on the node, not on the callee. Sema stamps it so codegen reads the
 field instead of re-deriving the alias safety (CONV-001). The pass must run
-after `tail_call` and `may_throw`.
+after `tail_call` and `may_throw`, and writes the stamps through their doors,
+`CallEffect::set_tail_position`, `CallEffect::set_preserves_caller_locals` and
+`CallEffect::set_caller_buffers`.
+The first run precedes the `callee_writes` row, so every callee reads
+`Anything` and only the scalar-argument rule holds; `call_effects_post_fault`
+reads the summary and requires the `callee_writes` row.
 
 ## See also
 
@@ -257,4 +333,3 @@ after `tail_call` and `may_throw`.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |
-| `CallEffect::preserves_caller_locals` writer | written directly by `call_effects`, with no `set_` setter (CONV-040 gap, not a wrong claim) | a `set_preserves_caller_locals` in `axle_hir` |

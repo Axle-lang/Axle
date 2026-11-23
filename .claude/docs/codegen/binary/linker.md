@@ -194,7 +194,7 @@ the ELF branch when it is `Reloc::Static`. The decision chain:
   which wins over the final-exe intent, so a hardened-distro user gets a
   PIE binary back (ASLR re-enabled) and no `-no-pie`.
 
-`axle_codegen_kernel::target::pin_reloc_flags` (called from
+`axle_codegen_kernel::machine::pin_reloc_flags` (called from
 `prepare_user_module`) stamps the `PIC Level` / `PIE Level` module flags
 **only** under `Reloc::Pic`, so a static build carries neither —
 coherent with the absolute relocations and the `-no-pie` link.

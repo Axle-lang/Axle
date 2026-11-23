@@ -22,20 +22,19 @@
 //! suspension or arena form breaks the build instead of reaching an async body
 //! ungated.
 
-use std::collections::HashMap;
-
 use axle_common::abi::fn_name::MAIN;
 use axle_diagnostics::Span;
 use axle_hir::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
 use axle_hir::suspension::SuspensionKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt,
-    HirStmtKind, HirType, SpawnResult, TypeId,
+    HirCallExpr, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt, HirStmtKind,
+    HirType, SpawnResult, TypeId,
 };
 
 use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
+use axle_hir_facts::call::trait_rows::TraitRows;
 
 use super::async_callee_name::{callee_display_name, function_display_name};
 use super::async_cleanup as cleanup;
@@ -51,7 +50,7 @@ pub(super) fn run(
     program: &HirProgram,
     errors: &mut Vec<SemanticError>,
     frames: Option<&SuspendingFrames>,
-    rows: &HashMap<TypeId, Vec<Vec<FunctionId>>>,
+    rows: &TraitRows,
     f: &HirFunction,
 ) {
     let mut v = AsyncRules {
@@ -84,7 +83,7 @@ struct AsyncRules<'a> {
     frames: Option<&'a SuspendingFrames>,
     /// The trait dispatch rows, keyed by trait: a trait call reaches the
     /// closed set of bodies they name.
-    rows: &'a HashMap<TypeId, Vec<Vec<FunctionId>>>,
+    rows: &'a TraitRows,
     in_async_body: bool,
     loop_depth: u32,
     /// The innermost protected construct, when inside one.
@@ -110,6 +109,10 @@ impl HirVisit for AsyncRules<'_> {
             }
         }
         match &stmt.kind {
+            // E0721's loop is the whole statement, not the cycle `LoopParts`
+            // describes: the segmenter keeps a loop statement in one arm, so an
+            // await anywhere in it — the `for` init that runs once included —
+            // has no state to resume into. The exhaustive walk covers every part.
             HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForLoop(_)

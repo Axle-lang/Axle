@@ -4,7 +4,6 @@
 use axle_common::limits;
 use axle_hir::{HirFunction, HirProgram, InlineRequest};
 
-use crate::hir_analyses::inline_decision::kept_out_of_line;
 use crate::hir_analyses::{arena_usage, may_throw, template_body};
 
 use super::{extract, region};
@@ -48,12 +47,12 @@ fn is_candidate(f: &HirFunction) -> bool {
     let folds = f.inline_request == InlineRequest::Always
         || f.body.stmt_count() <= limits::INLINE_HINT_STMT_THRESHOLD;
     folds
-        && !kept_out_of_line(f)
+        && !f.is_kept_out_of_line()
         && !f.is_native
         && !f.is_async
         && f.async_frame.is_none()
         && !f.is_template_body
         && !f.carried_body
         && !f.uses_arena
-        && !f.may_throw
+        && !f.may_throw()
 }

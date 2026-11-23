@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A constructor that has written an array field and then raises releases that
+// buffer on the way out, beside the block its allocation frees.
+exception Boom {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+
+class Buffer {
+    pub data : i32[];
+    constructor(fail : bool) ! Boom {
+        self.data = new i32[8];
+        self.data[0] = 7;
+        if (fail) {
+            throw Boom("after the field");
+        }
+    }
+}
+
+fn main() : i32 {
+    let mut caught : i32 = 0;
+    try {
+        let b : Buffer = new Buffer(true);
+    } catch e : Boom {
+        caught = 1;
+    }
+    try {
+        let ok : Buffer = new Buffer(false);
+        if (ok.data[0] != 7) {
+            return 2;
+        }
+    } catch e : Boom {
+        return 3;
+    }
+    return caught - 1;
+}

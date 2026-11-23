@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// A heap object is allocated before its constructor runs, so a constructor that
+// raises abandons a block no local names yet. The raising edge frees that block
+// once, whichever way the object was being built.
+//
+// `returnedNew` returns the construction, `thrownNew` throws it, and
+// `afterField` builds an object whose constructor has already written a field
+// when it raises. `afterField(3)` is the control: a constructor that does not
+// raise hands its object over and the caller drops it.
+//
+// exit codes: 1 — the returned construction did not raise
+//             2 — the thrown construction reached a handler as itself
+//             3 — the thrown construction did not raise at all
+//             4 — the construction that wrote a field first did not raise
+//             5 — the constructor that does not raise built a wrong object
+//             6 — the constructor that does not raise raised
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+@inline(never)
+fn refuse() : string ! Boom {
+    throw Boom("refused");
+}
+
+exception Fussy : RuntimeException {
+    constructor(m : string) ! Boom { super(refuse()); }
+}
+
+class Gauge {
+    pub level : i32;
+    constructor(level : i32) ! Boom {
+        self.level = level;
+        if (level < 0) {
+            throw Boom("negative");
+        }
+    }
+}
+
+@inline(never)
+fn returnedNew() : Fussy ! Boom {
+    return new Fussy("never built");
+}
+
+@inline(never)
+fn thrownNew() : i32 ! Boom, Fussy {
+    throw Fussy("never built");
+}
+
+@inline(never)
+fn afterField(level : i32) : Gauge ! Boom {
+    return new Gauge(level);
+}
+
+fn main() : i32 {
+    try { let r = returnedNew(); return 1; } catch e : Boom { }
+
+    try { let r = thrownNew(); return 3; } catch e : Boom { } catch e : Fussy { return 2; }
+
+    try { let g = afterField(-1); return 4; } catch e : Boom { }
+
+    try {
+        let g = afterField(3);
+        if (g.level != 3) { return 5; }
+    } catch e : Boom { return 6; }
+    return 0;
+}

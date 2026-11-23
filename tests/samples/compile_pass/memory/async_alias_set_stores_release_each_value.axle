@@ -1,0 +1,148 @@
+// The forms that give a shared or dropped name a second value, in an `async fn`
+// across a suspension: each value is released once on every path.
+// EXPECTED_EXIT: 0
+
+class Node {
+    pub n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+// A dropped name stored into after the wait.
+async fn dropped_then_stored(c : i32) : i32 {
+    let mut a = new Node(c);
+    if (c > 5) {
+        drop a;
+    }
+    await Async::sleep(1);
+    a = new Node(4);
+    return a.n;
+}
+
+// A member stored into under a branch parts from the shared value.
+async fn member_parts_under_a_branch(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(1);
+    if (c > 5) {
+        a = new Node(6);
+    }
+    let r = a.n + b.n;
+    return r;
+}
+
+// A shared name stored into twice.
+async fn shared_name_stored_twice(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(1);
+    a = new Node(2);
+    a = new Node(3);
+    if (c > 5) {
+        return a.n + eat(b);
+    }
+    return a.n;
+}
+
+// Every departure unconditional, the store splitting the value.
+async fn stored_then_moved_unconditionally(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(1);
+    a = new Node(5);
+    return a.n + eat(b);
+}
+
+fn sink(own xs : i64[]) : i64 {
+    return xs[0];
+}
+
+// The same forms over an owned array, whose frame release is a separate path.
+async fn array_dropped_then_stored(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) {
+        drop a;
+    }
+    await Async::sleep(1);
+    a = new i64[2];
+    a[0] = 2;
+    return a[0];
+}
+
+async fn array_member_parts_and_stored_twice(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    await Async::sleep(1);
+    if (n > 1) {
+        a = new i64[2];
+        a[0] = 5;
+    }
+    let total = a[0] + sink(b);
+    return total;
+}
+
+async fn array_shared_stored_twice(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    await Async::sleep(1);
+    a = new i64[2];
+    a = new i64[3];
+    a[0] = 7;
+    if (n > 0) {
+        return a[0] + sink(b);
+    }
+    return a[0];
+}
+
+fn main() : i32 {
+    let mut round : i32 = 0;
+    while (round < 20) {
+        if ((await dropped_then_stored(9)) != 4) {
+            return 1;
+        }
+        if ((await dropped_then_stored(1)) != 4) {
+            return 2;
+        }
+        if ((await member_parts_under_a_branch(9)) != 15) {
+            return 3;
+        }
+        if ((await member_parts_under_a_branch(1)) != 2) {
+            return 4;
+        }
+        if ((await shared_name_stored_twice(9)) != 12) {
+            return 5;
+        }
+        if ((await shared_name_stored_twice(1)) != 3) {
+            return 6;
+        }
+        if ((await stored_then_moved_unconditionally(9)) != 14) {
+            return 7;
+        }
+        if ((await array_dropped_then_stored(1)) != 2) {
+            return 8;
+        }
+        if ((await array_dropped_then_stored(0)) != 2) {
+            return 9;
+        }
+        if ((await array_member_parts_and_stored_twice(2)) != 6) {
+            return 10;
+        }
+        if ((await array_shared_stored_twice(1)) != 8) {
+            return 11;
+        }
+        if ((await array_shared_stored_twice(0)) != 7) {
+            return 12;
+        }
+        round = round + 1;
+    }
+    return 0;
+}

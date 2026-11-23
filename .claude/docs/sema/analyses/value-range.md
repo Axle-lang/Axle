@@ -49,13 +49,14 @@ Each tier proves a different fact, so each reaches a different set of guards:
 ## Scheduling
 
 The bounds-elision tiers run in sequence, each pass only upgrading
-`Checked → Elided`. The schedule table is
+`Checked → Elided`, and the stamp records which tier did it first
+(`Stamped<BoundsCheckPolicy>`, [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md)). The schedule table is
 `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`; the bounds-tier rows
 (`range`, `bounds_dom`, `bounds_redundancy`) are built in `schedule_bounds.rs`.
 The part that matters here, with `…` for rows that do not touch these guards:
 
 ```text
-len_source ─► buf_count ─► field_len ─► index_signedness ─► scalar_signedness
+len_source ─► field_len ─► index_signedness ─► scalar_signedness
            ─► div_guard ─► range ─► bounds_dom ─► bounds_redundancy
            ─► template_body ─► realloc_idiom ─► relational ─► … ─► positive_range
            ─► … ─► loop_bounds_hoist
@@ -63,12 +64,12 @@ len_source ─► buf_count ─► field_len ─► index_signedness ─► scal
 
 | Row | Requires | Why the order |
 |---|---|---|
-| `field_len` (optional) | — | runs right after `len_source` and `buf_count`; turns a class field's header-read length into the constant its allocator gave it (see [lowering-stamps/bounds-and-length.md](lowering-stamps/bounds-and-length.md)), which lets `bounds_dom` key a guard on the constant rather than on the base |
+| `field_len` (optional) | — | runs right after `len_source`; turns a class field's header-read length into the constant its allocator gave it (see [lowering-stamps/bounds-and-length.md](lowering-stamps/bounds-and-length.md)), which lets `bounds_dom` key a guard on the constant rather than on the base |
 | `range` | `len_source` | reads the length source stamped on each access |
 | `bounds_dom` | `range`, `len_source` | reads `range`'s stamps and the stamped length source |
-| `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and `index_signedness`'s `nonneg_locals` |
+| `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and the lower-bound witness `relational::proven_nonneg_locals` |
 | `positive_range` | `div_guard`, `range` | `div_guard` runs before `range` because `range` is what fills the intervals `positive_range` (`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/positive_range.rs`) reads to recover the variable divisors `div_guard` refused |
-| `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof |
+| `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault`, `trait_dispatch_rows` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof; a trait call is admitted on the bodies of its dispatch rows |
 
 ---
 

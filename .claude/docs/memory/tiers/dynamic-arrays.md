@@ -176,6 +176,8 @@ the siblings and skips it; see [`../runtime/explicit-drop.md`](../runtime/explic
 | `User<MyClass>` with a `drop()`, in any other buffer | safe | safe **against a double free**, and it leaks the objects | The buffer is not proven the objects' only route, so no per-slot cleanup — see §"Element cleanup walk" |
 | `dyn Trait` (`User<trait>`), in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`) | walk dispatches on each non-null slot's `__type_id`: the implementer's destructor (when it has one) then `libc::free(slot)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::TraitObject(trait) }`; a `dyn Trait[]` **field** is walked by the class's synthesized destructor, and a generic container's move-in store is stamped `Consumes` |
 | `dyn Trait` in any other buffer | safe | safe **against a double free**, and it leaks the objects | No proof the slots are the objects' only route |
+| `U[]` (a `T[][]`) whose `U` owes no slot walk, in a local buffer this scope alone owns the inner buffers of | copy of the incoming pointer; a displaced inner buffer is released at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk releases each non-null slot through the tier dispatcher (`ptr - ARRAY_HEADER_SIZE`) before `libc::free(arr)`; a slot a hand `drop arr[i]` emptied is skipped | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeBuffer }`; every store a fresh `new U[n]` (or a clean temp, or a call that hands its buffer over), every other use a scalar read or write through a slot (`arr[i][j]`, `arr[i].length`) |
+| `U[]` (a `T[][]`) in any other buffer — a re-bound or aliased name, a slot handed on, a class field, an enum payload, or a `Shared<V>[][]` | safe | safe **against a double free**, and it leaks the inner buffers | The inner buffers stay the author's to free with `drop arr[i]`. A field or payload proof speaks for objects only (`ElementOwnership::buffers` stays `Borrowed`): a `drop()` may free its rows by hand |
 | Pointer / `ptr<T>` / opaque handles | safe | safe | The array owns the handle bytes, not what they point at |
 
 ### How a `string[]` owns its payloads
@@ -287,7 +289,10 @@ for (i of 0..n) { squares[i] = i * i; }   // every slot written, none read first
   and whose address the function never takes: a store through a pointer to `n`
   changes the count where no statement names it;
 - the store is at the top level of the body, once per index, over a right-hand
-  side that cannot throw and does not read the buffer;
+  side that cannot leave the iteration and does not read the buffer: its calls
+  are all direct calls to functions that declare no exception and are not
+  `async` (a callee that raises would leave the tail of the buffer raw for a
+  `catch`);
 - nothing between the declaration and the loop mentions the buffer or can leave
   the block;
 - the element is a plain scalar. An owning element keeps its zeros whatever the
@@ -340,14 +345,17 @@ handle:
 | Struct, any other case (plain data, `objects: Borrowed`, a nullable struct slot) | — | `None` | No per-slot work. Asked before the class rows: a struct id read as a class would have its slot's first word freed as an object pointer |
 | `string` | `strings: Owned` | `FreeString` | Per non-null slot: `axle_string_free` |
 | `string` | `strings: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
+| `U[]` whose own slots owe nothing without evidence (any `U` but `Shared<V>` / `Weak<V>`) | `buffers: Owned` | `FreeBuffer` | Per non-null slot: the inner buffer's tier-correct free at `slot - ARRAY_HEADER_SIZE` (`emit_free_buffer_slot`), no inner walk |
+| `U[]`, any other case (`buffers: Borrowed`, a `Shared<V>[]` / `Weak<V>[]` inner buffer, a nullable slot) | — | `None` | No per-slot work: one walk does not reach into another, and an inner decrement nobody proved would free a buffer whose counts stay unbalanced |
 | Everything else | — | `None` | No per-slot work |
 
 ### Why the two releasing arms need evidence
 
 The first two rows are **arithmetic**, not releases: a decrement balances a
 count the store itself incremented, so running one on a slot two arrays share
-costs nothing. The `DtorThenFree`, `TraitObject` and `FreeString` rows **release
-storage**, and running one on a slot another owner still holds is a double free.
+costs nothing. The `DtorThenFree`, `TraitObject`, `FreeString` and `FreeBuffer`
+rows **release storage**, and running one on a slot another owner still holds is
+a double free.
 
 That release passes through no ledger:
 
@@ -361,7 +369,8 @@ The arity has to be proven about the **buffer** instead: the walk is emitted
 only when nothing outside the binding can reach what its slots hold.
 
 `ArrayElementCleanup::classify` therefore takes an `ElementOwnership`, one
-`SlotOwnership` per releasing arm, and cannot name either verdict without it.
+`SlotOwnership` per releasing kind (`strings`, `objects`, `buffers`), and cannot
+name a release without the matching one.
 Two element shapes are not storage releases and so need no evidence: the
 `Shared<U>` / `Weak<U>` decrements, and a `HeapWeak` slot's weak release.
 A **heap** class with no destructor still needs the object evidence: its slot
@@ -370,12 +379,13 @@ struct, an enum or a stdlib handle — `classify_with_facts` is the door that
 carries the answer.
 Where each caller's answer comes from:
 
-| Caller | `strings` | `objects` |
-|---|---|---|
-| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding |
-| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless `synth_dtor/shared_slots.rs` lists the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call nothing proves), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak |
-| `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in |
-| `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn |
+| Caller | `strings` | `objects` | `buffers` |
+|---|---|---|---|
+| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding | the same proof, per binding |
+| `hir_passes::drop_insertion`'s element store (`walk/element_store.rs`) | `Borrowed` | `Owned` | `Owned` — both name the shape only; the reclaim proof the store asks next is what licenses the release |
+| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless the decision `synth_dtor/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_dtor/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak | `Borrowed` — no field proof reaches a `T[][]`'s inner buffers, and a `drop()` may free them by hand |
+| `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in | `Borrowed` |
+| `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn | — a `T[][]` buffer is always zeroed: its element is not a value primitive (`HirNewArray::may_start_unzeroed`) |
 
 #### `elem_ownership` is deny-by-default
 
@@ -383,13 +393,21 @@ Where each caller's answer comes from:
 
 - the binding's initialiser is a buffer this scope allocated, or a call to a
   callee `elements/owned_array_producers` proved hands back a fresh array whose
-  live slots nobody else owns;
-- every store moves in an object nothing else owns;
+  live slots nobody else owns — and so is every value a statement-position
+  re-binding gives it, provided no `let k = arr[i]` names one of the objects the
+  store displaces; an `own` parameter qualifies instead when every caller hands
+  it such a buffer (`elements/unique_array_params`), and an immutable `let b =
+  arr` when `arr` does, the two names judged as one group;
+- every store moves in an object nothing else owns — for a `T[][]`, a fresh
+  `new U[n]`, whose own slots are null until written;
 - every appearance of the buffer is one of a short list: the store,
-  `arr.length`, a field read or written through a slot, a slot handed to a
-  parameter the callee only borrows, the whole buffer handed to one when its
-  slots hold values rather than pointers, or a `let k = arr[i]` alias judged by
-  those same rows.
+  `arr.length`, a field read or written through a slot, a scalar read or
+  written through the buffer a `T[][]` slot holds (`arr[i][j]`,
+  `arr[i].length`, `arr[i][j] = v`), a slot handed to a parameter the callee
+  only borrows, the whole buffer handed to one when its
+  slots hold values rather than pointers, a `let k = arr[i]` alias judged by
+  those same rows, or a `return arr[i]` at a stable slot, which takes the object
+  out of its slot before the teardown.
 
 A heap class with no destructor earns the same walk. `alloc_routing` zeroes a
 `new T[n]` buffer whenever the shared element classifier names a per-slot
@@ -487,7 +505,9 @@ the teardown walk's.
   that still names the displaced object would dangle from that statement on.
 - **The fact.** `elements/element_reclaim.rs` admits a buffer only when its slots
   are **written, never read**: `arr.length`, scalar field reads, writes through
-  a slot, statement-position stores of fresh unique owners, and (for a field) a
+  a slot, scalars read or written through a `T[][]` slot's buffer,
+  statement-position stores of fresh unique owners (a `new U[n]` for a
+  `T[][]`), and (for a field) a
   whole-field store of a fresh slot-owning buffer. A `let k = arr[i]` is admitted
   only while `k` cannot escape the frame and no code runs while it is live
   (`elements/binding_life.rs`); an element passed or returned, or a
@@ -580,6 +600,11 @@ ledger's report rather than recognised by the walker:
   overwriting a live pointer;
 - the name was rebound to storage it already reached — a machine no-op, and the
   ledger is left exactly as it was.
+
+A store whose value is not a name (`a = mk();`) moves `a` only when a statement
+of `a`'s own block runs it and a second name still reaches the old value: that
+name files the old release, and `a` files its new value as a declaration would
+(`reclaim/alias_handoff.rs`).
 
 Two refusals keep the successor from becoming a second release:
 
@@ -709,8 +734,65 @@ onto its entry binding:
   exit releases the last.
 
 Which parameters are written — a store to the slot, or its address handed out —
-is `axle_hir::collect_binding_writes`' answer, the same scan `returns_fresh`
+is `HirBlock::binding_writes`' answer, the same scan `returns_fresh`
 reads.
+
+
+### An `own` parameter an exit does not name
+
+Every claimed `own` parameter is read through its entry binding, written or not, so what an
+exit hands out names a *local* and the exit's local-keyed tests answer for it like for any
+other: `ExitRetention::locals_kept_by` keeps the binding a value names, and
+`bindings::borrow_alias` carries `let s = xs[0]; return s;` back to it. A grow helper that
+copies `b[i]` into a fresh buffer and returns that buffer therefore releases `b`; one that
+returns `b`, an element of it, or a call that may name it, still withholds it. A scalar result
+is hoisted before the release.
+
+An element or field address taken under `unsafe` (`&b[0] as ptr`) is not a hand-off of the
+parameter. The capture walk reads it as its place for this pass alone
+(`InteriorAddress::FollowedByTheLedger`, in
+[`abi.md`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)), and the pointer is then
+an alias of the entry binding, as for a local: read before the exit, the parameter is released
+after the read; handed out, it is kept. `&b` itself still hands the parameter on.
+
+An unwritten parameter keeps an immutable binding and no reclaim; a written one keeps the
+mutable binding and the reclaim above. Guards:
+`tests/samples/compile_pass/memory/own_array_param_read_as_numbers_released_by_callee.axle`,
+`tests/samples/compile_pass/memory/own_string_array_param_read_as_a_length_released_by_callee.axle`,
+`tests/samples/compile_pass/memory/own_param_interior_address_read_under_unsafe_is_released.axle`
+and the `test_own_array_param_*` cases of `own_params`.
+
+### A written borrowed parameter
+
+A borrowed parameter names storage the caller owns and releases, and writing to
+it rebinds only the name inside the callee. The value it is given is therefore
+this body's, and nobody else will release it:
+
+```axle
+fn f(a : i32[]) : i32 {
+    let mut b = a;
+    a = new i32[1];     // owned by `f`, released at its exit
+    return b[0];        // still the caller's array
+}
+```
+
+`bindings/caller_owned_params` gives such a parameter an entry binding, as a
+written `own` parameter gets one, but the binding starts on the **caller-owned
+backing** and releases nothing. A store moves it onto a backing of its own
+(`rebind`, then the ordinary filing door) only when it is
+
+- a statement of the block that declares the binding, so no path reaches the
+  exit the release is emitted at without running it, and
+- a heap array, a heap object or a call that hands its result over.
+
+From there `local_reclaim` releases each value a later store supersedes and scope
+exit the last. A store under a branch or a loop leaves the binding on the
+caller's backing — a release at the exit would free the caller's value on the path
+that skipped the store — so its value leaks, the safe direction. A parameter the
+body hands on in any form (returns it, parks it, passes it to a retaining callee,
+drops it) gets no binding: the receiver of that hand-off releases it, and a
+release here would be a second one. An `async` body, a receiver and a `mut`
+parameter are not rebound.
 
 ### The caller's side of a hand-off
 
@@ -766,6 +848,13 @@ largely stopped being expressible — but builder chaining has not, the receiver
 is the caller's object, and a release at the binding of the result would be its
 second. The receiver is therefore excluded from the transfer whatever its
 declared ownership says.
+
+A returned local that is **rewritten** keeps its verdict only when every write
+is a plain `a = <value>` and every value is itself proven (an allocation, or a
+call that hands its result over). The weakest of the initialiser and the stores
+is the verdict. Anything else leaves it `Unproven`, the leak side: a compound
+write, `++`, an address taken, a store from a parameter or another name, a
+`match`, or a value that reads the local it overwrites (`a = new Node(a)`).
 
 ### Why a re-bind is an alias
 

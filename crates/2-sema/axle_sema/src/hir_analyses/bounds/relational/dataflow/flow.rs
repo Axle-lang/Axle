@@ -57,7 +57,7 @@ pub(crate) fn node_kills(scan: &Cfg) -> Vec<Vec<u32>> {
     scan.payloads()
         .iter()
         .map(|p| {
-            let mut ks: Vec<u32> = p.writes.iter().flat_map(|&w| keys.kill_keys(w)).collect();
+            let mut ks: Vec<u32> = p.writes.iter().flat_map(|&w| scan.kill_keys(w)).collect();
             if p.is_field_barrier {
                 ks.extend(field_keys.iter().copied());
             }
@@ -175,33 +175,30 @@ pub(crate) struct SolveEdges<'a> {
 /// | Edge | Why it holds everywhere |
 /// |---|---|
 /// | `κ0 − ContainerSize ≤ 0` | a container's logical size is never negative |
-/// | `ContainerSize − κ0 ≤ cap` | its accessor reports the size at a fixed width |
 /// | `κ0 − Len ≤ 0` | an array's element count is never negative |
+/// | `lo ≤ term ≤ hi` | the term's machine window ([`TypeWindows`](axle_sema_kernel::relational::TypeWindows)): its integer type, a length's header, a size accessor's return width |
 ///
 /// The size floor lets `size == 0` at a fresh `new C()` compose with a proven
-/// `recv.size() ≥ k`. The ceiling is what bounds an index by a *constant*,
-/// without which no product escapes overflow. The length floor lets a counter
-/// that starts at zero agree with an array's length on the loop entry path, so
-/// the relation survives the header merge.
+/// `recv.size() ≥ k`. The length floor lets a counter that starts at zero agree
+/// with an array's length on the loop entry path, so the relation survives the
+/// header merge. The windows are what bound an index by a *constant*, without
+/// which no product escapes overflow, and what let a self-step `x = x + c` prove
+/// it cannot wrap, so the shift keeps the floor of `x`.
 struct StandingFacts {
     edges: Vec<(DiffKey, MaxBound)>,
 }
 
 impl StandingFacts {
     fn of(scan: &Cfg) -> Self {
-        let size_keys = scan.keys.container_size_keys();
-        let size_caps = scan.cs_caps();
-        let size_floors = size_keys.iter().map(|&size| at_least_zero(size));
-        let size_ceilings = size_keys.iter().filter_map(|&size| {
-            let cap = *size_caps.get(&size)?;
-            Some((DiffKey { hi: size, lo: 0 }, MaxBound { limit: cap }))
-        });
+        let size_floors = scan
+            .keys
+            .container_size_keys()
+            .into_iter()
+            .map(at_least_zero);
         let length_floors = scan.keys.array_length_keys().into_iter().map(at_least_zero);
+        let windows = scan.windows().edges(scan.keys.table());
         StandingFacts {
-            edges: size_floors
-                .chain(size_ceilings)
-                .chain(length_floors)
-                .collect(),
+            edges: size_floors.chain(length_floors).chain(windows).collect(),
         }
     }
 }
@@ -231,7 +228,7 @@ fn at_least_zero(key: u32) -> (DiffKey, MaxBound) {
 ///    survives the next merge. The proven non-negative locals follow: they hold
 ///    at every node, whatever a counter's own increment killed.
 /// 5. **Derived bounds**, each only where the state now proves its premise: a
-///    masked index, a quotient, a product, a selection.
+///    masked index, a quotient, a product, a selection, a clamp.
 /// 6. **Re-assert** what step 1 read, and what a callee summary guarantees at
 ///    its exits, instantiated onto the actuals.
 struct Transfer<'a> {
@@ -276,6 +273,7 @@ impl Transfer<'_> {
         consume::close_quotients(&mut d, &payload.quotients);
         consume::close_products(&mut d, &payload.products);
         consume::close_selections(&mut d, &payload.selections);
+        consume::close_clamps(&mut d, &payload.clamps);
 
         tighten_all(&mut d, &reasserted);
         if let Some(summary) = self.edges.summary_at.get(node) {

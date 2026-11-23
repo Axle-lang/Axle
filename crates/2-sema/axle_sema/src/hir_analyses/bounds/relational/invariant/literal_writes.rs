@@ -17,13 +17,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, ParamId};
+use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, ParamId, RootBinding};
 
 use super::InvEdge;
 use crate::hir_analyses::relational::domain::terms::Term;
-use crate::hir_analyses::relational::graph::extract::{
-    is_bare_binding, is_self_or_alias, self_alias_locals,
-};
+use crate::hir_analyses::relational::graph::extract::{is_self_or_alias, self_alias_locals};
 use crate::hir_analyses::relational::graph::field_barrier::body_has_field_barrier;
 
 /// The extremes of the literals a field is given in one body.
@@ -183,7 +181,7 @@ impl HirVisit for Scan<'_> {
         {
             if self.fields.contains(index)
                 && (is_self_or_alias(receiver, self.aliases, self.recv)
-                    || is_bare_binding(receiver))
+                    || RootBinding::named_by(receiver).is_some())
             {
                 self.record(*index, stored_literal(e));
             }

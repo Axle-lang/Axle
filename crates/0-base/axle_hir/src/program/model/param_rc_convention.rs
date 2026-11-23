@@ -2,8 +2,9 @@
 //! callee may co-own its argument or provably only borrows it.
 //!
 //! Entry: `hir_passes::param_rc_convention` proved non-retention and caller
-//! dominance. Exit: `refcount_balance` and the codegen refcount emitter read
-//! the stamp and skip the net-zero pair on a `Borrows`.
+//! dominance. Exit: `refcount_balance` reads the stamp and emits no count
+//! operation on a `Borrows` parameter; codegen reads it only to refuse, as an
+//! internal error, a release that names such a parameter.
 
 /// The per-parameter refcount calling convention for a strong-refcounted
 /// `Shared<T>` (`HeapShared` / `Nullable<HeapShared>`) argument — whether the
@@ -23,7 +24,8 @@
 /// escapes through no channel, and every call site passes a reference that
 /// dominates the call (a stable caller binding that outlives it). Under them
 /// the callee's would-be inc-on-retain / dec-on-owning-path is net-zero, so
-/// `refcount_balance` and the codegen refcount emitter skip it on both sides.
+/// `refcount_balance` emits neither; codegen transcribes whatever sema emitted
+/// and holds no second elision.
 /// A wrong `Borrows` is a
 /// use-after-free — the skipped dec frees a still-referenced block — so the
 /// stamp is only ever applied on the proof, never on the absence of evidence.

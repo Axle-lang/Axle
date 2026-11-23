@@ -20,11 +20,13 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use super::callee_returns::TraitDispatch;
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
 use super::collectors::collect_owning_enums;
+use super::enum_teardown_check;
 use super::program_tables::ProgramTables;
 use super::returns_fresh::{self, ReturnedStorage};
+use super::unwind_owners;
+use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
-use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
@@ -32,6 +34,7 @@ use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArra
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::{
     OwnedArrayInputs, OwnedArrayProducers,
 };
+use crate::hir_passes::memory::drop_insertion::elements::unique_array_params::UniqueArrayParams;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
@@ -74,15 +77,23 @@ pub(in super::super) struct ProgramFacts {
     /// freshness verdict and by every element proof.
     trait_dispatch: TraitDispatch,
     returns_owned_fresh: Vec<ReturnedStorage>,
+    /// The functions whose call verdict the solve without the taken elements
+    /// proves and the refined one does not: none, unless the refinement broke
+    /// the order every early reader relies on.
+    lost_by_refinement: Vec<FunctionId>,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     /// The callees whose returned array's live slots they proved the caller
     /// owns — what `elem_ownership` accepts a call-initialised buffer under,
     /// and what prunes an exit's operands.
     owned_arrays: OwnedArrayProducers,
+    /// The `own` array parameters every caller hands a sole owner, stamped
+    /// before the walk reads them.
+    unique_array_params: UniqueArrayParams,
     /// Functions with no body in this compilation.
     native_fns: HashSet<u32>,
-    /// Stdlib methods whose body hands back a receiver field.
-    opaque_returns: HashSet<u32>,
+    /// Stdlib functions whose result the call did not mint: a receiver field
+    /// handed back, or one of the arguments, whole.
+    unminted_returns: HashSet<u32>,
     /// Methods that answer a handle's registry index as a bare `i64`: the
     /// holder is out of reach of any name, so the scope withholds the release.
     raw_index_fns: HashSet<u32>,
@@ -128,7 +139,8 @@ impl ProgramFacts {
         let callees = CalleeVerdicts::new(
             program,
             returns_fresh::sole_owner_fids(&returns_owned_fresh),
-        );
+        )
+        .with_future_field_launches(program, ownership, &strings);
         let results = ResultProofs {
             ownership,
             strings: &strings,
@@ -138,19 +150,45 @@ impl ProgramFacts {
         // After `returns_fresh` (its element proof reads that verdict) and before
         // any body is rewritten: whether a call's result can enter the element
         // proof, and whether an exit may prune its operands.
-        let owned_arrays = OwnedArrayProducers::compute(
+        let owned_array_inputs = OwnedArrayInputs {
+            facts: ownership,
+            returns_fresh: &returns_owned_fresh,
+            trait_dispatch: &trait_dispatch,
+            has_dtor: &destructors,
+            traits: &trait_ids,
+            types: &program.types,
+            handle_classes: &handle_classes,
+            results,
+        };
+        let owned_arrays = OwnedArrayProducers::compute(program, owned_array_inputs);
+
+        // After the producer verdict, which a call argument may lean on: whether
+        // every caller hands an `own` array parameter a sole owner.
+        let unique_array_params =
+            UniqueArrayParams::compute(program, owned_array_inputs, owned_arrays.verdicts());
+
+        // After both element verdicts: a `return arr[i]` out of an array the
+        // walk will tear down hands its object over. The readers above keep the
+        // earlier table, which proves less; everything below reads this one.
+        let taken = unique_array_params.taken_elements(
             program,
-            OwnedArrayInputs {
-                facts: ownership,
-                returns_fresh: &returns_owned_fresh,
-                trait_dispatch: &trait_dispatch,
-                has_dtor: &destructors,
-                traits: &trait_ids,
-                types: &program.types,
-                handle_classes: &handle_classes,
-                results,
-            },
+            &owned_array_inputs,
+            owned_arrays.verdicts(),
         );
+        let early = returns_owned_fresh;
+        let returns_owned_fresh = match taken.is_empty() {
+            true => early.clone(),
+            false => returns_fresh::compute_taking(program, ownership, &trait_dispatch, &taken),
+        };
+        let lost_by_refinement = program
+            .functions
+            .iter()
+            .zip(early.iter().zip(&returns_owned_fresh))
+            .filter(|(_, (early, refined))| {
+                early.caller_solely_owns() && !refined.caller_solely_owns()
+            })
+            .map(|(f, _)| f.id)
+            .collect();
 
         // Before any body is rewritten: whether a field is single-owner, and
         // whether its element slots can be released at an overwrite, are asked
@@ -162,7 +200,7 @@ impl ProgramFacts {
             returns_owned_fresh: &returns_owned_fresh,
             dispatch: &trait_dispatch,
             clean_move_ins: &clean_move_ins,
-            owned_strings: &owned_string_fields(program, &string_facts),
+            strings: &strings,
         });
         let element_fields = FieldElementOwners::of(
             ElementProofInputs {
@@ -178,7 +216,7 @@ impl ProgramFacts {
             field_plan,
             element_fields,
             strings,
-            fresh_arrays: FreshArrayProducers::of(program),
+            fresh_arrays: FreshArrayProducers::of(program, ownership),
             callees,
             destructors,
             owning_enums: collect_owning_enums(program),
@@ -189,8 +227,9 @@ impl ProgramFacts {
             trait_dispatch,
             returns_owned_closure: compute_returns_owned_closure(program),
             owned_arrays,
+            unique_array_params,
             native_fns: function_ids(&|f| f.is_native),
-            opaque_returns: program.stdlib_opaque_returns.iter().map(|f| f.0).collect(),
+            unminted_returns: program.unminted_stdlib_results().map(|f| f.0).collect(),
 
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.
@@ -201,8 +240,41 @@ impl ProgramFacts {
                 .map(|f| Raised::from_declared(&f.throws))
                 .collect(),
             returns_owned_fresh,
+            lost_by_refinement,
             string_facts,
         }
+    }
+
+    /// Refuse the program where the refined call verdicts lost one the early
+    /// table proved: the early readers would have counted on a hand-over the
+    /// walk does not honour.
+    pub(in super::super) fn check_refinement(
+        &self,
+        program: &HirProgram,
+        errors: &mut Vec<SemanticError>,
+    ) {
+        for id in &self.lost_by_refinement {
+            let f = program.function(*id);
+            errors.push(SemanticError::callee_returns_refinement_lost(
+                &f.name, f.span,
+            ));
+        }
+    }
+
+    /// Settle the destructors' enum teardowns against the field plan taken now
+    /// that the transforms have run: prune the candidates it does not prove, then
+    /// refuse the program where the two still disagree.
+    pub(in super::super) fn settle_enum_teardowns(
+        &self,
+        program: &mut HirProgram,
+        errors: &mut Vec<SemanticError>,
+    ) {
+        enum_teardown_check::settle(
+            program,
+            &self.field_plan,
+            self.string_facts.ownership(),
+            errors,
+        );
     }
 
     /// Stamp each function's freshness verdict, which codegen reads to mark a
@@ -226,6 +298,18 @@ impl ProgramFacts {
             };
             f.set_returns_fresh_alloc(stamp);
         }
+    }
+
+    /// Stamp each `own` array parameter's caller verdict, which the walk reads
+    /// before it lets the parameter's teardown walk the slots.
+    pub(in super::super) fn stamp_caller_elements(&self, functions: &mut [HirFunction]) {
+        self.unique_array_params.stamp(functions);
+    }
+
+    /// Stamp each constructor's raising-path owner, now that the field plan
+    /// says which fields it may release.
+    pub(in super::super) fn stamp_unwind_owners(&self, functions: &mut [HirFunction]) {
+        unwind_owners::stamp(functions, &self.field_plan);
     }
 
     /// The tables a body reads. `types` and `handle_teardowns` are the program's
@@ -255,7 +339,7 @@ impl ProgramFacts {
             returns_owned_fresh: &self.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,
-            opaque_returns: &self.opaque_returns,
+            unminted_returns: &self.unminted_returns,
             raw_index_fns: &self.raw_index_fns,
             declared_throws: &self.declared_throws,
             types,

@@ -86,8 +86,9 @@ of what is left. The driver visits bottom-up (`walk_stmt_rewrite`), so a nested
 loop hoists into its own pre-header first, and a chain of invariants settles over
 the nesting.
 
-`run` takes its own snapshot of `HirProgram::purity` and `HirProgram::may_throw`
-by calling the canonical `hir_analyses::purity` and `may_throw` passes directly.
+`run` takes its own snapshot of `HirProgram::purity` and of the functions whose
+mask lets something out (`HirFunction::may_throw()`), by calling the canonical
+`hir_analyses::purity` and `may_throw` passes directly.
 It does this before `run_analyses`, the official phase-3 stamp, runs. `run_analyses`
 recomputes both on the final HIR, and codegen reads those. The snapshot never
 reaches codegen.

@@ -3,7 +3,7 @@ use std::fmt::{Debug, Write as _};
 use std::hash::{Hash, Hasher};
 use std::{fmt, mem};
 
-use super::HirProgram;
+use super::{FieldPayloadOwnership, HirProgram, OwnershipProofs};
 use crate::decision::fields::for_each;
 use crate::program::{HirFunction, HirLambda};
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
@@ -99,12 +99,12 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         type_modules,
         stdlib_handle_teardowns,
         stdlib_opaque_returns,
+        stdlib_returned_arguments,
         reraises_captured_exception,
         stdlib_exception_classes,
         // The id allocator's high-water mark. Minting an id is not a decision,
         // and the node that carries it is hashed where it lands.
         node_ids: _,
-        may_throw,
         // Derived, and held in a map whose iteration order is not stable —
         // hashing it would make two encodings of one program differ.
         errors: _,
@@ -113,7 +113,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         unpredictable_branches,
         purity,
         termination,
-        tail_call_sites,
         nonneg_values,
         loop_guard_ranges,
         fn_return_bounds,
@@ -150,8 +149,12 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         analyses_run: _,
         owned_string_array_fields,
         thread_local_shared_classes,
-        sharing_witnesses,
+        ownership_proofs,
     } = program;
+    let OwnershipProofs {
+        sharing_witnesses,
+        field_payloads,
+    } = ownership_proofs;
 
     // Declarations. The type table carries the layout a class was written
     // with, and an instantiation appended by lowering is a change to it.
@@ -167,6 +170,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(type_modules, h);
     unordered(stdlib_handle_teardowns, h);
     unordered(stdlib_opaque_returns, h);
+    unordered(stdlib_returned_arguments, h);
     // A lowering fact that feeds `may_throw`, so it is hashed like one: a
     // verb's registration moves the seed set, and that moves every caller's
     // poll.
@@ -174,7 +178,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(stdlib_exception_classes, h);
 
     // Effects and purity.
-    unordered(may_throw, h);
     unordered(cold_functions, h);
     unordered(cold_if_arms, h);
     unordered(unpredictable_branches, h);
@@ -186,9 +189,17 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(owned_string_array_fields, h);
     unordered(thread_local_shared_classes, h);
     ordered(sharing_witnesses, h);
+    field_payloads.is_some().hash(h);
+    if let Some(FieldPayloadOwnership {
+        owned_strings,
+        shared_slots,
+    }) = field_payloads
+    {
+        unordered(owned_strings, h);
+        unordered(shared_slots, h);
+    }
 
     // The proof tables: what a guard was allowed to drop, and on what bound.
-    unordered(tail_call_sites, h);
     unordered(nonneg_values, h);
     unordered(loop_guard_ranges, h);
     unordered(fn_return_bounds, h);
@@ -262,12 +273,16 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         c_export,
         visibility,
         accessor,
+        receiver_retention,
+        result_alias,
+        unwind_owner,
+        failure_record,
+        call_convention,
         locals,
         next_local_id,
         nonneg_locals,
         span,
         fp_mode,
-        may_throw,
         returns_owned_string,
         returns_fresh_alloc,
         uses_arena,
@@ -295,9 +310,12 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         heat,
         inline_request,
         wait,
-        // Derived from the body and the classes, and ranked by a numbering that
-        // belongs to one compilation.
-        escapes: _,
+        writes_when_called,
+        trait_release_body,
+        return_pointer_claim,
+        // Ranked by a numbering that belongs to one compilation, so only the
+        // decision codegen reads off it is hashed: whether anything escapes.
+        escapes,
     } = function;
 
     debug_hash(id, h);
@@ -315,6 +333,11 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(c_export, h);
     debug_hash(visibility, h);
     debug_hash(accessor, h);
+    debug_hash(receiver_retention, h);
+    debug_hash(result_alias, h);
+    debug_hash(unwind_owner, h);
+    debug_hash(failure_record, h);
+    debug_hash(call_convention, h);
     // A local is where `slot_class`, the FFI-string ownership stamp and the
     // static element count land. `HirLocal` derives `Debug`, so a stamp added
     // to it reaches this line without anyone editing it.
@@ -323,7 +346,8 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     unordered(nonneg_locals, h);
     debug_hash(span, h);
     debug_hash(fp_mode, h);
-    debug_hash(may_throw, h);
+    let may_throw = !escapes.is_empty();
+    debug_hash(&may_throw, h);
     debug_hash(returns_owned_string, h);
     debug_hash(returns_fresh_alloc, h);
     debug_hash(uses_arena, h);
@@ -358,6 +382,10 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(heat, h);
     debug_hash(inline_request, h);
     debug_hash(wait, h);
+    // A `BTreeSet` of slots, so its rendering is in a stable order.
+    debug_hash(writes_when_called, h);
+    debug_hash(trait_release_body, h);
+    debug_hash(return_pointer_claim, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.
@@ -430,7 +458,8 @@ mod tests {
         HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
     use crate::{
-        BoundsCheckPolicy, FunctionId, HirTypeDef, IndexSignedness, InlineHint, LayoutRepr, TypeId,
+        BoundsCheckPolicy, FunctionId, HirTypeDef, IndexSignedness, InlineHint, LayoutRepr, PassId,
+        Reason, Stamped, TypeId,
     };
 
     fn sp() -> Span {
@@ -517,7 +546,11 @@ mod tests {
         moves("an index's bounds policy", |p| {
             if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
                 if let HirExprKind::Index(i) = &mut e.kind {
-                    i.check = BoundsCheckPolicy::Elided;
+                    i.set_check(Stamped::new(
+                        BoundsCheckPolicy::Elided,
+                        PassId::Range,
+                        Reason::StaticRangeBelowLength,
+                    ));
                 }
             }
         });
@@ -579,7 +612,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_may_throw_is_stamped() {
         moves("a function's may_throw", |p| {
-            p.functions[0].set_may_throw(true);
+            p.functions[0].set_escapes(crate::ErrorMask::unnamed());
         });
     }
 
@@ -728,10 +761,10 @@ mod tests {
         let mut a = program();
         let mut b = program();
         for n in [3u32, 1, 2, 9, 4] {
-            a.tail_call_sites.insert(HirNodeId::new(n));
+            a.cold_functions.insert(FunctionId::new(n));
         }
         for n in [9u32, 4, 2, 1, 3] {
-            b.tail_call_sites.insert(HirNodeId::new(n));
+            b.cold_functions.insert(FunctionId::new(n));
         }
         assert_eq!(
             fingerprint(&a),
@@ -746,8 +779,8 @@ mod tests {
     fn test_fingerprint_still_sees_the_contents_of_a_set() {
         let mut a = program();
         let mut b = program();
-        a.tail_call_sites.insert(HirNodeId::new(1));
-        b.tail_call_sites.insert(HirNodeId::new(2));
+        a.cold_functions.insert(FunctionId::new(1));
+        b.cold_functions.insert(FunctionId::new(2));
         assert_ne!(fingerprint(&a), fingerprint(&b));
     }
 

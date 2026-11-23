@@ -35,7 +35,9 @@ mod unwind_route;
 mod tests;
 
 // Surface read by the expression and statement dispatchers and `calls::lower_call`.
-pub(in crate::hir_codegen) use post_call_check::emit_polled_unwind_check;
+pub(in crate::hir_codegen) use post_call_check::{
+    emit_polled_unwind_check, emit_polled_unwind_check_abandoning,
+};
 pub(in crate::hir_codegen) use post_call_check::{emit_post_call_unwind_check, RaisedFailure};
 pub(in crate::hir_codegen) use throw::lower_throw;
 pub(in crate::hir_codegen) use try_catch::lower_try_catch;

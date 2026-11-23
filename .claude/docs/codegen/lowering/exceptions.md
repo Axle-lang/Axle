@@ -207,7 +207,8 @@ call it holds.
 
 ### The post-call check
 
-After each call to a fn whose `may_throw` is `true`, codegen emits one of two
+After each call to a fn whose error mask lets something out
+(`read::function::may_throw`, which asks `HirProgram::may_throw_for`), codegen emits one of two
 questions — never both:
 
 ```llvm
@@ -231,7 +232,7 @@ of one cleanup set share an arm only when they read it from the same place.
 
 Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the check for calls proven
-non-throwing → zero cost for the normal hot path. The set is built over every
+non-throwing → zero cost for the normal hot path. The mask is built over every
 call shape — a `Call`, the constructor an allocation runs, and the base
 constructor a `super(...)` statement runs — so the poll after `new Derived()`
 is present whenever any constructor up the chain can throw. The proof is a
@@ -256,9 +257,10 @@ poll for it. A fat (Axle) value may hold a closure that throws, and keeps it.
   call mark a whole caller chain as throwing.
 - The lowerer gates its merge-block poll on the same set.
 - The table is filled after `may_throw`'s position in the schedule, so
-  `may_throw` derives its own copy from `axle_hir_facts::call::trait_rows::build_table` — the
-  same pure builder, so the two cannot disagree about which bodies are
-  reachable.
+  `may_throw` derives its own copy through `axle_hir_facts::call::trait_rows::TraitRows` — the
+  same pure builder, coercion-box rows included, so the two cannot disagree
+  about which bodies are reachable. Every reader of a trait's targets (the
+  throw, suspension and reachability walks) takes that one value.
 
 An **indirect** call through a function value stays conservative: Axle has no
 points-to analysis over function values, and assuming non-throwing there would
@@ -368,6 +370,24 @@ Two more sites take the same path:
   `callee_may_throw`. A constructor cannot carry the failure in its return, so
   the runtime-slot probe is the question; the locals live at `new C(…)` are
   released when the ctor throws.
+
+  The edge also carries what the allocation owes of the block it obtained before
+  the call, `UnwindReplay::abandoned`, stamped by
+  `hir_analyses::abandoned_release` from the tier and the constructor's
+  `HirFunction::unwind_owner`: `HeapFree` on a heap site and `SharedRelease` on a
+  shared one whose constructor is `Allocation`, `Withheld` everywhere else.
+
+  When it names a release, `emit_polled_unwind_check_abandoning` runs it through
+  `AbandonedBlock::release`
+  (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`: `free`
+  for a heap block, the refcounted release for a shared one) on the arm ahead of
+  those locals. The object is not built, so no destructor runs, and the arm stays
+  out of the shared-arm cache, since the address is the site's own.
+
+  A constructor outside the set may have parked `self`, so its block is left. A
+  stack or arena allocation, and a constructor run over a parent's sub-object,
+  release nothing. The constructor's arguments are evaluated before the block is
+  obtained, so an argument that raises owes nothing.
 - **A `spawn`.** The lowerer (`concurrency/spawn.rs`) hands the node's own
   unwind edge into the same check, and the unwind pass counts a spawn alongside
   a throwing call: the task door and the `Thread::run` door raise

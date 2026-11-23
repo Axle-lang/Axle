@@ -71,7 +71,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             eval(ctx, env, &mut i.receiver, mode);
             let idx_iv = eval(ctx, env, &mut i.idx, mode);
             if mode.stamps() {
-                maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
+                if let Some(verdict) = maybe_elide(&i.receiver, idx_iv, i.len_source) {
+                    i.set_check(verdict);
+                }
             }
             ctx.cell_read(&i.receiver, self_ty_range)
         }
@@ -112,32 +114,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 
         HirExprKind::Cast(c) => {
             let v = eval(ctx, env, &mut c.expr, mode);
-            match c.kind {
-                // A widening keeps the integer value exactly.
-                CastKind::IntWidening => v,
-                // Past a checked narrowing the value is one the target holds (every
-                // other value took the trap). It is also still whatever the operand
-                // was — the meet of the two, not the target's window alone, or
-                // `narrowChecked<i8>(x)` on `x ∈ [0, 5]` would lose the non-negativity.
-                CastKind::CheckedIntNarrowing => match int_type_range(&c.to) {
-                    Some(window) => v.meet(window),
-                    None => v,
-                },
-                // A truncation keeps the value **iff** the operand's range already
-                // fits the narrower target — `(seed % 20000) as i32` stays
-                // `[0,19999]`; otherwise ⊤. The same premise is the witness codegen
-                // needs for `nsw`, so it is stamped here rather than re-derived.
-                CastKind::IntTruncation => {
-                    if mode.stamps() {
-                        carry::narrowing_fit(c, v, self_ty_range);
-                    }
-                    fit_or_top(v, self_ty_range)
-                }
-                // Every other cast (float, reinterpret, up/downcast, enum-to-int, …)
-                // can change the integer value, so it is unknown. `_` is the sound
-                // default: any cast kind added later reads as ⊤, never a wrong range.
-                _ => Interval::top(),
+            // The operand fitting the narrower target is also the witness codegen
+            // needs for `nsw`, so it is stamped here rather than re-derived.
+            if mode.stamps() && matches!(c.kind, CastKind::IntTruncation) {
+                carry::narrowing_fit(c, v, self_ty_range);
             }
+            transfers::int_cast(c, v)
         }
 
         HirExprKind::Assign(a) => {
@@ -257,13 +239,15 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 
         // The callee's summary, read only for a target naming one body and only
         // when it fits the call's own type: a result wider than the type could
-        // wrap on the way out.
+        // wrap on the way out. A call stamped as a signed `min` / `max` returns one
+        // of its two operands, so its range is the transfer over theirs.
         HirExprKind::Call(c) => {
             let int_args = carry::call_args(ctx, env, c, mode);
-            fit_or_top(
-                ctx.callees.return_range(&c.target, &int_args),
-                self_ty_range,
-            )
+            let value = match (c.effect.int_extremum(), int_args.as_slice()) {
+                (Some(extremum), [lhs, rhs]) => extremum.over(*lhs, *rhs),
+                _ => ctx.callees.return_range(&c.target, &int_args),
+            };
+            fit_or_top(value, self_ty_range)
         }
 
         // Containers: descend to reach nested index sites; value is ⊤.
@@ -414,8 +398,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary,
-        HirCallTarget, HirLenSource, HirNodeId, HirReturnBound, HirType, IndexSignedness, LocalId,
-        MethodId, ScalarSignedness, TypeId,
+        HirCallTarget, HirLenSource, HirNodeId, HirReturnBound, HirType, IndexSignedness,
+        IntExtremum, LocalId, MethodId, ScalarSignedness, Stamped, TypeId,
     };
 
     use axle_sema_kernel::interval;
@@ -522,7 +506,7 @@ mod tests {
                 )),
                 idx: Box::new(node_at(22, HirExprKind::Local(LocalId::new(1)))),
                 idx_signedness: IndexSignedness::Signed,
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 // The stamp lowering gives a static `i32[8]` receiver. The
                 // pass reads it, so a fixture without one would exercise a
                 // shape sema never produces.
@@ -534,7 +518,7 @@ mod tests {
         let HirExprKind::Index(i) = &e.kind else {
             unreachable!("the fixture expression is an index");
         };
-        i.check
+        i.check.value
     }
 
     /// An index narrowed to ⊥ must keep its bounds check: ⊥ is *vacuously*
@@ -665,6 +649,69 @@ mod tests {
         assert!(
             !ctx.nonneg.borrow().contains_key(&arg_id),
             "an unproven argument must not be recorded"
+        );
+    }
+
+    /// `extremum(local 0, local 1)` as a call stamped the way primitive-method
+    /// lowering stamps `a.min(b)`, or unstamped when `extremum` is `None`.
+    fn extremum_call(extremum: Option<IntExtremum>) -> HirExpr {
+        let mut effect = axle_hir::CallEffect::default();
+        effect.set_int_extremum(extremum);
+        node(HirExprKind::Call(axle_hir::HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: vec![
+                node_at(30, HirExprKind::Local(LocalId::new(0))),
+                node_at(31, HirExprKind::Local(LocalId::new(1))),
+            ],
+            callee_span: Span::dummy(),
+            effect,
+        }))
+    }
+
+    fn value_of_extremum(extremum: Option<IntExtremum>, lhs: Interval, rhs: Interval) -> Interval {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env.set(LocalId::new(0), lhs);
+        env.set(LocalId::new(1), rhs);
+        eval(
+            &ctx,
+            &mut env,
+            &mut extremum_call(extremum),
+            RangeMode::Measure,
+        )
+    }
+
+    #[test]
+    fn test_eval_min_call_is_bounded_by_the_smaller_upper_bound() {
+        // The clamp shape: an unbounded operand capped by a known one.
+        assert_eq!(
+            value_of_extremum(
+                Some(IntExtremum::Min),
+                Interval::range(0, interval::POS_INF),
+                Interval::range(0, 7)
+            ),
+            Interval::range(0, 7)
+        );
+    }
+
+    #[test]
+    fn test_eval_max_call_is_bounded_by_the_larger_lower_bound() {
+        assert_eq!(
+            value_of_extremum(
+                Some(IntExtremum::Max),
+                Interval::range(-9, 3),
+                Interval::constant(0)
+            ),
+            Interval::range(0, 3)
+        );
+    }
+
+    #[test]
+    fn test_eval_call_without_an_extremum_stamp_stays_top() {
+        assert_eq!(
+            value_of_extremum(None, Interval::range(0, 3), Interval::range(0, 7)),
+            Interval::top(),
+            "a call that is not stamped as min or max is read through its summary only"
         );
     }
 

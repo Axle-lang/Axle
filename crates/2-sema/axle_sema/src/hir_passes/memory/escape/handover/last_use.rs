@@ -31,19 +31,24 @@
 //! handed to any launch whatever the answer, so a refusal here leaks, and an
 //! acceptance makes the worker its one releaser.
 //!
+//! A launch argument that reads a field of such a local (`spawn work(j.ds)`)
+//! names storage the local owns, so the same positional rules decide whether the
+//! task takes the whole object ([`Handed::rooted`]). It is asked only of a local
+//! bound to an allocation that escaped: the frame files no release for it, so
+//! the task becomes the one releaser and no second release can exist.
+//!
 //! Entry: the body as lowered, before `drop_insertion`. Exit: argument
 //! positions only.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt,
-    HirStmtKind, HirType, LocalId, ParamId,
+    ArgHandover, HandedRelease, HirBlock, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
+    HirType, LocalId, ParamId,
 };
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-
+use super::appearances::{last_use_at, sole_appearance_at};
+use super::binding::{Binding, BlockScope};
 use super::fate::FateTables;
 
 /// What one function contributes to the question.
@@ -53,75 +58,15 @@ pub(super) struct FunctionFacts<'a> {
     pub(super) local_tys: HashMap<LocalId, HirType>,
     /// The locals declared from storage this frame obtained and never rebound.
     pub(super) obtained: HashSet<LocalId>,
+    /// The locals bound to a bare heap allocation whose release belongs to
+    /// whoever it escaped to, never rebound: `drop_insertion` files no
+    /// scope-exit release for these, so a worker that takes one is its only
+    /// releaser.
+    pub(super) escaped_allocs: HashSet<LocalId>,
     /// The `own` parameters whose only appearance in the body is a launch
     /// argument, with their declared types: the frame owns each from its entry
     /// and nothing else in the body can read it, write it or capture it.
     pub(super) owned_params: HashMap<ParamId, HirType>,
-}
-
-/// What a launch argument names: a local, or an `own` parameter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Binding {
-    Local(LocalId),
-    Param(ParamId),
-}
-
-impl Binding {
-    /// The binding `expr` reads, when it reads one.
-    fn read_by(expr: &HirExpr) -> Option<Self> {
-        match expr.kind {
-            HirExprKind::Local(local) => Some(Self::Local(local)),
-            HirExprKind::Param(param) => Some(Self::Param(param)),
-            _ => None,
-        }
-    }
-
-    fn is_read_by(self, expr: &HirExpr) -> bool {
-        Self::read_by(expr) == Some(self)
-    }
-
-    fn is_written_by(self, lvalue: &HirLValue) -> bool {
-        match (self, lvalue) {
-            (Self::Local(local), HirLValue::Local(written)) => local == *written,
-            (Self::Param(param), HirLValue::Param(written)) => param == *written,
-            (Self::Local(_) | Self::Param(_), _) => false,
-        }
-    }
-
-    fn is_captured_from(self, source: &CaptureSource) -> bool {
-        match (self, source) {
-            (Self::Local(local), CaptureSource::Local(captured)) => local == *captured,
-            (Self::Param(param), CaptureSource::Param(captured)) => param == *captured,
-            (Self::Local(_) | Self::Param(_), _) => false,
-        }
-    }
-}
-
-/// Whether the block a launch sits in runs at most once per call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BlockScope {
-    /// No enclosing loop: the launch runs once, or not at all.
-    Once,
-    /// Inside a loop or a deferred statement: the launch may run again.
-    Repeating,
-}
-
-impl BlockScope {
-    /// The scope of the blocks nested in `stmt`, itself in `self`.
-    pub(super) fn within(self, stmt: &HirStmt) -> Self {
-        match (self, &stmt.kind) {
-            (Self::Repeating, _) => Self::Repeating,
-            (
-                Self::Once,
-                HirStmtKind::While(_)
-                | HirStmtKind::DoWhile(_)
-                | HirStmtKind::ForLoop(_)
-                | HirStmtKind::ForOf(_)
-                | HirStmtKind::Defer(_),
-            ) => Self::Repeating,
-            (Self::Once, _) => Self::Once,
-        }
-    }
 }
 
 /// The launch statement `stmt` is wholly made of, when it is one.
@@ -167,21 +112,49 @@ pub(super) fn top_launch_mut(stmt: &mut HirStmt) -> Option<&mut HirSpawn> {
     }
 }
 
-/// The argument positions of the launch at `block.stmts[k]` whose local this
-/// frame hands to the task, per the rules in the module header.
-pub(super) fn handed_positions(
+/// What the frame gives the task at one launch statement.
+#[derive(Debug, Default)]
+pub(super) struct Handed {
+    /// The argument positions that name a local the task takes over.
+    pub(super) named: Vec<usize>,
+    /// The argument positions that read a field of an object the task takes
+    /// over, with the release that object is owed.
+    pub(super) rooted: Vec<RootedArgument>,
+}
+
+/// An argument reading a field of an object the task takes over whole.
+#[derive(Debug)]
+pub(super) struct RootedArgument {
+    /// The argument's position.
+    pub(super) index: usize,
+    /// The local the chain of field reads starts from.
+    pub(super) root: LocalId,
+    /// The release that object is owed.
+    pub(super) release: HandedRelease,
+}
+
+impl Handed {
+    /// `true` when the launch hands the task nothing beyond its baseline.
+    pub(super) fn is_empty(&self) -> bool {
+        self.named.is_empty() && self.rooted.is_empty()
+    }
+}
+
+/// What the launch at `block.stmts[k]` hands to the task, per the rules in the
+/// module header.
+pub(super) fn handed_at(
     block: &HirBlock,
     k: usize,
     scope: BlockScope,
     cx: &FunctionFacts<'_>,
-) -> Vec<usize> {
+) -> Handed {
     let Some(stmt) = block.stmts.get(k) else {
-        return Vec::new();
+        return Handed::default();
     };
     let Some(spawn) = top_launch(stmt) else {
-        return Vec::new();
+        return Handed::default();
     };
-    spawn
+    let named = spawn
         .launch_args()
         .iter()
         .enumerate()
@@ -191,7 +164,67 @@ pub(super) fn handed_positions(
                 && last_use_at(block, k, binding, scope, cx.tables.ownership)
         })
         .map(|(index, _)| index)
-        .collect()
+        .collect();
+    let rooted = spawn
+        .launch_args()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, arg)| {
+            let (root, release) = rooted_release(cx, spawn, index, arg)?;
+            sole_appearance_at(block, k, root, cx.tables.ownership).then_some(RootedArgument {
+                index,
+                root,
+                release,
+            })
+        })
+        .collect();
+    Handed { named, rooted }
+}
+
+/// The root local of the object `arg` reads a field of and the release that
+/// object is owed, when the task may take it whole.
+///
+/// The object is the root of a chain of field reads, and everything between it
+/// and the argument is owned by the one before: the root's release then takes
+/// the storage the argument points into. The root is a local bound to an
+/// allocation that escaped, the target neither keeps the argument nor may hand
+/// back a value naming it, and the argument is one the task would otherwise
+/// only borrow. Each refusal leaves the object unreleased, as before the
+/// launch existed.
+fn rooted_release(
+    cx: &FunctionFacts<'_>,
+    spawn: &HirSpawn,
+    index: usize,
+    arg: &HirExpr,
+) -> Option<(LocalId, HandedRelease)> {
+    let chain = arg.field_chain()?;
+    let root = chain.root.peel_to_local()?;
+    if !cx.escaped_allocs.contains(&root) {
+        return None;
+    }
+    let every_holder_is_owned = chain.holders.iter().all(|holder| {
+        holder.ty.sole_owned_class_id().is_some_and(|class| {
+            cx.tables.classes.contains(&class) || cx.tables.structs.contains(&class)
+        })
+    });
+    if !every_holder_is_owned {
+        return None;
+    }
+    let baseline = cx.tables.baseline(&spawn.call, index, arg, &cx.local_tys);
+    if baseline != ArgHandover::Lent
+        || cx.tables.callee_keeps(&spawn.call, index)
+        || cx.tables.results.result_may_borrow_arguments(&spawn.call)
+    {
+        return None;
+    }
+    match cx.tables.release_of(cx.local_tys.get(&root)?)? {
+        release @ HandedRelease::Object(_) => Some((root, release)),
+        HandedRelease::String
+        | HandedRelease::Array(_)
+        | HandedRelease::Struct(_)
+        | HandedRelease::Handle(_)
+        | HandedRelease::Trait(_) => None,
+    }
 }
 
 /// The facts about `binding` alone: this frame obtained it (or owns it as a
@@ -216,202 +249,5 @@ fn handable(cx: &FunctionFacts<'_>, spawn: &HirSpawn, index: usize, binding: Bin
     }
     cx.tables.release_of(ty).is_some()
         && !cx.tables.callee_keeps(&spawn.call, index)
-        && !cx.tables.result_may_borrow_arguments(&spawn.call)
-}
-
-/// `true` when the launch at statement `k` of `block` is the last use of
-/// `binding`: a local by the positional rules above, a parameter by having no
-/// other appearance at all ([`FunctionFacts::owned_params`]) outside a loop.
-fn last_use_at(
-    block: &HirBlock,
-    k: usize,
-    binding: Binding,
-    scope: BlockScope,
-    ownership: &OwnershipFacts,
-) -> bool {
-    match binding {
-        Binding::Local(local) => local_last_use_at(block, k, local, ownership),
-        Binding::Param(_) => scope == BlockScope::Once,
-    }
-}
-
-/// `true` when statement `k` of `block` is the last statement naming `local`,
-/// names it once, and every appearance since its declaration in this block
-/// only borrows it.
-fn local_last_use_at(
-    block: &HirBlock,
-    k: usize,
-    local: LocalId,
-    ownership: &OwnershipFacts,
-) -> bool {
-    let binding = Binding::Local(local);
-    let earlier = block.stmts.get(..k).unwrap_or_default();
-    let Some(decl) = earlier.iter().position(|s| declares(s, local)) else {
-        return false;
-    };
-    let Some(launch) = block.stmts.get(k) else {
-        return false;
-    };
-    if appearances(launch, binding) != 1 {
-        return false;
-    }
-    let later = block.stmts.get(k + 1..).unwrap_or_default();
-    if later.iter().any(|s| appearances(s, binding) > 0) {
-        return false;
-    }
-    if block
-        .result
-        .as_deref()
-        .is_some_and(|tail| expr_appearances(tail, binding) > 0)
-    {
-        return false;
-    }
-    let between = block.stmts.get(decl + 1..k).unwrap_or_default();
-    between.iter().all(|s| only_borrows(s, local, ownership))
-}
-
-fn declares(stmt: &HirStmt, local: LocalId) -> bool {
-    matches!(&stmt.kind, HirStmtKind::VariableDecl(d) if d.local == local)
-}
-
-/// How many times `stmt` names `binding`, as a value, a write target or a
-/// closure capture.
-fn appearances(stmt: &HirStmt, binding: Binding) -> usize {
-    let mut count = Count { binding, seen: 0 };
-    count.visit_stmt(stmt);
-    count.seen
-}
-
-/// How many times `body` names the parameter `param`, in any block.
-pub(super) fn param_appearances(body: &HirBlock, param: ParamId) -> usize {
-    let mut count = Count {
-        binding: Binding::Param(param),
-        seen: 0,
-    };
-    count.visit_block(body);
-    count.seen
-}
-
-fn expr_appearances(expr: &HirExpr, binding: Binding) -> usize {
-    let mut count = Count { binding, seen: 0 };
-    count.visit_expr(expr);
-    count.seen
-}
-
-struct Count {
-    binding: Binding,
-    seen: usize,
-}
-
-impl HirVisit for Count {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.binding.is_read_by(expr) {
-            self.seen += 1;
-        }
-        walk_hir_expr(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if self.binding.is_written_by(lvalue) {
-            self.seen += 1;
-        }
-        walk_hir_lvalue(self, lvalue);
-    }
-
-    fn visit_capture_source(&mut self, source: &CaptureSource) {
-        if self.binding.is_captured_from(source) {
-            self.seen += 1;
-        }
-    }
-}
-
-/// `true` when every appearance of `local` in `stmt` ends with the expression
-/// it sits in.
-fn only_borrows(stmt: &HirStmt, local: LocalId, ownership: &OwnershipFacts) -> bool {
-    let mut probe = Exposure {
-        local,
-        ownership,
-        outliving: 0,
-        exposed: false,
-    };
-    probe.visit_stmt(stmt);
-    !probe.exposed
-}
-
-/// Looks for an appearance of one local whose effect may outlive its
-/// statement.
-struct Exposure<'a> {
-    local: LocalId,
-    ownership: &'a OwnershipFacts,
-    /// Depth inside code that runs later than where it is written: a deferred
-    /// body, a launch, a closure, an async block. Any appearance there counts.
-    outliving: u32,
-    exposed: bool,
-}
-
-impl Exposure<'_> {
-    fn outlived(&mut self, walk: impl FnOnce(&mut Self)) {
-        self.outliving += 1;
-        walk(self);
-        self.outliving -= 1;
-    }
-}
-
-impl HirVisit for Exposure<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::Defer(_)) {
-            self.outlived(|v| walk_hir_stmt(v, stmt));
-            return;
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.outliving > 0 {
-            self.exposed |= expr.is_local(self.local);
-            walk_hir_expr(self, expr);
-            return;
-        }
-        match &expr.kind {
-            HirExprKind::Local(id) if *id == self.local => self.exposed = true,
-            HirExprKind::Index(i) if i.receiver.is_local(self.local) => self.visit_expr(&i.idx),
-            HirExprKind::ArrayLen(l) if l.receiver.is_local(self.local) => {}
-            HirExprKind::Field(f) | HirExprKind::SafeField(f)
-                if f.receiver.is_local(self.local) => {}
-            HirExprKind::Call(call) => {
-                if let HirCallTarget::Indirect(callee) = &call.target {
-                    self.visit_expr(callee);
-                }
-                for (i, arg) in call.args.iter().enumerate() {
-                    let borrowed = arg.is_local(self.local)
-                        && !self.ownership.retains_arg_async(&call.target, i);
-                    if !borrowed {
-                        self.visit_expr(arg);
-                    }
-                }
-            }
-            HirExprKind::Spawn(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Lambda(_) => self.outlived(|v| walk_hir_expr(v, expr)),
-            _ => walk_hir_expr(self, expr),
-        }
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        match lvalue {
-            HirLValue::Local(id) if *id == self.local => self.exposed = true,
-            HirLValue::Index { receiver, idx, .. } if receiver.is_local(self.local) => {
-                self.visit_expr(idx);
-            }
-            HirLValue::Field { receiver, .. } if receiver.is_local(self.local) => {}
-            _ => walk_hir_lvalue(self, lvalue),
-        }
-    }
-
-    fn visit_capture_source(&mut self, source: &CaptureSource) {
-        if matches!(source, CaptureSource::Local(id) if *id == self.local) {
-            self.exposed = true;
-        }
-    }
+        && !cx.tables.results.result_may_borrow_arguments(&spawn.call)
 }

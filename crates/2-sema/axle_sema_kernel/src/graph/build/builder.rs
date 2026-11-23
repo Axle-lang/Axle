@@ -10,6 +10,25 @@ use super::shape::{BranchArms, LoopHandle, LoopIds, LoopOpening, LoopPlan, Shape
 use crate::error::KernelError;
 use crate::graph::structured::{LoopFrame, StructuredCfg};
 
+/// Whether a body's fallthrough was recorded as its exits. A refusal names a
+/// node the builder never minted, so the walk that produced it went wrong and a
+/// graph missing an exit proves nothing.
+#[must_use]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ExitRecording {
+    /// Every node of the tail is now an exit.
+    Recorded,
+    /// The tail named a node the builder never minted; nothing was recorded.
+    Refused,
+}
+
+impl ExitRecording {
+    /// `true` for [`ExitRecording::Refused`].
+    pub fn is_refused(self) -> bool {
+        self == ExitRecording::Refused
+    }
+}
+
 /// The driven builder. `N` is the caller's per-node payload.
 pub struct StructuredBuilder<N> {
     cfg: StructuredCfg<N>,
@@ -54,11 +73,12 @@ impl<N> StructuredBuilder<N> {
     /// being absorbed.
     fn mint(&mut self, payload: N, from: &Frontier) -> Result<usize, KernelError> {
         let id = self.cfg.push(payload, from.nodes())?;
-        // A live frontier naming no node is the body's entry: control arrives
-        // from outside the graph. It is recorded now because a latch wired later
-        // would give this node a predecessor, after which the adjacency alone
-        // cannot tell it from an ordinary merge.
-        if from.nodes().is_empty() {
+        // A frontier carrying the entry arrival means control reaches this node
+        // from outside the graph, alone or merged with other nodes. It is
+        // recorded now because a latch wired later would give this node a
+        // predecessor, after which the adjacency alone cannot tell it from an
+        // ordinary merge.
+        if from.arrives_from_entry() {
             self.seeds.push(id);
         }
         Ok(id)
@@ -231,24 +251,32 @@ impl<N> StructuredBuilder<N> {
             header: ids.header,
             exit_join: ids.exit_join,
         };
-        // Read before popping: a refusal must leave the frame in place, or a
-        // forged handle would remove a loop it never opened.
+        // Every check precedes the pop: a refusal must leave the frame in place,
+        // or a forged handle (or a tail naming no node) would remove a loop it
+        // never closed.
         if self.cfg.innermost_loop() != Some(expected) {
             return Err(KernelError::LoopFrameMismatch {
                 expected_depth: handle.depth,
                 actual_depth,
             });
         }
-        let _ = self.cfg.close_frame();
         self.cfg.close_loop(ids.header, body_tail.nodes())?;
+        self.cfg.close_frame();
         Ok(Frontier::at(ids.exit_join))
     }
 
     /// Record every node of `frontier` as a terminating node — the body's
     /// fallthrough tail. Terminators wired through [`Shape::Terminator`] record
     /// themselves.
-    pub fn record_exits(&mut self, frontier: &Frontier) {
-        self.cfg.record_exits(frontier.nodes());
+    ///
+    /// [`ExitRecording::Refused`] when the frontier names a node this builder
+    /// never minted; no exit is recorded then, and the walk that produced the
+    /// frontier went wrong.
+    pub fn record_exits(&mut self, frontier: &Frontier) -> ExitRecording {
+        match self.cfg.record_exits(frontier.nodes()) {
+            Ok(()) => ExitRecording::Recorded,
+            Err(_) => ExitRecording::Refused,
+        }
     }
 
     /// Finish, yielding the graph the engines downstream consume.

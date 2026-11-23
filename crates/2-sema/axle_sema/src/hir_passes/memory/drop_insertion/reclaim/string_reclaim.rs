@@ -8,27 +8,33 @@
 //!
 //! The local taken over is the one shape where every value it holds is
 //! provably its own — the predicate `hir_analyses::memory::string_accumulator` states
-//! once, for this pass and for `returns_owned_string`. Each store snapshots
-//! the old pointer, runs, and frees the snapshot: the new value is computed
-//! first, so `s = s + s` reads the old buffer before it goes. The final value
-//! is released at scope exit like any owning binding, and a `return` of the
+//! once, for this pass and for `returns_owned_string`. What a store displaces
+//! is released where every local store is decided,
+//! `Walker::reclaim_reassigned_local`, which reads this set as its proof of
+//! sole ownership and files the store's verdict. The final value is filed
+//! through the release door as this body's acquisition and released at scope
+//! exit like any owning binding, and a `return` of the
 //! local skips it, as for any binding the exit value reads — the caller
 //! releases it, `returns_owned_string` having counted the returned
 //! accumulator as an owning producer. A literal is tagged static and its free
 //! is a no-op, which is what lets the first store release the initial value
 //! whatever it was.
 //!
+//! A `string | null` local is taken over by the same predicate, with `null` as
+//! its own value: the snapshot and its release keep the local's nullable type,
+//! and the string door skips a null, so the store that displaces the initial
+//! `null` releases nothing.
+//!
 //! Entry: the author's body, before any cleanup is inserted. Exit: every
-//! accumulator store is followed by the release of what it superseded, and
-//! every accumulator declaration walked by the block rewrite is registered for
-//! its scope-exit release.
+//! accumulator declaration walked by the block rewrite is registered for its
+//! scope-exit release, and a returned copy out of one is bound ahead of the
+//! exit releases.
 
 use std::collections::HashSet;
 use std::mem;
 
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId,
-    NodeBuilder,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId, NodeBuilder,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
@@ -36,6 +42,7 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use crate::hir_analyses::memory::string_accumulator::{
     accumulator_locals, call_only_reads, StringCallees,
 };
+use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -72,6 +79,14 @@ impl StringAccumulators {
     pub(in super::super) fn of(f: &HirFunction, callees: CalleeFacts<'_>) -> Self {
         Self {
             ids: accumulator_locals(f, &callees),
+        }
+    }
+
+    /// A set naming `locals`, for a fixture that seeds the walker by hand.
+    #[cfg(test)]
+    pub(in super::super) fn of_locals(locals: impl IntoIterator<Item = LocalId>) -> Self {
+        Self {
+            ids: locals.into_iter().collect(),
         }
     }
 
@@ -115,12 +130,6 @@ impl Walker<'_> {
             self.after_declaration(local);
             return;
         }
-        if let HirStmtKind::Expression(expr) = &stmt.kind {
-            if let Some(local) = self.string_accumulators.store_target(expr) {
-                self.release_superseded(local, stmt, out);
-                return;
-            }
-        }
         self.bind_returned_copy(&mut stmt, out);
         self.handle_stmt(stmt, out);
     }
@@ -130,23 +139,14 @@ impl Walker<'_> {
     /// the bytes, so a value computed from it reaches none of them.
     fn after_declaration(&mut self, local: LocalId) {
         if self.string_accumulators.contains(local) {
-            self.register_cleanup(local);
+            // Every value the accumulator holds is its own, the predicate's
+            // proof, so its final one is this body's acquisition.
+            self.file_release_acquired(local, ReleasePlan::ByType);
             return;
         }
         let accumulators = &self.string_accumulators;
         self.borrow_aliases
             .withdraw(&local, |source| accumulators.contains(*source));
-    }
-
-    /// `s = v;` → `let old = s; s = v; drop old;`.
-    fn release_superseded(&mut self, local: LocalId, store: HirStmt, out: &mut Vec<HirStmt>) {
-        let span = store.span;
-        let held = self.build_expr(span, HirType::String, HirExprKind::Local(local));
-        let (superseded, snapshot) = self.hoist_into_temp(held, span);
-        out.push(snapshot);
-        self.handle_stmt(store, out);
-        let released = self.build_expr(span, HirType::String, HirExprKind::Local(superseded));
-        out.push(HirStmt::new(HirStmtKind::StringFree(released), span));
     }
 
     /// Bind a returned value that copies out of an accumulator before the
@@ -174,7 +174,7 @@ impl Walker<'_> {
         let hole = self.build_expr(span, ty.clone(), HirExprKind::Error);
         let computed = mem::replace(value, hole);
         self.stamp_throwing_calls(&computed, span);
-        let mut kept = self.exit_retention.locals_kept_by(&computed);
+        let mut kept = self.tables.exit_retention.locals_kept_by(&computed);
         kept.retain(|local| !self.string_accumulators.contains(*local));
         let (tmp, decl) = self.hoist_into_temp(computed, span);
         self.borrow_aliases.record(tmp, kept);
@@ -238,6 +238,57 @@ fn main() : i32 {
         assert!(
             string_frees(function(&program, "grow")) >= 1,
             "the store must release the value it supersedes"
+        );
+    }
+
+    const MINE_PRELUDE: &str = "exception Mine {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+fn throwBuilt(i : i64) : void ! Mine {
+    throw Mine(\"bad \" + i.toString());
+}
+";
+
+    /// A `string | null` declared outside a `try` and assigned the handler's
+    /// message owns the copy the handler makes: the store releases what it
+    /// displaces, and every exit releases the final value. Without it the copy
+    /// has no release at all.
+    #[test]
+    fn test_string_accumulator_nullable_kept_from_a_handler_is_released() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{MINE_PRELUDE}fn main() : i32 {{
+    let mut kept : string | null = null;
+    try {{ throwBuilt(1); }} catch e : Mine {{ kept = e.message; }}
+    if (kept == null) {{ return 1; }}
+    return 0;
+}}
+"
+        ));
+        assert!(
+            string_frees(function(&program, "main")) >= 2,
+            "the nullable must release the value its store displaces and its final value"
+        );
+    }
+
+    /// A nullable read through `??` yields a view of the buffer, so the local
+    /// is not taken over — the leak it had, never a release of storage the view
+    /// still names.
+    #[test]
+    fn test_string_accumulator_nullable_read_through_coalesce_is_not_taken_over() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{MINE_PRELUDE}fn main() : i32 {{
+    let mut kept : string | null = null;
+    try {{ throwBuilt(1); }} catch e : Mine {{ kept = e.message; }}
+    let got : string = kept ?? \"\";
+    return got.length - 5;
+}}
+"
+        ));
+        assert_eq!(
+            string_frees(function(&program, "main")),
+            0,
+            "a nullable whose value is viewed through `??` must not be released"
         );
     }
 

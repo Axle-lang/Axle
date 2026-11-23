@@ -49,7 +49,7 @@ HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::ma
 
 When sema's [`hir_passes::memory::unzeroed_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop — a `for-of` over `0..N` or a counted `while (i < N) { …; i++ }` whose counter starts at `0` — it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — removing a write of the whole buffer's bytes (element count × element size), which on a large array dwarfs the allocation bookkeeping.
 
-The matching is intentionally narrow: top-level `local[idx] = expr` inside the canonical `for (idx of 0..N)` head, no aliasing of `local`, no nested conditional store. One false positive would expose uninitialised memory.
+The matching is intentionally narrow: top-level `local[idx] = expr` inside the canonical `for (idx of 0..N)` head, no aliasing of `local`, no nested conditional store, and a stored value whose calls are all direct calls to functions that cannot raise or suspend. One false positive would expose uninitialised memory.
 
 The same pass reaches `let arr = new T[n];` over a plain scalar, with a count that is a literal or a local or parameter nothing writes before the loop: it stamps `DataInit::Unzeroed` on the `NewArray`, and the clearing pass disappears (see [`dynamic-arrays.md`](dynamic-arrays.md#skipping-the-clearing-pass)).
 
@@ -69,14 +69,14 @@ A heap array carries three guards, and they answer three different questions. Th
 
 The third is unconditional because there is no fact to stamp: a machine can refuse any request. It is emitted once per **emitter**, in front of the three allocator tiers rather than inside them — `new T[n]` guards in `mem::new_array`, `T[N](v)` in `aggregates::array::alloc` (`try_calloc_buffer`). Both message with `ARRAY_ALLOC_OUT_OF_MEMORY_MSG` and exit 1, which is what separates it at an abort site from the two above: those name a request the program should never have made, this one a request the machine could not honour.
 
-Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `ArrayCountCheck::RequireNonNegative` conservatively; `array_count_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard). It is write-monotone — it only ever writes `None` — so an un-run pass leaves every guard standing. A non-negative literal (including `0`) carries `None` from the start.
+Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `ArrayCountCheck::RequireNonNegative` conservatively; `array_count_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard); it does the same for the headered `T[n](v)`, both allocations holding the one `count_proof`, so codegen decides neither guard. It is write-monotone — it only ever writes `None` — so an un-run pass leaves every guard standing. A non-negative literal (including `0`) carries `None` from the start.
 
 The overflow guard is never elided on the strength of non-negativity: non-negativity is what makes the product's *unsigned* reading meaningful, not what bounds it. What discharges it is stated by `CountBound` (`hir_codegen::mem::array_size`), one variant per reason a caller has for knowing the total fits:
 
 | `CountBound` | Held by | Discharges the trap when |
 |---|---|---|
 | `Unproven` | any count nothing was proven about, and every un-run analysis | never — the cost of not knowing is two intrinsics and a branch |
-| `Ceiling(hi)` | `new_array`, from `read::program::proven_count_ceiling` (the interval `range` recorded for the count node) | `hi x sizeof(elem) + header` fits, decided by the same `checked_mul` / `checked_add` on the same element size the request is built from, and only when that size is statically known to the HIR |
+| `AtMost(hi)` | `new_array`, from the `CountCeiling` that `array_count_check_downgrade` stamped on the allocation from the interval `range` recorded for the count node (a node-id-keyed table is never read by codegen) | `hi x sizeof(elem) + header` fits, decided by the same `checked_mul` / `checked_add` on the same element size the request is built from, and only when that size is statically known to the HIR |
 | `HeaderRoundTrip` | the teardown (`array_free::free_dynamic_array_buffer`), whose count is a capacity read back out of a live header | always — the header holds that capacity because an allocation put it there, and that allocation computed this same total through this same function and trapped rather than wrap |
 
 A constant count folds through `checked_mul` / `checked_add` ahead of all three: LLVM rejects `mul` / `add` constant *expressions* in bitcode, so a const-count allocation must not emit one.
@@ -126,7 +126,7 @@ rather than aborting, so `AxleString::build` can raise `IllegalStateException`.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Dynamic `T[]` binding or field released by a per-value tier | The release recovers the size from the header and asks the mapping registry at run time. No static stamp can say which allocator served the buffer. | Kept as is. A per-value tier would need the registry consulted at every store. |
-| Overflow trap on a dynamic count with no proven ceiling | Kept. The checked arithmetic costs two intrinsics and a branch. | A `range` ceiling recorded for the count node, which `CountBound::Ceiling` then reads. |
+| Overflow trap on a dynamic count with no proven ceiling | Kept. The checked arithmetic costs two intrinsics and a branch. | A `range` ceiling recorded for the count node, which `CountBound::AtMost` then reads. |
 | Heap class with a user `drop()` that forgets a field | The explicit body owns its class's fields, and nothing auto-frees a field it skips. | A lint or a synthesised field release that runs beside the explicit body. |
 
 ## Uncabled / Unwired

@@ -96,4 +96,60 @@ impl HirProgram {
         chain.complete()?;
         Some(chain.beyond_start().to_vec())
     }
+
+    /// Whether one object may be held as an `a` by one name and as a `b` by
+    /// another: the two are one class, or one descends from the other.
+    ///
+    /// A field store typed against `a` reaches the slot at the same flattened
+    /// index in every object a `b` name may hold only then, since a subclass
+    /// lays out its bases' fields first. Two unrelated classes share no
+    /// object, so a store into one leaves every field of the other alone.
+    ///
+    /// | `a`, `b` | One object? |
+    /// |---|---|
+    /// | the same type | yes |
+    /// | two classes or exceptions | when one is the other's ancestor |
+    /// | a struct or an enum, and any other type, a trait included | no: a value is copied, into a trait-typed name too, never shared with another type's storage |
+    /// | a trait, an alias, or an id this program does not hold, and a class | yes: a trait-typed name may hold any implementer, whatever its bases |
+    ///
+    /// A base chain the walk cut short proves nothing about the levels it
+    /// missed, and answers yes.
+    pub fn may_be_one_object(&self, a: TypeId, b: TypeId) -> bool {
+        if a == b {
+            return true;
+        }
+        match (self.storage_of(a), self.storage_of(b)) {
+            (TypeStorage::Object, TypeStorage::Object) => {
+                match (self.all_ancestors(a), self.all_ancestors(b)) {
+                    (Some(above_a), Some(above_b)) => above_a.contains(&b) || above_b.contains(&a),
+                    (None, _) | (_, None) => true,
+                }
+            }
+            (TypeStorage::Value, _) | (_, TypeStorage::Value) => false,
+            (TypeStorage::Undecided, _) | (_, TypeStorage::Undecided) => true,
+        }
+    }
+
+    /// How the instances of `id` are stored, for [`Self::may_be_one_object`].
+    fn storage_of(&self, id: TypeId) -> TypeStorage {
+        let Some((_, def)) = self.types.get(id.0 as usize) else {
+            return TypeStorage::Undecided;
+        };
+        match def {
+            HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } => TypeStorage::Object,
+            HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. } => TypeStorage::Value,
+            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => TypeStorage::Undecided,
+        }
+    }
+}
+
+/// How the instances of a type are stored.
+#[derive(Clone, Copy)]
+enum TypeStorage {
+    /// An object reached by reference, laid out after its bases' fields.
+    Object,
+    /// A value copied into its holder: no other type's name reaches it.
+    Value,
+    /// A trait or an alias: which storage it names depends on the value.
+    Undecided,
 }

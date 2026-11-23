@@ -1,8 +1,8 @@
 //! The functions the compiler emits calls to, and the allocation accounting the
 //! `--alloc-stats` shims feed into the same tree.
 //!
-//! Entry: [`__axle_prof_enter`], [`__axle_prof_exit`] and [`__axle_prof_catch`]
-//! from generated code, [`note_alloc`] / [`Charged::release`] from the allocation
+//! Entry: [`enter`], [`exit`] and [`catch`] from the hooks generated code calls
+//! (`crate::profile_entry`), [`note_alloc`] / [`Charged::release`] from the allocation
 //! shims. Exit: the calling thread's tree is updated under its own lock and
 //! nothing else.
 
@@ -22,13 +22,9 @@ use crate::sync::Mutex;
 /// frame. A plain pop would leave the stack one deeper for the rest of the
 /// program, and every path recorded after it would be wrong.
 ///
-/// # Safety
-///
-/// Called by generated code with an `fn_id` the compiler minted. Nothing is
-/// dereferenced, so a wrong id costs a wrong name in the report and nothing
-/// else.
-#[no_mangle]
-pub extern "C" fn __axle_prof_enter(fn_id: i64) -> i64 {
+/// `fn_id` is one the compiler minted. Nothing is dereferenced, so a wrong id
+/// costs a wrong name in the report and nothing else.
+pub(crate) fn enter(fn_id: i64) -> i64 {
     interrupt::arm_once();
     with_tree(|tree| {
         let mut tree = tree.lock();
@@ -47,8 +43,7 @@ pub extern "C" fn __axle_prof_enter(fn_id: i64) -> i64 {
 }
 
 /// Leave a function, unwinding the shadow stack to `depth`.
-#[no_mangle]
-pub extern "C" fn __axle_prof_exit(depth: i64) {
+pub(crate) fn exit(depth: i64) {
     with_tree(|tree| {
         let mut tree = tree.lock();
         let depth = depth.max(0) as usize;
@@ -64,8 +59,7 @@ pub extern "C" fn __axle_prof_exit(depth: i64) {
 ///
 /// The abandoned frames are popped, not discarded, so the time the thrower spent
 /// is still credited to it and to its callers up to the catching function.
-#[no_mangle]
-pub extern "C" fn __axle_prof_catch(depth: i64) {
+pub(crate) fn catch(depth: i64) {
     with_tree(|tree| {
         let mut tree = tree.lock();
         let own_frame_top = (depth.max(0) as usize).saturating_add(1);

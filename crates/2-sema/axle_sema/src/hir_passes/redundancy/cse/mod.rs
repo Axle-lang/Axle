@@ -361,7 +361,7 @@ mod tests {
     use axle_hir::{
         builtins, AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CallEffect, CmpOp,
         HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIfStmt, HirIndexExpr,
-        HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness, ScalarSignedness,
+        HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness, ScalarSignedness, Stamped,
     };
 
     use super::*;
@@ -436,7 +436,7 @@ mod tests {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),

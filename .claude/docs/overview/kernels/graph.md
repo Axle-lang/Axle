@@ -70,6 +70,15 @@ predecessors" as "this is the entry" would drop the entry facts exactly at the
 node a loop invariant is proven at. `dataflow::arriving_at` is where `seeds()`
 is applied; see [`dataflow.md`](dataflow.md).
 
+The entry arrival survives a union: a join of `Frontier::entry()` and a node is
+seeded too, since control reaches it from outside as well as from that node.
+
+The builder refuses a frontier naming a node it never minted — at
+`close_loop_with` (before the loop frame is popped, so a refusal leaves the
+frame in place) and at `record_exits` (so `exits()` stays in range), which answers
+with a `#[must_use]` `ExitRecording`: a caller whose only answer is to abandon
+the graph reads `is_refused` and bails.
+
 ## Irreducibility is reported, never absorbed
 
 A retreating edge whose target does not dominate its source belongs to no

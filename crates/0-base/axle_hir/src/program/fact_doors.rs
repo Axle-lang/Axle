@@ -20,12 +20,19 @@ use crate::stmt::ColdArm;
 
 impl HirProgram {
     /// Replace the sites behind every class's sharing verdict — the one write
-    /// door of [`Self::sharing_witnesses`]. The list is sorted here, so a report
+    /// door of [`crate::OwnershipProofs::sharing_witnesses`]. The list is sorted here, so a report
     /// read from it is byte-stable whatever order the analysis found the sites.
     pub fn set_sharing_witnesses(&mut self, mut witnesses: Vec<crate::SharingWitness>) {
         witnesses.sort();
         witnesses.dedup();
-        self.sharing_witnesses = witnesses;
+        self.ownership_proofs.sharing_witnesses = witnesses;
+    }
+
+    /// Record what each field owns of its payload — the one write door of
+    /// [`crate::OwnershipProofs::field_payloads`]. Written once, by `synth_dtor`,
+    /// before the destructors that read it exist.
+    pub fn set_field_payloads(&mut self, payloads: crate::FieldPayloadOwnership) {
+        self.ownership_proofs.field_payloads = Some(payloads);
     }
 
     /// Record the type arguments a class states for a generic trait it lists.
@@ -137,17 +144,6 @@ impl HirProgram {
     /// the tighter and equally sound reading.
     pub fn extend_loop_guard_ranges(&mut self, ranges: HashMap<HirNodeId, HirLoopGuardRanges>) {
         self.loop_guard_ranges.extend(ranges);
-    }
-
-    /// Publish [`Self::may_throw`]; `hir_analyses::may_throw` alone concludes it.
-    pub fn set_may_throw_table(&mut self, may_throw: HashSet<FunctionId>) {
-        self.may_throw = may_throw;
-    }
-
-    /// Publish [`Self::tail_call_sites`]; `hir_analyses::tail_call` alone
-    /// concludes it.
-    pub fn set_tail_call_sites(&mut self, tail_call_sites: HashSet<HirNodeId>) {
-        self.tail_call_sites = tail_call_sites;
     }
 
     /// Record that `escape_analysis` ran, the proof `drop_insertion` asserts

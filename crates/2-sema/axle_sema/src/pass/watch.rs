@@ -119,7 +119,7 @@ impl PassObserver<HirProgram> for Watch {
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-    use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirNodeId, HirProgram};
+    use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirNodeId, HirProgram, Stamped};
 
     use super::fingerprint_program;
     use crate::tests::analyze_code;
@@ -148,10 +148,12 @@ mod tests {
             if let HirExprKind::Index(i) = &mut e.kind {
                 // Any change is enough: the test asserts the fingerprint
                 // moves when a stamp does, not which way it moved.
-                i.check = match i.check {
-                    BoundsCheckPolicy::Checked => BoundsCheckPolicy::Elided,
+                i.check = match i.check.value {
+                    BoundsCheckPolicy::Checked => {
+                        Stamped::synthesised_with(BoundsCheckPolicy::Elided)
+                    }
                     BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => {
-                        BoundsCheckPolicy::Checked
+                        Stamped::conservative(BoundsCheckPolicy::Checked)
                     }
                 };
             }
@@ -217,7 +219,7 @@ mod tests {
     fn test_fingerprint_moves_when_a_proof_table_is_dropped() {
         let mut hir = analysed("fn f(a : i64, b : i64) : i64 { return a / b; }");
         let before = fingerprint_program(&hir);
-        hir.tail_call_sites.insert(HirNodeId::new(1));
+        hir.discharged_faults.insert(HirNodeId::new(1));
         assert_ne!(
             before,
             fingerprint_program(&hir),

@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// A value released by hand, or handed to a callee, through one of its names,
+// then a store that gives one of its names a new value. The release of the
+// first value follows the value, not the name it was written against: the
+// path that skipped the `drop` releases it once, the stored value is released
+// once on every path, and nothing is released twice.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+@inline(never)
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn dropped_then_replaced(c : i32) : i32 {
+    let mut a = new Node(c);
+    if (c > 5) {
+        drop a;
+    }
+    a = new Node(2);
+    return a.n;
+}
+
+fn dropped_through_the_alias_then_replaced(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        drop b;
+        return 1;
+    }
+    a = new Node(c + 10);
+    return a.n + b.n;
+}
+
+fn dropped_through_the_owner_then_replaced(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        drop a;
+        return 1;
+    }
+    a = new Node(c + 10);
+    return a.n + b.n;
+}
+
+fn dropped_through_the_alias_on_every_path(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    drop b;
+    a = new Node(c + 1);
+    return a.n;
+}
+
+fn moved_through_the_alias_then_replaced(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    eat(b);
+    a = new Node(c + 2);
+    return a.n;
+}
+
+fn main() : i32 {
+    if (dropped_then_replaced(9) + dropped_then_replaced(1) != 4) {
+        return 1;
+    }
+    let alias = dropped_through_the_alias_then_replaced(9);
+    if (alias + dropped_through_the_alias_then_replaced(2) != 15) {
+        return 2;
+    }
+    let owner = dropped_through_the_owner_then_replaced(9);
+    if (owner + dropped_through_the_owner_then_replaced(3) != 17) {
+        return 3;
+    }
+    if (dropped_through_the_alias_on_every_path(4) != 5) {
+        return 4;
+    }
+    if (moved_through_the_alias_then_replaced(4) != 6) {
+        return 5;
+    }
+    return 0;
+}

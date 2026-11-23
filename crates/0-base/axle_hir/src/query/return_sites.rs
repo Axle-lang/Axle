@@ -106,10 +106,21 @@ impl HirFunction {
     /// operand's field. A bare `return;` is not enumerated, and cannot occur in a
     /// function whose declared result is a buffer.
     pub fn returns_only_new_scalar_buffers(&self) -> bool {
+        self.returns_scalar_buffers_where(HirExpr::is_array_allocation)
+    }
+
+    /// `true` when this function has a body the passes read, declares a buffer
+    /// of scalars, and `holds` is true of every value it returns (and it returns
+    /// at least one).
+    ///
+    /// The one guard behind every "this callee hands back a buffer nothing else
+    /// names" proof: a body that is not read, or a result that can hold a
+    /// pointer, proves nothing whatever its returns look like.
+    pub fn returns_scalar_buffers_where(&self, holds: impl FnMut(&HirExpr) -> bool) -> bool {
         if !self.is_rewritable_body() || !self.return_type.is_scalar_buffer() {
             return false;
         }
-        self.returns_every(HirExpr::is_array_allocation)
+        self.returns_every(holds)
     }
 
     /// `true` when this function returns at least one value and `holds` is
@@ -207,6 +218,27 @@ mod tests {
     #[test]
     fn test_returns_only_new_scalar_buffers_an_allocating_tail_qualifies() {
         assert!(buffer_func(Vec::new(), Some(array_literal(2))).returns_only_new_scalar_buffers());
+    }
+
+    /// The predicate decides which returns qualify, once the guard has passed.
+    #[test]
+    fn test_returns_scalar_buffers_where_asks_the_predicate_of_each_return() {
+        let f = buffer_func(vec![ret(array_literal(1))], Some(lit(2, 0)));
+        assert!(f.returns_scalar_buffers_where(|_| true));
+        assert!(!f.returns_scalar_buffers_where(HirExpr::is_array_allocation));
+    }
+
+    /// The guard refuses before the predicate is asked: a result that is not a
+    /// buffer of scalars, and a body no pass reads, never qualify.
+    #[test]
+    fn test_returns_scalar_buffers_where_refuses_what_is_not_a_readable_scalar_buffer() {
+        let not_a_buffer = func(vec![ret(lit(1, 0))], None);
+        assert!(!not_a_buffer.returns_scalar_buffers_where(|_| true));
+        let native = HirFunction {
+            is_native: true,
+            ..buffer_func(vec![ret(array_literal(1))], None)
+        };
+        assert!(!native.returns_scalar_buffers_where(|_| true));
     }
 
     /// A function that returns nothing satisfies no "every returned value".

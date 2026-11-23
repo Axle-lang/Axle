@@ -23,7 +23,7 @@
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirExpr, HirExprKind, LocalId};
 
-use super::store_generation::StoreSite;
+use super::store_rebind::StoreSite;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignPairs;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -157,8 +157,7 @@ impl Walker<'_> {
         if !self.scope_is_open(serial) {
             return false;
         }
-        self.register_cleanup_in(next, serial);
-        true
+        self.file_inherited_release(next, serial)
     }
 }
 

@@ -11,6 +11,7 @@
 //! - [`emit`]: artefact emission ([`EmitKind`], `compile_to_binary*`,
 //!   [`compile_emit_with_opts`]), re-exported here as the public path.
 
+mod checks;
 mod decisions;
 mod deep_check;
 mod emit;
@@ -39,7 +40,8 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 
 use axle_codegen::{
-    AllocStats, Compiler, DefaultLinkage, NativeTuning, OptLevel, Profiling, Reloc, TargetSpec,
+    AllocStats, Compiler, DefaultLinkage, NativeLeaves, NativeTuning, OptLevel, Profiling, Reloc,
+    TargetSpec,
 };
 use axle_lexer::tokenize_with_source;
 use axle_sema::{AnalyzeOptions, UnreachedBodies};
@@ -89,6 +91,10 @@ pub struct PipelineOptions {
     /// the linked module's allocator declarations onto the runtime's counting
     /// stand-ins, which report at exit; off emits no instrumentation.
     pub alloc_stats: bool,
+    /// Whether an optimised host build folds the runtime's native leaves into
+    /// the module. Folded by default; out of line, the emitted IR is the same
+    /// for one target whatever machine built the compiler.
+    pub native_leaves: NativeLeaves,
     /// Emit the profiler's entry / exit hooks, and charge this build's
     /// allocations to the call path that made them.
     ///
@@ -251,6 +257,7 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
         .with_vector_kernel_leaves(axle_runtime::RUNTIME_VECTOR_KERNEL_IR)
         .with_alloc_stats(AllocStats::requested(opts.alloc_stats))
+        .with_native_leaves(opts.native_leaves)
         .with_profile(Profiling::requested(opts.profile))
         .with_codegen_units(opts.codegen_units);
     // The explicit PIC wins over the final-exe intent the binary emit site

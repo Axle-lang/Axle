@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 7
+// An own parameter a callee parks in a field is not released again at either of the two returns.
+
+class Keeper {
+    pub arr : i64[];
+    constructor() { self.arr = new i64[1]; }
+}
+fn keep(mut k : Keeper, own a : i64[]) : void {
+    k.arr = a;
+}
+fn f(mut k : Keeper, own p : i64[], c : bool) : void {
+    keep(k, p);
+    if (c) { return; }
+    return;
+}
+fn main() : i32 {
+    let mut k : Keeper = new Keeper();
+    let mut p : i64[] = new i64[4];
+    p[2] = 7;
+    f(k, p, true);
+    return k.arr[2] as i32;
+}

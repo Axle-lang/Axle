@@ -1,7 +1,7 @@
 //! Unit tests of the `collections` module.
 
 use axle_ast::Mutability;
-use axle_hir::{BoundsCheckPolicy, HirLenSource, LocalId};
+use axle_hir::{BoundsCheckPolicy, HirLenSource, LocalId, Stamped};
 
 use super::*;
 use crate::hir_builder::expr::leaves::literals;
@@ -69,7 +69,7 @@ fn index_access_of_array_peels_element_type() {
             receiver: Box::new(arr),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),

@@ -102,7 +102,8 @@ With `max_hops = 1` the answer would be `POS_INF`, since `i` lies two edges away
 A round relaxes only the out-edges of the nodes the previous round improved. A
 node that did not move offers the candidates it already offered, each applied or
 beaten, so the ≤ k-edge answer and the `BudgetUse` verdict are those of scanning
-every edge.
+every edge. A walk that used every round reports `Exhausted` only if one more
+round would still improve a distance; a zero budget always does.
 
 Several rows over one store share one `Graph`:
 
@@ -126,7 +127,15 @@ Kernel primitives, each property-tested against a brute-force oracle like
 | `shifted_edges` | the `x := x + c` transfer in unbounded integers, for a quantity that cannot wrap |
 | `shifted_wrapping_edges` (`step.rs`) | the same transfer for a machine integer of a given `IntKind`: keeps only the edges still true of the wrapped sum, reading the no-wrap proof off the state |
 | `lower_edges` | the half of a key's relations that survives an unquantified upward move |
-| `scale_bound` | the one transfer that can refuse, answering with a `ScaleOutcome` |
+| `scale_bound` | `t := b · k + c` for a `Scaling` over the target's `IntKind`: the transfer that can refuse for a premise it checks (`b ≥ 0`, the product inside the target's type), answering with a `ScaleOutcome` |
+| `bound_mask`, `bound_quotient`, `bound_clamp` (`gated.rs`) | premise-gated transfers answering a `Gate`; each refuses, storing nothing, when the result key is its own operand |
+
+A result stored over its own operand (`i = 2·i + 1`, `i = (i − 1) / 2`) would
+relate the new value to the old under one key, a self-edge that is a
+contradiction when negative and so proves every bound. `CoincidentKeys::check`
+(`coincident.rs`) is that refusal written once; `Gate::TargetIsOperand` and
+`ScaleOutcome::TargetIsOperand` are its two spellings, and the CFG builder does
+not record a product whose target is its base.
 | `checked_access_edges` (`access_fact.rs`) | the pair `κ0 - index <= 0`, `index - length <= -1` a guarded access leaves behind once it falls through |
 | `loosest_guarantee` (`guarantee.rs`) | the bound every one of a family of sites guarantees — an empty family, or one unrelated site, guarantees nothing |
 | `close_over` / `KeyClosure::close` | materialise every transitive difference among a key set as a direct edge (`Graph::bounds_among`, each result tightened into the store), so a relation survives the sparse syntactic merge. `KeyClosure` is the same closure repeated over the stores of one solve: it skips a store it already left unchanged. A store naming fewer than two of the keys is not laid out |
@@ -199,8 +208,19 @@ That generalisation is what lets a verified class invariant instantiate onto
 not only `self`.
 
 `ContainerSize(place)` is the logical `.size()`, where `Len` is the physical
-length. Rebinding a place kills both, and every field term rooted at it
-(`KeyMap::kill_keys`).
+length. What a store kills is `KeyMap::kill_keys`, read off an `Overwrite`:
+
+| `Overwrite` | Kills |
+|---|---|
+| `Binding(place)` | the place, its `Len` and `ContainerSize`, and every field term rooted at it |
+| `Field(slot)` | `Field(f)`, `FieldLen(f)`, `PlaceField(p, f)`, `PlaceFieldLen(p, f)` and `ContainerSize(p)`, for every `self` or place `p` whose class the store's class may share an object with |
+| `AnyField` | every field term and every `ContainerSize` |
+
+A field store names its slot, the class it is typed against and the index,
+because two names may be one object: the place-rooted terms of every place of
+a related class fall with it, and only those (`domain::field_classes`). Without
+a class table the kill reads the index alone, which only keeps more checks.
+See [dataflow.md](dataflow.md#what-invalidates-a-relation).
 
 ## See also
 

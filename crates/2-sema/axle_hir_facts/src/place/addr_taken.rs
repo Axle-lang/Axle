@@ -13,6 +13,8 @@
 //! or CSE'd (a silent miscompile). This collector closes that hole: it gathers
 //! every binding whose address is taken *anywhere* in the function, so a caller
 //! that observes the scanned window writing memory can mark them all volatile.
+//! The range-end pass reads it for the same hole: a loop end naming such a
+//! binding is read once when the body stores through a pointer or calls.
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure read, no
 //! mutation, no diagnostics).
@@ -20,7 +22,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, ParamId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, ParamId, RootBinding};
 
 /// The bindings whose address is taken somewhere in a function. A store
 /// through the resulting pointer can change one without a syntactic
@@ -37,6 +39,51 @@ impl AddressTaken {
     /// case, letting a caller skip the poisoning entirely.
     pub fn is_empty(&self) -> bool {
         self.locals.is_empty() && self.params.is_empty()
+    }
+
+    /// Whether the function hands out `binding`'s address — a store channel a
+    /// structural check cannot follow.
+    pub fn holds(&self, binding: RootBinding) -> bool {
+        match binding {
+            RootBinding::Local(id) => self.locals.contains(&id),
+            RootBinding::Param(id) => self.params.contains(&id),
+        }
+    }
+
+    /// Whether evaluating `expr` reads the value of a binding of this set.
+    ///
+    /// The address of a binding (`&x`) reads no value, so it is skipped: it is
+    /// the very expression that put `x` in the set.
+    pub fn is_read_by(&self, expr: &HirExpr) -> bool {
+        let mut reads = ValueReads {
+            taken: self,
+            found: false,
+        };
+        reads.visit_expr(expr);
+        reads.found
+    }
+}
+
+/// Walks an expression looking for a read of an address-taken binding.
+struct ValueReads<'a> {
+    taken: &'a AddressTaken,
+    found: bool,
+}
+
+impl HirVisit for ValueReads<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::AddrOf(place) = &expr.kind {
+            if place.is_binding_place() {
+                return;
+            }
+        }
+        if let Some(local) = expr.reads_local() {
+            self.found |= self.taken.locals.contains(&local);
+        }
+        if let Some(param) = expr.reads_param() {
+            self.found |= self.taken.params.contains(&param);
+        }
+        walk_hir_expr(self, expr);
     }
 }
 
@@ -115,6 +162,16 @@ mod tests {
         let b = block(vec![expr_stmt(addr_of(param))]);
         let taken = collect(&b);
         assert!(taken.params.contains(&ParamId::new(2)));
+    }
+
+    #[test]
+    fn test_is_read_by_reports_a_value_read_and_not_the_address() {
+        let local = || expr(HirExprKind::Local(LocalId::new(3)), HirType::I32);
+        let taken = collect(&block(vec![expr_stmt(addr_of(local()))]));
+        assert!(taken.is_read_by(&local()));
+        assert!(!taken.is_read_by(&addr_of(local())));
+        let other = expr(HirExprKind::Local(LocalId::new(4)), HirType::I32);
+        assert!(!taken.is_read_by(&other));
     }
 
     #[test]

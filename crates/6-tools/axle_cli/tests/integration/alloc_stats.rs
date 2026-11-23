@@ -27,7 +27,6 @@
 
 use std::path::Path;
 use std::process::{self, Command};
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
@@ -49,6 +48,10 @@ use super::support::workspace_root;
 /// `ITERATIONS` is a floor rather than the total, because the stdlib and
 /// runtime bodies folded into the same module allocate too and the redirect
 /// counts them by design. The ceiling is what has teeth.
+///
+/// `make` is kept out of line: spliced into the loop, the parent would be a
+/// frame object and the loop would allocate nothing, which is not what this
+/// count is here to show.
 const ITERATIONS: u64 = 100;
 
 const CHURN: &str = r#"
@@ -59,6 +62,7 @@ class Pair {
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 
+@inline(never)
 fn make(v : i64) : Pair { return new Pair(v, v + 1); }
 
 fn main() : i32 {
@@ -72,8 +76,17 @@ fn main() : i32 {
 }
 "#;
 
-/// Build `CHURN` with the given flag and return `(exit code, stderr)`.
-fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
+/// Whether a build links the allocation counter (`--alloc-stats`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AllocCounter {
+    /// The counter is linked and prints its tally at exit.
+    Counted,
+    /// An ordinary build.
+    Uncounted,
+}
+
+/// Build `CHURN` with the given counter and return `(exit code, stderr)`.
+fn build_and_run(alloc_stats: AllocCounter, tag: &str) -> (Option<i32>, String) {
     build_source_and_run(CHURN, alloc_stats, tag)
 }
 
@@ -86,7 +99,7 @@ fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
 /// compiler's release plan instead.
 pub(super) fn build_source_and_run(
     source: &str,
-    alloc_stats: bool,
+    alloc_stats: AllocCounter,
     tag: &str,
 ) -> (Option<i32>, String) {
     build_source_and_run_at(source, alloc_stats, tag, OptLevel::O2)
@@ -101,7 +114,7 @@ pub(super) fn build_source_and_run(
 /// count is the release plan sema and codegen emitted.
 pub(super) fn build_source_and_run_at(
     source: &str,
-    alloc_stats: bool,
+    alloc_stats: AllocCounter,
     tag: &str,
     opt_level: OptLevel,
 ) -> (Option<i32>, String) {
@@ -115,7 +128,7 @@ pub(super) fn build_source_and_run_at(
     };
     build
         .run()
-        .unwrap_or_else(|| panic!("compile failed with alloc_stats={alloc_stats}"))
+        .unwrap_or_else(|| panic!("compile failed with {alloc_stats:?}"))
 }
 
 /// Build the sample at `path` with the allocation counter, at the level a
@@ -132,7 +145,7 @@ pub(super) fn build_sample_and_run(
     let build = StatsBuild {
         source,
         source_name: &path.to_string_lossy(),
-        alloc_stats: true,
+        alloc_stats: AllocCounter::Counted,
         tag,
         opt_level: OptLevel::O2,
     };
@@ -144,7 +157,7 @@ struct StatsBuild<'a> {
     source: &'a str,
     /// The path the compiler is told the source lives at.
     source_name: &'a str,
-    alloc_stats: bool,
+    alloc_stats: AllocCounter,
     /// What tells this build's executable from a concurrent one's.
     tag: &'a str,
     opt_level: OptLevel,
@@ -155,10 +168,7 @@ impl StatsBuild<'_> {
     fn run(&self) -> Option<(Option<i32>, String)> {
         let out_dir = env::temp_dir().join("axle_alloc_stats");
         let _ = fs::create_dir_all(&out_dir);
-        let nonce = SystemTime::now()
-            .duration_since(time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
+        let nonce = crate::scratch::unique_nonce();
         let exe = out_dir.join(if cfg!(windows) {
             format!("churn_{}_{}_{nonce}.exe", self.tag, process::id())
         } else {
@@ -166,7 +176,7 @@ impl StatsBuild<'_> {
         });
         let opts = PipelineOptions {
             opt_level: self.opt_level,
-            alloc_stats: self.alloc_stats,
+            alloc_stats: self.alloc_stats == AllocCounter::Counted,
             ..Default::default()
         };
         compile_to_binary_with_opts(self.source, self.source_name, &exe.to_string_lossy(), opts)
@@ -228,7 +238,7 @@ pub(super) fn releases_excluding_exceptions(report: &str, raised: u64) -> u64 {
 /// one object per iteration — not the three it declares — and every one freed.
 #[test]
 fn test_alloc_stats_build_reports_the_programs_allocations() {
-    let (code, stderr) = build_and_run(true, "on");
+    let (code, stderr) = build_and_run(AllocCounter::Counted, "on");
     assert_eq!(code, Some(0), "the program itself must still be correct");
     let report = stderr
         .lines()
@@ -279,7 +289,8 @@ fn main() : i32 {
     return 0;
 }
 "#;
-    let (code, stderr) = build_source_and_run(NOTHING_TO_COUNT, true, "nothing_to_count");
+    let (code, stderr) =
+        build_source_and_run(NOTHING_TO_COUNT, AllocCounter::Counted, "nothing_to_count");
     assert_eq!(code, Some(0), "the program itself must still be correct");
     let report = stderr
         .lines()
@@ -302,7 +313,7 @@ fn main() : i32 {
 /// what must not happen is their being *reached*.
 #[test]
 fn test_plain_build_reports_nothing() {
-    let (code, stderr) = build_and_run(false, "off");
+    let (code, stderr) = build_and_run(AllocCounter::Uncounted, "off");
     assert_eq!(code, Some(0));
     assert!(
         !stderr.contains(LINE_PREFIX),
@@ -326,7 +337,7 @@ pub(super) fn tally(source: &str, tag: &str) -> (u64, u64) {
 /// optimiser has also acted on it, and the count is what it left — see the
 /// module header.
 pub(super) fn tally_at(source: &str, tag: &str, opt_level: OptLevel) -> (u64, u64) {
-    let (code, stderr) = build_source_and_run_at(source, true, tag, opt_level);
+    let (code, stderr) = build_source_and_run_at(source, AllocCounter::Counted, tag, opt_level);
     assert_eq!(code, Some(0), "{tag}: the program itself must be correct");
     let report = stderr
         .lines()
@@ -424,6 +435,53 @@ fn main() : i32 {
     ] {
         let (allocs, frees) = tally(src, tag);
         assert!(allocs >= 20, "{tag}: the loop allocates, got {allocs}");
+        assert_eq!(frees, allocs, "{tag}: every allocation is released");
+    }
+}
+
+/// A block the module allocated and the runtime releases is counted at both
+/// ends.
+///
+/// The runtime frees a coroutine frame's owned slot and a join's buffer from
+/// inside the staticlib, where the redirect of the module's `free` does not
+/// reach; unless that release is reported, each of these programs reads as
+/// `frees=0` while the objects are in fact released.
+#[test]
+fn test_alloc_stats_runtime_release_of_a_module_block_is_counted() {
+    const ASYNC_OWN_OBJECT: &str = r#"
+class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+
+async fn work(own n : Node) : i32 {
+    await Async::sleep(1);
+    return n.v;
+}
+
+fn main() : i32 {
+    let r : i32 = await work(new Node(7));
+    if (r != 7) { return 1; }
+    return 0;
+}
+"#;
+    const AWAIT_ALL_OBJECTS: &str = r#"
+class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+
+async fn make(v : i32) : Node {
+    await Async::sleep(1);
+    return new Node(v);
+}
+
+fn main() : i32 {
+    let nodes : Node[] = await all [ make(1), make(2), make(3) ];
+    if (nodes[0].v + nodes[1].v + nodes[2].v != 6) { return 1; }
+    return 0;
+}
+"#;
+    for (tag, src) in [
+        ("async_own_object", ASYNC_OWN_OBJECT),
+        ("await_all_objects", AWAIT_ALL_OBJECTS),
+    ] {
+        let (allocs, frees) = tally_at(src, tag, OptLevel::O0);
+        assert!(allocs >= 1, "{tag}: the program allocates, got {allocs}");
         assert_eq!(frees, allocs, "{tag}: every allocation is released");
     }
 }
@@ -738,6 +796,107 @@ fn main() : i32 {
     );
 }
 
+/// The program the constructor-argument tests share: `Tree` only reads its
+/// buffer argument, and `make` hands the new object out.
+const READ_ONLY_CONSTRUCTOR_ARGUMENT: &str = r#"
+class Tree {
+    pub lo : i64[];
+    constructor(bounds : i64[], count : i32) {
+        self.lo = new i64[count as i64];
+        for (i of 0..count) { self.lo[i] = bounds[i]; }
+    }
+}
+fn make(n : i32) : Tree {
+    let mut bounds : i64[] = new i64[n as i64];
+    return new Tree(bounds, n);
+}
+fn main() : i32 {
+    let mut keep : i32 = 0;
+    for (t of 0..10) { let tr : Tree = make(64); keep = keep + tr.lo.length as i32; }
+    return keep - 640;
+}
+"#;
+
+/// **A constructor that only reads its argument does not keep it alive.**
+/// `return new Tree(bounds, n)` holds every argument local out of the exit's
+/// release unless the constructor's own retention says it lets the argument go.
+#[test]
+fn test_alloc_stats_returned_object_releases_a_read_only_constructor_argument() {
+    let (allocs, frees) = tally_at(
+        READ_ONLY_CONSTRUCTOR_ARGUMENT,
+        "ctor_read_only_arg_returned",
+        OptLevel::O0,
+    );
+    assert!(allocs >= 30, "three per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "the buffer the constructor only read is released at the exit"
+    );
+}
+
+/// The same object bound to a local and then returned takes the same door.
+#[test]
+fn test_alloc_stats_bound_object_releases_a_read_only_constructor_argument() {
+    const RETURNED: &str = "return new Tree(bounds, n);";
+    assert_eq!(
+        READ_ONLY_CONSTRUCTOR_ARGUMENT.matches(RETURNED).count(),
+        1,
+        "the bound-object variant rewrites the one returned allocation, or it runs its \
+         sibling's program"
+    );
+    let source = READ_ONLY_CONSTRUCTOR_ARGUMENT.replace(
+        RETURNED,
+        "let t : Tree = new Tree(bounds, n);\n    return t;",
+    );
+    let (allocs, frees) = tally_at(&source, "ctor_read_only_arg_bound", OptLevel::O0);
+    assert!(allocs >= 30, "three per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "the buffer the constructor only read is released at the exit"
+    );
+}
+
+/// **A constructor that copies an element out of its argument keeps the array.**
+/// `self.first = nodes[0]` points the returned object into storage `nodes`
+/// owns, so releasing `nodes` at the exit would free what the object holds. The
+/// program must run to a clean exit; whether the array is released is a leak
+/// question, never a safety one.
+#[test]
+fn test_alloc_stats_constructor_storing_an_element_does_not_free_it_under_the_object() {
+    const STORES_AN_ELEMENT: &str = r#"
+class Node {
+    pub v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+class Holder {
+    pub first : Node;
+    constructor(nodes : Node[]) { self.first = nodes[0]; }
+}
+fn make() : Holder {
+    let mut nodes : Node[] = new Node[2];
+    nodes[0] = new Node(5);
+    return new Holder(nodes);
+}
+fn main() : i32 {
+    let mut keep : i64 = 0;
+    for (t of 0..10) {
+        let h : Holder = make();
+        keep = keep + h.first.v;
+    }
+    return (keep - 50) as i32;
+}
+"#;
+    let (allocs, frees) = tally_at(STORES_AN_ELEMENT, "ctor_stores_element", OptLevel::O0);
+    assert!(
+        allocs >= 1,
+        "the objects are real allocations, got {allocs}"
+    );
+    assert!(
+        frees <= allocs,
+        "never a release more than an allocation: {frees} of {allocs}"
+    );
+}
+
 /// **A call that throws into a `try` of the same frame releases what the `try`
 /// body declared.** The body never reaches its own scope exit, so the edge from
 /// the call into the dispatch is the only place left to run those releases —
@@ -787,5 +946,67 @@ fn main() : i32 {
         frees >= ITERS,
         "the buffer the `try` body held is released on the edge into the catch, \
          got {frees} releases for {allocs} allocations"
+    );
+}
+
+/// **A string a container copies is released through the drop the tally sees.**
+///
+/// `add` and `put` each take a copy of the string they are handed, allocated
+/// by the inlined clone through the recycler (counted), and the container
+/// releases that copy through `axle_string_free`, which frees from inside the
+/// runtime. A tally that saw the clone but not its release read a correct
+/// program as leaking every string it stored. Two containers, one string kind
+/// each, so the program is balanced by construction and a gap is the counter's.
+#[test]
+fn test_alloc_stats_strings_copied_into_containers_are_counted_out_and_back() {
+    const CONTAINER_COPIES: &str = r#"
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    let names : ArrayList<string> = new ArrayList<string>();
+    let ids : HashMap<string, i32> = new HashMap<string, i32>();
+    for (i of 0..40) {
+        let listed : string = i64ToString(i as i64);
+        names.add(listed);
+        let keyed : string = i64ToString((i + 1000) as i64);
+        ids.put(keyed, i);
+    }
+    if (names.size() != 40) { return 1; }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally_at(CONTAINER_COPIES, "string_copies", OptLevel::O0);
+    assert!(
+        allocs > 0,
+        "the containers' copies are counted allocations, got {allocs}"
+    );
+    assert_eq!(
+        frees, allocs,
+        "every copy a container made is released through a counted drop"
+    );
+}
+
+/// **A string the runtime builds is counted at neither end.** A concatenation
+/// is allocated inside the staticlib, where no redirect reaches, so its drop is
+/// counted only if the tally knows the block was counted out. Counting the
+/// release alone would put frees in the tally with no allocation behind them
+/// and read a correct program as freeing more than it took.
+#[test]
+fn test_alloc_stats_runtime_built_strings_do_not_unbalance_the_tally() {
+    const INTERPOLATED: &str = r#"
+fn main() : i32 {
+    for (i of 0..40) {
+        let key : string = "k${i}";
+        if (key.length < 2) { return 1; }
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally_at(INTERPOLATED, "runtime_built_strings", OptLevel::O0);
+    assert_eq!(
+        frees, allocs,
+        "a release is counted only for a block that was counted out"
     );
 }

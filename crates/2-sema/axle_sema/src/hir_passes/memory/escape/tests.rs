@@ -459,7 +459,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
 /// the frame get silently stack-promoted.
 #[test]
 fn assign_to_index_lvalue_keeps_alloc_on_heap() {
-    use axle_hir::{HirAssignExpr, HirLValue, LocalId};
+    use axle_hir::{HirAssignExpr, HirLValue, LocalId, Stamped};
     let ty = TypeId::new(0);
     let alloc = heap_node(7, ty);
     let arr_local = HirExpr::new(
@@ -483,7 +483,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
                 receiver: Box::new(arr_local),
                 idx: Box::new(index_at_zero),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             },
@@ -745,6 +745,7 @@ fn program_reassigning_a_projection(field_ty: HirType) -> HirProgram {
             origin: ty,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let assign = HirExpr::new(
@@ -1642,7 +1643,7 @@ fn container_read(id: u32) -> HirExpr {
 
 /// `c[0]` over the container, typed `ty`.
 fn element_read(id: u32, ty: HirType) -> HirExpr {
-    use axle_hir::HirIndexExpr;
+    use axle_hir::{HirIndexExpr, Stamped};
     HirExpr::new(
         HirNodeId::new(id),
         sp(),
@@ -1656,7 +1657,7 @@ fn element_read(id: u32, ty: HirType) -> HirExpr {
                 HirExprKind::IntLiteral(0),
             )),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::default(),
             bytes: AccessBytes::default(),
         }),
@@ -1679,6 +1680,7 @@ fn test_escape_returned_safe_field_keeps_its_container_heap() {
             origin: ty,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let prog = program_returning(projection);
@@ -1758,6 +1760,12 @@ fn test_escape_let_alias_chain_returned_keeps_the_origin_heap() {
     );
 }
 
+/// The label [`tiers`] gives a heap allocation.
+pub(super) const HEAP: &str = "heap";
+
+/// The label [`tiers`] gives a stack allocation.
+pub(super) const STACK: &str = "stack";
+
 /// The tier of every allocation the body of `function` holds, in body order.
 pub(super) fn tiers(function: &HirFunction) -> Vec<&'static str> {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -1766,8 +1774,8 @@ pub(super) fn tiers(function: &HirFunction) -> Vec<&'static str> {
     impl HirVisit for Tiers {
         fn visit_expr(&mut self, expr: &HirExpr) {
             match &expr.kind {
-                HirExprKind::HeapAlloc(_) => self.0.push("heap"),
-                HirExprKind::StackAlloc(_) => self.0.push("stack"),
+                HirExprKind::HeapAlloc(_) => self.0.push(HEAP),
+                HirExprKind::StackAlloc(_) => self.0.push(STACK),
                 HirExprKind::ArenaAlloc(_) => self.0.push("arena"),
                 _ => {}
             }

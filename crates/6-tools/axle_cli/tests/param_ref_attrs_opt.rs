@@ -27,7 +27,6 @@
 
 use std::path::Path;
 use std::process::{self, Command};
-use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{
@@ -46,10 +45,7 @@ mod scratch;
 fn compile_at(tag: &str, source: &str, opt: OptLevel) -> ScratchExe {
     let out_dir = env::temp_dir().join("axle_param_ref_opt");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nonce = scratch::unique_nonce();
     let stem = format!("{}_{}_{}", tag, process::id(), nonce);
     let exe_name = if cfg!(windows) {
         format!("{stem}.exe")
@@ -240,10 +236,7 @@ fn main() : i32 {
 fn compile_ir(tag: &str, source: &str, opt: OptLevel, emit: EmitKind) -> String {
     let out_dir = env::temp_dir().join("axle_param_ref_opt");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nonce = scratch::unique_nonce();
     let out = out_dir.join(format!("{}_{}_{}.ll", tag, process::id(), nonce));
     let opts = PipelineOptions {
         opt_level: opt,

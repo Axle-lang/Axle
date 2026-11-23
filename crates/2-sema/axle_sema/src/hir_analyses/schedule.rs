@@ -116,9 +116,6 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // unstamped, codegen emits no bounds guard at all —
         // `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`.
         analysis!("len_source", len_source::run),
-        // Drops a rebound local's `static_buf_count`, which would un-guard an
-        // overrun. After `len_source`, before every reader of the field.
-        analysis!("buf_count", buf_count::run),
         // `Const(n)` length for a field every write fills alike; else `Header`.
         optional(analysis!("field_len", field_len::run)),
         // Signedness of index / range expressions.
@@ -265,10 +262,26 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             shared_weak_usage::run,
             flips = shared_weak_usage
         ),
+        // The write summary again, a trait call followed into every body its
+        // rows can run, on the bodies the hoist below reads.
+        optional(analysis!(
+            "callee_writes_final",
+            callee_writes::after_dispatch,
+            requires = &[
+                "purity",
+                "arena_usage",
+                "nofree",
+                "template_body",
+                "trait_box_synth",
+                "field_inline"
+            ]
+        )),
         // One preheader precheck for a counted loop's guard; after
         // `template_body`, so templates are skipped, and reads the access's
-        // stamped `HirLenSource`. A callee is admitted on the final exception
-        // set and the termination proof, so both are read after they settle.
+        // stamped `HirLenSource`. A callee is admitted on its write summary, the
+        // final exception set and the termination proof, so all three are read
+        // after they settle. A trait call is admitted on the bodies of its
+        // dispatch rows.
         optional(analysis!(
             "loop_bounds_hoist",
             loop_bounds_hoist::run,
@@ -276,7 +289,9 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
                 "template_body",
                 "len_source",
                 "termination",
-                "may_throw_post_fault"
+                "may_throw_post_fault",
+                "trait_dispatch_rows",
+                "callee_writes_final"
             ]
         )),
         // Faithful-libm intrinsic stamp; order-independent.
@@ -297,12 +312,47 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // A `Thread` entry's value release — `Lower`: the worker thunk reads it,
         // and unstamped leaks every owned result.
         analysis!("thread_result_release", thread_result_release::run),
+        // What a raising constructor's allocation releases of its block —
+        // `Lower`: the `new` lowering and the `spawn new` thunk read it, and
+        // unstamped leaks the block on every raised edge.
+        analysis!("abandoned_release", abandoned_release::run),
         // Indirectly referenced functions — read by codegen's `fastcc` choice.
         analysis!(
             "address_taken",
             address_taken::run,
             requires = &["trait_dispatch_rows"],
             flips = address_taken
+        ),
+        // Which functions may take `fastcc` — `Lower`: the declaration and every
+        // direct call read it, and unstamped is the C convention on both sides.
+        analysis!(
+            "call_convention",
+            call_convention::run,
+            requires = &["address_taken"]
+        ),
+        // Which signatures may carry the failure transport — `Lower`: the
+        // declaration and every call site read it, and unstamped is the plain
+        // signature on both sides. The post-fault refresh of the exception
+        // sets is optional, so it cannot be a `requires`: the rewrites before
+        // it replace a call with its callee's unchecked happy path, so it only
+        // removes raises, and a set read before it admits a transport a
+        // function no longer needs, on both sides of every call alike.
+        analysis!(
+            "failure_record",
+            failure_record::run,
+            requires = &["may_throw", "address_taken"]
+        ),
+        // What a return may claim about its pointer — `Lower`: the declaration
+        // reads it, and unstamped is no claim. After `trait_box_synth`, whose
+        // shims it covers, and on the exception sets: a function `may_throw`
+        // has not stamped reads as one that cannot raise, and would claim a
+        // value its unwind edge leaves undefined. A set read before the
+        // optional post-fault refresh, which only removes raises, claims less,
+        // never more.
+        analysis!(
+            "return_pointer_claim",
+            return_pointer_claim::run,
+            requires = &["main_signature", "trait_box_synth", "may_throw"]
         ),
         // Parameter non-negativity from every visible call site's interval.
         optional(analysis!(
@@ -359,6 +409,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             access_bytes::run,
             requires = &["alloc_routing"]
         ),
+        // Whether a field read addresses its receiver where it sits — read by
+        // codegen's field read; a missed node keeps `Value`, which loads the
+        // receiver whole and is correct for any receiver. Late, beside
+        // `access_bytes`, so it sees the final field chains.
+        analysis!("field_receiver", field_receiver::run),
         // A `synchronized` block whose monitor nothing can contend for — read by
         // codegen's `synchronized` lowering, which then emits no lock at all.
         // Unrun keeps every lock, which is the conservative direction and why
@@ -411,7 +466,6 @@ mod tests {
         "trip_count",
         "loop_unroll",
         "len_source",
-        "buf_count",
         "field_len",
         "index_signedness",
         "scalar_signedness",
@@ -421,12 +475,14 @@ mod tests {
         "bounds_redundancy",
         "template_body",
         "realloc_idiom",
+        "callee_writes",
         "relational",
         "accessor_shape",
         "fault_lower",
         "accessor_coalesce",
         "narrowing_roundtrip",
         "may_throw_post_fault",
+        "tail_call_post_fault",
         "call_effects_post_fault",
         "positive_range",
         "loop_invariant_divisor",
@@ -445,12 +501,17 @@ mod tests {
         "field_inline",
         "field_layout",
         "shared_weak_usage",
+        "callee_writes_final",
         "loop_bounds_hoist",
         "intrinsic_lowering",
         "atomic_lowering",
         "join_release",
         "thread_result_release",
+        "abandoned_release",
         "address_taken",
+        "call_convention",
+        "failure_record",
+        "return_pointer_claim",
         "nonneg_params",
         "short_trip",
         "unpredictable_branch",
@@ -458,6 +519,7 @@ mod tests {
         "assume_utility",
         "mersenne_modulo",
         "access_bytes",
+        "field_receiver",
         "monitor_exclusion",
         "hash_key_usage",
     ];
@@ -472,5 +534,30 @@ mod tests {
     #[test]
     fn test_analyses_schedule_requires_are_satisfied_by_order() {
         assert!(analyses_table().is_ok());
+    }
+
+    /// The rows that read a stamp another row concludes declare that row, so a
+    /// reorder that puts the reader first is refused by `check_order` instead of
+    /// reading the stamp's default: an empty exception set (cannot raise), a
+    /// write summary of `Anything`.
+    #[test]
+    fn test_analyses_schedule_readers_require_the_stamps_they_read() {
+        const READS: &[(&str, &str)] = &[
+            ("failure_record", "may_throw"),
+            ("return_pointer_claim", "may_throw"),
+            ("call_effects_post_fault", "callee_writes"),
+            ("call_effects_post_fault", "may_throw_post_fault"),
+        ];
+        let specs = order_specs().expect("the authored analyses table is well-ordered");
+        for (reader, stamp) in READS {
+            let spec = specs
+                .iter()
+                .find(|spec| spec.label == *reader)
+                .expect("the reader is a row of the table");
+            assert!(
+                spec.requires.contains(stamp),
+                "`{reader}` reads the `{stamp}` stamp and must require it"
+            );
+        }
     }
 }

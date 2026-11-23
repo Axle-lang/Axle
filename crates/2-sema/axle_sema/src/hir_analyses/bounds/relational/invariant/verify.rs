@@ -48,6 +48,7 @@ use super::field_mutation::rebound_fields;
 use super::invariant_solve::{ConstructorSolves, ExitVerdict, SolveTables, SolvedBody};
 use super::literal_writes::literal_stores;
 use super::{InvEdge, Refusal};
+use crate::hir_analyses::relational::container::field_write::FieldOwner;
 use crate::hir_analyses::relational::container::grow_precondition::{
     precondition_edges, GrowScope,
 };
@@ -113,7 +114,11 @@ impl Round<'_> {
         let named_fields = invariant_fields(&self.surviving);
         let mut kept = assumed.to_vec();
         for f in self.scope.fns {
-            let rebound = rebound_fields(&f.body, &named_fields, f.receiver_param());
+            let owner = FieldOwner {
+                program: self.scope.tables.program,
+                class: self.scope.class,
+            };
+            let rebound = rebound_fields(&f.body, &named_fields, f.receiver_param(), owner);
             if rebound.is_empty() {
                 continue;
             }
@@ -145,6 +150,7 @@ impl Round<'_> {
             .collect();
         if let (true, Some(helper)) = (f.is_private(), scope.tables.helpers.get(&f.id)) {
             let grow = GrowScope {
+                program: scope.tables.program,
                 positivity_fields: self.positivity_fields,
                 fns: scope.fns,
                 class: scope.class,

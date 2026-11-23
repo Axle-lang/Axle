@@ -3,10 +3,16 @@
 //! Rewrites a small set of arithmetic shapes to a cheaper bit-level equivalent:
 //! `Mul(x, 2^n)` → `Shl(x, n)` (and the negative forms → `Neg(Shl(..))`), exact
 //! because Axle's `*` wraps in two's complement; `Div`/`Mod(x, 2^n)` →
-//! `x >>> n` / `x & (2^n − 1)` **only** on a dividend proven ≥ 0 (the per-body
-//! non-negativity set shared with `hir_analyses::index_signedness`), where the
+//! `x >>> n` / `x & (2^n − 1)` **only** on a dividend proven ≥ 0 for every run
+//! ([`proven_nonneg_locals`] under [`NonnegPremise::ValuesOnly`]), where the
 //! round-toward-zero rule and the logical shift agree; and an identity-typed
 //! `Cast{Reinterpret}` collapses to its operand.
+//!
+//! The bounds elisions also accept a loop counter's bounded-execution premise
+//! ("no run steps it past its type's top"); this pass does not, because Axle's
+//! `+` wraps and a wrapped counter is negative: the shift would then compute a
+//! different quotient, where a bounds elision on the same premise only trusts a
+//! check.
 //!
 //! # What is deliberately left alone
 //!
@@ -38,7 +44,7 @@ use axle_hir::{
     HirProgram, HirUnaryExpr, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness, UnaryOp,
 };
 
-use crate::hir_analyses::index_signedness::compute_nonneg_locals;
+use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
 /// Public entry: apply strength reduction across every function in
 /// `program`.
@@ -56,7 +62,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
 
 struct StrengthReducer<'a> {
     ids: &'a mut NodeIdAllocator,
-    /// Locals provably ≥ 0 in the body currently being walked, recomputed
+    /// Locals provably ≥ 0 on every run of the body currently being walked, recomputed
     /// per function / lambda by [`Self::visit_function`] /
     /// [`Self::visit_lambda`]. A `Div`/`Mod` by a power of two whose
     /// dividend is in this set drops to `>>>` / `&` (the round-toward-zero
@@ -76,12 +82,12 @@ impl HirVisitMut for StrengthReducer<'_> {
         // Recompute the non-negativity proof for this body before walking
         // it: local ids are body-scoped, so a stale set from a sibling body
         // could wrongly prove a same-numbered local ≥ 0.
-        self.nonneg = compute_nonneg_locals(&function.body);
+        self.nonneg = proven_nonneg_locals(&function.body, NonnegPremise::ValuesOnly);
         walk_hir_function_mut(self, function);
     }
 
     fn visit_lambda(&mut self, lambda: &mut HirLambda) {
-        self.nonneg = compute_nonneg_locals(&lambda.body);
+        self.nonneg = proven_nonneg_locals(&lambda.body, NonnegPremise::ValuesOnly);
         walk_hir_lambda_mut(self, lambda);
     }
 
@@ -988,6 +994,74 @@ mod tests {
             &returned.kind,
             HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Div
         ));
+    }
+
+    /// A counter stepped by one is proven non-negative only by the relational
+    /// self-induction, whose premise is that no run steps it past its type's top.
+    /// Axle's `+` wraps, so a counter started high enough is negative after one
+    /// step, and a logical shift would then round its quotient the wrong way: the
+    /// reducer asks for the proof that holds on every run and keeps the division.
+    #[test]
+    fn test_strength_reduce_stepped_counter_dividend_keeps_signed_division() {
+        use axle_common::Mutability;
+        use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl};
+
+        let counter = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "counter".into(),
+                ty: HirType::I64,
+                init: Some(lit_of(0, HirType::I64)),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let step = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(arith(
+                        ArithOp::Add,
+                        var_of(HirType::I64),
+                        lit_of(1, HirType::I64),
+                        HirType::I64,
+                    )),
+                }),
+            )),
+            Span::dummy(),
+        );
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(arith(
+                ArithOp::Div,
+                var_of(HirType::I64),
+                lit_of(POWER_OF_TWO, HirType::I64),
+                HirType::I64,
+            ))),
+            Span::dummy(),
+        );
+        let mut function = HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(vec![counter, step, ret], Span::dummy()),
+            ..Default::default()
+        };
+        let mut ids = NodeIdAllocator::new(1);
+        StrengthReducer {
+            ids: &mut ids,
+            nonneg: HashSet::new(),
+        }
+        .visit_function(&mut function);
+        let HirStmtKind::Return(Some(returned)) = &function.body.stmts[2].kind else {
+            panic!("the body still returns the quotient");
+        };
+        assert!(
+            matches!(&returned.kind, HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Div),
+            "a counter only the bounded-execution premise proves non-negative keeps its signed \
+             division, got {:?}",
+            returned.kind
+        );
     }
 
     /// `x - x*(-1)` is `2x`: the linear combination folds `1 - c` to `2`, which

@@ -27,12 +27,13 @@
 
 use std::collections::HashMap;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirSpawn, HirStmt, HirStmtKind,
     LocalId, ParamId, PlaceRef,
 };
 
+use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -58,7 +59,7 @@ pub(crate) fn check_function(
         program,
         borrowed_params,
         receiver_name,
-        aliases: HashMap::new(),
+        aliases: PlaceAliases::new(),
         errors,
     };
     visitor.visit_block(&f.body);
@@ -71,9 +72,8 @@ struct LaunchBorrow<'a> {
     /// How the borrowed receiver is named, `None` when the function owns it or
     /// has none.
     receiver_name: Option<String>,
-    /// Locals currently bound to a borrowed place, with its path. Grown and
-    /// cleared in source order, as `borrow_escape` tracks its aliases.
-    aliases: HashMap<LocalId, String>,
+    /// Locals currently bound to a borrowed place, with its path.
+    aliases: PlaceAliases<String>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -84,32 +84,45 @@ impl LaunchBorrow<'_> {
             if !self.program.is_launch_object(&arg.ty) {
                 continue;
             }
-            if let Some(name) = self.borrowed_name(arg) {
+            if let Some(name) = self.borrowed_names(arg).first() {
                 self.errors
-                    .push(SemanticError::launch_argument_borrowed(&name, arg.span));
+                    .push(SemanticError::launch_argument_borrowed(name, arg.span));
             }
         }
     }
 
-    /// The path of `value` when it is a borrowed place, seen through an upcast
-    /// (which hands on the same object).
-    fn borrowed_name(&self, value: &HirExpr) -> Option<String> {
+    /// The paths of `value` when it may be a borrowed place, seen through an
+    /// upcast (which hands on the same object). A local bound to several places
+    /// yields each of them.
+    fn borrowed_names(&self, value: &HirExpr) -> Vec<String> {
         let value = value.peel_casts();
-        let root_name = |root: PlaceRef<'_>| self.root_name(root);
-        match value.as_place()? {
+        let Some(place) = value.as_place() else {
+            return Vec::new();
+        };
+        match place {
             PlaceRef::Field(_) | PlaceRef::SafeField(_) => {
-                field_path(self.program, value, &root_name)
+                each_candidate(self.aliases.widest(), |candidate| {
+                    let root_name = |root: PlaceRef<'_>| self.root_name(root, candidate);
+                    field_path(self.program, value, &root_name)
+                })
             }
-            root => root_name(root),
+            root => each_candidate(self.aliases.widest(), |candidate| {
+                self.root_name(root, candidate)
+            }),
         }
     }
 
-    /// The name of the borrowed binding `root` is, or `None`.
-    fn root_name(&self, root: PlaceRef<'_>) -> Option<String> {
+    /// The name of the borrowed binding `root` is, or `None`. A local that may
+    /// name several places answers with its `candidate`th.
+    fn root_name(&self, root: PlaceRef<'_>, candidate: usize) -> Option<String> {
         match root {
-            PlaceRef::Param(id) => self.borrowed_params.get(id).cloned(),
-            PlaceRef::SelfExpr => self.receiver_name.clone(),
-            PlaceRef::Local(id) => self.aliases.get(id).cloned(),
+            PlaceRef::Param(id) => self
+                .borrowed_params
+                .get(id)
+                .filter(|_| candidate == 0)
+                .cloned(),
+            PlaceRef::SelfExpr => self.receiver_name.clone().filter(|_| candidate == 0),
+            PlaceRef::Local(id) => self.aliases.places(*id).get(candidate).cloned(),
             PlaceRef::Field(_)
             | PlaceRef::SafeField(_)
             | PlaceRef::Global(_)
@@ -121,20 +134,26 @@ impl LaunchBorrow<'_> {
 
     /// Record, or clear, what a local is bound to.
     fn rebind(&mut self, local: LocalId, value: Option<&HirExpr>) {
-        match value.and_then(|v| self.borrowed_name(v)) {
-            Some(path) => {
-                self.aliases.insert(local, path);
-            }
-            None => {
-                self.aliases.remove(&local);
-            }
-        }
+        let paths = value.map(|v| self.borrowed_names(v)).unwrap_or_default();
+        self.aliases.rebind(local, paths);
+    }
+}
+
+impl AliasWalk for LaunchBorrow<'_> {
+    type Place = String;
+
+    fn aliases(&mut self) -> &mut PlaceAliases<String> {
+        &mut self.aliases
+    }
+
+    fn diagnostics(&mut self) -> Option<&mut Vec<SemanticError>> {
+        Some(&mut *self.errors)
     }
 }
 
 impl HirVisit for LaunchBorrow<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        walk_hir_stmt(self, stmt);
+        self.walk_tracked_stmt(stmt);
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             self.rebind(decl.local, decl.init.as_ref());
         }
@@ -144,7 +163,7 @@ impl HirVisit for LaunchBorrow<'_> {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
             self.refuse_borrowed_arguments(spawn);
         }
-        walk_hir_expr(self, expr);
+        self.walk_tracked_expr(expr);
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(id) = &assign.target {
                 self.rebind(*id, Some(&assign.value));

@@ -37,14 +37,14 @@ use super::state::BindingKey;
 #[derive(Default)]
 pub(super) struct ScrutineeOwnedBinders {
     /// Every binder whose declared type carries a scope-exit release.
-    binders: HashSet<u32>,
+    binders: HashSet<LocalId>,
     /// The ones the payload-move model took over: their union slot is cleared
     /// and the binder owns the release, so a transfer is not a second one.
-    taken_over: HashSet<u32>,
+    taken_over: HashSet<LocalId>,
     /// The enum locals a stamped binder moves a payload out of
     /// ([`HirLocal::payload_moved_out`]): after the moving arm, the slot behind
     /// the value's tag is cleared and any later read of the local is refused.
-    moved_scrutinees: HashSet<u32>,
+    moved_scrutinees: HashSet<LocalId>,
 }
 
 impl ScrutineeOwnedBinders {
@@ -56,7 +56,7 @@ impl ScrutineeOwnedBinders {
     /// scrutinee's for a root binding — so one lookup on the local table answers
     /// for every pattern shape.
     pub(super) fn collect(program: &HirProgram, body: &HirBlock, locals: &[HirLocal]) -> Self {
-        let types: HashMap<u32, &HirType> = locals.iter().map(|l| (l.id.0, &l.ty)).collect();
+        let types: HashMap<LocalId, &HirType> = locals.iter().map(|l| (l.id, &l.ty)).collect();
         let mut collector = Collector {
             program,
             types: &types,
@@ -65,12 +65,12 @@ impl ScrutineeOwnedBinders {
                 taken_over: locals
                     .iter()
                     .filter(|l| l.binder_owns_payload)
-                    .map(|l| l.id.0)
+                    .map(|l| l.id)
                     .collect(),
                 moved_scrutinees: locals
                     .iter()
                     .filter(|l| l.payload_moved_out)
-                    .map(|l| l.id.0)
+                    .map(|l| l.id)
                     .collect(),
             },
         };
@@ -98,13 +98,13 @@ impl ScrutineeOwnedBinders {
     /// arm hands it to a new owner, so the match over its scrutinee performs
     /// the move.
     pub(super) fn is_taken_over(&self, local: LocalId) -> bool {
-        self.taken_over.contains(&local.0)
+        self.taken_over.contains(&local)
     }
 
     /// `true` when `local` is an enum local a stamped binder moves a payload
     /// out of, so later uses read a cleared slot.
     pub(super) fn scrutinee_moved(&self, local: LocalId) -> bool {
-        self.moved_scrutinees.contains(&local.0)
+        self.moved_scrutinees.contains(&local)
     }
 }
 
@@ -113,7 +113,7 @@ impl ScrutineeOwnedBinders {
 /// without a second hand-rolled traversal.
 struct Collector<'a> {
     program: &'a HirProgram,
-    types: &'a HashMap<u32, &'a HirType>,
+    types: &'a HashMap<LocalId, &'a HirType>,
     out: ScrutineeOwnedBinders,
 }
 
@@ -151,11 +151,11 @@ impl Collector<'_> {
     }
 
     fn note(&mut self, local: LocalId) {
-        let Some(ty) = self.types.get(&local.0) else {
+        let Some(ty) = self.types.get(&local) else {
             return;
         };
         if binder_owns_released_storage(ty, self.program) {
-            self.out.binders.insert(local.0);
+            self.out.binders.insert(local);
         }
     }
 }

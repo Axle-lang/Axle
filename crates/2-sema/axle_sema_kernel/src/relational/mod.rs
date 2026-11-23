@@ -37,15 +37,22 @@ use crate::interval::{NEG_INF, POS_INF};
 use crate::MapLattice;
 
 mod access_fact;
+mod coincident;
 mod feasibility;
+mod gated;
 mod graph;
 mod guarantee;
 mod keys;
 mod rows;
 mod step;
 mod summary;
+mod windows;
 mod zone;
 pub use access_fact::checked_access_edges;
+pub use coincident::CoincidentKeys;
+pub use gated::{
+    bound_clamp, bound_mask, bound_quotient, floor_extremum, grown_edges, Clamp, Extremum, Gate,
+};
 pub use graph::{Graph, Row};
 pub use guarantee::loosest_guarantee;
 pub use keys::{KeyIntern, SENTINEL_KEY};
@@ -54,9 +61,10 @@ pub use step::shifted_wrapping_edges;
 pub use summary::{
     close_over, instantiate_into, intersect, rename, summarize, tighten_into, KeyClosure,
 };
+pub use windows::TypeWindows;
 pub use zone::{
     eliminate_key, forget_keys, lower_edges, meet_pinned, pin_pairs, scale_bound, shifted_edges,
-    tighten, tighten_all, widen_pinned, ScaleOutcome,
+    tighten, tighten_all, widen_pinned, ScaleOutcome, Scaling,
 };
 
 /// An ordered variable pair naming the difference `hi − lo`. The key of the
@@ -173,6 +181,7 @@ pub fn query_diff(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> i128 {
 /// every bound, so read as a number it discharges every obligation naming the
 /// key — the vacuous reading [`crate::bounds`] refuses on the interval side and
 /// must refuse here too.
+#[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DiffBound {
     /// A sound upper bound on `hi − lo`, from a satisfiable set of constraints.
@@ -315,3 +324,6 @@ pub fn row_bound(row: &Row, hi: u32) -> i128 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod soundness_tests;

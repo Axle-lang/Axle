@@ -32,9 +32,8 @@ use axle_common::limits;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CastKind, ExprWrite, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, ProvenAlign,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, ProvenAlign, RootBinding,
 };
-use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
 
 /// What one body's declarations prove about the alignment of its bindings.
 #[derive(Debug, Default)]
@@ -182,8 +181,8 @@ impl HirVisit for SlotWrites {
                 self.rebound.insert(*id);
             }
             Some(ExprWrite::AddrOf(inner)) => {
-                if let Some(RootBinding::Local(id)) = root_binding_of_expr(inner) {
-                    self.rebound.insert(LocalId::new(id));
+                if let Some(RootBinding::Local(id)) = inner.root_binding() {
+                    self.rebound.insert(id);
                 }
             }
             Some(ExprWrite::Place(_)) | None => {}
@@ -319,7 +318,7 @@ mod tests {
                 elem: HirType::I8,
                 count: Box::new(literal(64)),
                 strategy,
-                runtime_check: Default::default(),
+                count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),

@@ -11,7 +11,8 @@ element the loop will read `D` iterations later, so the line is already in cache
 when the load arrives.
 
 Pass: `crates/2-sema/axle_sema/src/hir_passes/loops/gather_prefetch/` (`mod.rs`,
-`recognise.rs`, `declared.rs`, `tests.rs`).
+`recognise.rs`, `tests.rs`). A receiver the loop body declares is refused by
+`recognise::declared_inside`, since the hint re-emits receivers at the head of the body.
 Row: post-check table, `PassTier::Optimise`, `requires = ["auto_vectorize"]`.
 Toggle: `TransformsToggle::gather_prefetch`. Off under `PipelineConfig::for_lsp()`.
 
@@ -93,7 +94,8 @@ size. The distance must cover memory latency, which is measured in cycles, so it
 is a design constant and not a per-machine tuning value.
 
 The lookahead is **clamped, not guarded**. The clamp is what lets the inner read
-carry `BoundsCheckPolicy::Elided`: the index is in `[0, len)` by construction, so
+carry `Stamped::synthesised_in_bounds()` (value `BoundsCheckPolicy::Elided`, reason
+`SynthesisedInBounds`): the index is in `[0, len)` by construction, so
 a guard would trap on nothing and cost a basic block.
 
 **One comparison tests both ends, because it is unsigned.** Read as `u64`, a
@@ -184,7 +186,7 @@ the answer:
 | `IndexWalkNotRematerialisable` | it walks in step, but cannot be *evaluated again* |
 | `ElementTypeNotScalar` | an owning element opens teardown decisions the hint has no reason to touch |
 | `IndexElementNotInteger` | those are not indices |
-| `ReceiverDeclaredInsideTheLoop` | the buffer is not in scope where the hint goes |
+| `ReceiverDeclaredInsideTheLoop` | the buffer is not in scope where the hint goes: the hint would name a local one statement above its declaration |
 | `BufferLengthNotEstablished` | no extent to weigh, no bound to clamp into |
 
 The first premise missing is the answer. The rows are listed in the order the

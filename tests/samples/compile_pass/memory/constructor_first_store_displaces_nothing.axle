@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A constructor's first store into a field its own class declares displaces
+// nothing: the slot holds what `zero_init` left, so the store releases nothing
+// and the destructor releases the one value. A later store of the same field
+// in the body's own list displaces that first value and releases it, and a
+// store after a branch that may have written the field releases nothing it
+// cannot prove was placed. Each value is released once, never twice.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+class Holder {
+    pub node : Node;
+    constructor(n : i32) {
+        self.node = new Node(n);
+    }
+}
+
+class Rewritten {
+    pub node : Node;
+    constructor(n : i32) {
+        self.node = new Node(n);
+        self.node = new Node(n + 1);
+    }
+}
+
+class Branchy {
+    pub node : Node;
+    constructor(c : i32) {
+        if (c > 100) {
+            self.node = new Node(c);
+        }
+        self.node = new Node(2);
+    }
+}
+
+fn main() : i32 {
+    let h = new Holder(3);
+    if (h.node.n != 3) { return 1; }
+    let r = new Rewritten(4);
+    if (r.node.n != 5) { return 2; }
+    let b = new Branchy(1);
+    if (b.node.n != 2) { return 3; }
+    return 0;
+}

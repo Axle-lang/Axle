@@ -281,8 +281,13 @@ to `s[i] << 1` upstream would leave the loop scalar.
 
 `Div(x, 2^k)` → `x >>> k` and `Mod(x, 2^k)` → `x & (2^k − 1)` are rewritten
 **only on a dividend proven ≥ 0**: an unsigned dividend (answered by its
-type), a non-negative literal, or a local in the per-body non-negativity set
-the pass shares with `hir_analyses::index_signedness`.
+type), a non-negative literal, or a local `relational::proven_nonneg_locals`
+proves under `NonnegPremise::ValuesOnly`: a proof that holds on every run. The
+division premise is values-only, and loop counters are refused on purpose. The
+bounds elisions also accept a loop counter stepped by a small constant, on the
+premise that no run steps it past its type's top; this pass does not, because
+`+` wraps and a counter started near the top is negative after one step
+(`tests/samples/compile_pass/integers/wrapped_counter_divides_with_signed_rounding.axle`).
 The guard is what makes the rewrite exact: signed division rounds toward zero
 while `ashr` rounds toward negative infinity, and the two agree only where the
 dividend cannot be negative. With no such proof the `Div` / `Mod` is left

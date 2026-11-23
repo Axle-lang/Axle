@@ -35,11 +35,7 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
-    // An inlined child goes away with its parent; releasing it would hand the
-    // allocator an interior pointer.
-    if read::place::inlined_field(cg, operand).is_some() {
-        return Ok(());
-    }
+    read::place::refuse_inlined_release(cg, operand)?;
     let v = cg.lower_expr(operand)?;
     let arg = v.expect_pointer("free")?;
     if operand.ty.is_dynamic_array() {
@@ -69,11 +65,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     ptr_expr: &HirExpr,
     nullable: bool,
 ) -> Result<(), CodegenError> {
-    // Same skip as `lower_free`: the operand of an inlined field is an interior
-    // pointer into the parent's block, so both release paths must skip it.
-    if read::place::inlined_field(cg, ptr_expr).is_some() {
-        return Ok(());
-    }
+    read::place::refuse_inlined_release(cg, ptr_expr)?;
     let v = cg.lower_expr(ptr_expr)?;
     let ptr = v.expect_pointer("drop_owned_object")?;
     if !nullable {
@@ -103,16 +95,14 @@ pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
     ptr_expr: &HirExpr,
     nullable: bool,
 ) -> Result<(), CodegenError> {
-    if read::place::inlined_field(cg, ptr_expr).is_some() {
-        return Ok(());
-    }
+    read::place::refuse_inlined_release(cg, ptr_expr)?;
     let v = cg.lower_expr(ptr_expr)?;
     let ptr = v.expect_pointer("drop_trait_object")?;
     // Every release site is a call to the trait's shared function; the one
     // statement left is that function's own body, whose switch this lowers.
     let is_dispatcher = cg
         .current_fn()
-        .is_some_and(|f| read::class::trait_destroy_fn(cg, trait_id) == Some(f.id));
+        .is_some_and(read::function::is_trait_release_dispatcher);
     let nullability = if nullable {
         PointerNullability::MaybeNull
     } else {

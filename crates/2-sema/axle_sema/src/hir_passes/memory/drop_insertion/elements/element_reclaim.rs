@@ -5,8 +5,10 @@
 //! destructor registry and the callee facts the driver already holds. Exit: the
 //! array places whose slots are written, never read — the evidence
 //! `walk/element_store.rs` needs before it may release the object a store
-//! displaces. The rows themselves live in `reclaim_proof.rs`, once, because both
-//! sets are the same walk over different candidates.
+//! displaces. The rows of both sets live in `reclaim_proof.rs`, because both are
+//! the same walk over different candidates; the teardown proof
+//! (`elem_disqualifier.rs`) is a separate walk that shares only the lend row
+//! and the list of kinds without a row.
 //!
 //! # Why two sets
 //!
@@ -34,8 +36,8 @@ use axle_common::OwnershipKind;
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, ElementOwnership, HirFunction, HirFunctionKind, HirProgram,
-    HirType, HirTypeDef, LocalId, TypeId,
+    ArrayElementCleanup, ArraySize, ElementOwnership, FieldSlot, HirFunction, HirFunctionKind,
+    HirProgram, HirType, HirTypeDef, LocalId, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
@@ -67,7 +69,7 @@ pub(in super::super) struct ElementProofInputs<'a> {
 /// The `T[]` fields of the program whose element slots are written, never read.
 #[derive(Default)]
 pub(in super::super) struct FieldElementOwners {
-    owners: HashSet<(TypeId, u32)>,
+    owners: HashSet<FieldSlot>,
 }
 
 impl FieldElementOwners {
@@ -90,14 +92,14 @@ impl FieldElementOwners {
     /// moved out, and only that field may keep its element walk.
     pub(in super::super) fn never_read(
         inputs: ElementProofInputs,
-        fields: &HashSet<(TypeId, u32)>,
+        fields: &HashSet<FieldSlot>,
     ) -> Self {
         Self::prove(inputs, fields, ReadPolicy::Strict)
     }
 
     fn prove(
         inputs: ElementProofInputs,
-        fields: &HashSet<(TypeId, u32)>,
+        fields: &HashSet<FieldSlot>,
         read_policy: ReadPolicy,
     ) -> Self {
         let ElementProofInputs {
@@ -114,9 +116,9 @@ impl FieldElementOwners {
         let inert = inert_value_types(program);
         let candidates: HashSet<Place> = fields
             .iter()
-            .map(|(origin, index)| Place::Field {
-                origin: *origin,
-                index: *index,
+            .map(|slot| Place::Field {
+                origin: slot.origin,
+                index: slot.index,
             })
             .collect();
         let mut rejected: HashSet<Place> = HashSet::new();
@@ -127,11 +129,11 @@ impl FieldElementOwners {
             if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
                 continue;
             }
-            let own_params: HashSet<u32> = f
+            let own_params: HashSet<ParamId> = f
                 .params
                 .iter()
                 .filter(|p| p.ownership == OwnershipKind::Owned)
-                .map(|p| p.id.0)
+                .map(|p| p.id)
                 .collect();
             let callees = CalleeReturns {
                 facts: ownership,
@@ -180,7 +182,7 @@ impl FieldElementOwners {
                 .into_iter()
                 .filter(|place| !rejected.contains(place))
                 .filter_map(|place| match place {
-                    Place::Field { origin, index } => Some((origin, index)),
+                    Place::Field { origin, index } => Some(FieldSlot { origin, index }),
                     Place::Local(_) => None,
                 })
                 .collect(),
@@ -190,7 +192,7 @@ impl FieldElementOwners {
     /// `true` when a store into `origin`'s field `index` may release the object
     /// it displaces.
     pub(in super::super) fn owns_field(&self, origin: TypeId, index: u32) -> bool {
-        self.owners.contains(&(origin, index))
+        self.owners.contains(&FieldSlot { origin, index })
     }
 }
 
@@ -221,11 +223,11 @@ impl LocalElementOwners {
         let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         let clean = clean_move_in_locals(f, ownership);
-        let own_params: HashSet<u32> = f
+        let own_params: HashSet<ParamId> = f
             .params
             .iter()
             .filter(|p| p.ownership == OwnershipKind::Owned)
-            .map(|p| p.id.0)
+            .map(|p| p.id)
             .collect();
         let escapes = FrameEscapes::of(
             f,
@@ -282,7 +284,7 @@ impl LocalElementOwners {
 /// A class that merely **has** a base is a different case: its own fields (past
 /// the inherited prefix) are reached only through it or its subclasses, and
 /// there are none, so the key is unique. Its inherited prefix stays out.
-fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<(TypeId, u32)> {
+fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<FieldSlot> {
     let bases: HashSet<TypeId> = program
         .types
         .iter()
@@ -334,7 +336,10 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
                 cleanup,
                 ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
             ) {
-                out.insert((*tid, index as u32));
+                out.insert(FieldSlot {
+                    origin: *tid,
+                    index: index as u32,
+                });
             }
         }
     }
@@ -347,10 +352,10 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArrayCountCheck, ArraySize, DataInit, FrameConfinement, HirAllocStrategy,
-        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr,
-        HirFunction, HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirNodeId, HirProgram,
-        HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, TypeId, Visibility,
+        AccessBytes, ArraySize, DataInit, FrameConfinement, HirAllocStrategy, HirAllocation,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
+        HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType, HirTypeDef, LocalId, TypeId, Visibility,
     };
 
     use super::*;
@@ -612,7 +617,7 @@ mod tests {
                         elem: big(),
                         count: Box::new(int(8)),
                         strategy: HirAllocStrategy::default(),
-                        runtime_check: ArrayCountCheck::default(),
+                        count_proof: Box::default(),
                         data_init: DataInit::Zeroed,
                         supersedes: None,
                         confinement: FrameConfinement::default(),
@@ -698,6 +703,8 @@ mod tests {
                         strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: true,
+                        count_proof: Default::default(),
+                        data_init: Default::default(),
                     },
                 )),
             }),
@@ -756,5 +763,75 @@ mod tests {
             &TraitDispatch::default(),
         );
         assert!(!owners.owns(LocalId::new(0)));
+    }
+
+    /// The slot count of the fresh inner buffer the fixtures store.
+    const ROW_LEN: i128 = 4;
+
+    /// `i32[]`, the buffer one slot of an array of arrays holds.
+    fn row() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        }
+    }
+
+    /// `new i32[ROW_LEN]`, a fresh inner buffer.
+    fn fresh_row() -> HirExpr {
+        expr(
+            row(),
+            HirExprKind::NewArray(HirNewArray {
+                elem: HirType::I32,
+                count: Box::new(int(ROW_LEN)),
+                strategy: HirAllocStrategy::default(),
+                count_proof: Box::default(),
+                data_init: DataInit::Zeroed,
+                supersedes: None,
+                confinement: FrameConfinement::default(),
+            }),
+        )
+    }
+
+    /// A fresh inner buffer stored into a slot, then a scalar written and read
+    /// through the buffers two slots hold: each use spends the buffer inside one
+    /// expression, so the slot keeps its one name.
+    #[test]
+    fn test_element_reclaim_scalar_through_a_slot_buffer_is_reclaimable() {
+        let write = expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(index(local(LocalId::new(0)), int(1), row())),
+                    idx: Box::new(int(2)),
+                    idx_signedness: Default::default(),
+                    check: Default::default(),
+                    len_source: Default::default(),
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(int(0)),
+            }),
+        );
+        let read = index(
+            index(local(LocalId::new(0)), int(0), row()),
+            int(1),
+            HirType::I32,
+        );
+        let f = body(vec![
+            statement(element_store(int(0), fresh_row())),
+            statement(write),
+            statement(read),
+        ]);
+        assert!(destinations(&f).contains(&0));
+    }
+
+    /// The slot's buffer read whole is a second name for it.
+    #[test]
+    fn test_element_reclaim_slot_buffer_read_whole_disqualifies() {
+        let read = index(local(LocalId::new(0)), int(0), row());
+        let f = body(vec![
+            statement(element_store(int(0), fresh_row())),
+            statement(read),
+        ]);
+        assert!(destinations(&f).is_empty());
     }
 }

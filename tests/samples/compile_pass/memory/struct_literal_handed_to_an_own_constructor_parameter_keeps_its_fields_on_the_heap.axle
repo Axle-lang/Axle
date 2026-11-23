@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A struct literal built at the call and handed to an `own` constructor
+// parameter gives what it carries to the object built: an object field is
+// released by that object's destructor with the allocator. It may not land in
+// the frame's arena, and its destructor runs exactly once.
+
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+struct Boxed { n : Node, k : i32 }
+
+class OtherBoxed {
+    pub b : Boxed;
+    constructor(own b : Boxed) { self.b = own b; }
+}
+
+fn object_in_a_struct(log : Shared<Log>) : i32 {
+    let o : OtherBoxed = new OtherBoxed(Boxed { n: new Node(2, log), k: 3 });
+    return o.b.k;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let b : i32 = object_in_a_struct(log);
+    if (log.n != 1) { return 20 + log.n; }
+    return b - 3;
+}

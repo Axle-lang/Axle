@@ -108,7 +108,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn resolve_overload(
 /// (or subclass) match on every argument, versus a match that needed a
 /// numeric widening on at least one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum ArgMatch {
+pub(in crate::hir_builder) enum ArgMatch {
     /// Every user param matched the arg exactly (or by subclass).
     Exact,
     /// At least one arg matched only through numeric widening
@@ -154,7 +154,15 @@ fn method_match_score(
 /// would accept (`i32 → i64`, …) is [`ArgMatch::Widened`] — a looser but
 /// still valid match; anything else is `None`. Two *unrelated* classes
 /// never match — picking such an overload would miscompile the call.
-fn arg_compatibility(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> Option<ArgMatch> {
+///
+/// The one door that decides whether an argument fits an overload's parameter:
+/// method overloads rank by it, and `new` constructors accept by it
+/// (`mem::ctor_check`), so the nullability layer is read the same way by both.
+pub(in crate::hir_builder) fn arg_compatibility(
+    ctx: &LowerCtx,
+    param: &HirType,
+    arg: &HirType,
+) -> Option<ArgMatch> {
     if types_compatible(ctx, param, arg) {
         return Some(ArgMatch::Exact);
     }

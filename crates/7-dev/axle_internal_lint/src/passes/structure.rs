@@ -16,7 +16,7 @@
 //!   middle.
 //!
 //! What the tree settles for all four: a *name* is not an *occurrence*. The
-//! text forms matched `may_throw:[[:space:]]*false` anywhere, and the banned
+//! text forms matched `uses_arena:[[:space:]]*false` anywhere, and the banned
 //! `EmitState` field names anywhere in their file — so a doc comment
 //! explaining why a mirror is forbidden was a violation, and the field written
 //! in an unrelated struct was one too.
@@ -44,10 +44,9 @@ use crate::report::{Finding, Report, Rule};
 /// then has to be added at every site that spelled its neighbours.
 ///
 /// Reading the assigned value rather than the field name is what tells the two
-/// apart, and it is what the text pattern encoded by matching `may_throw:
-/// false` rather than `may_throw:`.
-const ANALYSIS_DEFAULTS: [(&str, &str); 7] = [
-    ("may_throw", "false"),
+/// apart, and it is what the text pattern encoded by matching `uses_arena:
+/// false` rather than `uses_arena:`.
+const ANALYSIS_DEFAULTS: [(&str, &str); 6] = [
     ("uses_arena", "false"),
     ("ctor_inits_all", "false"),
     ("effective_return_type", "HirType::Unit"),

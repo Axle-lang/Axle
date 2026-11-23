@@ -60,7 +60,7 @@ constructor exists to store them, so the object outlives the statement. Missing
 it made `throw IllegalArgumentException("check: " + message)` free the
 concatenation on the way out, and the handler read a released buffer.
 
-### The signature-only case, and its one exception
+### The signature-only case, and its two exceptions
 
 For a callee with no body the *result* is classified by signature: an `is_native`
 function returning `String` hands back a fresh malloc'd buffer. That is right for
@@ -69,9 +69,20 @@ a shim and wrong for a stdlib method whose Axle body was compiled into
 uncopied: freeing the result frees the receiver's own field. The build that *did* see the body
 stamps `HirFunctionExport::returns_borrowed_field`
 (`axle_hir::query::borrowed_return`), `stdlib_class::native_fn` records it in
-`HirProgram::stdlib_opaque_returns`, and `ownership::strings::native_string_fns`
-excludes those ids. A member of that set is treated as no producer at all, so an
+`HirProgram::stdlib_opaque_returns` through `HirProgram::declare_stdlib_result`,
+and `ownership::strings::native_string_fns` excludes those ids. A member of that set is treated as no producer at all, so an
 Axle-bodied method that really allocates its result leaks it rather than crashing.
+
+The second exception is a function whose result is one of its arguments, whole
+(`HirFunctionExport::returned_argument`, filed on
+`HirProgram::stdlib_returned_arguments`): its `string` is the caller's own buffer,
+so it is excluded the same way.
+
+Every reader asks the two tables through one classifier,
+`HirProgram::declared_native_result` (`Minted`, `Argument(i)`, `ReceiverField`):
+the string producers, the result sources, the result alias, the launch proofs and
+drop_insertion's unminted returns. A reader that composed the tables itself kept
+one of them only.
 
 That exclusion is only worth the number of places the predicate is written.
 The producer question is two id sets read together, and a consumer that rebuilds

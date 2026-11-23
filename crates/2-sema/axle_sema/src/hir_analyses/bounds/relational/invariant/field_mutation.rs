@@ -12,23 +12,21 @@
 //!   `*p = …` store channel `verify`'s barrier re-injection cannot follow, so the
 //!   field can bear no trusted invariant at all.
 //!
-//! Both consult the self-alias set and treat any bare local/param receiver as a
-//! possible `self` (an unseen alias, or another instance whose invariant is
-//! assumed) — the same over-approximation the call-barrier path uses.
+//! Both count a store or an address through **any** receiver — `self`, an
+//! alias, a bare local or parameter, a field path — since each may be `self`
+//! or another instance whose invariant is assumed.
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, ParamId};
+use axle_hir::{HirBlock, HirFunction, ParamId};
 
-use crate::hir_analyses::relational::container::field_write::for_each_self_field_write;
-use crate::hir_analyses::relational::graph::extract::{
-    is_bare_binding, is_self_or_alias, self_alias_locals,
+use crate::hir_analyses::relational::container::field_write::{
+    for_each_self_field_write, FieldOwner,
 };
 
-/// The field indices whose **address is taken** (`&self.<idx>`, or through a
-/// self-alias / bare-binding receiver) anywhere in `fns` — the class's own
-/// modelled methods. Taking a field's address hands out an opaque store channel
+/// The field indices whose **address is taken** (`&self.<idx>`, or through any
+/// other receiver, which may be `self` or another instance) anywhere in `fns`
+/// — the class's own modelled methods. Taking a field's address hands out an opaque store channel
 /// (`*p = …`) that `verify`'s barrier re-injection cannot account for, so —
 /// like an external write — such a field can bear no trusted invariant.
 ///
@@ -36,43 +34,10 @@ use crate::hir_analyses::relational::graph::extract::{
 /// (`external_write.rs`) and internal-barrier (`extract.rs`) paths, which this
 /// scan was the last to omit.
 pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
-    struct AddressTaken<'a> {
-        aliases: &'a HashSet<u32>,
-        recv: Option<ParamId>,
-        fields: HashSet<u32>,
-    }
-    impl HirVisit for AddressTaken<'_> {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::AddrOf(inner) = &e.kind {
-                if let HirExprKind::Field(fa) = &inner.kind {
-                    if is_self_or_alias(&fa.receiver, self.aliases, self.recv)
-                        || is_bare_binding(&fa.receiver)
-                    {
-                        self.fields.insert(fa.index);
-                    }
-                }
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut escaped = HashSet::new();
-    for f in fns {
-        let recv = f.receiver_param();
-        let aliases = self_alias_locals(&f.body, recv);
-        let mut walk = AddressTaken {
-            aliases: &aliases,
-            recv,
-            fields: HashSet::new(),
-        };
-        for stmt in &f.body.stmts {
-            walk_hir_stmt(&mut walk, stmt);
-        }
-        if let Some(result) = &f.body.result {
-            walk.visit_expr(result);
-        }
-        escaped.extend(walk.fields);
-    }
-    escaped
+    fns.iter()
+        .flat_map(|f| f.body.field_slot_writes().addressed)
+        .map(|slot| slot.index)
+        .collect()
 }
 
 /// The subset of `fields` that `body` **rebinds** (`self.<idx> = …`,
@@ -80,19 +45,19 @@ pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
 /// value or, for a buffer, its length. An element store through the field
 /// (`self.keys[slot] = v`) is **not** a rebind and does not count.
 ///
-/// A store through a **self-alias** (`let r = self; r.mask = …`) or any bare
-/// local/param receiver (a possible unseen alias, or *another instance* of the
-/// class whose invariant is assumed) counts too: missing it leaves such a
-/// mutator wrongly *skipped* by `verify` (assumed to preserve the invariant) —
-/// a reproduced silent OOB. Consulting the alias set here mirrors the
-/// call-barrier path (`contains_field_barrier`).
+/// A store through a **self-alias** (`let r = self; r.mask = …`), a bare
+/// local/param or a field path (`h.ring.mask = …`) counts too: each may be an
+/// unseen alias or *another instance* of the class whose invariant is assumed,
+/// and missing it leaves such a mutator wrongly *skipped* by `verify` (assumed
+/// to preserve the invariant) — a reproduced silent OOB.
 pub(crate) fn rebound_fields(
     body: &HirBlock,
     fields: &HashSet<u32>,
     recv: Option<ParamId>,
+    owner: FieldOwner<'_>,
 ) -> HashSet<u32> {
     let mut rebound = HashSet::new();
-    for_each_self_field_write(body, recv, |w| {
+    for_each_self_field_write(body, recv, owner, |w| {
         if fields.contains(&w.field) {
             rebound.insert(w.field);
         }
@@ -109,11 +74,11 @@ mod tests {
     use axle_hir::{
         AccessBytes, BoundsCheckPolicy, FunctionId, HirAssignExpr, HirBlock, HirCallExpr,
         HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirIncDecExpr, HirLValue,
-        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
-        IndexSignedness, LocalId, ParamId, TypeId,
+        HirLenSource, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+        IncDecOp, IndexSignedness, LocalId, ParamId, Stamped, TypeId,
     };
 
-    use super::{address_escaped_fields, rebound_fields};
+    use super::{address_escaped_fields, rebound_fields, FieldOwner};
 
     const WATCHED_FIELD: u32 = 2;
     const OTHER_FIELD: u32 = 5;
@@ -170,6 +135,17 @@ mod tests {
             body: body_of(stmts),
             ..Default::default()
         }
+    }
+
+    /// [`rebound_fields`] over a method of the class every fixture field is
+    /// typed against.
+    fn rebound_in(body: &HirBlock, fields: &HashSet<u32>, recv: Option<ParamId>) -> HashSet<u32> {
+        let program = HirProgram::new();
+        let owner = FieldOwner {
+            program: &program,
+            class: TypeId::new(1),
+        };
+        rebound_fields(body, fields, recv, owner)
     }
 
     fn watched(fields: &[u32]) -> HashSet<u32> {
@@ -248,7 +224,7 @@ mod tests {
             WATCHED_FIELD,
         ))]);
         assert_eq!(
-            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
+            rebound_in(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
             watched(&[WATCHED_FIELD])
         );
     }
@@ -261,9 +237,7 @@ mod tests {
             node(HirExprKind::SelfExpr),
             OTHER_FIELD,
         ))]);
-        assert!(
-            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))).is_empty()
-        );
+        assert!(rebound_in(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))).is_empty());
     }
 
     /// An element store through a field rewrites contents, and leaves the field's
@@ -275,14 +249,12 @@ mod tests {
             receiver: Box::new(field_of(node(HirExprKind::SelfExpr), WATCHED_FIELD)),
             idx: Box::new(local(4)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };
         let body = body_of(vec![store_statement(element)]);
-        assert!(
-            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))).is_empty()
-        );
+        assert!(rebound_in(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))).is_empty());
     }
 
     /// `self.F++` rebinds the field, a length included, so it is reported. Reddens
@@ -295,7 +267,7 @@ mod tests {
         })));
         let body = body_of(vec![increment]);
         assert_eq!(
-            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
+            rebound_in(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
             watched(&[WATCHED_FIELD])
         );
     }
@@ -319,7 +291,7 @@ mod tests {
             store_statement(field_target(local(7), WATCHED_FIELD)),
         ]);
         assert_eq!(
-            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
+            rebound_in(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
             watched(&[WATCHED_FIELD])
         );
     }
@@ -334,8 +306,34 @@ mod tests {
             WATCHED_FIELD,
         ))]);
         assert_eq!(
-            rebound_fields(&body, &watched(&[WATCHED_FIELD]), None),
+            rebound_in(&body, &watched(&[WATCHED_FIELD]), None),
             watched(&[WATCHED_FIELD])
         );
+    }
+
+    /// A store through a field path (`h.ring.F = …`) may reach another instance
+    /// whose invariant is assumed, so it is a rebind. Reddens when the walk
+    /// admits only `self`, aliases and bare bindings: the method was then
+    /// skipped by `verify`, and the instance it shrank kept a false invariant.
+    #[test]
+    fn test_rebound_fields_store_through_a_field_path_is_reported() {
+        let path = field_of(node(HirExprKind::Param(ParamId::new(1))), OTHER_FIELD);
+        let body = body_of(vec![store_statement(field_target(path, WATCHED_FIELD))]);
+        assert_eq!(
+            rebound_in(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
+            watched(&[WATCHED_FIELD])
+        );
+    }
+
+    /// The address of a field reached through a field path escapes it too.
+    /// Reddens when the escape scan filters on the receiver's spelling.
+    #[test]
+    fn test_address_escaped_fields_address_of_field_through_a_field_path_escapes_it() {
+        let path = field_of(node(HirExprKind::SelfExpr), OTHER_FIELD);
+        let f = function_with(vec![expression_statement(address_of_field(
+            path,
+            WATCHED_FIELD,
+        ))]);
+        assert_eq!(address_escaped_fields(&[&f]), watched(&[WATCHED_FIELD]));
     }
 }

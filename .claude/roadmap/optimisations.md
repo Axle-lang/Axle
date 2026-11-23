@@ -942,7 +942,7 @@ ce qui bloque, pas seulement ce qui manque.
 | Item | Prérequis absent |
 |---|---|
 | CSE : élimination de load redondant (`Key::Field`) | Un fait d'aliasing stampé par une passe `hir_analyses::*`. Aucun n'existe. |
-| CSE / GVN inter-bloc (PRE) | Un arbre de dominateurs sur le HIR. Aucun n'existe ; seule brique : `axle_sema_kernel::cfg::CfgGraph` + `forward_dataflow`, utilisée par `drop_insertion` seul. |
+| CSE / GVN inter-bloc (PRE) | Un arbre de dominateurs sur le HIR. Aucun n'existe ; seule brique : `axle_sema_kernel::cfg::CfgGraph` + `solve_forward`, utilisée par `drop_insertion` seul. |
 | LICM : hoisting de sous-expressions | Le vrai cœur LICM. Minter via `LocalMinter` (**pas** les internals privés de `cse.rs`, qui hardcodent `_cse`). |
 | LICM : appels purs invariants | La passe n'a pas accès au `HirProgram` ; la purité vit dans `HirProgram::purity`, **pas** sur `CallEffect`. |
 | Escape : fusionner les deux walkers | Le collecteur stack n'a pas le fixpoint « held-by-container » du walker arène. Gain structurel (arène → stack généralisé), risque de soundness élevé. |

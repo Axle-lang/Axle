@@ -27,8 +27,8 @@ use std::collections::{HashMap, HashSet};
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, CaptureSource, FunctionId, HirExpr, HirExprKind, HirFunctionKind,
-    HirLValue, HirParameter, HirProgram, HirStmt, HirStmtKind, ParamId, TypeId,
+    CaptureSource, FunctionId, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, ParamId, TypeId,
 };
 
 use axle_hir_facts::call::resolve::ALLOC_SELF_OFFSET;
@@ -149,7 +149,7 @@ impl ExceptionMessages {
             // A buffer can be handed to one holder. A parameter read anywhere
             // else, or overwritten, is not the buffer the caller handed over by
             // the time the store runs, so its store is copied like any other.
-            let written = collect_binding_writes(&f.body).params;
+            let written = f.body.binding_writes().params;
             bound.extend(
                 scan.stored
                     .iter()

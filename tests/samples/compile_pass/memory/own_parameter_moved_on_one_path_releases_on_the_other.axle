@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// An `own` parameter the body hands on along some paths only is released on
+// the others.
+//
+// The caller gave the value up, so the callee owes its release. On the path
+// that hands it to a new holder, that holder releases it; on the path that
+// skips the hand-off nobody else will. A flag set where the value leaves tells
+// the two paths apart at every exit.
+//
+// Three hand-offs: a callee that keeps its argument, reached from a `return`
+// and from a statement, and a constructor that parks the value in an object
+// whose teardown releases it. Each runs with the hand-off taken and skipped,
+// and the harness holds the whole run to as many releases as allocations.
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+class Box {
+    pub node : Node;
+    constructor(own node : Node) { self.node = node; }
+}
+
+@inline(never)
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+@inline(never)
+fn consume(own xs : i64[]) : i64 {
+    return xs[0];
+}
+
+fn eaten_in_a_return(own a : Node, c : i32) : i32 {
+    if (c > 5) {
+        return eat(a);
+    }
+    return 0;
+}
+
+fn consumed_in_a_branch(own xs : i64[], c : i32) : i64 {
+    let mut r : i64 = 0;
+    if (c > 5) {
+        r = consume(xs);
+    }
+    return r;
+}
+
+fn boxed_in_a_branch(own a : Node, c : i32) : i32 {
+    if (c > 5) {
+        let b = new Box(a);
+        return b.node.n;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    if (eaten_in_a_return(new Node(9), 9) + eaten_in_a_return(new Node(1), 1) != 9) {
+        return 1;
+    }
+    let mut first : i64[] = new i64[2];
+    first[0] = 4;
+    let mut second : i64[] = new i64[2];
+    second[0] = 5;
+    if (consumed_in_a_branch(first, 9) + consumed_in_a_branch(second, 1) != 4) {
+        return 2;
+    }
+    if (boxed_in_a_branch(new Node(7), 7) + boxed_in_a_branch(new Node(2), 2) != 7) {
+        return 3;
+    }
+    return 0;
+}

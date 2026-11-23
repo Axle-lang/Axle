@@ -44,6 +44,10 @@ pub(crate) enum CliEmitKind {
     /// The decision journal — what sema concluded and *refused*, at every
     /// instrumented site, with the premise that was missing on each refusal.
     Decisions,
+    /// The bounds-check inventory — every guard the program still pays for
+    /// (indexed accesses and the guards outside them), where it is written, and
+    /// why each analysis refused to prove it.
+    Checks,
 }
 
 impl From<CliEmitKind> for EmitKind {
@@ -59,6 +63,7 @@ impl From<CliEmitKind> for EmitKind {
             CliEmitKind::Header => EmitKind::Header,
             CliEmitKind::Ast => EmitKind::Ast,
             CliEmitKind::Decisions => EmitKind::Decisions,
+            CliEmitKind::Checks => EmitKind::Checks,
         }
     }
 }
@@ -138,9 +143,9 @@ pub(crate) enum Commands {
         /// its stderr when it exits — a zero tally included. Counts every
         /// allocator call in the linked program, stdlib bodies included;
         /// allocations the runtime makes internally (`Shared<T>` blocks,
-        /// task argument blocks and stacks) are not counted. The counting
-        /// costs a call and two atomics per allocation, so measure *time*
-        /// without it.
+        /// task argument blocks and stacks, strings it builds itself) are
+        /// not counted. The counting costs a call and two atomics per
+        /// allocation, so measure *time* without it.
         #[arg(long = "alloc-stats")]
         alloc_stats: bool,
 

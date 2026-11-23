@@ -65,7 +65,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
                 receiver,
                 idx,
                 idx_signedness: *idx_signedness,
-                check: *check,
+                check: check.value,
                 len_source: *len_source,
             },
         ),

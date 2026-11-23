@@ -83,6 +83,7 @@ axle_runtime.workspace = true
 axle_parser.workspace = true
 axle_sema.workspace = true
 axle_codegen.workspace = true
+axle_diagnostics.workspace = true
 axle_hir.workspace = true
 bincode.workspace = true
 inkwell.workspace = true

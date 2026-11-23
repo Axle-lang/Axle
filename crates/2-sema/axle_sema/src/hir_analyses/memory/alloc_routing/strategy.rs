@@ -172,10 +172,9 @@ pub(crate) enum ArrayHolder {
 impl ArrayHolder {
     /// The holder the allocation's own type names.
     pub(crate) fn of(ty: &HirType) -> Self {
-        if matches!(ty, HirType::HeapShared(_)) {
-            ArrayHolder::Shared
-        } else {
-            ArrayHolder::Owned
+        match matches!(ty, HirType::HeapShared(_)) {
+            true => ArrayHolder::Shared,
+            false => ArrayHolder::Owned,
         }
     }
 }
@@ -192,10 +191,9 @@ pub(super) fn decide_new_array(
     m: &HirNewArray,
     holder: ArrayHolder,
 ) -> (HirAllocStrategy, ArrayCountCheck) {
-    let runtime_check = if m.count.as_int_literal().is_some_and(|n| n >= 0) {
-        ArrayCountCheck::None
-    } else {
-        ArrayCountCheck::RequireNonNegative
+    let runtime_check = match m.count.as_int_literal().is_some_and(|n| n >= 0) {
+        true => ArrayCountCheck::None,
+        false => ArrayCountCheck::RequireNonNegative,
     };
     if holder == ArrayHolder::Shared {
         let node = m.count.id;
@@ -297,7 +295,7 @@ pub(super) fn decide_new_array(
 mod tests {
     use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
     use axle_diagnostics::Span;
-    use axle_hir::{DataInit, FrameConfinement, HirNodeId, HirType, LocalId};
+    use axle_hir::{ArrayCountProof, DataInit, FrameConfinement, HirNodeId, HirType, LocalId};
 
     use super::*;
     use crate::hir_analyses::alloc_routing::{
@@ -356,6 +354,8 @@ mod tests {
                 strategy: HirAllocStrategy::LibcMalloc,
                 fill_byte: None,
                 headered: true,
+                count_proof: Default::default(),
+                data_init: Default::default(),
             },
         );
         assert_eq!(
@@ -406,7 +406,10 @@ mod tests {
             elem: HirType::I64,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::RequireNonNegative,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::RequireNonNegative,
+                ..Default::default()
+            }),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),
@@ -457,6 +460,8 @@ mod tests {
                 strategy: HirAllocStrategy::LibcMalloc,
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
+                data_init: Default::default(),
             },
         )
     }

@@ -12,17 +12,23 @@
 //! # Entry / exit invariants
 //!
 //! Entry: escape analysis has run (a missing verdict is reported, and the walk
-//! falls back to leaking rather than to double-freeing). Exit: every body
-//! carries its scope-exit releases, `returns_fresh_alloc` is stamped on every
-//! function with a body, and each raising site's node carries its
-//! unwind-cleanup snapshot when it had anything live to release.
+//! falls back to leaking rather than to double-freeing). The destructors' enum
+//! teardowns are settled against the field plan taken here: the ones it does not
+//! prove are pruned, and any disagreement left is reported before any body is
+//! rewritten. Exit: every body carries its scope-exit releases,
+//! `returns_fresh_alloc` is stamped on every function with a body, and each
+//! raising site's node carries its unwind-cleanup snapshot when it had
+//! anything live to release.
 
 use std::collections::HashMap;
 
-use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{HirFunction, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups};
 
+use super::bindings::own_param_binding::PartialHandOffBinder;
+use super::bindings::reclaimable_ty::ReclaimableTypes;
+use super::decision::sites::AllocationSites;
+use super::decision::store_sites::StoreSites;
 use super::ledger::release_audit;
 use super::program::join_ownership;
 use super::program::program_facts::ProgramFacts;
@@ -37,13 +43,21 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // Without the verdict a surviving `HeapAlloc` reads as escaped and leaks, or
     // as owned and double-frees: the walk takes the leak, behind this error.
     if !program.analyses_run.escape_analysis {
-        errors.push(SemanticError::drop_insertion_without_escape_verdict(
-            Span::new(0, 0),
-        ));
+        // A program with no function has no allocation the missing verdict
+        // could mislead, so there is nothing to point at and nothing to report.
+        if let Some(first) = program.functions.first() {
+            errors.push(SemanticError::drop_insertion_without_escape_verdict(
+                first.span,
+            ));
+        }
     }
     let ids = program.take_node_id_allocator();
     let facts = ProgramFacts::of(program);
+    facts.check_refinement(program, errors);
+    facts.settle_enum_teardowns(program, errors);
     facts.stamp_return_freshness(&mut program.functions);
+    facts.stamp_unwind_owners(&mut program.functions);
+    facts.stamp_caller_elements(&mut program.functions);
     let mut rewriter = FunctionRewriter {
         tables: facts.tables(&program.types, &program.stdlib_handle_teardowns),
         ids,
@@ -95,6 +109,21 @@ impl FunctionRewriter<'_> {
         // Every fact is asked of a declaration's initialiser, and a `let a : T[];`
         // has none until the first store is folded into it.
         first_store::fold_into_declarations(&mut f.body);
+        // Before any per-body fact: a parameter handed on along some paths
+        // only becomes a local the flag plan reads like any other.
+        PartialHandOffBinder {
+            tables: self.tables,
+        }
+        .bind_in(f, &mut self.ids);
+        let sites = AllocationSites::of(&f.body);
+        let stores = StoreSites::of(
+            &f.body,
+            ReclaimableTypes {
+                value_destructors: self.tables.value_destructors,
+                traits: self.tables.trait_ids,
+                owning_enums: self.tables.owning_enums,
+            },
+        );
         let sinks = WalkSinks {
             ids: &mut self.ids,
             errors: self.errors,
@@ -108,13 +137,16 @@ impl FunctionRewriter<'_> {
         if !walker.exits.is_settled() {
             walker.report_drift();
         }
+        walker.check_door_marks();
         walker.audit_hand_overs(f);
+        walker.check_written_fields(f);
         // The ledger's floor — never *no* release — is a property of the walk and
         // is only answered here; the ceiling — never two — is a property of the
         // operations. See `release_audit`.
         let closed = walker.close_releases();
         walker.errors.extend(release_audit::unreleased(f, &closed));
         release_audit::report(f, closed);
+        walker.close_site_decisions(f, &sites, &stores);
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);

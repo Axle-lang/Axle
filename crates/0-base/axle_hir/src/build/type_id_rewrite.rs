@@ -58,11 +58,13 @@ impl HirTypeIdRewrite<'_> {
             | ArrayElementCleanup::TraitObject(t)
             | ArrayElementCleanup::ValueDtor(t) => *t = self.tid(*t),
             // `FreeString` carries no class id (a bare `string`); `WeakDec`
-            // carries none either (a weak drop needs no dtor lookup).
+            // carries none either (a weak drop needs no dtor lookup), nor does
+            // `FreeBuffer` (an inner buffer has no destructor).
             ArrayElementCleanup::RefcountDec(None, _)
             | ArrayElementCleanup::None
             | ArrayElementCleanup::WeakDec
-            | ArrayElementCleanup::FreeString => {}
+            | ArrayElementCleanup::FreeString
+            | ArrayElementCleanup::FreeBuffer => {}
         }
     }
 

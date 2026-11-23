@@ -29,26 +29,36 @@
 //! axle_hir::expr::HirArithBinary` etc. imports unchanged.
 
 mod access_bytes;
+mod aggregate_flow;
 mod allocation;
 mod arena_placement;
 mod arg_mem;
 mod branching;
+mod buffer_scalar;
 mod call_effect;
 mod call_target;
 mod closure;
+mod count_proof;
 mod effect;
 mod evaluation;
 mod field_leaves;
 mod field_write;
+mod hand_off;
+mod int_extremum;
 mod new_array;
 mod payloads;
+mod place_root;
 mod predicates;
 mod project;
 mod projection_root;
 mod pure_leaf;
 mod realloc;
 mod roundtrip;
+mod runs_apart;
 mod signedness;
+mod slot_fill;
+mod storage_origin;
+mod store_shape;
 mod trivial_leaf;
 mod unwind_edge;
 mod value_children;
@@ -57,23 +67,28 @@ mod vector_shape;
 mod writes;
 
 pub use access_bytes::{AccessBytes, ProvenAlign};
+pub use aggregate_flow::AggregateFlow;
 pub use allocation::AllocationShape;
-pub use call_effect::{CallEffect, CallReturn, TailPosition};
+pub use buffer_scalar::BufferScalar;
+pub use call_effect::{BufferElementCount, CallEffect, CallReturn, CallerBuffers, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
 };
 pub use effect::NodeEffect;
 pub use field_write::FieldWrite;
+pub use int_extremum::IntExtremum;
 pub use payloads::{
-    ArgHandover, CompoundOp, CountSource, HandedRelease, HirAllocation, HirArenaAllocation,
-    HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
-    HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate,
-    HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm,
-    HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
-    HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
+    ArgHandover, CompoundOp, CountSource, FieldReceiverStorage, HandedRelease, HirAllocation,
+    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
+    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr,
+    HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
+    HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType,
+    HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn,
+    HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult,
+    SpawnRuntime,
 };
+pub use place_root::{PlaceStep, PlaceSteps, RootBinding};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
 pub use roundtrip::FoldedRoundTrip;
@@ -81,10 +96,13 @@ pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,
 };
+pub use slot_fill::SlotFill;
+pub use storage_origin::StorageOrigin;
+pub use store_shape::StoreShape;
 pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
 pub use vector_op::VectorOp;
 pub use vector_shape::{VectorElem, VectorShape};
-pub use writes::ExprWrite;
+pub use writes::{ExprWrite, WriteReach};
 
 use axle_diagnostics::Span;
 
@@ -295,6 +313,26 @@ pub enum HirExprKind {
         /// Default `false`: a local `let x = T[N]` stays headerless (its
         /// `HeapOwned<T>` local is freed at `ptr`).
         headered: bool,
+        /// What sema proved about `count`, which decides the two guards the
+        /// headered path emits (the sign test and the size-overflow trap). Written
+        /// through [`HirExprKind::set_array_count_proof`] by
+        /// `hir_analyses::array_count_check_downgrade` alone; never serialised, so
+        /// a body carried in the stdlib metadata arrives with both guards and is
+        /// re-stamped by the compile that consumes it. Boxed, as on
+        /// [`HirNewArray`], so the two counted allocations hold one proof the
+        /// same way.
+        #[serde(skip)]
+        count_proof: Box<crate::ArrayCountProof>,
+        /// What the buffer holds when the allocator hands it back: `Zeroed` when
+        /// the fill is the zero byte the allocation itself provides, `Unzeroed`
+        /// when a later fill covers every slot or `unzeroed_alloc` elided it.
+        /// Written through [`HirExprKind::set_array_repeat_data_init`] by
+        /// `hir_analyses::alloc_routing` alone, beside `fill_byte`; never
+        /// serialised, so a body carried in the stdlib metadata arrives `Zeroed`
+        /// (the conservative answer) and is re-stamped by the compile that
+        /// consumes it.
+        #[serde(skip)]
+        data_init: crate::program::DataInit,
     },
     /// `[a, ...b, c]` / `a + b` / `a.concat(b)` — build a fresh
     /// runtime-sized heap `T[]` (`Array { size: Dynamic }`) by

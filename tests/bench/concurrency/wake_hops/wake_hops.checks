@@ -1,0 +1,66 @@
+# bounds checks — 5 kept (5 in loops), 1 other guards, 14 proven, 0 waived
+## kept
+[loop 1] crewLoop wake_hops.axle:64 store c.woke[k] = now
+    length constant 11; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 11 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 11)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational ObligationNeverPosed — nothing — the access never reached the domain; report it: #0 no lifted state at this access
+[loop 2] sortInPlace wake_hops.axle:75 read a[j]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: field_len NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: this receiver is not a field with one whole-program element count
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 2] sortInPlace wake_hops.axle:76 store a[j + 1] = a[j]
+    length read from the header; index sign unknown
+    refused: field_len NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: this receiver is not a field with one whole-program element count
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational ObligationNeverPosed — nothing — the access never reached the domain; report it: #1 no lifted state at this access
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 2] sortInPlace wake_hops.axle:76 read a[j]
+    length read from the header; index sign unknown
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+    refused: field_len NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: this receiver is not a field with one whole-program element count
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational ObligationNeverPosed — nothing — the access never reached the domain; report it: #2 no lifted state at this access
+[loop 1] sortInPlace wake_hops.axle:79 store a[j + 1] = v
+    length read from the header; index sign unknown
+    refused: field_len NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: this receiver is not a field with one whole-program element count
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational ObligationNeverPosed — nothing — the access never reached the domain; report it: #3 no lifted state at this access
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+[loop 0] sortInPlace wake_hops.axle:72 precheck for (i of 1..n) { let v : i64 = a[i]; let mut j : i32 = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j = j - 1; } a[j + 1] = v; }
+    the loop's accesses, checked once before it runs
+## proven
+[loop 1] crewLoop wake_hops.axle:65 store c.done[k] = monotonicNanos()
+    Elided by BoundsDom (DominatingGuard)
+[loop 1] sortInPlace wake_hops.axle:73 read a[i]
+    Elided by LoopBoundsHoist (HoistedPrecheck)
+[loop 1] measure wake_hops.axle:89 store threads[i] = Thread::run(crewLoop, c)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure wake_hops.axle:91 store tasks[i] = spawn crewLoop(c)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure wake_hops.axle:114 read c.done[0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure wake_hops.axle:116 store order[k] = c.woke[k] - s
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure wake_hops.axle:116 read c.woke[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure wake_hops.axle:117 read c.done[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure wake_hops.axle:118 read c.done[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure wake_hops.axle:123 read order[0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure wake_hops.axle:124 read order[WORKERS / 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure wake_hops.axle:125 read order[WORKERS - 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure wake_hops.axle:140 read threads[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure wake_hops.axle:142 read tasks[i]
+    Elided by Range (StaticRangeBelowLength)

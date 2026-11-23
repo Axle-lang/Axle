@@ -18,9 +18,10 @@
 //! (`x & mask` is only bounded when `mask >= 0`).
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram, PassId, Stamped};
 
-use super::analyze_code;
+use super::{analyze_code, analyze_code_without_transforms};
+use crate::Transform;
 
 /// The number of `Elided` index accesses in the user function the needle
 /// names — `needle` itself for a free function, its last segment for a method
@@ -30,30 +31,64 @@ use super::analyze_code;
 /// is a substring of `unguardedProbe`, so a `contains` match could land on the
 /// wrong function — and pick which one by iteration order.
 pub(super) fn elided_in(program: &HirProgram, needle: &str) -> usize {
-    struct Count(usize);
-    impl HirVisit for Count {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::Index(i) = &e.kind {
-                if matches!(i.check, BoundsCheckPolicy::Elided) {
-                    self.0 += 1;
-                }
-            }
-            walk_hir_expr(self, e);
+    ElidedBy::AnyPass.count_in(program, needle)
+}
+
+/// [`elided_in`] restricted to the accesses `relational` elided. A loop's
+/// precheck also stamps its accesses `Elided`, and traps before the loop runs:
+/// a count of every elision cannot tell a relation that proved too much from a
+/// guard that moved.
+pub(super) fn relationally_elided_in(program: &HirProgram, needle: &str) -> usize {
+    ElidedBy::Pass(PassId::Relational).count_in(program, needle)
+}
+
+/// Which elisions a count takes in.
+#[derive(Debug, Clone, Copy)]
+enum ElidedBy {
+    AnyPass,
+    Pass(PassId),
+}
+
+impl ElidedBy {
+    fn admits(self, check: Stamped<BoundsCheckPolicy>) -> bool {
+        let elided = matches!(check.value, BoundsCheckPolicy::Elided);
+        match self {
+            ElidedBy::AnyPass => elided,
+            ElidedBy::Pass(pass) => elided && check.by == pass,
         }
     }
-    let suffix = format!(".{needle}");
-    let f = program
-        .iter_user_functions()
-        .find(|f| f.name == needle || f.name.ends_with(&suffix))
-        .unwrap_or_else(|| panic!("no user function named `{needle}` or ending `{suffix}`"));
-    let mut c = Count(0);
-    for stmt in &f.body.stmts {
-        walk_hir_stmt(&mut c, stmt);
+
+    /// The index accesses this admits in the user function `needle` names.
+    fn count_in(self, program: &HirProgram, needle: &str) -> usize {
+        struct Count {
+            by: ElidedBy,
+            found: usize,
+        }
+        impl HirVisit for Count {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Index(access) = &e.kind {
+                    if self.by.admits(access.check) {
+                        self.found += 1;
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+
+        let suffix = format!(".{needle}");
+        let function = program
+            .iter_user_functions()
+            .find(|f| f.name == needle || f.name.ends_with(&suffix))
+            .unwrap_or_else(|| panic!("no user function named `{needle}` or ending `{suffix}`"));
+        let mut count = Count { by: self, found: 0 };
+        for stmt in &function.body.stmts {
+            walk_hir_stmt(&mut count, stmt);
+        }
+        if let Some(result) = &function.body.result {
+            count.visit_expr(result);
+        }
+        count.found
     }
-    if let Some(result) = &f.body.result {
-        c.visit_expr(result);
-    }
-    c.0
 }
 
 /// A `mask == cap - 1`, `buf.length == cap` container: `guardedProbe` bounds its
@@ -219,5 +254,105 @@ fn test_write_path_keeps_check_when_grow_argument_is_unconstrained() {
         0,
         "with `__regrow(capacity)` called on an unconstrained parameter, `cap >= 1` cannot be \
          discharged, so `mask >= 0` is unprovable and the masked access must keep its check"
+    );
+}
+
+/// A probe that calls a method of its own receiver inside the loop: the call
+/// is handed `self`, so it is a field barrier unless the callee is summarised
+/// as writing nothing. `weight` loops over locals only — a body the purity
+/// classifier, which admits no loop, cannot prove — and `tally` stores a
+/// scalar field.
+///
+/// `resize` reaches its grow helper through an unconstrained parameter, so
+/// `cap >= 1` is no class invariant: only the loop's own `probed < self.cap`
+/// proves it, and that relation over a field is what a barrier kills.
+const CALLING_PROBE: &str = r#"
+class Probe {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    hits : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = new i64[16];
+        self.hits = 0;
+    }
+    fn __regrow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = new i64[newCap];
+    }
+    pub fn resize(mut self, capacity : i64) : void {
+        self.__regrow(capacity);
+    }
+    fn weight(self, k : i64) : i64 {
+        let mut w : i64 = 0;
+        let mut i : i64 = 0;
+        while (i < k) {
+            w = w + i;
+            i = i + 1;
+        }
+        return w;
+    }
+    fn tally(mut self, k : i64) : i64 {
+        self.hits = self.hits + k;
+        return self.hits;
+    }
+    pub fn weighedProbe(self, h : i64) : i64 {
+        let mut probed : i64 = 0;
+        let mut pos : i64 = h & self.mask;
+        while (probed < self.cap) {
+            let w : i64 = self.weight(3);
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h + w) { return slot; }
+            pos = pos + 1;
+            probed = probed + 1;
+        }
+        return -1;
+    }
+    pub fn countedProbe(mut self, h : i64) : i64 {
+        let mut probed : i64 = 0;
+        let mut pos : i64 = h & self.mask;
+        while (probed < self.cap) {
+            let w : i64 = self.tally(1);
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h + w) { return slot; }
+            pos = pos + 1;
+            probed = probed + 1;
+        }
+        return -1;
+    }
+}
+fn main() : i32 {
+    let p : Probe = new Probe();
+    p.resize(64);
+    return (p.weighedProbe(3) + p.countedProbe(3)) as i32;
+}
+"#;
+
+/// The probe program with `weight` and `tally` left as calls.
+fn calling_probe() -> HirProgram {
+    analyze_code_without_transforms(CALLING_PROBE, &[Transform::InlineTrivial])
+        .expect("the calling probe compiles")
+}
+
+#[test]
+fn test_masked_field_index_elides_across_a_call_summarised_as_writing_nothing() {
+    assert_eq!(
+        elided_in(&calling_probe(), "weighedProbe"),
+        1,
+        "`self.weight(3)` is handed `self` but writes nothing in it, so the call is \
+         no field barrier and `self.buf[pos & self.mask]` keeps its relations"
+    );
+}
+
+#[test]
+fn test_masked_field_index_keeps_its_check_across_a_call_that_stores_a_field() {
+    assert_eq!(
+        elided_in(&calling_probe(), "countedProbe"),
+        0,
+        "`self.tally(1)` stores a scalar field of `self`, so the call stays a field \
+         barrier and the masked access keeps its check"
     );
 }

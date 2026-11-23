@@ -23,7 +23,7 @@ placement.**
 
 | Path | Owns | Entry symbols |
 |---|---|---|
-| `mem/arena/` | the bump allocator, one per execution context | `axle_arena_alloc_slow`, `axle_arena_reset_to_mark`, `axle_arena_push_finalizer`, `axle_arena_ops_register`, `axle_arena_free_all` |
+| `mem/arena/` | the bump allocator, one per execution context | `axle_arena_alloc_slow`, `axle_arena_reset_to_mark`, `axle_arena_push_finalizer`, `axle_arena_ops_register`, `axle_arena_blob_alloc`, `axle_arena_blob_free`, `axle_arena_free_all` |
 | `mem/shared/refcount.rs` | strong-count traffic and the weak decrement | `axle_refcount_increment` / `_decrement`, `axle_weak_decrement` |
 | `mem/shared/shared_obj.rs` | the `Shared<T>` block — alloc, free, weak ops | `axle_shared_alloc`, `axle_shared_free`, `axle_shared_dealloc`, `axle_shared_downgrade`, `axle_weak_upgrade` |
 | `mem/heap/memory.rs` | the huge tier (Linux THP) | `__axle_runtime_huge_alloc` / `_calloc` / `_free` |
@@ -31,7 +31,13 @@ placement.**
 | `mem/recycle/shared_cache.rs` | the `Shared<T>` instance of the recycler | `axle_shared_cache_alloc` / `_free` |
 | `mem/recycle/string_cache.rs` | the string-buffer instance of the recycler | `axle_string_pool_alloc` / `_free` |
 | `concurrency/frame_pool.rs` | spawn-args and coroutine frames | `frame_pool::alloc` / `free` |
-| `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | eleven `__axle_stats_*` shims |
+| `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | twelve `__axle_stats_*` shims |
+| `mem/stats/alloc_track.rs` | the address tracker behind the shims: double-free abort, per-call-path charge, counted-string membership | `track_alloc`, `track_free`, `take_live`, `note_counted_string` / `take_counted_string` |
+| `mem/stats/alloc_report.rs` | the tally a measured process prints on exit | `report` |
+| `mem/stats/module_release.rs` | the door the runtime frees module-allocated blocks through, and the hook the string recycler reports every release to | `release_module_block`, `release_module_array`, `ModuleRelease::StringBlock` |
+| `mem/stats/module_release_count.rs` | the counting side of that door, installed by the shims as its hook | `record_module_release` |
+| `mem/stats/recorder_slot.rs` | the one-load hook slot both doors share: a fn pointer behind an `AtomicPtr`, null until a diagnostic build installs a recorder | `RecorderSlot<Event>` |
+| `mem/stats/shared_block_trace.rs` | the door `shared_cache` reports each block through; the profiler installs the recorder (`alloc_track::record_shared_block`) when its first hook runs | `trace_shared_block`, `untrace_shared_block`, `SHARED_BLOCKS` |
 
 ## `mem/arena/` — bump allocator, one per execution context
 
@@ -55,6 +61,7 @@ See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 | `axle_arena_reset_to_mark` | the emitted rewind; the mark/compare/store half is inlined, only the chunk-popping cold edge is a call |
 | `axle_arena_push_finalizer` / `axle_arena_finalizers_len` / `axle_arena_run_finalizers_to` | the rewind-time destructor list; the rewind runs only the finalizers registered after its mark |
 | `axle_arena_ops_register(blob_new, save, load, release)` | the program's four arena operations, registered from the entry prologue; the switch calls through them |
+| `axle_arena_blob_alloc(size)` / `axle_arena_blob_free(blob, size)` | the block of one arena blob, called by the program's `blob_new` / `blob_release`; runtime-internal, so `--alloc-stats` counts neither end |
 | `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end` / `@axle_arena_chunks_len` / `@axle_arena_bigs_len` | the codegen-emitted globals the inlined fast path reads and writes — thread-local storage, carrying the live context's words |
 | `axle_arena_free_all` | settles the context that is live; also called by `axle_unhandled_exception` before exit |
 | `axle_arena_allocate` / `axle_arena_mark` / `axle_arena_reset` | legacy / whole-pool — **codegen never emits them**; see [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md) |
@@ -188,9 +195,30 @@ codegen emission of `axle_spawn_args_free` found is the composite-result unbox.
 
 **Linked only when `axle build --alloc-stats` is on.**
 
-- eleven `__axle_stats_*` shims — the libc four, the huge trio, the buffer grow,
-  the string-pool pair, the exception free (a thrown object is a counted `malloc`
-  that the runtime releases);
+- twelve `__axle_stats_*` shims — the libc four, the huge trio, the buffer grow,
+  the string-pool pair, the owned-string drop (`axle_string_free` reaches the
+  recycler from inside the staticlib, so it is redirected itself), the exception
+  free (a thrown object is a counted `malloc` that the runtime releases);
+- a string release is counted only for a buffer the string-pool shim handed out
+  (an address set in `alloc_track.rs`, apart from the double-free tracker because
+  the recycler reuses addresses). A string the runtime built inside the staticlib
+  is counted at neither end, so the two ends of one block always share a mechanism;
+- a release the runtime makes itself of a block the module allocated is counted
+  through `mem/stats/module_release.rs`: `release_module_block` (a task's owned
+  result, an owned frame slot) and `release_module_array` (a join's children
+  buffer). Each performs the release it
+  always did, preceded by one relaxed load of a hook the shims install on their
+  first allocation; with none installed that is all it costs. The hook counts the
+  release only when the tracker knows the block as handed out by a shim, so a
+  block the module never counted adds nothing on return. The test and the
+  tombstone are one critical section (`take_live`), so two threads releasing one
+  block cannot both count it;
+- every string release reaches `string_cache::axle_string_pool_free`, which
+  records `ModuleRelease::StringBlock` through the same hook before the block
+  goes back: the counting stand-ins, the exception free and payload release,
+  thread teardown, `printf` and the marshalling helpers are counted by one door,
+  so a counted base leaves the membership set on its first release and a base
+  the recycler reissues to a runtime-built string is never counted back;
 - feeding five atomic counters plus a 32-band power-of-two histogram of
   requested sizes;
 - printed at exit as two fixed-shape lines. `report` always answers in a
@@ -200,11 +228,13 @@ See [`../../overview/introspection.md`](../../overview/introspection.md).
 
 ## Limits
 
-- **`frame_pool` and the arena are invisible to `--alloc-stats`.** The redirect
-  renames module-level declarations; an allocation Rust code performs *inside*
-  the staticlib makes no such call. The arena's chunks, `Shared<T>`'s blocks,
-  the frame pool's argument blocks and frames, and task stacks are out of its
-  reach; a program made only of them reports `allocs=0`.
+- **`frame_pool` and the arena are invisible to `--alloc-stats` as allocators.**
+  The redirect renames module-level declarations; an allocation Rust code
+  performs *inside* the staticlib makes no such call. What the runtime *releases*
+  of a block the module allocated (a coroutine frame's owned slot, a join's
+  children buffer) is counted through `module_release`. The arena's chunks, `Shared<T>`'s
+  blocks, the frame pool's argument blocks and frames, and task stacks are out
+  of the allocator counters' reach; a program made only of them reports `allocs=0`.
 - **The huge tier is Linux-only.** Every other platform, and every
   under-pressure fallback, returns a libc pointer, which is why release
   consults the mapping registry.

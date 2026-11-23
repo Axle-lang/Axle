@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A binding declared in a `for` header and handed to an `own` parameter on
+// some paths only is released on the others.
+//
+// The header is not a statement of a block, so the drop flag is declared ahead
+// of the loop; the release the enclosing frame files for the binding reads it.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn moved_in_the_body(c : i32) : i32 {
+    let mut t = 0;
+    for (let a = new Node(c); t < 1; t = t + 1) {
+        if (c > 5) {
+            return eat(a);
+        }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let low = moved_in_the_body(1);
+    let high = moved_in_the_body(9);
+    return low + high - 9;
+}

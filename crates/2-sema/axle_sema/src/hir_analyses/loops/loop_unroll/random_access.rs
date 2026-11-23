@@ -397,7 +397,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirIndexExpr, HirLenSource, HirNodeId,
-        HirStmt, HirType, IncDecOp, IndexSignedness, ScalarSignedness, TypeId,
+        HirStmt, HirType, IncDecOp, IndexSignedness, ScalarSignedness, Stamped, TypeId,
     };
 
     use super::*;
@@ -415,7 +415,7 @@ mod tests {
             receiver: Box::new(local(receiver)),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::Signed,
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }))
@@ -531,7 +531,7 @@ mod tests {
                 receiver: Box::new(local(2)),
                 idx: Box::new(local(1)),
                 idx_signedness: IndexSignedness::Signed,
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             },
@@ -688,7 +688,7 @@ mod tests {
                 receiver: Box::new(local(2)),
                 idx: Box::new(local(1)),
                 idx_signedness: IndexSignedness::Signed,
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             },
@@ -707,7 +707,7 @@ mod tests {
                 receiver: Box::new(local(2)),
                 idx: Box::new(local(0)),
                 idx_signedness: IndexSignedness::Signed,
-                check: BoundsCheckPolicy::Checked,
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             },

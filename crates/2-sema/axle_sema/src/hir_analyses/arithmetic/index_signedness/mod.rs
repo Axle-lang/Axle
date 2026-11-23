@@ -31,9 +31,8 @@ mod nonneg;
 mod run;
 mod stamp;
 
-/// The per-function non-negative-local set, shared with the
-/// `hir_passes::strength_reduce` transform so a `Div`/`Mod` by a power of
-/// two with a proven-non-negative dividend can drop to a logical shift /
-/// mask. Re-exported here rather than duplicated: one proof, one producer.
-pub(crate) use nonneg::compute_nonneg_locals;
+/// The literal-seed engine, re-exported for the one door that unions it with the
+/// relational proof (`relational::proven_nonneg_locals`); every other consumer of
+/// "is this local `>= 0`" reads that door, so the two engines meet once.
+pub(in crate::hir_analyses) use nonneg::compute_nonneg_locals;
 pub(crate) use run::run;

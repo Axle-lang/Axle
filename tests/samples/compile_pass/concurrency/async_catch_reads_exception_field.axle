@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A `catch` INSIDE an async fn body that reads a field off the caught
 // exception (`e.message`). The binding `e` is a body local, so async
 // lowering promotes it to a coroutine-frame field and rewrites every read

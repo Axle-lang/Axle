@@ -33,6 +33,41 @@ The three policy values name different reasons for the same absence of a guard:
 `Waived` and `Elided` both emit no guard, but the elision passes treat them
 apart: the compiler never claims a bound it did not prove.
 
+The stamp is a `Stamped<BoundsCheckPolicy>`: the policy, the system that
+concluded it (`PassId`) and the rule (`Reason`). Every elision system writes
+through one door per node shape, `HirIndexExpr::set_check` and
+`HirLValue::set_index_check`, and the protocol is `Stamped::concluded`: the
+stamp is replaced whole only when the policy moves, so `Checked` becomes
+`Elided` and nothing else changes. No system can reclassify a `Waived` access as
+proven or put a removed guard back, and the **first** system to prove an access
+is the one it names.
+
+One withdrawal exists, and it is not an elision system's. Lowering's
+`SymbolicLengthGuard` proof under `for (i of 0..arr.length)` assumes the header
+reads `arr.length` again on every turn; when the body may rebind `arr`,
+`hir_passes::loops::for_of_range_end` binds the end once and puts that guard
+back through `HirIndexExpr::withdraw_symbolic_length_proof` /
+`HirLValue::withdraw_index_symbolic_length_proof`
+(`Stamped::without_symbolic_length_proof`), which refuse every other stamp. It
+runs ahead of every analysis, so no proof has been seeded from the withdrawn
+elision. The rule:
+[the range-end page](../checks/range-and-double-await.md).
+
+| Writer | `by` | `why` |
+|---|---|---|
+| lowering, a proven literal window | `Lowering` | `StaticRangeBelowLength` |
+| lowering, `i < arr.length` (withdrawn when the loop end is bound once) | `Lowering` | `SymbolicLengthGuard` |
+| `getUnchecked` / `setUnchecked`, a raw pointer offset | `Lowering` | `AuthorWaived` |
+| an access the compiler builds in bounds | `Lowering` | `SynthesisedInBounds` |
+| `range` | `Range` | `StaticRangeBelowLength` |
+| `bounds_dom` / `bounds_redundancy` | `BoundsDom` / `BoundsRedundancy` | `DominatingGuard` |
+| `relational` / `fault_lower` | `Relational` / `FaultLower` | `RelationalUpperAndLower` |
+| `loop_bounds_hoist` | `LoopBoundsHoist` | `HoistedPrecheck` |
+
+A helper that decides an elision returns the verdict (`#[must_use]`) and its
+caller writes it through the door, so a pattern-bound `&mut` policy has no
+mutator; `fact-write-outside-setter` refuses a bare `*check = …`.
+
 The policy is stamped **at lowering**, because that is the only point the
 `BoundsScope` ranges are live.
 
@@ -302,7 +337,7 @@ An operand is known `≥ 0` when it is:
 
 - a non-negative literal;
 - an array length;
-- a local `hir_analyses::index_signedness::compute_nonneg_locals` holds (defined in `hir_analyses/arithmetic/index_signedness/nonneg.rs`);
+- a local `hir_analyses::relational::proven_nonneg_locals` holds under `NonnegPremise::ValuesOnly` — the literal seeds and the value proofs, not the counter self-induction, since a mark resting on a run being short would turn a wrapped add into poison (defined in `hir_analyses/bounds/relational/dataflow/nonneg.rs`);
 - a value widened from an unsigned type.
 
 `nsw` is what lets LLVM widen `sext(source + 1)` to `sext(source) + 1`: the three
@@ -402,8 +437,9 @@ The argument, premise by premise, is in [`../analyses/effects.md`](../analyses/e
 
 The slots a stable callee stores are filed with the loop's own stores, so a bound or
 an index reading one of them fails the invariance test exactly as if the loop body
-had stored it. A target that names no single body — a trait method, an indirect
-call, an import — is never exempt.
+had stored it. A trait call is exempt only when every implementer of the slot is
+stable; a target whose bodies are not all known — an indirect call, an import, a
+trait slot with no whole set of rows — is never exempt.
 
 #### The base, and why it is substituted
 

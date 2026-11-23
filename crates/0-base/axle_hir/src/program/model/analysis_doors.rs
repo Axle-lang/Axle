@@ -7,13 +7,38 @@
 //! protocol between writers (when there is more than one) lives on the door
 //! that owns it.
 
-use crate::program::AnalysesRun;
+use std::collections::HashSet;
+
+use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
+
+use crate::program::{AnalysesRun, ArrayCountProof, CountCeiling, DataInit};
 use crate::stmt::LoopUnrollDirective;
 use crate::{
-    BulkBounds, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirForOfStmt,
+    ArrayCountCheck, BoundsCheckPolicy, BulkBounds, CallConvention, FailureRecord,
+    HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt,
     HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray,
-    HirProgram, HirTripCount, IndexSignedness, InlineHint, IntrinsicLowering,
+    HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering,
+    LocalId, Stamped,
 };
+
+/// Whether an array-form write door found the form it writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayFormWrite {
+    /// The expression was the form and carries the value.
+    Written,
+    /// The expression is another form; nothing changed.
+    NotThisForm,
+}
+
+impl ArrayFormWrite {
+    /// Whether the door found its form.
+    pub fn was_written(self) -> bool {
+        match self {
+            ArrayFormWrite::Written => true,
+            ArrayFormWrite::NotThisForm => false,
+        }
+    }
+}
 
 impl HirFunction {
     /// Stamp [`Self::uses_arena`]; `hir_analyses::arena_usage` alone concludes it.
@@ -21,10 +46,47 @@ impl HirFunction {
         self.uses_arena = uses_arena;
     }
 
+    /// Stamp [`Self::nonneg_locals`]; `hir_analyses::index_signedness` alone
+    /// concludes it. A consumer wanting a richer set unions its own proof on top
+    /// and does not write it back.
+    pub fn set_nonneg_locals(&mut self, nonneg_locals: HashSet<LocalId>) {
+        self.nonneg_locals = nonneg_locals;
+    }
+
     /// Stamp [`Self::uses_arena_finalizers`]; `hir_analyses::arena_usage` alone
     /// concludes it, from the same walk as [`Self::uses_arena`].
     pub fn set_uses_arena_finalizers(&mut self, uses_arena_finalizers: bool) {
         self.uses_arena_finalizers = uses_arena_finalizers;
+    }
+
+    /// Stamp [`Self::receiver_retention`]; `hir_passes::memory::retention`
+    /// alone concludes it.
+    pub fn set_receiver_retention(&mut self, receiver_retention: Retention) {
+        self.receiver_retention = receiver_retention;
+    }
+
+    /// Stamp [`Self::result_alias`]; `hir_passes::memory::result_alias` alone
+    /// concludes it.
+    pub fn set_result_alias(&mut self, result_alias: ResultAlias) {
+        self.result_alias = result_alias;
+    }
+
+    /// Stamp [`Self::unwind_owner`]; `drop_insertion`'s prologue
+    /// (`program/unwind_owners.rs`) alone concludes it.
+    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner<u32>>) {
+        self.unwind_owner = unwind_owner;
+    }
+
+    /// Stamp [`Self::failure_record`]; `hir_analyses::failure_record` alone
+    /// concludes it.
+    pub fn set_failure_record(&mut self, failure_record: FailureRecord) {
+        self.failure_record = failure_record;
+    }
+
+    /// Stamp [`Self::call_convention`]; `hir_analyses::abi::call_convention` alone
+    /// concludes it.
+    pub fn set_call_convention(&mut self, call_convention: CallConvention) {
+        self.call_convention = call_convention;
     }
 
     /// Stamp [`Self::ctor_inits_all`]; `hir_analyses::ctor_init` alone concludes it.
@@ -60,12 +122,6 @@ impl HirFunction {
 }
 
 impl HirLocal {
-    /// Forget [`Self::static_buf_count`]: the local is rebound, so the count
-    /// describes its first buffer only. `hir_analyses::buf_count` alone clears it.
-    pub fn clear_static_buf_count(&mut self) {
-        self.static_buf_count = None;
-    }
-
     /// Stamp [`Self::owns_ffi_string`]; `hir_analyses::ffi_string_ownership`
     /// alone concludes it.
     pub fn set_owns_ffi_string(&mut self, owns_ffi_string: bool) {
@@ -92,6 +148,12 @@ impl HirLoopMeta {
         self.trip_count = trip_count;
     }
 
+    /// Stamp [`Self::inclusive_step`]; `hir_analyses::trip_count` alone
+    /// concludes it, beside [`Self::trip_count`].
+    pub fn set_inclusive_step(&mut self, inclusive_step: InclusiveStep) {
+        self.inclusive_step = inclusive_step;
+    }
+
     /// Stamp [`Self::unroll_directive`] from the heuristics; the one other
     /// writer, [`Self::refine_inherited_to_no_vectorize`], only tightens it.
     pub fn set_unroll_directive(&mut self, unroll_directive: LoopUnrollDirective) {
@@ -108,6 +170,21 @@ impl HirForOfStmt {
 }
 
 impl HirIndexExpr {
+    /// Record a bounds verdict on the access; see [`Stamped::concluded`] for
+    /// what a verdict can change. Every elision system concludes through here,
+    /// and the first proof that removes the guard is the one recorded.
+    pub fn set_check(&mut self, verdict: Stamped<BoundsCheckPolicy>) {
+        self.check = self.check.concluded(verdict);
+    }
+
+    /// Put back the guard the lowering-time length proof removed, once the loop
+    /// end it was proven against is bound once; any other stamp is kept
+    /// ([`Stamped::without_symbolic_length_proof`]).
+    /// `hir_passes::loops::for_of_range_end` alone withdraws it.
+    pub fn withdraw_symbolic_length_proof(&mut self) {
+        self.check = self.check.without_symbolic_length_proof();
+    }
+
     /// Stamp [`Self::len_source`]; `hir_analyses::len_source` completes it.
     pub fn set_len_source(&mut self, len_source: HirLenSource) {
         self.len_source = len_source;
@@ -146,6 +223,77 @@ impl HirNewArray {
     pub fn set_strategy(&mut self, strategy: HirAllocStrategy) {
         self.strategy = strategy;
     }
+
+    /// Seed the sign guard of [`Self::count_proof`];
+    /// `hir_analyses::alloc_routing` concludes it from the count's shape, and
+    /// [`HirExprKind::set_array_count_proof`] is the door for what a later
+    /// analysis proves about it.
+    ///
+    /// The allocation is built with the guard (the proof's default), and this
+    /// seed concludes through [`ArrayCountProof::concluded_by`] like every other
+    /// write: it can discharge the guard, never put it back.
+    pub fn set_count_check(&mut self, check: ArrayCountCheck) {
+        let seed = ArrayCountProof {
+            check,
+            ceiling: CountCeiling::Unproven,
+        };
+        *self.count_proof = self.count_proof.concluded_by(seed);
+    }
+}
+
+impl HirExprKind {
+    /// Stamp the strategy an array form carries inline (`ArrayRepeat`,
+    /// `HeapArrayInit`, `ArrayConcat`); any other expression is refused, its
+    /// payload struct having its own `set_strategy`.
+    /// `hir_analyses::alloc_routing` alone concludes it.
+    #[must_use = "a refused write leaves the form on its default strategy"]
+    pub fn set_array_form_strategy(&mut self, routed: HirAllocStrategy) -> ArrayFormWrite {
+        let (Self::ArrayRepeat { strategy, .. }
+        | Self::HeapArrayInit { strategy, .. }
+        | Self::ArrayConcat { strategy, .. }) = self
+        else {
+            return ArrayFormWrite::NotThisForm;
+        };
+        *strategy = routed;
+        ArrayFormWrite::Written
+    }
+
+    /// The strategy an array allocation was routed to — a `new T[n]`'s, or the
+    /// one an array form carries inline — or `None` for any other expression.
+    pub fn array_strategy(&self) -> Option<HirAllocStrategy> {
+        if let Self::NewArray(array) = self {
+            return Some(array.strategy);
+        }
+        if let Self::ArrayRepeat { strategy, .. }
+        | Self::HeapArrayInit { strategy, .. }
+        | Self::ArrayConcat { strategy, .. } = self
+        {
+            return Some(*strategy);
+        }
+        None
+    }
+
+    /// Stamp the byte an `ArrayRepeat` fills with; any other expression is
+    /// refused. `hir_analyses::alloc_routing` alone concludes it.
+    #[must_use = "a refused write leaves the form without its fill byte"]
+    pub fn set_array_repeat_fill_byte(&mut self, replicated_byte: Option<u8>) -> ArrayFormWrite {
+        let Self::ArrayRepeat { fill_byte, .. } = self else {
+            return ArrayFormWrite::NotThisForm;
+        };
+        *fill_byte = replicated_byte;
+        ArrayFormWrite::Written
+    }
+
+    /// Stamp what an `ArrayRepeat`'s buffer holds on return; any other
+    /// expression is refused. `hir_analyses::alloc_routing` alone concludes it.
+    #[must_use = "a refused write leaves the form on its conservative data state"]
+    pub fn set_array_repeat_data_init(&mut self, held_on_return: DataInit) -> ArrayFormWrite {
+        let Self::ArrayRepeat { data_init, .. } = self else {
+            return ArrayFormWrite::NotThisForm;
+        };
+        *data_init = held_on_return;
+        ArrayFormWrite::Written
+    }
 }
 
 impl HirProgram {
@@ -163,6 +311,22 @@ impl HirProgram {
 }
 
 impl HirLValue {
+    /// Record a bounds verdict on an index target; a no-op for any other target,
+    /// which carries none. The lvalue twin of [`HirIndexExpr::set_check`].
+    pub fn set_index_check(&mut self, verdict: Stamped<BoundsCheckPolicy>) {
+        if let Self::Index { check, .. } = self {
+            *check = check.concluded(verdict);
+        }
+    }
+
+    /// The lvalue twin of [`HirIndexExpr::withdraw_symbolic_length_proof`]; a
+    /// no-op for any target other than an index.
+    pub fn withdraw_index_symbolic_length_proof(&mut self) {
+        if let Self::Index { check, .. } = self {
+            *check = check.without_symbolic_length_proof();
+        }
+    }
+
     /// Stamp the `len_source` of an index target; a no-op for any other target,
     /// which carries none. `hir_analyses::len_source` completes it.
     pub fn set_index_len_source(&mut self, found: HirLenSource) {
@@ -197,5 +361,27 @@ impl BulkBounds {
         if let Self::Checked { src_len, .. } = self {
             *src_len = found;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_array_form_doors_refuse_a_form_they_do_not_write() {
+        let mut other = HirExprKind::IntLiteral(0);
+        assert_eq!(
+            other.set_array_form_strategy(HirAllocStrategy::LibcMalloc),
+            ArrayFormWrite::NotThisForm
+        );
+        assert_eq!(
+            other.set_array_repeat_fill_byte(Some(0)),
+            ArrayFormWrite::NotThisForm
+        );
+        assert_eq!(
+            other.set_array_repeat_data_init(DataInit::Unzeroed),
+            ArrayFormWrite::NotThisForm
+        );
     }
 }

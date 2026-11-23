@@ -10,9 +10,9 @@ choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09*
 | Page | Covers |
 |---|---|
 | [`kernels/pass-scheduler.md`](kernels/pass-scheduler.md) | `Pipeline` entry invariant, declared-order execution, `try_new` validation |
-| [`kernels/dataflow.md`](kernels/dataflow.md) | The fixpoint engines: `grow_fixpoint`, `propagate`, `worklist`, `nodes_on_cycle`, `iterate_to_fixpoint`, `forward_dataflow` family, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
+| [`kernels/dataflow.md`](kernels/dataflow.md) | The fixpoint engines: `grow_fixpoint`, `propagate`, `worklist`, `nodes_on_cycle`, `iterate_to_fixpoint`, `loop_cycle::settle_loop_cycle`, `forward_dataflow_widened`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
 | [`kernels/graph.md`](kernels/graph.md) | Control-flow graphs (`StructuredBuilder`, `BuiltCfg` and its three invariants) and the dominance oracle: `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest` |
-| [`kernels/ownership.md`](kernels/ownership.md) | Exactly-once release: `Backings` (which names reach one storage), `ReleaseLedger` (that one storage carries one release, filed with its allocation's plan) and `ExitFrames` (which entries each way out of a body runs) |
+| [`kernels/ownership.md`](kernels/ownership.md) | Exactly-once release: `Backings` (which names reach one storage), `ReleaseLedger` (that one storage carries one release, filed with its allocation's plan), `ExitFrames` (which entries each way out of a body runs), `handover` (whether every caller hands a parameter a value it owned alone) and `decide` (one release owner per site from property facts, a refusal where no rule claims it) |
 | [`kernels/induction.md`](kernels/induction.md) | Induction algebra: `Poly`, `Recurrence` (`invariant + Σ stride · j`), the span a group of indices covers, and the wrap argument that makes one precheck exact |
 | [`kernels/domains.md`](kernels/domains.md) | The `interval` lattice (range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
 | [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |
@@ -64,7 +64,7 @@ forbidden edges.
 - [`crate-layout.md`](crate-layout.md) — the L0–L4 layers and R-09
 - [`pipeline.md`](pipeline.md) — where the kernels sit in the flow
 - [`../sema/analyses/value-range.md`](../sema/analyses/value-range.md) — the range analysis riding the `interval` domain
-- [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis riding `iterate_to_fixpoint`
+- [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis, its loop walks settling through `loop_cycle::settle_loop_cycle`
 - `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_kernel/README.md` — per-crate READMEs
 
 ## Limits / Uncabled
@@ -73,4 +73,4 @@ forbidden edges.
 |---|---|---|
 | `axle_sema_kernel` publishes its modules directly | Its surface is only as narrow as its own `pub` items; no gate measures that. `axle_codegen_kernel` has the single-door form. | Apply the `lib.rs` namespace door of `axle_codegen_kernel` to `axle_sema_kernel`. |
 | Purity of the kernels | A text scan (`check_l0_purity.sh`), so a kernel importing a policy module by an unusual spelling would slip past it. | An `axle_internal_lint` rule over the parsed imports. |
-| Forward solve in the legacy `forward_dataflow` family | Kept for existing consumers; a new consumer is told to use `solve_forward`. | Migrate the remaining callers, then retire the family. |
+| Round-based forward solve `forward_dataflow_widened` | Kept for its one consumer; a new consumer is told to use `solve_forward`. | Migrate that caller, then retire the solver. |

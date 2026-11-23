@@ -135,10 +135,17 @@ impl<'a> Scan<'a> {
         self.access_ix = 0;
         let tail = self.walk_block(body, Frontier::entry());
         if let Mode::Build = self.mode {
-            if let Some(b) = self.builder.as_mut() {
-                b.record_exits(&tail);
-            }
+            self.record_exits(&tail);
             self.finish();
+        }
+    }
+
+    /// Record the body's fallthrough as its exits. A tail the builder refuses
+    /// names a node it never minted, so the function is bailed on, as for any
+    /// other shape the builder refuses.
+    fn record_exits(&mut self, tail: &Frontier) {
+        if let Some(builder) = self.builder.as_mut() {
+            self.bailed |= builder.record_exits(tail).is_refused();
         }
     }
 

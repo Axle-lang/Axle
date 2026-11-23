@@ -1,18 +1,22 @@
 // EXPECTED_EXIT: 1
-// The loop bound is re-evaluated every iteration, so a body that GROWS it
-// must not be hoisted — else the loop runs past the length the entry-time
-// precheck asserted, a silent out-of-bounds.
+// A `while` guard is read again on every iteration, so a body that GROWS its
+// bound must not be hoisted — else the loop runs past the length the
+// entry-time precheck asserted, a silent out-of-bounds.
 //
 // Here `n` starts at 4 (== a.length) but jumps to 1000 mid-loop. The hoist
 // must refuse (bound not loop-invariant), keeping the per-iteration guard,
 // which then traps at `a[4]` (`axle_panic_oob`, exit 1) instead of reading
-// stack garbage. This locks the bound-invariance requirement.
+// stack garbage. This locks the bound-invariance requirement. A
+// `for (i of 0..n)` reads `n` once, when it is entered, and stops at 4, so the
+// lock needs the `while`.
 fn f(a : i32[]) : i32 {
     let mut n : i32 = 4;
     let mut sum : i32 = 0;
-    for (i of 0..n) {
+    let mut i : i32 = 0;
+    while (i < n) {
         sum = sum + a[i];
         if (i == 2) { n = 1000; }
+        i = i + 1;
     }
     return sum;
 }

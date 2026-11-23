@@ -29,15 +29,32 @@ impl Walker<'_> {
         block.settle_result_as_statement(|store| self.store_owes_an_epilogue(store));
     }
 
-    /// `true` when the statement walk emits something around `store`: the
-    /// release of the value it supersedes — a string accumulator's, a shared
-    /// handle's, a shared field's or an owned field's — or the clearing of the
-    /// handle it gives away.
+    /// `true` when the statement walk emits something around `store`.
+    ///
+    /// In the order the chain asks them:
+    ///
+    /// 1. a string accumulator's store;
+    /// 2. a store after a release made elsewhere: into a name a `drop` released
+    ///    or a call took by `own` (`bindings::hand_release`);
+    /// 3. a store into a drop-flag candidate (`bindings::flagged_stores`);
+    /// 4. a store the caller-owned parameter bookkeeping may give a release to;
+    /// 5. a store that supersedes a shared handle, a shared field or an owned
+    ///    field, whose old value is released;
+    /// 6. a store into a field a struct literal carried, whose flag follows it
+    ///    (`walk::carried_fields`);
+    /// 7. a store that gives a handle away and clears it.
+    ///
+    /// Each owes a statement after the store's unwind snapshot, so none can be
+    /// left in the block's tail.
     fn store_owes_an_epilogue(&self, store: &HirExpr) -> bool {
         self.string_accumulators.store_target(store).is_some()
+            || self.store_follows_a_release_elsewhere(store)
+            || self.store_targets_flag_candidate(store)
+            || self.store_may_own_into_caller_owned(store)
             || self.superseding_shared_store(store).is_some()
             || self.superseded_shared_field(store).is_some()
             || self.displaces_owned_field_value(store)
+            || self.writes_a_flagged_carried_field(store)
             || self.handle_stores.surrounds(store)
     }
 }
@@ -56,6 +73,7 @@ impl HirStmtRewrite for Walker<'_> {
         if self.exits.open().is_err() {
             self.report_drift();
         }
+        self.departure_watch.enter_block();
         // An arm body's binders are filed in the frame of the block that is
         // the arm: the release runs at the arm's end, where the binder is live,
         // and a nested block below never inherits it.
@@ -66,12 +84,23 @@ impl HirStmtRewrite for Walker<'_> {
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = mem::take(&mut block.stmts);
         for mut stmt in stmts {
+            self.release_leaving_bindings_before(&stmt);
+            let declared = match &stmt.kind {
+                HirStmtKind::VariableDecl(decl) => Some(decl.local),
+                _ => None,
+            };
             // Reach the value-position blocks (a `match` arm body, a block
             // expression) that `walk_stmt_rewrite` skips, so their owning
             // bindings get scope-exit cleanup. Each is rewritten through its own
             // pushed scope frame, so the enclosing stack is undisturbed.
             self.reach_blocks_of(&mut stmt);
+            // After the reach, so the mark blocks it builds are not walked again.
+            self.flag_moves_in_place(&mut stmt);
             self.rewrite_stmt(stmt, &mut rewritten);
+            self.watch_departing_binding(declared);
+        }
+        if let Some(result) = block.result.as_ref() {
+            self.release_leaving_bindings_before_tail(result);
         }
         // The tail result may itself host a value-position block
         // (`fn f() { … match k { … } }`); clean those arm bodies too. The
@@ -95,12 +124,21 @@ impl HirStmtRewrite for Walker<'_> {
         // without the move double-releases a buffer the name no longer holds.
         if let Some(result) = block.result.as_mut() {
             let tail_span = result.span;
+            // A tail that hands a name to a callee is read as a statement is: the
+            // pre-walk counted it on a spine, so the walk must note it. A flagged
+            // name is marked ahead of the tail, which runs after every statement.
+            self.flag_tail_moves_in_place(result);
+            let marks = self.flag_moves_before(result, tail_span);
+            rewritten.extend(marks);
+            self.note_own_moves(result);
             // A branch that ends on `a = v` parks it in the block's result, so
             // the statement walk never sees the store: file the acquisition it
             // hands a value-less buffer here, before the ledger move.
             self.claim_store_release(result);
             self.defuse_realiased_assigns(result);
             self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
+            self.flagged_store(result, tail_span, &mut rewritten);
+            self.carry_before_block_value_store(result, tail_span, &mut rewritten);
             self.handle_block_value_field_store(result, &mut rewritten);
             // A statement block's tail is discarded, so an element store parked
             // there owes the same release the statement arm emits. A value
@@ -113,16 +151,22 @@ impl HirStmtRewrite for Walker<'_> {
 
         self.finalize_block_tail(block, &mut rewritten);
         block.stmts = rewritten;
+        self.departure_watch.leave_block();
         self.block_position = position;
     }
 
+    /// A store that supersedes a counted value takes a path of its own, which
+    /// still marks the doors on its spine ahead of it: a flagged name leaving
+    /// there is a door the planner counted.
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             if let Some(local) = self.superseding_shared_store(expr) {
+                out.extend(self.flag_moves_before(expr, stmt.span));
                 self.release_superseded_shared(local, stmt, out);
                 return;
             }
             if let Some(held) = self.superseded_shared_field(expr) {
+                out.extend(self.flag_moves_before(expr, stmt.span));
                 self.release_superseded_shared_field(held, stmt, out);
                 return;
             }

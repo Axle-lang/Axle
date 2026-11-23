@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0521
+// A `Shared<T>` element holds its array's reference, and the array releases it
+// at teardown. `unshare xs[0]` would release that same reference first.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn main() : i32 {
+    let xs : Shared<Node>[] = [share new Node(5)];
+    let o : Node | null = unshare xs[0]; // E0521: the array still releases it
+    if (o != null) { return o.v - 5; }
+    return 1;
+}

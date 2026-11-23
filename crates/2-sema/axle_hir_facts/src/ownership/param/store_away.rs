@@ -44,7 +44,7 @@ use axle_hir::{
     HirType, LocalId, ParamId, TypeId,
 };
 
-use axle_sema_kernel::dataflow::propagate_joined;
+use axle_sema_kernel::dataflow::{propagate_joined, ExpansionCap, Unsettled};
 
 use crate::call::param_index::{param_flow_graph, ParamIndex};
 use crate::call::resolve::{
@@ -141,7 +141,11 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
                 .map(|&t| t as u32)
         },
         |held, incoming| held.join(*incoming),
+        ExpansionCap::RECOMMENDED,
     );
+    // A keep says what a call *may* hold on to, so a join that did not settle
+    // is answered by its over-approximation, never by a weaker rung.
+    let labels = labels.unwrap_or_else(Unsettled::over_approximation);
     index.explode_labels(&labels)
 }
 

@@ -61,7 +61,7 @@ pub(in crate::hir_codegen) fn release<'ctx, 'hir>(
             labels::LL_TRAIT_DROP_CALL,
         )?;
         // The call site must carry the callee's convention: the shared function
-        // is an internal free function, so it is declared `fastcc`, and a
+        // may be declared `fastcc` (its stamp, on an internal body), and a
         // mismatch is undefined behaviour LLVM resolves by dropping the call.
         call_conv::apply_to_call_site(cg, site, destroy);
         return Ok(());

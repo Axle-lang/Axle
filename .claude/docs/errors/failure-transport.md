@@ -112,7 +112,11 @@ Shaping a signature there would ship a definition whose caller declares
 another one: undefined behaviour, not a diagnostic. So a blob never carries
 the transport, and the shipped stdlib keeps the plain ABI.
 
-Both sides — the definition and every call site — read one predicate
+Every row above except the linkage gate is one sema verdict,
+`HirFunction::failure_record`, stamped by `hir_analyses::failure_record` once
+`may_throw` and `address_taken` have run. The linkage gate is a property of the
+build, not of the program, so codegen asks it beside the verdict. Both sides —
+the definition and every call site — read that one pair
 (`read::function::fail_shape`), for the reason the `fastcc` decision does: a
 signature two places disagree about is a crash, not a compile error.
 

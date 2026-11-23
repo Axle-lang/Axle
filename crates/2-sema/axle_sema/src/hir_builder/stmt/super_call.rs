@@ -18,6 +18,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
+use crate::hir_builder::expr::coerce::slot_fit;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::mem::ctor_check::{self, CtorChoice};
 
@@ -95,6 +96,9 @@ fn super_arg_check(
         return;
     }
     for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
+        if slot_fit::fit_to_declared_slot(ctx, arg, pty).settles_assignability() {
+            continue;
+        }
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;

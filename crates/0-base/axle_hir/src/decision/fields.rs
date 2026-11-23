@@ -17,7 +17,7 @@
 //!
 //! This covers the decisions stamped on an **expression**. The three other
 //! levels a decision can be stamped at — a local, a function, and a
-//! program-level side table such as [`crate::HirProgram::tail_call_sites`] —
+//! program-level side table such as [`crate::HirProgram::discharged_faults`] —
 //! are enumerated by [`crate::program::hash_program`], for the same reason and
 //! against the same failure.
 //!
@@ -87,7 +87,7 @@ fn lvalue_fields(target: &HirLValue, f: &mut impl FnMut(Field)) {
             bytes,
             ..
         } => {
-            f(Field::bare("check", format!("{check:?}")));
+            f(stamped("check", check));
             f(Field::bare("len", format!("{len_source:?}")));
             f(Field::bare("idx", format!("{idx_signedness:?}")));
             f(Field::bare("bytes", format!("{bytes:?}")));
@@ -104,7 +104,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
     match &expr.kind {
         // ── bounds and place reads ──────────────────────────────────────────
         HirExprKind::Index(i) => {
-            f(Field::bare("check", format!("{:?}", i.check)));
+            f(stamped("check", &i.check));
             f(Field::bare("len", format!("{:?}", i.len_source)));
             f(Field::bare("idx", format!("{:?}", i.idx_signedness)));
             f(Field::bare("bytes", format!("{:?}", i.bytes)));
@@ -115,6 +115,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             // attached to, and both read bytes an alias tag describes.
             f(Field::bare("load", format!("{:?}", x.load_attrs)));
             f(Field::bare("bytes", format!("{:?}", x.bytes)));
+            f(Field::bare("receiver", format!("{:?}", x.receiver_storage)));
         }
 
         // The presence of the node *is* the decision; it carries no field a
@@ -149,6 +150,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare(
                 "preserves_caller_locals",
                 format!("{}", c.effect.preserves_caller_locals),
+            ));
+            f(Field::bare(
+                "caller_buffers",
+                format!("{:?}", c.effect.caller_buffers()),
             ));
             f(Field::bare(
                 "buffer_bytes",
@@ -192,6 +197,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare("ctor", format!("{:?}", a.ctor)));
             f(Field::bare("escape", format!("{:?}", a.escape)));
             f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
+            f(Field::bare(
+                "abandoned",
+                format!("{:?}", a.unwind.replay().abandoned),
+            ));
         }
         HirExprKind::ArenaAlloc(a) => {
             f(Field::bare("alloc", format!("{:?}", a.strategy)));
@@ -201,7 +210,14 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         }
         HirExprKind::NewArray(m) => {
             f(Field::bare("alloc", format!("{:?}", m.strategy)));
-            f(Field::bare("count_check", format!("{:?}", m.runtime_check)));
+            f(Field::bare(
+                "count_check",
+                format!("{:?}", m.count_proof.check),
+            ));
+            f(Field::bare(
+                "count_ceiling",
+                format!("{:?}", m.count_proof.ceiling),
+            ));
             f(Field::bare("data_init", format!("{:?}", m.data_init)));
             f(Field::bare("supersedes", format!("{:?}", m.supersedes)));
             f(Field::bare("confinement", format!("{:?}", m.confinement)));
@@ -214,12 +230,21 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             fill_byte,
             headered,
             uninit_ok,
+            count_proof,
             ..
         } => {
             f(Field::bare("alloc", format!("{strategy:?}")));
             f(Field::bare("fill", format!("{fill_byte:?}")));
             f(Field::bare("headered", format!("{headered}")));
             f(Field::bare("uninit", format!("{uninit_ok}")));
+            f(Field::bare(
+                "count_check",
+                format!("{:?}", count_proof.check),
+            ));
+            f(Field::bare(
+                "count_ceiling",
+                format!("{:?}", count_proof.ceiling),
+            ));
         }
         HirExprKind::ArrayConcat {
             strategy,
@@ -302,11 +327,11 @@ mod tests {
 
     use crate::decision::fields::{for_each, Field};
     use crate::{
-        AccessBytes, ArithOp, AsyncDropKind, BoundsCheckPolicy, CallEffect, CallReturn, CastKind,
-        FunctionId, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr,
-        HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirLenSource, HirNodeId, HirNullCoalesce,
-        HirSpawn, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NarrowingFit, PassId,
-        ProvenRange, Reason, SpawnResult, SpawnRuntime, Stamped, TypeId,
+        AccessBytes, ArithOp, AsyncDropKind, CallEffect, CallReturn, CastKind, FunctionId,
+        HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirExpr,
+        HirExprKind, HirFieldExpr, HirLValue, HirLenSource, HirNodeId, HirNullCoalesce, HirSpawn,
+        HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NarrowingFit, PassId, ProvenRange,
+        Reason, SpawnResult, SpawnRuntime, Stamped, TypeId,
     };
 
     fn node(kind: HirExprKind) -> HirExpr {
@@ -424,11 +449,17 @@ mod tests {
     /// The bare call facts come in a fixed order and carry no provenance: none
     /// of them is a stamp a pass made under a named rule.
     #[test]
-    fn test_for_each_default_call_reports_its_four_bare_facts_in_order() {
+    fn test_for_each_default_call_reports_its_five_bare_facts_in_order() {
         let fields = fields_of(&call_expr(CallEffect::default()));
         assert_eq!(
             names_of(&fields),
-            ["tail", "preserves_caller_locals", "buffer_bytes", "returns"]
+            [
+                "tail",
+                "preserves_caller_locals",
+                "caller_buffers",
+                "buffer_bytes",
+                "returns"
+            ]
         );
         assert!(fields.iter().all(|field| field.provenance.is_none()));
     }
@@ -525,10 +556,11 @@ mod tests {
     }
 
     #[test]
-    fn test_for_each_field_read_reports_its_load_and_its_bytes() {
+    fn test_for_each_field_read_reports_its_load_its_bytes_and_its_receiver() {
         let field = HirFieldExpr::new(Box::new(int_expr()), 0, TypeId::new(1));
         let fields = fields_of(&node(HirExprKind::Field(field)));
-        assert_eq!(names_of(&fields), ["load", "bytes"]);
+        assert_eq!(names_of(&fields), ["load", "bytes", "receiver"]);
+        assert_eq!(value_of(&fields, "receiver"), Some("Value"));
     }
 
     /// The write side of `arr[i] = v` carries its own decisions, proved against
@@ -539,7 +571,7 @@ mod tests {
             receiver: Box::new(int_expr()),
             idx: Box::new(int_expr()),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Default::default(),
             len_source: HirLenSource::default(),
             bytes: AccessBytes::default(),
         };

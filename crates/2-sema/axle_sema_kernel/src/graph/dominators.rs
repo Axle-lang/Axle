@@ -198,6 +198,7 @@ impl DomTree {
 
     /// The immediate dominator of `b`, or `None` when `b` is the entry or is
     /// unreachable from it.
+    #[must_use = "dropping the answer discards the dominance fact it carries"]
     pub fn idom(&self, b: BlockId) -> Option<BlockId> {
         self.idom.get(b.ix()).copied().flatten().map(BlockId)
     }
@@ -210,6 +211,7 @@ impl DomTree {
     /// `true` when `a` dominates `b` — every path from the entry to `b`
     /// passes through `a`. Reflexive (`a` dominates `a`). An unreachable `b`
     /// is dominated by nothing but itself.
+    #[must_use = "dropping the verdict discards whether the dominance holds"]
     pub fn dominates(&self, a: BlockId, b: BlockId) -> bool {
         if a == b {
             return true;

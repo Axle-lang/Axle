@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A struct literal that hands back the buffer it filled gives its caller a
+// value that owns the buffer, and the caller releases it.
+//
+// # What this locks
+//
+// `makeSB` fills `xs`, then returns `SB { xs: xs, n: n }`. The exit keeps `xs`
+// for the caller, because the literal carries it. The caller releases `s` only
+// when `makeSB` is proven to hand back storage it owns, so a literal reading a
+// local of type `T[]` must count as such a proof: otherwise the callee keeps
+// the buffer for the caller and the caller never takes it.
+//
+// The value goes through two shapes, a `let` and a field read off the call. The
+// counter must balance, and the sums must come out exact.
+
+struct SB {
+    pub xs : i64[];
+    pub n : i64;
+}
+
+@inline(never)
+fn makeSB(n : i64) : SB {
+    let mut xs : i64[] = new i64[n];
+    for (i of 0..n) {
+        xs[i] = i;
+    }
+    return SB { xs: xs, n: n };
+}
+
+fn main() : i32 {
+    let mut got : i64 = 0;
+    let mut want : i64 = 0;
+    for (i of 0..50) {
+        let k : i64 = i as i64 + 1;
+        let s : SB = makeSB(k);
+        got = got + s.xs[k - 1] + s.n;
+        want = want + (k - 1) + k;
+    }
+    return (got - want) as i32;
+}

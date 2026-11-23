@@ -142,7 +142,7 @@ Each point below is an invariant the memory subsystem keeps end to end.
   |---|---|
   | `HirExprKind::RefcountDec` | `HeapShared` |
   | `HirStmtKind::Free` | a dynamic `T[]` or heap object, by libc `free` |
-  | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `ValueDtor(struct)`, `FreeString`, `WeakDec`, `TraitObject(trait)`, `None`) |
+  | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `ValueDtor(struct)`, `FreeString`, `FreeBuffer`, `WeakDec`, `TraitObject(trait)`, `None`) |
   | `HirStmtKind::StringFree` | an owned string |
   | `HirStmtKind::StackDtor` | a stack-promoted class with a `drop()`; a struct local whose fields hold storage, over its address; each slot of a `T[N]` of such structs |
   | `HirStmtKind::DropOwnedObject` | dtor, then free, on an owned heap object |
@@ -223,8 +223,8 @@ Each point below is an invariant the memory subsystem keeps end to end.
   - A dropped flag leaks, which is memory-safe. It never dangles.
   - A reassigned local loses the flag. The one reassigned shape whose values
     are all provably its own is a **string accumulator** (`s = s + x`). That
-    shape belongs to `drop_insertion` instead (`string_reclaim`): each store
-    releases the value it superseded, and the final value is released at scope
+    shape belongs to `drop_insertion` instead: each store releases the value it
+    superseded, decided with every other local store, and the final value is released at scope
     exit (`StringFree`), unless a `return` hands it out.
 - **Refcounted and owned-string array elements.** A `T[]` whose element is
   `Shared<U>` or a heap class (with or without a `drop()`) walks the elements
@@ -240,8 +240,16 @@ Each point below is an invariant the memory subsystem keeps end to end.
     the worker;
   - an owned value the launching frame never names again is handed over. The
     worker releases it and the frame's release is withheld;
+  - an argument that reads a field of such an owned object (`spawn work(j.ds)`)
+    hands the whole object over when the launch is the root's only use and the
+    target keeps nothing of it: the block carries the root and the worker
+    releases it after the target returns. Otherwise the root is lent
+    ([conditions](../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run));
   - a stdlib handle is left open;
-  - anything else stays with the frame.
+  - anything else stays with the frame. An object the frame launches tasks on
+    and awaits on every path to a normal exit is released by the frame after the
+    awaits (`AllocEscape::EscapesToJoinedTasks`); a path that raises leaves it
+    unreleased.
 
   One stamp, `HirSpawn::handover`, is written by `hir_passes::escape` and read
   by `drop_insertion` and codegen. See

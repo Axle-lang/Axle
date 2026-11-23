@@ -31,8 +31,7 @@ pub(super) fn bounds_rows() -> Vec<Row> {
             requires = &["range", "len_source"]
         )),
         // Elides `arr[v + kA]` under a dominating `arr[v + kD]`, `kD >= kA`.
-        // Reads `range`'s `check` stamps and `index_signedness`'s
-        // `nonneg_locals`.
+        // Reads `range`'s `check` stamps and the body's non-negative witness.
         optional(analysis!(
             "bounds_redundancy",
             bounds_redundancy::run,
@@ -42,18 +41,27 @@ pub(super) fn bounds_rows() -> Vec<Row> {
 }
 
 /// The relational proof and the accessor-fault elisions that read it: the
-/// accessor-shape stamp, the two rewrites that open a `??` read and drop its
-/// box, and the effect recomputation after those rewrites removed calls.
+/// callee write summary its field barrier reads, the accessor-shape stamp, the
+/// two rewrites that open a `??` read and drop its box, and the effect
+/// recomputation after those rewrites removed calls.
 pub(super) fn fault_rows() -> Vec<Row> {
     vec![
+        // What a call to each function may write in its caller's memory, a trait
+        // call read as unknown: the dispatch rows are not whole until
+        // `trait_box_synth`. Floored by `purity` and `nofree`, tainted by
+        // `arena_usage`; unrun, every function writes anything.
+        optional(analysis!(
+            "callee_writes",
+            callee_writes::before_dispatch,
+            requires = &["purity", "arena_usage", "nofree", "template_body"]
+        )),
         // Difference-bound elision where `range`'s intervals fall short. Reads
-        // `purity`'s per-function memory-effect / `no_free` stamps to lift a field
-        // barrier a call no longer justifies; the `nofree` half of `no_free` is
-        // optional, and its absence is the conservative (barrier kept) answer.
+        // the write summary to lift a field barrier a call no longer justifies;
+        // an absent summary is the conservative (barrier kept) answer.
         optional(analysis!(
             "relational",
             relational::run,
-            requires = &["range", "purity", "index_signedness"]
+            requires = &["range", "callee_writes", "index_signedness"]
         )),
         // Container-accessor shapes; just before its readers (`fault_lower` and
         // `accessor_coalesce`), since the stamp holds cloned subtrees.
@@ -98,10 +106,26 @@ pub(super) fn fault_rows() -> Vec<Row> {
             requires = &["fault_lower", "accessor_coalesce", "error_numbering"],
             flips = may_throw
         )),
+        // The three rewrites re-mint the nodes they rebuild, so a tail call they
+        // moved or copied is a fresh id the first site set never saw. Recomputed
+        // on the rewritten bodies; the projection below then stamps every call
+        // from this set, both ways.
+        optional(analysis!(
+            "tail_call_post_fault",
+            tail_call::compute,
+            requires = &["fault_lower", "accessor_coalesce", "narrowing_roundtrip"],
+            flips = tail_call
+        )),
+        // Reads the write summary too: a call to a function that writes nothing
+        // keeps the caller's caches across it.
         optional(analysis!(
             "call_effects_post_fault",
             call_effects::run,
-            requires = &["may_throw_post_fault"],
+            requires = &[
+                "may_throw_post_fault",
+                "tail_call_post_fault",
+                "callee_writes"
+            ],
             flips = call_effects
         )),
     ]

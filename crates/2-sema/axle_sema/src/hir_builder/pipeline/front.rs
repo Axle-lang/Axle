@@ -100,6 +100,11 @@ impl SemaPipeline<'_> {
         // inheritance-cycle check (E0032) see the complete base chain
         // regardless of source declaration order.
         passes::check_inheritance(&mut self.ctx, ast);
+
+        // Install every class's supertypes before any body lowers, so a
+        // coercion to a trait or a base reads a complete subtype relation
+        // whatever order the declarations come in.
+        passes::preregister_inheritance(&mut self.ctx, ast);
     }
 
     /// Conversion pass: lower each declaration body to HIR (may

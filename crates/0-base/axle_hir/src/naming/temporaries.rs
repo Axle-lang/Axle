@@ -11,9 +11,14 @@ use crate::LocalId;
 use super::member_keys::is_internal;
 
 /// What every ownership temporary starts with ([`own_argument_temp`],
-/// [`own_tail_temp`], [`own_discarded_temp`]). The `$` cannot appear in a
-/// source identifier, so the prefix names a local the author never wrote.
+/// [`own_operand_temp`], [`own_tail_temp`], [`own_discarded_temp`]). The `$`
+/// cannot appear in a source identifier, so the prefix names a local the author
+/// never wrote.
 pub const OWN_TEMP_PREFIX: &str = "own$";
+
+/// What [`own_operand_temp`] names start with: [`OWN_TEMP_PREFIX`] and the
+/// operand marker.
+pub const OWN_OPERAND_TEMP_PREFIX: &str = "own$operand$";
 
 /// Whether `name` belongs to a local the compiler minted rather than one the
 /// author declared: an [`is_internal`] name (`__` or `$` prefixed) or an
@@ -32,6 +37,15 @@ pub fn is_compiler_temporary(name: &str) -> bool {
 /// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
 pub fn own_argument_temp(local: LocalId) -> String {
     format!("{OWN_TEMP_PREFIX}arg${}", local.0)
+}
+
+/// Name of the local that carries a plain scalar operand evaluated ahead of a
+/// later operand's lifted argument, so the lifted value runs after it. Same `$`
+/// reasoning as [`own_argument_temp`].
+///
+/// Example: `own_operand_temp(LocalId::new(4))` → `"own$operand$4"`.
+pub fn own_operand_temp(local: LocalId) -> String {
+    format!("{OWN_OPERAND_TEMP_PREFIX}{}", local.0)
 }
 
 /// Name of the local that carries a block's value once its tail call's
@@ -105,6 +119,13 @@ pub fn async_throw_temp_name(id: u32) -> String {
     format!("__thw_{}", id)
 }
 
+/// Temporary minted by async lowering to hold a frame field a departing value
+/// leaves (`let __dep_N = __frame.field; __frame.field = null; eat(__dep_N);`),
+/// so the slot is clear before the move and the teardown cannot free it again.
+pub fn async_departure_temp_name(id: u32) -> String {
+    format!("__dep_{}", id)
+}
+
 /// Temporary minted by the materialize-temps pass to hoist an owned
 /// string subexpression into its own local (`let __strtmpN = …;`).
 pub fn string_temp_name(id: u32) -> String {
@@ -127,6 +148,34 @@ pub fn owned_param_binding_name(param: &str) -> String {
 /// scope-exit releases (`let __retN = <value>; …frees…; return __retN;`).
 pub fn return_temp_name(id: u32) -> String {
     format!("__ret{}", id)
+}
+
+/// What a field-release temporary starts with. The `$` cannot appear in a
+/// source identifier, so the prefix names a local only [`field_release_temp`]
+/// mints.
+const FIELD_RELEASE_TEMP_PREFIX: &str = "__fieldrel$";
+
+/// What a drop flag starts with. The `$` cannot appear in a source identifier,
+/// so the prefix names a local only [`moved_flag_temp`] mints.
+const MOVED_FLAG_TEMP_PREFIX: &str = "__moved$";
+
+/// Name of the boolean that records, at run time, whether `local` was handed to
+/// a callee that releases it: the scope-exit release of `local` runs only while
+/// the flag is clear.
+///
+/// Example: `moved_flag_temp(LocalId::new(4))` → `"__moved$4"`.
+pub fn moved_flag_temp(local: LocalId) -> String {
+    format!("{MOVED_FLAG_TEMP_PREFIX}{}", local.0)
+}
+
+/// Name of the local a destructor binds a copy of an enum field to, so the
+/// tag-keyed payload release has a local to read. The name only labels the
+/// local; the whole-program field proof tells the copy apart by its
+/// [`LocalRole`](crate::LocalRole).
+///
+/// Example: `field_release_temp(LocalId::new(4))` → `"__fieldrel$4"`.
+pub fn field_release_temp(local: LocalId) -> String {
+    format!("{FIELD_RELEASE_TEMP_PREFIX}{}", local.0)
 }
 
 /// Fallback display label for a local whose source name was never
@@ -167,15 +216,25 @@ mod tests {
     /// Every temporary a pass can mint is recognised, and a name an author can
     /// write is not.
     #[test]
+    fn test_own_operand_temp_starts_with_its_prefix() {
+        let name = own_operand_temp(LocalId::new(4));
+        assert!(name.starts_with(OWN_OPERAND_TEMP_PREFIX));
+        assert!(OWN_OPERAND_TEMP_PREFIX.starts_with(OWN_TEMP_PREFIX));
+    }
+
+    #[test]
     fn test_every_minted_temporary_is_a_compiler_temporary() {
         let local = LocalId::new(4);
         for name in [
             own_argument_temp(local),
             own_tail_temp(local),
+            own_operand_temp(local),
             own_discarded_temp(local),
             return_temp_name(4),
+            field_release_temp(local),
             string_temp_name(4),
             async_await_temp_name(4),
+            async_departure_temp_name(4),
             owned_param_binding_name("xs"),
         ] {
             assert!(is_compiler_temporary(&name), "{name}");

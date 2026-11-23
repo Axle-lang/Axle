@@ -736,6 +736,7 @@ fn test_upsert_a_field_read_default_is_refused() {
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     refused(vec![
@@ -804,6 +805,7 @@ fn test_upsert_an_update_reading_a_field_of_the_map_is_refused() {
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     refused(vec![lookup_stmt(2, 0, 1, int(0)), update_stmt(0, 1, fld)]);

@@ -101,15 +101,30 @@ about who releases.
 | a fresh owned rvalue (`spawn f(new Obj())`, a fresh call result, a `+` concatenation) | `Transferred(release)` | — | runs the release |
 | either of the two rows above, when the target may return a value naming storage an argument owns (`fn child(h : Holder) : Node { return h.n; }` — a value result not proven to hand its caller ownership) | `Lent` | releases at its scope exit, after its own `await` | nothing — releasing the argument would release the field the task resolved to |
 | an `own` parameter of the launching function whose only appearance in the body is this launch, outside a loop (a `dyn Trait` one included) | `Transferred(release)` | withholds its release, as it does for any `own` parameter handed on | runs that release: an object's dtor + `free`, a `dyn Trait` value's tag dispatch (`HandedRelease::Trait`, the same `trait_drop::release` door a scope exit calls) |
+| an argument that is a chain of field reads (`j.ds`, `b.job.ds`) out of a local bound to a `new T()` that escaped, every owner on the chain a class or struct, the local named once, by this launch, with nothing between its declaration and the launch naming it, and the target neither keeping the argument nor returning a value that may name it | `RootTransferred { root, release }` | files nothing: an escaped allocation has no scope-exit release | runs the root's release (dtor + `free`, which takes the field with it) once the target returns |
 | a stdlib handle the frame names | `Abandoned` | stops closing it | nothing |
 | a value the target keeps (`own`, a parameter it stores, a constructor argument it parks), or anything else | `Lent` | unchanged | nothing |
 
+One plan per launch fixes the block's slot order: the target's arguments first,
+then each root the launch hands over, read in the same order by the thunk, the
+reclaim of a refused launch and the handed release. The plan is built in
+`concurrency/args_plan.rs` (`SpawnArgsPlan`, `RootSlot`), so the three cannot
+disagree on a slot.
+
 Which way each refusal runs:
 
-- **`Lent` leaves the release to the frame** for an owned value the frame reads after
-  the launch: the frame releases it at its scope exit, which is correct only
-  when the task is awaited before then. Handing it over would need the use
-  after the launch rejected, which the ownership check does not do.
+- **`Lent` leaves the release with the frame, or with nobody.** A launch
+  argument escapes (`escape/collector`). When the escape is the only one, the
+  object is the bare initialiser of a local never reassigned, every launch on
+  it is a pooled task whose future a `let` holds and that only borrows what it
+  is given, and a plain `await` of each future settles it on every path to a
+  normal exit with no launch repeated over a running task, the object is stamped
+  `AllocEscape::EscapesToJoinedTasks` ([below](#the-frame-releases-after-it-awaits))
+  and the frame releases it. Anything else — a local named after the launch
+  that fails one of those, a launch through an alias, a reassigned local — is
+  released by nobody: a leak, never a second release. A projection whose root
+  fails any condition of the `RootTransferred` row (`spawn work(j.ds)` with `j`
+  read afterwards) lends `j`, and this bullet decides who releases `j`.
 - **An `own` parameter used anywhere else in the body leaks.** The frame
   withholds an `own` parameter handed to any launch, so a launch that is not its
   only appearance (or sits in a loop) leaves the release with nobody: a leak,
@@ -127,6 +142,16 @@ Which way each refusal runs:
 - **A path that leaves the block between the declaration and the launch**
   releases nothing for a transferred local — the frame's release is withheld
   for the whole function: a leak on that path, never a second release.
+
+A `RootTransferred` argument is still a borrow when the target runs; what moves
+is the object it was read out of. The argument block therefore carries one extra
+slot per such argument after the target's own, holding the chain's root
+(the local the stamp names, read by `HirSpawn::handed_roots`; sema derives it with
+`HirExpr::field_chain`, codegen never walks the argument). The thunk calls the
+target with the leading values only, and the one release body of
+`handed_release.rs` — shared with the refused-launch reclaim — runs the root's
+release from the trailing slot, so a refused launch gives it back too. The
+slot's type and handover are part of the thunk's cache key.
 
 The struct is the one release that needs an address: a destructor takes its
 receiver by pointer, and the worker holds the struct as a value, so it is
@@ -594,8 +619,14 @@ object, so `ConstructorLaunch::emit` frees it in the thunk. In order:
 1. Allocate the class struct, zero it and stamp the RTTI tag, so `self is T`
    inside the constructor reads the real class.
 2. Call the constructor with `self` and the unpacked arguments.
-3. Only when the constructor `may_throw`, `poll_raised` the exception flag and
-   open a `CondGuard` whose work block is `thunk.ctor.failed`.
+3. Only when the constructor `may_throw` **and** the site's unwind edge carries
+   `AbandonedBlockRelease::HeapFree` (stamped by `hir_analyses::abandoned_release`
+   from the constructor's `HirFunction::unwind_owner`, the verdict the plain `new`
+   path reads), `poll_raised` the exception flag and open a
+   `CondGuard` whose work block is `thunk.ctor.failed`. A constructor that
+   parked `self` somewhere leaves the block to leak rather than dangle. A
+   `SharedRelease` stamp is refused as an internal error: the thunk's block is
+   a plain heap one, so the stamp and the node drifted.
 4. On that raised edge alone, run `emit_dtor_then_free(None, self, Detached)`:
    no destructor, since the constructor did not finish, then the free. The
    handle is dead there.
@@ -628,3 +659,63 @@ object twice.
 | Step 3 snippet calls `axle_task_spawn_releasing(@thunk, %args, kind, dtor)` with four arguments | The task door takes five: the reclaim function goes last, as the diagram and "A launch the door refuses" say | wrong | `crates/0-base/axle_common/src/abi/symbol.rs`, `TASK_SPAWN_RELEASING` |
 | "The two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds only the release pair" | Both thread entries also take the reclaim last, and the task door takes release pair plus reclaim | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn_door.rs`, `SpawnDoor::of` |
 | Common tail of the three thunk bodies is "`axle_spawn_args_free` + `ret`" after the value is settled | The block is unpacked and freed before the target runs; the tail is `HandedReleases::release` then `ret` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `emit_thunk` |
+
+## The frame releases after it awaits
+
+An object a task is launched on cannot be freed under the task, so the escape
+walk marks it `Escapes` and no scope releases it. When the frame awaits every
+such task, the verdict is refined to `AllocEscape::EscapesToJoinedTasks` and the
+frame owes the release after the awaits.
+
+The proof is the pending-obligations engine
+(`axle_sema_kernel::dataflow::pending`), fed by
+`escape/handover/joined_tasks`: each launch that is the whole initialiser of a
+`let f = spawn …` opens an obligation, and a plain `await f` that is evaluated on
+every path through its statement settles it. The object qualifies when no
+normal exit finds any of its obligations open and none was opened again while
+open.
+
+| Not a join | Why |
+|---|---|
+| `f.timeout(ms)` | the deadline may fire with the task still running |
+| `f.isAlive()`, `f.isDone()` | they observe, they wait for nothing |
+| an `await` under a conditional value, a short-circuit's right operand, a closure | it may not run |
+| an `await` of a rebound future | it may name another launch |
+
+| Refused outright | Why |
+|---|---|
+| a body with `try`/`catch` | the handler's state is not in the graph |
+| a launch that is not a `let`'s whole initialiser, or an OS thread | nothing to await by name |
+| a launch whose task keeps the argument that carries the value, or whose result may name one | someone else releases it |
+| a launch through an alias of the object | its task is not among the obligations |
+
+The release is filed as `CleanupEntry::ReleaseAfterTasks`, which a normal exit
+runs and an unwind edge or a `throw` does not (`Walker::raise_of` is the one
+place every raise reads its entries from). A throw between the launch and the
+join therefore leaks the object and frees it under no running task — memory-safe,
+unbalanced.
+
+### A value a reassignment displaces
+
+A reassigned local is not an allocation candidate, so the same proof is asked of
+the local: when every launch that reads it is joined at every normal exit,
+`joined_tasks` stamps `HirLocal::launch_joins` as `AwaitedAtEveryNormalExit`.
+Which stores displace a value the local alone holds is the reclaim proof's
+question (`reclaim::local_reclaim::eligible_after_tasks`): it is the floor with
+the launch reads counted as holds rather than escapes, and a read still keeps the
+local from being taken over by another name.
+
+At such a store `reclaim::joined_displaced` binds the displaced value to a temp
+ahead of the store and files `ReleaseAfterTasks` for the temp, under the plan the
+local holds, in the block that declares the local. The release therefore runs
+behind the awaits, at normal exits only.
+
+| Served | Why |
+|---|---|
+| a statement of the declaring block, storing a fresh allocation or a handing-over call | no path reaches the exit around the snapshot |
+
+| Left as a leak | Why |
+|---|---|
+| a store in a nested block or a loop | an exit may be reached around the snapshot |
+| `s = c` from another name | the value is shared, not the local's alone |
+| a body with `try`/`catch`, a raise before the await | no proof, or an unwind edge that skips the entry |

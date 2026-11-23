@@ -10,8 +10,8 @@ use crate::ids::{ArenaId, BuiltinId};
 use crate::ops::CastKind;
 use crate::program::DataInit;
 use crate::{
-    ArithOp, ArrayBulkMode, ArrayCountCheck, CmpOp, FillByte, HirAllocStrategy, HirBlock,
-    HirExprKind, HirNodeId, LocalId, MethodId, RefcountAtomicity, ScalarSignedness,
+    ArithOp, ArrayBulkMode, CmpOp, FillByte, HirAllocStrategy, HirBlock, HirExprKind, HirNodeId,
+    LocalId, MethodId, RefcountAtomicity, ScalarSignedness,
 };
 
 fn tid(n: u32) -> TypeId {
@@ -114,6 +114,7 @@ fn test_rewrite_retargets_field_origin_and_reallocs_ids() {
             origin: tid(3),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     )));
     let mut ids = NodeIdAllocator::new(100);
@@ -846,7 +847,7 @@ fn test_rewrite_retargets_new_array_elem_ty() {
             elem: HirType::User(tid(3)),
             count: Box::new(dummy_expr(HirType::I32)),
             strategy: HirAllocStrategy::default(),
-            runtime_check: ArrayCountCheck::default(),
+            count_proof: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

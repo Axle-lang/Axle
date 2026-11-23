@@ -10,9 +10,10 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 
 use super::body_keep::BodyKeep;
+use super::caller_elements::CallerElements;
 use super::param_passing::ParamPassing;
 pub use super::param_rc_convention::ParamRcConvention;
-use crate::ids::{LocalId, MethodId, ParamId};
+use crate::ids::{LocalId, ParamId};
 use crate::ty::HirType;
 use crate::verdict::PointerNullability;
 
@@ -90,7 +91,8 @@ pub struct HirParameter {
     /// refcount pair is elided).
     ///
     /// Stamped by `hir_passes::param_rc_convention`, read by `refcount_balance`
-    /// and the codegen refcount emitter. See [`ParamRcConvention`].
+    /// alone: codegen transcribes the count operations sema emitted. See
+    /// [`ParamRcConvention`].
     #[serde(default)]
     pub rc_convention: ParamRcConvention,
     /// What the body does with the argument past the call, for a declaration
@@ -107,6 +109,11 @@ pub struct HirParameter {
     /// `MaybeNull` default withholds it until a compilation makes it.
     #[serde(skip)]
     pub nullability: PointerNullability,
+    /// Whether every caller hands an `own` array a buffer whose element
+    /// objects it alone held; see [`CallerElements`]. Not persisted — a proof
+    /// over one program's call sites.
+    #[serde(skip)]
+    pub caller_elements: CallerElements,
     /// How the argument crosses the call boundary; see [`ParamPassing`]. Not
     /// persisted: recomputed from the signature by `set_passing`'s one writer.
     #[serde(skip)]
@@ -236,12 +243,16 @@ pub struct HirLocal {
     /// `drop_insertion::walk::for_function`.
     #[serde(default)]
     pub frame_reclaims_owned_graph: bool,
-    /// `Some(N)` when the local was initialised by a `T[N]` /
+    /// `Some(N)` when the local was **declared** by a `T[N]` /
     /// `T[N](v)` / `new T[N]` expression with a constant `N`.
-    /// Codegen uses this to emit typed `[N x T]` GEPs that preserve
-    /// the static size info for LLVM's SCEV / IndVarSimplify.
     /// Populated by `axle_sema::hir_builder::stmt::var_decl` at
-    /// lowering time. `None` for dynamic / non-array initialisers.
+    /// lowering time and never rewritten. `None` for dynamic / non-array
+    /// initialisers.
+    ///
+    /// The count names the first buffer the local held, so it is not the
+    /// local's length once the body re-binds it. It is read through
+    /// `axle_hir_facts::place::counts::BufferCounts`, which refuses it for a
+    /// re-bound local.
     pub static_buf_count: Option<u64>,
     /// `true` when a load of this local materialises a statically
     /// non-null pointer (`HeapOwned` / `HeapShared` / `Borrow` /
@@ -315,6 +326,74 @@ pub struct HirLocal {
     /// ([`Self::binder_owns_payload`]).
     #[serde(default)]
     pub payload_moved_out: bool,
+    /// What the compiler minted this local for, when it is not a binding the
+    /// author wrote; see [`LocalRole`]. Stamped by the synthesiser that mints the
+    /// local, through [`Self::set_role`].
+    ///
+    /// Not persisted: it is read by the whole-program proofs of the build that
+    /// synthesised the local, and the default role withholds an exemption, so a
+    /// local that reaches a later build without it costs a leak, never a double
+    /// release.
+    #[serde(skip)]
+    pub role: LocalRole,
+    /// Whether every task launched on a value this local holds is awaited
+    /// before the body returns; see [`LaunchJoins`]. Stamped by
+    /// `hir_passes::escape::handover::joined_tasks` through
+    /// [`Self::set_launch_joins`], read by `drop_insertion`, which releases the
+    /// value a reassignment displaces only when it reads the proof.
+    ///
+    /// Not persisted: the proof is over one body, and the default withholds the
+    /// release, so a local that reaches a later build without it costs a leak,
+    /// never a release under a live task.
+    #[serde(skip)]
+    pub launch_joins: LaunchJoins,
+}
+
+/// Whether the tasks launched on a local are joined by the frame that launched them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchJoins {
+    /// Nothing proves it: a task may still read a value the local held when the
+    /// frame moves on, so no scope releases that value.
+    #[default]
+    Unproven,
+    /// Every launch that reads the local is a pooled task that only borrows its
+    /// arguments, and a plain `await` of its future runs on every path to a
+    /// normal exit. A path that raises is not covered.
+    AwaitedAtEveryNormalExit,
+}
+
+/// The part a compiler-minted local plays, when it is not an author's binding.
+///
+/// A property of the binding rather than a convention of its spelling: a proof
+/// that needs to tell the minted copy from a user's `let` reads this, and a
+/// user's identifier can never collide with it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum LocalRole {
+    /// A binding the author wrote, or any minted local no proof treats apart.
+    #[default]
+    Binding,
+    /// The copy a synthesised destructor binds to the value of an enum field so
+    /// the tag-keyed payload release has a local to read. That copy is the
+    /// field's release, not a second holder of the payload.
+    FieldReleaseCopy,
+    /// A drop flag every set of which marks the guarded value leaving its names
+    /// at the statement that follows: a move into a callee, a `drop`. A cleared
+    /// flag means the names still hold the value; a set one, that none does.
+    DepartureFlag,
+    /// Any other drop flag: some set says a name holds a value it does not own,
+    /// or is written ahead of the statement the value leaves at.
+    DropFlag,
+    /// The index a `for (v of arr)` desugar walks the array with. Its loop's
+    /// end is the length of the array the element read follows, so the end is
+    /// read with that array at each test and never fixed at entry: a body that
+    /// rebinds the array would otherwise run the element read past its end.
+    ArrayWalkIndex,
+    /// The binding an `own` parameter is read through when the body hands it
+    /// on along some paths only, each time through a door a drop flag can
+    /// mark. It is written before `drop_insertion` plans its flags, so the
+    /// plan reads the storage the caller transferred as owned storage this
+    /// binding releases, and flags it as it flags any other local.
+    TransferredParam,
 }
 
 /// Offset that marks a span as carrying no source position; `Span`'s display
@@ -347,87 +426,10 @@ impl Default for HirLocal {
             refcount_pair_is_net_zero: false,
             binder_owns_payload: false,
             payload_moved_out: false,
+            role: LocalRole::default(),
+            launch_joins: LaunchJoins::default(),
         }
     }
-}
-
-/// The part a method plays in a keyed container's lookup-then-update, as the
-/// method's author declared it with `@upsert("…")`.
-///
-/// **The compiler knows these five roles and no method names.** A container
-/// that declares all five earns the fusion in `hir_passes::upsert_idiom`,
-/// whether it is the stdlib's `HashMap`, a user's own open-addressed table, or
-/// something not yet written; a container that declares none is untouched. The
-/// vocabulary is the language's, the spellings are the library's — which is why
-/// renaming `getOrDefault` breaks nothing and deleting its annotation only
-/// costs a probe.
-///
-/// The role is a *claim about behaviour*, and the fusion is sound only if it
-/// holds. Each variant states what its method must do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum UpsertRole {
-    /// `(key, default) : V` — probe, then answer the stored value or `default`.
-    /// **Mutates nothing.**
-    Lookup,
-    /// `(key, value)` — probe, then store, taking ownership of `key` as needed.
-    /// May grow the container, so it may invalidate every slot.
-    Insert,
-    /// `(key) : i64` — the probe alone: the slot holding `key`, or a negative
-    /// answer when it is absent. **Mutates nothing**, and its answer must name
-    /// the same slot [`Self::Lookup`] would have read.
-    Probe,
-    /// `(slot, default) : V` — the value at `slot`, or `default` when the slot
-    /// is negative. **No probe**, so the answer must not depend on the key.
-    SlotRead,
-    /// `(slot, value)` — store `value` at `slot`. **No probe, and no insert**,
-    /// therefore no growth and no rehash: that is what keeps a slot obtained
-    /// from [`Self::Probe`] valid across it.
-    SlotWrite,
-}
-
-impl UpsertRole {
-    /// The role a `@upsert("…")` argument names, or `None` for a word this
-    /// vocabulary does not contain.
-    ///
-    /// The single decoding point: the words are the language's surface for the
-    /// variants, so nothing else may spell them.
-    pub fn from_word(word: &str) -> Option<Self> {
-        match word {
-            "lookup" => Some(Self::Lookup),
-            "insert" => Some(Self::Insert),
-            "probe" => Some(Self::Probe),
-            "slot_read" => Some(Self::SlotRead),
-            "slot_write" => Some(Self::SlotWrite),
-            _ => None,
-        }
-    }
-}
-
-/// The five roles resolved against one container type's method table.
-///
-/// [`MethodId`] rather than [`FunctionId`](crate::ids::FunctionId) because both
-/// jobs want the slot: a `HirCallTarget::Method` names one, so the pair is
-/// recognised by comparing slots and the replacement is emitted from them. A
-/// `FunctionId` would have to be resolved on the way in and resolved back on
-/// the way out, for nothing.
-///
-/// Two are matched — a [`UpsertRole::Lookup`] call followed by an
-/// [`UpsertRole::Insert`] call is the pair the pass rewrites — and three are
-/// emitted. Held together because a partial set is unusable: the rewrite needs
-/// all three emit targets, and recognising the pair without them would find
-/// work it cannot do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MapUpsertOps {
-    /// The [`UpsertRole::Lookup`] method.
-    pub lookup: MethodId,
-    /// The [`UpsertRole::Insert`] method.
-    pub update: MethodId,
-    /// The [`UpsertRole::Probe`] method.
-    pub locate: MethodId,
-    /// The [`UpsertRole::SlotRead`] method.
-    pub value_at: MethodId,
-    /// The [`UpsertRole::SlotWrite`] method.
-    pub set_value_at: MethodId,
 }
 
 #[cfg(test)]
@@ -442,35 +444,6 @@ mod tests {
             "an unanchored local must read as synthetic"
         );
         assert!(!span.is_source(), "and must not point at a source byte");
-    }
-
-    /// Each `@upsert` word names exactly one role. A swapped arm would fuse a
-    /// lookup into a store, so every word is pinned to its own variant.
-    #[test]
-    fn test_upsert_role_from_word_decodes_each_word_to_its_role() {
-        assert_eq!(UpsertRole::from_word("lookup"), Some(UpsertRole::Lookup));
-        assert_eq!(UpsertRole::from_word("insert"), Some(UpsertRole::Insert));
-        assert_eq!(UpsertRole::from_word("probe"), Some(UpsertRole::Probe));
-        assert_eq!(
-            UpsertRole::from_word("slot_read"),
-            Some(UpsertRole::SlotRead)
-        );
-        assert_eq!(
-            UpsertRole::from_word("slot_write"),
-            Some(UpsertRole::SlotWrite)
-        );
-    }
-
-    /// The words are matched whole and exactly: a near miss, a hyphenated form
-    /// or a method's own camel-case spelling is no role, so the container is
-    /// left alone rather than fused on a guess.
-    #[test]
-    fn test_upsert_role_from_word_refuses_a_near_miss_and_a_method_name() {
-        assert_eq!(UpsertRole::from_word("Lookup"), None);
-        assert_eq!(UpsertRole::from_word("lookups"), None);
-        assert_eq!(UpsertRole::from_word("slot-read"), None);
-        assert_eq!(UpsertRole::from_word("getOrDefault"), None);
-        assert_eq!(UpsertRole::from_word(""), None);
     }
 
     /// A parameter that has not been stamped moves nothing into a container,

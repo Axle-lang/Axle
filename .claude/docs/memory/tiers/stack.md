@@ -46,6 +46,9 @@ Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_a
 - Bound to a `try-resources`
 - Materialised as a value-position branch of a conditional (`Ternary` / `If` / `Match` arm / `??`)
 - Passed to `spawn` (crosses the task boundary), or consumed by `share x`
+- Built by a constructor that parks `self` (a field of an argument, a global, a collection, a callee that may keep it): the constructor's own verdict (`HirFunction::receiver_retention` is `Kept`), the one the raising-constructor release reads
+
+A call that only lends `self` parks nothing: one of the constructor's own methods writing its fields, or a struct method called on one of its fields (`self.spot.root()`, handed `&self.spot`) whose result cannot carry an object address, such as a `string`, a number or a struct of those.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
 

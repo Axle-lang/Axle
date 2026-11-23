@@ -5,8 +5,12 @@
 //! the door names its writer: `git grep set_<fact>` lists the pass that
 //! concludes it.
 
-use super::binding::{HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass};
+use super::binding::{
+    ContainerMove, HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs,
+    ParamRcConvention, SlotClass,
+};
 use super::body_keep::BodyKeep;
+use super::caller_elements::CallerElements;
 use super::param_passing::ParamPassing;
 use crate::verdict::PointerNullability;
 
@@ -52,6 +56,20 @@ impl HirLocal {
     pub fn set_payload_moved_out(&mut self, moved: bool) {
         self.payload_moved_out = moved;
     }
+
+    /// Stamp [`Self::role`] — the fact's one write door. A pass that mints a
+    /// local for a purpose of its own writes it as it mints
+    /// (`hir_passes::temp_local`'s `fresh_in_role`).
+    pub fn set_role(&mut self, role: LocalRole) {
+        self.role = role;
+    }
+
+    /// Stamp [`Self::launch_joins`] — the fact's one write door.
+    /// `hir_passes::escape::handover::joined_tasks` is the single pass that
+    /// concludes it.
+    pub fn set_launch_joins(&mut self, launch_joins: LaunchJoins) {
+        self.launch_joins = launch_joins;
+    }
 }
 
 impl HirParameter {
@@ -80,6 +98,12 @@ impl HirParameter {
         self.nullability = nullability;
     }
 
+    /// Stamp [`Self::caller_elements`] — the fact's one write door. Drop
+    /// insertion's program prelude is the single writer.
+    pub fn set_caller_elements(&mut self, caller_elements: CallerElements) {
+        self.caller_elements = caller_elements;
+    }
+
     /// Stamp [`Self::abi_attrs`] whole — the fact's one write door, which three
     /// passes go through, each owning a disjoint part and handing back the
     /// whole value with only its part changed: `with_noalias` carries the source `@noalias`,
@@ -94,5 +118,13 @@ impl HirParameter {
     /// `hir_passes::param_rc_convention` is the single pass that concludes it.
     pub fn set_rc_convention(&mut self, rc_convention: ParamRcConvention) {
         self.rc_convention = rc_convention;
+    }
+
+    /// Stamp [`Self::container_move`] — the fact's one write door. The reclaim
+    /// rewrite of the stdlib container classes
+    /// (`hir_builder::stdlib_class::instantiate::element_reclaim`) is the single
+    /// writer; the stdlib synthesis restates it from the exported blob.
+    pub fn set_container_move(&mut self, container_move: ContainerMove) {
+        self.container_move = container_move;
     }
 }

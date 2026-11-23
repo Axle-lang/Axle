@@ -28,17 +28,19 @@
 //! ledger granting one release per backing would drop a dec an alias owes. It
 //! registers directly and the ledger never sees it.
 
+mod inherited;
+mod lookup;
+mod plan;
 mod vocab;
 
+pub(in super::super) use plan::{CarriedField, ReleasePlan};
 pub(in super::super) use vocab::{Backed, FieldReader, Withheld};
 
 use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, TypeId};
 
 use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
 
-use super::scope::ScopeSerial;
-use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
-use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
+use super::scope::{ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     init_reads_projection, peel_to_backed, projection_field_key, PlaceRoot,
 };
@@ -97,37 +99,12 @@ enum ReleaseOrigin {
     Acquired,
 }
 
-/// The release a backing owes, decided where its allocation is declared.
-///
-/// Filing the plan at the declaration is what keeps the free synchronised with
-/// the alloc: the tier, the header offset and the field layout are properties
-/// of *how the storage was obtained*, and a consumer that re-derived them from
-/// the binding's type at emit time could disagree with what was allocated.
-#[derive(Clone, Debug, PartialEq)]
-pub(in super::super) enum ReleasePlan {
-    /// The container that owns this storage releases it — a field or element
-    /// projection parked in a local. Nothing in this scope emits a release,
-    /// and the filing is what makes a second name reaching the same storage
-    /// get [`Claim::Held`] instead of registering its own free.
-    Container,
-    /// A headerless heap array buffer (`T[N](v)` / `new T[n]`) —
-    /// `DropArray`, freed at the tier and offset the allocation determined.
-    Buffer(ArrayBufferDrop),
-    /// A heap closure environment — `DropClosureEnv`, releasing each co-owned
-    /// `Shared<T>` field named in the layout before the buffer.
-    ClosureEnv(ClosureEnvDrop),
-    /// A stack-promoted class value with a destructor — `StackDtor`. No
-    /// allocation to free; the frame reclaims the storage.
-    StackDtor(TypeId),
-    /// The shape `emit_dec` reads off the binding's type: a dynamic `T[]`
-    /// (`FreeArray`), a `Weak<T>` (`WeakDec`), a handle class
-    /// (`CloseStdlibHandle`), an owning enum (`DropEnumPayload`), an owned
-    /// object (`DropOwnedObject`), the struct elements of a `T[N]` in the
-    /// frame (one `StackDtor` per slot).
-    ByType,
-    /// The value a field store displaces, released right before that store
-    /// (`field_store`). Emitted where it is decided, so no scope exit reads it.
-    BeforeFieldStore,
+/// Where a filing registers its cleanup, how its origin is stated, and which
+/// exits run it — the three things the one filing needs besides the binding.
+struct Filing {
+    scope: ScopeSerial,
+    origin: ReleaseOrigin,
+    paths: ExitPaths,
 }
 
 impl Walker<'_> {
@@ -175,8 +152,26 @@ impl Walker<'_> {
         init: Option<&HirExpr>,
         plan: ReleasePlan,
     ) {
+        self.file_release_on(local, init, plan, ExitPaths::EveryExit);
+    }
+
+    /// [`Self::file_release`] for a release that runs only at the exits `paths`
+    /// names — the filing of an object whose tasks are awaited before a normal
+    /// exit and may still run at an unwinding one.
+    pub(in super::super) fn file_release_on(
+        &mut self,
+        local: LocalId,
+        init: Option<&HirExpr>,
+        plan: ReleasePlan,
+        paths: ExitPaths,
+    ) {
         let scope = self.current_scope();
-        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived);
+        let filing = Filing {
+            scope,
+            origin: ReleaseOrigin::Derived,
+            paths,
+        };
+        self.file_release_with(local, init, plan, filing);
     }
 
     /// [`Self::file_release`] for a binding **this body acquired by moving the
@@ -184,11 +179,40 @@ impl Walker<'_> {
     /// the scrutinee's union field. The binder has no initialiser to derive a
     /// provenance from, so the move itself is the acquisition.
     ///
+    /// A struct literal that takes some fields over and carries others is the
+    /// other case: the whole value states no origin, and the fields it took are
+    /// the acquisition its `StackDtorClearing` plan releases.
+    ///
     /// The origin is still stated in this module and nowhere else; this is the
     /// second way in through the same door, not a second door.
     pub(in super::super) fn file_release_acquired(&mut self, local: LocalId, plan: ReleasePlan) {
-        let scope = self.current_scope();
-        self.file_release_with(local, None, plan, scope, ReleaseOrigin::Acquired);
+        let filing = Filing {
+            scope: self.current_scope(),
+            origin: ReleaseOrigin::Acquired,
+            paths: ExitPaths::EveryExit,
+        };
+        self.file_release_with(local, None, plan, filing);
+    }
+
+    /// [`Self::file_release_acquired`] for a value the walker itself took out of
+    /// a binding — the snapshot of what a reassignment displaces — registered in
+    /// the declaring block `scope` and run only at the exits `paths` names.
+    ///
+    /// Reached through the re-arm door, `Walker::rearm`, alone: it holds the
+    /// guard on `scope`.
+    pub(super) fn file_release_acquired_in(
+        &mut self,
+        local: LocalId,
+        plan: ReleasePlan,
+        scope: ScopeSerial,
+        paths: ExitPaths,
+    ) {
+        let filing = Filing {
+            scope,
+            origin: ReleaseOrigin::Acquired,
+            paths,
+        };
+        self.file_release_with(local, None, plan, filing);
     }
 
     /// [`Self::file_release`] registered in the block `scope` names, for a
@@ -201,7 +225,12 @@ impl Walker<'_> {
         plan: ReleasePlan,
         scope: ScopeSerial,
     ) {
-        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived);
+        let filing = Filing {
+            scope,
+            origin: ReleaseOrigin::Derived,
+            paths: ExitPaths::EveryExit,
+        };
+        self.file_release_with(local, init, plan, filing);
     }
 
     /// The one filing: join the backing, state the origin it lacks, claim, and
@@ -214,8 +243,7 @@ impl Walker<'_> {
         local: LocalId,
         init: Option<&HirExpr>,
         plan: ReleasePlan,
-        scope: ScopeSerial,
-        origin: ReleaseOrigin,
+        filing: Filing,
     ) {
         self.join_backing(local, init);
         // Asked of the **backing**, not of whether the join happened: a name
@@ -228,7 +256,7 @@ impl Walker<'_> {
         // nothing files, so `a` aliases a backing with no origin and the claim
         // comes back `Unproven`.
         if self.releases.origin(&Backed::Local(local)).is_none() {
-            let stated = match origin {
+            let stated = match filing.origin {
                 ReleaseOrigin::Derived => self.acquisition_of(local, init).map(|a| a.origin()),
                 ReleaseOrigin::Acquired => Some(Origin::Acquired),
             };
@@ -238,7 +266,7 @@ impl Walker<'_> {
         }
         let claim: Claim = self.releases.claim(Backed::Local(local), plan);
         if claim.is_granted() {
-            self.register_cleanup_in(local, scope);
+            self.register_release_in(local, filing.scope, filing.paths);
         }
     }
 
@@ -256,7 +284,7 @@ impl Walker<'_> {
         local: LocalId,
         init: Option<&HirExpr>,
     ) -> bool {
-        if let Some(src) = init.and_then(|e| peel_to_backed(e, self.self_param)) {
+        if let Some(src) = init.and_then(|e| self.backing_named_by(e)) {
             let displaced = self.releases.alias(Backed::Local(local), src);
             self.honour(displaced);
             if let Backed::Local(source) = src {
@@ -283,18 +311,31 @@ impl Walker<'_> {
         false
     }
 
+    /// The backing a binding initialised by `init` names a second time: the
+    /// place `init` reads, or the one argument a call's result may be
+    /// (`return self` hands the receiver back), so moving the binding moves
+    /// that argument and the ledger cannot read it as a fresh owner.
+    fn backing_named_by(&self, init: &HirExpr) -> Option<Backed> {
+        if let Some(src) = peel_to_backed(init, self.self_param) {
+            return Some(src);
+        }
+        match self.callee_returns().arguments_named_by(init).as_slice() {
+            [argument] => peel_to_backed(argument, self.self_param),
+            _ => None,
+        }
+    }
+
     /// File the release of the value a store into `field` displaces, answering
-    /// whether it was granted.
+    /// with the ledger's verdict.
     ///
     /// The container placed that value — every store into a field the plan
     /// admits moves a unique owner in — so its origin is held. The claim is
-    /// refused only when this registry already speaks for the backing, and the
-    /// release is then left out rather than emitted twice.
-    pub(in super::super) fn file_displaced_field_value(&mut self, field: Backed) -> bool {
+    /// refused when this registry already speaks for the backing, and the
+    /// release is then left out rather than emitted twice; the caller reads
+    /// which refusal it was.
+    pub(in super::super) fn file_displaced_field_value(&mut self, field: Backed) -> Claim {
         self.releases.originate(field, Origin::Held);
-        self.releases
-            .claim(field, ReleasePlan::BeforeFieldStore)
-            .is_granted()
+        self.releases.claim(field, ReleasePlan::BeforeFieldStore)
     }
 
     /// Take the emission consequence of a ledger operation that revoked a
@@ -309,82 +350,6 @@ impl Walker<'_> {
     pub(in super::super) fn honour(&mut self, displaced: Displaced<Backed>) {
         if let Some(Backed::Local(dropped)) = displaced.superseded {
             self.drop_scope_entry(dropped);
-        }
-    }
-
-    /// `true` when this storage is released outside this scope's cleanup — a
-    /// move into a callee, a user's own `free`, an `own ↔ Shared` transition.
-    pub(in super::super) fn released_elsewhere(&self, local: LocalId) -> bool {
-        self.releases.is_withheld(&Backed::Local(local))
-    }
-
-    /// `true` when an `own ↔ Shared<T>` transition reclaimed this storage in
-    /// its own lowering.
-    ///
-    /// The one withholding a strong-refcount binding honours. Its aliases are
-    /// exactly-*balanced*, so a move is a borrow and its dec still stands; a
-    /// transition is a genuine consumption and the dec would double-free.
-    pub(in super::super) fn consumed_by_transition(&self, local: LocalId) -> bool {
-        matches!(
-            self.releases.withheld_reason(&Backed::Local(local)),
-            Some(Withheld::TransitionConsumed)
-        )
-    }
-
-    /// The release filed against `local`'s backing, whoever filed it.
-    pub(super) fn release_plan(&self, local: LocalId) -> Option<&ReleasePlan> {
-        self.releases.plan(&Backed::Local(local))
-    }
-
-    /// The tier-aware buffer plan of a `DropArray` binding, `None` for every
-    /// other shape.
-    pub(in super::super) fn buffer_plan(&self, local: LocalId) -> Option<ArrayBufferDrop> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::Buffer(plan)) => Some(*plan),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::ClosureEnv(_)
-                | ReleasePlan::StackDtor(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
-    }
-
-    /// The env-teardown layout of a `DropClosureEnv` binding — the field types
-    /// codegen GEPs and the co-owned `Shared<T>` fields it decrements before
-    /// freeing the buffer.
-    ///
-    /// Cloned, so the emit site can keep mutating the walker while it builds
-    /// the statement.
-    pub(in super::super) fn closure_env_layout(&self, local: LocalId) -> Option<ClosureEnvDrop> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::ClosureEnv(layout)) => Some(layout.clone()),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::Buffer(_)
-                | ReleasePlan::StackDtor(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
-    }
-
-    /// The class whose destructor a `StackDtor` binding runs, `None` for every
-    /// other shape.
-    pub(in super::super) fn stack_dtor_class(&self, local: LocalId) -> Option<TypeId> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::StackDtor(class)) => Some(*class),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::Buffer(_)
-                | ReleasePlan::ClosureEnv(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
         }
     }
 
@@ -448,6 +413,7 @@ mod tests {
     use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId, TypeId};
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};
 
     /// The class a stack-promoted value in these tests is an instance of.
@@ -575,8 +541,12 @@ mod tests {
     fn test_displaced_field_value_is_released_once_per_backing() {
         let mut fx = Fixture::new();
         let mut w = fx.walker();
-        assert!(w.file_displaced_field_value(Backed::Local(LocalId::new(0))));
-        assert!(!w.file_displaced_field_value(Backed::Local(LocalId::new(0))));
+        let field = Backed::Local(LocalId::new(0));
+        assert!(w.file_displaced_field_value(field).is_granted());
+        assert!(matches!(
+            w.file_displaced_field_value(field),
+            Claim::Held(_)
+        ));
     }
 
     /// `let b = a; let c = b;` names one buffer three ways, and exactly one of the

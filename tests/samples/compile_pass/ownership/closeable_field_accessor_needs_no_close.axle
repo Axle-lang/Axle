@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// An accessor that returns a `Closeable` field hands out a view of storage the
+// holder owns, so the caller binds it to a local without owing a `close()`.
+//
+// Only a call that builds the object gives its caller the duty to close it
+// (`compile_fail/ownership/resource_fresh_call_result_not_released.axle`). Here
+// `pick` returns `self.a`, which the holder releases itself in its own `close`,
+// and neither the chained use nor the named local may be reported as a leak —
+// nor released a second time.
+class Res : Closeable {
+    pub n : i32 = 0;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    pub fn close(self) : void {
+    }
+
+    pub fn use1(self, k : i32) : i32 {
+        return self.n + k;
+    }
+}
+
+class Holder {
+    a : Res;
+
+    constructor() {
+        self.a = new Res(1);
+    }
+
+    fn pick(self) : Res {
+        return self.a;
+    }
+
+    pub fn run(self) : i32 {
+        return self.pick().use1(3);
+    }
+
+    pub fn run2(self) : i32 {
+        let r : Res = self.pick();
+        return r.use1(3);
+    }
+
+    pub fn close(self) : void {
+        self.a.close();
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    let x = h.run() + h.run2();
+    h.close();
+    return x - 8;
+}

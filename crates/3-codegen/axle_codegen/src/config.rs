@@ -7,7 +7,11 @@ use axle_codegen_kernel::machine::{self, MergeFunctions, PassPipeline};
 
 /// Loop vectorisation again, then the cleanup its output needs, after the
 /// `-O3` spec has run.
-const REVECTORISE_TAIL: &str = "function(loop-vectorize,instcombine,simplifycfg)";
+const REVECTORISE_TAIL: &str = concat!(
+    "function(loop-vectorize,",
+    machine::cleanup_function_passes!(),
+    ")"
+);
 
 /// Optimisation level requested by the caller.
 ///

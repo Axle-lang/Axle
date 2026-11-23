@@ -159,7 +159,7 @@ the guard to the access:
 | a call to anything but a recognised pure accessor | `list.clear()`, `list.removeAt(j)`, a constructor, or an unresolved, native or indirect target may shrink a container reached through an alias. So **every** length guard is dropped, not only the guards that name the mutated binding. |
 | a `super` constructor call | it runs a base-class body of unknown effect |
 | a store to a struct field or through a pointer | `self.len = 0`, `*p = 0`: it may write a length field, possibly through an alias |
-| a hand-off to concurrent code | `Spawn` / `AsyncBlock`, `Await` / `AwaitTimeout`, `CoroCreate` / `JoinCreate` may run another task that shrinks a container while the guarded access is pending. The list is `hands_off_to_another_task`, shared with the field-barrier scan so the two cannot disagree |
+| a hand-off to concurrent code | `Spawn` / `AsyncBlock`, `Await` / `AwaitTimeout`, `CoroCreate` / `JoinCreate` may run another task that shrinks a container while the guarded access is pending. The list is `HirExprKind::hands_off_to_another_task` (`axle_hir`), shared with the field-barrier scan so the two cannot disagree |
 | `HandleIsDone` / `HandleIsAlive` | *not* a barrier. A non-driving peek runs and suspends nothing, so the guards survive |
 
 An element store (`data[i] = v`) is likewise **not** invalidating. It changes
@@ -340,14 +340,15 @@ payload has no spare null sentinel, so a presence flag precedes it.
 > the code.
 
 **Schedule.** Both rows are optional. The rows that follow them recompute what may
-raise once the calls are gone.
+raise once the calls are gone, and which calls are still in tail position.
 
 ```text
 fault_lower         requires = ["relational", "accessor_shape", "index_signedness"]
 accessor_coalesce   requires = ["fault_lower", "accessor_shape"]     # directly after it
 narrowing_roundtrip requires = ["relational", "fault_lower", "accessor_coalesce"]
 may_throw_post_fault  requires = ["fault_lower", "accessor_coalesce", "error_numbering"]
-call_effects_post_fault  requires = ["may_throw_post_fault"]
+tail_call_post_fault  requires = ["fault_lower", "accessor_coalesce", "narrowing_roundtrip"]
+call_effects_post_fault  requires = ["may_throw_post_fault", "tail_call_post_fault", "callee_writes"]
 ```
 
 **Width gate (soundness).** The index actual may be a single cast `i as TP`, such

@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A buffer grown in a loop, then handed to an owner, releases every buffer it
+// outgrew; a buffer replaced after it left releases nothing it gave away.
+//
+// # What this locks
+//
+// A name whose value moves out later carries no release of its own: the new
+// holder releases what it is handed. That says nothing of the values a store
+// replaced before the move. The flow reclaim proves, store by store, that the
+// replaced value reached no escape yet, the move included, so the store
+// releases it.
+//
+// `grow` is the leaking shape: the buffers `buf` outgrows were left behind by
+// every store, because the name was withheld for the move at the end.
+// `refill` is the opposite case and the double-free tripwire: each value of
+// `buf` leaves into a `Bytes` before the store that replaces it, so the store
+// must leave it to the `Bytes` that now owns it.
+
+class Bytes {
+    pub data : i8[];
+    pub size : i32 = 0;
+
+    constructor(own data : i8[], size : i32) {
+        self.data = data;
+        self.size = size;
+    }
+}
+
+fn grow(n : i32) : Bytes {
+    let mut buf : i8[] = new i8[4];
+    let mut used : i32 = 0;
+    for (k of 0..n) {
+        if (used + 1 > buf.length as i32) {
+            let mut bigger : i8[] = new i8[((used + 1) * 2) as i64];
+            for (i of 0..used) {
+                bigger[i] = buf[i];
+            }
+            buf = bigger;
+        }
+        buf[used] = k as i8;
+        used = used + 1;
+    }
+    return new Bytes(buf, used);
+}
+
+fn refill(n : i32) : i32 {
+    let mut buf : i8[] = new i8[4];
+    let mut total : i32 = 0;
+    for (k of 0..n) {
+        let held : Bytes = new Bytes(buf, k);
+        total = total + held.size;
+        buf = new i8[8];
+    }
+    let last : Bytes = new Bytes(buf, 0);
+    return total + last.data.length as i32;
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    for (round of 0..10) {
+        let bytes : Bytes = grow(40);
+        total = total + bytes.size + refill(4);
+    }
+    return total - 540;
+}

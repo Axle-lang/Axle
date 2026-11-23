@@ -8,8 +8,12 @@
 //! `wrong_argument_count` (E0006) lives in `error/msg/access.rs` next
 //! to the other call-site diagnostics.
 
+use axle_ast::Span;
+
+use axle_sema_kernel::ownership::decide::Refusal;
+
 use crate::error::diag::def_error;
-use crate::error::SemanticError;
+use crate::error::{ErrorCode, SemanticError};
 
 impl SemanticError {
     def_error!(
@@ -34,6 +38,14 @@ impl SemanticError {
     );
 
     def_error!(
+        ownership_loop_unsettled(walk: &str, turns: u32) = E0001,
+        "internal: the {walk} walk of this loop was still changing after {turns} \
+         turns, more than its body and its lattice allow; a use of a moved or \
+         released binding could be accepted past this point. This is a compiler \
+         bug — please report it"
+    );
+
+    def_error!(
         drop_insertion_scope_imbalance() = E0001,
         "internal: drop_insertion observed an empty scope stack at a \
          pop / last_mut site where one was expected; the per-block push / \
@@ -41,8 +53,43 @@ impl SemanticError {
     );
 
     def_error!(
+        drop_flag_door_unreached(local_id: u32, planned: usize, reached: usize) = E0001,
+        "internal: drop_insertion planned {planned} departure(s) of LocalId({local_id}) \
+         behind its drop flag and the walk reached {reached}; a departure the walk \
+         does not mark would leave the flag clear while the value leaves, and the \
+         exit would release it a second time. This is a compiler bug — please \
+         report it"
+    );
+
+    def_error!(
         drop_insertion_unreleased_storage(function: &str, count: usize) = E0001,
-        "internal: `{function}` acquires storage that no exit releases and no          producer handed to another owner ({count} allocation(s)); set          `AXLE_OWNERSHIP_AUDIT` to name them. This is a compiler bug — please          report it"
+        "internal: `{function}` acquires storage that no exit releases and no \
+         producer handed to another owner ({count} allocation(s)); set \
+         `AXLE_OWNERSHIP_AUDIT` to name them. This is a compiler bug — please \
+         report it"
+    );
+
+    def_error!(
+        inheritance_clause_refused(name: &str) = E0001,
+        "internal: the inheritance clause of `{name}` found its type slot \
+         reserved as neither a class nor an exception; the pre-registration \
+         pass and the clause pass disagree on the declaration. This is a \
+         compiler bug — please report it"
+    );
+
+    def_error!(
+        retention_unconverged(rounds: usize) = E0001,
+        "internal: the constructor retention solve did not converge in {rounds} \
+         rounds; every verdict only climbs, so the walk lost that property. \
+         This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        callee_returns_refinement_lost(function: &str) = E0001,
+        "internal: the call verdict of `{function}` is proven before the \
+         teardown walks and lost once they are known; the refined solve must \
+         prove at least what the early one did. This is a compiler bug — \
+         please report it"
     );
 
     def_error!(
@@ -125,10 +172,70 @@ impl SemanticError {
     );
 
     def_error!(
+        enum_teardown_not_sole(holder: &str, field: &str) = E0001,
+        "internal: the destructor of `{holder}` still releases the enum payload \
+         of `{field}`, but the field plan found a second holder of that payload \
+         (a copy of the field, or a store that does not move a unique owner in), \
+         so the release would free storage a live name still reads. The pruning \
+         of unproven teardowns missed it. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        constructor_field_release_not_named(constructor: &str, field: u32) = E0001,
+        "internal: the constructor `{constructor}` releases field #{field} when \
+         it raises, but its raising-path owner does not name that field, so the \
+         release rests on no proof that nothing else holds the value. This is a \
+         compiler bug — please report it"
+    );
+
+    def_error!(
+        enum_teardown_missing(holder: &str, field: &str) = E0001,
+        "internal: the field plan proves `{holder}` the only holder of the enum \
+         payload of `{field}`, but no destructor of `{holder}` releases it, so \
+         the payload leaks at teardown. The destructor's existence or its \
+         candidate teardown was lost before the plan was solved. This is a \
+         compiler bug — please report it"
+    );
+
+    def_error!(
         lowering_invariant_broken(pass: &str, detail: &str) = E0001,
         "internal: `{pass}` found its input breaking an invariant an earlier \
          stage establishes ({detail}). This is a compiler bug — please report it"
     );
+
+    def_error!(
+        allocation_without_release_verdict() = E0001,
+        "internal: `drop_insertion` left this allocation with no release \
+         verdict, so nothing says who releases it. A producer that handles \
+         its shape files none. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        store_without_release_verdict() = E0001,
+        "internal: `drop_insertion` left this store with no verdict on the value \
+         it displaces, so nothing says whether it is released. A reclaim that \
+         handles its shape files none. This is a compiler bug — please report it"
+    );
+
+    /// The decision centre refused the site: the refusal's prose lives here,
+    /// with the other diagnostic text, not on the kernel's verdict.
+    pub fn allocation_release_refused(refusal: Refusal, span: Span) -> Self {
+        let reason = match refusal {
+            Refusal::NoRuleClaimed => {
+                "the value outlives its frame and no departure accounts for it"
+            }
+            Refusal::TwoRulesClaimed => "two departures on one path each claim the release",
+            Refusal::MixedArms => "exclusive branches answer with different kinds of owner",
+        };
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "internal: `drop_insertion` could not decide who releases this \
+                 allocation ({reason}). This is a compiler bug — please report it"
+            ),
+            span,
+        )
+    }
 
     def_error!(
         handle_store_not_cleared(handle: &str) = E0001,

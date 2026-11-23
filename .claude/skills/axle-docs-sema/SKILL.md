@@ -93,7 +93,7 @@ workaround.
 - @.claude/docs/sema/checks/flow-reachability.md — reachability, missing return/value, definite assignment, `break` / `continue` placement (E0001, E0008–E0013).
 - @.claude/docs/sema/checks/exception-and-return.md — thrown-type coverage at call sites, and return-type compatibility.
 - @.claude/docs/sema/checks/range-and-double-await.md — iterable shape checks and one-shot handle consumption (E0510, E0517/E0518).
-- @.claude/docs/sema/checks/closeable.md — a `Closeable` local leaving scope without a visible `close()` (E0511).
+- @.claude/docs/sema/checks/closeable.md — a `Closeable` resource some path leaves open, checked path by path (E0511).
 - @.claude/docs/sema/checks/borrow-escape.md — borrows are second-class: closing the dangling-borrow hole with no region inference (E0513).
 - @.claude/docs/sema/checks/visibility.md — which code may reach a class member, and the one place the rule is applied.
 - @.claude/docs/sema/checks/unsafe-gate.md — confining raw pointers and the unchecked array intrinsics to an `unsafe { … }` block (E0707/E0708).

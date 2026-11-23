@@ -1,9 +1,9 @@
 //! The handover stamp read back off real front-end output, and the release the
 //! frame gives up because of it.
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirProgram, HirStmtKind,
 };
 
 use crate::tests;
@@ -29,22 +29,12 @@ fn handovers(program: &HirProgram, function: &str) -> Vec<Vec<ArgHandover>> {
 
 /// How many array releases `function`'s body carries.
 fn array_releases(program: &HirProgram, function: &str) -> usize {
-    struct Releases(usize);
-    impl HirVisit for Releases {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if matches!(
-                stmt.kind,
-                HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
-            ) {
-                self.0 += 1;
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let f = tests::user_fn(program, function);
-    let mut releases = Releases(0);
-    releases.visit_block(&f.body);
-    releases.0
+    tests::count_stmts(program, function, |kind| {
+        matches!(
+            kind,
+            HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
+        )
+    })
 }
 
 const SUM: &str = "fn sum(a : i32[]) : i32 {
@@ -504,24 +494,14 @@ fn start() : Future<i32> {
 /// Every statement of `function` that releases an owned object, a `dyn Trait`
 /// value or a raw allocation.
 fn object_releases(program: &HirProgram, function: &str) -> usize {
-    struct Releases(usize);
-    impl HirVisit for Releases {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if matches!(
-                stmt.kind,
-                HirStmtKind::Free(_)
-                    | HirStmtKind::DropOwnedObject { .. }
-                    | HirStmtKind::DropTraitObject { .. }
-            ) {
-                self.0 += 1;
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let f = tests::user_fn(program, function);
-    let mut releases = Releases(0);
-    releases.visit_block(&f.body);
-    releases.0
+    tests::count_stmts(program, function, |kind| {
+        matches!(
+            kind,
+            HirStmtKind::Free(_)
+                | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::DropTraitObject { .. }
+        )
+    })
 }
 
 const CELL: &str = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
@@ -673,4 +653,53 @@ fn start(own j : Job) : Future<i32> { return spawn execute(j); }
         handovers(&hir, "start")
     );
     assert_eq!(object_releases(&hir, "start"), 0);
+}
+
+const JOB: &str = "class Inner { pub(file) x : i32; constructor(x : i32) { self.x = x; } }
+class Job { pub(file) inner : Inner; constructor(own i : Inner) { self.inner = i; } }
+fn work(i : Inner) : i32 { return i.x; }
+";
+
+/// An argument that reads a field of an object the frame never names again
+/// hands the whole object over: the worker releases it, and the frame — which
+/// files no release for an escaping allocation — releases nothing.
+#[test]
+fn test_handover_field_of_an_object_named_once_hands_the_object_over() {
+    let src = format!(
+        "{JOB}fn start() : Future<i32> {{
+    let j : Job = new Job(new Inner(3));
+    return spawn work(j.inner);
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert!(
+        matches!(
+            only_handover(&hir),
+            ArgHandover::RootTransferred {
+                release: HandedRelease::Object(_),
+                ..
+            }
+        ),
+        "{:?}",
+        handovers(&hir, "start")
+    );
+    assert_eq!(object_releases(&hir, "start"), 0);
+}
+
+/// The error side: an object the frame reads again after the launch is not the
+/// task's, since the worker may already have released it.
+#[test]
+fn test_handover_field_of_an_object_read_after_the_launch_stays_lent() {
+    let src = format!(
+        "{JOB}fn start() : i32 {{
+    let j : Job = new Job(new Inner(3));
+    let f : Future<i32> = spawn work(j.inner);
+    let r : i32 = await f;
+    return r + j.inner.x;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(only_handover(&hir), ArgHandover::Lent);
 }

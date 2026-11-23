@@ -26,6 +26,10 @@
 //!
 //! The pass is therefore one-sided in the safe direction: a prover that
 //! gives up forfeits a refinement and never mis-states one.
+//!
+//! The same walk stamps [`axle_hir::HirLoopMeta::inclusive_step`], the proof
+//! that an inclusive range with a literal bound below its counter type's last
+//! value never steps out of the type.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -34,7 +38,7 @@ use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
-    HirType, LocalId, Reason,
+    HirType, InclusiveStep, LocalId, Reason,
 };
 
 use crate::hir_analyses::mul_induction;
@@ -96,8 +100,20 @@ impl HirVisitMut for TripCountAnnotator {
             fo.meta
                 .set_trip_count(literal_range_trip_count(&fo.iterable));
             record_trip(fo.iterable.id, fo.meta.trip_count, "literal range");
+            fo.meta.set_inclusive_step(inclusive_step_of(&fo.iterable));
         }
     }
+}
+
+/// The verdict on the last step of `for x of lo..=hi`; an iterable that is not
+/// an integer range keeps the guarded default.
+fn inclusive_step_of(iterable: &HirExpr) -> InclusiveStep {
+    if let (HirExprKind::RangeBinary(range), HirType::Range(counter)) =
+        (&iterable.kind, &iterable.ty)
+    {
+        return InclusiveStep::for_range(range, counter);
+    }
+    InclusiveStep::MayLeaveCounterType
 }
 
 /// File one loop's verdict.
@@ -242,6 +258,42 @@ mod tests {
         assert_eq!(
             stamped(for_of(range(lit(5), lit(0), false))),
             HirTripCount::AtMost(NonZeroU32::MIN)
+        );
+    }
+
+    /// Run the annotator over one statement and read the inclusive-step stamp.
+    fn stamped_step(mut stmt: HirStmt) -> InclusiveStep {
+        let mut annotator = TripCountAnnotator {
+            local_tys: HashMap::new(),
+        };
+        annotator.visit_stmt(&mut stmt);
+        match &stmt.kind {
+            HirStmtKind::ForOf(fo) => fo.meta.inclusive_step,
+            _ => panic!("the test helper is only handed a ForOf"),
+        }
+    }
+
+    #[test]
+    fn test_inclusive_step_literal_bound_below_type_max_is_stamped_in_type() {
+        assert_eq!(
+            stamped_step(for_of(range(lit(0), lit(100), true))),
+            InclusiveStep::StaysInCounterType
+        );
+    }
+
+    #[test]
+    fn test_inclusive_step_bound_at_type_max_keeps_the_guard() {
+        assert_eq!(
+            stamped_step(for_of(range(lit(0), lit(i128::from(i64::MAX)), true))),
+            InclusiveStep::MayLeaveCounterType
+        );
+    }
+
+    #[test]
+    fn test_inclusive_step_runtime_bound_keeps_the_guard() {
+        assert_eq!(
+            stamped_step(for_of(range(lit(0), runtime_bound(), true))),
+            InclusiveStep::MayLeaveCounterType
         );
     }
 

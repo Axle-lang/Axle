@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirType, LocalId};
 use axle_hir_facts::ownership::rc::branch_owns_its_count;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::walker::Walker;
@@ -63,12 +63,9 @@ impl ExitRetention<'_> {
 }
 
 impl Walker<'_> {
-    /// `seed` with everything an exit holding it must hold too: every adopted
-    /// `own` parameter, since a value may carry a pointer read through one and
-    /// no `LocalId` test sees that read, and the owner each name points into
+    /// `seed` closed over the owners its names point into
     /// (`bindings::borrow_alias`).
-    fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
-        seed.extend(self.adopted_params.iter().copied());
+    pub(super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
         self.borrow_aliases.close(&mut seed);
         seed
     }
@@ -76,7 +73,7 @@ impl Walker<'_> {
     /// The bindings an exit handing out `value` must not release: the ones the
     /// value may name storage of.
     pub(in super::super) fn kept_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
-        self.held_with(self.exit_retention.locals_kept_by(value))
+        self.held_with(self.tables.exit_retention.locals_kept_by(value))
     }
 
     /// The bindings a `return` handing out `value` must not release.
@@ -146,20 +143,14 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // high — the object would never be destroyed.
             HirExprKind::Downgrade(_) | HirExprKind::UpgradeWeak(_) => {}
 
-            // A constructor that keeps a `Shared<T>` argument stores it with a
-            // count of its own, paid at its store whatever the exit, so a strong
-            // handle argument — a bare binding (`new Holder(n)`) or a read
-            // through it (`new Keeper(o.table)`) — keeps nothing alive: the
-            // binding still owes its own release. Asked of the argument itself:
-            // in `new Keeper(o.table.child)` the pointer takes no count and keeps
-            // `o` through the ordinary walk.
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::SharedAlloc(_) => {
-                let args = expr.allocation_args().unwrap_or_default();
-                for arg in args.iter().filter(|arg| !arg.ty.is_strong_refcounted()) {
-                    self.visit_expr(arg);
+                for arg in self.retention.facts.allocation_ctor_args(expr) {
+                    if self.object_may_hold(arg) {
+                        self.visit_expr(arg.value);
+                    }
                 }
             }
             HirExprKind::Match(matched) if matched.scrutinised_local().is_some() => {
@@ -185,6 +176,37 @@ impl HirVisit for ExitEscapeCollector<'_> {
 }
 
 impl ExitEscapeCollector<'_> {
+    /// `true` when the object a constructor builds may still hold `arg`, or
+    /// storage reachable from it, once the exit has run.
+    ///
+    /// Three grounds, any one enough: the constructor keeps the argument
+    /// (`ConstructorArgument::retains`, unresolved constructors included); the
+    /// argument is a function value, which a callee may store past this frame;
+    /// or the argument's type can reach storage the constructor could copy a
+    /// pointer out of. The last is not read off the retention fact, which
+    /// follows a stored parameter and not a stored element or field of one
+    /// (`self.first = nodes[0]`), so releasing `nodes` would free what the
+    /// returned object points at.
+    ///
+    /// Only an argument that carries no pointer — a scalar, or a buffer of
+    /// scalars — is let go, and then only when the constructor keeps it nowhere.
+    /// Which way it errs: towards **holding**, so towards leaking.
+    ///
+    /// A strong `Shared<T>` handle is never held: a constructor that keeps one
+    /// stores it with a count of its own, paid at its store whatever the exit,
+    /// so the binding — `new Holder(n)` or a read through it,
+    /// `new Keeper(o.table)` — still owes its own release. Asked of the
+    /// argument itself: in `new Keeper(o.table.child)` the pointer takes no
+    /// count and keeps `o` through the ordinary walk.
+    fn object_may_hold(&self, arg: ConstructorArgument<'_>) -> bool {
+        let ty = &arg.value.ty;
+        if ty.is_strong_refcounted() {
+            return false;
+        }
+        let carries_no_pointer = ty.names_no_storage() || ty.is_scalar_buffer();
+        arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
+    }
+
     /// What a `match` over a local hands out: one of its arm values, and
     /// nothing of the scrutinee for having been scrutinised.
     ///
@@ -278,6 +300,140 @@ mod tests {
         CallSketch, ExitScene, ARGUMENT, CALLEE, INNER_CALLEE, SECOND_SOURCE,
     };
     use crate::hir_passes::memory::drop_insertion::test_support::local_operand;
+
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
+    use axle_hir_facts::ownership::strings::OwnedStringProducers;
+
+    use super::ExitRetention;
+    use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
+    use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+
+    /// The first allocation expression met in a body.
+    struct FirstAllocation {
+        found: Option<HirExpr>,
+    }
+
+    impl HirVisit for FirstAllocation {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if self.found.is_none() && expr.allocation_args().is_some() {
+                // An owned copy: the visitor only lends the node, and the
+                // assertion reads it after the walk.
+                self.found = Some(expr.clone());
+                return;
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    /// Whether an exit handing out the first `new` of `make` in `source` keeps
+    /// the local `local` of `make` alive, under the real front end's facts.
+    fn exit_of_the_first_new_keeps(source: &str, local: &str) -> bool {
+        let program = crate::tests::analyze_code_uninlined(source);
+        let make = program
+            .functions
+            .iter()
+            .find(|f| f.name == "make")
+            .expect("the fixture declares make");
+        let mut finder = FirstAllocation { found: None };
+        walk_hir_block(&mut finder, &make.body);
+        let allocation = finder.found.expect("make allocates an object");
+        let id = make
+            .locals
+            .iter()
+            .find(|l| l.name == local)
+            .map(|l| l.id)
+            .expect("make declares the local");
+        let facts = OwnershipFacts::build(&program);
+        let strings = OwnedStringProducers::build(&program);
+        let fresh_arrays = FreshArrayProducers::of(&program, &facts);
+        let owned_arrays = OwnedArrayProducers::default();
+        let retention = ExitRetention {
+            facts: &facts,
+            strings: &strings,
+            fresh_arrays: &fresh_arrays,
+            owned_arrays: &owned_arrays,
+        };
+        retention.locals_kept_by(&allocation).contains(&id)
+    }
+
+    const READS_ONLY: &str = "class Tree {
+    pub lo : i64[];
+    constructor(bounds : i64[], count : i32) {
+        self.lo = new i64[count as i64];
+        for (i of 0..count) { self.lo[i] = bounds[i]; }
+    }
+}
+fn make(n : i32) : Tree {
+    let mut bounds : i64[] = new i64[n as i64];
+    return new Tree(bounds, n);
+}
+";
+
+    const STORES_ARGUMENT: &str = "class Tree {
+    pub lo : i64[];
+    constructor(bounds : i64[]) { self.lo = bounds; }
+}
+fn make(n : i32) : Tree {
+    let mut bounds : i64[] = new i64[n as i64];
+    return new Tree(bounds);
+}
+";
+
+    const TAKES_ARGUMENT: &str = "class Tree {
+    pub n : i64;
+    constructor(own bounds : i64[]) { self.n = bounds.length; }
+}
+fn make(n : i32) : Tree {
+    let mut bounds : i64[] = new i64[n as i64];
+    return new Tree(bounds);
+}
+";
+
+    const STORES_AN_ELEMENT: &str = "class Node {
+    pub v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+class Holder {
+    pub first : Node;
+    constructor(nodes : Node[]) { self.first = nodes[0]; }
+}
+fn build() : Node[] {
+    let mut made : Node[] = new Node[2];
+    made[0] = new Node(5);
+    return made;
+}
+fn make() : Holder {
+    let mut nodes : Node[] = build();
+    return new Holder(nodes);
+}
+";
+
+    /// A constructor that only reads a scalar buffer leaves it to the exit's
+    /// release.
+    #[test]
+    fn test_exit_retention_a_read_only_constructor_argument_is_released() {
+        assert!(!exit_of_the_first_new_keeps(READS_ONLY, "bounds"));
+    }
+
+    /// A constructor that stores the buffer keeps it.
+    #[test]
+    fn test_exit_retention_a_stored_constructor_argument_is_kept() {
+        assert!(exit_of_the_first_new_keeps(STORES_ARGUMENT, "bounds"));
+    }
+
+    /// An `own` parameter is kept even when the body only reads it.
+    #[test]
+    fn test_exit_retention_an_own_constructor_argument_is_kept() {
+        assert!(exit_of_the_first_new_keeps(TAKES_ARGUMENT, "bounds"));
+    }
+
+    /// A constructor copying a pointer out of an array of objects names storage
+    /// the array owns, so the array is kept whatever the retention fact says.
+    #[test]
+    fn test_exit_retention_a_constructor_storing_an_element_keeps_the_array() {
+        assert!(exit_of_the_first_new_keeps(STORES_AN_ELEMENT, "nodes"));
+    }
 
     /// `return f(buf)` where the result is storage the caller comes to own:
     /// `buf` is held, whatever `f` proves about the result's identity. Nothing

@@ -2,7 +2,8 @@
 //!
 //! A transfer is charged at the **place the value came from**: the binding for
 //! a bare place, the field for a field read. A binding is gone afterwards; only
-//! the field is, so the object and its other fields stay usable.
+//! the field is, so the object and its other fields stay usable. A local bound
+//! from a field (`let c = h.s;`) charges both: itself, and the field it names.
 //!
 //! This is the accumulating half of the walker's per-node side-effects —
 //! `f(arg)`, `new Class(arg)`, `place = value` — and the read side lives in
@@ -15,13 +16,14 @@
 //! scrutinee so every later read of it is refused.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef};
+use axle_hir::{
+    HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef, RootBinding,
+};
 
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
-use axle_hir_facts::place::root::root_binding_of_expr;
 
-use super::diagnostics::{field_path_of, key_of, root_of, FieldPath};
-use super::state::{BindingKey, BindingRoot, BindingState, State};
+use super::diagnostics::{field_path_of, key_of, FieldPath};
+use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
@@ -157,7 +159,7 @@ enum TransferSource {
     /// A field read through a step the lattice does not key (an element, a tuple
     /// slot, a chain past the bound). Nothing is charged, but the binding still
     /// answers the `own`-from-borrow test.
-    UnkeyedField(BindingRoot),
+    UnkeyedField(RootBinding),
 }
 
 impl TransferSource {
@@ -166,8 +168,8 @@ impl TransferSource {
     fn root(&self) -> BindingKey {
         match self {
             TransferSource::Binding(key) => *key,
-            TransferSource::Field(path) => path.root.key(),
-            TransferSource::UnkeyedField(root) => root.key(),
+            TransferSource::Field(path) => BindingKey::of_root(path.root),
+            TransferSource::UnkeyedField(root) => BindingKey::of_root(*root),
         }
     }
 }
@@ -194,10 +196,7 @@ fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
         PlaceRef::Field(f) | PlaceRef::SafeField(f) => {
             field_path_of(&f.receiver, f.origin, f.index)
                 .map(TransferSource::Field)
-                .or_else(|| {
-                    root_binding_of_expr(&f.receiver)
-                        .map(|r| TransferSource::UnkeyedField(root_of(r)))
-                })
+                .or_else(|| f.receiver.root_binding().map(TransferSource::UnkeyedField))
         }
         PlaceRef::Global(_)
         | PlaceRef::ScopedPath { .. }
@@ -255,9 +254,34 @@ fn apply_transfer(
     state: &mut State,
 ) {
     match source {
-        TransferSource::Binding(key) => consume_binding(t, key, site.at, state),
+        TransferSource::Binding(key) => {
+            consume_binding(t, key, site.at, state);
+            charge_field_named_by(t, key, site, state);
+        }
         TransferSource::Field(path) => charge_field(path.place, site.value, state),
         TransferSource::UnkeyedField(_) => {}
+    }
+}
+
+/// Charge the field a transferred local is another name for.
+///
+/// `let c = h.s;` copies the field's pointer, not its value, so handing `c` on
+/// hands `h.s` on: the new owner releases it, and so does `h` at teardown. The
+/// direct spelling `new Other(h.s)` is charged at the field; this is the same
+/// transfer read through the local, so both spellings draw the one E0502.
+///
+/// The field is charged only when this site took the local. A local already
+/// consumed or dropped was reported at its read, and charging its field too would
+/// say one misuse twice.
+fn charge_field_named_by(t: &Tracker<'_>, key: BindingKey, site: TransferSite, state: &mut State) {
+    let BindingKey::Local(local) = key else {
+        return;
+    };
+    let Some(place) = t.field_aliases.place_of(local) else {
+        return;
+    };
+    if matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at) {
+        charge_field(place, site.value, state);
     }
 }
 
@@ -347,7 +371,7 @@ pub(super) fn note_scrutinee_payload_move(
         _ => false,
     });
     if moves {
-        state.set(BindingKey::Local(id.0), BindingState::Consumed { at: span });
+        state.set(BindingKey::Local(*id), BindingState::Consumed { at: span });
     }
 }
 

@@ -7,7 +7,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
     HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, ParamId, TypeId, Visibility,
+    HirTypeDef, ParamId, TraitReleaseBody, TypeId, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -157,7 +157,7 @@ fn trait_program(with_shared_destroy: bool) -> (HirProgram, TypeId) {
     let cell = add_cell_class(&mut hir);
     hir.trait_impl_closure.insert(shape, vec![cell]);
     if with_shared_destroy {
-        let destroy = hir.push_function(release_function(
+        let mut shared = release_function(
             SHARED_DESTROY,
             raw_pointer(),
             HirStmtKind::DropTraitObject {
@@ -165,7 +165,9 @@ fn trait_program(with_shared_destroy: bool) -> (HirProgram, TypeId) {
                 ptr: param_expr(raw_pointer()),
                 nullable: true,
             },
-        ));
+        );
+        shared.set_trait_release_body(TraitReleaseBody::Dispatcher);
+        let destroy = hir.push_function(shared);
         hir.trait_destroy_fns.insert(shape, destroy);
     }
     (hir, shape)
@@ -297,14 +299,17 @@ fn test_lower_free_non_pointer_operand_is_refused_with_a_typed_error() {
     );
 }
 
-/// An inlined child goes away with its parent: handing the allocator the
-/// interior pointer would corrupt the heap.
+/// An inlined child goes away with its parent, and sema deletes every release
+/// over one: a release that still names it is refused rather than handed to the
+/// allocator as an interior pointer.
 #[test]
-fn test_lower_free_inlined_field_emits_no_release() {
-    let body = function_body(&module_ir(&inlined_child_program()), RELEASE);
+fn test_lower_free_inlined_field_is_refused_with_a_typed_error() {
+    let errors = compile_errors(&inlined_child_program());
     assert!(
-        !body.contains(&format!("@{}(", symbol::FREE)),
-        "an inlined child has no allocation of its own — body:\n{body}"
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("names an inlined field")),
+        "got: {errors:?}"
     );
 }
 

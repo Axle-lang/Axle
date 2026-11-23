@@ -23,8 +23,9 @@
 //! the flow lattice seeds every declared local as an owner, so it would let `s`
 //! move freely — and carries the field here: handing `s` on, under a cast or
 //! not, is refused as handing `self.store` on. A rebinding to anything else
-//! clears it; the map is flow-insensitive, so a rebinding in one branch clears
-//! it for both, the one direction in which this rule stays silent.
+//! clears it only when it runs on every path (`place_aliases`): a rebinding in
+//! one branch leaves the alias standing for the path that skipped it, and a
+//! binding at the end of a loop body is seen by a transfer at its start.
 //!
 //! Conservative in the refusing direction: a field moved out and refilled
 //! before anything reads it (`take(self.store); self.store = new Store();`,
@@ -46,9 +47,7 @@
 //!
 //! [`OwnershipFacts`]: axle_hir_facts::ownership::retention::OwnershipFacts
 
-use std::collections::HashMap;
-
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId,
     ParamId, PlaceRef,
@@ -57,6 +56,7 @@ use axle_hir_facts::ownership::escape;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+use super::place_aliases::{AliasWalk, PlaceAliases};
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -75,7 +75,7 @@ pub(crate) fn check_function(
         facts,
         receiver,
         consumed_with_user_drop: receiver_is_consumed_by_user_drop(program, f, receiver),
-        aliases: HashMap::new(),
+        aliases: PlaceAliases::new(),
         errors,
     };
     visitor.visit_block(&f.body);
@@ -115,18 +115,19 @@ struct ReceiverMove<'a> {
     /// a field returned out of it would skip that `drop()`.
     consumed_with_user_drop: bool,
     /// Locals currently bound to a field of the receiver, with the field's
-    /// path. Grown and cleared in source order, as `borrow_escape` tracks its
-    /// aliases.
-    aliases: HashMap<LocalId, String>,
+    /// path. Grown and cleared in source order, a loop body turn by turn, as
+    /// `borrow_escape` tracks its aliases.
+    aliases: PlaceAliases<String>,
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl ReceiverMove<'_> {
-    /// E0765 when `value` is a field of the receiver, or a local bound to one.
+    /// E0765 when `value` is a field of the receiver, or a local that may be
+    /// bound to one. One refusal per site, naming the first place it may be.
     fn refuse_if_receiver_field(&mut self, value: &HirExpr) {
-        if let Some(path) = self.names_receiver_field(value) {
+        if let Some(path) = self.receiver_fields(value).first() {
             self.errors
-                .push(SemanticError::move_out_of_receiver(&path, value.span));
+                .push(SemanticError::move_out_of_receiver(path, value.span));
         }
     }
 
@@ -143,10 +144,10 @@ impl ReceiverMove<'_> {
         if !self.facts.store_consumes(&value.ty) {
             return;
         }
-        if let Some(path) = self.names_receiver_field(value) {
+        if let Some(path) = self.receiver_fields(value).first() {
             self.errors
                 .push(SemanticError::owner_drop_skipped_by_field_move(
-                    &path, value.span,
+                    path, value.span,
                 ));
         }
     }
@@ -168,30 +169,36 @@ impl ReceiverMove<'_> {
         field_path(self.program, value, &receiver_root)
     }
 
-    /// The field of the receiver `value` names: directly, through a local
-    /// bound to one (itself bound through another), or under a cast — an
+    /// The fields of the receiver `value` may name: directly, through a local
+    /// bound to some (itself bound through another), or under a cast — an
     /// upcast into a base-class parameter hands on the same object.
-    fn names_receiver_field(&self, value: &HirExpr) -> Option<String> {
+    fn receiver_fields(&self, value: &HirExpr) -> Vec<String> {
         let mut value = value;
         while let HirExprKind::Cast(c) = &value.kind {
             value = &c.expr;
         }
         if let HirExprKind::Local(id) = &value.kind {
-            return self.aliases.get(id).cloned();
+            return self.aliases.places(*id).to_vec();
         }
-        self.receiver_field(value)
+        self.receiver_field(value).into_iter().collect()
     }
 
     /// Record, or clear, what a local is bound to.
     fn rebind(&mut self, local: LocalId, value: Option<&HirExpr>) {
-        match value.and_then(|v| self.names_receiver_field(v)) {
-            Some(path) => {
-                self.aliases.insert(local, path);
-            }
-            None => {
-                self.aliases.remove(&local);
-            }
-        }
+        let paths = value.map(|v| self.receiver_fields(v)).unwrap_or_default();
+        self.aliases.rebind(local, paths);
+    }
+}
+
+impl AliasWalk for ReceiverMove<'_> {
+    type Place = String;
+
+    fn aliases(&mut self) -> &mut PlaceAliases<String> {
+        &mut self.aliases
+    }
+
+    fn diagnostics(&mut self) -> Option<&mut Vec<SemanticError>> {
+        Some(&mut *self.errors)
     }
 }
 
@@ -200,7 +207,7 @@ impl HirVisit for ReceiverMove<'_> {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.refuse_if_returned(value);
         }
-        walk_hir_stmt(self, stmt);
+        self.walk_tracked_stmt(stmt);
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             self.rebind(d.local, d.init.as_ref());
         }
@@ -224,7 +231,7 @@ impl HirVisit for ReceiverMove<'_> {
                 self.refuse_if_receiver_field(&a.value);
             }
         }
-        walk_hir_expr(self, expr);
+        self.walk_tracked_expr(expr);
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Local(id) = &a.target {
                 self.rebind(*id, Some(&a.value));
@@ -238,6 +245,7 @@ impl HirVisit for ReceiverMove<'_> {
 mod source_tests {
     use crate::error::ErrorCode;
     use crate::hir_checks::test_support::{accepts, refusals};
+    use crate::tests;
 
     const OWN_SELF_RETURNS_FIELD_OF_CLASS_WITH_DROP: &str = r#"
 class Handle {
@@ -306,6 +314,213 @@ fn main() : i32 {
     return 0;
 }
 "#;
+
+    /// `s` names `self.store` on the first turn and `self.spare` on the next, so
+    /// the loop is walked twice and the transfer refused on both turns: one site,
+    /// reported once.
+    const FIELD_ALIAS_HANDED_ON_ON_TWO_TURNS: &str = r#"
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = new i32[16];
+    }
+}
+fn keep(own s : Store) : i32 {
+    return s.buf[0];
+}
+class Owner {
+    store : Store,
+    spare : Store,
+    constructor() {
+        self.store = new Store();
+        self.spare = new Store();
+    }
+    pub fn spend(self) : i32 {
+        let mut s : Store = self.store;
+        let mut total : i32 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 2) {
+            total = total + keep(s);
+            s = self.spare;
+            turn = turn + 1;
+        }
+        return total;
+    }
+}
+fn main() : i32 {
+    let o : Owner = new Owner();
+    return o.spend();
+}
+"#;
+
+    /// `self.store` is copied one link per turn down `links` locals, each bound
+    /// after the call that reads the last one, so the call is refused only on
+    /// the turn after the last link is bound.
+    fn field_alias_copied_down_a_chain(links: usize) -> String {
+        let declarations: String = (1..=links)
+            .map(|link| format!("        let mut chain{link} : Store = new Store();\n"))
+            .collect();
+        let shifts: String = (2..=links)
+            .rev()
+            .map(|link| format!("            chain{link} = chain{};\n", link - 1))
+            .collect();
+        format!(
+            r#"
+class Store {{
+    pub buf : i32[],
+    constructor() {{
+        self.buf = new i32[16];
+    }}
+}}
+fn keep(own s : Store) : i32 {{
+    return s.buf[0];
+}}
+class Owner {{
+    store : Store,
+    constructor() {{
+        self.store = new Store();
+    }}
+    pub fn spend(self) : i32 {{
+{declarations}        let mut total : i32 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 20) {{
+            total = total + keep(chain{links});
+{shifts}            chain1 = self.store;
+            turn = turn + 1;
+        }}
+        return total;
+    }}
+}}
+fn main() : i32 {{
+    let o : Owner = new Owner();
+    return o.spend();
+}}
+"#
+        )
+    }
+
+    /// Two locals swapped through a third in a loop, `first` bound to a field of
+    /// the receiver and `second` to `second_init`; `in_loop` runs at the top of
+    /// every turn, `after_loop` once the loop has ended.
+    fn rotation_in_a_loop(second_init: &str, in_loop: &str, after_loop: &str) -> String {
+        format!(
+            r#"
+class Store {{
+    pub buf : i32[],
+    constructor() {{
+        self.buf = new i32[16];
+    }}
+}}
+fn keep(own s : Store) : i32 {{
+    return s.buf[0];
+}}
+class Owner {{
+    left : Store,
+    right : Store,
+    constructor() {{
+        self.left = new Store();
+        self.right = new Store();
+    }}
+    pub fn spend(self) : i32 {{
+        let mut first : Store = self.left;
+        let mut second : Store = {second_init};
+        let mut total : i32 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 4) {{
+            {in_loop}
+            let spare : Store = first;
+            first = second;
+            second = spare;
+            turn = turn + 1;
+        }}
+        {after_loop}
+        return total;
+    }}
+}}
+fn main() : i32 {{
+    let o : Owner = new Owner();
+    return o.spend();
+}}
+"#
+        )
+    }
+
+    /// `second` names nothing when the loop starts; the swap hands it the
+    /// receiver's field, and the call on the next turn is the move.
+    #[test]
+    fn test_receiver_move_field_reaching_a_local_through_a_swap_is_e0765() {
+        let source = rotation_in_a_loop("new Store()", "total = total + keep(second);", "");
+        assert!(
+            refusals(&source).contains(&ErrorCode::E0765),
+            "{:?}",
+            refusals(&source)
+        );
+    }
+
+    /// Both locals name receiver fields and trade places every turn. A single
+    /// place per local alternates forever; the set per local settles, and the
+    /// walk reports no internal error.
+    #[test]
+    fn test_receiver_move_swap_of_two_field_aliases_does_not_fail_to_settle() {
+        let source = rotation_in_a_loop("self.right", "", "");
+        assert!(!reports_unsettled_loop(&source), "{:?}", refusals(&source));
+    }
+
+    /// The wording every `ownership_loop_unsettled` diagnostic carries. E0001 is
+    /// shared with other internal errors, so the code alone cannot say that a
+    /// loop walk failed to settle.
+    const UNSETTLED_LOOP_MARKER: &str = "was still changing after";
+
+    /// Whether the front end refuses `source` because a loop walk did not settle.
+    fn reports_unsettled_loop(source: &str) -> bool {
+        tests::analyze_code(source)
+            .err()
+            .unwrap_or_default()
+            .iter()
+            .any(|error| error.message.contains(UNSETTLED_LOOP_MARKER))
+    }
+
+    /// After the swap either field may sit in `second`, so a move of it is
+    /// refused whichever field the swap left there.
+    #[test]
+    fn test_receiver_move_swapped_field_alias_handed_on_after_the_loop_is_e0765() {
+        let source = rotation_in_a_loop("self.right", "", "total = total + keep(second);");
+        assert!(
+            refusals(&source).contains(&ErrorCode::E0765),
+            "{:?}",
+            refusals(&source)
+        );
+    }
+
+    /// A chain longer than any fixed turn count a loop could be given: the
+    /// alias reaches the call on the ninth turn.
+    #[test]
+    fn test_receiver_move_field_alias_through_a_nine_link_copy_chain_is_e0765() {
+        let source = field_alias_copied_down_a_chain(9);
+        assert!(
+            refusals(&source).contains(&ErrorCode::E0765),
+            "{:?}",
+            refusals(&source)
+        );
+    }
+
+    #[test]
+    fn test_receiver_move_field_alias_through_a_two_link_copy_chain_is_e0765() {
+        let source = field_alias_copied_down_a_chain(2);
+        assert!(
+            refusals(&source).contains(&ErrorCode::E0765),
+            "{:?}",
+            refusals(&source)
+        );
+    }
+
+    #[test]
+    fn test_receiver_move_field_alias_handed_on_on_two_turns_is_one_e0765() {
+        assert_eq!(
+            refusals(FIELD_ALIAS_HANDED_ON_ON_TWO_TURNS),
+            vec![ErrorCode::E0765]
+        );
+    }
 
     #[test]
     fn test_receiver_move_own_self_returning_a_field_of_a_class_with_drop_is_e0788() {

@@ -215,7 +215,11 @@ above, since a `<32 x i8>` access is `align 1` and wider than a byte, and every
 wider lane through the plain door, the access being element-aligned. Whether the
 bytes may state a type at all is the buffer's verdict. `access_bytes` stamps it
 on the call as `CallEffect::buffer_bytes`, the same stamp an index into that
-buffer would carry. `storeCompressed` is an intrinsic call and carries no tag
+buffer would carry.
+
+The lane's length reads `CallEffect::buffer_len`, stamped by
+`hir_analyses::len_source`, not the declaring local's `static_buf_count`.
+`storeCompressed` is an intrinsic call and carries no tag
 (`vector_builtins::memory`, `lane_access_alias_tag_ir`).
 
 **A lane access states the element's alignment, not the vector's.** `i` is a

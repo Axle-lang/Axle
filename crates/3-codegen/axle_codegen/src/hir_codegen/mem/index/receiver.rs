@@ -6,14 +6,19 @@
 //! [`HirType::slot_holds_buffer_pointer`] gates the cached load: it names the
 //! types whose binding slot holds the buffer's *address* rather than the buffer,
 //! the only question the GEP base depends on.
+//!
+//! The place a receiver names is read through [`place::receiver_form`], the
+//! variant unpacker of the reading surface; this file only emits the address
+//! each form calls for.
 
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirType};
 
 use axle_codegen_kernel::ir::{Pointer, Value};
 
 use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::read::place::{self, ReceiverForm};
 use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::labels;
 
@@ -29,11 +34,11 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     receiver: &HirExpr,
     tmp_label: &str,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    match &receiver.kind {
+    match place::receiver_form(receiver) {
         // A heap-pointer type stores the pointer in its alloca, so load it before
         // GEPing; a `Direct` slot already IS the buffer pointer.
-        HirExprKind::Local(id) => {
-            let s = cg.resolve_local(*id, ctx_hint::INDEX_RECEIVER)?;
+        ReceiverForm::Local(id) => {
+            let s = cg.resolve_local(id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::LocalSlot::Alloca(a) => {
                     cached_heap_pointer_payload(cg, &receiver.ty, a.ptr(), HeapPtrSlot::Local(id.0))
@@ -41,8 +46,8 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
                 slot::LocalSlot::Direct(v) => direct_slot_ptr(v, receiver),
             }
         }
-        HirExprKind::Param(id) => {
-            let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
+        ReceiverForm::Param(id) => {
+            let s = cg.resolve_param(id, ctx_hint::INDEX_RECEIVER)?;
             let alloca = match s {
                 slot::ParamSlot::Direct(v) => return direct_slot_ptr(v, receiver),
                 slot::ParamSlot::Alloca(a) => a.ptr(),
@@ -57,21 +62,32 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
                 cached_heap_pointer_payload(cg, &receiver.ty, alloca, key)
             }
         }
-        _ => {
-            let recv_val = cg.lower_expr(receiver)?;
-            if let Some(p) = recv_val.as_pointer() {
-                return Ok(p);
-            }
-            if recv_val.as_array().is_some() {
-                return Ok(cg
-                    .entry_alloca_init(recv_val.repr(), recv_val, tmp_label)?
-                    .ptr());
-            }
-            Err(internal_err(msg::index_receiver_not_indexable(
-                &receiver.ty,
-            )))
-        }
+        ReceiverForm::Field(_)
+        | ReceiverForm::Index(_)
+        | ReceiverForm::Deref(_)
+        | ReceiverForm::Computed => computed_base_ptr(cg, receiver, tmp_label),
     }
+}
+
+/// A receiver that is not a binding: lowered, then used as the pointer it
+/// yields or spilled to a slot when it yields an aggregate.
+fn computed_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let recv_val = cg.lower_expr(receiver)?;
+    if let Some(p) = recv_val.as_pointer() {
+        return Ok(p);
+    }
+    if recv_val.as_array().is_some() {
+        return Ok(cg
+            .entry_alloca_init(recv_val.repr(), recv_val, tmp_label)?
+            .ptr());
+    }
+    Err(internal_err(msg::index_receiver_not_indexable(
+        &receiver.ty,
+    )))
 }
 
 /// The pointer addressing `receiver`'s backing storage for a **write** (a field
@@ -102,7 +118,8 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
 ) -> Result<Pointer<'ctx>, CodegenError> {
     // `receiver_base_ptr` loads the pointer *and* caches it per block, which the
     // generic lowering below would forgo.
-    if matches!(receiver.kind, HirExprKind::Local(_) | HirExprKind::Param(_)) {
+    let form = place::receiver_form(receiver);
+    if matches!(form, ReceiverForm::Local(_) | ReceiverForm::Param(_)) {
         return receiver_base_ptr(cg, receiver, tmp_label);
     }
 
@@ -114,9 +131,13 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
         let recv_val = cg.lower_expr(receiver)?;
         return cg.as_ptr_or_spill(recv_val, tmp_label);
     }
-    match &receiver.kind {
+    match form {
+        // Settled above, before the slot test.
+        ReceiverForm::Local(_) | ReceiverForm::Param(_) => {
+            receiver_base_ptr(cg, receiver, tmp_label)
+        }
         // An inline aggregate field is addressed inside its parent.
-        HirExprKind::Field(f) => {
+        ReceiverForm::Field(f) => {
             let st = cg.resolve_struct_type(f.origin)?;
             let base = place_base_ptr(cg, &f.receiver, tmp_label, index_gep_label)?;
             let idx = cg.phys_field_index(f.origin, f.index);
@@ -126,19 +147,19 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
         // `outer[i].f = …`: the inner index is a place too, or the write lands in
         // a copy of `outer[i]`. The address's element type is dropped; the final
         // access re-establishes it.
-        HirExprKind::Index(i) => {
+        ReceiverForm::Index(i) => {
             let access = super::IndexAccess {
                 receiver: &i.receiver,
                 idx: &i.idx,
                 idx_signedness: i.idx_signedness,
-                check: i.check,
+                check: i.check.value,
                 len_source: i.len_source,
             };
             let plan = GepPlan::place(tmp_label, index_gep_label);
             Ok(compute_index_gep(cg, access, plan)?.ptr())
         }
-        HirExprKind::Deref(inner) => Ok(cg.lower_ptr(inner)?),
-        _ => {
+        ReceiverForm::Deref(inner) => Ok(cg.lower_ptr(inner)?),
+        ReceiverForm::Computed => {
             let recv_val = cg.lower_expr(receiver)?;
             cg.as_ptr_or_spill(recv_val, tmp_label)
         }
@@ -151,8 +172,9 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
 /// For heap-pointer wrappers (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`,
 /// `ArenaRef<T>`) the alloca at `slot_ptr` holds the pointer to the buffer, so
 /// GEPing into the alloca would index the stack slot. The `load` is emitted once
-/// per block: no aliased store reaches the alloca except through `addr_of` or a
-/// call, both of which trip [`ProgramCodegen::clear_local_load_cache`].
+/// per block: the entry goes on a store to the binding, on `addr_of`, and on a
+/// call sema stamped `CallerBuffers::MayMove` — a call that moves no buffer
+/// leaves the pointer where the slot still holds it.
 ///
 /// Inline arrays and scalars keep the alloca pointer unchanged.
 fn cached_heap_pointer_payload<'ctx, 'hir>(
@@ -183,7 +205,7 @@ fn direct_slot_ptr<'ctx>(
 }
 
 /// Loads the heap-buffer pointer held in `slot_ptr` once per block, cached under
-/// `cache_key`; `addr_of` and calls clear the cache.
+/// `cache_key`; see [`cached_heap_pointer_payload`] for what drops the entry.
 fn load_cached_heap_pointer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     slot_ptr: Pointer<'ctx>,

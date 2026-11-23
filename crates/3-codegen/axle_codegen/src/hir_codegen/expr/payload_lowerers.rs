@@ -23,7 +23,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
         receiver: &node.receiver,
         idx: &node.idx,
         idx_signedness: node.idx_signedness,
-        check: node.check,
+        check: node.check.value,
         len_source: node.len_source,
     };
     mem::index(cg, access, node.bytes, result_ty)
@@ -39,7 +39,7 @@ pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
         &node.elem,
         &node.count,
         node.strategy,
-        node.runtime_check,
+        *node.count_proof,
         node.data_init,
         node.supersedes.as_deref(),
     )

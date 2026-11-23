@@ -24,6 +24,7 @@
 //! [`labels`]: axle_sema::SemanticError::labels
 
 use std::ops::Range;
+use std::path::Path;
 
 use ariadne::{Color, Label, Report, ReportKind, Source};
 
@@ -83,6 +84,49 @@ impl<'a> SourceIndex<'a> {
             .get(..start)
             .map(|before| before.bytes().filter(|b| *b == b'\n').count() as u32 + 1);
         (path, line)
+    }
+
+    /// The source text `span` covers, or `None` when its offsets fall outside
+    /// the file it names (a synthesised node framed against the fallback).
+    fn excerpt(&self, span: Span) -> Option<&'a str> {
+        let (_, text) = self.resolve(span);
+        text.get(span.start() as usize..span.end() as usize)
+    }
+
+    /// Whether `span` points into a file the compilation read, rather than at
+    /// a node sema synthesised.
+    pub fn has_text_for(&self, span: Span) -> bool {
+        span.is_source() && !span.source().is_anonymous()
+    }
+
+    /// `file:line` of `span`, the file named without its directories; `None`
+    /// for a span that points into no file.
+    pub fn place_of(&self, span: Span) -> Option<String> {
+        if !self.has_text_for(span) {
+            return None;
+        }
+        let (path, line) = self.locate(span);
+        let file = Path::new(path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(path);
+        Some(match line {
+            Some(line) => format!("{file}:{line}"),
+            None => file.to_string(),
+        })
+    }
+
+    /// The source `span` covers, its whitespace collapsed to single spaces;
+    /// `None` for a span that points into no file or covers no text.
+    pub fn written_at(&self, span: Span) -> Option<String> {
+        if !self.has_text_for(span) {
+            return None;
+        }
+        let words: Vec<&str> = self.excerpt(span)?.split_whitespace().collect();
+        match words.is_empty() {
+            true => None,
+            false => Some(words.join(" ")),
+        }
     }
 
     /// The text `span`'s offsets index into, and the path to name it by.

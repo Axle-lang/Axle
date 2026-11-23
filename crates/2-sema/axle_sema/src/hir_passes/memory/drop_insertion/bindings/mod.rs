@@ -1,16 +1,37 @@
 //! Per-binding ownership facts: which local names storage another name owns,
-//! which a body gives away, and which cleanup shape a binding needs.
+//! which a body gives away (and, for a move on some paths only, the flag that
+//! says which), and which cleanup shape a binding needs.
 //!
 //! Entry: one body, read-only. Exit: name sets and classifications the walker reads
 //! when it registers or withholds a release.
 
 pub(super) mod borrow_alias;
+pub(super) mod call_moves;
+pub(super) mod caller_owned_params;
 pub(super) mod classify;
+pub(super) mod departing;
+pub(super) mod departure_doors;
+pub(super) mod departure_kinds;
+pub(super) mod door_marks;
+pub(super) mod door_tally;
+pub(super) mod drop_flags;
 pub(super) mod explicit_free;
+pub(super) mod flag_candidates;
+pub(super) mod flag_in_place;
+pub(super) mod flag_statements;
+pub(super) mod flagged_stores;
+pub(super) mod fresh_storage;
+pub(super) mod hand_release;
 pub(super) mod moved_out;
 pub(super) mod net_zero_alias;
+pub(super) mod own_param_binding;
 pub(super) mod own_params;
+pub(super) mod owner_set;
 pub(super) mod parked_locals;
 pub(super) mod reclaimable_ty;
+pub(super) mod result_names;
 pub(super) mod sole_use_temps;
+pub(super) mod split_store;
+pub(super) mod surrendered_scrutinees;
 pub(super) mod transferred;
+pub(super) mod value_positions;

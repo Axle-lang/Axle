@@ -20,7 +20,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 |---|---|---|---|
 | 306 | `floorDiv` garde un `sdiv` corrigé là où un `ashr` suffit | 🟡 | sema + codegen |
 | 308 | Un champ de `self` lu par pointeur brut est rechargé à chaque itération | 🔴 | codegen + sema |
-| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur (le verdict d'appelé stable est livré, reste les appelés qui bouclent ou passent par un trait) | 🔴 | sema bornes + transforms |
+| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur (les appelés stables, directs ou par trait, sont livrés ; restent les appelés qui bouclent et les stockages non scalaires) | 🔴 | sema bornes + transforms |
 | 310 | `default<O3>` n'est pas à point fixe (la queue vectoriseur est livrée, reste la seconde passe) | 🟡 | pipeline LLVM |
 | 312 | `floorToInt() as i32` : conversion saturante 64 bits puis troncature | 🟡 | stdlib + codegen |
 | 315 | Indice `i64` vers `i32` : `shl 32` / `ashr` avant le `gep` | 🟢 | sema bornes |
@@ -35,11 +35,9 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
 | 395 | `ArrayList.removeAt` réalloue tout le tampon à chaque suppression | 🟡 | stdlib + sema |
 | 396 | `indexOf` / `lastIndexOf` sont des scans naïfs, et `charAt(i)` est O(n) | 🟡 | stdlib |
-| 462 | Une plage inclusive paie un `icmp` + `br` de wrap par itération | 🟢 | codegen · loops |
 | 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
 | 668 | L'arène : base de sûreté, trou des fermetures, dérives de doc | 🟡 | sema mémoire + docs |
 | 669 | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | 🔴 | sema mémoire |
-| 670 | Un `new T[n]` de scalaires confiné à sa trame ne va jamais à l'arène | 🔴 | sema mémoire + codegen |
 | 671 | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | 🟡 | sema + codegen + runtime |
 | 672 | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | 🟡 | sema mémoire |
 | 674 | Un petit objet rendu puis libéré par l'appelant passe par le tas | 🟡 | sema mémoire + codegen |
@@ -60,10 +58,8 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 569 | Un indice masqué ou affine en deux compteurs garde sa garde jusqu'à `-O3` | 🟡 | sema plages |
 | 570 | `x.sqrt()` sur un `f32` passe par une fonction de la stdlib, sur un `f64` par l'intrinsèque | 🟢 | sema intrinsèques |
 | 571 | Un flottant prouvé positif ne donne pas un indice positif une fois converti | 🟡 | sema plages |
-| 572 | Un tampon rempli en entier juste après son allocation est d'abord mis à zéro | 🟢 | sema allocation |
 | 574 | Une transcendante « vectorisée » retombe en appels libm scalaires : aucune bibliothèque mathématique vectorielle | 🔴 | runtime SIMD + codegen |
 | 575 | Des opérations à une instruction n'ont pas de nom dans le langage : `fma`, `copysign`, `clamp`, rotations, comptage de bits | 🟡 | stdlib math + langage |
-| 576 | Les arrondis vers un entier d'un `f32` passent par `f64` et rendent un `i64`, ce qui les sort du vectoriseur | 🟡 | stdlib math |
 | 577 | `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division | 🟡 | codegen attributs |
 | 578 | `cbrt` est un appel libm scalaire qui bloque la vectorisation de sa boucle | 🟢 | stdlib math |
 | 643 | Un indice `base + i` dont `base` ne bouge pas dans la boucle est pris pour un accès dispersé et reçoit le déroulage ×8 | 🟡 | sema boucles |
@@ -606,9 +602,7 @@ loop*). Gardes : les tests unitaires de `stable_callees` et `callee_stores`,
 `loop_hoist_method_call_writes_keeps_guard.axle` lue par
 `loop_hoist_method_call_ir.rs`.
 
-**Reste à faire.** (1) Les appels par trait (`Generator`, donc
-`columnHeight`) ne nomment aucun corps ; il faut les lignes de
-`trait_dispatch_rows` comme `may_throw` les lit. (2) Un appelé qui contient une
+**Reste à faire.** (2) Un appelé qui contient une
 boucle n'a pas `will_return` ; il faut une preuve de terminaison de la boucle
 comptée. (3) Un stockage non scalaire (une structure, une chaîne) est refusé.
 (4) Un accesseur de tampon brut (`Mem::putDword`) peut écrire dans l'en-tête d'un
@@ -1147,23 +1141,6 @@ dont une classe dérivée oublie un champ possédé dans la base garde son `mems
 **Dépendances.** Aucune entrée ouverte.
 
 ---
-
-### 462. Une plage inclusive paie un `icmp` + `br` de wrap par itération 🟢
-
-**Le fait.** Le latch inclusif ne peut pas porter `nsw`/`nuw` — le pas sort du
-domaine quand `hi` vaut le maximum du type — donc il émet un `add` wrapping
-suivi de `icmp {ult|slt} next, i` et d'un `cond_br` de sortie.
-Une borne littérale prouvée `< TYPE_MAX` rendrait les flags sûrs à nouveau et
-l'itération redeviendrait inconditionnelle.
-
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/latch.rs`
-(`LatchOverflow`) ; le fait se stamperait en sema, avec le bump
-`CURRENT_SCHEMA_VERSION` que tout champ sérialisable exige.
-
-**Coût** 🟢 (un `icmp` + un `br` par itération sur toute plage inclusive).
-
-**Dépendances** : aucune.
-
 
 ## Allocation et propriété
 
@@ -1865,11 +1842,11 @@ diverger.
 |---|---|---|
 | les fonctions nommées comme valeur | `enumerated_calls::functions_used_as_values`, `memory::address_taken`, `reach::references` | une seule lecture, que les trois filtrent |
 | les appels directs groupés par appelé | `nonneg_params::CallSites`, `interproc_fault::collect_call_sites`, `nullability::body_reading` | une table d'appels dans `axle_hir_facts::call` |
-| les paramètres réécrits, plus les captures par emprunt | `bounds::range::collect::collect_rewritten_params` | `axle_hir::collect_binding_writes`, une fois que `HirExprKind::write` sait classer une capture par emprunt |
+| les paramètres réécrits, plus les captures par emprunt | `bounds::range::collect::collect_rewritten_params` | `HirBlock::binding_writes`, une fois que `HirExprKind::write` sait classer une capture par emprunt |
 
 Le dernier cas tient à un trou : `CaptureMode::Borrow` existe, aucune passe ne le
 produit, et `HirExprKind::write` ne le compte pas comme une écriture. Le jour où un
-abaissement le produit, tous les lecteurs de `collect_binding_writes` le manquent.
+abaissement le produit, tous les lecteurs de `binding_writes` le manquent.
 
 **Repro.** Lire les trois fichiers de chaque ligne : même visiteur, même condition.
 
@@ -2460,7 +2437,13 @@ non par archive : `axle_stdlib` embarque `polling`, `ring`, `rustls` et `axle_re
 dont les arêtes vers `std` ne sont pas les siennes. Rien ne bouge avant la dernière
 arête : un correctif qui en retire quelques-unes se mesure sur la liste, pas sur la taille.
 
-État par objet : `axle_runtime` a zéro arête vers `std`, `axle_stdlib` aussi.
+État par objet, **périmé au 20 novembre 2026** : il disait « `axle_runtime` a zéro arête vers
+`std`, `axle_stdlib` aussi ». Le relevé `nm -u` des archives de `target/release` en trouve
+(`std::thread::local::panic_access_error`, `std::panicking::panic_count`, et plus de cent arêtes
+vers `core::panicking` / `alloc::raw_vec`). Et le plancher des archives ordinaires a une racine
+qui n'est pas une arête de notre code : les `.eh_frame` de `std` / `core` / `alloc` gardent
+`rust_eh_personality`, qui ramène le rapporteur de panique. Mesures, bissection et plan :
+`runtime-conversion.md` §757.
 `axle_reactor`, `polling`, `axle_tls` / `rustls` portent les arêtes restantes. Le cliquet
 `std-in-runtime-leaf` tient le runtime, sans allowlist ; il viendra sur la stdlib quand
 la liste tombera.
@@ -2858,6 +2841,14 @@ en Rust. `sparse_fill` (interpolation à quatre coins, mêmes indices calculés)
 comme affine sur le compteur, pour que `loop_bounds_hoist` (§309) pose sa précondition sur
 `at ± c` ; (2) borner `base + clamp(e, n) * c` par `base + (n - 1) * c` sans regarder `e` ; (3)
 regrouper les gardes d'un même tableau dans un même tour en une seule sur le plus grand indice.
+
+(2) est livré pour la forme que le langage écrit : `e.min(hi).max(lo)` (ou l'ordre inverse) sur
+`i32` / `i64` porte un fait d'extremum sur l'appel, que l'analyse de plages et le relationnel
+lisent. L'indice est alors borné par `hi` dès qu'une garde dominante relie `hi` à la longueur
+(`relational_min_bound_covered.axle`, lu par `relational_bound_ir.rs`). Reste pour (2) : un
+`clamp` écrit comme helper utilisateur (le `clamp(e, hw)` de Ludax) ne porte pas le fait tant
+qu'il n'est pas écrit en `min` / `max`, et un `min` / `max` d'un corps stdlib embarqué non plus
+(le fait n'est pas sérialisé dans les métadonnées).
 
 **Ce qui bloque.** (1) demande une analyse des récurrences (la variable est assignée, pas déclarée
 par la boucle) ; (3) change l'indice rapporté par la trappe, donc le message.
@@ -3345,24 +3336,6 @@ domaine d'intervalles flottants que §546, lu par les bornes au lieu de la conve
 
 **Dépendances.** §546, §640.
 
-### 572. Un tampon rempli en entier juste après son allocation est d'abord mis à zéro 🟢
-
-**Coût** 🟢 (une fois par tampon ; sur de grandes tailles le noyau rend des pages déjà nulles).
-
-**Le fait.** `probe_trilinear` : `new f32[331776]` devient `calloc(1, 1327120)`, et la boucle qui
-suit, vectorisée, écrit les 331 776 éléments. `nbody_f64` : dix tampons de 1 024 `f64` placés sur
-la pile, dix `memset` de 8 192 octets, puis sept d'entre eux sont écrits en entier par la boucle
-d'initialisation. Dans les deux cas la boucle de remplissage appelle une fonction
-(`unit(hash32(...))`).
-
-> **À reconfirmer :** la raison pour laquelle la preuve « réécrit avant d'être lu » ne s'applique
-> pas ici n'a pas été lue dans le journal.
-
-**Fait manquant.** La preuve de réécriture complète quand le corps de la boucle appelle une
-fonction qui ne peut pas lire le tampon (aucun argument ne le porte).
-
-**Garde.** Un test d'IR : `probe_trilinear.axle` à `-O3` alloue son tampon par `malloc`.
-
 ### Ce que la surface mathématique devient (même audit, 2026-11-12)
 
 Les bancs de `game_numerics` écrivent leurs transcendantes à la main (c'est leur règle), donc
@@ -3469,26 +3442,6 @@ coûte deux. LLVM reconnaît parfois l'idiome (15 `llvm.umin`, 12 `llvm.smax`, 1
 **Garde.** Un test d'IR par méthode : l'intrinsèque attendue est dans le module, à `-O0` compris.
 
 **Dépendances.** §546, §570.
-
-### 576. Les arrondis vers un entier d'un `f32` passent par `f64` et rendent un `i64`, ce qui les sort du vectoriseur 🟡
-
-**Coût** 🟡 (une boucle d'arrondi reste scalaire : quatre fois moins de voies qu'un
-`cvttps2dq`).
-
-**Le fait.** `__f32FloorToInt(x)` vaut `__f64FloorToInt(x as f64)` : la sonde donne
-`llvm.floor.f32`, un `fpext`, puis `llvm.fptosi.sat.i64.f64`. `round`, `ceilToInt` et
-`truncToInt` suivent la même forme. Le résultat `i64` d'un flottant n'a pas de conversion
-vectorielle sur la cible de base, donc la boucle reste scalaire (16 lignes vectorielles dans le
-module, toutes dans les boucles voisines), là où `floor` seul est vectorisé. Un programme qui
-écrit `x.floorToInt() as i32` ne récupère rien : LLVM ne rétrécit pas une conversion saturante.
-
-**Fait manquant.** Une conversion à la largeur de la destination : `i32` quand le résultat est
-rangé dans un `i32`, à partir du `f32` lui-même. §312 décrit le même défaut pour `f64`.
-
-**Garde.** Un test d'IR : `b[i] = a[i].floorToInt() as i32` sur un `f32[]` contient
-`fptosi.sat.i32.f32` sous forme vectorielle, sans `fpext`.
-
-**Dépendances.** §312, §546.
 
 ### 577. `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division 🟡
 
@@ -3611,8 +3564,7 @@ sont dans [`audit/proposals/memory/arena-placement.md`](../audit/proposals/memor
 |---|---|---|
 | `§668` | base : un local d'arène ne reçoit aucune libération ; une fermeture qui capture un local d'arène le fait fuir ; dérives de doc | test sema de la libération, échantillon de la capture |
 | `§669` | la position d'appel qui prête (`OwnershipFacts::lends_arg`) ne disqualifie ni une boucle d'arène, ni un tableau de trame | tests `loop_arena_scope` et `frame_confinement`, chacun avec son contrôle qui garde |
-| `§670` | `decide_new_array` route `ArenaBump` un tableau confiné que la pile ne peut pas prendre ; codegen émet le bump de taille d'exécution | test IR sans `malloc` / `calloc` / `free` dans une boucle chaude, échantillons équilibrés |
-| `§671` | un finaliseur par tableau d'arène dont les éléments se libèrent ; dépend de `§663` et `§664` (bugs.md), dont il copie le parcours, et `element_reclaim` / `reclaim_proof` refusent un tampon d'arène | échantillon qui compte les `drop()` des éléments |
+| `§671` | un finaliseur par tableau d'arène dont les éléments se libèrent ; il copie le parcours de libération des éléments (case écrasée, `dyn Trait[]`), et `element_reclaim` / `reclaim_proof` refusent un tampon d'arène | échantillon qui compte les `drop()` des éléments |
 | `§672` | un conteneur d'arène construit par un appel de constructeur (ni inliné ni à enfants feuilles) garde ses enfants possédés dans l'arène ; le cas inliné est fait (`escape/owned_arena.rs`) | test `escape/owned_arena`, échantillon équilibré |
 
 **Coût** : 🔴 sur tout code qui alloue des temporaires dans une boucle.
@@ -3627,3 +3579,36 @@ fonction qui la crée ; c'est un placement dans la trame de l'appelant (case de 
 équilibré.
 
 **Coût** : 🟡 par appel dans une boucle d'image.
+
+## §798 à §803 — Ce que la lecture HIR/IR de blockland a laissé après l'élargissement de `factory_inline`
+
+Relevé sur `ludax/games/blockland` à `-O0`, `-O1` et `-O3`. Chaque ligne a son essai de reproduction
+et la garde qui la tiendrait ; aucune n'est corrigée.
+
+| id | Sujet | Reproduction | Garde |
+|---|---|---|---|
+| `§798` | `-O1` n'exécute pas `default<O1>` : `OptLevel::pass_pipeline_spec` (`axle_codegen/src/config.rs`) est une liste de six passes (`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) sans passe de boucle ni `instcombine` après l'inlining. La paire `malloc` / `free` d'une usine appelée en boucle y survit, que `opt -passes='default<O1>'` retire. Le spec sert d'instrument de mesure aux gardes de sema : l'élargir, ou le remplacer, redéfinit ce qu'elles prouvent. | une boucle `let g = factory.at(x, y, z)` dont l'objet ne s'échappe pas, construite à `-O1` : un `call @malloc` reste | un plancher IR `-O1` sans `call @malloc` pour cette boucle, relu après chaque changement du spec |
+| `§799` | Les chargements de l'en-tête de longueur d'un tableau (`idx.len`, `mem/index/length.rs`) ne portent aucun `!tbaa` : le chargement tagué ne peut pas être déplacé au-dessus des écritures d'éléments, et l'optimiseur versionne la boucle à l'exécution (`vector.memcheck`). Chaque écriture de l'en-tête (`new_array`, `resize`, la copie du `realloc`) doit recevoir le même tag, sinon le tag est un miscompile. | une boucle d'écriture `u16[]` qui relit sa longueur : un bloc `vector.memcheck` au `-O3` | un test IR sans `vector.memcheck` sur cette boucle, plus un échantillon qui agrandit un tableau et relit l'en-tête |
+| `§800` | Toute libération d'un tableau dynamique passe par `__axle_runtime_huge_free` (`alloc/array_free.rs`, `free_dynamic_array_buffer`), parce qu'un tampon peut migrer vers un mapping par `__axle_runtime_buffer_realloc`. Un local indexé seulement, jamais ré-lié ni agrandi, ne change pas de palier et appellerait `free`. À confirmer d'abord qu'aucun `new T[n]` à compte non constant ne prend `HugeAlloc` à l'exécution. | `new i8[n]` libéré en fin de portée : `call @__axle_runtime_huge_free` | un test sur `classify_constant_libc_buffer` pour le compte dynamique avec `index_only`, et un échantillon qui agrandit le tampon et garde la voie par type |
+| `§801` | La preuve `unzeroed_alloc` atteint-elle `DataText.fromBytes` (`new i8[n]` rempli par `raw[i] = b.get(from + i) as i8`) ? La valeur de remplissage est un appel et un cast. Non vérifié. | `for (i of 0..n) raw[i] = g(i) as i8;` après `new i8[n]` : le `calloc` garde-t-il son zéro ? | un test `unzeroed_alloc` sur ce remplissage |
+| `§802` | Un appel dont le résultat n'est pas lié par un `let` (`f(..).m()`, un argument, un receveur) n'est pas ouvert par `factory_inline` : il faut un temporaire où poser l'objet, et l'ordre d'évaluation des autres opérandes de l'instruction doit être prouvé. | `let n = Maker::fresh(3).v;` : l'appel reste | un test sema où l'appel devient un `StackAlloc` lié à un temporaire |
+| `§803` | `McWorld.update` rend un rapport que `settle` écarte : une usine ne s'ouvre pas (corps de dix-neuf instructions, objet passé `mut` à trois appels). Il faut un emplacement de retour fourni par l'appelant : un stamp `returns_into_slot` sur la fonction (seul échappement du local possédé : `return local`, autres emplois prêtés), l'appelant alloue en `StackAlloc` et passe l'adresse en paramètre caché, `return local` devient un stockage. L'ABI change dans la `FunctionSig` stampée. À vérifier : qu'aucun appel du corps ne lève, sinon l'emplacement se libère sur l'arête d'exception. Prolonge `§674`. | `let _ = world.update(..)` en boucle : un `malloc(160)` par appel | un test IR sans `malloc` pour le résultat et un échantillon équilibré (`--alloc-stats`) |
+
+## §804 à §817 — Ce que la lecture IR des benchs a laissé
+
+Relevé sur les 68 benchs de `tests/bench/` à `-O0`, `-O1` et `-O3`, avec l'inventaire `--emit=checks` de
+chacun. Chaque ligne a sa reproduction et la garde qui la tiendrait ; aucune n'est corrigée.
+
+| id | Sujet | Reproduction | Garde |
+|---|---|---|---|
+| `§804` | La valeur d'un élément n'a pas d'intervalle à la lecture : un tableau local dont chaque écriture range une valeur bornée (`adj[k] = seed % N`, `iters[i] = n` avec `n ≤ 50`) est relu comme ⊤, et l'accès indexé par cette lecture garde sa borne. Il faut un résumé du contenu par tableau non aliasé (union des valeurs rangées, plus `0` s'il est remis à zéro). | `dijkstra_heap` `dist[v]`, `word_freq_topk`, `lru_cache`, `euler23` `reachable[sum]`, `mandelbrot` `hist[iters[idx]]` : chacun dans `## kept` de son `.checks` | l'entrée disparaît de l'inventaire du bench ; un test `range` sur un tableau rempli de `x & 3` puis relu en index |
+| `§805` | Un fait de l'appelant n'atteint pas l'appelé quand il n'est ni une longueur ni un littéral passé en argument : la garde `x - n >= 0 && x + n <= 127` qui précède `boxSum` (l'index est un produit `(y * 129 + z) * 129 + x`, hors de la forme affine), la précondition `a.length >= n` de `sortInPlace`. Les gardes ne tombent qu'après inlining au `-O3`. | `gap_dda` `boxSum` (8), `wake_hops` `sortInPlace` : chacun dans `## kept` de son `.checks` | les entrées de ces fonctions quittent `## kept` ; un test d'interprocédural par forme |
+| `§806` | Les tableaux portés par un champ n'ont pas de longueur relue : `self.data` de `StringBuilder` garde un check par chiffre écrit alors que `_reserve(20)` garantit la place (`text.axle` `_writeI64`), et les accès `self.states[i]` de `strmap_intensive` ne posent aucune obligation (`ObligationNeverPosed`). | `int_format` (garde par chiffre au `-O3`) ; `strmap_intensive.checks` : `0 kept` alors que l'IR `-O1` garde 4 traps | un postcondition de `_reserve` lue par `relational` ; l'inventaire compte aussi les gardes de copie (voir `§816`) |
+| `§807` | Relations perdues par `relational` : un compteur borné par la garde de sa propre écriture (`na ≤ 26000` dans `euler23`), `left ≤ right` d'une fenêtre glissante, un fait porté par un `let inner : bool = y > 0 && y < H - 1` relu dans une condition, une borne de boucle portée par la sortie `break` (`voxel_dda`). | `euler23` `abundant[a]` (1e8 tours), `sliding_window_distinct` `data[left]`, `display_compose` (12 lectures par pixel), `voxel_dda` `grid[...]` | chaque entrée quitte `## kept` ; un test `relational` par forme |
+| `§808` | `srem` reste au `-O1` sur un dividende masqué `& 0x7fffffff`, que le masque rend non négatif. Il faut un stamp de signe sur `ArithBinary` lu par `ops::arith`. | `arraylist_intensive` (3 `srem` au `-O1`) | un test IR `-O1` : `urem` à la place de `srem` |
+| `§809` | `-O1` n'ouvre pas les petites fonctions `fastcc` appelées plusieurs fois dans une boucle chaude (`trilinear`, `shBasis`, `Quat.nlerp`) ; leurs gardes et l'appel par valeur restent. Lié à `§798`. | `probe_trilinear` (8 gardes par appel, 6 appels par échantillon), `quat_slerp` | un plancher IR `-O1` sans `call` vers ces fonctions |
+| `§810` | `unzeroed_alloc` garde le zéro d'un tampon écrit par un remplissage conditionnel (`iters`), par la table `Entry` fusionnée du rehash de `HashMap` (l'attribut `unzeroed` perdu), par `adj` / `wgt` de `dijkstra_heap`. | `mandelbrot` (51,8 Mo), `hashmap_int` (rehash), `dijkstra_heap` | un test `unzeroed_alloc` par forme et le `memset` / `calloc` absent de l'IR `-O1` |
+| `§811` | `HashSet<i64>.add` n'est pas ouvert (`BodyTooLarge`, 47 instructions) dans les boucles chaudes ; `hashStringSeeded` est appelé deux fois par tour pour la même clé (`getOrDefault` puis `put`), son attribut `memory(argmem: read)` empêchant le CSE à travers les écritures. | `set_jaccard` (3 M appels), `graph_bfs_hashset`, `word_freq_topk` | un plancher IR sans `call` vers `add` dans la boucle ; un hash par tour |
+| `§812` | `HashMap.put` clone la clé empruntée avant de sonder, et la voie d'écrasement libère la copie aussitôt : une allocation et une copie par `put` sur une clé déjà présente. | `word_freq_topk` (2,8 M écrasements sur 3 M `put`), `hashmap_string` | `--alloc-stats` : allocations égales aux insertions, pas aux appels |
+| `§816` | Les gardes des corps précompilés de la stdlib n'entrent pas dans `--emit=checks` : sema ne voit pas ces corps, qui arrivent par le bitcode embarqué, et leurs traps apparaissent dans l'IR de l'appelant après inlining. Les gardes hors `Index` du programme (copie, copie en bloc, precheck, accès mot) y figurent déjà. | `strmap_intensive` : plancher `-O1` de 5 traps, inventaire `0 kept, 0 other guards` ; 4 traps dans `main` viennent de `StringBuilder.appendI32`, le cinquième est `_reserve$tail` | l'inventaire nomme les gardes de la stdlib qu'un bench atteint, et le total rejoint le plancher IR |
+| `§817` | Un index prouvé par `relational` ne porte pas les drapeaux d'exactitude qu'un index couvert par un precheck reçoit : `a[i + 1]` dans `for (i of 0..n)` émet `add nuw nsw` quand la boucle a son precheck, et `add` nu quand la longueur et `n` traversent l'appel et prouvent l'accès sans precheck. Le stamp d'exactitude ne lit que la couverture du precheck. | `loop_hoist_index_operand_signs.axle` avec des comptes littéraux au site d'appel (`shifted(a, 15)`) : `%add = add i32 %loop.i.load, 1` au `-O1` brut | `index_exactness_ir` sur une variante dont les comptes sont des littéraux |

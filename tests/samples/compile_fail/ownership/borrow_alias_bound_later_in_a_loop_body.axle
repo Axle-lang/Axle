@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0513
+// `r` is bound to the borrowed parameter at the end of the loop body, after the
+// `return` that reads it. On the second turn the return hands the caller's
+// object back as if it were the function's own.
+class Box {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn pick(b : Box, turns : i32) : Box {
+    let mut r : Box = new Box(1);
+    let mut turn : i32 = 0;
+    while (turn < turns) {
+        if (turn == 1) {
+            return r;
+        }
+        r = b;
+        turn = turn + 1;
+    }
+    return new Box(2);
+}
+
+fn main() : i32 {
+    let b : Box = new Box(0);
+    let r : Box = pick(b, 3);
+    return r.v;
+}

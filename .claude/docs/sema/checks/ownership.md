@@ -143,7 +143,7 @@ declare it, so a caller passing a shared receiver knows what can change.
 
 ### The lattice and its `meet`
 
-Each binding sits in one of five states (`flow/state.rs`): `LiveOwned`,
+Each binding sits in one of six states (`flow/binding_state.rs`): `LiveOwned`,
 `LiveBorrow`, `Consumed { at }`, `Dropped { at }`, `MaybeDropped { at }`, and `MaybeConsumed { at }`
 — the "consumed on some paths but not others" state a branch join produces.
 `State::meet` is the branch-join reduction, defined arm-by-arm rather than by a
@@ -159,7 +159,7 @@ distinct pair, `(LiveOwned, LiveBorrow)`, which folds to the conservative
 `LiveBorrow`; a `debug_assert!` pins that no other pair can reach it, so a stray
 corruption surfaces as E0504 on the next consume rather than a panic.
 
-`BindingState::join` (`flow/state.rs`), the per-binding algebra `State::meet`
+`BindingState::join` (`flow/binding_state.rs`), the per-binding algebra `State::meet`
 folds over every key, is total and commutative — every pair of states has a
 defined answer, so there is no unreachable-pair fallback to get wrong:
 
@@ -180,16 +180,19 @@ defined answer, so there is no unreachable-pair fallback to get wrong:
    joined state after the branch
 ```
 
-| `join(a, b)` | LiveOwned | LiveBorrow | Consumed | MaybeConsumed | Dropped |
-|---|---|---|---|---|---|
-| **LiveOwned** | LiveOwned | LiveBorrow | MaybeConsumed | MaybeConsumed | Dropped |
-| **LiveBorrow** | LiveBorrow | LiveBorrow | MaybeConsumed | MaybeConsumed | Dropped |
-| **Consumed** | MaybeConsumed | MaybeConsumed | Consumed (earliest span) | MaybeConsumed | Dropped |
-| **MaybeConsumed** | MaybeConsumed | MaybeConsumed | MaybeConsumed | MaybeConsumed | Dropped |
-| **Dropped** | Dropped | Dropped | Dropped | Dropped | Dropped (earliest span) |
+| `join(a, b)` | LiveOwned | LiveBorrow | Consumed | MaybeConsumed | Dropped | MaybeDropped |
+|---|---|---|---|---|---|---|
+| **LiveOwned** | LiveOwned | LiveBorrow | MaybeConsumed | MaybeConsumed | MaybeDropped | MaybeDropped |
+| **LiveBorrow** | LiveBorrow | LiveBorrow | MaybeConsumed | MaybeConsumed | MaybeDropped | MaybeDropped |
+| **Consumed** | MaybeConsumed | MaybeConsumed | Consumed (earliest span) | MaybeConsumed | Dropped | MaybeDropped |
+| **MaybeConsumed** | MaybeConsumed | MaybeConsumed | MaybeConsumed | MaybeConsumed | MaybeDropped | MaybeDropped |
+| **Dropped** | MaybeDropped | MaybeDropped | Dropped | MaybeDropped | Dropped (earliest span) | MaybeDropped (earliest drop) |
+| **MaybeDropped** | MaybeDropped | MaybeDropped | MaybeDropped | MaybeDropped | MaybeDropped (earliest drop) | MaybeDropped (earliest drop) |
 
-`Dropped` dominates every pairing (a use-after-free is already reported on
-that path); `Consumed`/`LiveOwned`/`LiveBorrow` widen to `MaybeConsumed`
+A release on every path (`Dropped` against `Dropped` or `Consumed`) stays
+`Dropped`; a release on some paths only, and anything met with `MaybeDropped`,
+is `MaybeDropped`, which keeps the earliest drop's span and is reported on a
+read and where the binding leaves scope; `Consumed`/`LiveOwned`/`LiveBorrow` widen to `MaybeConsumed`
 where the branches disagree (`E0505` on the next read); `Consumed` on both
 sides stays `Consumed`, keeping the earliest move's span so the double-move
 diagnostic names the first move, not the last one the walker happened to
@@ -213,7 +216,8 @@ polluting the lhs-succeeded path.
 
 A `catch` is not a sibling arm of the `try`: it is entered from any point the
 protected block can raise, so its entry state is the **join of the states at
-those raising sites** — every `throw`, and every node the unwind-edge predicate
+those raising sites** (the lattice's handler policy, stated on `State` and read
+through the kernel's `ProtectedBlock::join_of_raising_sites` door) — every `throw`, and every node the unwind-edge predicate
 (`axle_hir_facts::cfg::unwind`) names as able to leave the frame, plus the base
 constructor a `super(...)` runs. A call or an allocation is a raising site only
 when its callee declares a `!` set (see
@@ -226,8 +230,12 @@ handler's entry, and a bare `try`/`finally` hands them on.
 
 Loops (`while` / `do-while` / `for` / `for-of`) converge the binding lattice
 over the **cycle** — the header test, the body and the latch — until the state
-stabilises, a bounded fixpoint (cap 8) driven by the shared L0 engine
-`axle_sema_kernel::dataflow::iterate_to_fixpoint`. The header is a node of the
+stabilises, a bounded fixpoint driven by the shared L0 door
+`axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`. The turn bound is
+argued from the height of the binding lattice and the size of the loop, and a
+walk that still meets it is a typed internal error at the loop, not a state kept
+(see [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md),
+*Current limits*). The header is a node of the
 cycle, so the test is re-walked on the state the previous turn left and a
 consume the body performed surfaces there; a `for`'s update runs at the latch,
 where the language puts it; and the state after the loop is the header with the
@@ -262,6 +270,47 @@ the field in that shape, so the read-side E0501 cannot see it; a read that *does
 follow is E0501, at the read. A transfer out of a field of `self` stays outside
 this lattice (no binding under `self`) and is refused by `receiver_move` as
 E0765.
+
+`receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` (E0513) and
+the lattice's `flow/field_aliases.rs` follow the locals that name a place
+somebody else owns through one tracker, `ownership/place_aliases.rs`, read two
+ways:
+
+| Reading | Readers | Asks | Errs toward |
+|---|---|---|---|
+| may (`PlaceAliases::places`) | the three escape checks | every place the local may name here | refusing |
+| sole (`PlaceAliases::sole_place`) | `field_aliases` | which place every write so far bound it to | accepting |
+
+A rebinding to anything else clears the may-reading only when it runs on every
+path: inside a branch, a loop body, a handler, a short-circuit operand or a match
+arm the alias stays, because the other path still holds it. That errs toward
+refusing — a local rebound on every arm keeps its alias past the join — and never
+toward the double free a missed alias is.
+
+A loop body is walked turn by turn (`AliasWalk::walk_turns`, on the kernel's
+`loop_cycle::settle_loop_cycle`) until the bindings a turn leaves are the ones it
+started from. An alias bound at the end of the body is therefore seen by an escape
+at its start, which the next turn runs. A refusal found on two turns is reported
+once.
+
+The may-reading is a **set of places per local**, not one place. A write on a path
+that cannot be skipped replaces the set; inside a branch, a loop or a handler it
+only adds to it, and a rebinding to anything else leaves it. A single place per
+local cannot settle a rotation (`let t = a; a = b; b = t;` over two locals bound
+to different fields hands every turn a different place) and would drop a place
+bound on one arm when another arm binds a different one. A set only grows, so every
+turn is monotone over a finite set, and each check asks about every place a local
+may name: `receiver_move` and `launch_borrow` refuse once per site, naming the
+first; `borrow_escape` judges each carried borrow on its own, so a binding and an
+owned field of it are not merged into whichever was written last.
+
+The turn bound is argued from that: at most one local changes per node of the
+loop, a set grows by the places held at entry and those the nodes name, and the
+writes climb two steps (`Bindings::ascent_steps`). A walk that does not settle is
+therefore a bug in the argument, and it is refused rather than truncated: the
+bindings fall back to the entry ones with every place the turns bound added and
+every local the loop wrote made ambiguous, and a check that has a diagnostic sink
+reports an internal error at the loop.
 
 A `match` payload binder is such a field: it projects a slot of the scrutinee's
 inline union, and the scrutinee's tag-keyed `DropEnumPayload` still releases it.
@@ -415,6 +464,4 @@ the carried-body model itself is in
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| Each binding sits in one of five states | `BindingState` has six variants: the page's list adds `MaybeDropped`, which the count omits | wrong | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/state.rs`, `BindingState` |
-| The join table covers the lattice (LiveOwned, LiveBorrow, Consumed, MaybeConsumed, Dropped) | No row or column for `MaybeDropped`, although `BindingState::join` handles it | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/state.rs`, `BindingState::join` |
 | The module tree at the top lists mutate, receiver_mut, flow, borrow_escape, receiver_move | The folder also holds `launch_borrow.rs` (E0509) and `mut_struct.rs` (E0793, run by `check`); the tree omits both, and the Sub-modules table omits `mut_struct.rs` | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/launch_borrow.rs`, `crates/2-sema/axle_sema/src/hir_checks/ownership/mut_struct.rs` |

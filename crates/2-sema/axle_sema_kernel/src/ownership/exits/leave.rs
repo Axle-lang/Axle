@@ -16,6 +16,7 @@ use super::frames::{ExitFrames, Handler};
 /// `released` starts at the floor of the handler that receives the exception,
 /// and each level of `withheld` is the slice between two handler floors below
 /// it.
+#[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Raise<E> {
     /// What runs on the site's own edge: every frame from the floor of the
@@ -39,10 +40,14 @@ impl<E, H> ExitFrames<E, H> {
     /// Enter a loop body: a jump out of it releases the frames opened from here.
     pub fn enter_loop(&mut self) {
         self.loops.push(self.frames.len());
+        self.regions.push(Region::Loop);
     }
 
-    /// Leave the innermost loop body.
+    /// Leave the innermost loop body. Refused, changing nothing, when no loop is
+    /// entered or a handler entered inside it is still open.
     pub fn leave_loop(&mut self) -> Result<(), ExitFault> {
+        self.require_innermost(Region::Loop)?;
+        self.regions.pop();
         self.loops
             .pop()
             .map(|_| ())
@@ -57,17 +62,36 @@ impl<E, H> ExitFrames<E, H> {
             floor: self.frames.len(),
             receives,
         });
+        self.regions.push(Region::Handler);
     }
 
     /// Leave the innermost handler's protected body, and hand back what it
-    /// received.
+    /// received. Refused, changing nothing, when no handler is entered or a loop
+    /// entered inside it is still open.
     pub fn leave_handler(&mut self) -> Result<H, ExitFault> {
+        self.require_innermost(Region::Handler)?;
+        self.regions.pop();
         self.handlers
             .pop()
             .map(|handler| handler.receives)
             .ok_or(ExitFault::RegionNotEntered {
                 region: Region::Handler,
             })
+    }
+
+    /// `Ok` when the innermost region entered is of kind `region`.
+    fn require_innermost(&self, region: Region) -> Result<(), ExitFault> {
+        let Some(&innermost) = self.regions.last() else {
+            return Err(ExitFault::RegionNotEntered { region });
+        };
+        match (innermost == region, self.regions.contains(&region)) {
+            (true, _) => Ok(()),
+            (false, true) => Err(ExitFault::RegionsCrossed {
+                leaving: region,
+                innermost,
+            }),
+            (false, false) => Err(ExitFault::RegionNotEntered { region }),
+        }
     }
 
     /// `true` when every frame is closed and every region left — the state a
@@ -111,6 +135,7 @@ impl<E: Clone, H> ExitFrames<E, H> {
     }
 
     /// What a `return` runs: every open frame.
+    #[must_use]
     pub fn leaving_body(&self) -> Vec<E> {
         self.run_order(0..self.frames.len())
     }

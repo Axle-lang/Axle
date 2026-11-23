@@ -111,6 +111,10 @@ pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no compu
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
 pub const CORO_FRAME_NO_SIZE: &str = "coroutine frame struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";
+/// The thunk unpacked fewer values than the coroutine it launches takes.
+pub const SPAWN_THUNK_ARGS_SHORTER_THAN_TARGET: &str =
+    "spawn thunk: the args block unpacked fewer values than the launched \
+     coroutine takes — the spawn args plan and its argument list drifted";
 /// The spawn thunk's composite box path found `result == None` — the
 /// target returned void, yet the HIR result type is composite. Distinct
 /// from [`SPAWN_RETURN_NO_SIZEOF`] (a composite type with no static

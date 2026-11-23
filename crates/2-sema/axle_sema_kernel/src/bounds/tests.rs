@@ -121,6 +121,21 @@ fn test_discharge_refuses_when_the_interval_floor_is_one_short() {
 // A constant bound is the same difference taken against κ0.
 // ─────────────────────────────────────────────────────────────────
 
+/// Reddens if an unproven (`POS_INF`) index bound is compared against a limit
+/// that saturated to `POS_INF`: the upper half would read as proven.
+#[test]
+fn test_upper_half_is_unproven_when_the_limit_saturates_to_the_unproven_sentinel() {
+    let o = Obligation {
+        index: Index::offset(1, i128::MIN),
+        bound: Bound::Key(2),
+    };
+    let stores = Stores {
+        intervals: &Intervals::new(),
+        diffs: &Dbc::new(),
+    };
+    assert!(!verdict(&o, stores, HOPS).upper);
+}
+
 #[test]
 fn test_discharge_constant_bound_from_an_interval_alone() {
     let mut intervals = Intervals::new();

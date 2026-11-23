@@ -7,13 +7,18 @@
 //! `V` reads the displaced value), or none when that value is not provably
 //! uniquely owned.
 
+pub(super) mod alias_handoff;
 pub(super) mod aliasing;
 pub(super) mod flow_escapes;
+pub(super) mod joined_displaced;
 pub(super) mod local_cfg;
 pub(super) mod local_flow;
 pub(super) mod local_reclaim;
 pub(super) mod reassign;
+pub(super) mod reclaim_scan;
 pub(super) mod shared_reclaim;
 pub(super) mod store_generation;
+pub(super) mod store_rebind;
 pub(super) mod store_transfer;
 pub(super) mod string_reclaim;
+pub(super) mod value_reads;

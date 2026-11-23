@@ -153,13 +153,15 @@ fact is read straight off the sema-stamped HIR:
   `HirIndexExpr` / `HirLValue::Index` (stamped by
   `hir_analyses::arithmetic::index_signedness`); read off the index node, never
   mirrored onto the local or into `EmitState`.
-- static buffer count → `HirLocal::static_buf_count`
-  (stamped at lowering by sema's `hir_builder::stmt::var_decl`). Read for the *GEP shape*
-  decision — the typed `[N x T] [0, i]` instead of the flat `T [i]`.
+- static buffer count → never read by codegen. `HirLocal::static_buf_count`
+  is the declaring initialiser's count and stays so after a re-binding; it
+  reaches codegen only as the `Const(n)` of the length source below, which sema
+  completes through the one door that refuses a re-bound count
+  (`axle_hir_facts::place::counts::BufferCounts`).
 - bounds-guard length source → the per-node `len_source` on
   `HirIndexExpr` / `HirLValue::Index` / `HirArrayLen` / `HirBoundsPrecheck`
   (written at lowering, completed by `hir_analyses::length::len_source` from the
-  declaring local's `static_buf_count`). Codegen matches the enum for the
+  declaring local's count). Codegen matches the enum for the
   guard's bound and never re-inspects `receiver.ty` to pick a length; the
   receiver type is still read, separately, to choose the GEP's addressing
   shape — a different question.
@@ -270,7 +272,8 @@ the seeding in the tests fills exactly what the registration carries.
   slot when a store on a loop path re-binds it, and the block's reads are
   emitted before that store is. A `let mut buf = new i8[64]` grown by
   `buf = bigger` inside its loop read the first buffer's header, freed by the
-  growth, from every later iteration.
+  growth, from every later iteration. Inside a block the entry goes on a store
+  to the binding, on `&x`, and on a call sema stamped `CallerBuffers::MayMove`.
 - `load_cache_block: Option<Block<'ctx>>` — current-BB marker for
   invalidation. Not a cache, which is why it carries no scope wrapper.
 - `llc_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,

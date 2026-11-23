@@ -13,7 +13,7 @@
 //!
 //! # Entry / exit invariant
 //!
-//! [`note_index`] writes [`BoundsCheckPolicy::Elided`] and never `Checked`,
+//! [`note_index`] answers [`BoundsCheckPolicy::Elided`] and never `Checked`,
 //! and only for an access whose signature is *already* in the set — one an
 //! earlier access on the same path guarded with the identical predicate
 //! against the identical length. Any access it cannot match keeps the
@@ -42,7 +42,7 @@
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
     ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId, LocalId,
-    Reason, ScalarSignedness, UnaryOp,
+    PassId, Reason, ScalarSignedness, Stamped, UnaryOp,
 };
 
 use axle_sema_kernel::scope::ScopeStack;
@@ -108,21 +108,23 @@ pub(crate) fn drop_proofs_reading(seen: &mut Domset, local: LocalId) {
 /// receiver's length source is stamped (a compile-time length or the array
 /// header, so the guard length is the same at both sites) and both the base
 /// place and the index reduce to a stable signature. A first `Checked` occurrence is inserted and left as-is; a
-/// later `Checked` duplicate is flipped to `Elided`.
+/// later `Checked` duplicate is answered `Elided`, the verdict the caller
+/// writes through the access's door.
 ///
 /// An `Elided` first occurrence dominates nothing: it emits no predicate,
-/// so there is nothing for a later access to stand behind. The stamp does
-/// not say *why* the guard is gone — a proof from lowering, or the
+/// so there is nothing for a later access to stand behind. The policy alone
+/// does not say *why* the guard is gone — a proof from lowering, or the
 /// programmer's word in an `unsafe { getUnchecked(a, i) }` — and only the
 /// first of those would have been safe to inherit. Seeding from it would
 /// let an unchecked access disarm the guard of a plain `a[i]` below it.
+#[must_use]
 pub(crate) fn note_index(
     seen: &mut Domset,
     receiver: &HirExpr,
     idx: &HirExpr,
     len_source: HirLenSource,
-    check: &mut BoundsCheckPolicy,
-) {
+    check: BoundsCheckPolicy,
+) -> Option<Stamped<BoundsCheckPolicy>> {
     // The receiver anchors the verdict to a node a reader can find: an access
     // is reached from an expression and from an assignment target, and only
     // the receiver is an addressable HIR node on both paths.
@@ -135,7 +137,7 @@ pub(crate) fn note_index(
             Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
             "receiver has no element count codegen guards against",
         );
-        return;
+        return None;
     }
     let Some(sig) = Sig::of(receiver, idx, len_source) else {
         note(
@@ -143,18 +145,24 @@ pub(crate) fn note_index(
             Outcome::Declined(Blocker::NoUpperRelation),
             "access is not a bare `base[index]` this walk can key on",
         );
-        return;
+        return None;
     };
     if seen.contains(&sig) {
-        if matches!(*check, BoundsCheckPolicy::Checked) {
-            *check = BoundsCheckPolicy::Elided;
-            note(
-                node,
-                Outcome::Applied(Reason::DominatingGuard),
-                "an identical access dominates this one",
-            );
+        if !matches!(check, BoundsCheckPolicy::Checked) {
+            return None;
         }
-    } else if matches!(*check, BoundsCheckPolicy::Checked) {
+        note(
+            node,
+            Outcome::Applied(Reason::DominatingGuard),
+            "an identical access dominates this one",
+        );
+        return Some(Stamped::new(
+            BoundsCheckPolicy::Elided,
+            PassId::BoundsDom,
+            Reason::DominatingGuard,
+        ));
+    }
+    if matches!(check, BoundsCheckPolicy::Checked) {
         // The first of its signature: nothing dominates it, so it carries the
         // check the later ones will not need.
         note(
@@ -170,6 +178,7 @@ pub(crate) fn note_index(
             "an elided access emits no predicate, so it dominates nothing",
         );
     }
+    None
 }
 
 /// `true` when a write to `lv` can change a tracked base pointer or index

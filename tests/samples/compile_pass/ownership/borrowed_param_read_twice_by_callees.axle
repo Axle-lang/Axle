@@ -28,8 +28,7 @@ fn twice(n : Node) : i32 {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let sum : i32 = twice(new Node(2, log));
-    if (sum != 4) {
+    if (twice(new Node(2, log)) != 4) {
         return 1;
     }
     return 0;

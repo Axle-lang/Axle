@@ -31,7 +31,7 @@ A single-statement body reaches `recognise_fill_or_copy` directly. A multi-state
 Write targets are additionally checked against **every local the peeled op or the loop header reads**:
 
 - the induction variable and the buffer-root locals, so no "other" statement re-points the counter or the array;
-- the range bound: the residual loop re-evaluates its head per iteration, the bulk op evaluates its range once, so `n = n - 1` beside `dst[i] = src[i]` changes how far the source loop ran;
+- the range bound: both the loop and the bulk op read the end once, at entry, but the pass sees the bound as the header names it and does not order a sibling write against that read, so `n = n - 1` beside `dst[i] = src[i]` is declined rather than proven to leave the trip count alone;
 - the fill value: `a[i] = v; v = v + 1` is a gradient in the source loop and one repeated value in a `memset`.
 
 **Soundness.** By construction:

@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A constructor that calls a struct method on one of its own fields hands the
+// method an address inside the object. The method keeps nothing and returns a
+// `string`, a buffer of its own that never points into the object, so the call
+// lends the receiver: the object stays where its frame releases it, with the
+// buffer it fills, every iteration.
+
+struct Spot {
+    pub dir : string = "";
+
+    pub fn root(self) : string {
+        if (self.dir.byteLength > 0) {
+            return self.dir;
+        }
+        return "fallback";
+    }
+}
+
+class Boot {
+    pub spot    : Spot;
+    pub problem : string = "";
+    vals        : i32[];
+
+    constructor(dir : string) {
+        self.spot = Spot { dir: dir };
+        self.vals = new i32[4];
+        let r : string = self.spot.root();
+        self.problem = "under ${r}";
+    }
+
+    pub fn size(self) : i32 {
+        return self.problem.byteLength as i32;
+    }
+}
+
+fn useIt() : i32 {
+    let b : Boot = new Boot("x");
+    return b.size();
+}
+
+fn main() : i32 {
+    let mut s : i32 = 0;
+    for (let mut k : i32 = 0; k < 100; k = k + 1) {
+        s = s + useIt();
+    }
+    return s - 700;
+}

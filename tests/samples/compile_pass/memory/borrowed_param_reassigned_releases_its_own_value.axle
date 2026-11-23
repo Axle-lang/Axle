@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A borrowed parameter the body overwrites with a value it allocated: the
+// caller keeps and releases what it passed, and the callee releases each value
+// it stored itself — an array stored once, an array stored twice, an object.
+// A release of the caller's value would be a double free, and none at all a
+// leak.
+class Cell {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn replaceOnce(a : i32[]) : i32 {
+    let mut kept = a;
+    a = new i32[1];
+    return kept[0] + a.length;
+}
+
+fn replaceTwice(a : i32[]) : i32 {
+    a = new i32[2];
+    a = new i32[3];
+    return a.length;
+}
+
+fn replaceObject(c : Cell) : i32 {
+    c = new Cell(9);
+    return c.v;
+}
+
+fn main() : i32 {
+    let mut x : i32[] = new i32[4];
+    x[0] = 7;
+    let cell : Cell = new Cell(1);
+    let total : i32 = replaceOnce(x) + replaceTwice(x) + replaceObject(cell);
+    if (total != 20) { return 1; }
+    return 0;
+}

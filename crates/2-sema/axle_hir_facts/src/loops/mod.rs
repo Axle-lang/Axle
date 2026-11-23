@@ -4,6 +4,8 @@
 //! - [`counted`] — the one recogniser of a counted `for-of`, `while` and C-style
 //!   `for` ([`counted::CountedShape`]), raw: the induction, its first value, its
 //!   limit, its step, and the types a consumer needs to judge whether it wraps.
+//!   A C-style `for` counting down is a [`counted::CountedFor`], which names its
+//!   direction.
 //! - [`cursor`] — cursors (a local stepped once per iteration: `c += k`,
 //!   `buf[c++]`) and derived locals (one initialiser per iteration).
 //! - [`canon`] — the canonical recurrence of an index over the nest's counters

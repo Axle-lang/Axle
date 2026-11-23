@@ -18,7 +18,7 @@ use super::count::StrongCount;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
-use crate::hir_codegen::{read, ProgramCodegen};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// `RefcountInc { inner, atomicity, .. }` — bump the strong count inline,
@@ -38,11 +38,6 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    // A `Borrows` param (proven non-retaining and caller-dominated) has a
-    // net-zero co-ownership inc.
-    if read::place::is_borrowed_param(cg, inner) {
-        return Ok(val);
-    }
     let ptr = val.expect_pointer("refcount_inc")?;
     emit_refcount_inc_ptr(cg, atomicity, ptr, nullability)?;
     Ok(val)

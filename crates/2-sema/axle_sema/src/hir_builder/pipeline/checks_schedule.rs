@@ -123,6 +123,16 @@ fn blocking_checks(
             &["ownership"],
             transforms::own_arg_temps::run,
         ),
+        // Moves a `Shared<T>` parameter the body stores into onto a binding of
+        // its own, so its stores balance as a local's. After `ownership`, which
+        // judges the body as written; before `param_rc_convention`, which must
+        // read the binding's copy as a capture — a `Borrows` parameter sources
+        // no count operation — and before `local_nullability`, which stamps it.
+        transform(
+            "rebound_shared_params",
+            &["ownership"],
+            transforms::rebound_shared_params::run,
+        ),
         // Mutating transform: stamp the per-parameter `Shared<T>` refcount
         // calling convention (`Consumes` default / proven `Borrows`). After
         // `ownership` settled the moves it reads, and before `refcount_balance`,
@@ -130,7 +140,7 @@ fn blocking_checks(
         // slot.
         transform(
             "param_rc_convention",
-            &["ownership"],
+            &["ownership", "rebound_shared_params"],
             transforms::param_rc_convention::run,
         ),
         // Mutating transform: local nullability — before refcount_balance and
@@ -171,7 +181,7 @@ fn blocking_checks(
             // than a "did it run" marker.
             on_ran: |p: &mut HirProgram| facts::publish(p, SemaFact::DropPlan),
             ..row(
-                "drop_insertion",
+                transforms::drop_insertion::PASS_NAME,
                 PassTier::Lower,
                 &["refcount_balance"],
                 Box::new(FnPass::new(
@@ -225,7 +235,13 @@ fn blocking_checks(
             &["double_await", "drop_insertion"],
             checks::async_check::check,
         ),
-        check("closeable_check", &[], checks::closeable_check::check),
+        // The walk reads the `defer` / `try (…)` closes `drop_insertion` spliced
+        // into every exit; before it, those exits would read as leaks.
+        check(
+            "closeable_check",
+            &["drop_insertion"],
+            checks::closeable_check::check,
+        ),
         // Capturing-closure concurrency gate (E0734). Runs after the
         // other concurrency checks; no hard data dependency.
         check("closure_capture", &[], checks::closure_capture::check),
@@ -322,6 +338,7 @@ mod tests {
         "payload_binder_move",
         "ownership",
         "own_arg_temps",
+        "rebound_shared_params",
         "param_rc_convention",
         "local_nullability",
         "refcount_balance",

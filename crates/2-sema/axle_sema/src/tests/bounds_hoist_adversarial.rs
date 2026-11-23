@@ -37,14 +37,14 @@ impl HirVisit for Hoist {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Index(i) = &expr.kind {
-            self.guards.push(i.check);
+            self.guards.push(i.check.value);
         }
         walk_hir_expr(self, expr);
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         if let HirLValue::Index { check, .. } = lvalue {
-            self.guards.push(*check);
+            self.guards.push(check.value);
         }
         walk_hir_lvalue(self, lvalue);
     }

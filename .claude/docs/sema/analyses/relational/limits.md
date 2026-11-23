@@ -65,10 +65,12 @@ preheader precheck. Its scan refuses a loop that contains a call to user code:
 `runs_user_code` in
 [`loops/loop_bounds_hoist/scan.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/scan.rs)
 returns `true` for a `Function` target. A call is exempt when the function it
-names — a free function, or a method resolved to its body (class dispatch is
-static) — carries a write-free, `no_free` purity stamp, or is a **stable
-callee**: a body that frees nothing, re-points no array, stores through no
-pointer, stores only scalars and always returns
+names — a free function, a method resolved to its body (class dispatch is
+static), or every implementer of a trait slot — is a **stable callee**: its write
+summary (`HirFunction::writes_when_called`) is not `Anything`, so it frees
+nothing, re-points no array, stores through no pointer and stores only scalars,
+and it either always returns and raises nothing, or carries a write-free,
+`no_free` purity stamp (a pinned native, which has no termination entry)
 ([`../effects.md`](../effects.md), *Stable callees of a hoisted loop*).
 
 In the dijkstra relax loop, that call is `heap_push`. `heap_push` may
@@ -100,7 +102,7 @@ caller's state. Loosening each one moves little, for different reasons.
 |---|---|---|
 | `invariance::body_writes_memory` in [`licm/invariance.rs`](../../../../../crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs) | loops whose body may write memory | LICM's load arm is constrained by `is_hoistable_load`, which excludes `Index` and `Deref` because they can trap. The veto is not the binding constraint. |
 | `loop_bounds_hoist::scan::runs_user_code` | loops containing a call to user code that is not a stable callee | the non-induction indices remain, as above |
-| `call_effects::preserves_caller_locals` in [`effects/call_effects.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs) | calls after which caller-held caches are dropped | a perfect oracle would change the `-O0` output of a small fraction of modules |
+| `call_effects::caches::preserves_caller_locals` in [`effects/call_effects/caches.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects/caches.rs) | calls after which caller-held caches are dropped | a perfect oracle would change the `-O0` output of a small fraction of modules |
 
 An oracle may still pay for optimisations that do not exist yet, such as
 `noalias` on borrowed parameters. That is a different bet: the optimisation

@@ -7,7 +7,7 @@ how eagerly a function body should be folded into its callers.
 | | `tail_call` | `inline_decision` |
 |---|---|---|
 | Source | `crates/2-sema/axle_sema/src/hir_analyses/effects/tail_call.rs` | `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` |
-| Writes | `HirProgram::tail_call_sites` (through `set_tail_call_sites`), then `HirCallExpr.effect.tail_position` via `call_effects` | `HirFunction::inline_hint`, `HirFunction::expanded_size` |
+| Writes | `HirCallExpr.effect.tail_position`, on every call | `HirFunction::inline_hint`, `HirFunction::expanded_size` |
 | Codegen reads | the `tail` qualifier on the call instruction | `alwaysinline` / `inlinehint` / nothing / `noinline` on the declaration |
 
 **What.** `tail_call` finds `return f(args)` sites; `inline_decision` assigns each
@@ -15,14 +15,13 @@ function an `InlineHint`.
 **Why.** Both are sema decisions. The `tail` qualifier and the inline attribute are
 only as good as the facts behind them, and a size budget that spans the whole program
 (how many sites a body lands in) is not something LLVM's per-call-site model computes.
-**How.** `tail_call` records sites in a set, and `call_effects` projects that set onto
-each call node. `inline_decision` reads the body's statement count and its expanded
+**How.** `tail_call` stamps each call node directly. `inline_decision` reads the body's statement count and its expanded
 count, then picks one of four hints.
 
 ```text
-tail_call ──▶ program.tail_call_sites ──call_effects──▶ HirCallExpr.effect.tail_position
-                                                              │
-                                                    codegen: `tail` qualifier
+tail_call ──▶ HirCallExpr.effect.tail_position
+                     │
+           codegen: `tail` qualifier
 
 inline_expansion ──▶ expanded_size ──┐
 own statement count ─────────────────┴─▶ inline_decision ─▶ HirFunction.inline_hint
@@ -50,14 +49,33 @@ detector is conservative:
   that still owns such a value: a pointer into a caller alloca passed through a
   `tail` call lets LLVM release that alloca before the jump.
 
-The pass records sites into `program.tail_call_sites: HashSet<HirNodeId>`, through
-its one write door `HirProgram::set_tail_call_sites`, which replaces the set so a
-repeated run cannot accumulate stale ids. `call_effects` (which requires
-`tail_call` and `may_throw`) then **projects** that set onto each call node:
-`HirCallExpr.effect.tail_position` becomes `TailPosition::Tail`. Codegen reads the
-per-node field (no map lookup) and emits the `tail` qualifier on the matching call
-instruction — "sema decides, codegen reads" (CONV-001). See
-[`lowering-stamps.md`](lowering-stamps.md) for the `call_effects` projection.
+The pass is the sole writer of `HirCallExpr.effect.tail_position`: it first
+resets every call to `TailPosition::No`, then stamps `TailPosition::Tail` on each
+recognised site, so its rerun after the analyses-phase rewrites
+(`tail_call_post_fault`) clears a stamp a rewrite made stale. The fact sits on
+the call it describes rather than in a table keyed by node id, which would lose
+every call a rewrite re-minted. Codegen reads the per-node field and emits the
+`tail` qualifier on the matching call instruction — "sema decides, codegen
+reads" (CONV-001). Guarded by `stamp_freshness.rs`'s
+`test_every_tail_call_is_returned_with_scalar_arguments`, which holds every
+`Tail` on the final bodies of the corpus to a `return f(scalars)`.
+
+**Fresh after the rewrites.** `fault_lower`, `accessor_coalesce` and
+`narrowing_roundtrip` rebuild nodes under fresh ids, so a call they moved or
+copied is not in the set `tail_call` built before them. The optional row
+`tail_call_post_fault` runs `tail_call::compute` again on the rewritten bodies,
+and `call_effects_post_fault` projects it. The projection stamps **both** ways,
+so a `Tail` the fresh set no longer holds is cleared rather than kept:
+
+| Row | Set it reads | What a call ends with |
+|---|---|---|
+| `tail_call` → `call_effects` | the sites of the lowered bodies | `Tail` exactly at those sites |
+| `tail_call_post_fault` → `call_effects_post_fault` | the sites of the rewritten bodies | `Tail` exactly at those sites, any earlier `Tail` cleared |
+
+Skipped at `-O0` with every optional row, the first projection stands; a stale
+`Tail` there costs nothing, because none of the three rewrites ran either. A
+test of `call_effects` pins the clearing and that every `Tail` reaching codegen
+is a site of the final set.
 
 LLVM can then do **tail call optimisation**: reuse the current frame instead of
 pushing a new one. The qualifier is a hint that permits it; the strict `musttail`
@@ -123,8 +141,8 @@ bypassed.
 
 ### The overrides that answer `Never`
 
-`Never` sits ahead of the size tiers and is not a size verdict. `kept_out_of_line`
-is the one predicate for it (`inline_trivial` reads the same answer, so the
+`Never` sits ahead of the size tiers and is not a size verdict. `HirFunction::is_kept_out_of_line`
+is the one predicate for it (`inline_trivial`, `factory_inline` and `ctor_inline` read the same answer, so the
 sema-side substitution and the LLVM hint cannot disagree). It is the answer for:
 
 - a body `branch_outline` moved out of a small caller (`HirFunction::split_from`),

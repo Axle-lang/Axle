@@ -83,6 +83,7 @@ slot 0 is the current instance.
 | Stamp | Read for |
 |---|---|
 | `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared after the call, once its arguments are lowered (a load recorded while lowering them must not survive the callee) |
+| `CallEffect::caller_buffers()` | on that clear, `Stay` keeps the cached buffer pointers and drops only the values (`invalidate_loads_through_buffer`); `MayMove` drops every cache |
 | `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
 | `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail` only when the callee takes no failure record (`fail == FailShape::None` in `lower_llvm_call`) and cannot throw: a tail call ends this frame, and both the record pointer and the post-call exception poll name it |
 | `CallEffect::never_returns()` | the block is capped with `unreachable` right after the call (`exit`, `panicMsg`), so a value `match` arm or `catch` tail that ends this way stores nothing into the result slot and branches nowhere; an assignment whose value ended the block skips its store |
@@ -123,9 +124,11 @@ The post-call poll depends on the shape, not on a proof:
 
 ## Calling convention
 
-An internal, non-address-taken free callee carries `fastcc` on its declaration
-**and** on every direct call site, both gated by the same `is_fastcc_eligible`
-predicate (`optimization/attrs/call_conv.rs`). One side without the other is
+A callee sema stamped `CallConvention::Fast` (`hir_analyses::abi::call_convention`: a
+free function no native symbol, `extern "C"` export, entry point or taken address
+exposes) carries `fastcc`, on an internal body, on its declaration **and** on every
+direct call site, both gated by the same `is_fastcc_eligible` predicate
+(`optimization/attrs/call_conv.rs`). One side without the other is
 undefined behaviour, which is why the predicate is the only door and neither
 side has its own rule. An ineligible or unresolved callee stays `ccc`.
 

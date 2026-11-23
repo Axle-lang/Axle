@@ -290,6 +290,7 @@ pub mod module {
 /// process so it cannot be a version other than the one the compiler was built
 /// against.
 pub mod machine {
+    pub use crate::cleanup_function_passes;
     pub use crate::emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
     pub use crate::layout::AbiLayout;
     pub use crate::lld::{link as lld_link, Flavor as LldFlavor, LldError};

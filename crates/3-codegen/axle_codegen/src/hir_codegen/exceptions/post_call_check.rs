@@ -17,6 +17,7 @@ use axle_codegen_kernel::ir::{Cond, Int};
 
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::abandoned::AbandonedBlock;
 use crate::hir_codegen::ctx::cache::block_cache_state::{FailureSource, SharedArm};
 use crate::hir_codegen::ctx::PendingException;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
@@ -54,6 +55,23 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
     replay: UnwindReplay<'_>,
     failure: RaisedFailure<'ctx>,
 ) -> Result<(), CodegenError> {
+    branch_on_failure(cg, replay, failure, None)
+}
+
+/// The check behind [`emit_post_call_unwind_check`], for a site that may also
+/// owe the release of a block nothing else names.
+///
+/// `abandoned_block` is the storage an allocation obtained before its
+/// constructor ran. On the unwind arm it is released **before** the replayed
+/// cleanups, since no local holds it and no statement of the replay can reach
+/// it, and by the release its owner names. Its address is a value of this site,
+/// so the arm is never shared with a twin of the same cleanup set.
+fn branch_on_failure<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    replay: UnwindReplay<'_>,
+    failure: RaisedFailure<'ctx>,
+    abandoned_block: Option<AbandonedBlock<'ctx>>,
+) -> Result<(), CodegenError> {
     let RaisedFailure {
         raised: has_exc,
         source,
@@ -66,7 +84,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
 
     let unwind_cleanups = replay.stmts;
     let set = replay.set;
-    let shareable = cg.frame_allows_shared_arm(set);
+    let shareable = abandoned_block.is_none() && cg.frame_allows_shared_arm(set);
 
     if shareable {
         if let Some(arm) = cg.shared_arm_for(replay, source) {
@@ -90,8 +108,12 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
             },
         )?
         .ok_or_else(|| internal_err(msg::POST_CALL_GUARD_FOLDED))?;
-    // Nothing runs on this edge and the failure already sits where this frame's
-    // caller looks; taking it only to put it back would be a round-trip.
+    // The release does not touch the failure slot, so it may precede the take.
+    if let Some(block) = abandoned_block {
+        block.release(cg)?;
+    }
+    // Nothing else runs on this edge and the failure already sits where this
+    // frame's caller looks; taking it only to put it back would be a round-trip.
     if cg.is_bare_unwind_edge(unwind_cleanups, source) {
         emit_unwind_terminator(cg)?;
         return weight_unwind_edge(cg, split);
@@ -134,6 +156,27 @@ pub(in crate::hir_codegen) fn emit_polled_unwind_check<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
 ) -> Result<(), CodegenError> {
+    poll_then_branch_on_failure(cg, replay, None)
+}
+
+/// [`emit_polled_unwind_check`] for a constructor call over a block the
+/// allocation just obtained: on the unwind arm the block is released through
+/// [`AbandonedBlock::release`], whichever tier it came from, then the cleanups
+/// run. The object is not constructed, so no destructor runs, and the fields the
+/// constructor already wrote are not released.
+pub(in crate::hir_codegen) fn emit_polled_unwind_check_abandoning<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    replay: UnwindReplay<'_>,
+    abandoned_block: AbandonedBlock<'ctx>,
+) -> Result<(), CodegenError> {
+    poll_then_branch_on_failure(cg, replay, Some(abandoned_block))
+}
+
+fn poll_then_branch_on_failure<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    replay: UnwindReplay<'_>,
+    abandoned_block: Option<AbandonedBlock<'ctx>>,
+) -> Result<(), CodegenError> {
     if cg.current_block_is_terminated() {
         return Ok(());
     }
@@ -142,7 +185,7 @@ pub(in crate::hir_codegen) fn emit_polled_unwind_check<'ctx>(
         raised,
         source: FailureSource::RuntimeSlot,
     };
-    emit_post_call_unwind_check(cg, replay, failure)
+    branch_on_failure(cg, replay, failure, abandoned_block)
 }
 
 /// Whether an exception is armed in the thread slot: asked after a runtime-slot

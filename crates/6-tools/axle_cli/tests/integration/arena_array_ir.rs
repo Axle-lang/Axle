@@ -43,8 +43,9 @@ struct Probe {
 }
 
 /// Functions whose scratch array is declared outside any loop and only the
-/// frame reaches.
-const SCRATCH: [Probe; 3] = [
+/// frame reaches. `digits` hands its buffer to a call that returns a `string`:
+/// the copy names no argument, so the call lends the buffer.
+const SCRATCH: [Probe; 4] = [
     Probe {
         sample: "arena_array_function_scratch",
         function: "scratch_sum",
@@ -56,6 +57,10 @@ const SCRATCH: [Probe; 3] = [
     Probe {
         sample: "arena_array_recursive_scratch",
         function: "depth",
+    },
+    Probe {
+        sample: "bytes_to_string_scratch_is_lent",
+        function: "digits",
     },
 ];
 

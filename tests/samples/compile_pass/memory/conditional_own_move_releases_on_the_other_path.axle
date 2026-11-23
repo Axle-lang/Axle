@@ -1,0 +1,100 @@
+// EXPECTED_EXIT: 0
+// A buffer handed to an `own` parameter on some paths only is still released on
+// the others.
+//
+// The callee releases what it took, so the scope exit must not release it on the
+// path that moved it; on the path that skipped the move nobody else will, and the
+// buffer outlives the function. A flag the program sets ahead of the move tells
+// the two paths apart at the exit, and at the store that replaces the name's
+// value: the displaced buffer is released only while the flag is clear.
+//
+// Four shapes: the move alone, a store into the name after the join, a move on
+// one iteration of a loop, and the move of a name that copies the buffer (the
+// copy and the buffer are one value, so one flag serves both). Each runs with
+// the move taken and skipped, and the harness holds the whole run to as many
+// releases as allocations.
+
+fn consume(own xs : i8[]) : i64 {
+    return xs[0] as i64;
+}
+
+fn moved_when(x : i64) : i64 {
+    let mut b : i8[] = new i8[100];
+    b[0] = 3 as i8;
+    let mut total : i64 = 0;
+    if (x > 0) {
+        total = consume(b);
+    }
+    return total;
+}
+
+fn rebound_after(x : i64) : i64 {
+    let mut b : i8[] = new i8[64];
+    b[0] = 5 as i8;
+    if (x > 0) {
+        consume(b);
+    }
+    b = new i8[32];
+    b[0] = 7 as i8;
+    return b[0] as i64;
+}
+
+fn moved_in_a_loop(n : i64) : i64 {
+    let mut b : i8[] = new i8[16];
+    b[0] = 2 as i8;
+    let mut total : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < n) {
+        if (i == 2) {
+            total = consume(b);
+            b = new i8[16];
+            b[0] = 9 as i8;
+        }
+        i = i + 1;
+    }
+    let last : i64 = b[0] as i64;
+    return total + last;
+}
+
+fn moved_through_a_copy(x : i64) : i64 {
+    let mut b : i8[] = new i8[48];
+    b[0] = 4 as i8;
+    let alias : i8[] = b;
+    let mut total : i64 = 0;
+    if (x > 0) {
+        total = consume(alias);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let mut round : i64 = 0;
+    while (round < 50) {
+        if (moved_when(0) != 0) {
+            return 1;
+        }
+        if (moved_when(1) != 3) {
+            return 2;
+        }
+        if (rebound_after(0) != 7) {
+            return 3;
+        }
+        if (rebound_after(1) != 7) {
+            return 4;
+        }
+        if (moved_in_a_loop(1) != 2) {
+            return 5;
+        }
+        if (moved_in_a_loop(4) != 11) {
+            return 6;
+        }
+        if (moved_through_a_copy(0) != 0) {
+            return 7;
+        }
+        if (moved_through_a_copy(1) != 4) {
+            return 8;
+        }
+        round = round + 1;
+    }
+    return 0;
+}

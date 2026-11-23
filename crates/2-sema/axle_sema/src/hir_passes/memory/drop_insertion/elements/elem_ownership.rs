@@ -1,4 +1,5 @@
-//! Which local `T[]` buffers solely own the **objects** in their slots.
+//! Which local `T[]` buffers solely own the **objects** in their slots — or,
+//! for a `T[][]`, the inner buffers.
 //!
 //! Entry: a function body as the author wrote it, before [`super`] inserts a
 //! single cleanup, plus the callee facts the driver already holds. Exit: the set
@@ -32,15 +33,16 @@
 //!
 //! The set is `ArrayElementCleanup::classify_with`'s evidence, not a decision
 //! of its own: this pass names the qualifying bindings, and the release shape
-//! (`DtorThenFree`, a `TraitObject` dispatch, or `FreeString` for the
-//! `string[]` an awaited join mints) follows from the element type.
+//! (`DtorThenFree`, a `TraitObject` dispatch, `FreeBuffer` for a `T[][]`, or
+//! `FreeString` for the `string[]` an awaited join mints) follows from the
+//! element type.
 
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    LocalId, TypeId,
+    LocalId, SlotFill, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
@@ -52,11 +54,14 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
+use super::appearance_modes::{OwnArgs, Returns};
+use super::array_aliases::ArrayAliases;
 use super::deferred_buffer::deferred_acquired;
-use super::elem_disqualifier::{disqualify, Returns};
+use super::elem_disqualifier::DisqualifyInputs;
 use super::owned_array_producers::call_returns;
 use super::slot_shapes::{
-    has_per_slot_teardown, has_refcount_slot, holds_heap_class, InlineValueElements,
+    has_per_slot_teardown, has_refcount_slot, holds_heap_class, holds_owned_buffers,
+    InlineValueElements,
 };
 
 /// What `T[]` bindings an element-ownership proof is asked about.
@@ -116,21 +121,25 @@ impl ElementFacts<'_, '_> {
         // objects are `new`'d allocations. `has_per_slot_teardown` is the
         // narrower destructor/trait question and stays so for its other reader.
         let heap_objects = holds_heap_class(ty, self.types, self.handle_classes);
+        // A `T[][]`'s slots are allocations as an object's are, and a producer
+        // returning one hands its inner buffers over with it.
+        let buffers = holds_owned_buffers(ty);
         match self.asked_of {
             AskedOf::TeardownArrays => {
                 owns_objects
                     || has_refcount_slot(ty)
                     || heap_objects
+                    || buffers
                     || InlineValueElements::of(ty, self.has_dtor, self.types).is_some()
             }
-            AskedOf::ObjectArrays => owns_objects || heap_objects,
+            AskedOf::ObjectArrays => owns_objects || heap_objects || buffers,
         }
     }
 
     /// Every local of `f` whose `T[]` slots hold objects — or, for an awaited
     /// join, owned strings — nothing else can reach.
     pub(in super::super) fn sole_object_owners(self, f: &HirFunction) -> HashSet<LocalId> {
-        self.owners(f, Returns::Keep)
+        self.owners(f, Returns::Keep, &HashSet::new(), OwnArgs::Keep)
     }
 
     /// The same proof asked of a buffer `f` **returns**: a `return <local>`
@@ -140,17 +149,42 @@ impl ElementFacts<'_, '_> {
         self,
         f: &HirFunction,
     ) -> HashSet<LocalId> {
-        self.owners(f, Returns::HandOver)
+        self.owners(f, Returns::HandOver, &HashSet::new(), OwnArgs::Keep)
     }
 
-    fn owners(self, f: &HirFunction, returns: Returns) -> HashSet<LocalId> {
+    /// The proof over `f`, with `seeded` admitted as candidates whatever their
+    /// declaration says — the bindings a parameter's proof stands in for it
+    /// ([`super::param_elements`]) — and `own_args` saying whether handing a
+    /// candidate whole to an `own` parameter is a departure or an exposure.
+    pub(super) fn owners(
+        self,
+        f: &HirFunction,
+        returns: Returns,
+        seeded: &HashSet<LocalId>,
+        own_args: OwnArgs<'_>,
+    ) -> HashSet<LocalId> {
         let deferred = deferred_acquired(f, &|value| self.acquires_a_fresh_buffer(value));
-        let candidates = candidates(f, &self, &deferred);
-        if candidates.is_empty() {
+        let mut candidate_set = candidates(f, &self, &deferred);
+        candidate_set.extend(seeded.iter().copied());
+        if candidate_set.is_empty() {
             return HashSet::new();
         }
-        let disqualified = disqualify(&candidates, &self, f, returns, &deferred);
-        candidates.difference(&disqualified).copied().collect()
+        // The aliases are found from the arrays themselves, then join the set
+        // so a store through one disqualifies the array it names.
+        let aliases = ArrayAliases::of(f, &candidate_set);
+        candidate_set.extend(aliases.names());
+        let mut disqualified = DisqualifyInputs {
+            candidates: &candidate_set,
+            facts: &self,
+            function: f,
+            returns,
+            deferred: &deferred,
+            own_args,
+            aliases: &aliases,
+        }
+        .disqualified();
+        aliases.spread_over_groups(&mut disqualified);
+        candidate_set.difference(&disqualified).copied().collect()
     }
 
     /// `true` when `value` is a buffer this scope acquired outright: an
@@ -175,26 +209,19 @@ impl ElementFacts<'_, '_> {
     /// launch is proven to hand its value over. A child whose target may return
     /// an alias fills a slot with an object its real owner still releases.
     pub(super) fn allocates_fresh_buffer(&self, init: &HirExpr) -> bool {
-        match &init.peel_transparent().kind {
-            // Every `new T[n]` is zeroed unless `unzeroed_alloc` proved a
-            // scalar element written before any read, and an element that owns
-            // something is never proven that way: its slots read null before
-            // the first store. `alloc_routing` derives the tier from that stamp
-            // and runs after this transform, so the stamp is not read here.
-            HirExprKind::NewArray(_) => true,
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
-                self.awaited.join_slots_owned(init)
-            }
-            // A literal fills its slots at construction, so each element
-            // expression is a store and answers the same question a later
-            // `arr[i] = …` does.
-            HirExprKind::ArrayInit(elems) => elems
+        match init.slot_fill() {
+            SlotFill::ZeroedBuffer => true,
+            SlotFill::Awaited => self.awaited.join_slots_owned(init),
+            SlotFill::ArrayLiteral(elements) => elements
                 .iter()
                 .all(|elem| self.literal_element_is_unique(elem)),
-            HirExprKind::HeapArrayInit { elements, .. } => elements
-                .iter()
-                .all(|elem| self.literal_element_is_unique(elem)),
-            _ => false,
+            SlotFill::NewObject
+            | SlotFill::Null
+            | SlotFill::StructLiteral(_)
+            | SlotFill::Call(_)
+            | SlotFill::LocalRead(_)
+            | SlotFill::ParamRead(_)
+            | SlotFill::Other => false,
         }
     }
 
@@ -204,39 +231,42 @@ impl ElementFacts<'_, '_> {
     /// the locals that were allocated for it), or the unnamed result of a call
     /// proven to hand its value over.
     fn literal_element_is_unique(&self, elem: &HirExpr) -> bool {
-        if self.stores_fresh_object_shape(elem) {
-            return true;
-        }
-        if elem
-            .peel_to_local()
-            .is_some_and(|local| self.clean_temps.contains(&local.0))
-        {
-            return true;
-        }
-        match &elem.peel_transparent().kind {
-            HirExprKind::Call(call) => self.call_hands_over(&call.target),
-            _ => false,
+        match elem.slot_fill() {
+            SlotFill::LocalRead(local) => self.clean_temps.contains(&local.0),
+            SlotFill::Call(call) => self.call_hands_over(&call.target),
+            SlotFill::NewObject
+            | SlotFill::Null
+            | SlotFill::StructLiteral(_)
+            | SlotFill::ParamRead(_)
+            | SlotFill::ZeroedBuffer
+            | SlotFill::ArrayLiteral(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => self.stores_fresh_object_shape(elem),
         }
     }
 
     /// The shape half of condition 1, for a value no callee verdict is needed
-    /// to judge: an allocation made right here, the null a zeroed slot already
-    /// holds, or a struct literal whose fields hold only storage obtained at
-    /// that expression.
+    /// to judge: an allocation made right here — an object, or the `new T[n]`
+    /// a `T[][]` slot takes — the null a zeroed slot already holds, or a struct
+    /// literal whose fields hold only storage obtained at that expression.
+    ///
+    /// A `new T[n]` is fresh only as the buffer itself: its own slots are null
+    /// until written, and a slot of an array of arrays is the one type a buffer
+    /// can be stored into.
     ///
     /// A `Call` is deliberately absent — it is accepted only in the appearance
     /// walk ([`super::elem_disqualifier`]), which holds the per-callee
     /// verdicts.
     pub(super) fn stores_fresh_object_shape(&self, value: &HirExpr) -> bool {
-        let value = value.peel_transparent();
-        match &value.kind {
-            HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::NullLiteral => true,
-            HirExprKind::StructInit(_) => is_fresh_owned_alloc_with(value, self),
-            _ => false,
+        match value.slot_fill() {
+            SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
+            SlotFill::StructLiteral(literal) => is_fresh_owned_alloc_with(literal, self),
+            SlotFill::Call(_)
+            | SlotFill::LocalRead(_)
+            | SlotFill::ParamRead(_)
+            | SlotFill::ArrayLiteral(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => false,
         }
     }
 
@@ -295,7 +325,7 @@ impl FreshTemps for ElementFacts<'_, '_> {
 /// Condition 0 — **this scope acquired the buffer**, and its elements are a
 /// class the per-slot walk releases: a destructor to run, a trait to dispatch
 /// on, a heap allocation to free even though the class declares no destructor,
-/// or a struct whose fields hold storage.
+/// a struct whose fields hold storage, or an inner buffer of a `T[][]`.
 ///
 /// A buffer that arrives by any other route (a parameter, a field read, a
 /// re-bind) holds objects somebody else filled in, and an alias has no stores of

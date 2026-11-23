@@ -435,7 +435,7 @@ mod tests {
             receiver: Box::new(expr(HirExprKind::Local(LocalId::new(1)))),
             idx: Box::new(expr(HirExprKind::IntLiteral(2))),
             idx_signedness: IndexSignedness::Signed,
-            check: BoundsCheckPolicy::Checked,
+            check: axle_hir::Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };

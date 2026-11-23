@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0034
+// E0034: a plain `new Report(2)` has no reference-count header; it is passed as an argument to a `Shared<Report>` parameter.
+// Every boundary where a value meets a declared type refuses it with the
+// `share new` hint, not only `let` and `return`.
+class Report {
+    data : i64,
+    constructor(d : i64) { self.data = d; }
+}
+
+fn take(r : Shared<Report>) : i32 { return 0; }
+fn main() : i32 {
+    return take(new Report(2));
+}

@@ -113,6 +113,16 @@ tautology once the value has wrapped. So the step is a plain `add` with no flags
 followed by `loop.i.wrap = icmp {ult|slt} next, i` and a `cond_br` that leaves the
 loop when the step wrapped. That exit is what makes `..=INT_MAX` terminate.
 
+**Inclusive with a bound sema proved in-type.** `hir_analyses::trip_count` stamps
+`HirLoopMeta::inclusive_step` (`InclusiveStep`, written by `InclusiveStep::for_range`) on
+a `for-of` whose `hi` is an integer literal strictly below the counter type's last
+value. `RangeLoopPlan::inclusive_step` carries it, and `LatchOverflow::of` answers
+`Fits` for it: the latch is the exclusive one, with the flags of the table above
+and an unconditional back-edge. A runtime `hi`, a literal equal to the type's last
+value and the default `MayLeaveCounterType` keep the guarded shape. The stamp
+describes the bound as the pass saw it, so a pass that replaces `hi` after
+`trip_count` must reset it.
+
 **The header compare** is `IntCmp::ordered(rel, signedness)`, with the signedness
 from `RangeCompare::reading_of` and the relation from the bound's inclusivity:
 
@@ -204,4 +214,4 @@ is not its own.
 | item | state | where it would plug in |
 |---|---|---|
 | Walks written by codegen take no `!llvm.loop` property | the walks open a `CountedLoop`, which has no hint slot | see [`loop-metadata.md`](loop-metadata.md#limits--uncabled) |
-| An inclusive range pays a wrap compare and branch per iteration | the step cannot carry `nsw` or `nuw` when `hi` may be the type's last value | a sema stamp that proves `hi < TYPE_MAX`, which would restore the unconditional step |
+| An inclusive range with a non-literal `hi` pays a wrap compare and branch per iteration | the step cannot carry `nsw` or `nuw` when `hi` may be the type's last value | a relational or interval proof of `hi < TYPE_MAX`, stamped through `InclusiveStep` |

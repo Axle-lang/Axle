@@ -6,23 +6,27 @@
 //! define, so callers keep naming them through `crate::program`.
 
 pub mod alloc_strategy;
-mod analysis_doors;
+pub mod analysis_doors;
 pub mod annotation_value;
 pub mod async_drop;
 pub mod binding;
 mod binding_doors;
 pub mod body_keep;
+pub mod caller_elements;
 pub mod destructors;
 pub mod dispatch_tables;
 pub mod function;
 pub mod function_hints;
+mod function_inline_gate;
 pub mod function_kind;
 mod function_methods;
 pub mod lambda;
+pub mod object_address;
 pub mod owned_children;
 pub mod param_passing;
 mod param_rc_convention;
 pub mod reach;
 pub mod type_def;
 mod type_def_accessors;
+pub mod upsert;
 pub mod value_type;

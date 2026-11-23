@@ -20,9 +20,11 @@
 //!   included (`100 · 3` is `44` in 8 bits), so no sign argument reaches them.
 //!
 //! An operand is known `≥ 0` when it is a non-negative literal, an array
-//! length, a local the body's non-negativity facts hold
-//! (`index_signedness::compute_nonneg_locals`), or a value widened from an
-//! unsigned type. Anything else is unknown, which claims less, never more.
+//! length, a local the body's non-negativity facts hold on every run
+//! (`relational::proven_nonneg_locals` under `NonnegPremise::ValuesOnly`: a
+//! flag resting on a run being short would make a wrapped add poison), or a
+//! value widened from an unsigned type. Anything else is unknown, which claims
+//! less, never more.
 
 use std::collections::HashSet;
 

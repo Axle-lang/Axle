@@ -123,6 +123,25 @@ fn test_graph_relax_with_no_rounds_reports_exhaustion_and_only_the_source() {
 }
 
 #[test]
+fn test_graph_relax_that_settles_in_its_last_round_reports_convergence() {
+    // Reddens when the classification stops at the round cap: the one round
+    // improves node 1, and nothing is left to do, yet the answer was `Exhausted`.
+    let mut d = Dbc::new();
+    edge(&mut d, 1, 0, 5);
+    let (row, budget) = Graph::of(&d).relax(0, 1);
+    assert_eq!(row.get(1), Some(5));
+    assert_eq!(budget, BudgetUse::Converged);
+}
+
+#[test]
+fn test_graph_relax_cut_short_by_its_budget_still_reports_exhaustion() {
+    let mut d = Dbc::new();
+    edge(&mut d, 1, 0, 5);
+    edge(&mut d, 2, 1, 5);
+    assert_eq!(Graph::of(&d).relax(0, 1).1, BudgetUse::Exhausted);
+}
+
+#[test]
 fn test_graph_relax_reaches_exactly_as_far_as_the_round_budget() {
     // Each round extends the walk by one edge: a chain of three needs three
     // rounds to reach its far end, and a fourth shows nothing more improves.

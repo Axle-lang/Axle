@@ -7,11 +7,11 @@ use axle_common::abi::symbol;
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArrayElementCleanup, ArraySize, BoundsCheckPolicy,
-    DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit,
-    HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamAbiAttrs, ParamId,
-    ScalarSignedness, SlotClass, Visibility,
+    AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, ArraySize,
+    BoundsCheckPolicy, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirField,
+    HirFieldInit, HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamAbiAttrs,
+    ParamId, PassId, Reason, ScalarSignedness, SlotClass, Stamped, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -87,6 +87,7 @@ fn struct_init_and_field_access_compile() {
             origin: point_id,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -154,6 +155,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
+                ..Default::default()
             },
             HirParameter {
                 id: ParamId::new(1),
@@ -168,6 +170,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
+                ..Default::default()
             },
         ],
         return_type: HirType::Unit,
@@ -228,7 +231,10 @@ fn new_array_lowers_to_heap_not_stack() {
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
             // The stamp `alloc_routing` would give a positive literal count.
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -278,7 +284,10 @@ fn frame_buffer_program(strategy: HirAllocStrategy, data_init: DataInit) -> HirP
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init,
             supersedes: None,
             confinement: Default::default(),
@@ -366,7 +375,10 @@ fn new_array_writes_capacity_length_header() {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -432,7 +444,10 @@ fn new_array_dynamic_count_emits_overflow_guard() {
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
             // A runtime count: sema stamps `RequireNonNegative`.
-            runtime_check: ArrayCountCheck::RequireNonNegative,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::RequireNonNegative,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -491,7 +506,10 @@ fn new_array_huge_strategy_uses_huge_allocator() {
             elem: HirType::I64,
             count: Box::new(int(300_000)),
             strategy: HirAllocStrategy::HugeAlloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -540,7 +558,10 @@ fn new_array_libc_strategy_uses_libc_malloc() {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -581,7 +602,7 @@ fn new_array_libc_strategy_uses_libc_malloc() {
 /// as source, not on a scalar.
 #[test]
 fn index_array_uses_two_index_gep() {
-    use axle_hir::{ArraySize, HirIndexExpr};
+    use axle_hir::{ArraySize, HirIndexExpr, Stamped};
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(4),
@@ -600,7 +621,7 @@ fn index_array_uses_two_index_gep() {
             receiver: Box::new(arr_init),
             idx: Box::new(int(2)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::default(),
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             // Sema's stamp for a static `i32[4]`; codegen's guard reads only this,
             // so the default would test an unguarded access.
             len_source: HirLenSource::Const(4),
@@ -662,7 +683,7 @@ fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
             receiver: Box::new(arr_init),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
-            check,
+            check: Stamped::new(check, PassId::Lowering, Reason::SynthesisedInBounds),
             len_source: HirLenSource::Const(4),
             bytes: AccessBytes::default(),
         }),
@@ -728,7 +749,7 @@ fn elided_static_index_has_no_bounds_guard() {
 /// `heap.ptr.load`: the per-block cache collapses the second reload.
 #[test]
 fn heap_ptr_load_is_cached_within_block() {
-    use axle_hir::{HirIndexExpr, LocalId};
+    use axle_hir::{HirIndexExpr, LocalId, Stamped};
 
     // fn sum2() : i32 { let arr : owned<i32> = new i32[2]; return arr[0] + arr[1]; }
     // `new T[n]` returns `HeapOwned<T>`, a heap-pointer wrapper, so each access
@@ -743,7 +764,10 @@ fn heap_ptr_load_is_cached_within_block() {
             elem: HirType::I32,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -763,7 +787,7 @@ fn heap_ptr_load_is_cached_within_block() {
                 )),
                 idx: Box::new(int(i128::from(i))),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 // `len_source` folds in the declaring local's `static_buf_count`,
                 // here 2.
                 len_source: HirLenSource::Const(2),
@@ -853,7 +877,7 @@ fn checked_dynamic_index_reads_header_length() {
             receiver: Box::new(recv),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             // A dynamic `i32[]` parameter: its count lives in the header.
             len_source: HirLenSource::Header,
             bytes: AccessBytes::default(),
@@ -945,7 +969,7 @@ fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
 /// source under test and `static_buf_count: Some(8)` throughout, so the two cases
 /// differ in the stamped field alone.
 fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
-    use axle_hir::{HirIndexExpr, HirLocal, LocalId};
+    use axle_hir::{HirIndexExpr, HirLocal, LocalId, Stamped};
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -956,7 +980,10 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -975,7 +1002,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
             )),
             idx: Box::new(int(3)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::synthesised_in_bounds(),
             len_source,
             bytes: AccessBytes::default(),
         }),
@@ -1021,6 +1048,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
 /// index tests use the default `Signed`.
 #[test]
 fn known_nonneg_index_widens_with_zext() {
+    use axle_hir::Stamped;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(4),
@@ -1046,7 +1074,7 @@ fn known_nonneg_index_widens_with_zext() {
             receiver: Box::new(arr_init),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::KnownNonNeg,
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -1090,7 +1118,7 @@ fn known_nonneg_index_widens_with_zext() {
 /// `mem/reclaim_slot` lowering directly with the disposition sema would stamp.
 #[cfg(test)]
 fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
-    use axle_hir::{HirIndexExpr, HirVariableDecl, LocalId};
+    use axle_hir::{HirIndexExpr, HirVariableDecl, LocalId, Stamped};
     let arr_ty = HirType::HeapOwned(Box::new(HirType::String));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -1101,7 +1129,10 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
             elem: HirType::String,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Zeroed,
             supersedes: None,
             confinement: Default::default(),
@@ -1120,7 +1151,7 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
             )),
             idx: Box::new(int(0)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -1274,6 +1305,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
             origin: point_id,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -1342,6 +1374,7 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -1438,6 +1471,7 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -1637,7 +1671,7 @@ fn test_array_len_header_load_carries_nonnegative_range() {
 /// arm of `receiver_base_ptr`.
 #[test]
 fn index_non_indexable_receiver_is_internal_error() {
-    use axle_hir::HirIndexExpr;
+    use axle_hir::{HirIndexExpr, Stamped};
     let ix = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -1647,7 +1681,7 @@ fn index_non_indexable_receiver_is_internal_error() {
             receiver: Box::new(int(99)),
             idx: Box::new(int(0)),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -1713,6 +1747,7 @@ mod struct_init_field_slot {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -1914,7 +1949,10 @@ fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
             elem: HirType::I32,
             count: Box::new(int(4)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),

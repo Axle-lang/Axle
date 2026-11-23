@@ -12,13 +12,11 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, LocalId, PlaceRef, TypeId,
+    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef, RootBinding, TypeId,
 };
 
-use axle_hir_facts::place::root::RootBinding;
-
 use super::field_chain::FieldChain;
-use super::state::{BindingKey, BindingRoot, BindingState, State};
+use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
@@ -37,9 +35,7 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
             // only partially alive: the slot behind its tag is cleared, so a
             // later binding or read is the move's tail, not an `own` call.
             let moved_by_match = match key {
-                BindingKey::Local(id) => {
-                    t.scrutinee_owned_binders.scrutinee_moved(LocalId::new(id))
-                }
+                BindingKey::Local(id) => t.scrutinee_owned_binders.scrutinee_moved(id),
                 BindingKey::Param(_) | BindingKey::Field { .. } | BindingKey::Element { .. } => {
                     false
                 }
@@ -96,16 +92,16 @@ pub(super) fn check_field_readable(
 pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     match lv {
         HirLValue::Local(id) => {
-            let key = BindingKey::Local(id.0);
-            state.forget_field_keys(BindingRoot::Local(id.0));
-            state.forget_element_keys(BindingRoot::Local(id.0));
+            let key = BindingKey::Local(*id);
+            state.forget_field_keys(RootBinding::Local(*id));
+            state.forget_element_keys(RootBinding::Local(*id));
             state.set(key, BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
             // A write transfers no ownership. A `borrowed`/`mut` param keeps
             // `LiveBorrow` (a later `own`-transfer still trips E0504); only an owned
             // one is restored. A borrowed param never reaches `Consumed`.
-            let key = BindingKey::Param(id.0);
+            let key = BindingKey::Param(*id);
             let restored = match state.get(key) {
                 Some(BindingState::LiveBorrow) => BindingState::LiveBorrow,
                 Some(
@@ -117,8 +113,8 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 )
                 | None => BindingState::LiveOwned,
             };
-            state.forget_field_keys(BindingRoot::Param(id.0));
-            state.forget_element_keys(BindingRoot::Param(id.0));
+            state.forget_field_keys(RootBinding::Param(*id));
+            state.forget_element_keys(RootBinding::Param(*id));
             state.set(key, restored);
         }
         HirLValue::Field {
@@ -154,18 +150,8 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
 
 /// The binding an array expression is held in, when it is a bare local or
 /// parameter.
-pub(super) fn element_root_of(array: &HirExpr) -> Option<BindingRoot> {
-    match array.peel_transparent().as_place()? {
-        PlaceRef::Local(id) => Some(BindingRoot::Local(id.0)),
-        PlaceRef::Param(id) => Some(BindingRoot::Param(id.0)),
-        PlaceRef::Global(_)
-        | PlaceRef::Field(_)
-        | PlaceRef::SafeField(_)
-        | PlaceRef::Index(_)
-        | PlaceRef::ScopedPath { .. }
-        | PlaceRef::SelfExpr
-        | PlaceRef::TupleAccess { .. } => None,
-    }
+pub(super) fn element_root_of(array: &HirExpr) -> Option<RootBinding> {
+    RootBinding::named_by(array.peel_transparent())
 }
 
 /// The constant slot an index expression names, `None` for any other index.
@@ -190,8 +176,8 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
     // Enumerated: a new `PlaceRef` falling through to `None` would silently
     // disarm every consumer, the E0514 `drop borrowed_param` gate included.
     match place {
-        PlaceRef::Local(id) => Some(BindingKey::Local(id.0)),
-        PlaceRef::Param(id) => Some(BindingKey::Param(id.0)),
+        PlaceRef::Local(id) => Some(BindingKey::Local(*id)),
+        PlaceRef::Param(id) => Some(BindingKey::Param(*id)),
         // A global outlives every frame; a projection leaves its binding's state unchanged.
         PlaceRef::Global(_)
         | PlaceRef::Field(_)
@@ -214,7 +200,7 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
 /// differ.
 #[derive(Clone, Copy)]
 pub(super) struct FieldPath {
-    pub(super) root: BindingRoot,
+    pub(super) root: RootBinding,
     pub(super) chain: FieldChain,
     pub(super) place: BindingKey,
 }
@@ -228,12 +214,4 @@ pub(super) fn field_path_of(receiver: &HirExpr, owner: TypeId, index: u32) -> Op
         chain,
         place: BindingKey::Field { root, chain },
     })
-}
-
-/// The root slot of a projection chain, as the binding it is.
-pub(super) fn root_of(root: RootBinding) -> BindingRoot {
-    match root {
-        RootBinding::Local(id) => BindingRoot::Local(id),
-        RootBinding::Param(id) => BindingRoot::Param(id),
-    }
 }

@@ -234,7 +234,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "pow", "sqrt", "cbrt", "exp", "log", "log2", "log10", "hypot", "sin", "cos", "tan", "asin",
         "acos", "atan", "atan2", "sinh", "cosh", "tanh", "floor", "ceil", "trunc", "round", "fabs",
         "fmod", "powf", "cbrtf", "expf", "logf", "log2f", "log10f", "sinf", "cosf", "tanf",
-        "asinf", "acosf", "atanf", "sinhf", "coshf", "tanhf",
+        "asinf", "acosf", "atanf", "sinhf", "coshf", "tanhf", "floorf", "ceilf", "roundf",
     ];
     // libc memory / C-string symbols introduced by `@link(symbol = "...")`
     // bindings in pure-Axle stdlib classes, resolved against libc at user
@@ -528,6 +528,55 @@ fn the_reserved_thread_join_verb_is_declared_as_written() {
     );
 }
 
+/// A stdlib method that hands its receiver back is an Axle body ending in
+/// `return self`, and the build exports the position its solve proved.
+///
+/// A consumer receives the method bodiless, so this export is all it reads: a
+/// setter written as a native, or a solve that stopped reaching the body,
+/// leaves `None`, the fresh reading. `let c = b.addArg(x);` then names the
+/// builder twice and hands its registry slot back twice. `start()` is the
+/// control: its `Process` is minted for the call.
+#[test]
+fn test_returned_argument_chained_setters_export_their_receiver() {
+    use axle_hir::naming;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    /// A method's receiver is its argument at this position.
+    const RECEIVER: usize = 0;
+
+    let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    let export = |class: &str, method: &str| {
+        let name = naming::llvm_name(class, method);
+        meta.modules
+            .iter()
+            .flat_map(|m| m.hir.functions.iter())
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("the stdlib must export `{name}`"))
+    };
+    let receiver_returning = [
+        ("ProcessBuilder", "addArg"),
+        ("ProcessBuilder", "setDirectory"),
+        ("ProcessBuilder", "setEnv"),
+        ("ProcessBuilder", "inheritIO"),
+        ("StringBuilder", "append"),
+    ];
+    for (class, method) in receiver_returning {
+        let f = export(class, method);
+        assert!(!f.is_native, "`{class}.{method}` must be an Axle body");
+        assert_eq!(
+            f.returned_argument,
+            Some(RECEIVER),
+            "`{class}.{method}` returns `self`, so a binding of it is a second name for the receiver"
+        );
+    }
+    assert_eq!(
+        export("ProcessBuilder", "start").returned_argument,
+        None,
+        "`start()` mints a `Process`: its result names no argument"
+    );
+}
+
 /// Schema-drift canary (partial guard for the `generic_body:
 /// Option<HirFunction>` hole). `stdlib_meta.bin` is positional bincode, so
 /// **any** change to the serialised shape of a metadata export type — or
@@ -556,7 +605,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 83;
+    const PINNED_SCHEMA_VERSION: u32 = 88;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -610,10 +659,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 392),
         ("HirTraitExport", 96),
-        ("HirTraitMethodExport", 768),
+        ("HirTraitMethodExport", 840),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 888),
-        ("HirFunction", 552),
+        ("HirFunctionExport", 976),
+        ("HirFunction", 624),
         ("HirBoundsPrecheck", 368),
         ("HirLocal", 112),
         ("HirType", 40),
@@ -626,10 +675,11 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // the version — an unnecessary bump invalidates every built blob for a
     // change no decoder can see.
     //
-    // `HirFunction`'s `#[serde(skip)] pub escapes` is that case: it widens the
-    // struct (and every export carrying it by value) and encodes nothing, so
-    // only the snapshot moves. `stdlib_meta_deserializes_with_current_schema`
-    // settles it — the built blob still decodes.
+    // `HirFunction`'s `#[serde(skip)]` fields `escapes` and `writes_when_called`
+    // are that case: each widens the struct (and every export carrying it by
+    // value) and encodes nothing, so only the snapshot moves.
+    // `stdlib_meta_deserializes_with_current_schema` settles it — the built blob
+    // still decodes.
     assert_eq!(
         sizes, EXPECTED,
         "stdlib metadata shape drifted — re-pin the EXPECTED snapshot, and bump \
@@ -660,7 +710,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
             )),
         ),
     ];
-    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 75), ("CallEffect", 4)];
+    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 74), ("CallEffect", 4)];
     assert_eq!(
         encoded, EXPECTED_ENCODED,
         "the encoded shape of a default record moved — re-pin EXPECTED_ENCODED and \

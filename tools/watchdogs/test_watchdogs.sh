@@ -136,6 +136,12 @@ expect_gate fail check_release_filed_through_one_door.sh \
 expect_gate fail check_release_filed_through_one_door.sh \
     "${FIXTURES}/release_filed_through_one_door/bad_originate" \
     "an origin stated outside the door is rejected"
+expect_gate fail check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/bad_register" \
+    "a scope entry registered with no claim outside the doors is rejected"
+expect_gate fail check_release_filed_through_one_door.sh \
+    "${FIXTURES}/release_filed_through_one_door/bad_audit_trace" \
+    "an ownership trace printed outside release_audit is rejected"
 expect_gate pass check_release_filed_through_one_door.sh \
     "${FIXTURES}/release_filed_through_one_door/good" \
     "the door, the two justified sites, and a test module"
@@ -236,6 +242,7 @@ expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/b
 # would pass both.
 expect_gate fail check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/bad_rerolled_skeleton"     "a fully-enumerated walk that descends itself is rejected"
 expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_delegates"     "the same coverage delegating descent to walk_hir_stmt_mut is accepted"
+expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_exhaustive_classifier"     "an exhaustive classifier that binds no loop body is not a walk"
 
 
 # check_staticlib_set_is_complete — the reject case is the line that shipped:

@@ -77,6 +77,7 @@ compare ends it at once on a corrupted header. The rule and its exception are on
 | `WeakDec` | a non-owning `Weak<U>` | `axle_weak_decrement(slot)`, never a strong release |
 | `TraitObject(trait)` | a `dyn Trait` | the trait-object release, once per non-null slot |
 | `ValueDtor(struct)` | a struct whose fields hold storage | `<struct>::__dtor` on the slot's address. The walk steps by the struct's size and neither loads nor null-tests the slot |
+| `FreeBuffer` | an inner buffer of a `T[][]` | `emit_free_buffer_slot`: the base at `slot − ARRAY_HEADER_SIZE` (`dynamic_array_alloc_base`), then the same tier-dispatching free the outer buffer takes, typed by the element. No inner walk: the arm is named only when the inner slots owe nothing. `ReclaimSlot` calls the same emitter on a displaced slot, and an async frame's array thunk reaches it through `lower_free_array_ptr` |
 
 The cleanup reads the `[capacity | length]` header and recomputes the exact
 allocation size. It routes through `__axle_runtime_huge_free(base, n)`, which
@@ -121,8 +122,11 @@ buffer symbol, and they must never reach a heap-buffer free site.
    arm aborts through `axle_panic_msg`.
 
 Sema's `shared_trait_destroy` synthesises one shared release function per trait,
-recorded in `HirProgram::trait_destroy_fns`. Every release site calls it, so the
-switch exists once per trait and not once per site. `trait_drop::release` is the
+recorded in `HirProgram::trait_destroy_fns` and stamped
+`HirFunction::trait_release_body = Dispatcher`. Every release site calls it, so the
+switch exists once per trait and not once per site. The `DropTraitObject` in a
+function stamped `Dispatcher` lowers as the switch itself, read off the function
+(`read::function::is_trait_release_dispatcher`). `trait_drop::release` is the
 one door. It calls the shared function when one is recorded, and falls back to the
 inline switch otherwise. A generic trait keeps the inline switch at its sites,
 because its release is written over its arguments, and one bare-typed function
@@ -152,6 +156,12 @@ out clears the slot to null when the arm body starts (`clear_moved_payload_slots
 from the `HirLocal::binder_owns_payload` stamp), and the tag still names that
 variant. The release therefore reads the pointer and skips a slot the binder
 owns.
+
+The operand is always a `LocalId`: codegen reads the binding's alloca. An enum held in a
+class field is therefore released through a bound copy of the field, which sema emits
+in the holder's synthesised destructor and for the value a store displaces
+([`../../../memory/runtime/synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field));
+the lowering is the same one, and sema decides whether the field is released at all.
 
 The owning shapes are one classification, `HirType::enum_payload_drop`: `StringFree`,
 `Object(class)`, `SharedDec`, `WeakDec`, `DynArray`, or `None`. `enum_payload_owns_resource`

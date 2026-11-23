@@ -1,0 +1,33 @@
+// EXPECT_ERROR: E0502
+// An enum read out of a field into a local, then handed to an `own`
+// parameter. The local copies the field's payload pointer, so the hand-over is
+// the field's: the callee releases the payload, and so does the holder it was
+// read out of. Written as `take(h.s)` the same transfer is refused at the
+// field; through the local it is refused at the local.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub s : Slot;
+
+    constructor() {
+        self.s = Slot::Full(new Node(1));
+    }
+}
+
+fn take(own s : Slot) : i32 {
+    return match s { Slot::Full(n) => n.v, Slot::Empty => 0 };
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    let c : Slot = h.s;
+    return take(c) - 1;
+}

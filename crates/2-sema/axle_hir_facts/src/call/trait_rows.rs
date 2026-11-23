@@ -48,7 +48,7 @@ pub fn build_table(program: &HirProgram) -> HashMap<(TypeId, TypeId), Vec<Functi
 ///
 /// Re-keyed once, here: two copies could disagree about which rows a trait
 /// call reaches while codegen's `switch` follows only one of them.
-pub fn build_by_trait(program: &HirProgram) -> HashMap<TypeId, Vec<Vec<FunctionId>>> {
+fn build_by_trait(program: &HirProgram) -> HashMap<TypeId, Vec<Vec<FunctionId>>> {
     let mut by_trait: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
     for ((trait_id, _class), row) in build_table(program) {
         by_trait.entry(trait_id).or_default().push(row);
@@ -100,6 +100,22 @@ impl TraitRows {
                 .push(boxed.shims.clone());
         }
         Self { by_trait }
+    }
+
+    /// Rows built by hand, for a test whose premise is the table itself.
+    #[cfg(test)]
+    pub fn from_table(by_trait: HashMap<TypeId, Vec<Vec<FunctionId>>>) -> Self {
+        Self { by_trait }
+    }
+
+    /// Every row `trait_id` can reach, or `None` when the trait has none.
+    pub fn rows_of(&self, trait_id: TypeId) -> Option<&[Vec<FunctionId>]> {
+        self.by_trait.get(&trait_id).map(Vec::as_slice)
+    }
+
+    /// Every trait that has at least one row.
+    pub fn traits(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.by_trait.keys().copied()
     }
 
     /// The bodies slot `method_index` of `trait_id` can run, one per row.

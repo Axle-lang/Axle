@@ -10,18 +10,19 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir::{FunctionId, HirFunction};
+use axle_hir::{FunctionId, HirFunction, HirProgram};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
-use axle_sema_kernel::relational::{Dbc, DiffKey, MaxBound, StoreRows};
+use axle_sema_kernel::relational::{Dbc, DiffKey, MaxBound, StoreRows, TypeWindows};
 
 use super::InvEdge;
 use crate::hir_analyses::relational::container::grow::{node_grow_keys, GrowHelper};
 use crate::hir_analyses::relational::dataflow::flow::{
     meet_states, node_kills, run_dataflow, NodeFacts, SolveEdges,
 };
-use crate::hir_analyses::relational::domain::terms::KeyMap;
+use crate::hir_analyses::relational::domain::field_classes::FieldClasses;
+use crate::hir_analyses::relational::domain::terms::{KeyMap, Term};
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -56,6 +57,8 @@ pub(crate) enum ExitVerdict {
 /// The helper tables every body solve of the class-invariant tiers reads.
 #[derive(Clone, Copy)]
 pub(crate) struct SolveTables<'a> {
+    /// The program the solved bodies belong to.
+    pub(crate) program: &'a HirProgram,
     /// The capacity-setting helpers a grow call site resolves to.
     pub(crate) helpers: &'a HashMap<FunctionId, GrowHelper>,
     pub(crate) table: &'a MethodTable,
@@ -72,7 +75,7 @@ impl SolvedBody {
     /// Solve `f` seeded with `assumed` at entry and after every barrier.
     /// `None` when the body is unmodellable or does not converge.
     pub(crate) fn of(f: &HirFunction, assumed: &[InvEdge], tables: SolveTables) -> Option<Self> {
-        let (scan, out) = solve_body(f, assumed, assumed, tables.helpers, tables.table)?;
+        let (scan, out) = solve_body(f, assumed, assumed, tables)?;
         let exits = ExitStates::of(&scan, &out);
         Some(SolvedBody { scan, out, exits })
     }
@@ -85,7 +88,7 @@ impl SolvedBody {
     /// The field relations holding at every exit: none when no exit is reached.
     pub(crate) fn field_relations(&self) -> Vec<InvEdge> {
         exit_state(&self.scan, &self.out)
-            .map(|exit| field_edges(&self.scan.keys, &exit))
+            .map(|exit| field_edges(&self.scan.keys, &exit, self.scan.windows()))
             .unwrap_or_default()
     }
 }
@@ -163,11 +166,11 @@ fn solve_body(
     f: &HirFunction,
     entry_edges: &[InvEdge],
     reinject_edges: &[InvEdge],
-    helpers: &HashMap<FunctionId, GrowHelper>,
-    table: &MethodTable,
+    tables: SolveTables,
 ) -> Option<(Cfg<'static>, Vec<NodeFacts>)> {
     let mut body = f.body.clone();
     let mut scan = Cfg::new_build(None, f.receiver_param());
+    scan.set_field_classes(FieldClasses::of(tables.program, f));
     scan.walk(&mut body);
     if scan.bailed() {
         return None;
@@ -176,7 +179,7 @@ fn solve_body(
     // never mentions the field.
     let entry = build_dbc(&mut scan.keys, entry_edges);
     let reinject = keyed(&mut scan.keys, reinject_edges);
-    let grow_keys = node_grow_keys(&mut scan, helpers, table);
+    let grow_keys = node_grow_keys(&mut scan, tables.helpers, tables.table);
     let kills = node_kills(&scan);
     let edges = SolveEdges {
         reinject: &reinject,
@@ -202,8 +205,10 @@ fn exit_state(scan: &Cfg, out: &[NodeFacts]) -> Option<Dbc> {
 /// (not read off stored edges) so a *transitive* field-to-field relation —
 /// `mask == cap - 1` via the constructor argument `n` — is captured too.
 ///
-/// Only finite bounds are kept; verification then gates each.
-fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
+/// Only finite bounds are kept, and only those the type `windows` do not
+/// already imply: a relation that holds at every node whatever the body does is
+/// no invariant of the class. Verification then gates each.
+fn field_edges(keys: &KeyMap, d: &Dbc, windows: &TypeWindows<Term>) -> Vec<InvEdge> {
     let terms = keys.field_terms();
     let mut rows = StoreRows::of(d, limits::REL_MAX_HOPS);
     let mut edges = Vec::new();
@@ -216,7 +221,7 @@ fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
                 continue;
             };
             let c = rows.diff(hk, lk);
-            if c != interval::POS_INF {
+            if c != interval::POS_INF && !windows.implies(hi, lo, c) {
                 edges.push((hi, lo, c));
                 // Widening candidate `hi <= lo` (c = 0): the *tight* `hi <= lo + c`
                 // (c < 0) is a strict slack the constructor proves between two fields

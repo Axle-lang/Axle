@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
+// The frame raises between launching a task on its object and awaiting it. The
+// object's release is owed at the frame's normal exits only, so the unwind
+// frees nothing under the task: the task, released once the frame has gone,
+// still reads the object it was launched on.
+//
+// The gate holds the task until the frame is gone, so a release replayed on the
+// unwind edge would free the object before the read.
+//
+// exit codes:
+//  1 — the task read the wrong value
+use std::concurrent::AtomicI32;
+
+class Cell {
+    pub(file) n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+fn fail() : i32 ! IllegalStateException {
+    throw IllegalStateException("raised between the launch and the join");
+}
+
+fn readAfter(c : Cell, gate : AtomicI32, done : AtomicI32) : i32 {
+    while (gate.get() == 0) {
+    }
+    let v : i32 = c.n;
+    done.incrementAndGet();
+    return v;
+}
+
+fn probe(gate : AtomicI32, done : AtomicI32) : i32 ! IllegalStateException {
+    let c : Cell = new Cell(9);
+    let f : Future<i32> = spawn readAfter(c, gate, done);
+    let r : i32 = fail();
+    return (await f) + r + c.n;
+}
+
+fn main() : i32 {
+    let gate : AtomicI32 = new AtomicI32(0);
+    let done : AtomicI32 = new AtomicI32(0);
+    let r : i32 = probe(gate, done) catch _ { 0; };
+    gate.incrementAndGet();
+    while (done.get() == 0) {
+    }
+    if (r != 0) { return 1; }
+    return 0;
+}

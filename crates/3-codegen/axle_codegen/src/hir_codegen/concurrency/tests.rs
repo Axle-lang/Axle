@@ -7,16 +7,14 @@
 //! bare `ProgramCodegen` probe function and proves the emitted IR
 //! with `module.verify()`.
 
-use std::collections::HashSet;
-
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirJoinCreate, HirNodeId, HirParameter, HirProgram, HirSpawn, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, ParamId,
+    AbandonedBlockRelease, ArenaId, ArraySize, ErrorMask, HirAllocStrategy, HirAllocation,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirNodeId, HirParameter,
+    HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, UnwindEdge,
 };
 
 use axle_codegen_kernel::calls::FnParams;
@@ -395,9 +393,41 @@ fn test_abi64_encoding_of_refuses_what_the_slot_cannot_carry() {
     }
 }
 
-/// A `main` that runs `spawn new Cell()`, whose constructor `may_throw` says
-/// raises or not, compiled to IR text.
-fn compile_spawned_constructor(constructor_raises: bool) -> String {
+/// What sema stamped on a spawned `new` and the constructor it runs.
+#[derive(Clone, Copy)]
+enum SpawnedConstructor {
+    /// Its mask lets nothing out.
+    CannotRaise,
+    /// Raises, and the site's edge releases the block (`HeapFree`).
+    RaisesAllocationOwned,
+    /// Raises after parking `self`: the site's edge withholds the release.
+    RaisesLeavingTheBlock,
+}
+
+impl SpawnedConstructor {
+    /// The release the site's unwind edge carries for this constructor.
+    fn edge_release(self) -> AbandonedBlockRelease {
+        match self {
+            SpawnedConstructor::CannotRaise | SpawnedConstructor::RaisesLeavingTheBlock => {
+                AbandonedBlockRelease::Withheld
+            }
+            SpawnedConstructor::RaisesAllocationOwned => AbandonedBlockRelease::HeapFree,
+        }
+    }
+
+    /// Whether the constructor can raise at all.
+    fn raises(self) -> bool {
+        match self {
+            SpawnedConstructor::CannotRaise => false,
+            SpawnedConstructor::RaisesAllocationOwned
+            | SpawnedConstructor::RaisesLeavingTheBlock => true,
+        }
+    }
+}
+
+/// A `main` that runs `spawn new Cell()`, whose constructor carries `stamp`,
+/// compiled to IR text.
+fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
     let mut hir = HirProgram::new();
     hir.push_type(cell_class("Dummy"));
     let cell = hir.push_type(cell_class("Cell"));
@@ -414,9 +444,12 @@ fn compile_spawned_constructor(constructor_raises: bool) -> String {
         span: Span::dummy(),
         ..Default::default()
     });
-    if constructor_raises {
-        hir.set_may_throw_table(HashSet::from([constructor]));
+    let release = stamp.edge_release();
+    if stamp.raises() {
+        hir.functions[constructor.0 as usize].set_escapes(ErrorMask::unnamed());
     }
+    let mut unwind = UnwindEdge::default();
+    unwind.set_abandoned_block_release(release);
     let object = HirType::HeapOwned(Box::new(HirType::User(cell)));
     let allocation = HirExpr::new(
         HirNodeId::new(0),
@@ -428,7 +461,7 @@ fn compile_spawned_constructor(constructor_raises: bool) -> String {
             ty: cell,
             args: Vec::new(),
             strategy: HirAllocStrategy::default(),
-            unwind: Default::default(),
+            unwind,
             escape: Default::default(),
         }),
     );
@@ -480,7 +513,7 @@ fn cell_class(name: &str) -> HirTypeDef {
 /// handle unread.
 #[test]
 fn test_spawned_constructor_that_raises_frees_its_object_on_the_raised_edge() {
-    let ir = compile_spawned_constructor(true);
+    let ir = compile_spawned_constructor(SpawnedConstructor::RaisesAllocationOwned);
     let release = ir.find(labels::LL_THUNK_CTOR_FAILED_BB).unwrap_or_else(|| {
         panic!(
             "the object must be released on the raised edge:
@@ -504,10 +537,22 @@ fn test_spawned_constructor_that_raises_frees_its_object_on_the_raised_edge() {
 /// poll and the release.
 #[test]
 fn test_spawned_constructor_that_cannot_raise_emits_no_release_edge() {
-    let ir = compile_spawned_constructor(false);
+    let ir = compile_spawned_constructor(SpawnedConstructor::CannotRaise);
     assert!(
         !ir.contains(labels::LL_THUNK_CTOR_FAILED_BB),
         "no raise is possible, so no release edge may be emitted:
+{ir}"
+    );
+}
+
+/// A constructor that parked `self` and then raised leaves the block to leak: the
+/// thunk emits no release edge, the verdict the plain `new` path reads.
+#[test]
+fn test_spawned_constructor_that_parked_self_emits_no_release_edge() {
+    let ir = compile_spawned_constructor(SpawnedConstructor::RaisesLeavingTheBlock);
+    assert!(
+        !ir.contains(labels::LL_THUNK_CTOR_FAILED_BB),
+        "the block is reachable from elsewhere, so it must not be freed:
 {ir}"
     );
 }

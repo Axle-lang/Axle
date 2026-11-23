@@ -36,9 +36,13 @@ PATTERN='(^|[^A-Za-z_])native[ \t]+(fn|struct|class)([^A-Za-z0-9_]|$)'
 # `*/tools/watchdogs/fixtures/*` matches the must-reject fixture's own path
 # and drops every file in it — the gate then reports OK over a directory
 # written to be rejected, and its green means "scanned nothing".
+# An agent worktree under `.claude/worktrees/` is a second checkout of the
+# repository, fixtures included: scanning it rejects the tree for files that
+# are not part of it.
 hits=$(
   find "$ROOT" -name '*.axle' \
     -not -path "${ROOT}/tools/watchdogs/fixtures/*" \
+    -not -path "${ROOT}/.claude/worktrees/*" \
     -not -path "${ROOT}/tests/samples/compile_fail/*" \
     -print0 \
   | xargs -0 -r grep -nHE "$PATTERN" || true

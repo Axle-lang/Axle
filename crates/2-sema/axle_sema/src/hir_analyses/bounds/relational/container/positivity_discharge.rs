@@ -29,11 +29,9 @@ use axle_hir::{
     HirStmtKind, MethodId, ParamId, TypeId,
 };
 
-use super::bare_term::binding_term;
 use super::positivity::{expr_ge_one, ClassScope, PosCtx};
 use crate::hir_analyses::relational::domain::decompose::is_self;
 use crate::hir_analyses::relational::domain::terms::Term;
-use crate::hir_analyses::relational::graph::extract::reassigned_terms;
 
 /// `true` when method `target` is called at least once in the program and
 /// *every* call passes an argument `>= 1` in position `arg_pos`. An argument is
@@ -70,7 +68,7 @@ pub(crate) fn all_call_sites_discharge(
         // A guard `q > self.F` is trustworthy only if `q` is not reassigned in
         // this method (Axle allows reassigning a non-`mut` param).
         d.receiver = m.receiver_param();
-        d.reassigned = reassigned_terms(&m.body);
+        d.reassigned = Term::reassigned_in(&m.body);
         d.body = Some(&m.body);
         d.block(&m.body, &[]);
     }
@@ -78,7 +76,7 @@ pub(crate) fn all_call_sites_discharge(
         // A lambda body is a call site like any other, and it lives outside
         // `functions` — missing it would call an incomplete set complete.
         d.receiver = None;
-        d.reassigned = reassigned_terms(&l.body);
+        d.reassigned = Term::reassigned_in(&l.body);
         d.body = Some(&l.body);
         d.block(&l.body, &[]);
     }
@@ -195,7 +193,7 @@ impl Discharge<'_> {
             return true;
         }
         // Guarded: `a` is a bare param/local proven `a > self.F`, `F` positive.
-        match binding_term(a) {
+        match Term::named_by(a) {
             Some(t) => guards
                 .iter()
                 .any(|(g, f)| *g == t && self.positive.contains(f)),
@@ -232,7 +230,7 @@ fn guard_gt_field(cond: &HirExpr, recv: Option<ParamId>) -> Option<(Term, u32)> 
         HirExprKind::Field(fa) if is_self(&fa.receiver, recv) => fa.index,
         _ => return None,
     };
-    binding_term(bare).map(|t| (t, field))
+    Term::named_by(bare).map(|t| (t, field))
 }
 
 /// Resolve `Method { class, method }` to the callee's `FunctionId`.

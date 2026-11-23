@@ -45,10 +45,16 @@ use axle_diagnostics::Span;
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     refresh_subtree_ids, AccessBytes, ArrayElementCleanup, ElementOwnership, HirExpr, HirExprKind,
-    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder, TypeId,
+    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder,
+    SlotOwnership, TypeId,
 };
+use axle_sema_kernel::ownership::decide::LeakReason;
 
+use super::site_decision::DisplacedStore;
 use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::decision::facts::{
+    displaced_leaked_site, displaced_released_site,
+};
 
 /// The name a hoisted element value carries. Only an id-derived tag: locals are
 /// addressed by id, the name exists for a diagnostic or a dump.
@@ -63,6 +69,7 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
+        let store_site = DisplacedStore::of(store);
         let HirExprKind::Assign(assign) = &mut store.kind else {
             return;
         };
@@ -78,12 +85,6 @@ impl Walker<'_> {
             return;
         };
 
-        // A computed index is read twice like a named one, as long as reading
-        // it is arithmetic over names and literals and nothing else.
-        let index_reads_twice = re_evaluable(idx) || idx.is_pure_arith_leaf();
-        if !self.element_place_owned(receiver) || !re_evaluable(receiver) || !index_reads_twice {
-            return;
-        }
         let value_ty = assign.value.ty.clone();
 
         // The cleanup follows the **slot's declared element type** where the
@@ -91,7 +92,9 @@ impl Walker<'_> {
         // A `dyn Trait[]` needs the array's own dispatch; a `Shared<U>[]` slot
         // owes a decrement, which is the balance of the count its store took.
         // The stored value's type is the fallback when the receiver spells no
-        // element.
+        // element. The evidence granted here names the shape only: the reclaim
+        // proof below is what licenses the release, for an inner buffer as for
+        // an object.
         let slot_ty = slot_element_type(&receiver.ty)
             .cloned()
             .unwrap_or_else(|| value_ty.clone());
@@ -100,12 +103,15 @@ impl Walker<'_> {
             None => ArrayElementCleanup::classify_with_facts(
                 &slot_ty,
                 ElementClassFacts {
-                    has_dtor: |class| self.destructors.contains(&class),
-                    is_trait: |id| self.trait_ids.contains(&id),
+                    has_dtor: |class| self.tables.destructors.contains(&class),
+                    is_trait: |id| self.tables.trait_ids.contains(&id),
                     is_heap_class: |id| self.is_heap_class(id),
-                    is_struct_value: |id| self.struct_values.contains(&id),
+                    is_struct_value: |id| self.tables.struct_values.contains(&id),
                 },
-                ElementOwnership::owns_objects(),
+                ElementOwnership {
+                    buffers: SlotOwnership::Owned,
+                    ..ElementOwnership::owns_objects()
+                },
             ),
         };
         if !matches!(
@@ -115,9 +121,22 @@ impl Walker<'_> {
                 | ArrayElementCleanup::RefcountDec(..)
                 | ArrayElementCleanup::WeakDec
                 | ArrayElementCleanup::ValueDtor(_)
+                | ArrayElementCleanup::FreeBuffer
         ) {
-            return;
+            // The per-slot walk has no release for this element kind.
+            return self.leave_displaced_element(store_site, LeakReason::DisplacedOwnerUnproven);
         }
+
+        // A computed index is read twice like a named one, as long as reading
+        // it is arithmetic over names and literals and nothing else.
+        let index_reads_twice = re_evaluable(idx) || idx.is_pure_arith_leaf();
+        if !self.element_place_owned(receiver) {
+            return self.leave_displaced_element(store_site, LeakReason::DisplacedValueShared);
+        }
+        if !re_evaluable(receiver) || !index_reads_twice {
+            return self.leave_displaced_element(store_site, LeakReason::DisplacedStoreUnplaced);
+        }
+        self.file_displaced_store(store_site, &displaced_released_site());
 
         // The value first — see the module docs.
         let local = self
@@ -168,14 +187,17 @@ impl Walker<'_> {
     fn slot_trait_id(&self, receiver: &HirExpr) -> Option<TypeId> {
         slot_element_type(&receiver.ty)
             .and_then(HirType::peel_class_id)
-            .filter(|id| self.trait_ids.contains(id))
+            .filter(|id| self.tables.trait_ids.contains(id))
     }
 
     /// `true` when the reclaim proof cleared the array place `receiver` names.
     fn element_place_owned(&self, receiver: &HirExpr) -> bool {
         match &receiver.peel_transparent().kind {
             HirExprKind::Local(id) => self.element_reclaim_locals.owns(*id),
-            HirExprKind::Field(field) => self.element_fields.owns_field(field.origin, field.index),
+            HirExprKind::Field(field) => self
+                .tables
+                .element_fields
+                .owns_field(field.origin, field.index),
             _ => false,
         }
     }
@@ -203,5 +225,13 @@ fn re_evaluable(expr: &HirExpr) -> bool {
         | HirExprKind::Param(_)
         | HirExprKind::Local(_) => true,
         _ => false,
+    }
+}
+
+impl Walker<'_> {
+    /// A store whose displaced element this walk cannot release: the value it
+    /// overwrites is declared leaked, for `reason`.
+    fn leave_displaced_element(&mut self, store: DisplacedStore, reason: LeakReason) {
+        self.file_displaced_store(store, &displaced_leaked_site(reason));
     }
 }

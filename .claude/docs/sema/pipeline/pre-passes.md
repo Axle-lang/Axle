@@ -8,11 +8,11 @@ later pass can rely on everything an earlier one settled.
 
 ```text
 AST ─► preregister_ids ─► preregister_signatures ─► preregister_field_layouts
-    ─► preregister_method_tables ─► check_inheritance ─► lower_declarations ─► HIR bodies
-       (ids)               (signatures)            (field.index)          (E0032)   (bodies)
+    ─► preregister_method_tables ─► check_inheritance ─► preregister_inheritance
+    ─► lower_declarations ─► HIR bodies
 ```
 
-## The 6 passes
+## The 7 passes
 
 | Pass | Role |
 |---|---|
@@ -21,13 +21,14 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | [`preregister_field_layouts`](#preregister_field_layouts) | Compute the flattened, base-first field layout of every class body. |
 | [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
 | `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032); a chain that exhausts the depth bound is refused as too deep rather than called a cycle. The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
+| [`preregister_inheritance`](#preregister_inheritance) | Resolve every class's and exception's `: Base, Trait` clause onto its reserved slot, once. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
 **A refused declaration is skipped by every later pass.** When pass 1 refuses a
 declaration because the library already holds its name (`E0003`), the name still
 resolves — to the library's class. Each pass that walks the declarations
 (`preregister_signatures`, `preregister_field_layouts`, `preregister_method_tables`,
-`check_inheritance`, and the fid join `class_method_fids`) therefore asks
+`check_inheritance`, `preregister_inheritance`, and the fid join `class_method_fids`) therefore asks
 `IdTable::declared_type`, which answers `None` for a refused name, instead of
 `lookup_type`. A pass that resolved the bare name would install the refused
 class's constructor and method table on the library class, and the library's own
@@ -79,6 +80,22 @@ methods would read as missing in cascade after the one error that mattered.
   resolved, the method denied beside it. It would strike a static body, an
   instance body and a free function alike, on a static callee or an instance
   one.
+
+### `preregister_inheritance`
+
+- Resolves the `: Base, Trait` clause of every user `class` and `exception`
+  and writes `base` and `traits` onto the reserved slot
+  (`HirProgram::set_reserved_inheritance`). It also records each trait edge's
+  type arguments, which the trait-application half of assignability reads.
+- The subtype relation reads those two fields straight off the type table
+  (`class_implements`, the base chain), while bodies are lowered. Without this
+  pass a class is a reservation with no base and no traits until pass 3
+  reaches it, so a body written above it refuses `Shared<Sum>` for
+  `Shared<Kern>`, a `Sum` for a `Kern`, or a `Der` for a `Base`, with `E0001`.
+- The clause is resolved **once**: the result waits in
+  `SignatureTable::inheritance`, and the declaration's own lowering takes it
+  (`class_inherit::inheritance_of`). A second resolution would report the
+  clause's diagnostics twice and record its trait edges twice.
 
 ## A `class` and an `exception` are two declarations, one body grammar
 
@@ -262,6 +279,7 @@ See [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)
 - `crates/2-sema/axle_sema/src/hir_builder/passes/method_tables.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/type_def/class_methods.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_check.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_clause.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/xcrate.rs`

@@ -21,12 +21,11 @@ use std::collections::HashSet;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    naming, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirTraitMethod, LocalId,
-    ParamId,
+    naming, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirTraitMethod, ParamId,
+    RootBinding,
 };
 
 use axle_hir_facts::place::result_sources::ResultSources;
-use axle_hir_facts::place::root::{root_binding_of_lvalue, RootBinding};
 use axle_hir_facts::place::storage_names::{StorageName, StorageNames};
 
 use crate::error::SemanticError;
@@ -119,12 +118,12 @@ impl MutationTracker<'_> {
     fn mark(&mut self, root: RootBinding) {
         match root {
             RootBinding::Param(id) => {
-                self.mutated.insert(ParamId::new(id));
+                self.mutated.insert(id);
             }
             RootBinding::Local(id) => {
                 for param in &self.guarded {
                     let is_param = |name| name == StorageName::Param(*param);
-                    if self.names.local_reaches(LocalId::new(id), is_param) {
+                    if self.names.local_reaches(id, is_param) {
                         self.mutated.insert(*param);
                     }
                 }
@@ -147,7 +146,7 @@ impl MutationTracker<'_> {
 impl HirVisit for MutationTracker<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let Some(lv) = expr.lvalue_write_target() {
-            if let Some(root) = root_binding_of_lvalue(lv) {
+            if let Some(root) = lv.root_binding() {
                 self.mark(root);
             }
         }

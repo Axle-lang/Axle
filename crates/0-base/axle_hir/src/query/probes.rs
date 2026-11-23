@@ -130,7 +130,7 @@ mod tests {
                 elem: HirType::I64,
                 count: Box::new(count),
                 strategy: HirAllocStrategy::default(),
-                runtime_check: Default::default(),
+                count_proof: Box::default(),
                 data_init: Default::default(),
                 supersedes: None,
                 confinement,

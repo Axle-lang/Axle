@@ -52,7 +52,8 @@ for the range, from the stamp. The pass runs in two steps per function:
 1. `index_signedness/nonneg.rs::compute_nonneg_locals` collects the set of locals known
    to be non-negative. The set holds a literal initialised to a non-negative value, a
    `for-of` induction over a non-negative range, and a local with no later mutating
-   write. **Unverified:** the `for-in over 0..len` case named in the source comments.
+   write. The `for-of` seed requires a literal `lo` that is itself `>= 0`; a range
+   whose `lo` is not a literal seeds nothing.
 2. `index_signedness/stamp.rs::stamp_block` walks the body and writes the variant on
    each index and range node. The walk uses the canonical `HirVisitMut`, so it reaches
    write-path index targets too. `arr[i] = …` gets the same stamp as a read `arr[i]`.
@@ -67,6 +68,12 @@ unsigned predicate. Otherwise it is `MixedSigned`.
 
 The set is never mirrored onto `HirLocal` or into codegen's `EmitState`. The only
 durable output is the per-node variant that codegen reads.
+
+**The set is a seed, not the witness.** `HirFunction::nonneg_locals` serves the
+introspection tools. Every analysis that asks whether a local is `>= 0` calls
+`relational::proven_nonneg_locals`, which unions these literal seeds with the
+relational proof; none reads the stamped set (see
+[`relational/invariants.md`](../relational/invariants.md)).
 
 ### Guards
 
@@ -216,4 +223,4 @@ return summary is derived again only when a summary of a function it calls moved
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `for-in` over `0..len` as a non-negative induction | **Unverified:** the source comments name it; the seeding rule is only pinned for a `for-of` over a literal `lo`, and a non-literal `lo` is a test that does not seed | `hir_analyses::arithmetic::index_signedness::nonneg::compute_nonneg_locals` |
+| A `for-of` induction over a range whose `lo` is not a literal | Not seeded here: a missed seed is conservative. The relational proof can still prove the local `>= 0` | `hir_analyses::arithmetic::index_signedness::nonneg::compute_nonneg_locals`; `relational::proven_nonneg_locals` |

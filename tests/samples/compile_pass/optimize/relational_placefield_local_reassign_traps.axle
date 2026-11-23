@@ -5,8 +5,8 @@
 // `count <= data.length` onto `v`'s place-rooted terms, which alone would
 // let the compiler elide the `v.data[i]` bounds check in the loop below.
 // But `v.count` is then reassigned to an out-of-range value: the seeded
-// relation no longer describes `v`, so `extract::lvalue_binding` must kill
-// the place-rooted `PlaceField(v, count)` term and the elision must be
+// relation no longer describes `v`, so `extract::lvalue_overwrite` must kill
+// (through `Cfg::kill_keys`) the place-rooted `PlaceField(v, count)` term and the elision must be
 // dropped. The runtime guard catches the out-of-bounds read and traps
 // (`axle_panic_oob`, exit 1) rather than reading past the buffer — the
 // soundness contract this sample locks. Without the kill, the stale

@@ -120,6 +120,7 @@ impl ClassDerivation<'_> {
     pub(super) fn helper_preconditions(&self, verified: &[InvEdge]) -> HelperPreconditions {
         let positivity_fields = positive_fields(verified);
         let grow = GrowScope {
+            program: self.scope.program,
             positivity_fields: &positivity_fields,
             fns: self.fns,
             class: self.class,

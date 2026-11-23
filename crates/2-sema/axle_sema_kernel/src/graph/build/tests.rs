@@ -39,7 +39,7 @@ fn test_step_leaf_chains_each_node_to_the_one_before_it() {
     let f = Frontier::entry();
     let f = leaf(&mut b, &f, "a");
     let f = leaf(&mut b, &f, "b");
-    b.record_exits(&f);
+    assert_eq!(b.record_exits(&f), ExitRecording::Recorded);
     let g = b.finish();
     assert_eq!(g.nodes(), &["a", "b"]);
     assert_eq!(g.preds(), &[Vec::<usize>::new(), vec![0]]);
@@ -76,7 +76,7 @@ fn test_a_break_reaches_the_join_without_passing_the_guard_false_node() {
     let after = b
         .close_loop_with(opening.handle, &Frontier::dead())
         .expect("the depth is unchanged");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
 
     let body_id = 4;
@@ -103,7 +103,7 @@ fn test_close_loop_wires_the_latch_so_the_header_is_a_widening_point() {
     let after = b
         .close_loop_with(opening.handle, &body)
         .expect("the depth is unchanged");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
 
     let header = 0;
@@ -133,7 +133,7 @@ fn test_the_latch_leaves_from_the_frontier_close_loop_is_handed() {
     let after = b
         .close_loop_with(opening.handle, &update)
         .expect("the depth is unchanged");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
 
     let (init_id, header, body_id, update_id) = (0, 1, 5, 6);
@@ -176,7 +176,7 @@ fn test_the_latch_reaches_the_header_from_every_node_of_a_multi_node_tail() {
     let after = b
         .close_loop_with(opening.handle, &tail)
         .expect("the depth is unchanged");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
 
     let (header, then_id, else_id) = (0, 5, 6);
@@ -202,7 +202,7 @@ fn test_driving_the_same_shape_twice_yields_an_identical_graph() {
         let after = b
             .close_loop_with(opening.handle, &body)
             .expect("the depth is unchanged");
-        b.record_exits(&after);
+        assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
         b.finish()
     };
     let (first, second) = (build(), build());
@@ -228,7 +228,7 @@ fn test_widen_at_marks_the_headers_the_structural_edge_test_cannot_separate() {
     let after = b
         .close_loop_with(opening.handle, &Frontier::dead())
         .expect("the depth is unchanged");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
 
     let join = 2;
@@ -266,7 +266,7 @@ fn test_continue_targets_the_innermost_loop_and_the_stack_unwinds() {
     let after_outer = b
         .close_loop_with(outer.handle, &after_inner)
         .expect("the depth matches");
-    b.record_exits(&after_outer);
+    assert_eq!(b.record_exits(&after_outer), ExitRecording::Recorded);
     let g = b.finish();
 
     let deep_id = 8;
@@ -383,7 +383,7 @@ fn test_close_branch_joins_only_the_arms_that_fall_through() {
     let after = b
         .close_branch(&[then_tail, else_tail], "join")
         .expect("one arm falls through");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
     assert_eq!(g.nodes(), &["cond", "return", "s", "join"]);
     assert_eq!(g.preds()[3], vec![2], "only the falling-through arm joins");
@@ -422,7 +422,7 @@ fn test_inline_branch_joins_both_assumption_nodes() {
         .frontier();
     assert_eq!(after.nodes(), &[1, 2]);
     let tail = leaf(&mut b, &after, "merge");
-    b.record_exits(&tail);
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let g = b.finish();
     assert_eq!(g.preds()[3], vec![1, 2]);
 }
@@ -465,7 +465,7 @@ fn test_the_raw_exit_recorder_accepts_an_id_the_driver_cannot_produce() {
 
     let mut b = B::new();
     let f = leaf(&mut b, &Frontier::entry(), "only");
-    b.record_exits(&f);
+    assert_eq!(b.record_exits(&f), ExitRecording::Recorded);
     let g = b.finish();
     let count = g.node_count();
     assert!(
@@ -499,7 +499,7 @@ fn nested(depth: usize, with_break: bool) -> BuiltCfg<&'static str> {
     while let Some(h) = handles.pop() {
         frontier = b.close_loop_with(h, &frontier).expect("depths match");
     }
-    b.record_exits(&frontier);
+    assert_eq!(b.record_exits(&frontier), ExitRecording::Recorded);
     b.finish()
 }
 
@@ -638,7 +638,7 @@ fn test_a_header_opened_at_the_entry_stays_a_seed_after_its_latch_is_wired() {
     let after = b
         .close_loop_with(opening.handle, &body)
         .expect("depth matches");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
     assert!(
         g.preds()[0].contains(&4),
@@ -726,7 +726,7 @@ fn test_a_break_from_a_two_node_frontier_edges_every_node_to_the_join() {
     let after = b
         .close_loop_with(opening.handle, &Frontier::dead())
         .expect("depth matches");
-    b.record_exits(&after);
+    assert_eq!(b.record_exits(&after), ExitRecording::Recorded);
     let g = b.finish();
 
     let (then_id, else_id, exit_join) = (5, 6, 2);
@@ -739,4 +739,53 @@ fn test_a_break_from_a_two_node_frontier_edges_every_node_to_the_join() {
         g.preds()[exit_join].contains(&else_id),
         "the else-arm breaks"
     );
+}
+
+/// Reddens if the frame is popped before the latch is validated: the refused
+/// close would leave the depth one lower than the handle recorded.
+#[test]
+fn test_close_loop_with_a_tail_naming_no_node_is_refused_and_keeps_the_frame() {
+    let mut b = B::new();
+    let opening = b.open_loop(&Frontier::entry(), while_plan()).expect("live");
+    let depth_before = b.loop_depth();
+    assert!(b
+        .close_loop_with(opening.handle, &Frontier::at(99))
+        .is_err());
+    assert_eq!(b.loop_depth(), depth_before, "the refusal changed nothing");
+}
+
+/// Reddens if a union drops the entry arrival: the join would not be a seed and
+/// a must-analysis would lose the facts that hold on entry.
+#[test]
+fn test_a_join_of_the_entry_and_a_node_is_seeded() {
+    let mut b = B::new();
+    let node = leaf(&mut b, &Frontier::entry(), "a");
+    let tails = [Frontier::entry(), node];
+    let join = b.close_branch(&tails, "join").expect("live");
+    let g = b.finish();
+    let joined = *join.nodes().first().expect("the join was minted");
+    assert!(g.seeds().contains(&joined), "entry facts reach the join");
+}
+
+/// Reddens if an out-of-range tail is forwarded into the exit list.
+#[test]
+fn test_record_exits_naming_no_node_is_refused_and_leaves_exits_in_range() {
+    let mut b = B::new();
+    let tail = leaf(&mut b, &Frontier::entry(), "a");
+    assert!(b.record_exits(&Frontier::at(99)).is_refused());
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
+    let g = b.finish();
+    assert!(g.exits().iter().all(|&e| e < g.node_count()));
+    assert_eq!(g.exits(), &[0]);
+}
+
+/// Reddens if the tail door answers `Recorded` for a tail naming no node, or
+/// records nothing for one that does.
+#[test]
+fn test_record_exits_answers_with_the_refusal_as_a_value() {
+    let mut b = B::new();
+    let tail = leaf(&mut b, &Frontier::entry(), "a");
+    assert_eq!(b.record_exits(&Frontier::at(99)), ExitRecording::Refused);
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
+    assert_eq!(b.finish().exits(), &[0]);
 }

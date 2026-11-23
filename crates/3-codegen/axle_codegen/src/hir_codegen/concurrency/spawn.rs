@@ -11,15 +11,16 @@
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
 use axle_hir::{
-    ArgHandover, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, HirType,
-    SpawnResult, TypeId,
+    AbandonedBlockRelease, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
+    HirType, SpawnResult, TypeId,
 };
 
 use axle_codegen_kernel::ir::{Function, Value};
-use axle_codegen_kernel::types::{Repr, StructRepr};
+use axle_codegen_kernel::types::StructRepr;
 
 use super::args_block::ArgsBlock;
-use super::handover::{self, HandedArg};
+use super::args_plan::SpawnArgsPlan;
+use super::handover;
 use super::refused_launch::LaunchReclaims;
 use super::spawn_door::{self as door, DoorRelease};
 use super::thunk_cache::WalkedRelease;
@@ -61,50 +62,9 @@ pub(super) struct ConstructorLaunch<'ctx> {
     pub(super) struct_ty: StructRepr<'ctx>,
     /// Stamped as the RTTI tag without re-resolving it from the constructor.
     pub(super) class_id: TypeId,
-}
-
-/// Layout plan for a spawn site. `arg_exprs` points at the original
-/// HIR args; `arg_llvm_tys` mirrors their LLVM lowered types for
-/// both the struct construction at the spawn site and the GEP-based
-/// unpacking inside the thunk; `handover` is each argument's stamped
-/// handover, read on both sides.
-pub(super) struct SpawnArgsPlan<'a, 'ctx> {
-    pub(super) arg_exprs: &'a [HirExpr],
-    pub(super) arg_llvm_tys: Vec<Repr<'ctx>>,
-    pub(super) handover: Vec<&'a ArgHandover>,
-}
-
-impl<'a, 'ctx> SpawnArgsPlan<'a, 'ctx> {
-    /// The plan for `arg_exprs`, the arguments `spawn` packs.
-    fn of(
-        cg: &ProgramCodegen<'ctx, '_>,
-        spawn: &'a HirSpawn,
-        arg_exprs: &'a [HirExpr],
-    ) -> Result<Self, CodegenError> {
-        Ok(Self {
-            arg_exprs,
-            arg_llvm_tys: lower_arg_types(cg, arg_exprs)?,
-            handover: (0..arg_exprs.len())
-                .map(|index| spawn.arg_handover(index))
-                .collect(),
-        })
-    }
-
-    /// Each argument with its handover, paired with the value it has on the
-    /// side asking: the frame's evaluated argument, or the worker's unpacked one.
-    pub(super) fn handed<'p>(&'p self, values: &[Value<'ctx>]) -> Vec<HandedArg<'p, 'ctx>> {
-        self.handover
-            .iter()
-            .zip(values)
-            .zip(self.arg_exprs.iter().zip(&self.arg_llvm_tys))
-            .map(|((handover, value), (expr, repr))| HandedArg {
-                handover,
-                value: *value,
-                ty: &expr.ty,
-                repr: *repr,
-            })
-            .collect()
-    }
+    /// What the raised edge releases of the object, from the site's own unwind
+    /// edge (`hir_analyses::abandoned_release`).
+    pub(super) abandoned: AbandonedBlockRelease,
 }
 
 /// Lower one spawn node: evaluate its arguments in the caller, raise what the
@@ -155,7 +115,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 
     // Evaluate arguments at the spawn site (not inside the thunk) so
     // they observe the caller's stack frame and local values.
-    let evaluated_args = lower_spawn_args(cg, args_plan.arg_exprs)?;
+    let evaluated_args = args_plan.evaluate(cg)?;
     handover::raise_co_owned(cg, &args_plan.handed(&evaluated_args))?;
 
     // Pack into a heap struct (or use null when no args).
@@ -241,6 +201,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     ctor_fid,
                     struct_ty: cg.resolve_struct_type(alloc.ty)?,
                     class_id: alloc.ty,
+                    abandoned: alloc.unwind.replay().abandoned,
                 }),
                 target_ty: &inner.ty,
                 args: SpawnArgsPlan::of(cg, spawn, &alloc.args)?,
@@ -371,32 +332,6 @@ fn resolve_callee<'ctx, 'hir>(
     }
 }
 
-/// The LLVM type each argument lowers to, for the args struct's layout.
-pub(super) fn lower_arg_types<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<Vec<Repr<'ctx>>, CodegenError> {
-    let mut out = Vec::with_capacity(args.len());
-    for a in args {
-        out.push(cg.mcg.type_mapper.map(&a.ty)?);
-    }
-    Ok(out)
-}
-
-/// Eagerly evaluate each argument expression. Values are produced
-/// in the caller's context and packed into the heap struct before
-/// the thread is spawned.
-pub(super) fn lower_spawn_args<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<Vec<Value<'ctx>>, CodegenError> {
-    let mut out = Vec::with_capacity(args.len());
-    for a in args {
-        out.push(cg.lower_expr(a)?);
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
@@ -408,6 +343,7 @@ mod tests {
 
     use axle_codegen_kernel::calls::FnParams;
     use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::Repr;
 
     use super::*;
     use crate::hir_codegen::CodegenOptions;
@@ -464,6 +400,7 @@ mod tests {
             arg_exprs: &exprs,
             arg_llvm_tys: vec![i32_repr, ptr_repr],
             handover: vec![&lent, &abandoned],
+            roots: Vec::new(),
         };
         let scalar: Value = cg
             .ir()

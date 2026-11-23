@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A payload built into a named local and then stored into an enum field is
+// moved there: the local is the payload's only name, so the field is its sole
+// holder and the destructor releases the object and the array, as it does for a
+// payload built in place (`Slot::Full(new Node(1))`).
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+enum Data { None, Ints(i32[]) }
+
+class Holder {
+    pub slot : Slot;
+    pub data : Data;
+    constructor(n : i32) {
+        let node : Node = new Node(n);
+        self.slot = Slot::Full(node);
+        let xs : i32[] = [1, 2, n, 4];
+        self.data = Data::Ints(xs);
+    }
+}
+
+fn make(n : i32) : Holder {
+    let h : Holder = new Holder(n);
+    return h;
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 3) {
+        let h : Holder = make(i);
+        let a : i32 = match h.slot { Slot::Full(n) => n.v, Slot::Empty => 100 };
+        let b : i32 = match h.data { Data::Ints(xs) => xs[2], Data::None => 100 };
+        total = total + a + b;
+        i = i + 1;
+    }
+    return total - 6;
+}

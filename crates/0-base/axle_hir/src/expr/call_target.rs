@@ -9,10 +9,14 @@
 
 use std::sync::OnceLock;
 
+use axle_common::word_access::WordGuard;
+
 use super::vector_op::VectorOp;
 use super::vector_shape::VectorShape;
 use super::{signedness, AccessBytes, HirExpr, HirExprKind};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
+use crate::stamp::Stamped;
+use crate::tables::builtins::word_intrinsic;
 
 /// Which callable a `Call` resolves to.
 ///
@@ -135,6 +139,21 @@ impl HirCallTarget {
         string_clone_builtin() == Some(*id)
     }
 
+    /// `true` when this call is a word-access builtin whose table row keeps its
+    /// bounds guard.
+    pub fn is_checked_word_access(&self) -> bool {
+        let HirCallTarget::Builtin(id) = self else {
+            return false;
+        };
+        word_intrinsic(*id).is_some_and(|word| word.access.guard == WordGuard::Checked)
+    }
+
+    /// `true` when this call is `__string_byte_len(..)`, the header read behind
+    /// `string.byteLength`: it touches no state a caller could see change.
+    pub fn is_string_byte_length(&self) -> bool {
+        matches!(self, HirCallTarget::Builtin(id) if string_byte_len_builtin() == Some(*id))
+    }
+
     /// A short, stable name for this target — what a tool prints when it has
     /// to say *which call* a value was handed to.
     ///
@@ -171,6 +190,13 @@ fn string_clone_builtin() -> Option<BuiltinId> {
         .get_or_init(|| crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE))
 }
 
+/// The id of `__string_byte_len`, resolved once for the same reason.
+fn string_byte_len_builtin() -> Option<BuiltinId> {
+    static STRING_BYTE_LEN_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
+    *STRING_BYTE_LEN_ID
+        .get_or_init(|| crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN))
+}
+
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirLValue {
@@ -194,9 +220,10 @@ pub enum HirLValue {
         /// idx expression at the write site.
         idx_signedness: signedness::IndexSignedness,
         /// Mirrors [`super::HirIndexExpr::check`] — the bounds-guard
-        /// policy for the write site, stamped by
-        /// `bounds::check_index_access` at lowering.
-        check: signedness::BoundsCheckPolicy,
+        /// policy for the write site and the system that concluded it,
+        /// written through [`HirLValue::set_index_check`] alone and put back
+        /// through [`HirLValue::withdraw_index_symbolic_length_proof`] alone.
+        check: Stamped<signedness::BoundsCheckPolicy>,
         /// Mirrors [`super::HirIndexExpr::len_source`] — where this receiver's
         /// element count comes from, stamped at the same point and for the
         /// same reason.
@@ -490,6 +517,17 @@ mod tests {
         assert!(HirCallTarget::Function(FunctionId::new(0))
             .indirect_callee()
             .is_none());
+    }
+
+    #[test]
+    fn test_is_string_byte_length_only_the_length_builtin_answers_true() {
+        let length_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN)
+            .expect("the byte-length builtin is registered");
+        let clone_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+            .expect("the clone builtin is registered");
+        assert!(HirCallTarget::Builtin(length_id).is_string_byte_length());
+        assert!(!HirCallTarget::Builtin(clone_id).is_string_byte_length());
+        assert!(!HirCallTarget::Function(FunctionId::new(0)).is_string_byte_length());
     }
 
     #[test]

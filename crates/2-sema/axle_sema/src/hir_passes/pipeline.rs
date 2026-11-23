@@ -226,6 +226,7 @@ impl PipelineConfig {
                 .simd_capabilities
                 .unwrap_or_else(SimdCapabilities::baseline),
             lets: self.lets,
+            faults: Vec::new(),
         }
     }
 

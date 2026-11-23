@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // The third container on the same rule, and the reason it needs its own half is
 // the **stamp**, not the stores. The acquisition is decided at the call site from
 // `ContainerMove::Consumes`, and that stamp is placed per instantiated mutator:

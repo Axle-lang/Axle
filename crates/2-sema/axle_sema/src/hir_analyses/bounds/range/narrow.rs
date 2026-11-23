@@ -83,6 +83,11 @@ pub(super) fn condition_is_write_free(cond: &HirExpr) -> bool {
 /// Intersect `env[v]` with the constraint `v <op> bound`. A comparison
 /// against a range `bound = [blo, bhi]` yields the soundest one-sided bound
 /// (`v < bound` ⇒ `v <= bhi-1`, `v > bound` ⇒ `v >= blo+1`, …).
+///
+/// The held value is first met with the local's type window: after a loop's
+/// join it can be wider than the type, and `n > 1` alone would leave
+/// `[2, +∞)`, which `env_set` cannot store inside the width and records as ⊤.
+/// Within the window the same guard leaves `[2, MAX]`.
 fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Interval) {
     let Interval::Range { lo: blo, hi: bhi } = bound else {
         return;
@@ -96,8 +101,12 @@ fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Int
         // `!=` cannot tighten a contiguous interval.
         CmpOp::NotEq => return,
     };
-    let refined = env_get(env, ctx, v).meet(constraint);
-    env_set(env, ctx, v, refined);
+    let held = env_get(env, ctx, v);
+    let within_type = match ctx.local_range(v) {
+        Some(window) => held.meet(window),
+        None => held,
+    };
+    env_set(env, ctx, v, within_type.meet(constraint));
 }
 
 /// Flip a comparison when the tracked local is the right operand
@@ -528,7 +537,7 @@ mod tests {
     impl HirVisit for IndexReads {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Index(i) = &expr.kind {
-                self.0.push(i.check);
+                self.0.push(i.check.value);
             }
             walk_hir_expr(self, expr);
         }

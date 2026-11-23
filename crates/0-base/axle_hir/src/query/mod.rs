@@ -7,12 +7,20 @@
 //! Distinct from [`crate::build`] (which constructs HIR).
 
 pub mod array_fill;
+pub mod binders;
 pub mod borrowed_return;
+pub mod call_result;
 pub mod control_flow;
+pub mod emitted_bodies;
 pub mod exception_coverage;
+pub mod field_chain;
+pub mod field_slot_writes;
+pub mod guard_sites;
+pub mod indexed_accesses;
 pub mod indices;
 pub mod local_collect;
 pub mod local_mentions;
+pub mod memory_effects;
 pub mod place_peel;
 pub mod probes;
 pub mod return_sites;
@@ -20,7 +28,7 @@ pub mod span_index;
 pub mod trip_count;
 pub mod type_relations;
 
-pub use local_collect::{
-    collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
-    value_escapes_block, BindingWrites,
-};
+pub use call_result::CallResult;
+pub use field_slot_writes::FieldSlotWrites;
+pub use local_collect::{record_binding_write, value_escapes_block, BindingReads, BindingWrites};
+pub use memory_effects::MemoryEffects;

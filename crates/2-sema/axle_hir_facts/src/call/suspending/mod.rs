@@ -30,7 +30,7 @@ mod seed;
 
 pub use derive::{derive, derive_with_known_parks};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::{FunctionId, HirCallExpr, HirExpr, HirProgram, HirStmt, TypeId};
 
@@ -39,6 +39,7 @@ use crate::call::from_hir::{shares_caller_frame, EdgeSemantics, TraitPolicy};
 use crate::call::resolve::{
     resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target, CtorIndex, DtorIndex,
 };
+use crate::call::trait_rows::TraitRows;
 
 /// Whether a function's own frame reaches a suspension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +104,15 @@ impl SuspendingFrames {
     pub fn frame_reaches_unnameable(&self, program: &HirProgram, fid: FunctionId) -> bool {
         shares_caller_frame(program, EdgeSemantics::CallerFrameOnly, fid)
             && self.unnameable.contains(&fid)
+    }
+
+    /// Whether a call to `fid` may let another task run before it returns: its
+    /// own frame reaches a suspension, or a call this program cannot name.
+    /// The question a fact proven before the call asks of it, since another
+    /// task may store while this one is parked.
+    pub fn lets_another_task_run(&self, program: &HirProgram, fid: FunctionId) -> bool {
+        self.frame_suspension(fid) == FrameSuspension::Suspends
+            || self.frame_reaches_unnameable(program, fid)
     }
 
     /// What reaching `call` from an `async fn` body's own frame lands on.
@@ -236,12 +246,8 @@ impl SuspendingFrames {
 
 /// Every body slot `method_index` of `trait_id` can enter, one per implementor
 /// row — the closed set codegen's `switch` dispatches over.
-fn slot_bodies(
-    rows: &HashMap<TypeId, Vec<Vec<FunctionId>>>,
-    trait_id: TypeId,
-    method_index: u32,
-) -> SiteBodies {
-    rows.get(&trait_id).map_or(SiteBodies::NoBody, |bodies| {
+fn slot_bodies(rows: &TraitRows, trait_id: TypeId, method_index: u32) -> SiteBodies {
+    rows.rows_of(trait_id).map_or(SiteBodies::NoBody, |bodies| {
         SiteBodies::Bodies(
             bodies
                 .iter()

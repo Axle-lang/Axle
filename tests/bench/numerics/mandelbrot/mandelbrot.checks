@@ -1,0 +1,25 @@
+# bounds checks — 1 kept (1 in loops), 0 other guards, 8 proven, 0 waived
+## kept
+[loop 1] main mandelbrot.axle:74 store hist[iters[idx]] = hist[iters[idx]] + 1
+    length constant 51; index sign unknown
+    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 51
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 51)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
+## proven
+[loop 2] main mandelbrot.axle:48 store iters[y * 3600 + x] = n
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main mandelbrot.axle:55 read iters[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main mandelbrot.axle:65 read iters[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main mandelbrot.axle:74 read iters[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main mandelbrot.axle:78 read hist[i]
+    Elided by Lowering (StaticRangeBelowLength)
+[loop 0] main mandelbrot.axle:88 read iters[0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main mandelbrot.axle:89 read iters[2000 * 3600 + 1500]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main mandelbrot.axle:90 read iters[3500 * 3600 + 3500]
+    Elided by Range (StaticRangeBelowLength)

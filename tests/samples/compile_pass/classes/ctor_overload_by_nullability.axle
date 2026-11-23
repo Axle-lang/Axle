@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// Two constructors told apart only by the null layer of the parameter. An
+// argument that may be null fits `(Point | null)` and not `(Point)`, so the call
+// resolves to the second — the same reading a method overload gets.
+class Point {
+    pub x : i32;
+    constructor(x : i32) { self.x = x; }
+}
+class Holder {
+    pub kind : i32;
+    constructor(a : Point) { self.kind = 1; }
+    constructor(a : Point | null) { self.kind = 2; }
+}
+fn main() : i32 {
+    let maybe : Point | null = null;
+    if (new Holder(maybe).kind != 2) { return 1; }
+    return 0;
+}

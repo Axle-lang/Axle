@@ -99,8 +99,16 @@ When the constructor may throw, `call_ctor` runs
 `exceptions::emit_polled_unwind_check`
 (`hir_codegen/exceptions/post_call_check.rs`) with the allocation expression's
 own unwind edge. The owned locals live at `new C(…)` are then released if the
-constructor throws. A constructor cannot carry the failure in its return value,
-so the check reads the runtime slot instead. See
+constructor throws, and a heap or shared site also releases the block it obtained
+before the call (`emit_polled_unwind_check_abandoning`). `lower_alloc` reads which
+release from the edge, `UnwindReplay::abandoned`, which `hir_analyses::abandoned_release`
+stamps from the tier and the constructor's `HirFunction::unwind_owner`, and hands
+down an `AbandonedBlock` only when it names one (`AbandonedBlock::owed`); a constructor
+that parked `self` gets `Withheld` and leaks instead of dangling.
+
+Fields the constructor wrote before raising are released by the constructor's
+own raising paths, not by this edge. A constructor cannot carry the failure in
+its return value, so the check reads the runtime slot instead. See
 [`../exceptions.md`](../exceptions.md), section "Unwind-edge cleanups".
 
 ## Construct-in-place (stack-promoted objects)
@@ -139,4 +147,4 @@ direct `__dtor` call on the slot.
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| The common tail runs zero-init, then the constructor; construct-in-place runs slot, zero-init, tag, constructor | `construct_into` lowers the constructor arguments first, before zero-init or the tag touch the storage, because an argument may read the bytes zero-init clears | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs` (`construct_into`) |
+| The common tail runs zero-init, then the constructor; construct-in-place runs slot, zero-init, tag, constructor | `evaluate_ctor_args` lowers the constructor arguments first, before the block is obtained (so an argument that raises abandons nothing) and so before zero-init or the tag touch the storage, because an argument may read the bytes zero-init clears. A nested `new A(new B())` therefore takes `B`'s block before `A`'s | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs` (`lower_alloc`, `evaluate_ctor_args`) |

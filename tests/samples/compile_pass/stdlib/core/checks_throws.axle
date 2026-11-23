@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // std/checks — throwing paths of the require* preconditions.
 use std::core::checks::requireFalse;
 use std::core::checks::requirePositive;

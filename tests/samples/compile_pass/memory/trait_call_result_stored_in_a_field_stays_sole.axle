@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 33
+// An object a trait call hands back, stored into a field, has one holder.
+//
+// The constructor stores `m.make(v)` into `first` and `second`. Which `make`
+// runs is chosen at run time from a closed set, and every implementer returns
+// a fresh `Item`, so the caller is its only owner and each store is a
+// transfer: `Item` needs no count, and the holder's teardown releases each
+// field once.
+trait Maker {
+    fn make(self, v : i32) : Item;
+}
+
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+class Small : Maker {
+    pub fn make(self, v : i32) : Item { return new Item(v); }
+}
+
+class Large : Maker {
+    pub fn make(self, v : i32) : Item { return new Item(v * 10); }
+}
+
+class Holder {
+    first : Item;
+    second : Item;
+
+    constructor(m : Maker, n : Maker, v : i32) {
+        self.first = m.make(v);
+        self.second = n.make(v);
+    }
+
+    pub fn total(self) : i32 {
+        return self.first.v + self.second.v;
+    }
+}
+
+fn main() : i32 {
+    let s = new Small();
+    let l = new Large();
+    let h = new Holder(s, l, 3);
+    return h.total();
+}

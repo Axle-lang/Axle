@@ -87,8 +87,35 @@ header on the latch.
 
 | Trigger | What it drops |
 |---|---|
-| A write to the binding | `node_kills` — every relation naming that binding |
+| A write to the binding | `node_kills` — every relation naming that binding, and every term rooted at it |
+| A store into field `f`, through **any** receiver | every relation over `f` rooted at a name whose object the store can reach (`self.f`, `p.f`, `p.f.length`), and those names' `ContainerSize` |
+| A store through a pointer, or `&x.f` | every field term and every `ContainerSize` |
 | A **field barrier** | the relations the barrier could rebind |
+
+**A store is told apart by the field it fills, never by the name it is spelled
+through.** The receiver may be the guarded place itself, a local alias of it
+(`let q = b; q.len = 0`), a field path that reaches the same object
+(`h.bag.len = 0`) or a pointer (`*p = 0` after `p = &b.len`). Killing only the
+spelled place leaves `i < b.size()` or `i < b.data.length` standing under the
+other name, which is a stale value or an out-of-bounds read. `ContainerSize`
+falls with the field store because a size accessor returns a field.
+
+**What a store can reach is decided by class, never by name.** A store typed
+against class `O` fills its slot in every object an `O` name may hold, so it
+reaches a name of class `C` when `C` and `O` may be one object
+(`HirProgram::may_be_one_object`): the same type, or two classes one of which
+inherits from the other. A struct or an enum is a value no other type shares;
+a trait-typed name may hold any implementer, so a trait always may. A store
+into a struct element, such as `self.entries[k].value` in a map whose `cap`
+sits at the same index, leaves the map's relations alone. `domain::field_classes`
+holds each function's table of name classes; a name of unknown class reads as
+reachable.
+
+The vocabulary is `domain::terms::Overwrite`, produced by
+`graph::extract::lvalue_overwrite` and read by `KeyMap::kill_keys`. Guarded by
+`crates/6-tools/axle_cli/tests/integration/relational_alias_matrix.rs`, which
+builds one program per spelling at `O0`, `O1` and `O3` and holds the three to
+the same outcome.
 
 A **field barrier** is a construct that could rebind a `self` scalar or a
 buffer's length behind the analysis's back (`graph::field_barrier::contains_field_barrier`).
@@ -100,7 +127,8 @@ as follows:
 | a call that receives `self`, as method receiver or direct argument | yes |
 | a call that receives a **reference-typed** bare binding (a handle or a buffer) | yes, since it may alias a tracked place |
 | a call that receives only a **scalar** binding or **field values** (`self.meta`) | no |
-| a call to a callee whose stamped purity writes nothing and frees nothing | no, whatever it was handed |
+| a call to a callee that **may park** the task (`@wait(parks)`, an `await`, or a call to either, transitively), or whose target names no single body (trait slot, import, explicit constructor) | yes, whatever it was handed |
+| a call to a callee summarised as writing nothing in its caller's memory (`CalleeWrites::Nothing`) that cannot park | no, whatever it was handed |
 | an indirect (closure) call | yes, conservatively |
 | a closure capture, or an escaping `&x` | yes |
 | a launch or suspension | yes |
@@ -110,14 +138,50 @@ The launch and suspension kinds — `Spawn`, `AsyncBlock`, `JoinCreate`, `Await`
 task that can rebind a field the guard still names invalidates the relation just
 as a `self`-receiving call does.
 
+A call to a parking callee is the same hand-off spelled as a call:
+`self.channel.receive()` is handed a field place, which no argument test flags,
+yet the parked frame lets another task rebind `self.data` and `self.len` through a
+`Shared` handle. The question is answered by the suspension fixpoint
+`axle_hir_facts` derives for E0767 (`call::suspending`), lifted once per program
+into `graph::parking_callees::ParkingCallees` and read through
+`WriteFacts::may_park`, ahead of the no-write proof. It errs toward parking: a
+function whose frame reaches a call the program cannot name is in the set, and so
+is every function when the suspension graph cannot be built. Only the elision
+path carries the fact; the invariant-verification and grow-helper scans, which
+pass no `WriteFacts`, do not ask it. A constructor reached through `new T()`
+(not a `Call` node) is not read for parking.
+
 The "no write" exception is what lets a read-only probe loop (such as `get` or
 `containsKey`) keep its `probed < cap` guard across calls that only read.
+
+## What a call does to a container's size
+
+Every call forgets every `ContainerSize`, then re-asserts what the callee's
+**size effect** proves for each container it was handed: an append of `k`
+shifts the size, a non-shrinking call keeps the `x ≤ size` edges, `Unknown`
+keeps nothing. The effect is derived from the callee's body
+(`interproc/size_effect/derive.rs`), and errs towards `Unknown`:
+
+| In the callee | Effect on the tracked container |
+|---|---|
+| `self.len = self.len + k`, `self.len += k` (`k ≥ 0`), `self.len++` | an append of `k` (or 1) |
+| any other store into the size through the tracked binding (`= 0`, `-= k`, `--`) | `Unknown` |
+| a store into the size's field through **another** name (a second parameter, a local alias, a field path) | `Unknown`: it may be the same object |
+| a store through a pointer, `&self.len`, a rebind of the binding | `Unknown` |
+| a call handed the binding | that callee's own effect on the position |
+| a call **not** handed the binding | non-shrinking only if its write summary (`writes_when_called`, or `call::writes::at_call_without_a_body` for a builtin) stores into no field that can reach the size |
+
+The last row is what an alias costs: a callee not handed the container may
+still hold it through another argument or a capture. A store reaches the size
+when it fills the size's index in a class that may be the container's (the
+same rule as the kill above), so a store into an unrelated class does not count
+against it.
+
 
 ## The transfer
 
 `run_dataflow` (`dataflow/flow.rs`) runs the forward must-dataflow to a fixpoint.
-The kernel's `forward_dataflow_widened`, fed one `WidenedSolve` struct, owns the walk, the branch meet and the
-round iteration. `flow.rs` owns the per-node **transfer**, which is the analysis
+The kernel's `forward_dataflow_widened`, fed one `WidenedSolve` struct, owns the walk, the branch meet and the round iteration. `flow.rs` owns the per-node **transfer**, which is the analysis
 policy. The sibling `dataflow/mod.rs` only declares the modules:
 
 | Module | Owns |
@@ -125,6 +189,8 @@ policy. The sibling `dataflow/mod.rs` only declares the modules:
 | `flow.rs` | the transfer, the meet at merges, and the loop-header widening |
 | `units.rs` | which bodies are analysed, and what each may assume at entry (cost decisions) |
 | `nonneg.rs` | the non-negativity fixpoint (the lower bound the upper bound needs) |
+| `guarded_steps.rs` | the counted-loop increments the loop's own header keeps from wrapping, which let `nonneg.rs` keep a counter non-negative across `i += 1` |
+| `call_site_verdicts.rs` | what the solves proved at each call node, folded over every visit: a node keeps a verdict only when every path through it proved it |
 | `merge.rs` | the pinned merge and the in-state read, shared by the solve and its reader |
 | `read_solved.rs` | the single reader of a converged state |
 | `width_stamp.rs` | the width witness, projected onto the narrowing casts it justifies |
@@ -139,7 +205,7 @@ The result is trusted **only on convergence**. A solve that does not converge
 returns no state, and nothing is elided.
 
 The per-node transfer is `Transfer::apply`. `StandingFacts` holds the floors and
-the ceiling of step 6, derived once per solve. The order the code applies:
+the windows of step 6, derived once per solve. The order the code applies:
 
 1. **Snapshot** the grow, shift and container-size edges from the *pre-kill*
    state, to re-assert after the kill.
@@ -151,13 +217,13 @@ the ceiling of step 6, derived once per solve. The order the code applies:
    could not have changed.
 5. Add the **assume** edges. A guard that contradicts the state describes no
    execution, so the node becomes unreached.
-6. Inject the **container-size floor**, its **ceiling** (the width its accessor
-   reports the size at) and the **length floor** (`cs ≥ 0`, `cs ≤ cap`,
-   `len ≥ 0`).
+6. Inject the **container-size floor** and the **length floor** (`cs ≥ 0`,
+   `len ≥ 0`), then every term's **machine window** (`lo ≤ t ≤ hi`, see
+   [Machine windows](#machine-windows)).
 7. **`close_fields`**: close the field subgraph over κ0 to direct edges.
 8. Inject **nonneg** locals as κ0 edges.
-9. **`close_masks`**, then **`close_quotients`**, **`close_products`** and
-   **`close_selections`**, each gated on the state.
+9. **`close_masks`**, then **`close_quotients`**, **`close_products`**,
+   **`close_selections`** and **`close_clamps`**, each gated on the state.
 10. Re-assert the snapshot edges from step 1.
 11. Instantiate the **callee summary** at this call's exits.
 
@@ -165,22 +231,79 @@ Steps 3, 4, 5 and 7 are the load-bearing ones: a missing kill is a false fact, a
 missing reinjection is a lost fact, and a missing close is a relation that the
 sparse merge cannot see.
 
+## Machine windows
+
+Every value of an integer type lies in that type's range, so every term has a
+constant ceiling and floor whatever the program does. The difference domain
+cannot derive them from the relations, and two transfers need them:
+
+- **The self-step shift.** `x = x + c` keeps `x`'s floor only when the sum
+  cannot wrap, and `crates/2-sema/axle_sema_kernel/src/relational/step.rs` proves that from a ceiling of `x`
+  against κ0. `len < cap ≤ data.length` gives one only once `data.length` is
+  bounded.
+- **The product gate.** An index bounded by a container's size escapes overflow
+  only through a constant ceiling (see [the product gate](#the-closure-steps)).
+
+The kernel engine `axle_sema_kernel::relational::TypeWindows` (`crates/2-sema/axle_sema_kernel/src/relational/windows.rs`) holds them, and the flow re-injects them at step 6. Sema supplies only the policy of which term has which window:
+
+| Term | Window | Source |
+|---|---|---|
+| a binding, a field | the integer type of an expression that reads or writes it | the window scan |
+| `Len`, `FieldLen`, `PlaceFieldLen` | `limits::ARRAY_HEADER_KIND` | an expression of array type whose length it is, in the window scan |
+| `ContainerSize` | the accessor's return width, or `STDLIB_CONTAINER_SIZE_MAX` | `size_ceiling`, at the call |
+
+The window scan is `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/graph/cfg/window_scan.rs`,
+a full walk of the body rather than the spine: a term read only behind a
+barrier is typed all the same. A length takes its window from an array-typed
+expression, never from its shape, because a `FieldLen` key can name a scalar
+field. Two notes for one term meet, since each is true.
+
+The windows hold at every node, so a relation they already imply is no class
+invariant: the inference drops it (`TypeWindows::implies`), which keeps the
+candidate set to what a body actually proves.
+
+This is what elides the append store `self.data[self.len] = v`. Its lower half is
+`len ≥ 0`, which the invariant tier re-proves across `self.len = self.len + 1`
+only once the window of `data.length` lets the shift keep the floor. Guarded by
+the IR test `relational_append_store_elides_once_the_length_fits_its_header`.
+
+### A counted step that cannot wrap
+
+A step `i += 1` keeps a counter non-negative only when the header that guards it
+proves `i` below the type's maximum. A `while (i < n)` whose body writes `i` only
+at the step, with `n` compared in `i`'s own width, qualifies: the step runs only
+after the header, so `i` is at most the maximum minus one.
+
+Any other write, or a bound in another width, leaves the step unproven and the
+counter's non-negativity unproven with it. `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/dataflow/guarded_steps.rs`
+(`GuardedSteps`) records the steps proven this way and `nonneg.rs` reads them.
+
+The proof is about the counter's own step, not about monotonicity. A counter that
+only increases may still wrap, so it is no licence to elide a signed division
+guard on a divisor.
+
 ## The closure steps
 
-Four recognisers turn a value-producing shape into an edge. The premises are not
+Five recognisers turn a value-producing shape into an edge. The premises are not
 optional — each one is what keeps the edge from being a claim about a value the
 seam may not hold.
 
 | Step | Recognised shape | Edge it proves | Premise |
 |---|---|---|---|
 | `close_masks` | `slot = X & self.mask` | `0 <= slot <= mask` | `mask >= 0` |
-| `close_selections` | `target = a < b ? a : b` | `target >= 0` | **both** operands non-negative |
+| `close_selections` | `target = a < b ? a : b`, `target = a.min(b)` | `target >= 0` | **both** operands non-negative |
+| `close_clamps` | `max(min(v, X), B)`, `min(max(v, X), B)` | `target <= X`, or `target >= X` | `B <= X`, or `X <= B` |
 | `close_quotients` | `(base + off) / k`, `(base + off) >> s` | `0 <= target <= base + off` | a non-negative dividend |
 | `close_products` | `target = base * k + c`, `k >= 1`, `c >= 0` | `target >= base + c >= 0` | `base >= 0`, **and** a constant ceiling on `base` |
 
-`close_masks`, `close_selections`, `close_quotients` and `close_products` live in
-`invariant/consume.rs`. The upper half of a minimum comes from the CFG builder's
-own recognition (see `close_selections` below).
+`close_masks`, `close_selections`, `close_clamps`, `close_quotients` and
+`close_products` live in `invariant/consume.rs`, and each only wires one record
+kind to a kernel engine: `bound_mask`, `floor_extremum`, `bound_clamp`,
+`bound_quotient` and `scale_bound` (`axle_sema_kernel::relational`). The engine
+checks the premise and stores the edges, or refuses and stores nothing; its
+verdict is traced under `AXLE_REL_TRACE`. The capacity grow is the same kind of
+transfer, `grown_edges`, wired by `container::grow`. The upper half of a minimum
+comes from the CFG builder's own recognition (see `close_selections` below).
 
 ### `close_fields`
 
@@ -247,6 +370,29 @@ and the arms close on the same pair in the operator's orientation. Swap the arms
 and it is a maximum, which needs no conditional step: `target >= a` is already one
 of its own edges.
 
+The same recognition covers the call spelling. A signed `a.min(b)` / `a.max(b)`
+reaches the graph as an ordinary call of a stdlib function, so sema stamps which
+extremum it is on the call (`CallEffect::int_extremum`) where the method is
+resolved, and `decompose::ExtremumCall` reads that stamp — never the callee's
+name. Each operand the domain can name bounds the result on its own, so
+`(x + k).min(w - 1)` keeps `result <= w - 1` although `x + k` is not an affine
+term. An operand that could write a binding is refused, and an operand naming the
+target itself is its *old* value and is skipped. The seeding lives in
+`graph/cfg/extremum.rs`, for the ternary spelling and the call spelling alike.
+
+### `close_clamps`
+
+A clamp nests the two extrema: `max(min(v, X), B)` or `min(max(v, X), B)`. The
+outer call gives its own half unconditionally (`result >= B` for the first).
+The other half is `X` only where `X` and `B` are ordered: `max(min(v, X), B)` is
+`X` when `B <= X` and `B` otherwise, so `result <= X` is added **only when the
+state proves `B <= X`**. The mirror adds `result >= X` once `X <= B`.
+
+That premise is what keeps `max(min(e, w - 1), 0)` honest at `w = 0`, where the
+result is `0` and no `px[a]` with `a <= w - 1` holds. Inside `for (x of 0..w)`
+the state has `w >= 1` and the ceiling is added; with `w <= px.length` it
+composes to `a < px.length`.
+
 ### `close_quotients`
 
 A halving `target = (base + off) / k`, or the same value written
@@ -298,8 +444,8 @@ fact.
 The motivating shape is the sift-**child** `l = 2 * i + 1`, whose premise
 `i >= 0` comes back round the loop *from the child itself*. The transfer alone
 settles nothing. The cycle is closed by proposing `κ0 − i <= 0` as a loop
-invariant (`whole_program::propose`, which seeds the candidates from the bases of
-recognised quotients). Everywhere else the lower bound already has two sources,
+invariant (`Round::propose` in `whole_program/propose.rs`, which seeds the candidates
+from the bases of recognised quotients). Everywhere else the lower bound already has two sources,
 and a candidate that re-proves a known fact still costs a full fixpoint round.
 
 ## Merge strategies: `meet_states_closing`
@@ -375,6 +521,15 @@ them into `HirProgram::discharged_faults`, a side-table keyed by node id, rebuil
 each compile and not serialised. The field is named for the general mechanism,
 not for container accessors: any callee that faults only under a relational guard
 qualifies.
+
+**A node is discharged only when every visit proves it.** A call in a `for`
+update is reached on the latch and on every `continue`, each with its own state,
+and the retargeted call serves all of them. `dataflow::call_site_verdicts`
+files each reached visit and publishes a node only if no visit kept the fault;
+the width witness follows the same rule, and the interface facts of a node are
+the meet of its visits' stores (`relational::intersect`), so the callee assumes
+only what every caller path proves. Nothing is filed under the shared synthetic
+node id. Guarded by `test_call_site_verdicts_*`.
 
 `guard::discharged` treats a node in the set as a complete upper and lower proof,
 and retargets the call to the raw access. Sema stamps the fact and the consumer
@@ -463,5 +618,6 @@ bounded-accessor call is never in the set.
 |---|---|---|
 | Function with an unmodelled statement (`try`, `synchronized`, `defer`, super-call, nested item) | Bails the whole function; every guard stays `Checked` | Modelling the statement as a CFG shape in `graph/cfg/stmt.rs` |
 | `for-of` whose bound is a field or length | No induction seed on the guard-true edges: the bound may move between iterations | Would need a term the body cannot move; not wired |
-| Call that hands a reference to a callee without a proven no-write purity | Treated as a field barrier; the relations it could rebind are dropped | `graph/field_barrier.rs`, fed by the purity stamp |
+| Call that hands a reference to a callee not summarised as writing nothing | Treated as a field barrier; the relations it could rebind are dropped. A callee that stores scalars is one: it may store the field the relation reads | `graph/field_barrier.rs`, fed by `HirFunction::writes_when_called` ([callee writes](../effects/callee-writes.md)) |
 | Indirect (closure) call | Always a field barrier, however its arguments read | Not planned: the target is unknown |
+| Call to a callee that may park, or to a trait slot / import | Field barrier whatever it was handed; a trait slot is not expanded over its implementor rows, so a non-parking dispatch loses the relation too | `graph/parking_callees.rs`, `WriteFacts::may_park`; expanding slots would read `TraitRows` |

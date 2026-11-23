@@ -12,7 +12,7 @@ use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
     AccessBytes, BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId,
-    HirRangeBinary, HirStmt, HirStmtKind, HirType, IndexSignedness, RangeSignedness,
+    HirRangeBinary, HirStmt, HirStmtKind, HirType, IndexSignedness, RangeSignedness, Stamped,
 };
 
 use super::*;
@@ -40,7 +40,7 @@ fn random_access_body() -> HirBlock {
         receiver: Box::new(local(2)),
         idx: Box::new(local(1)),
         idx_signedness: IndexSignedness::Signed,
-        check: BoundsCheckPolicy::Checked,
+        check: Stamped::conservative(BoundsCheckPolicy::Checked),
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),
     }));

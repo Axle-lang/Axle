@@ -1,0 +1,69 @@
+# bounds checks — 0 kept (0 in loops), 0 other guards, 33 proven, 0 waived
+## kept
+## proven
+[loop 1] main nucleotides.axle:27 store seq[idx] = (state >> 30) & 3
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:33 store count1[seq[idx]] = count1[seq[idx]] + 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:33 read seq[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:39 read seq[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:39 read seq[idx + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:40 store count2[k] = count2[k] + 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:46 read seq[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:46 read seq[idx + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:46 read seq[idx + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:46 read seq[idx + 3]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:47 store count4[k] = count4[k] + 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:53 read seq[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:53 read seq[idx + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:53 read seq[idx + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:53 read seq[idx + 3]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:53 read seq[idx + 4]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:53 read seq[idx + 5]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:54 store count6[k] = count6[k] + 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx + 1]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx + 2]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx + 3]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx + 4]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx + 5]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx + 6]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:60 read seq[idx + 7]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:61 store count8[k] = count8[k] + 1
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main nucleotides.axle:67 read count1[i]
+    Elided by Lowering (StaticRangeBelowLength)
+[loop 0] main nucleotides.axle:96 read count1[0]
+    Elided by Lowering (StaticRangeBelowLength)
+[loop 0] main nucleotides.axle:97 read count2[5]
+    Elided by Lowering (StaticRangeBelowLength)
+[loop 0] main nucleotides.axle:98 read count4[100]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main nucleotides.axle:99 read count6[1000]
+    Elided by Range (StaticRangeBelowLength)
+[loop 0] main nucleotides.axle:100 read count8[12345]
+    Elided by Range (StaticRangeBelowLength)

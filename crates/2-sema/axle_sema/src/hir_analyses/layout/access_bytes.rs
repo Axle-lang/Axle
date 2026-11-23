@@ -231,7 +231,7 @@ mod tests {
         ArraySize, BoundsCheckPolicy, CallEffect, CastKind, DataInit, FunctionId, HirAssignExpr,
         HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr, HirIndexExpr, HirLenSource,
         HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IndexSignedness, LocalId,
-        ProvenAlign, ScalarSignedness, TypeId, VectorElem, VectorOp, VectorShape,
+        ProvenAlign, ScalarSignedness, Stamped, TypeId, VectorElem, VectorOp, VectorShape,
     };
 
     use super::*;
@@ -266,7 +266,7 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(local(HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::default(),
                 bytes: AccessBytes::default(),
             }),
@@ -464,7 +464,7 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(local_read(9, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::default(),
                 bytes: AccessBytes::default(),
             }),
@@ -569,7 +569,7 @@ mod tests {
                 elem: HirType::I8,
                 count: Box::new(leaf(HirType::I32)),
                 strategy: axle_hir::HirAllocStrategy::LibcMalloc,
-                runtime_check: Default::default(),
+                count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),

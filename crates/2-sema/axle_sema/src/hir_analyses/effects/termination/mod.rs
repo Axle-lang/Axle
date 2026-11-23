@@ -21,9 +21,9 @@
 //! `call_in_loop`, `has_opaque_call`, and the user `callees`. Every field is a *hazard*,
 //! so the all-false default is the optimistic end and a finding only ever removes a
 //! proof, the conservative direction for a claim the optimiser acts on destructively.
-//! [`loop_class`] decides whether a loop's count is proven, [`counted_for`] collects the
-//! address-taken bindings a `for` over a range cannot be assumed to terminate on, and
-//! [`call_edges`] supplies the constructor / destructor lookup.
+//! [`loop_class`] decides whether a loop's count is proven, [`counted_for`] proves a
+//! C-style `for` bounded — the shared counted-loop shape with this proof's rigour on
+//! top — and [`call_edges`] supplies the constructor / destructor lookup.
 //!
 //! The hazard lives in Axle bodies, so a *least* fixpoint ([`will_return_fixpoint`])
 //! over the direct-call graph closes mutual recursion and an acyclic call to a

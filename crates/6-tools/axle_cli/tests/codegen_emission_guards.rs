@@ -8,11 +8,16 @@
 //! got wrong.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
+
+// Shared for its scratch-name nonce; this suite writes IR, never a binary, so
+// the executable guard beside it goes unused.
+#[allow(dead_code)]
+#[path = "integration/scratch.rs"]
+mod scratch;
 
 const INLINED_WRITE: &str =
     "tests/samples/compile_pass/types/inlined_field_write_invalidates_parent_cache.axle";
@@ -33,10 +38,7 @@ fn workspace_root() -> PathBuf {
 fn scratch_path(tag: &str, ext: &str) -> PathBuf {
     let dir = env::temp_dir().join("axle_codegen_emission_guards");
     let _ = fs::create_dir_all(&dir);
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
+    let nonce = scratch::unique_nonce();
     dir.join(format!("{tag}_{nonce}.{ext}"))
 }
 
@@ -93,6 +95,16 @@ fn function_body(ir: &str, name: &str) -> String {
     }
     assert!(!body.is_empty(), "no definition of `@{name}` in:\n{ir}");
     body
+}
+
+/// The basic block `label` of a function body, from its label line to the
+/// blank line LLVM writes before the next block.
+fn block_of<'a>(body: &'a str, label: &str) -> &'a str {
+    let opening = format!("\n{label}:");
+    body.split(opening.as_str())
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next())
+        .unwrap_or_else(|| panic!("no block `{label}` in:\n{body}"))
 }
 
 /// A callee that may throw leaves an armed exception nothing polls on the tail
@@ -191,6 +203,109 @@ fn test_or_pattern_tests_each_branch_in_its_own_block() {
              in one block:\n{ir}"
         );
     }
+}
+
+/// A field read off a struct stored inline in an array element addresses the
+/// element where it sits, through a field chain too, as sema stamped it: the
+/// field GEP hangs off the element GEP and nothing is spilled to a temporary.
+#[test]
+fn test_field_read_of_an_inline_struct_element_is_addressed_in_place() {
+    const SOURCE: &str = r#"
+struct Inner {
+    a : i32;
+    b : i32;
+}
+
+struct Outer {
+    inner : Inner;
+    k     : i32;
+}
+
+fn pick(cells : Outer[4], i : i32) : i32 {
+    return cells[i].inner.b + cells[i].k;
+}
+
+fn main() : i32 {
+    let cells : Outer[4] = [
+        Outer { inner: Inner { a: 1, b: 2 }, k: 3 },
+        Outer { inner: Inner { a: 4, b: 5 }, k: 6 },
+        Outer { inner: Inner { a: 7, b: 8 }, k: 9 },
+        Outer { inner: Inner { a: 10, b: 11 }, k: 12 },
+    ];
+    return pick(cells, 2) - 13;
+}
+"#;
+    let ir = emit(
+        SOURCE,
+        "inline_element_field_probe.axle",
+        EmitKind::LlvmRaw,
+        OptLevel::O0,
+    );
+    let body = function_body(&ir, "pick");
+    assert!(
+        body.contains("getelementptr inbounds nuw %T.Inner, ptr %idx,"),
+        "the nested field must be addressed off the element GEP:\n{body}"
+    );
+    assert!(
+        !body.contains("recv.tmp"),
+        "no element may be spilled to read one member:\n{body}"
+    );
+}
+
+/// A call whose callee stores only scalars moves no buffer, so the buffer
+/// pointer loaded before it still addresses the array after it: the block
+/// loads the slot once. Without the stamp the call drops the cached pointer
+/// and the second read reloads it. At `-O2`, because the write summary the
+/// stamp rests on is an optimisation row the floor leaves out.
+#[test]
+fn test_call_that_moves_no_buffer_keeps_the_cached_buffer_pointer() {
+    const SOURCE: &str = r#"
+class Counter {
+    pub n : i32;
+}
+
+fn bump(mut c : Counter, by : i32) : i32 {
+    let mut k = 0;
+    while (k < by) {
+        c.n = c.n + 1;
+        k = k + 1;
+    }
+    return c.n;
+}
+
+fn total(mut c : Counter, n : i32) : i32 {
+    let arr = new i32[n];
+    let mut s = 0;
+    for (i of 0..arr.length) {
+        s = s + arr[i];
+        s = s + bump(c, i);
+        s = s + arr[i];
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let c = new Counter();
+    return total(c, 4) - total(c, 4);
+}
+"#;
+    let ir = emit(
+        SOURCE,
+        "call_keeps_buffer_pointer_probe.axle",
+        EmitKind::LlvmRaw,
+        OptLevel::O2,
+    );
+    let body = function_body(&ir, "total");
+    let loop_body = block_of(&body, "for.body");
+    assert!(
+        loop_body.contains("call fastcc i32 @bump("),
+        "the loop body must hold the call:\n{body}"
+    );
+    assert_eq!(
+        loop_body.matches("= load ptr, ptr %arr").count(),
+        1,
+        "the buffer pointer must be loaded once across the call:\n{body}"
+    );
 }
 
 /// `x86-64-v2`'s tuning model turns a rotation into a two-register `shld`;

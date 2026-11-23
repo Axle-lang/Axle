@@ -40,7 +40,6 @@ use axle_hir::{
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use crate::hir_analyses::inline_decision::kept_out_of_line;
 use substitute::substitute_call;
 
 /// Public entry point: walk every function body and inline trivial
@@ -253,7 +252,7 @@ fn inline_to_fixpoint(
 /// them a field read they do not. A struct of reads is a shape nothing models
 /// across a call.
 fn trivial_return_expr<'f>(program: &HirProgram, f: &'f HirFunction) -> Option<&'f HirExpr> {
-    if f.is_native || f.is_async || kept_out_of_line(f) {
+    if !f.may_be_copied_into_call_site() {
         return None;
     }
     if f.body.stmts.len() != 1 || f.body.result.is_some() {

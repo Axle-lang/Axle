@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// The holder is created and dropped every iteration of a loop, with its payload
+// replaced inside the iteration.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub slot : Slot;
+    constructor(v : i32) { self.slot = Slot::Full(new Node(v)); }
+}
+
+fn main() : i32 {
+    let mut sum : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 100) {
+        let mut h : Holder = new Holder(i);
+        h.slot = Slot::Full(new Node(i + 1));
+        sum = sum + match h.slot { Slot::Full(n) => n.v, Slot::Empty => 0 };
+        i = i + 1;
+    }
+    return sum - 5050;
+}

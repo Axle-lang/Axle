@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0521
+// `share n` gives `n` to a counted handle that releases it, but `lend` only
+// borrows `n`: the caller's `Out` still releases its child. Two owners would
+// release one object, so the share is refused; `own n : Node` is the spelling
+// that hands the object over.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class Registry {
+    pub keep : Shared<Node>;
+    constructor(k : Shared<Node>) { self.keep = k; }
+}
+
+class Out {
+    pub child : Node;
+    constructor(own c : Node) { self.child = c; }
+}
+
+fn lend(n : Node, mut r : Registry) : void {
+    r.keep = share n; // E0521: `lend` only borrows `n`
+}
+
+fn main() : i32 {
+    let mut r : Registry = new Registry(share new Node(0));
+    let o : Out = new Out(new Node(3));
+    lend(o.child, r);
+    return o.child.v - 3;
+}

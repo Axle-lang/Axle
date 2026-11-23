@@ -70,6 +70,15 @@ locals that are **mutated** or **address-taken**:
 - **Address-taken.** `&x`, `&p[i]` or `&p.field` marks the root binding of the
   chain, because the address can be used to write through.
 
+Which expressions write, and which binding a write reaches, is not decided
+here. `axle_hir` classifies every expression kind once
+(the `write` method of the expression kind) and projects a write to a binding at a named depth
+(`ExprWrite::binding(WriteReach)`): `Rebinding` for a changed name,
+`SlotBytes` for this pass's bytes-of-the-slot question, `Rooted` for any
+projection chain. `MutationVisitor` asks `SlotBytes`; the other readers of
+"which bindings are written" (`record_binding_write`, the unzeroed-allocation
+fill proof) ask the same classification at their own depth.
+
 The decision then differs for parameters and locals:
 
 ```text

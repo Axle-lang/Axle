@@ -1,0 +1,116 @@
+// EXPECTED_EXIT: 0
+// One value under two names, while a store gives one of them a value of its
+// own on some paths only: under a branch, in a loop, or twice. The shared
+// value is released once whichever path ran, by the name that keeps it or by
+// the callee it was handed to, and every value a store gave the other name is
+// released once, by the next store or at the exit. Nothing is released twice.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+exception Refused {
+    code : i32;
+
+    constructor(message : string, code : i32) {
+        super(message);
+        self.code = code;
+    }
+}
+
+@inline(never)
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+@inline(never)
+fn check(c : i32) : i32 ! Refused {
+    if (c > 7) {
+        throw Refused("too large", c);
+    }
+    return c;
+}
+
+fn replaced_in_a_branch(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        a = new Node(2);
+    }
+    return a.n + eat(b);
+}
+
+fn alias_replaced_in_a_branch(c : i32) : i32 {
+    let a = new Node(c);
+    let mut b = a;
+    if (c > 5) {
+        b = new Node(2);
+    }
+    if (c > 8) {
+        return b.n;
+    }
+    return b.n + eat(a);
+}
+
+fn replaced_twice(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    a = new Node(2);
+    a = new Node(3);
+    if (c > 5) {
+        return a.n + eat(b);
+    }
+    return a.n;
+}
+
+fn replaced_in_a_loop(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    for (let mut i = 0; i < 4; i = i + 1) {
+        a = new Node(i);
+        if (i == c) {
+            break;
+        }
+    }
+    return a.n + eat(b);
+}
+
+fn replaced_then_raised(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    let mut r = 0;
+    try {
+        if (c > 5) {
+            a = new Node(2);
+        }
+        r = check(c);
+    } catch e : Refused {
+        r = 100;
+    }
+    return r + a.n + eat(b);
+}
+
+fn main() : i32 {
+    if (replaced_in_a_branch(9) != 11 || replaced_in_a_branch(1) != 2) {
+        return 1;
+    }
+    let alias = alias_replaced_in_a_branch(9) + alias_replaced_in_a_branch(6);
+    if (alias + alias_replaced_in_a_branch(1) != 12) {
+        return 2;
+    }
+    if (replaced_twice(9) != 12 || replaced_twice(1) != 3) {
+        return 3;
+    }
+    if (replaced_in_a_loop(1) != 2 || replaced_in_a_loop(9) != 12) {
+        return 4;
+    }
+    let raised = replaced_then_raised(9) + replaced_then_raised(6);
+    if (raised + replaced_then_raised(1) != 128) {
+        return 5;
+    }
+    return 0;
+}

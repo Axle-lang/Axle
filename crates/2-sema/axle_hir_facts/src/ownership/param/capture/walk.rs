@@ -12,7 +12,10 @@ use axle_hir::{
     CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
 };
 
-use super::{place_root, CaptureChannel, CapturePolicy};
+use super::{
+    place_root, CaptureChannel, CapturePolicy, InteriorAddress, LentPlaceAddress, MatchOverParam,
+    PassedArgument,
+};
 
 /// One body walk collecting the parameter ids whose reference escapes — the
 /// sole copy of the capture / escape enumeration the two consumer passes read.
@@ -77,6 +80,51 @@ impl ParamCaptureWalk<'_> {
             HirExprKind::Cast(c) => self.is_bare_param(&c.expr),
             _ => false,
         }
+    }
+
+    /// `arg` is lent to a call the policy reads through. Under
+    /// [`CapturePolicy::lent_place_address`] an address inside what a
+    /// parameter points at is lent as the parameter is: the place is read for
+    /// its operands, so an index that leaks is still seen.
+    fn lent_use(&mut self, arg: &HirExpr) {
+        if let HirExprKind::AddrOf(place) = &arg.kind {
+            let lent_as_the_param = match self.policy.lent_place_address {
+                LentPlaceAddress::IsRead => true,
+                LentPlaceAddress::CountsAsTaken => false,
+            };
+            if lent_as_the_param && !self.is_bare_param(place) {
+                return self.read_use(place);
+            }
+        }
+        self.read_use(arg)
+    }
+
+    /// The address-of node `expr`, which takes the address of `place`.
+    ///
+    /// `&p.f` / `&p[i]` mints an interior pointer carrying the parameter's
+    /// provenance and hands it out. It is not a load-through: nothing is read
+    /// here, an address is produced, and whoever receives it may write through
+    /// it or retain it past the call. Intercepting before the generic descent
+    /// is the point — the `Field` / `Index` arms would absorb the receiver as a
+    /// read and leave the parameter provably clean, which it is not.
+    ///
+    /// Under [`InteriorAddress::FollowedByTheLedger`] the consumer follows the
+    /// pointer itself, so an interior address is the read of its place; `&p`
+    /// is the parameter's own slot and is still taken.
+    fn address_of(&mut self, expr: &HirExpr, place: &HirExpr) {
+        let followed = match self.policy.interior_address {
+            InteriorAddress::FollowedByTheLedger => true,
+            InteriorAddress::HandsItOn => false,
+        };
+        if followed && !self.is_bare_param(place) {
+            return self.read_use(place);
+        }
+        if let Some(p) = place_root(place, self.self_id) {
+            self.capture(p, CaptureChannel::AddressTaken);
+        }
+        // Descend regardless: `&p[q]` also leaks `q` if `q` is itself a
+        // parameter reference in a leaking position.
+        walk_hir_expr(self, expr);
     }
 
     /// `e` is used in a load-through / comparison position: dereferencing or
@@ -188,8 +236,13 @@ impl HirVisit for ParamCaptureWalk<'_> {
                     self.visit_expr(callee);
                 }
                 for (i, arg) in c.args.iter().enumerate() {
-                    if (self.policy.arg_is_read_through)(&c.target, i) {
-                        self.read_use(arg);
+                    let passed = PassedArgument {
+                        target: &c.target,
+                        slot: i,
+                        call_value: &expr.ty,
+                    };
+                    if (self.policy.arg_is_read_through)(passed) {
+                        self.lent_use(arg);
                     } else {
                         let outer =
                             std::mem::replace(&mut self.position, CaptureChannel::PassedToCall);
@@ -198,21 +251,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
                     }
                 }
             }
-            // `&p.f` / `&p[i]` mints an INTERIOR pointer carrying the
-            // parameter's provenance and hands it out. It is not a
-            // load-through: nothing is read here, an address is produced, and
-            // whoever receives it may write through it or retain it past the
-            // call. Intercepting before the generic descent is the point — the
-            // `Field` / `Index` arms below would absorb the receiver as a read
-            // and leave the parameter provably clean, which it is not.
-            K::AddrOf(inner) => {
-                if let Some(p) = place_root(inner, self.self_id) {
-                    self.capture(p, CaptureChannel::AddressTaken);
-                }
-                // Descend regardless: `&p[q]` also leaks `q` if `q` is itself a
-                // parameter reference in a leaking position.
-                walk_hir_expr(self, expr);
-            }
+            K::AddrOf(inner) => self.address_of(expr, inner),
             // The parameter ends up inside the value being built or in the place
             // assigned to.
             K::EnumCtor { .. }
@@ -229,6 +268,14 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::TupleInit(_)
             | K::Assign(_) => self.descend_as(CaptureChannel::StoredAway, expr),
             K::Spawn(spawn) => self.visit_launch(spawn),
+            K::Match(m)
+                if self.policy.match_over_param == MatchOverParam::ReadsTheTag
+                    && self.is_bare_param(&m.scrutinee) =>
+            {
+                for arm in &m.arms {
+                    self.visit_match_arm(arm);
+                }
+            }
             K::StringConcat { .. }
             | K::Block(_)
             | K::AsyncBlock(_)
@@ -281,9 +328,10 @@ impl HirVisit for ParamCaptureWalk<'_> {
         // The question the walk answers is whether the pointer reaches a
         // position that is not a pure load-through. Handing it to a callee is
         // such a position whether or not the argument list spells it out.
-        if let HirStmtKind::SuperCall(_) = &stmt.kind {
-            if let Some(s) = self.self_id {
-                self.capture(s, CaptureChannel::PassedToCall);
+        if let (HirStmtKind::SuperCall(call), Some(receiver)) = (&stmt.kind, self.self_id) {
+            let read_through = (self.policy.super_call_is_read_through)(call);
+            if !read_through {
+                self.capture(receiver, CaptureChannel::PassedToCall);
             }
         }
         // Every statement names its own position, so a statement nested in a

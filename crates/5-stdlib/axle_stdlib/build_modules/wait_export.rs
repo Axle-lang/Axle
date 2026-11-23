@@ -23,9 +23,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use axle_common::abi::symbol_dispatch;
-use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId, Wait};
+use axle_hir::{FunctionId, HirFunction, HirProgram, Wait};
 use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};
+use axle_hir_facts::call::trait_rows::TraitRows;
 
 use super::metadata::is_own_function;
 use super::method_links::{refuse_linked_own_methods, LinkedMethod};
@@ -83,16 +84,6 @@ fn own_symbol(path: &str, f: &HirFunction) -> String {
         .unwrap_or_else(|| symbol_dispatch::mangle(path, &f.name))
 }
 
-/// The dispatch rows `async_check` expands a trait call through, read off the
-/// table sema stamped on `hir` and keyed by trait.
-fn rows_by_trait(hir: &HirProgram) -> HashMap<TypeId, Vec<Vec<FunctionId>>> {
-    let mut by_trait: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
-    for ((trait_id, _class), row) in &hir.trait_dispatch_rows {
-        by_trait.entry(*trait_id).or_default().push(row.clone());
-    }
-    by_trait
-}
-
 /// Derive one module's frames with every import in `parking` seeded as parking.
 fn derive_module(hir: &HirProgram, parking: &HashSet<String>) -> SuspendingFrames {
     let known: HashSet<FunctionId> = hir
@@ -105,7 +96,7 @@ fn derive_module(hir: &HirProgram, parking: &HashSet<String>) -> SuspendingFrame
         })
         .map(|f| f.id)
         .collect();
-    let rows = rows_by_trait(hir);
+    let rows = TraitRows::of(hir);
     suspending::derive_with_known_parks(hir, TraitPolicy::Expand(&rows), &known)
         .unwrap_or_else(|e| panic!("the stdlib call graph must build to export its waits: {e}"))
 }

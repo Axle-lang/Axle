@@ -1,13 +1,7 @@
-//! What an expression allocates where it is written — the one enumeration of the
-//! `HirExprKind` variants that mint storage.
-//!
-//! Read-only classification: the questions "is this a fresh array", "is this a
-//! fresh owner" and "is this a distinct buffer" read [`HirExpr::allocation_shape`]
-//! and differ only in which shapes they accept. The match names every variant,
-//! so a kind that starts minting storage has to be classified here before the
-//! workspace compiles.
+//! What an expression allocates where it is written, read off its shape by
+//! every pass that must tell a fresh buffer from one that already existed.
 
-use crate::expr::{HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind, StorageOrigin};
 use crate::HirAllocStrategy;
 
 /// What an expression allocates where it is written — see
@@ -51,79 +45,35 @@ impl HirExpr {
 
     /// What `self` allocates where it is written, or `None` for an expression
     /// that allocates nothing — a name, a call and a field read may all hand
-    /// back storage that already existed.
+    /// back storage that already existed. A stack, arena or counted object is
+    /// not a shape here: it is reclaimed or released by another plan.
     pub fn allocation_shape(&self) -> Option<AllocationShape> {
-        match self.kind {
-            HirExprKind::HeapAlloc(_) => Some(AllocationShape::Object),
-            HirExprKind::NewArray(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayRepeat { .. } => Some(AllocationShape::ArrayBuffer),
-            HirExprKind::ArrayConcat { .. } => Some(AllocationShape::ArrayConcat),
-            HirExprKind::StringConcat { .. } => Some(AllocationShape::StringConcat),
-            HirExprKind::Call(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::Unary(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Prefetch(_)
-            | HirExprKind::Error => None,
+        match self.storage_origin() {
+            StorageOrigin::Object(_) => Some(AllocationShape::Object),
+            StorageOrigin::ZeroedBuffer
+            | StorageOrigin::ArrayLiteral(_)
+            | StorageOrigin::ArrayRepeat => Some(AllocationShape::ArrayBuffer),
+            StorageOrigin::ArrayConcat => Some(AllocationShape::ArrayConcat),
+            StorageOrigin::StringConcat => Some(AllocationShape::StringConcat),
+            StorageOrigin::FrameObject
+            | StorageOrigin::SharedObject
+            | StorageOrigin::ShareOfOwned
+            | StorageOrigin::Environment
+            | StorageOrigin::Call(_)
+            | StorageOrigin::Awaited
+            | StorageOrigin::Launch
+            | StorageOrigin::StructLiteral(_)
+            | StorageOrigin::EnumLiteral(_)
+            | StorageOrigin::TupleLiteral
+            | StorageOrigin::Block(_)
+            | StorageOrigin::Branch
+            | StorageOrigin::Cast
+            | StorageOrigin::Null
+            | StorageOrigin::StringLiteral
+            | StorageOrigin::LocalRead(_)
+            | StorageOrigin::ParamRead(_)
+            | StorageOrigin::OtherRead
+            | StorageOrigin::NoStorage => None,
         }
     }
 }

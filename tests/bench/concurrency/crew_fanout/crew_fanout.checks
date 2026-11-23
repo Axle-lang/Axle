@@ -1,0 +1,52 @@
+# bounds checks — 3 kept (0 in loops), 0 other guards, 15 proven, 0 waived
+## kept
+[loop 0] runShare crew_fanout.axle:146 store c.t0[share] = monotonicNanos()
+    length constant 12; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 12 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 12)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] runShare crew_fanout.axle:151 store c.sink[share] = acc
+    length constant 12; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 12 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 12)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #1 idx=k1 shift=None off=0 bound=Key(7) upper=false lower=false
+[loop 0] crewLoop crew_fanout.axle:156 store c.home[me] = osThread()
+    length constant 12; index sign unknown
+    knows: field_len DeclaringInitConstCount: every write to this field allocates 12 elements
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 12)
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=true
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 170141183460469231731687303715884105727 } is not contained in [0, 12)
+## proven
+[loop 0] runShare crew_fanout.axle:152 store c.t1[share] = monotonicNanos()
+    Elided by BoundsDom (DominatingGuard)
+[loop 2] distinctHomes crew_fanout.axle:185 read c.home[j]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] distinctHomes crew_fanout.axle:185 read c.home[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure crew_fanout.axle:202 store threads[i] = Thread::run(crewLoop, c, i)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure crew_fanout.axle:204 store tasks[i] = spawn crewLoop(c, i)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure crew_fanout.axle:229 read c.t0[0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure crew_fanout.axle:230 read c.t1[0]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure crew_fanout.axle:233 read c.t1[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure crew_fanout.axle:233 read c.t0[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure crew_fanout.axle:234 read c.t0[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure crew_fanout.axle:235 read c.t0[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure crew_fanout.axle:237 read c.t1[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] measure crew_fanout.axle:238 read c.t1[k]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure crew_fanout.axle:260 read threads[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] measure crew_fanout.axle:262 read tasks[i]
+    Elided by Range (StaticRangeBelowLength)

@@ -31,15 +31,14 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     visitor, CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr,
-    HirExprKind, HirFunction, HirStmt, HirStmtKind, ParamId, TypeId,
+    HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, ParamId, TypeId,
 };
 
-use super::bare_term::binding_term;
-use super::field_write::SelfFieldWrites;
+use super::field_write::{FieldOwner, SelfFieldWrites};
 use super::grow::{scaled_self_field, GrowHelper};
 use crate::hir_analyses::relational::domain::decompose::is_self;
 use crate::hir_analyses::relational::domain::terms::Term;
-use crate::hir_analyses::relational::graph::extract::{reassigned_terms, self_alias_locals};
+use crate::hir_analyses::relational::graph::extract::self_alias_locals;
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -76,6 +75,7 @@ pub(crate) fn precondition_edges(
 /// positivity tier proved `>= 1`, and the table resolving a same-class call.
 #[derive(Clone, Copy)]
 pub(crate) struct GrowScope<'a> {
+    pub(crate) program: &'a HirProgram,
     pub(crate) positivity_fields: &'a HashSet<u32>,
     pub(crate) fns: &'a [&'a HirFunction],
     pub(crate) class: TypeId,
@@ -94,6 +94,10 @@ fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowSc
         param: helper.param as usize,
         positivity_fields: scope.positivity_fields,
         class: scope.class,
+        owner: FieldOwner {
+            program: scope.program,
+            class: scope.class,
+        },
         table: scope.table,
         receiver: None,
         reassigned: HashSet::new(),
@@ -105,7 +109,7 @@ fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowSc
         // A `q > self.cap` guard is trustworthy only if `q` is unrebound in this
         // method (Axle allows reassigning a non-`mut` param).
         d.receiver = f.receiver_param();
-        d.reassigned = reassigned_terms(&f.body);
+        d.reassigned = Term::reassigned_in(&f.body);
         d.aliases = self_alias_locals(&f.body, d.receiver);
         d.count_seen(&f.body);
         d.block(&f.body, &[], Rebind::Untouched);
@@ -127,6 +131,8 @@ struct Discharge<'a> {
     param: usize,
     positivity_fields: &'a HashSet<u32>,
     class: TypeId,
+    /// The class whose field rebinds taint a path, for the write walk.
+    owner: FieldOwner<'a>,
     table: &'a MethodTable,
     /// The receiver of the method currently being walked — `self.<field>` reads
     /// it.
@@ -258,7 +264,7 @@ impl Discharge<'_> {
             return true;
         }
         // Pattern B (guarded): `arg = q`, a bare local/param proven `q > self.field`.
-        if let Some(t) = binding_term(arg) {
+        if let Some(t) = Term::named_by(arg) {
             return guards.contains(&t);
         }
         false
@@ -271,8 +277,8 @@ impl Discharge<'_> {
             return None;
         };
         match b.op {
-            CmpOp::Greater => binding_term(&b.lhs).filter(|_| self.is_self_field(&b.rhs)),
-            CmpOp::Less => binding_term(&b.rhs).filter(|_| self.is_self_field(&b.lhs)),
+            CmpOp::Greater => Term::named_by(&b.lhs).filter(|_| self.is_self_field(&b.rhs)),
+            CmpOp::Less => Term::named_by(&b.rhs).filter(|_| self.is_self_field(&b.lhs)),
             _ => None,
         }
     }
@@ -289,7 +295,7 @@ impl Discharge<'_> {
         let (x, field) = (self.x, self.field);
         let mut hit = false;
         {
-            let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, |w| {
+            let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, self.owner, |w| {
                 hit |= w.field == x || w.field == field;
             });
             for s in &b.stmts {
@@ -309,9 +315,10 @@ impl Discharge<'_> {
                 let (x, field) = (self.x, self.field);
                 let mut hit = false;
                 {
-                    let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, |w| {
-                        hit |= w.field == x || w.field == field;
-                    });
+                    let mut walk =
+                        SelfFieldWrites::new(&self.aliases, self.receiver, self.owner, |w| {
+                            hit |= w.field == x || w.field == field;
+                        });
                     visitor::walk_hir_stmt(&mut walk, s);
                 }
                 hit
@@ -324,7 +331,7 @@ impl Discharge<'_> {
         let (x, field) = (self.x, self.field);
         let mut hit = false;
         {
-            let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, |w| {
+            let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, self.owner, |w| {
                 hit |= w.field == x || w.field == field;
             });
             walk.visit_expr(e);

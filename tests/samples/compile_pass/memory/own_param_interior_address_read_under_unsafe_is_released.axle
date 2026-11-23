@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// An `own` parameter whose element or field address is taken under `unsafe`
+// is released by the callee once the pointer's last read is done, as the same
+// body on a local is: the address is followed by the release, not counted as
+// a hand-off of the parameter. The pointer reaches an `extern` call too.
+extern "C" fn memchr(p : ptr, c : i32, n : i64) : ptr;
+
+class Tally {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn firstThrough(own xs : i32[]) : i32 {
+    unsafe {
+        let base : ptr = &xs[0] as ptr;
+        let q : ptr<i32> = base as ptr<i32>;
+        return *q;
+    }
+}
+
+fn foundByC(own xs : i32[]) : i32 {
+    unsafe {
+        let bytes : i64 = 16;
+        let hit : ptr = memchr(&xs[0] as ptr, 5, bytes);
+        let q : ptr<i32> = hit as ptr<i32>;
+        return *q;
+    }
+}
+
+fn fieldThrough(own t : Tally) : i32 {
+    unsafe {
+        let q : ptr<i32> = (&t.v) as ptr<i32>;
+        return *q;
+    }
+}
+
+fn main() : i32 {
+    let a : i32[] = [3, 4, 5, 6];
+    let b : i32[] = [3, 4, 5, 6];
+    let t : Tally = new Tally(7);
+    return firstThrough(a) + foundByC(b) + fieldThrough(t) - 15;
+}

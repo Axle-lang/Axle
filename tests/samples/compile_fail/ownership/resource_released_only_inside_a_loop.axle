@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0511
+// A loop body may run zero times, so a `close()` written inside it does not close
+// the resource on every path: with `rounds` at zero the function returns with the
+// resource open.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn leakyLoop(rounds : i32) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    let mut i : i32 = 0;
+    while (i < rounds) {
+        p.close();
+        i = i + 1;
+    }
+}
+
+fn main() : i32 ! IOException {
+    leakyLoop(1);
+    return 0;
+}

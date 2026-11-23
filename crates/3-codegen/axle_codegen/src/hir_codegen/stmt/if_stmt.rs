@@ -227,6 +227,7 @@ mod tests {
                 body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
+                ..Default::default()
             }],
             return_type: HirType::I32,
             body: HirBlock::new(body, Span::dummy()),

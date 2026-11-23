@@ -279,136 +279,95 @@ fn test_fixpoint_trusted_hands_the_state_only_on_convergence() {
 }
 
 // A `max`-lattice (bottom = 0, meet = max of predecessors) is the toy
-// lattice for the `forward_dataflow` tests: monotone, finite height,
-// easy to hand-compute.
-fn max_meet(preds: &[u32]) -> u32 {
-    preds.iter().copied().max().unwrap_or(0)
-}
-
-/// The same merge for the widened solver, which pairs each state with the
-/// predecessor it arrived from.
+// lattice for the forward solver tests: monotone, finite height, easy to
+// hand-compute. The solver pairs each state with the predecessor it arrived
+// from.
 fn max_meet_edges(_node: usize, preds: &[(usize, &u32)]) -> u32 {
     preds.iter().map(|&(_, &s)| s).max().unwrap_or(0)
 }
 
-#[test]
-fn forward_dataflow_propagates_along_a_linear_chain() {
-    // 0→1→2→3, each node adds 1 to its in-state. Entry into node 0 is 0.
-    let preds = vec![vec![], vec![0], vec![1], vec![2]];
-    let out = forward_dataflow(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
+/// The widened solver with no widening point: the plain join fixpoint over the
+/// `max` lattice.
+fn plain_solve(
+    preds: &[Vec<usize>],
+    entry: u32,
+    transfer: impl Fn(usize, u32) -> u32,
+    max_iters: u32,
+) -> Fixpoint<Vec<u32>> {
+    let no_widening = vec![false; preds.len()];
+    forward_dataflow_widened(WidenedSolve {
+        preds,
+        entry,
         init: 0u32,
-        meet: max_meet,
-        transfer: |_n: usize, &i: &u32| i + 1,
-        max_iters: 16,
-    });
-    assert_eq!(out, vec![1, 2, 3, 4]);
+        widen_at: &no_widening,
+        widen_delay: 0,
+        meet: max_meet_edges,
+        widen: max_widen_at,
+        transfer,
+        max_iters,
+    })
 }
 
 #[test]
-fn forward_dataflow_meets_branches_at_a_merge() {
+fn forward_dataflow_widened_propagates_along_a_linear_chain() {
+    // 0→1→2→3, each node adds 1 to its in-state. Entry into node 0 is 0.
+    let preds = vec![vec![], vec![0], vec![1], vec![2]];
+    let fx = plain_solve(&preds, 0, |_n, i| i + 1, 16);
+    assert_eq!(fx.state, vec![1, 2, 3, 4]);
+}
+
+#[test]
+fn forward_dataflow_widened_meets_branches_at_a_merge() {
     // Diamond 0→{1,2}→3. Node 1 adds 10, node 2 adds 20; the merge node 3
     // meets max(out[1], out[2]) = 20 then adds 1. Confirms `meet`
     // combines several predecessor out-states.
     let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
-    let out = forward_dataflow(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: |n: usize, &i: &u32| match n {
+    let fx = plain_solve(
+        &preds,
+        0,
+        |n, i| match n {
             1 => i + 10,
             2 => i + 20,
             3 => i + 1,
             _ => i,
         },
-        max_iters: 16,
-    });
-    assert_eq!(out, vec![0, 10, 20, 21]);
+        16,
+    );
+    assert_eq!(fx.state, vec![0, 10, 20, 21]);
 }
 
 #[test]
-fn forward_dataflow_converges_over_a_back_edge() {
+fn forward_dataflow_widened_converges_over_a_back_edge() {
     // A loop: 0→1, 1→2, 2→1 (back edge). Node 1 = min(in+1, 5) clamps the
     // lattice to finite height; node 2 forwards node 1. The back edge
     // forces the fixpoint iteration — it converges to the clamp.
     let preds = vec![vec![], vec![0, 2], vec![1]];
-    let out = forward_dataflow(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: |n: usize, &i: &u32| match n {
+    let fx = plain_solve(
+        &preds,
+        0,
+        |n, i| match n {
             1 => (i + 1).min(5),
-            2 => i,
             _ => i,
         },
-        max_iters: 64,
-    });
-    assert_eq!(out, vec![0, 5, 5]);
+        64,
+    );
+    assert!(fx.converged);
+    assert_eq!(fx.state, vec![0, 5, 5]);
 }
 
 #[test]
-fn forward_dataflow_hitting_the_cap_returns_the_last_full_round() {
-    // An unclamped counter over the same back edge never converges; the
-    // round cap must return a deterministic last-round widening (every
-    // node consistent with the prior round), never a half-updated state.
-    let preds = vec![vec![], vec![0, 2], vec![1]];
-    let out = forward_dataflow(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: |n: usize, &i: &u32| match n {
-            1 => i + 1,
-            2 => i,
-            _ => i,
-        },
-        max_iters: 4,
-    });
-    assert_eq!(out, vec![0, 2, 2]);
-}
-
-#[test]
-fn forward_dataflow_converged_reports_convergence_and_the_cap() {
-    // A converging clamped chain: `converged == true`, and the state matches
-    // `forward_dataflow`'s. Node 1 saturates at 5, node 2 mirrors it.
+fn forward_dataflow_widened_reports_convergence_and_the_cap() {
+    // A converging clamped chain: `converged == true`. Node 1 saturates at 5,
+    // node 2 mirrors it.
     let preds = vec![vec![], vec![0], vec![1]];
-    let clamp = |n: usize, &i: &u32| match n {
+    let clamp = |n: usize, i: u32| match n {
         1 => (i + 1).min(5),
-        2 => i,
         _ => i,
     };
-    let fp = forward_dataflow_converged(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: clamp,
-        max_iters: 32,
-    });
+    let fp = plain_solve(&preds, 0, clamp, 32);
     assert!(fp.converged, "a clamped chain reaches a fixpoint");
-    assert_eq!(
-        fp.state,
-        forward_dataflow(ForwardSolve {
-            preds: &preds,
-            entry: 0u32,
-            init: 0u32,
-            meet: max_meet,
-            transfer: clamp,
-            max_iters: 32
-        })
-    );
-    // The same solve capped below the chain height must NOT be trusted.
-    let capped = forward_dataflow_converged(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: clamp,
-        max_iters: 2,
-    });
+    // The same solve capped before its first round settles must NOT be trusted.
+    let capped = plain_solve(&preds, 0, clamp, 1);
     assert!(
         !capped.converged,
         "a must-analysis reads this flag to discard a capped-out solve"
@@ -439,27 +398,18 @@ fn max_widen(prev: &u32, cand: &u32) -> u32 {
 
 #[test]
 fn forward_dataflow_widened_terminates_on_a_loosening_counter() {
-    // The unclamped counter that `forward_dataflow` never converges on (see
-    // `forward_dataflow_hitting_the_cap_returns_the_last_full_round`): node 1
-    // = in + 1 over a back edge climbs forever. With widening at the loop
-    // header it stabilises — the loosening bound jumps to the ⊤ sentinel — so
-    // the solve *converges* under the same round cap that caps the plain one.
+    // An unclamped counter never converges without widening: node 1 = in + 1
+    // over a back edge climbs forever. With widening at the loop header it
+    // stabilises — the loosening bound jumps to the ⊤ sentinel — so the solve
+    // *converges* under the same round cap that caps the plain one.
     let preds = vec![vec![], vec![0, 2], vec![1]];
     let widen_at = back_edge_targets(&preds);
-    let transfer = |n: usize, &i: &u32| match n {
+    let transfer = |n: usize, i: u32| match n {
         1 => i.saturating_add(1),
-        2 => i,
         _ => i,
     };
-    // No widening (delay past the cap) behaves like the plain solve — capped.
-    let plain = forward_dataflow_converged(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer,
-        max_iters: 4,
-    });
+    // No widening point: the plain join fixpoint — capped.
+    let plain = plain_solve(&preds, 0, transfer, 4);
     assert!(
         !plain.converged,
         "the unclamped counter caps out without widening"
@@ -473,7 +423,7 @@ fn forward_dataflow_widened_terminates_on_a_loosening_counter() {
         widen_delay: 0,
         meet: max_meet_edges,
         widen: max_widen_at,
-        transfer: |n: usize, i: u32| transfer(n, &i),
+        transfer,
         max_iters: 64,
     });
     assert!(
@@ -494,19 +444,11 @@ fn forward_dataflow_widened_matches_the_plain_solve_when_nothing_loosens() {
     // the plain one — precision is preserved when nothing needs widening.
     let preds = vec![vec![], vec![0, 2], vec![1]];
     let widen_at = back_edge_targets(&preds);
-    let clamp = |n: usize, &i: &u32| match n {
+    let clamp = |n: usize, i: u32| match n {
         1 => (i + 1).min(5),
-        2 => i,
         _ => i,
     };
-    let plain = forward_dataflow_converged(ForwardSolve {
-        preds: &preds,
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: clamp,
-        max_iters: 64,
-    });
+    let plain = plain_solve(&preds, 0, clamp, 64);
     // A delay below a loop's precise convergence widens prematurely and loses
     // precision, so the caller sets it past the plain cap.
     let widened = forward_dataflow_widened(WidenedSolve {
@@ -517,7 +459,7 @@ fn forward_dataflow_widened_matches_the_plain_solve_when_nothing_loosens() {
         widen_delay: 16,
         meet: max_meet_edges,
         widen: max_widen_at,
-        transfer: |n: usize, i: u32| clamp(n, &i),
+        transfer: clamp,
         max_iters: 64,
     });
     assert!(plain.converged && widened.converged);
@@ -525,32 +467,18 @@ fn forward_dataflow_widened_matches_the_plain_solve_when_nothing_loosens() {
 }
 
 #[test]
-fn forward_dataflow_seeds_every_no_predecessor_node_with_entry() {
+fn forward_dataflow_widened_seeds_every_no_predecessor_node_with_entry() {
     // Two disconnected entry nodes (0 and 1, both no preds) each take the
     // entry state; node 2 (pred 1) flows from node 1. Entry = 7.
     let preds = vec![vec![], vec![], vec![1]];
-    let out = forward_dataflow(ForwardSolve {
-        preds: &preds,
-        entry: 7u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: |_n: usize, &i: &u32| i,
-        max_iters: 8,
-    });
-    assert_eq!(out, vec![7, 7, 7]);
+    let fx = plain_solve(&preds, 7, |_n, i| i, 8);
+    assert_eq!(fx.state, vec![7, 7, 7]);
 }
 
 #[test]
-fn forward_dataflow_empty_graph_yields_empty_vec() {
-    let out = forward_dataflow(ForwardSolve {
-        preds: &[],
-        entry: 0u32,
-        init: 0u32,
-        meet: max_meet,
-        transfer: |_n: usize, &i: &u32| i,
-        max_iters: 8,
-    });
-    assert!(out.is_empty());
+fn forward_dataflow_widened_empty_graph_yields_empty_vec() {
+    let fx = plain_solve(&[], 0, |_n, i| i, 8);
+    assert!(fx.state.is_empty());
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -653,33 +581,37 @@ fn prop_iterate_to_fixpoint_reaches_the_least_fixpoint() {
 }
 
 #[test]
-fn prop_forward_dataflow_over_a_structured_lattice_converges() {
+fn prop_forward_dataflow_widened_over_a_structured_lattice_converges() {
     // A per-node reaching-set lattice (`HashSet<u32>` under union) over a
     // 3-node loop — exercises the solver on a NON-u32 structured state and
     // proves back-edge convergence, the shape a real analysis rides.
     // 0 → 1 → 2 → 1 (back edge); entry injects {0} at node 0.
     let preds = vec![vec![], vec![0usize, 2], vec![1]];
-    let meet = |states: &[HashSet<u32>]| {
+    let meet = |_node: usize, states: &[(usize, &HashSet<u32>)]| {
         let mut acc = HashSet::new();
-        for s in states {
+        for (_, s) in states {
             acc.extend(s.iter().copied());
         }
         acc
     };
-    let transfer = |n: usize, incoming: &HashSet<u32>| {
-        let mut s = incoming.clone();
-        s.insert(n as u32); // each node generates its own id
-        s
+    let transfer = |n: usize, mut state: HashSet<u32>| {
+        state.insert(n as u32); // each node generates its own id
+        state
     };
-    let out = forward_dataflow(ForwardSolve {
+    let no_widening = vec![false; preds.len()];
+    let fx = forward_dataflow_widened(WidenedSolve {
         preds: &preds,
         entry: HashSet::from([0u32]), // entry fact for no-pred nodes
         init: HashSet::new(),         // per-node init = ⊥
+        widen_at: &no_widening,
+        widen_delay: 0,
         meet,
+        widen: |_, _prev: &HashSet<u32>, cand: &HashSet<u32>| cand.clone(),
         transfer,
         max_iters: 32,
     });
+    assert!(fx.converged);
     // Node 2 sees {0,1,2}; the loop header 1 also sees all three at fixpoint.
-    assert_eq!(out[1], HashSet::from([0, 1, 2]));
-    assert_eq!(out[2], HashSet::from([0, 1, 2]));
+    assert_eq!(fx.state[1], HashSet::from([0, 1, 2]));
+    assert_eq!(fx.state[2], HashSet::from([0, 1, 2]));
 }

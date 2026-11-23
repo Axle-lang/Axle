@@ -52,7 +52,7 @@ pub(super) struct SealPlan<'a> {
     pub(super) reassigns: &'a [(LocalId, ReassignSource)],
     /// The `let`-init origins, consulted to escape an alias source's own
     /// allocation alongside the source slot.
-    pub(super) origins: &'a OriginMap,
+    pub(super) origins: &'a OriginMap<'a>,
 }
 
 /// Close `plan.escaped_allocs` under the reassignment edges: the allocations
@@ -168,9 +168,10 @@ impl EdgeIndex {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind,
-        HirType, HirVariableDecl, LocalId, TypeId,
+        HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
+        HirStmtKind, HirType, HirVariableDecl, LocalId, TypeId,
     };
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     use super::*;
 
@@ -205,10 +206,14 @@ mod tests {
         )
     }
 
-    fn origins_of(stmts: Vec<HirStmt>) -> OriginMap {
+    /// A map over `stmts`, reading calls through the facts of an empty
+    /// program: no fixture here binds a call result.
+    fn origins_of(stmts: Vec<HirStmt>) -> OriginMap<'static> {
+        let facts = Box::leak(Box::new(OwnershipFacts::build(&HirProgram::new())));
         OriginMap::build(
             &HirBlock::new(stmts, Span::dummy()),
             super::super::OriginVariants::HeapOnly,
+            facts,
         )
     }
 

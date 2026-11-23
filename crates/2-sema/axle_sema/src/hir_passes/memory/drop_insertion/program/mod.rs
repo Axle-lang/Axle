@@ -6,11 +6,15 @@
 //! owned object or closure, which enums own a payload — that the per-function walk
 //! consumes and never recomputes.
 
-pub(in crate::hir_passes) mod callee_returns;
+pub(crate) mod callee_returns;
 pub(super) mod closure_env;
 pub(super) mod collectors;
+mod enum_teardown_check;
+pub(super) mod fresh_locals;
 pub(super) mod join_ownership;
 pub(super) mod owned_object;
+mod path_verdict;
 pub(super) mod program_facts;
 pub(super) mod program_tables;
 pub(in crate::hir_passes) mod returns_fresh;
+pub(super) mod unwind_owners;

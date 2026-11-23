@@ -91,7 +91,7 @@ pub(super) fn insert_reclaim_and_mark_moves(
     // ownership-checked — `ownership::check` skips `carried_body`).
     for pid in marks {
         if let Some(p) = new_fn.params.get_mut(pid as usize) {
-            p.container_move = ContainerMove::Consumes;
+            p.set_container_move(ContainerMove::Consumes);
         }
     }
 }

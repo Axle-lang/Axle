@@ -61,10 +61,9 @@
 //! statement is re-stamped once, at its single installation point
 //! (`axle_hir::refresh_stmt_ids`).
 //!
-//! `counts` is `trusted_buf_counts` over the *pre-rewrite* body — the analysis
-//! that clears a re-bound local's count runs later, so the raw field cannot
-//! stand in for it here. `next_local_id` is seeded by `hir_passes::mint_seed`
-//! because a `for-of` induction is bound to a phi with no backing `HirLocal`,
+//! `counts` is `BufferCounts::trusted` over the *pre-rewrite* body — the raw field
+//! keeps a re-bound local's first count, so it cannot stand in for it here.
+//! `next_local_id` is seeded by `hir_passes::mint_seed` because a `for-of` induction is bound to a phi with no backing `HirLocal`,
 //! and published back onto the function when the walk ends.
 //!
 //! Descent is `walk_hir_block_mut`, bottom-up, so a new statement kind cannot
@@ -89,7 +88,7 @@ use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirLocal,
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem, VectorShape,
 };
-use axle_hir_facts::place::counts::trusted_buf_counts;
+use axle_hir_facts::place::counts::BufferCounts;
 use axle_sema_kernel::pass::Changed;
 
 use crate::hir_passes;
@@ -121,7 +120,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
         // Read off the *pre-rewrite* body: the counts a binding may be trusted
         // with are a question about the source function, and the rewrite adds
         // only locals of its own.
-        let counts = trusted_buf_counts(&f.body, &f.locals);
+        let counts = BufferCounts::of(&f.body, &f.locals).trusted();
         let mut v = Vectorizer {
             ids: &mut ids,
             locals: &mut f.locals,
@@ -175,9 +174,9 @@ struct Vectorizer<'a> {
     /// The function being walked — the site every record this pass files names.
     function: FunctionId,
     /// The `static_buf_count`s this pass may read as a length — the map
-    /// [`trusted_buf_counts`] builds over the bindings the body never re-binds.
-    /// Fixed at entry: the analysis that clears a re-bound local's count runs
-    /// later, so the raw field cannot stand in for it here.
+    /// [`BufferCounts::trusted`] builds over the bindings the body never re-binds.
+    /// Read once at entry: the raw field also carries a re-bound local's
+    /// count, which the map withholds.
     counts: HashMap<LocalId, u64>,
     /// Next free `LocalId.0` for this function, seeded past the ids that
     /// carry no `HirLocal` (the `for-of` inductions). Published back onto
@@ -375,7 +374,7 @@ impl Vectorizer<'_> {
         let mut buffers = build.buffers;
         buffers.push(IndexedBuffer {
             receiver: dst,
-            check: *check,
+            check: check.value,
             len_source: *len_source,
         });
         let prechecks =

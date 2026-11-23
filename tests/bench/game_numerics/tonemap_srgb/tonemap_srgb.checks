@@ -1,0 +1,13 @@
+# bounds checks — 0 kept (0 in loops), 0 other guards, 5 proven, 0 waived
+## kept
+## proven
+[loop 1] main tonemap_srgb.axle:68 store hdr[i] = u * u * (16.0 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main tonemap_srgb.axle:76 read hdr[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main tonemap_srgb.axle:77 store out[i] = toByte(srgbEncode(mapped))
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main tonemap_srgb.axle:80 read out[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main tonemap_srgb.axle:81 read out[i]
+    Elided by Range (StaticRangeBelowLength)

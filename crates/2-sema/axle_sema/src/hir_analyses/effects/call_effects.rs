@@ -3,24 +3,30 @@
 //! Mirrors the facts codegen reads at a `Call` node onto the node itself
 //! (`HirCallExpr.effect`), so codegen reads the field instead of an
 //! external `HirNodeId`-keyed program map or re-deriving the fact. Two
-//! facts are stamped on calls, and one on each `try`:
+//! facts are stamped on calls, and one on each `try` (a call's
+//! `tail_position` is stamped by `tail_call`):
 //!
-//! - `tail_position`: copied from `tail_call`'s site set (the program map
-//!   stays the source of truth; this is its read-side projection).
 //! - `preserves_caller_locals`: whether the call can be reasoned about as
 //!   alias-free, so codegen keeps its load / heap-pointer caches across
-//!   it. A non-throwing `Function` target with all-by-value-scalar args,
-//!   a side-effect-free builtin, or a pure vector builtin qualifies;
-//!   everything else stays `false`.
+//!   it. A non-throwing `Function` target with all-by-value-scalar args, a
+//!   non-throwing `Function` or resolved `Method` whose write summary is
+//!   `Nothing` (arguments of any type), a side-effect-free builtin, or a pure
+//!   vector builtin qualifies; everything else stays `false`. The summary is
+//!   stamped by the `callee_writes` row; before it runs every function reads
+//!   `Anything`, which is the scalar-argument rule alone.
+//! - `caller_buffers`: whether a call that does not preserve the caller's
+//!   locals may still move a buffer, so codegen keeps its cached buffer
+//!   pointers across it. `Stay` for a non-throwing resolved `Function` or
+//!   `Method` whose write summary is at most scalar stores; `MayMove`
+//!   otherwise, and on every preserving call, where nothing reads it.
 //! - `rethrow` on each `try`: whether a class that can reach its dispatch chain
 //!   is left uncovered by every clause. The walk that classifies sites already
 //!   maintains the `catch` frames, so the same descent collects what arrives at
 //!   each one — a raise belongs to the innermost open `try`, and what a `try`
 //!   does not cover is what it passes to the next one out.
 //!
-//! Entry invariant: `error_numbering`, `tail_call::compute` and
-//! `may_throw::compute` have run (`HirProgram::errors`, `tail_call_sites`,
-//! `may_throw` and every `HirFunction::escapes` populated). Exit
+//! Entry invariant: `error_numbering` and `may_throw::compute` have run
+//! (`HirProgram::errors` and every `HirFunction::escapes` populated). Exit
 //! invariant: every `Call` carries its final `effect` and every `try` its
 //! `rethrow` verdict.
 
@@ -28,12 +34,16 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    builtins, ErrorMask, ErrorRanks, FunctionId, HirCallTarget, HirCatchClause, HirExpr,
-    HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, MethodId,
-    Rethrow, TailPosition, TypeId,
+    CallerBuffers, ErrorMask, ErrorRanks, FunctionId, HirCallTarget, HirCatchClause, HirExpr,
+    HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, MethodId, Rethrow,
+    TypeId,
 };
 
-/// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on every
+use super::call_effects_tables::{catch_ranks, handle_ctors, inherited_ctors};
+
+mod caches;
+
+/// Stamp `effect.preserves_caller_locals` and `effect.caller_buffers` on every
 /// call, and `rethrow` on every `try`.
 pub(crate) fn run(program: &mut HirProgram) {
     let callees: HashMap<FunctionId, ErrorMask> = program
@@ -46,10 +56,17 @@ pub(crate) fn run(program: &mut HirProgram) {
     let catch_ranks = catch_ranks(program);
     let handle_ctors = handle_ctors(program);
     let errors = program.errors.clone();
+    let writes_nothing = program.functions_writing_nothing();
+    let moves_no_buffer: HashSet<FunctionId> = program
+        .functions
+        .iter()
+        .filter(|f| f.writes_when_called.stored_slots().is_some())
+        .map(|f| f.id)
+        .collect();
     let mut pass = CallEffectPass {
-        tail_sites: &program.tail_call_sites,
-        may_throw: &program.may_throw,
         callees: &callees,
+        writes_nothing: &writes_nothing,
+        moves_no_buffer: &moves_no_buffer,
         methods: &methods,
         ctors: &ctors,
         catch_ranks: &catch_ranks,
@@ -62,69 +79,14 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-/// For every exception class the program numbered, the ranks a
-/// `catch e : Class` clause covers: the class itself and every class whose base
-/// chain reaches it.
-///
-/// Read off the base chains rather than `HirProgram::catch_closure`, which is
-/// stamped by `subclass_closure` further down the schedule and answers only the
-/// class itself until then. The two describe the same relation — codegen tests
-/// the closure, this pass the chain — so a clause here and a comparison there
-/// accept the same classes.
-///
-/// The class domain is `HirProgram::errors`: `error_numbering` numbers every
-/// exception class, so a clause naming one always finds its entry. A clause
-/// naming an unnumbered type covers nothing here, which keeps its callee's
-/// failure visible rather than swallowing it.
-fn catch_ranks(program: &HirProgram) -> HashMap<TypeId, ErrorMask> {
-    let mut covered: HashMap<TypeId, ErrorMask> = HashMap::new();
-    for rank in 0..program.errors.len() as u32 {
-        let Some(class) = program.errors.class_at(rank) else {
-            continue;
-        };
-        for ancestor in program.base_chain(class) {
-            covered.entry(ancestor).or_default().insert(rank);
-        }
-    }
-    covered
-}
-
-/// The constructor an allocation of each class runs when its site stamped none:
-/// the class's own, or the nearest ancestor's — the walk codegen's
-/// `resolve_ctor` makes — so a subclass that declares no constructor is not read
-/// as one that runs no body.
-fn inherited_ctors(program: &HirProgram) -> HashMap<TypeId, FunctionId> {
-    let own = program.ctor_fid_by_class();
-    program
-        .types
-        .iter()
-        .filter_map(|(class, _)| {
-            program
-                .base_chain(*class)
-                .find_map(|ancestor| own.get(&ancestor).copied())
-                .map(|ctor| (*class, ctor))
-        })
-        .collect()
-}
-
-/// Each stdlib handle class's nominated native constructor — the body a
-/// `new` of that class runs, which no constructor index names.
-fn handle_ctors(program: &HirProgram) -> HashMap<TypeId, FunctionId> {
-    program
-        .types
-        .iter()
-        .filter_map(|(class, def)| {
-            def.class_facts()
-                .and_then(|facts| facts.handle_ctor)
-                .map(|ctor| (*class, ctor))
-        })
-        .collect()
-}
-
 struct CallEffectPass<'a> {
-    tail_sites: &'a HashSet<HirNodeId>,
-    may_throw: &'a HashSet<FunctionId>,
     callees: &'a HashMap<FunctionId, ErrorMask>,
+    /// The functions whose write summary is `Nothing`: a call to one cannot
+    /// store through any argument, whatever its type.
+    writes_nothing: &'a HashSet<FunctionId>,
+    /// The functions whose write summary is at most scalar stores: a call to
+    /// one frees, reallocates and re-points no buffer.
+    moves_no_buffer: &'a HashSet<FunctionId>,
     methods: &'a HashMap<(TypeId, MethodId), FunctionId>,
     ctors: &'a HashMap<TypeId, FunctionId>,
     catch_ranks: &'a HashMap<TypeId, ErrorMask>,
@@ -392,16 +354,19 @@ impl HirVisitMut for CallEffectPass<'_> {
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        let id = expr.id;
         if let Some(raised) = self.raised_by_expression(expr) {
             self.raises(&raised);
         }
         if let HirExprKind::Call(call) = &mut expr.kind {
-            if self.tail_sites.contains(&id) {
-                call.effect.set_tail_position(TailPosition::Tail);
-            }
-            let preserves = preserves_caller_locals(&call.target, &call.args, self.may_throw);
+            let preserves = self.preserves_caller_locals(&call.target, &call.args);
             call.effect.set_preserves_caller_locals(preserves);
+            // Read only past a call that disturbs the caller's locals, so a
+            // preserving one is given nothing to carry.
+            let buffers = match preserves {
+                true => CallerBuffers::MayMove,
+                false => self.caller_buffers(&call.target),
+            };
+            call.effect.set_caller_buffers(buffers);
             let raised = self.raised_by(&call.target);
             self.raises(&raised);
         }
@@ -409,48 +374,12 @@ impl HirVisitMut for CallEffectPass<'_> {
     }
 }
 
-/// Whether the call cannot mutate caller-visible state codegen caches.
-///
-/// Only a non-throwing `Function` whose args are all by-value scalars is
-/// alias-free: any pointer, heap, borrow, array or class arg could carry an
-/// alias the callee writes through. Builtins lower to intrinsics and stdio
-/// FFI that leave the cached memory alone; vector builtins are pure unless
-/// the op stores. Methods, constructors, lambda and import targets are
-/// conservatively impure.
-///
-/// Every cache this fact keeps alive is keyed on a frame-local handle, and the
-/// only channel for an alias to one is an argument, so a callee that merely
-/// writes a global cannot reach it. No purity gate is added: `call_effects`
-/// runs before `purity`, so `program.purity` is empty here and reading it
-/// would force every call to `false`.
-fn preserves_caller_locals(
-    target: &HirCallTarget,
-    args: &[HirExpr],
-    may_throw: &HashSet<FunctionId>,
-) -> bool {
-    match target {
-        HirCallTarget::Function(id) => {
-            !may_throw.contains(id) && args.iter().all(|a| a.ty.is_by_value_scalar())
-        }
-        // The per-builtin effect comes from the SSOT table: a builtin that
-        // writes caller memory must not be classed as preserving it.
-        HirCallTarget::Builtin(id) => !builtins::builtin_writes_caller_memory(*id),
-        HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
-        HirCallTarget::Method { .. }
-        | HirCallTarget::TraitMethod { .. }
-        | HirCallTarget::Constructor(_)
-        | HirCallTarget::Import(_)
-        | HirCallTarget::Indirect(_) => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir::{
-        CallEffect, HirCallExpr, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp,
-        VectorShape,
+        HirNodeId, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp, VectorShape,
     };
 
     use crate::tests::{analyze_code, user_fn};
@@ -465,26 +394,41 @@ mod tests {
         expr(HirType::I64, HirExprKind::IntLiteral(1))
     }
 
+    /// The tables with one callee, `FunctionId(1)`, whose mask is `escapes`.
+    fn one_callee(escapes: ErrorMask) -> EmptyTables {
+        let mut tables = EmptyTables::default();
+        tables.callees.insert(FunctionId::new(1), escapes);
+        tables
+    }
+
     #[test]
     fn test_preserves_caller_locals_nonthrowing_fn_scalar_args_is_true() {
         // No pointer crosses the call boundary and the callee cannot
         // unwind → codegen may keep its load / heap-pointer caches.
-        let may_throw = HashSet::new();
-        assert!(preserves_caller_locals(
+        let tables = one_callee(ErrorMask::default());
+        assert!(tables.pass().preserves_caller_locals(
             &HirCallTarget::Function(FunctionId::new(1)),
-            &[scalar_arg()],
-            &may_throw
+            &[scalar_arg()]
         ));
     }
 
     #[test]
     fn test_preserves_caller_locals_throwing_fn_is_false() {
-        let mut may_throw = HashSet::new();
-        may_throw.insert(FunctionId::new(1));
-        assert!(!preserves_caller_locals(
+        let tables = one_callee(ErrorMask::unnamed());
+        assert!(!tables.pass().preserves_caller_locals(
             &HirCallTarget::Function(FunctionId::new(1)),
-            &[scalar_arg()],
-            &may_throw
+            &[scalar_arg()]
+        ));
+    }
+
+    /// A callee the program holds no mask for answers the unnamed escape, so
+    /// the call is not read as one that leaves the caches alone.
+    #[test]
+    fn test_preserves_caller_locals_unknown_fn_is_false() {
+        let tables = EmptyTables::default();
+        assert!(!tables.pass().preserves_caller_locals(
+            &HirCallTarget::Function(FunctionId::new(1)),
+            &[scalar_arg()]
         ));
     }
 
@@ -493,85 +437,213 @@ mod tests {
         // A String arg can carry an alias to a caller local the callee
         // writes through — keeping the caches alive across the call
         // would read stale values.
-        let may_throw = HashSet::new();
+        let tables = one_callee(ErrorMask::default());
         let arg = expr(HirType::String, HirExprKind::Local(LocalId::new(0)));
-        assert!(!preserves_caller_locals(
-            &HirCallTarget::Function(FunctionId::new(1)),
-            &[arg],
-            &may_throw
-        ));
+        assert!(!tables
+            .pass()
+            .preserves_caller_locals(&HirCallTarget::Function(FunctionId::new(1)), &[arg]));
     }
 
     #[test]
     fn test_preserves_caller_locals_method_target_is_false() {
         // Methods are conservatively impure even with no args — the
         // receiver itself is a pointer into caller-visible state.
-        let may_throw = HashSet::new();
-        assert!(!preserves_caller_locals(
+        let tables = EmptyTables::default();
+        assert!(!tables.pass().preserves_caller_locals(
             &HirCallTarget::Method {
                 class: TypeId::new(1),
                 method: MethodId::new(0),
             },
             &[],
-            &may_throw
         ));
+    }
+
+    /// A callee that stores through no argument leaves a pointer argument's
+    /// aliases alone, so the caches survive although the argument is no scalar.
+    #[test]
+    fn test_preserves_caller_locals_writes_nothing_fn_pointer_arg_is_true() {
+        let mut tables = one_callee(ErrorMask::default());
+        tables.writes_nothing.insert(FunctionId::new(1));
+        let arg = expr(HirType::String, HirExprKind::Local(LocalId::new(0)));
+        assert!(tables
+            .pass()
+            .preserves_caller_locals(&HirCallTarget::Function(FunctionId::new(1)), &[arg]));
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_writes_nothing_but_throwing_fn_is_false() {
+        let mut tables = one_callee(ErrorMask::unnamed());
+        tables.writes_nothing.insert(FunctionId::new(1));
+        let arg = expr(HirType::String, HirExprKind::Local(LocalId::new(0)));
+        assert!(!tables
+            .pass()
+            .preserves_caller_locals(&HirCallTarget::Function(FunctionId::new(1)), &[arg]));
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_resolved_method_follows_its_summary() {
+        let class = TypeId::new(1);
+        let method = MethodId::new(0);
+        let target = HirCallTarget::Method { class, method };
+        let mut tables = one_callee(ErrorMask::default());
+        tables.methods.insert((class, method), FunctionId::new(1));
+        assert!(
+            !tables.pass().preserves_caller_locals(&target, &[]),
+            "a method that may write anything stays impure"
+        );
+        tables.writes_nothing.insert(FunctionId::new(1));
+        assert!(tables.pass().preserves_caller_locals(&target, &[]));
+    }
+
+    /// The summary read through the front end: a callee that loops and writes
+    /// only its own locals keeps the caches across a pointer argument, its
+    /// twin that stores into the array does not.
+    #[test]
+    fn test_preserves_caller_locals_follows_the_stamped_write_summary() {
+        let src = "fn lenOf(a : i32[]) : i32 {
+    let mut n = 0;
+    for (i of 0..a.length) { n = n + a[i]; }
+    return n;
+}
+fn poke(mut a : i32[]) : i32 {
+    a[0] = 1;
+    return 0;
+}
+fn f(mut a : i32[]) : i32 { return lenOf(a) + poke(a); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let mut calls = PreservingCalls::default();
+        walk_hir_block(&mut calls, &user_fn(&program, "f").body);
+        let preserved = |callee: &str| {
+            let id = user_fn(&program, callee).id;
+            calls.by_callee.get(&id).copied()
+        };
+        assert_eq!(preserved("lenOf"), Some(true));
+        assert_eq!(preserved("poke"), Some(false));
+    }
+
+    /// `preserves_caller_locals` of each direct call, keyed by callee.
+    #[derive(Default)]
+    struct PreservingCalls {
+        by_callee: HashMap<FunctionId, bool>,
+    }
+
+    impl HirVisit for PreservingCalls {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(c) = &expr.kind {
+                if let HirCallTarget::Function(id) = &c.target {
+                    self.by_callee.insert(*id, c.effect.preserves_caller_locals);
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    /// `caller_buffers` of each direct call, keyed by callee.
+    #[derive(Default)]
+    struct BufferVerdicts {
+        by_callee: HashMap<FunctionId, CallerBuffers>,
+    }
+
+    impl HirVisit for BufferVerdicts {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(c) = &expr.kind {
+                if let HirCallTarget::Function(id) = &c.target {
+                    self.by_callee.insert(*id, c.effect.caller_buffers());
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    /// A callee that stores only scalars — a class field, an array element —
+    /// leaves the caller's buffers in place although it does not preserve the
+    /// caller's locals. One that stores a new array into a by-address struct,
+    /// calls a closure or launches a task may move one; a task launched over a
+    /// borrowed buffer is refused outright (E0509).
+    #[test]
+    fn test_caller_buffers_follows_the_stamped_write_summary() {
+        let src = "class Counter { pub n : i32; }
+fn bump(mut c : Counter) : i32 {
+    c.n = c.n + 1;
+    return c.n;
+}
+fn poke(mut a : i32[]) : i32 {
+    a[0] = 1;
+    return 0;
+}
+struct Holder { arr : i32[]; }
+fn swap(mut h : Holder) : i32 {
+    h.arr = new i32[2];
+    return 0;
+}
+fn apply(g : (i32) => i32) : i32 { return g(1); }
+fn twice(x : i32) : i32 { return x * 2; }
+fn launch(a : i32[]) : i32 {
+    let t : Future<i32> = spawn twice(a[0]);
+    return await t;
+}
+fn f(mut c : Counter, mut a : i32[], mut h : Holder) : i32 {
+    let k : i32 = a[0];
+    return bump(c) + poke(a) + swap(h) + apply((x : i32) => x + k) + launch(a);
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let mut calls = BufferVerdicts::default();
+        walk_hir_block(&mut calls, &user_fn(&program, "f").body);
+        let verdict = |callee: &str| {
+            let id = user_fn(&program, callee).id;
+            calls.by_callee.get(&id).copied()
+        };
+        let summary = |callee: &str| user_fn(&program, callee).writes_when_called.clone();
+        assert_eq!(
+            verdict("bump"),
+            Some(CallerBuffers::Stay),
+            "{:?}",
+            summary("bump")
+        );
+        assert_eq!(
+            verdict("poke"),
+            Some(CallerBuffers::Stay),
+            "{:?}",
+            summary("poke")
+        );
+        assert_eq!(verdict("swap"), Some(CallerBuffers::MayMove));
+        assert_eq!(verdict("apply"), Some(CallerBuffers::MayMove));
+        assert_eq!(verdict("launch"), Some(CallerBuffers::MayMove));
     }
 
     #[test]
     fn test_preserves_caller_locals_vector_store_is_false() {
-        let may_throw = HashSet::new();
-        assert!(!preserves_caller_locals(
+        let tables = EmptyTables::default();
+        assert!(!tables.pass().preserves_caller_locals(
             &HirCallTarget::VectorBuiltin {
                 shape: VectorShape::new(VectorElem::F32, 8),
                 op: VectorOp::Store,
             },
             &[],
-            &may_throw
         ));
     }
 
     #[test]
     fn test_preserves_caller_locals_pure_vector_builtin_is_true() {
-        let may_throw = HashSet::new();
-        assert!(preserves_caller_locals(
+        let tables = EmptyTables::default();
+        assert!(tables.pass().preserves_caller_locals(
             &HirCallTarget::VectorBuiltin {
                 shape: VectorShape::new(VectorElem::F32, 8),
                 op: VectorOp::Splat,
             },
             &[],
-            &may_throw
         ));
     }
 
-    fn call_expr(node: u32) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(node),
-            Span::dummy(),
-            HirType::I64,
-            HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(FunctionId::new(1)),
-                args: vec![],
-                callee_span: Span::dummy(),
-                effect: CallEffect::default(),
-            }),
-        )
-    }
-
-    fn stamped_tail(e: &HirExpr) -> TailPosition {
-        match &e.kind {
-            HirExprKind::Call(c) => c.effect.tail_position,
-            _ => panic!("expected Call"),
-        }
-    }
-
-    /// Every table the pass reads, empty — what the tail-stamp tests need, since
-    /// a call with no resolvable callee classifies conservatively without
-    /// reading any of it.
+    /// Every table the pass reads, empty: a call with no resolvable callee
+    /// classifies conservatively without reading any of it.
     #[derive(Default)]
     struct EmptyTables {
-        tail_sites: HashSet<HirNodeId>,
-        may_throw: HashSet<FunctionId>,
         callees: HashMap<FunctionId, ErrorMask>,
+        writes_nothing: HashSet<FunctionId>,
+        moves_no_buffer: HashSet<FunctionId>,
         methods: HashMap<(TypeId, MethodId), FunctionId>,
         ctors: HashMap<TypeId, FunctionId>,
         catch_ranks: HashMap<TypeId, ErrorMask>,
@@ -582,9 +654,9 @@ mod tests {
     impl EmptyTables {
         fn pass(&self) -> CallEffectPass<'_> {
             CallEffectPass {
-                tail_sites: &self.tail_sites,
-                may_throw: &self.may_throw,
                 callees: &self.callees,
+                writes_nothing: &self.writes_nothing,
+                moves_no_buffer: &self.moves_no_buffer,
                 methods: &self.methods,
                 ctors: &self.ctors,
                 catch_ranks: &self.catch_ranks,
@@ -593,27 +665,6 @@ mod tests {
                 frames: Vec::new(),
             }
         }
-    }
-
-    #[test]
-    fn test_call_effect_pass_stamps_tail_position_from_site_set() {
-        let mut e = call_expr(7);
-        let mut tables = EmptyTables::default();
-        tables.tail_sites.insert(HirNodeId::new(7));
-        tables.pass().visit_expr(&mut e);
-        assert_eq!(stamped_tail(&e), TailPosition::Tail);
-    }
-
-    #[test]
-    fn test_call_effect_pass_leaves_non_site_call_as_no() {
-        // A call whose id is not in the tail-site set must stay `No`
-        // — a spurious `tail` qualifier on a non-tail call is UB-adjacent
-        // (the frame may still be live).
-        let mut e = call_expr(8);
-        let mut tables = EmptyTables::default();
-        tables.tail_sites.insert(HirNodeId::new(7));
-        tables.pass().visit_expr(&mut e);
-        assert_eq!(stamped_tail(&e), TailPosition::No);
     }
 
     /// The `rethrow` verdict of every `try` in one function, outermost first.

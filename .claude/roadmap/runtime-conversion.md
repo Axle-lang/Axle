@@ -54,6 +54,7 @@ lignes** (concurrence : 15 100, soit la moitié), plus 1 250 pour `axle_reactor`
 | `§608` | Ce qui doit rester en Rust : assembleur, signaux, `futex`, threads | ≈ 3 000 | aucun, par construction |
 | `§609` | Ce qui se coupe plutôt que de se convertir | ≈ 2 850 | aucun |
 | `§610` | Le réacteur d'E/S en Axle : un port par OS, symboles inchangés | 1 246 | §593 (ou un contournement) |
+| `§757` | Les archives livrées sans `std` : `no_std` sur la toolchain stable, parité Windows | ≈ 30 000 | §593 (ou l'option A) |
 
 Un `§592`–`§598` est **un prérequis du langage ou de l'outillage**, pas une conversion. Les lots
 `§599`–`§607` s'ordonnent par ce qu'ils exigent, du moins exigeant au plus.
@@ -98,6 +99,10 @@ porteur, les cellules de reprise des coroutines. Je n'ai trouvé **aucune** form
 déclarer une ; c'est à vérifier dans la grammaire avant d'en conclure l'absence.
 
 Sans elle, tout ce qui est « par thread » reste en Rust : arène, recycleurs, exceptions, ordonnanceur.
+
+Le passage en `no_std` (§757) rend la question urgente : `thread_local!` disparaît avec `std`. Une
+issue ne demande rien au langage : codegen émet les globales `thread_local` et le runtime y
+accède par adresse (option A de §757).
 
 **Ce qui bloque** : une décision de langage. En wasm monothread, une globale suffit (`wasm.md` §587).
 
@@ -393,6 +398,135 @@ après (13 noms dans `axle_common`).
 
 ---
 
+## Le runtime sans `std`
+
+### §757 — Les archives livrées sans `std` : `no_std` sur la toolchain stable, parité Windows 🔴
+
+**L'invariant.** Le runtime, la stdlib native, TLS et le réacteur n'émettent **jamais** de panique
+Rust : aucun binaire produit par Axle ne contient le rapporteur de panique de `std`, sa backtrace
+(`gimli`, `addr2line`) ni le démangleur (`rustc_demangle`). Un cas impossible sort par la porte
+d'Axle, `axle_panic_msg` / `axle_panic_oob` (`exception/panic.rs`) : `diag::report`, puis
+`libc::exit(1)`.
+
+**L'état mesuré (20 novembre 2026).** L'invariant ne tient que pour les archives de
+`tools/build-libs.sh` (`std` recompilé, `-Cpanic=immediate-abort`, nightly). Celles qu'un
+`cargo build` produit, et que lie `./target/release/axle`, le violent pour **tout** programme :
+
+| Programme (`-O 2`, archives de `target/release`) | Taille | `rustc-demangle` |
+|---|---|---|
+| `fn main() : i32 { return 0; }` | 303 880 o | présent |
+| `println(42)` | 309 448 o | présent |
+| concaténation de chaînes | 309 448 o | présent |
+| `ArrayList<i64>` + `add` + `size` | 315 320 o | présent |
+
+**La racine, prouvée par bissection.** Ce n'est pas notre code : `return 0` n'exécute que `main` →
+`__axle_exit` → `halt::exit` → `libc::exit`. C'est `.eh_frame` :
+
+1. Le lien extrait un objet de `std`, `core` ou `alloc` dès qu'**un** objet chargé référence un de
+   leurs symboles, même depuis du code mort : l'extraction d'archive précède le ramasse-miettes.
+2. Ces objets sont précompilés avec déroulement : leurs CIE nomment `rust_eh_personality`.
+3. `lld`, `bfd` et `gold` gardent la personnalité d'une CIE même quand aucune FDE n'est vivante.
+   La personnalité atteint `core::panicking::panic_fmt`, puis `rust_begin_unwind`, le hook par
+   défaut, la backtrace et le démangleur.
+
+| Lien de `return 0` sur l'ensemble minimal (13 objets sur 363) | Taille | Démangleur |
+|---|---|---|
+| tel quel | 304 000 o | oui |
+| `.eh_frame` retiré de tous les objets | 4 064 o | non |
+| la table d'un seul objet `std` / `core` / `alloc` / `gimli` / `object` / `addr2line` remise | 270 216 à 293 752 o | oui |
+| la table de notre runtime remise seule | 4 096 o | non |
+| `.init_array` de `std` retiré | inchangé | oui |
+| `p0.o` + le seul objet `axle_runtime` (sans `std`) | 4 096 o, exit 0 | non |
+
+**Repro.** `ar x` de `target/release/libaxle_runtime.a` dans un dossier, puis
+`clang-21 -fuse-ld=lld -no-pie -Wl,--gc-sections -Wl,-s p0.o -Wl,--start-lib <objets> -Wl,--end-lib -lpthread -ldl -lm -lrt -lutil`,
+et `objcopy --remove-section=.eh_frame --remove-section=.rela.eh_frame` sur les objets. Le
+`--why-live` de `lld` 21 plante sur ces archives (crash dans `markLive`, quel que soit le
+symbole) : la bissection par objet, puis par section, est la méthode qui tranche.
+
+**Conséquence.** Retirer nos propres appels de panique est nécessaire et **ne suffit pas** :
+dès qu'un objet de `core` ou de `std` est tiré, sa table ramène tout. Deux sources, à fermer
+toutes les deux.
+
+**Source 1 — nos appels de panique.** Symboles non définis des objets `axle_*` de
+`target/release` (relevé `nm -u`) :
+
+| Archive | Objets `axle_*` avec au moins une arête de panique |
+|---|---|
+| `libaxle_runtime.a` | 16 |
+| `libaxle_stdlib.a` (embarque le runtime) | 27 |
+| `libaxle_tls.a` | 12 |
+| `libaxle_reactor.a` | 10 |
+
+| Forme Rust | Symbole tiré | Remplacement |
+|---|---|---|
+| `v[i]`, `&s[a..b]` | `panic_bounds_check`, `slice_index_fail` | index prouvé, ou `get` puis la porte d'Axle |
+| `Vec::push` / `reserve`, `String` | `RawVec::grow_one`, `raw_vec::handle_error`, `handle_alloc_error` | croissance faillible (`try_reserve`) qui sort par la porte d'Axle |
+| `unwrap()`, `expect()` | `option::unwrap_failed`, `expect_failed`, `result::unwrap_failed` | `match` explicite, refus en valeur |
+| `format!` | `alloc::fmt::format::format_inner` | écriture dans un tampon fixe (`diag`) |
+| `RefCell` | `panic_already_borrowed` | `Cell` / `UnsafeCell` sous invariant documenté |
+| `thread_local!` avec niche | `thread::local::panic_access_error` | accesseur à `Option<R>` (voir `perf.md` §6.9) |
+| `HashMap` | `hashbrown::raw::Fallibility::capacity_overflow` | table faillible |
+| `assert!`, `%` sur diviseur variable | `assert_failed`, `panic_const_rem_by_zero` | test explicite vers la porte d'Axle |
+
+**Source 2 — `std` lui-même.** Elle ne se ferme qu'en ne liant plus `std` : les crates livrées
+passent en `#![no_std]` + `alloc` + `libc` (et Win32), avec :
+
+- notre `#[panic_handler]`, qui appelle `axle_panic_msg` ;
+- notre `rust_eh_personality` vide : les CIE de `core` / `alloc` la nomment, et la nôtre ne tire
+  rien ;
+- les crates livrées compilées en `panic = "abort"` (déjà dans `[profile.release]`).
+
+**Le point bloquant : les variables par thread.** `thread_local!` n'existe que dans `std`, et
+`#[thread_local]` est réservé au nightly. 57 sites dans 43 fichiers (arène, recycleurs, slot
+d'exception, table de tâches, boîte aux lettres du porteur, file du réacteur), dont des chemins
+chauds (le poll d'exception après chaque appel). Trois issues, à trancher avant le lot 3 :
+
+| Option | Mécanisme | Coût | Rapport à la conversion |
+|---|---|---|---|
+| A | codegen émet les globales LLVM `thread_local` ; le runtime y accède par adresse | chantier compilateur ; aucun coût à l'exécution | « sema décide, codegen transcrit » : le compilateur connaît déjà l'ABI du runtime |
+| B | les modules qui portent l'état par thread passent en Axle | dépend de §593 | avance la conversion |
+| C | `pthread_getspecific` / `TlsGetValue` | un appel par accès, inacceptable sur le poll d'exception | aucun |
+
+**Parité Windows dès le premier commit.** 27 fichiers ont une variante Windows. Chaque module
+est réécrit sur libc **et** sur Win32 dans le même commit ; aucun régime mixte, la couture
+multiplateforme reste vraie à chaque étape (`check_windows_cross.sh`).
+
+**Ce qui passe en Axle au lieu d'être réécrit en Rust `no_std`.** Tout ce que ce fichier classe
+déjà convertible : fonctions pures (§600), fichiers (§601), arguments / environnement / temps /
+console (§602), noyaux SIMD (§603), puis réacteur (§610) une fois §593 tranché. Ce qui reste en
+Rust est la couture OS de §608, réécrite en `no_std`.
+
+**Les lots, dans l'ordre, un commit testé par lot :**
+
+1. **Le garde-fou, rouge d'abord.** Un test d'intégration qui lie des programmes Axle (vide,
+   console, chaînes, collections, exceptions, async) avec les archives ordinaires et refuse tout
+   symbole ou chaîne de `rustc_demangle`, `gimli`, `std::panicking`. Il se resserre lot par lot ;
+   un programme qui passe ne repasse jamais rouge.
+2. **`axle_common`** : la partie que lit le runtime devient `core` + `alloc` ; le compilateur garde
+   `std` (`cfg_attr(not(feature = "std"), no_std)`).
+3. **`axle_runtime`** : `no_std`, panic handler, personnalité, libc / Win32, la solution retenue
+   pour les variables par thread. À sa fin, un programme sans réseau ne lie plus `std` du tout.
+4. **La stdlib native** : ce qui peut s'écrire en `.axle` y passe (§600 à §603), le reste en
+   `no_std` sur libc / Win32.
+5. **`axle_reactor` et `axle_tls`** en dernier : ils ne sont liés que par les programmes qui font
+   du réseau. `polling` n'a pas de mode sans `std` (remplacé, §610) ; `rustls` en a un, à
+   vérifier avec `ring`.
+6. **Une passe `axle_internal_lint`** qui interdit, dans les crates livrées, `std::`,
+   `unwrap`, `expect`, `format!`, l'index non prouvé et `RefCell` (règle Rust, pas un `check_*.sh`).
+
+**Ce que ça rapporte.** Le plancher d'un binaire passe de ~300 Ko à quelques Ko **sans nightly** ;
+`tools/build-libs.sh` et son nightly deviennent inutiles (et `llvm21-rust-pin` se simplifie).
+
+**Non vérifié.** Que `rustls` + `ring` lient sans `std` dans notre configuration ; le coût réel de
+l'option A sur le poll d'exception ; que `-Cpanic=abort` suffit à retirer les CIE de nos propres
+objets.
+
+**Garde** : le test du lot 1 ; la passe du lot 6 ; `perf.md` §6.9 (le plancher) se ferme avec
+celle-ci.
+
+---
+
 ## Ce qui resterait en Rust à la fin
 
 Si §599 à §606 aboutissent : la **couture OS** de §608 (environ 3 000 lignes), l'ordonnanceur de
@@ -415,6 +549,10 @@ convertit en dernier, ou jamais.
 7. **§606** (tas) avec les ports de `wasm.md`, et **§610** (réacteur) : `epoll` et `kqueue`
    d'abord, IOCP en dernier.
 8. **§607** : seulement si une raison apparaît.
+
+**§757** (le runtime sans `std`) se mène en parallèle : son lot 1 (le garde-fou) et le retrait de
+nos appels de panique ne dépendent de rien ; son lot 3 attend la décision sur les variables par
+thread (§593 ou l'option A).
 
 ## Ce qui n'est pas vérifié
 

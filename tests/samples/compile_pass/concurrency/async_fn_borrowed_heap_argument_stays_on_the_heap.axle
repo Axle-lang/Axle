@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// Escape regression: a heap object passed by the default `borrow`
+// convention to an `async fn` is moved into the persistent coroutine
+// frame, which outlives the synchronous return of the call site. Escape
+// promotion runs before async lowering, so the call is still a plain
+// `Call`; without the async-aware retains guard the `new Point(...)`
+// argument would be stack/arena-promoted and the frame would read a
+// dangling pointer once the loop drives the machine past its suspension.
+// The guard keeps the argument heap-resident, so reading `p.x + p.y`
+// after the await still sees a live object (3 + 4 - 7 = 0).
+
+class Point {
+    pub(file) x : i32;
+    pub(file) y : i32;
+
+    constructor(own x : i32, own y : i32) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
+async fn sum_after_sleep(p : Point) : i32 {
+    await Async::sleep(1);
+    return p.x + p.y;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = sum_after_sleep(new Point(3, 4));
+    let v : i32 = await f;
+    return v - 7;
+}

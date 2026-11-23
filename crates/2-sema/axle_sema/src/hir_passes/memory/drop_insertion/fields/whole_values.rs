@@ -56,6 +56,8 @@ pub(super) struct WholeValues<'a> {
 }
 
 impl<'a> WholeValues<'a> {
+    /// A walk of `function` that reports into `holders`; `callees` says which
+    /// calls hand their result over.
     pub(super) fn new(
         program: &'a HirProgram,
         callees: CalleeReturns<'a>,

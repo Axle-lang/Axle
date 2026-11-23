@@ -42,9 +42,11 @@ const TWO_SITES: &str =
 /// intrinsic is reachable.
 const FOLDED: &str =
     "tests/samples/compile_pass/optimize/dynamic_array_free_needs_no_overflow_guard.axle";
-/// A count the interval pass bounded, so the allocation's own trap is
-/// discharged by a proven ceiling rather than by folding.
-const CEILING: &str = "tests/samples/compile_pass/optimize/new_array_count_bounded_covered.axle";
+/// A count the interval pass bounded, in a buffer a class field keeps past its
+/// frame, so the allocation is a libc call whose own trap is discharged by a
+/// proven ceiling rather than by folding. A buffer only its frame reaches lives
+/// in the frame's arena and never reaches `@malloc` at all.
+const CEILING: &str = "tests/samples/compile_pass/optimize/new_array_count_bounded_in_a_field.axle";
 
 /// How the byte-size operand of an allocation / release call was produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

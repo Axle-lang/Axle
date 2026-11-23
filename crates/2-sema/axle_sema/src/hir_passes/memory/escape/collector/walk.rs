@@ -9,8 +9,9 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirArraySegment, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType,
 };
+use axle_hir_facts::ownership::reclaim::{field_value_is_fresh, NoTemps};
 
-use super::EscapeCollector;
+use super::{EscapeCollector, LaunchArguments};
 
 impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_block(&mut self, block: &HirBlock) {
@@ -24,7 +25,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::Return(Some(e)) => self.mark_if_heap(e),
+            HirStmtKind::Return(Some(e)) => self.mark_returned(e),
             HirStmtKind::Throw(t) => self.mark_if_heap(&t.value),
             HirStmtKind::SuperCall(sc) => {
                 for a in &sc.args {
@@ -108,19 +109,12 @@ impl<'a> HirVisit for EscapeCollector<'a> {
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(c) => {
-                // Only mark args the callee keeps (an `own` param): a Borrowed /
-                // Mutable param cannot outlive the call, so a `HeapAlloc` passed
-                // there may live on the caller's stack. An unknown or `async`
-                // target keeps every arg — the latter moves it into a heap
-                // coroutine frame outliving the call.
+                // Only the args a party keeps past the call escape: a Borrowed /
+                // Mutable param cannot outlive it, so a `HeapAlloc` passed there
+                // may live on the caller's stack. Who keeps what is
+                // `mark_call_argument`'s question.
                 for (i, arg) in c.args.iter().enumerate() {
-                    // A retained (`own` / async-framed) arg, or one moved into
-                    // an owned container slot, lives past this frame; a
-                    // stack-promoted `new T()` there would alias one slot
-                    // across every store, so it must stay heap-resident.
-                    if self.facts.holders_of(&c.target, i).any() {
-                        self.mark_if_heap(arg);
-                    }
+                    self.mark_call_argument(expr, c, i);
                     // A closure passed into any call may be stored by the callee
                     // past this frame — a relation this pass cannot see.
                     // Conservatively escape every function-value argument so its
@@ -143,9 +137,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             HirExprKind::ArenaAlloc(_) => {
                 self.mark_retained_ctor_args(expr);
             }
+            // A field the literal takes over is released with it, so it must
+            // stay on the heap. A field it only carries goes where the literal
+            // goes: the origin map and `mark_reaching_allocs` follow it there.
             HirExprKind::StructInit(s) => {
                 for f in &s.fields {
-                    self.mark_if_heap(&f.value);
+                    if field_value_is_fresh(&f.value, &NoTemps) {
+                        self.mark_if_heap(&f.value);
+                    }
                 }
             }
             // A payload moved into an enum is owned by the enum value and
@@ -208,13 +207,22 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // heap-resident.
                 self.mark_if_heap(inner);
             }
+            // The call this `await` consumes is read in place: what its
+            // coroutine frame keeps of an argument is settled before the
+            // statement ends (`mark_call_argument`).
+            HirExprKind::Await(_) => self.note_awaited_in_place(expr),
             HirExprKind::Spawn(spawn) => {
                 // The spawned expression and each launch argument escape: the
                 // thunk captures them past the current frame, whichever form
                 // the launch takes.
-                self.mark_if_heap(&spawn.call);
-                for arg in spawn.launch_args() {
-                    self.mark_if_heap(arg);
+                match self.launches {
+                    LaunchArguments::Escape => {
+                        self.mark_if_heap(&spawn.call);
+                        for arg in spawn.launch_args() {
+                            self.mark_if_heap(arg);
+                        }
+                    }
+                    LaunchArguments::Ignored => {}
                 }
             }
             // No stack-escape decision here: leaves and reads carry no
@@ -264,7 +272,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)

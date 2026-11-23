@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// A method takes an owning enum by `own` and stores it into the holder's
+// field: the holder releases what it stored, once.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub slot : Slot;
+    constructor() { self.slot = Slot::Empty; }
+    pub fn fill(mut self, own s : Slot) : void { self.slot = s; }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    h.fill(Slot::Full(new Node(5)));
+    h.fill(Slot::Full(new Node(6)));
+    return match h.slot { Slot::Full(n) => n.v - 6, Slot::Empty => 1 };
+}

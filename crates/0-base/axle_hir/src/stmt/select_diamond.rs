@@ -25,7 +25,6 @@ use crate::expr::{HirAssignExpr, HirExpr, HirExprKind};
 use crate::ids::{HirNodeId, LocalId};
 use crate::ops::CmpOp;
 use crate::program::HirProgram;
-use crate::query::collect_local_reads;
 
 use super::{HirBlock, HirElse, HirIfStmt, HirStmtKind};
 
@@ -100,7 +99,9 @@ impl HirIfStmt {
         }
         !assigned.is_empty()
             && self.condition.compares_loaded_values()
-            && !collect_local_reads(&self.condition)
+            && !self
+                .condition
+                .local_reads()
                 .iter()
                 .any(|read| assigned.contains(read))
     }

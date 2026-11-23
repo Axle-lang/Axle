@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A flat buffer filled by a two-level loop nest over its rows and columns holds
+// the stored value in every cell.
+//
+// # What this locks
+//
+// The allocation's zero-fill may be dropped when `row * COLUMNS + column`
+// provably covers every cell once before any read. If the proof let a cell
+// through unwritten, or the fill were dropped on a nest that skips one, the sums
+// below would read raw heap bytes. Each cell is read back, so a slot left
+// unwritten shows in the exit code. The second buffer goes through an immutable
+// alias of the same index.
+
+const ROWS : i32 = 200;
+const COLUMNS : i32 = 100;
+
+fn main() : i32 {
+    let mut a : i32[] = new i32[20000];
+    for (y of 0..ROWS) {
+        for (x of 0..COLUMNS) {
+            a[y * COLUMNS + x] = y * 3 + x;
+        }
+    }
+
+    let mut b : i32[] = new i32[20000];
+    for (y of 0..ROWS) {
+        for (x of 0..COLUMNS) {
+            let cell : i32 = y * COLUMNS + x;
+            b[cell] = cell;
+        }
+    }
+
+    let mut total : i64 = 0;
+    for (i of 0..20000) {
+        total = total + (a[i] as i64) + (b[i] as i64);
+    }
+    // a: 3 * 100 * (0 + ... + 199) + 200 * (0 + ... + 99) = 6960000.
+    // b: the cell indices, 0 + ... + 19999 = 199990000.
+    let expected : i64 = 6960000 + 199990000;
+    return (total - expected) as i32;
+}

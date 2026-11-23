@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0521
+// An element belongs to its array, which releases it at teardown: `share
+// xs[0]` would give the element a second owner and leave the slot pointing at
+// a released object.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn main() : i32 {
+    let xs : Node[] = [new Node(1)];
+    let s : Shared<Node> = share xs[0]; // E0521: the array still releases it
+    return s.v - 1;
+}

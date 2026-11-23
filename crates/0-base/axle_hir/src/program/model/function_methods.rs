@@ -11,7 +11,7 @@ use axle_diagnostics::Span;
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
 use super::function::HirFunction;
-use super::function_hints::Wait;
+use super::function_hints::{FunctionAddress, Wait};
 use super::function_kind::HirFunctionKind;
 use super::param_passing::ParamPassing;
 use super::reach::Reach;
@@ -237,6 +237,17 @@ impl HirFunction {
         self.escapes = escapes;
     }
 
+    /// Whether the body may let an exception out to its caller: some class
+    /// can leave it ([`Self::escapes`] is not empty).
+    ///
+    /// A projection of the mask, not a second carrier, so it cannot disagree
+    /// with what `call_effects` and `failure_record` read. An unanalysed
+    /// function answers `false`, the direction that drops a poll; see
+    /// [`crate::HirProgram::may_throw_for`] for why that window stays closed.
+    pub fn may_throw(&self) -> bool {
+        !self.escapes.is_empty()
+    }
+
     /// Stamp [`Self::reach`] — the fact's one write door (CONV-040).
     /// `hir_passes::reach` is the single pass that concludes it.
     ///
@@ -249,12 +260,6 @@ impl HirFunction {
             self.body = HirBlock::new(Vec::new(), self.body.span);
             self.locals.clear();
         }
-    }
-
-    /// Stamp [`Self::may_throw`] — the fact's one write door (CONV-040).
-    /// `hir_analyses::may_throw` is the single pass that concludes the flag.
-    pub fn set_may_throw(&mut self, may_throw: bool) {
-        self.may_throw = may_throw;
     }
 
     /// Stamp [`Self::accessor`] — the fact's one write door (CONV-040).
@@ -330,6 +335,25 @@ impl HirFunction {
         self.wait = wait;
     }
 
+    /// Stamp [`Self::writes_when_called`] — the fact's one write door
+    /// (CONV-040). `hir_analyses::callee_writes` is the single pass that
+    /// concludes it, once per window, overwriting every function.
+    pub fn set_writes_when_called(&mut self, writes: crate::CalleeWrites) {
+        self.writes_when_called = writes;
+    }
+
+    /// Stamp [`Self::trait_release_body`] — the fact's one write door.
+    /// `hir_passes::dispatch::shared_trait_destroy` is the single pass that concludes it.
+    pub fn set_trait_release_body(&mut self, trait_release_body: crate::TraitReleaseBody) {
+        self.trait_release_body = trait_release_body;
+    }
+
+    /// Stamp [`Self::return_pointer_claim`] — the fact's one write door.
+    /// `hir_analyses::return_pointer_claim` is the single pass that concludes it.
+    pub fn set_return_pointer_claim(&mut self, claim: crate::ReturnPointerClaim) {
+        self.return_pointer_claim = claim;
+    }
+
     /// Stamp `effective_return_type` from the source return type and the
     /// C-runtime `void main() → i32 main()` promotion rule.
     ///
@@ -374,6 +398,17 @@ impl HirFunction {
     /// there.
     pub fn is_program_entry(&self) -> bool {
         self.name == fn_name::MAIN
+    }
+
+    /// `true` when every call to the function is a direct call this program
+    /// compiles: no foreign caller (native, C export, the program entry) and no
+    /// call through a function value, given whether its address is taken.
+    pub fn reachable_only_by_direct_calls(&self, address: FunctionAddress) -> bool {
+        let reached_from_outside = self.is_native || self.c_export || self.is_program_entry();
+        match address {
+            FunctionAddress::Taken => false,
+            FunctionAddress::NotTaken => !reached_from_outside,
+        }
     }
 }
 

@@ -114,6 +114,13 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
                 dtor::emit_if_any(cg, struct_id, slot_addr.ptr())
             })?;
         }
+        ArrayElementCleanup::FreeBuffer => {
+            let buffer_ty = slot_element_type(arr_ty, msg::BUFFER_SLOT_WALK_NOT_ARRAY)?.clone();
+            emit_element_walk(cg, arr_ptr, move |cg, buffer| {
+                // The walk already skipped a null slot.
+                emit_free_buffer_slot(cg, &buffer_ty, buffer)
+            })?;
+        }
     }
 
     // The user pointer sits past the header; the allocation base is below it.
@@ -214,6 +221,22 @@ pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
     Ok(())
 }
 
+/// Releases the inner buffer one slot of a `T[][]` holds, `buffer_ty` its type.
+///
+/// The slot holds the buffer's user pointer, so the allocation base is a header
+/// below it, and the tier is the runtime's to tell — the free a `T[]` binding's
+/// own teardown takes. The buffer's own slots owe nothing
+/// ([`ArrayElementCleanup::FreeBuffer`]'s contract), so no inner walk runs. The
+/// caller has skipped a null slot.
+pub(in crate::hir_codegen) fn emit_free_buffer_slot<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer_ty: &HirType,
+    buffer: Pointer<'ctx>,
+) -> Result<(), CodegenError> {
+    let base = dynamic_array_alloc_base(cg, buffer)?;
+    free_dynamic_array_buffer(cg, buffer_ty, base)
+}
+
 /// How the trailing `free` of [`emit_dtor_then_free`] is called.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::hir_codegen) enum FreeDoor {
@@ -264,13 +287,22 @@ fn value_slot_type<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arr_ty: &HirType,
 ) -> Result<Repr<'ctx>, CodegenError> {
-    // A buffer binding spells its type `T[]` or, once its allocation is
-    // routed, as the owning pointer to `T`.
-    let elem = arr_ty
+    let elem = slot_element_type(arr_ty, msg::VALUE_SLOT_WALK_NOT_ARRAY)?;
+    cg.mcg.type_mapper.array_elem_storage_type(elem)
+}
+
+/// The element type of `arr_ty`, or the internal error `not_an_array` names.
+///
+/// A buffer binding spells its type `T[]` or, once its allocation is routed,
+/// as the owning pointer to `T`.
+fn slot_element_type<'t>(
+    arr_ty: &'t HirType,
+    not_an_array: &'static str,
+) -> Result<&'t HirType, CodegenError> {
+    arr_ty
         .array_element()
         .or_else(|| arr_ty.peel_pointer())
-        .ok_or_else(|| internal_err(msg::VALUE_SLOT_WALK_NOT_ARRAY))?;
-    cg.mcg.type_mapper.array_elem_storage_type(elem)
+        .ok_or_else(|| internal_err(not_an_array))
 }
 
 /// Runs `body` on every non-null slot pointer of `0..len`.
@@ -530,6 +562,29 @@ mod tests {
         assert!(
             body.contains(&format!("@{}(", symbol::STRING_FREE)),
             "each non-null slot is released — body:\n{body}"
+        );
+    }
+
+    /// Each non-null slot of a `T[][]` is a buffer of its own, released through
+    /// the same tier dispatcher as the outer buffer.
+    #[test]
+    fn test_free_array_buffer_walk_frees_each_inner_buffer_then_the_outer_one() {
+        let inner = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let hir = add_release_function(HirProgram::new(), inner, ArrayElementCleanup::FreeBuffer);
+        let body = release_body(&hir, CodegenOptions::default());
+        assert!(
+            body.contains(labels::LL_ARR_FREE_IS_NULL),
+            "the walk tests each slot against null before releasing it — body:\n{body}"
+        );
+        /// The release call sites: one inside the walk, one for the outer buffer.
+        const INNER_AND_OUTER: usize = 2;
+        let tier_frees = body.matches(&format!("@{}(", symbol::HUGE_FREE)).count();
+        assert_eq!(
+            tier_frees, INNER_AND_OUTER,
+            "one release inside the walk, one for the outer buffer — body:\n{body}"
         );
     }
 

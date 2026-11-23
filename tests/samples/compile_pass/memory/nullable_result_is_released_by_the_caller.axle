@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A function that returns `null` or a new object hands the caller an object it
+// owns, and the caller releases it, past a null test.
+//
+// # What this locks
+//
+// `maybe(k)` returns `null` on one path and `new Holder(k)` on the other. The
+// result is proven to be the caller's, so every `Holder` it returns is
+// released. Inside `if (h != null)`, the non-null view `h as Holder` is
+// read three ways: as an argument, through a field and through a field of a
+// field. That view is `h`'s, never a value of its own: naming it would release
+// the object a second time, alongside `h`. A nullable result handed straight to
+// a parameter (`tagOrZero(maybe(k))`) is named and released after the call.
+//
+// Every round must release what it allocates, and the sums must come out
+// exact.
+
+class Node {
+    pub v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+
+class Holder {
+    pub node : Node;
+    pub tag : i64;
+    constructor(n : i64) {
+        self.node = new Node(n * 10);
+        self.tag = n;
+    }
+}
+
+fn valueOf(n : Node) : i64 { return n.v; }
+
+fn tagOf(h : Holder) : i64 { return h.tag; }
+
+fn tagOrZero(h : Holder | null) : i64 {
+    if (h == null) {
+        return 0;
+    }
+    return h.tag;
+}
+
+@inline(never)
+fn maybe(k : i64) : Holder | null {
+    if (k % 2 == 0) {
+        return null;
+    }
+    return new Holder(k);
+}
+
+fn main() : i32 {
+    let mut got : i64 = 0;
+    let mut want : i64 = 0;
+    for (i of 0..50) {
+        let k : i64 = i as i64 + 1;
+        let h : Holder | null = maybe(k);
+        if (h != null) {
+            got = got + tagOf(h);
+            got = got + h.node.v;
+            got = got + valueOf(h.node);
+        }
+        got = got + tagOrZero(maybe(k));
+        if (k % 2 == 1) {
+            want = want + k + k * 20 + k;
+        }
+    }
+    return (got - want) as i32;
+}

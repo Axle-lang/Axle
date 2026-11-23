@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// An object a task is launched on, still named after the launch, launched on
+// twice, or launched on in a loop that joins each turn, is released by the
+// frame once every task is awaited. Each scenario allocates one object; the
+// allocation counter holds the program to as many releases as allocations.
+//
+// exit codes:
+//  1 — a task read the wrong value
+//  2 — the object was read wrongly after the join
+//  3 — a join per loop turn summed wrongly
+
+class Cell {
+    pub(file) n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+class Pair {
+    pub(file) cell : Cell;
+
+    constructor(n : i32) {
+        self.cell = new Cell(n);
+    }
+}
+
+fn read(c : Cell) : i32 {
+    return c.n;
+}
+
+fn readCell(c : Cell, extra : i32) : i32 {
+    return c.n + extra;
+}
+
+fn named_after() : i32 {
+    let c : Cell = new Cell(7);
+    let f : Future<i32> = spawn read(c);
+    let r : i32 = await f;
+    return r + c.n;
+}
+
+fn launched_twice() : i32 {
+    let c : Cell = new Cell(5);
+    let a : Future<i32> = spawn readCell(c, 1);
+    let b : Future<i32> = spawn readCell(c, 2);
+    let x : i32 = await a;
+    let y : Future<i32> = spawn readCell(c, 3);
+    let z : i32 = await b;
+    return x + z + (await y) + c.n;
+}
+
+fn field_argument() : i32 {
+    let p : Pair = new Pair(4);
+    let f : Future<i32> = spawn read(p.cell);
+    let r : i32 = await f;
+    return r + p.cell.n;
+}
+
+fn joined_every_turn() : i32 {
+    let c : Cell = new Cell(3);
+    let mut total : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 4) {
+        let f : Future<i32> = spawn read(c);
+        total = total + await f;
+        i = i + 1;
+    }
+    return total + c.n;
+}
+
+fn main() : i32 {
+    if (named_after() != 14) { return 1; }
+    if (launched_twice() != 6 + 7 + 8 + 5) { return 2; }
+    if (field_argument() != 8) { return 2; }
+    if (joined_every_turn() != 15) { return 3; }
+    return 0;
+}

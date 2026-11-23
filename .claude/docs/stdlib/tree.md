@@ -169,8 +169,8 @@ axle/
     bytes.axle                               385
     checks.axle                              132
     util.axle                                115
-  ffi/                                       980  (6 fichiers)
-    libm.axle                                307
+  ffi/                                      1002  (6 fichiers)
+    libm.axle                                329
     runtime.axle                             305
     libc/                                    368  (4 fichiers)
       cstr.axle                               95
@@ -194,14 +194,14 @@ axle/
     httpxchg.axle                            231
     net.axle                                 616
     tls.axle                                  64
-  numeric/                                   878  (3 fichiers)
+  numeric/                                   890  (3 fichiers)
     ieee.axle                                134
-    math.axle                                637
+    math.axle                                649
     random.axle                              107
-  sys/                                      1221  (6 fichiers)
+  sys/                                      1251  (6 fichiers)
     cli.axle                                 154
     env.axle                                 206
-    process.axle                             393
+    process.axle                             423
     sys.axle                                 206
     sysinfo.axle                             219
     target.axle                               43
@@ -277,10 +277,10 @@ native/
     math.rs                                   24
     mod.rs                                     4
     random.rs                                211
-  sys/                                      2564  (12 fichiers)
+  sys/                                      2561  (12 fichiers)
     mod.rs                                    17
     process.rs                                67
-    subprocess.rs                            352
+    subprocess.rs                            349
     sys.rs                                   251
     subprocess/                             1877  (8 fichiers)
       spawn.rs                               217

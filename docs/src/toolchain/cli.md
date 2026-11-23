@@ -1,6 +1,6 @@
 ---
 title: "Command-line reference"
-description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile, toolchain and new — what each takes, what -O levels and [profile] mean, the ten --emit kinds, and the exit codes."
+description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile, toolchain and new — what each takes, what -O levels and [profile] mean, the eleven --emit kinds, and the exit codes."
 tags: ["cli", "reference", "build", "tooling"]
 ---
 
@@ -100,8 +100,10 @@ artefact by definition.
 `--alloc-stats` instruments the **program**, not the compiler. Every allocator call
 in the linked program, stdlib bodies included, is counted. Each allocation then
 costs a call and two atomics, so measure time without the flag. The runtime's own
-internal allocations are not counted: `Shared<T>` blocks, task argument blocks and
-task stacks. See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
+internal allocations are not counted: `Shared<T>` blocks, task argument blocks,
+task stacks and the strings the runtime itself builds (a string's release is counted
+only when its allocation was). A block your program allocated and the runtime releases
+for it, such as a task's result, is counted at both ends. See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
 
 ## `run`
 
@@ -323,6 +325,7 @@ of a binary.
 | `ast` | the parsed syntax tree (a debug dump) |
 | `hir` | Axle's typed IR, after the sema transforms (a debug dump) |
 | `decisions` | the decision journal: what each instrumented pass concluded, and what it refused, with the missing premise for each refusal |
+| `checks` | the bounds-check inventory: every indexed access that keeps its guard, with its function, file and line, and the refusals filed for it |
 | `llvm` | textual LLVM IR, after the LLVM pass pipeline |
 | `llvm-raw` | the IR exactly as codegen emitted it, before any LLVM pass |
 | `bitcode` | LLVM bitcode |
@@ -334,6 +337,27 @@ of a binary.
 oddity comes from Axle or from LLVM. `decisions` answers *why* an optimisation
 did not apply: a bounds check that was kept, a divisor left unhoisted, a loop
 left scalar. Each entry carries the premise a reader could supply.
+
+`checks` is the same journal read from the other end: it starts from the
+guards the program still pays for. Each kept guard shows how many loops enclose
+it, what is known about the array's length and the index's sign, and why each
+analysis refused to prove it in range. The guards that are not an indexed access
+follow: the copy of a growing buffer, a bulk copy, a loop's hoisted check, a word
+read or write. The accesses whose guard was proven away follow, with the
+analysis and the rule that proved them. The header counts the accesses kept
+(and how many sit in loops), the other guards, and the accesses proven and
+waived (`getUnchecked` / `setUnchecked`).
+
+```text
+# bounds checks — 16 kept (14 in loops), 0 other guards, 38 proven, 0 waived
+## kept
+[loop 1] Heap.pop astar_grid.axle:74 read self.data[l]
+    length constant 1048576; index sign unknown
+    refused: bounds_dom NoUpperRelation — relate the index to the bound …
+## proven
+[loop 1] main astar_grid.axle:200 read g[node]
+    Elided by Range (StaticRangeBelowLength)
+```
 
 ## Exit codes
 

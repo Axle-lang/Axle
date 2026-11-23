@@ -25,7 +25,8 @@ pub enum PassId {
     Relational,
     /// `hir_analyses::len_source` — the length-source completion.
     LenSource,
-    /// `hir_analyses::buf_count` — the stale-count repair.
+    /// Reserved: no pass stamps it. It holds the serialised discriminants of
+    /// the variants after it in place, which a removal would shift.
     BufCount,
     /// `hir_analyses::index_signedness` — index non-negativity and signedness.
     IndexSignedness,
@@ -66,4 +67,11 @@ pub enum PassId {
     /// "proven safe" from "unchecked by contract", which are very different
     /// things to read on an elided check.
     IntrinsicContract,
+    /// `hir_analyses::relational::elide_conditional_faults`, the `fault_lower`
+    /// row — the bounded accessor call replaced by the
+    /// raw store its relational proof covers.
+    ///
+    /// Appended rather than placed beside `Relational`: `PassId` reaches the
+    /// stdlib metadata blob, which bincode writes by variant index.
+    FaultLower,
 }

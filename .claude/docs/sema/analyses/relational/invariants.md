@@ -125,7 +125,8 @@ poisons the literals beside it. The window is the assignment's target type,
 checked per store, and the negation of a floor's `-c` is a checked negation.
 
 The walk visits `body.result` and applies the receiver test of `rebound_fields`:
-self, a self-alias, or any bare binding. The later address-escape and
+any receiver (self, a self-alias, a bare binding or a field path), except one typed
+against a class that shares no object with the walked one. The later address-escape and
 external-write gates still withdraw edges as before.
 
 Guarded by `relational_literal_reset_{covered,uncovered}.axle`, read by
@@ -175,9 +176,14 @@ in the current module, it emits E0004 (`SemanticError::field_not_visible`). So a
 external `map.mask = 100000000` cannot exist. That store would drive the elided
 `keys[h & mask]` out of bounds while the engine trusts `mask == cap - 1`.
 
-> **Unverified:** that the field **write** path (`hir_builder/expr/access_grp/lvalue.rs`)
-> goes through the same visibility check. The grep that located the check did not
-> show the write path reaching it.
+The write path reaches the same check: `m.mask = 100000000` on a stdlib
+`HashMap` is E0004, locked by
+`compile_fail/classes/private_field_stdlib_container_write.axle`.
+
+The contract covers private fields only. A `pub` field, and every field to the
+class's own methods, is writable through any name, which is why the kill rule
+reads the field and never the receiver (see
+[dataflow.md](dataflow.md#what-invalidates-a-relation)).
 
 The class's own code is then the complete set of writers, with one caveat.
 Verification models only a same-class method it can analyse. A same-class
@@ -241,7 +247,7 @@ reaches the discharge as `64 as i64`. Left in place, that `Cast` makes the
 argument unprovable. `cap >= 1` would then never be published, and every masked
 index in the class would keep its check.
 
-`expr_ge_one` therefore peels the cast with `decompose::peel_widening_int_cast`
+`expr_ge_one` therefore peels the cast with `HirExpr::peel_widening_int_casts`
 before matching. The peel applies only when the inner type fits the outer one:
 
 | Cast | Peeled? | Why |
@@ -375,14 +381,21 @@ the locals transitively bound to `self`, over-approximated, since over-killing
 only keeps a check. The set is applied symmetrically:
 
 1. A **call** that passes a self, alias or reference-typed bare binding is a
-   barrier (`contains_field_barrier`). The exception is a callee whose stamped
-   purity proves it writes nothing and frees nothing (`memory_effect.writes_nothing()`
-   and `no_free`). Such a callee cannot rebind a field through what it was handed,
-   so the barrier falls only where a proof is available.
+   barrier (`contains_field_barrier`). The exception is a callee summarised as
+   writing nothing in its caller's memory and freeing nothing
+   (`HirFunction::writes_when_called` is `CalleeWrites::Nothing`, transitively
+   over its callees and floored by `purity`). Such a callee cannot rebind a
+   field through what it was handed, so the barrier falls only where a proof is
+   available. A callee that stores scalars keeps the barrier: the field it
+   stores may be the one the relation reads. A callee that may park outranks the
+   proof, whatever it was handed (see the field-barrier table in
+   [dataflow](dataflow.md)).
 2. A **field store** through self or a self-alias seeds the relation
-   (`lvalue_term`). A store through **any** bare-local receiver also kills it
-   (`lvalue_binding`), and marks the method a rebinder (`rebound_fields`). An
-   aliased or other-instance mutator is therefore never skipped by `verify`.
+   (`lvalue_term`). A store through **any** receiver, a bare binding or a field
+   path (`h.ring.buf = …`) alike, also kills it (`lvalue_overwrite`), and marks
+   the method a rebinder (`rebound_fields`); so does the address of the field
+   taken through any receiver (`address_escaped_fields`). An aliased or
+   other-instance mutator is therefore never skipped by `verify`.
 
 Missing either path leaves a false invariant alive across a mutation. A
 reproduced silent OOB is the case `let r = self; r.mask = huge`. Guarded by
@@ -470,10 +483,59 @@ genuinely bounded keeps its `+` too, because the fit check has then proven the
 wrap away.
 
 One rule stays consumer policy, because no interval reasoning reaches it: the
-**self-induction step** `slf + c`, with `c` a non-negative literal. A loop counter
-of that shape wraps only after about 2^63 increments. The argument rests on
-bounded execution, not on the value's range, and the single site that relies on it
-says so.
+**counter step** `slf + c`, `c` a non-negative literal. Two arguments admit it,
+and both rest on how the program runs, not on the value's range:
+
+| Step | Admitted when | Why it cannot wrap |
+|---|---|---|
+| `i += c`, `i = i + c`, `i++` | the counter is a 64-bit type, its **starts** (the definitions that do not read it) are bounded above, and `c` is small enough that its repetitions from the highest start to the window's top exceed any run | no run makes that many steps |
+| the step of a counted `while` / `for` (`axle_hir_facts::loops::counted`), `c == 1`, header compared in the counter's own type | the loop header found `i < limit` just before, and nothing else in the loop writes `i` | `i` was at most the maximum minus one |
+
+A narrow counter (`i8`, `i16`, `i32`) stepping outside such a loop wraps within a
+run and answers ⊤, as does a step of two or more, a second write in the loop, or a
+header read in a wider type than the counter. `hir_analyses::bounds::relational::dataflow::guarded_steps`
+holds the second row and `nonneg::NonnegPremise::step_cannot_wrap` the first.
+The guarded steps are keyed by node id, so only a node a minter issued is admitted:
+the synthetic id names every unminted node at once, and recording it would hide
+the writes of all of them from the scan.
+
+The margin of the first row is counted from where the counter began, not from
+zero. A start close to the maximum wraps on its first step, so the step is
+admitted only when every start's interval has a ceiling at least
+`INDUCTION_STEPS_NEVER_REACHED · c` below the type's maximum. A start with no
+finite ceiling — another proven local, an array length, both `[0, max]` — leaves
+no margin and the counter answers ⊤. Guarded by
+`tests/samples/compile_pass/bounds/counter_started_near_its_maximum_still_traps.axle`.
+
+**One door, two premises.** The literal seeds of `index_signedness` and this proof
+meet in one place, `proven_nonneg_locals(body, premise)`, and every consumer of
+"is this local `≥ 0`" reads it. The consumer names the `NonnegPremise` it rests on,
+because the counter-step row above is a policy about how long a program runs, and
+Axle's `+` wraps:
+
+| Premise | What it admits | Holds |
+|---|---|---|
+| `ValuesOnly` | the literal seeds, and every local whose definitions the interval table proves non-negative (the guarded loop step included) | on every run |
+| `BoundedExecution` | the same, plus the free counter step (`nonneg::NonnegPremise::step_cannot_wrap`) | on every run shorter than the step bound |
+
+| Consumer | Premise | What the set licenses |
+|---|---|---|
+| `relational` (the solve) | `BoundedExecution` | the `≥ 0` floor edge of a local |
+| `fault_lower`, `accessor_coalesce`, `bounds_redundancy` | `BoundedExecution` | dropping the `index < 0` half of a guard |
+| `loop_bounds_hoist` | `ValuesOnly` | the `nsw` / `nuw` marks on a covered index |
+| `strength_reduce` | `ValuesOnly` | a `Div` / `Mod` by `2^k` lowered to a shift and a mask |
+
+The rule: a consumer whose wrong `≥ 0` changes what the program computes (a
+quotient rounded the other way, a flag that turns a wrapped add into poison) asks
+for `ValuesOnly`. A counter started near its type's top is negative after one
+step, so the free step proves nothing such a consumer may act on. Guarded by
+`tests/samples/compile_pass/integers/wrapped_counter_divides_with_signed_rounding.axle`
+and `test_nonneg_locals_values_only_refuses_every_self_induction`.
+
+The door, `relational::proven_nonneg_locals` (`bounds/relational/dataflow/nonneg.rs`),
+recomputes both engines over the body it is handed. `strength_reduce` runs
+before `index_signedness` stamps `HirFunction::nonneg_locals`, and the others run
+after rewrites, so a stamp read there would be either absent or stale.
 
 The least fixpoint over definitions is the kernel's `dataflow::grow_fixpoint`. The
 pass keeps only the definition and exclusion scan and the monotonicity of the
@@ -511,8 +573,9 @@ shared walk, `container::field_write`:
 consumer that taints per statement or arm. The walk counts every store form:
 `=`, `op=`, and `++` / `--`, classified once by `write()` in
 `axle_hir/src/expr/writes.rs`. It applies through `self`, through a proven
-self-alias (`let r = self; r.F = …`), and through any bare local or parameter, which
-may be an unseen alias or another instance whose invariant is assumed. The
+self-alias (`let r = self; r.F = …`), through any bare local or parameter, and through
+a field path (`h.ring.F = …`); each may be an unseen alias or another instance whose
+invariant is assumed. The
 receiver test is the one `rebound_fields` applies.
 
 A recognition that read only `self.F = …` would accept
@@ -581,11 +644,11 @@ The transfer is one of five pieces:
 
    **Soundness gate:** Axle permits reassigning a non-`mut` parameter. Both guarded
    discharges therefore drop a guard whose term is reassigned in the method
-   (`extract::reassigned_terms`). Otherwise the guard would prove `q_old > cap`,
-   not the value passed. Guarded by `test_grow_precondition_rejects_reassigned_guard_term`.
+   (`Term::reassigned_in`, read off `HirBlock::binding_writes`). Otherwise the
+   guard would prove `q_old > cap`, not the value passed. Guarded by `test_grow_precondition_rejects_reassigned_guard_term`.
 
 **End to end.** Piece 4 verifies `len <= cap`, and the consumption side elides the
-check. `binding_term` and `len_term_of` carry the self-rooted `Field(i)` and
+check. `Term::named_by` and `len_term_of` carry the self-rooted `Field(i)` and
 `FieldLen(i)` terms, together with their place-rooted `PlaceField` and
 `PlaceFieldLen` generalisations. A guard `i < self.len`, or `i < arr.count` on a
 parameter or local, seeds `i − Field(len) ≤ −1`. The kernel `close_over` composes

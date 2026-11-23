@@ -40,6 +40,31 @@ retargetable `i < recv.size()`.
   body of f:  if (i < n) { r.get(i) }    ──▶   i < n  ∘  n ≤ size(r)   ⇒  guard discharged
 ```
 
+### What a call site binds
+
+**A site binds each canonical key to a caller key, or to a literal** (`whole_program/keys.rs`
+`CallSiteRec::caller_key` and `CallSiteRec::literal_for`, read through `SiteRef::operand` in
+`whole_program/sites.rs`):
+
+| Canonical key | Bound to | Note |
+|---|---|---|
+| κ0 | κ0 | shared |
+| `Param(i)` | the actual's own key (`ArgKeys::own`), or its value when the actual is an integer literal (`ArgKeys::literal`) | a literal relates to a key as that key relates to κ0: `v − l` is `v + (κ0 − l)` |
+| `ContainerSize(Param(i))` | the actual's size key | |
+| `Len(Param(i))` | the actual's `Len` key (`ArgKeys::len`) | only a length the caller already tracks (`let a = new T[n]` seeds it); a call site interns no key |
+| `Field(f)` / `FieldLen(f)` | the receiver's field keys | |
+
+**A length is an entry fact, never an exit one.** `Unit::entry_basis` adds each array
+parameter's `Len` to `Unit::interface_basis` for the granted entry facts only. At entry the
+formal names the actual's buffer; at exit it may name another (`a = b` in the body), so a summary
+over its length would be instantiated on the caller's actual. The exit summary and the proposals
+keep `Unit::interface_basis`.
+
+Guard: `crates/2-sema/axle_sema/src/tests/relational_array_param_len.rs` — a callee reading
+`a[7]` elides when every site passes a buffer of at least 8, keeps its guard when one site passes
+a shorter or an unknown one or when the callee rebinds `a`, and a literal count equal to the length
+bounds `for (i of 0..n) a[i]`.
+
 The store is general on purpose. It carries a relation over canonical interface
 keys and nothing else. The sema-side length accessor that the size-effect
 recognition produces (`LengthAccessor`: the class, the size field and its bit
@@ -83,7 +108,7 @@ journal under the relational pass name, with the premise that unsealed the
 function.
 
 Outside a closed world nothing is proposed, so the fixpoint is the plain
-per-function solve. `whole_program::solve_each_alone` solves each unit once with
+per-function solve. `SolveContext::solve_each_alone` solves each unit once with
 nothing assumed, and harvests it before solving the next, so no unit's state is
 held alongside another's.
 
@@ -143,14 +168,24 @@ verifies given `heap_push`'s summary, and (4) verifies given (1).
                  surviving candidates are verified together
 ```
 
-The engine is `interproc/whole_program.rs` (wiring) over four files:
+The engine is `interproc/whole_program.rs` (wiring) over seven files:
 
 | File | Responsibility |
 |---|---|
-| `whole_program/fixpoint.rs` | the greatest-fixpoint driver and the per-unit solve it runs |
-| `whole_program/keys.rs` | the canonical interface key layout a stored summary is written in |
-| `whole_program/propose.rs` | the cost filter that proposes the candidates worth trying |
-| `whole_program/sites.rs` | the recorded call sites and the facts every one of them proves |
+| `whole_program/unit.rs` | one function's prepared inputs, its seal state, one solve of it (`Unit::solve`) and the states read off it (`UnitSolution`: `state_entering`, `state_over_back_edges`, `state_over_entry_path`) |
+| `whole_program/assumed.rs` | what one round assumes of each unit, built from the active candidates (`Guess::assumptions`) |
+| `whole_program/candidate.rs` | a guessed fact and whether a round re-establishes it (`Candidate::holds`) |
+| `whole_program/fixpoint.rs` | the greatest-fixpoint driver (`SolveContext::refine`), the single-solve path for units outside it (`SolveContext::solve_each_alone`), and the `Round` a solve produces |
+| `whole_program/keys.rs` | the canonical interface key layout a stored summary is written in: `CallSiteRec::caller_key` / `literal_for`, `Unit::interface_basis` / `entry_basis` |
+| `whole_program/propose.rs` | the cost filter that proposes the candidates worth trying (`Round::propose`) |
+| `whole_program/sites.rs` | the recorded call sites (`CallSites::of`, empty for an unsealed callee), whether every one proves a relation (`CallSites::all_prove`), and the facts every one of them proves (`Round::granted_entry_facts`) |
+
+**A call site is read through one operand type.** `SiteRef::operand` answers a
+canonical key with a `SiteOperand`: a caller key, whose relations live in the
+caller's solved state, or an integer literal, which wins over a key because it is
+the exact value. `SiteOperand::bound_over` then asks the caller's state for the
+bound on one operand minus another. Two literals relate by their values alone and
+never answer an entry fact.
 
 The kernel `assume_verify_loop_invariants` drives the descent: at most `n + 1`
 solves for `n` candidates, since the active set strictly shrinks each round.

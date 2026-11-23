@@ -6,17 +6,27 @@
 //! them once under a shared borrow of the program and hands each body a
 //! [`ProgramTables`] of references.
 //!
+//! The readings built from several tables at once — how a call's arguments
+//! leave, what a callee's result hands over, which locals a body moves out —
+//! are methods here, so the walker and the unit tests that read them build each
+//! one the same way.
+//!
 //! Entry: every table is frozen before the first body is rewritten. Exit: a
 //! `Copy` bundle of borrows, so building one walker per function costs no clone.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirTypeDef, TypeId};
+use axle_hir::{FunctionId, HirFunction, HirTypeDef, LocalId, TypeId};
 
-use super::callee_returns::TraitDispatch;
+use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::closure_env::ClosureEnvDrop;
 use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
+use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
+use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
+use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{self, MovedLocals};
+use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
+use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
@@ -71,9 +81,11 @@ pub(in super::super) struct ProgramTables<'a> {
     /// The program's type table, for the `base` chain that says which `catch`
     /// clause receives which raised class (`unwind::unwind_reach`).
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
-    /// `FunctionId.0` of every stdlib method whose body hands back a receiver
-    /// field ([`axle_hir::HirProgram::stdlib_opaque_returns`]).
-    pub(in super::super) opaque_returns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every stdlib function whose result the call did not
+    /// mint: a receiver field it hands back
+    /// ([`axle_hir::HirProgram::stdlib_opaque_returns`]), or an argument whole
+    /// ([`axle_hir::HirProgram::stdlib_returned_arguments`]).
+    pub(in super::super) unminted_returns: &'a HashSet<u32>,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
     /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
@@ -81,4 +93,55 @@ pub(in super::super) struct ProgramTables<'a> {
     /// What decides whether an awaited value is the awaiter's — see
     /// `walk::walker::Walker::awaited`.
     pub(in super::super) results: ResultProofs<'a>,
+}
+
+impl<'a> ProgramTables<'a> {
+    /// Which arguments of a call leave the caller, under these tables.
+    pub(in super::super) fn call_moves(&self) -> CallMoves<'a> {
+        CallMoves {
+            facts: self.exit_retention.facts,
+            results: self.results,
+            handle_classes: self.handle_teardowns,
+        }
+    }
+
+    /// The doors a drop flag is planned and marked from, under these tables.
+    pub(in super::super) fn departure_doors(&self) -> DepartureDoors<'a> {
+        DepartureDoors {
+            calls: self.call_moves(),
+            destructors: self.destructors,
+        }
+    }
+
+    /// What a value's position is read against, under these tables.
+    pub(in super::super) fn position_facts(&self) -> PositionFacts<'a> {
+        PositionFacts {
+            calls: self.call_moves(),
+            results: self.callee_returns(),
+        }
+    }
+
+    /// The temps of `f` a struct literal may take a value over from.
+    pub(in super::super) fn sole_use_temps(&self, f: &HirFunction) -> SoleUseTemps<'a> {
+        SoleUseTemps::of(f, self.exit_retention.facts, self.exit_retention.strings)
+    }
+
+    /// What a callee's result hands its caller, under these tables.
+    pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'a> {
+        CalleeReturns {
+            facts: self.exit_retention.facts,
+            proven: self.returns_owned_fresh,
+            dispatch: self.trait_dispatch,
+        }
+    }
+
+    /// The locals `f` moves out of their scope, `rebound_locals` being the ones
+    /// its body writes after their declaration.
+    pub(in super::super) fn moved_locals(
+        &self,
+        f: &HirFunction,
+        rebound_locals: &HashSet<LocalId>,
+    ) -> MovedLocals {
+        moved_out::collect_moved_out(&f.body, self.departure_doors(), rebound_locals)
+    }
 }

@@ -7,8 +7,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    visitor, ArraySize, CastKind, DataInit, FunctionId, HirCallTarget, HirForOfStmt, HirForPattern,
-    HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
+    visitor, ArraySize, BoundsCheckPolicy, CastKind, DataInit, FunctionId, HirCallTarget,
+    HirForOfStmt, HirForPattern, HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
 };
 
 use super::*;
@@ -60,7 +60,7 @@ fn index_with_len(recv: HirExpr, idx: HirExpr, elem: HirType, len_source: HirLen
             receiver: Box::new(recv),
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source,
             bytes: AccessBytes::default(),
         }),
@@ -204,7 +204,7 @@ fn test_gather_prefetch_clamps_the_lookahead() {
     );
     assert_eq!(
         inner.check,
-        BoundsCheckPolicy::Elided,
+        Stamped::synthesised_in_bounds(),
         "the clamp is the proof, so the read carries no guard"
     );
 }
@@ -545,7 +545,7 @@ fn new_array_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
                     elem,
                     count: Box::new(count),
                     strategy: Default::default(),
-                    runtime_check: Default::default(),
+                    count_proof: Box::default(),
                     data_init: DataInit::default(),
                     supersedes: None,
                     confinement: Default::default(),

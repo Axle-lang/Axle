@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0521
+// A `mut` parameter is lent for writing, not handed over: the caller still
+// releases the object, so `share` would give it a second owner.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn bump_and_share(mut n : Node) : Shared<Node> {
+    n.v = n.v + 1;
+    return share n; // E0521: `n` is lent, not owned
+}
+
+fn main() : i32 {
+    let mut n : Node = new Node(1);
+    let s : Shared<Node> = bump_and_share(n);
+    return s.v - 2;
+}

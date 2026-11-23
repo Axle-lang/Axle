@@ -21,7 +21,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{collect_binding_writes, FunctionId, HirProgram};
+use axle_hir::{FunctionId, HirProgram};
 use axle_hir_facts::call::param_index::ParamRows;
 
 use super::body_reading::BodyReading;
@@ -51,7 +51,7 @@ impl AskedSlots {
                 && f.receiver_param().is_none();
             let mut flags = vec![false; f.params.len()];
             if every_site_is_read {
-                let written = collect_binding_writes(&f.body).params;
+                let written = f.body.binding_writes().params;
                 for (flag, param) in flags.iter_mut().zip(&f.params) {
                     *flag = param.ty.is_strong_refcounted() && !written.contains(&param.id);
                 }

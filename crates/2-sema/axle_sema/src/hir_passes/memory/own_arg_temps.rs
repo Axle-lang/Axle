@@ -1,55 +1,14 @@
 //! Give an owned rvalue argument a name, so a release can be filed against it.
 //!
-//! Every provenance of sole ownership `drop_insertion` recognises is recognised in
-//! initialiser position, against a `VariableDecl`'s local; a value that never
-//! becomes a local is never released (`sum(make(), 3)` freed nothing it allocated,
-//! where `let b = make(); sum(b, 3)` freed all of it). So this pass decides nothing
-//! about ownership — it names the argument and lets the analysis that works on
-//! names decide, including withholding a release for an argument the callee takes
-//! with `own` (a move out of the temp).
-//!
-//! A `new T(…)` argument is that same position, and what the constructor does
-//! with it decides the rest. One it only reads is lent, like a function's:
-//! `new Holder(new Tag(5))` over a constructor that copies `t.v` leaves the
-//! `Tag` with the caller, who releases it. One it parks in a field outlives the
-//! call and is the object's from then on, so naming an owning allocation there
-//! would release it twice; a strong `Shared` is the exception, since the field
-//! co-owns the count it raises and the caller's own end has no name —
-//! `new Holder(share new G())` leaks that end.
-//!
-//! # Where it may lift, and where it declines
-//!
-//! It hoists only when the call **is** the statement's whole expression (a bare
-//! expression statement, a `let` initialiser, a `return` operand, a block's
-//! value), and only the arguments that own something. A lifted argument lands
-//! ahead of every predecessor left behind, so one is lifted only while every
-//! argument before it is inert ([`is_inert`]): a storage read, a constant, or an
-//! integer width change of one. The first predecessor that can act closes the
-//! door for the rest.
-//!
-//! The receiver's handle and an indirect call's callee expression are evaluated
-//! with the call and obey the same rule: a handle read out of an index or a call
-//! pins the order. Anywhere else the pass declines and leaks, which is the safe
-//! direction: reordering a conditional or an operand past an unproved side
-//! effect would be a miscompile, while a leak is a missed optimisation.
-//!
-//! The receiver of a method on a `Shared<T>` is a payload cast over the handle
-//! (`make().getVox(1)` reads `make() as Store`). The cast is a lent view and
-//! names nothing; when the handle under it is an unbound rvalue it is the
-//! handle that is named, so its count is given back at scope exit. A handle
-//! that is already a name keeps its one owner. Only argument 0 of a method call
-//! is looked through; a field read on an unbound call result (`make().n`) is not
-//! an argument position and stays unnamed.
-//!
-//! The temp is given the argument's own type and span, so the release filed
-//! against it has the same shape the analysis files for a `let`-bound value —
-//! the point is naming, not changing what the teardown does.
-//!
-//! A call statement whose value it discards is the same position with nothing
-//! around it (`make();`), and its result is named too.
+//! `drop_insertion` recognises sole ownership only in initialiser position, so a
+//! value that never becomes a local is never released. This pass decides nothing
+//! about ownership: it names the argument and lets the analysis that works on
+//! names decide. The lift and decline rules are the pass's design page.
 //!
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
+
+mod operands;
 
 use std::mem;
 
@@ -61,49 +20,96 @@ use axle_hir::{
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument};
 use crate::hir_passes::LocalMinter;
 
 /// Bind every owned rvalue argument of a root-position call.
+///
+/// Each body is lifted out of its function for the walk, so the rewrite holds
+/// no `&mut` into the program while it mints locals and node ids. A callee's
+/// answer comes from its stamps, read once into the facts before the walk.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
     let mut ids = program.take_node_id_allocator();
-    for f in program.iter_user_functions_mut() {
+    let bodies: Vec<usize> = program
+        .functions
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.holds_a_body())
+        .map(|(index, _)| index)
+        .collect();
+    for index in bodies {
+        let Some(f) = program.functions.get_mut(index) else {
+            continue;
+        };
         let mut minter = LocalMinter::for_function(f);
+        let mut body = mem::take(&mut f.body);
+        let address_taken = addr_taken::collect(&body);
         let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
+            address_taken: &address_taken,
+            program,
         };
-        binder.rewrite_block(&mut f.body);
-        minter.commit_to(f);
+        binder.rewrite_block(&mut body);
+        if let Some(f) = program.functions.get_mut(index) {
+            f.body = body;
+            minter.commit_to(f);
+        }
     }
     program.restore_node_id_allocator(ids);
-}
-
-/// What the pass does with one argument of a root call.
-enum Lift {
-    /// The argument owes a release and now has a name: the declaration to place
-    /// ahead of the statement.
-    Named(Box<HirStmt>),
-    /// Nothing to name, and the argument is inert, so a later argument may still
-    /// be lifted past it.
-    Passed,
-    /// Nothing to name, and the argument can act. A lifted argument lands ahead
-    /// of every predecessor left behind, which is unobservable only while those
-    /// predecessors are inert, so the door closes on the arguments after this
-    /// one. Closing it leaks, the trade this pass takes where it declines.
-    Closes,
 }
 
 struct Binder<'a> {
     minter: &'a mut LocalMinter,
     ids: &'a mut NodeIdAllocator,
     facts: &'a OwnershipFacts,
+    /// The bindings of the function whose value a call can change through a
+    /// pointer: a lifted call may run before a read of one of them that the
+    /// source evaluated first.
+    address_taken: &'a AddressTaken,
+    /// The type declarations, read to tell a struct of plain data from one
+    /// that owns a resource.
+    program: &'a HirProgram,
 }
 
 impl Binder<'_> {
+    /// Whether `arg`, handed to `owner`, owns something nobody else names: the
+    /// type test of [`ArgsOwner::owes_release_for`], minus a call result that
+    /// may name one of its own arguments
+    /// ([`OwnershipFacts::result_names_an_argument`]) — its storage has an owner
+    /// already. A callee no stamp narrowed answers that it may: a temporary left
+    /// unnamed leaks at worst, a view named twice is released twice.
+    fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
+        let owed = owner.owes_release_for(arg) || self.owes_a_struct_value(owner, arg);
+        owed && !self.facts.result_names_an_argument(arg) && !self.lends_plain_data(arg)
+    }
+
+    /// Whether `arg` is a call result of a struct type whose fields own
+    /// storage, handed where nothing keeps it: its release is the struct's
+    /// destructor, filed against a name, and an unbound one has none. A
+    /// constructor keeps what it is handed, so a struct value passed to one is
+    /// the object's.
+    fn owes_a_struct_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
+        let is_call = matches!(arg.kind, HirExprKind::Call(_));
+        let owning_struct = matches!(arg.ty, HirType::User(id) if self.program.is_struct_type(id))
+            && !self.program.is_inert_value_ty(&arg.ty);
+        owner != ArgsOwner::Constructor && is_call && owning_struct
+    }
+
+    /// Whether `arg` lends a value that owns nothing by its address: a struct
+    /// of plain data handed to a by-address parameter (`m.mul(r).mul(s)`).
+    /// Naming it releases nothing and only copies the value into a slot.
+    fn lends_plain_data(&self, arg: &HirExpr) -> bool {
+        matches!(
+            &arg.kind,
+            HirExprKind::AddrOf(place) if self.program.is_inert_value_ty(&place.ty)
+        )
+    }
+
     /// The arguments of the root expression, with what owns them.
     ///
     /// A `new T(…)` hands its arguments the way a call does, and a strong
@@ -133,16 +139,13 @@ impl Binder<'_> {
         }
     }
 
-    /// The argument-bearing expression a statement *is*, when it is one — the
-    /// only position this pass hoists out of.
-    fn root_with_args(stmt: &mut HirStmt) -> Option<&mut HirExpr> {
-        let e = match &mut stmt.kind {
-            HirStmtKind::Expression(e) => e,
-            HirStmtKind::Return(Some(e)) => e,
-            HirStmtKind::VariableDecl(d) => d.init.as_mut()?,
-            _ => return None,
-        };
-        Self::root_args(e).is_some().then_some(e)
+    /// What a declaration is initialised with.
+    fn initialiser_of(decl: &mut HirStmt) -> Option<&mut HirExpr> {
+        if let HirStmtKind::VariableDecl(d) = &mut decl.kind {
+            d.init.as_mut()
+        } else {
+            None
+        }
     }
 
     /// Whether `call` is an indirect call whose callee expression can act. It is
@@ -155,35 +158,6 @@ impl Binder<'_> {
                 .is_some_and(|callee| !callee.is_binding_place()),
             _ => false,
         }
-    }
-
-    /// Replace each owned rvalue argument of `call` with a read of a fresh
-    /// local, returning the declarations to place ahead of the statement.
-    fn bind_args(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
-        if Self::has_acting_callee(call) {
-            return Vec::new();
-        }
-        let constructor_arguments = self.constructor_arguments(call);
-        let Some((args, owner)) = Self::root_args(call) else {
-            return Vec::new();
-        };
-        let mut decls = Vec::new();
-        for (index, arg) in args.iter_mut().enumerate() {
-            let owner = owner.seen_by(constructor_arguments.get(index).copied());
-            match self.lift_argument(arg, owner, index) {
-                Lift::Named(mut decl) => {
-                    // What the named value is itself built from is argument
-                    // position too, and nothing else names it.
-                    if let Some(inner) = Self::root_with_args(&mut decl) {
-                        decls.extend(self.bind_args(inner));
-                    }
-                    decls.push(*decl);
-                }
-                Lift::Passed => {}
-                Lift::Closes => break,
-            }
-        }
-        decls
     }
 
     /// What the constructor `allocation` runs does with each argument, in
@@ -199,44 +173,11 @@ impl Binder<'_> {
             .collect()
     }
 
-    /// Decide `arg`, argument number `index` of a call owned by `owner`.
-    fn lift_argument(&mut self, arg: &mut HirExpr, owner: ArgsOwner, index: usize) -> Lift {
-        let is_receiver = owner == ArgsOwner::Method && index == 0;
-        if let Some(handle) = Self::payload_handle(arg).filter(|_| is_receiver) {
-            return self.lift_receiver_handle(handle);
-        }
-        if owner.owes_release_for(arg) {
-            Lift::Named(Box::new(self.bind_to_temp(arg, naming::own_argument_temp)))
-        } else if is_inert(arg) {
-            Lift::Passed
-        } else {
-            Lift::Closes
-        }
-    }
-
     /// The handle under a payload cast, when `arg` is one.
     fn payload_handle(arg: &mut HirExpr) -> Option<&mut HirExpr> {
         match &mut arg.kind {
             HirExprKind::Cast(cast) if is_payload_cast(cast.kind) => Some(&mut cast.expr),
             _ => None,
-        }
-    }
-
-    /// The receiver of a method on a `Shared<T>` is the handle seen as its
-    /// payload. The payload is the lent view; the handle underneath is the value
-    /// that owns a count, and an unbound call result there has no name to release
-    /// it under. It is the first argument, so naming it overtakes nothing; a
-    /// handle read that can throw (`slots[i].m(make())`) is still evaluated after
-    /// what is lifted, so it closes the door.
-    fn lift_receiver_handle(&mut self, handle: &mut HirExpr) -> Lift {
-        if ArgsOwner::Call.owes_release_for(handle) {
-            Lift::Named(Box::new(
-                self.bind_to_temp(handle, naming::own_argument_temp),
-            ))
-        } else if handle.is_binding_place() {
-            Lift::Passed
-        } else {
-            Lift::Closes
         }
     }
 
@@ -278,7 +219,7 @@ impl Binder<'_> {
             return None;
         };
         let is_call = matches!(value.kind, HirExprKind::Call(_));
-        if !is_call || !ArgsOwner::Call.owes_release_for(value) {
+        if !is_call || !self.owes_release(ArgsOwner::Call, value) {
             return None;
         }
         Some(self.bind_to_temp(value, naming::own_discarded_temp))
@@ -314,8 +255,8 @@ impl HirStmtRewrite for Binder<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        if let Some(call) = Binder::root_with_args(&mut stmt) {
-            let decls = self.bind_args(call);
+        if let Some(operand) = stmt.once_evaluated_operand_mut() {
+            let decls = self.lift_operand(operand);
             out.extend(decls);
         }
         if let Some(named) = self.name_discarded_result(&mut stmt) {
@@ -335,6 +276,10 @@ impl HirStmtRewrite for Binder<'_> {
 /// hang off a call, and this pass has no business proving otherwise when the
 /// cost of being wrong is a reordered program and the cost of being
 /// conservative is the leak that was already there.
+///
+/// A read of a binding whose address is taken is not inert either: the lifted
+/// call can write it through the pointer (`Residue::of` decides, with the
+/// function's address-taken set).
 ///
 /// A hoisted argument becomes a `Local` read, so hoisting one keeps the prefix
 /// inert and a run of owned arguments lifts whole. A payload projection adds
@@ -376,7 +321,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArraySize, CastKind, FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirNodeId, LocalId, ParamId, TypeId,
+        HirLValue, HirNodeId, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -502,6 +447,45 @@ mod tests {
         assert!(!is_inert(&indexed));
     }
 
+    /// `h as Holder`, the non-null view of a nullable binding, is the
+    /// binding's: naming it would file a second release beside `h`'s own.
+    #[test]
+    fn test_owes_release_refuses_a_cast_of_a_name() {
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        let nullable = HirType::Nullable(Box::new(object.clone()));
+        let named = node(HirExprKind::Local(LocalId::new(0)), nullable);
+        let unwrapped = node(
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(named),
+                to: object.clone(),
+                kind: CastKind::NullableUnwrap,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+            object,
+        );
+        assert!(!ArgsOwner::Call.owes_release_for(&unwrapped));
+    }
+
+    /// The same cast over an unbound call result still owes the release: the
+    /// cast retypes a value nothing names.
+    #[test]
+    fn test_owes_release_accepts_a_cast_of_a_call_result() {
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        let nullable = HirType::Nullable(Box::new(object.clone()));
+        let widened = node(
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(a_call(Vec::new(), object)),
+                to: nullable.clone(),
+                kind: CastKind::NullableWrap,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+            nullable,
+        );
+        assert!(ArgsOwner::Call.owes_release_for(&widened));
+    }
+
     /// A field read names storage its container owns. Naming it again would
     /// file a release beside the container's teardown.
     #[test]
@@ -557,15 +541,31 @@ mod tests {
     }
 
     fn bind(call: &mut HirExpr) -> Vec<HirStmt> {
+        bind_with(call, &AddressTaken::default())
+    }
+
+    fn bind_with(call: &mut HirExpr, address_taken: &AddressTaken) -> Vec<HirStmt> {
+        with_binder(address_taken, |binder| binder.bind_args(call))
+    }
+
+    /// Runs `walk` on a binder over an empty program, the fixture every direct
+    /// test of the two walks shares.
+    fn with_binder(
+        address_taken: &AddressTaken,
+        walk: impl FnOnce(&mut Binder<'_>) -> Vec<HirStmt>,
+    ) -> Vec<HirStmt> {
         let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
-        let facts = OwnershipFacts::build(&HirProgram::new());
-        Binder {
+        let program = HirProgram::new();
+        let facts = OwnershipFacts::build(&program);
+        let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
-        }
-        .bind_args(call)
+            address_taken,
+            program: &program,
+        };
+        walk(&mut binder)
     }
 
     /// `make().getVox(1)`: the handle under the receiver's payload cast is an
@@ -583,6 +583,221 @@ mod tests {
             panic!("the receiver stays a payload cast");
         };
         assert!(matches!(cast.expr.kind, HirExprKind::Local(_)));
+    }
+
+    fn lift(expr: &mut HirExpr) -> Vec<HirStmt> {
+        lift_with(expr, &AddressTaken::default())
+    }
+
+    fn lift_with(expr: &mut HirExpr, address_taken: &AddressTaken) -> Vec<HirStmt> {
+        with_binder(address_taken, |binder| binder.lift_operand(expr))
+    }
+
+    /// `receiver.field#0`, an `i64` read.
+    fn field_of(receiver: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, TypeId::new(1))),
+            HirType::I64,
+        )
+    }
+
+    fn the_receiver(field: &HirExpr) -> &HirExpr {
+        let HirExprKind::Field(f) = &field.kind else {
+            panic!("the read stays a field read");
+        };
+        &f.receiver
+    }
+
+    /// `make().n`: the call result owns an object nothing names, so it is
+    /// named and the read projects the name.
+    #[test]
+    fn test_lift_operand_names_a_call_result_a_field_is_read_from() {
+        let mut read = field_of(a_call(Vec::new(), object_ty()));
+        assert_eq!(lift(&mut read).len(), 1);
+        assert!(matches!(the_receiver(&read).kind, HirExprKind::Local(_)));
+    }
+
+    /// `graph().surface` over a `Shared<Graph>` result: the payload view
+    /// stays, and the handle under it is what is named.
+    #[test]
+    fn test_lift_operand_names_the_handle_under_a_shared_field_receiver() {
+        let mut read = field_of(payload_of(a_call(Vec::new(), shared_ty())));
+        assert_eq!(lift(&mut read).len(), 1);
+        let HirExprKind::Cast(cast) = &the_receiver(&read).kind else {
+            panic!("the receiver stays a payload cast");
+        };
+        assert!(matches!(cast.expr.kind, HirExprKind::Local(_)));
+    }
+
+    fn assign_to(target: HirLValue, value: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+            HirType::Unit,
+        )
+    }
+
+    fn object_ty() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
+    }
+
+    /// `n = make().size`: a name is no place to compute, so the value is the
+    /// statement's first evaluation and its call result is named.
+    #[test]
+    fn test_lift_operand_names_a_receiver_in_the_value_stored_into_a_name() {
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = assign_to(HirLValue::Local(LocalId::new(0)), read);
+        assert_eq!(lift(&mut store).len(), 1);
+    }
+
+    /// `receiver.field#0` as a place.
+    fn field_place(receiver: HirExpr) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(receiver),
+            index: 0,
+            origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    /// `h.n = make().size`: the place reads `h` and nothing else, so the
+    /// value's call result is named ahead of the store.
+    #[test]
+    fn test_lift_operand_names_a_receiver_in_the_value_stored_into_a_field_of_a_name() {
+        let place = field_place(node(HirExprKind::Local(LocalId::new(1)), object_ty()));
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = assign_to(place, read);
+        assert_eq!(lift(&mut store).len(), 1);
+    }
+
+    /// `other().n = make().size`: computing the place calls `other`, which a
+    /// lifted `make()` would run before.
+    #[test]
+    fn test_lift_operand_declines_the_value_stored_into_a_field_of_a_call() {
+        let place = field_place(a_call(Vec::new(), object_ty()));
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = assign_to(place, read);
+        assert!(lift(&mut store).is_empty());
+    }
+
+    fn compound_into(target: HirLValue, value: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+                target,
+                value: Box::new(value),
+            }),
+            HirType::Unit,
+        )
+    }
+
+    /// `n += make().size`: `n` is read first, and nothing the call does can
+    /// write it, so the call result is named ahead of the statement.
+    #[test]
+    fn test_lift_operand_names_a_receiver_in_a_compound_store_into_a_name() {
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = compound_into(HirLValue::Local(LocalId::new(0)), read);
+        assert_eq!(lift(&mut store).len(), 1);
+    }
+
+    /// The same store over a name whose address is taken: the lifted call
+    /// could write `n` through the pointer before the store reads it.
+    #[test]
+    fn test_lift_operand_declines_a_compound_store_into_an_address_taken_name() {
+        let read = field_of(a_call(Vec::new(), object_ty()));
+        let mut store = compound_into(HirLValue::Local(LocalId::new(0)), read);
+        let taken = AddressTaken {
+            locals: std::collections::HashSet::from([LocalId::new(0)]),
+            params: std::collections::HashSet::new(),
+        };
+        assert!(lift_with(&mut store, &taken).is_empty());
+    }
+
+    /// The temporaries `own_arg_temps` declared at the top of `function`.
+    fn own_temps(program: &HirProgram, function: &str) -> usize {
+        crate::tests::user_fn(program, function)
+            .body
+            .stmts
+            .iter()
+            .filter_map(HirStmt::as_variable_decl)
+            .filter(|decl| decl.name.starts_with(naming::OWN_TEMP_PREFIX))
+            .count()
+    }
+
+    /// `m.add(r).add(r)` over a struct of plain data: the inner result is
+    /// lent by address and owns nothing, so naming it would only copy it.
+    #[test]
+    fn test_pipeline_plain_struct_chain_names_no_temporary() {
+        let program = crate::tests::analyze_code(
+            "struct V {
+    pub x : i32;
+    pub fn add(self, b : V) : V { return V { x: self.x + b.x }; }
+}
+fn chain() : i32 {
+    let m : V = V { x: 1 };
+    let r : V = V { x: 2 };
+    let n : V = m.add(r).add(r);
+    return n.x;
+}
+fn main() : i32 { return chain() - 5; }
+",
+        )
+        .expect("the fixture analyses");
+        assert_eq!(own_temps(&program, "chain"), 0);
+    }
+
+    /// `makeSB(3).n` over a struct that holds a buffer: the call result owns
+    /// it, and only a name can release it.
+    #[test]
+    fn test_pipeline_owning_struct_call_result_read_through_a_field_is_named() {
+        let program = crate::tests::analyze_code(
+            "struct SB {
+    pub xs : i64[];
+    pub n : i64;
+}
+@inline(never)
+fn makeSB(n : i64) : SB { return SB { xs: new i64[n], n: n }; }
+fn read() : i64 {
+    let n : i64 = makeSB(3).n;
+    return n;
+}
+fn main() : i32 { return (read() - 3) as i32; }
+",
+        )
+        .expect("the fixture analyses");
+        assert_eq!(own_temps(&program, "read"), 1);
+    }
+
+    /// The same chain over a struct that holds a buffer: the inner result owns
+    /// it, and only a name can release it.
+    #[test]
+    fn test_pipeline_owning_struct_chain_names_the_inner_result() {
+        let program = crate::tests::analyze_code(
+            "struct B {
+    pub xs : i32[];
+    pub fn grow(self, n : i32) : B { return B { xs: new i32[(n + 1) as i64] }; }
+}
+fn chain() : i32 {
+    let b : B = B { xs: new i32[1] };
+    let c : B = b.grow(1).grow(2);
+    return c.xs.length as i32;
+}
+fn main() : i32 { return chain() - 3; }
+",
+        )
+        .expect("the fixture analyses");
+        assert_eq!(own_temps(&program, "chain"), 1);
+    }
+
+    /// A field of a name already has an owner: naming it again would file a
+    /// second release for one object.
+    #[test]
+    fn test_lift_operand_leaves_a_field_of_a_name() {
+        let mut read = field_of(node(HirExprKind::Local(LocalId::new(0)), object_ty()));
+        assert!(lift(&mut read).is_empty());
+        assert!(matches!(the_receiver(&read).kind, HirExprKind::Local(_)));
     }
 
     fn indexed_handle() -> HirExpr {
@@ -679,6 +894,66 @@ mod tests {
         let named = node(HirExprKind::Local(LocalId::new(0)), shared_ty());
         let mut call = a_method_call(method_target(), payload_of(named));
         assert!(bind(&mut call).is_empty());
+    }
+
+    /// `f(n, make())` where a call can write `n` through its address: the read
+    /// of `n` is copied into a temporary ahead of the lifted argument, so it
+    /// still sees the value the source read first.
+    #[test]
+    fn test_bind_args_spills_an_address_taken_scalar_ahead_of_a_lifted_argument() {
+        let mut taken = AddressTaken::default();
+        taken.locals.insert(LocalId::new(0));
+        let mut call = scalar_then_owned_call(HirType::I32);
+        let decls = bind_with(&mut call, &taken);
+        assert_eq!(decls.len(), 2);
+        let HirStmtKind::VariableDecl(spill) = &decls[0].kind else {
+            panic!("the first declaration is the spill");
+        };
+        let read = spill.init.as_ref().and_then(HirExpr::reads_local);
+        assert_eq!(read, Some(LocalId::new(0)));
+    }
+
+    /// The control: the same shape with nothing taking the address lifts the
+    /// argument with no spill.
+    #[test]
+    fn test_bind_args_lifts_past_a_scalar_nothing_can_write() {
+        let mut call = scalar_then_owned_call(HirType::I32);
+        assert_eq!(bind(&mut call).len(), 1);
+    }
+
+    /// An address-taken operand that is not a scalar cannot be copied, so it
+    /// pins the walk and what follows is declined.
+    #[test]
+    fn test_bind_args_declines_past_an_address_taken_object() {
+        let mut taken = AddressTaken::default();
+        taken.locals.insert(LocalId::new(0));
+        let mut call = scalar_then_owned_call(owned_ty());
+        assert!(bind_with(&mut call, &taken).is_empty());
+        let mut untaken = scalar_then_owned_call(owned_ty());
+        assert_eq!(bind(&mut untaken).len(), 1);
+    }
+
+    /// `f(&n, make())`: the address of a name reads no value, so it stays inert
+    /// although it is what puts `n` in the address-taken set.
+    #[test]
+    fn test_bind_args_lifts_past_the_address_of_a_name() {
+        let mut taken = AddressTaken::default();
+        taken.locals.insert(LocalId::new(0));
+        let name = node(HirExprKind::Local(LocalId::new(0)), HirType::I64);
+        let pointer = node(HirExprKind::AddrOf(Box::new(name)), HirType::I64);
+        let mut call = a_call(vec![pointer, a_call(Vec::new(), owned_ty())], HirType::I32);
+        assert_eq!(bind_with(&mut call, &taken).len(), 1);
+    }
+
+    /// `f(<local 0 of type first>, make())`.
+    fn scalar_then_owned_call(first: HirType) -> HirExpr {
+        a_call(
+            vec![
+                node(HirExprKind::Local(LocalId::new(0)), first),
+                a_call(Vec::new(), owned_ty()),
+            ],
+            HirType::I32,
+        )
     }
 
     /// Only a method's first argument is a receiver; the same cast handed to a
@@ -796,5 +1071,145 @@ fn scenario() : void { let o : Outer = new Outer(new Mid(new Tag(5))); }
 fn scenario() : void { let n : i32 = peek(new Tag(5)); }
 ";
         assert_eq!(named_arguments(source, "scenario"), 1);
+    }
+
+    const CELL: &str = "fn peek(t : Tag) : i32 { return t.v; }
+class Cell {
+    t : Tag;
+    constructor() { self.t = new Tag(1); }
+    pub fn view(self) : Tag { return self.t; }
+    pub fn fresh(self) : Tag { return new Tag(2); }
+}
+";
+
+    /// An accessor handing back a field is a view of the receiver: the cell
+    /// owns the tag, so the call result owes nobody a release.
+    #[test]
+    fn test_bind_args_leaves_a_call_result_that_is_a_view_of_its_receiver() {
+        let source = format!("{CELL}fn scenario(c : Cell) : i32 {{ return peek(c.view()); }}");
+        assert_eq!(named_arguments(&source, "scenario"), 0);
+    }
+
+    /// The control: a method building a fresh object hands the caller an
+    /// allocation nothing else names.
+    #[test]
+    fn test_bind_args_names_a_call_result_that_is_a_fresh_object() {
+        let source = format!("{CELL}fn scenario(c : Cell) : i32 {{ return peek(c.fresh()); }}");
+        assert_eq!(named_arguments(&source, "scenario"), 1);
+    }
+
+    // ── operands in the middle of an expression ──────────────────────────
+
+    const PEEK: &str = "fn peek(t : Tag) : i32 { return t.v; }
+fn scale(n : i32) : i32 { return n * 2; }
+";
+
+    fn named_with_helpers(source: &str, function: &str) -> usize {
+        named_arguments(&format!("{PEEK}{source}"), function)
+    }
+
+    /// The names of the compiler temporaries `function` declares at its top
+    /// level, in statement order — the order the lifted values are evaluated in.
+    fn temporaries_in_order(source: &str, function: &str) -> Vec<String> {
+        let program = crate::tests::analyze_code_uninlined(&format!("{TAG}{PEEK}{source}"));
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture declares the function");
+        f.body
+            .stmts
+            .iter()
+            .filter_map(|stmt| match &stmt.kind {
+                HirStmtKind::VariableDecl(decl) => Some(decl.name.clone()),
+                _ => None,
+            })
+            .filter(|name| name.starts_with(naming::OWN_TEMP_PREFIX))
+            .collect()
+    }
+
+    /// `peek(new Tag(1)) + peek(new Tag(2))`: the first operand acts, so it is
+    /// evaluated into its own local before the second `new` runs. The declarations
+    /// come out in the order the expression evaluated them.
+    #[test]
+    fn test_bind_args_lifts_binary_operands_in_evaluation_order() {
+        let source = "fn scenario() : i32 {
+    let sum : i32 = peek(new Tag(1)) + peek(new Tag(2));
+    return sum;
+}";
+        let names = temporaries_in_order(source, "scenario");
+        let kinds: Vec<&str> = names
+            .iter()
+            .map(
+                |name| match name.starts_with(naming::OWN_OPERAND_TEMP_PREFIX) {
+                    true => "operand",
+                    false => "argument",
+                },
+            )
+            .collect();
+        assert_eq!(kinds, ["argument", "operand", "argument"], "{names:?}");
+    }
+
+    /// An `if` condition is evaluated once, ahead of the branch.
+    #[test]
+    fn test_bind_args_lifts_a_temporary_in_an_if_condition() {
+        let source = "fn scenario() : i32 {
+    if (peek(new Tag(1)) != 1) { return 1; }
+    return 0;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+    }
+
+    /// An argument of a call that is itself an argument is lifted too.
+    #[test]
+    fn test_bind_args_lifts_a_temporary_in_a_nested_call_argument() {
+        let source = "fn scenario() : i32 {
+    let doubled : i32 = scale(peek(new Tag(5)));
+    return doubled;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+    }
+
+    /// The right side of `&&` runs only when the left is true: hoisting its `new`
+    /// would run it unconditionally.
+    #[test]
+    fn test_bind_args_leaves_the_right_side_of_a_short_circuit() {
+        let source = "fn scenario(armed : bool) : i32 {
+    if (armed && peek(new Tag(1)) == 1) { return 1; }
+    return 0;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 0);
+    }
+
+    /// The left side of `&&` always runs, so it is lifted.
+    #[test]
+    fn test_bind_args_lifts_the_left_side_of_a_short_circuit() {
+        let source = "fn scenario(armed : bool) : i32 {
+    if (peek(new Tag(1)) == 1 && armed) { return 1; }
+    return 0;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+    }
+
+    /// An arm of `?:` runs on one path only.
+    #[test]
+    fn test_bind_args_leaves_an_arm_of_a_conditional_value() {
+        let source = "fn scenario(armed : bool) : i32 {
+    let n : i32 = armed ? peek(new Tag(1)) : 0;
+    return n;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 0);
+    }
+
+    /// A loop condition runs every iteration; a declaration ahead of the loop
+    /// would run once.
+    #[test]
+    fn test_bind_args_leaves_a_loop_condition() {
+        let source = "fn scenario() : i32 {
+    let mut i : i32 = 0;
+    while (peek(new Tag(1)) > i) { i = i + 1; }
+    return i;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 0);
     }
 }

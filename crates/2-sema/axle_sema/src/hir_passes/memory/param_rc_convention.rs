@@ -36,9 +36,10 @@
 //! answer for a native, async, carried or `own Shared` parameter, which carries
 //! ownership-transfer semantics rather than a borrow.
 //!
-//! Read by `refcount_balance` (skips the param-rooted co-ownership inc for a
-//! `Borrows` slot) and the codegen refcount emitter (skips the inc/dec of a
-//! bare `Borrows`-param operand).
+//! Read by `refcount_balance` alone, which emits no co-ownership inc rooted at
+//! a `Borrows` slot. Codegen transcribes the count operations sema emitted and
+//! does not read the stamp; `axle_sema/tests/refcount_borrows_agreement.rs`
+//! holds that no count operation names a `Borrows` parameter.
 
 use std::collections::{HashMap, HashSet};
 
@@ -421,6 +422,7 @@ mod tests {
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     }

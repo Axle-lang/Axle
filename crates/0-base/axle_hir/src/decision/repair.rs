@@ -94,6 +94,9 @@ impl Blocker {
             Blocker::CallerNotRecorded => {
                 "make every caller a body the solve records — no lambda, no unmodelled control flow"
             }
+            Blocker::CallGraphNotBuilt => {
+                "nothing — the call graph refused an edge it was handed; report it"
+            }
             Blocker::BodyTooLarge => "shrink the body, or mark the function `inline` to ask anyway",
             Blocker::CalleeIsNotAFactory => {
                 "reduce the body to a single `return new T(...)` over pure arguments"
@@ -115,6 +118,9 @@ impl Blocker {
             Blocker::SizeNotStatic => "give the allocation a compile-time size",
             Blocker::HandleClassHasNoStorage => {
                 "nothing — a handle class has no storage a tier could hold"
+            }
+            Blocker::TeardownHasNoDestructor => {
+                "give the class a destructor the arena can register, or accept the heap"
             }
             Blocker::NothingToDo => "nothing — the pass had no opportunity in this program",
             Blocker::PassGatedOut => "enable the pass, or raise the optimisation level",

@@ -33,7 +33,8 @@
 use axle_common::limits::{ALLOCATION_ALIGN, ARRAY_HEADER_SIZE};
 use axle_common::IntBits;
 use axle_hir::{
-    ArrayCountCheck, CopyBounds, DataInit, HirAllocStrategy, HirExpr, HirReallocSource, HirType,
+    ArrayCountCheck, ArrayCountProof, CopyBounds, CountCeiling, DataInit, HirAllocStrategy,
+    HirExpr, HirReallocSource, HirType,
 };
 
 use axle_codegen_kernel::annotate::ProvenAlignment;
@@ -50,7 +51,6 @@ use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
 use crate::hir_codegen::mem::{array_alloc_guards, realloc_guard, ObjectHeaders};
-use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -64,7 +64,8 @@ mod grow;
 /// handle, which addresses the header itself (see [`new_array_core`]).
 ///
 /// Emits a runtime `count >= 0` guard when sema stamped
-/// [`ArrayCountCheck::RequireNonNegative`] (see the module docs).
+/// [`ArrayCountCheck::RequireNonNegative`] (see the module docs), and the
+/// checked size arithmetic unless the proof carries a ceiling that discharges it.
 ///
 /// `strategy` is the sema-stamped tier. A constant `new T[N]` whose total
 /// reaches `HUGE_PAGE_MIN_BYTES` is stamped [`HirAllocStrategy::HugeAlloc`] and
@@ -77,7 +78,7 @@ pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
     elem: &HirType,
     count: &HirExpr,
     strategy: HirAllocStrategy,
-    runtime_check: ArrayCountCheck,
+    proof: ArrayCountProof,
     init: DataInit,
     supersedes: Option<&HirReallocSource>,
 ) -> Result<Value<'ctx>, CodegenError> {
@@ -96,13 +97,12 @@ pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
     let count_raw = cg.lower_int(count)?;
     // At the source width: widened, a negative count would slip past the signed
     // test.
-    if matches!(runtime_check, ArrayCountCheck::RequireNonNegative) {
+    if matches!(proof.check, ArrayCountCheck::RequireNonNegative) {
         array_alloc_guards::emit_count_guard(cg, count_raw)?;
     }
-    // Read here, the one place holding the count's HIR node.
-    let bound = match proven_count_ceiling(cg, count.id) {
-        Some(hi) => CountBound::Ceiling(hi),
-        None => CountBound::Unproven,
+    let bound = match proof.ceiling {
+        CountCeiling::AtMost(hi) => CountBound::AtMost(hi),
+        CountCeiling::Unproven => CountBound::Unproven,
     };
     let count = widen_count_to_i64(cg, count_raw)?;
     let supersedes = match superseded {
@@ -367,9 +367,9 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, CopyBounds, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind,
-        HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram, HirReallocSource, HirStmt,
-        HirStmtKind, HirType, ParamId,
+        ArrayCountCheck, ArrayCountProof, CopyBounds, DataInit, HirAllocStrategy, HirBlock,
+        HirExpr, HirExprKind, HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram,
+        HirReallocSource, HirStmt, HirStmtKind, HirType, ParamId,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -432,7 +432,10 @@ mod tests {
                 elem: HirType::I32,
                 count: Box::new(count),
                 strategy,
-                runtime_check,
+                count_proof: Box::new(ArrayCountProof {
+                    check: runtime_check,
+                    ..Default::default()
+                }),
                 data_init,
                 supersedes: supersedes.map(Box::new),
                 confinement: Default::default(),

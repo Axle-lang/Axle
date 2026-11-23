@@ -15,9 +15,7 @@
 //! uncharged too: the direction that errs is a missed E0502, never a refusal
 //! of a valid program.
 
-use axle_hir::{HirExpr, HirExprKind, PlaceRef, TypeId};
-
-use super::state::BindingRoot;
+use axle_hir::{HirExpr, PlaceStep, RootBinding, TypeId};
 
 /// The deepest field chain the lattice keys. A design bound on the key set,
 /// not a measurement: a deeper chain is left uncharged.
@@ -45,35 +43,26 @@ impl FieldChain {
         receiver: &HirExpr,
         owner: TypeId,
         index: u32,
-    ) -> Option<(BindingRoot, FieldChain)> {
+    ) -> Option<(RootBinding, FieldChain)> {
         let mut steps = [None; MAX_FIELD_CHAIN];
         steps[0] = Some(FieldStep { owner, index });
         let mut len = 1;
-        let mut at = receiver;
-        let root = loop {
-            if let HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) = &at.kind {
-                at = inner;
-                continue;
-            }
-            match at.as_place()? {
-                PlaceRef::Local(id) => break BindingRoot::Local(id.0),
-                PlaceRef::Param(id) => break BindingRoot::Param(id.0),
-                PlaceRef::Field(f) | PlaceRef::SafeField(f) => {
+        let mut walk = receiver.place_steps();
+        for step in walk.by_ref() {
+            match step {
+                PlaceStep::Deref(_) | PlaceStep::AddrOf(_) => {}
+                PlaceStep::Field(f) | PlaceStep::SafeField(f) => {
                     // A chain past the bound has no slot left: not keyed.
                     *steps.get_mut(len)? = Some(FieldStep {
                         owner: f.origin,
                         index: f.index,
                     });
                     len += 1;
-                    at = &f.receiver;
                 }
-                PlaceRef::Index(_)
-                | PlaceRef::TupleAccess { .. }
-                | PlaceRef::Global(_)
-                | PlaceRef::ScopedPath { .. }
-                | PlaceRef::SelfExpr => return None,
+                PlaceStep::Index(_) | PlaceStep::TupleElement(_) => return None,
             }
-        };
+        }
+        let root = RootBinding::named_by(walk.reached())?;
         // Collected innermost first; the key reads outermost first.
         steps[..len].reverse();
         Some((root, FieldChain { steps }))
@@ -97,7 +86,9 @@ impl FieldChain {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{AccessBytes, HirFieldExpr, HirNodeId, HirType, LoadAbiAttrs, LocalId, ParamId};
+    use axle_hir::{
+        AccessBytes, HirExprKind, HirFieldExpr, HirNodeId, HirType, LoadAbiAttrs, LocalId, ParamId,
+    };
 
     use super::*;
 
@@ -112,6 +103,7 @@ mod tests {
             origin: TypeId::new(origin),
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
+            receiver_storage: Default::default(),
         }))
     }
 
@@ -177,8 +169,8 @@ mod tests {
             FieldChain::of(&parameter, TypeId::new(1), 0).expect("a field of a parameter is keyed");
         let (local_root, _) = FieldChain::of(&field(local(3), 1, 0), TypeId::new(2), 5)
             .expect("a field of a local is keyed");
-        assert_eq!(param_root, BindingRoot::Param(4));
-        assert_eq!(local_root, BindingRoot::Local(3));
+        assert_eq!(param_root, RootBinding::Param(ParamId::new(4)));
+        assert_eq!(local_root, RootBinding::Local(LocalId::new(3)));
     }
 
     /// `a.b` is inside `a` only when the chain of `a` is its prefix. Two chains of

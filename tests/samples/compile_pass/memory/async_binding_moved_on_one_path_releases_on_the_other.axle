@@ -1,0 +1,96 @@
+// EXPECTED_EXIT: 0
+// A buffer an `async fn` hands to an `own` parameter on some paths only is still
+// released on the others, across a suspension.
+//
+// The binding lives in the coroutine frame, and so does the flag the program sets
+// ahead of the move: the scope exit that runs after the `await` reads the same
+// flag the branch wrote before it. Three shapes: a move before the suspension, a
+// move after it, and a move followed by a raise a `try` catches. Each runs with the move taken and skipped, and the harness
+// holds the whole run to as many releases as allocations.
+
+exception Boom {
+    pub(file) code : i64;
+
+    constructor(c : i64) {
+        super("boom");
+        self.code = c;
+    }
+}
+
+fn consume(own xs : i8[]) : i64 {
+    return xs[0] as i64;
+}
+
+async fn moved_before_the_wait(x : i64) : i64 {
+    let mut b : i8[] = new i8[64];
+    b[0] = 5 as i8;
+    let mut total : i64 = 0;
+    if (x > 0) {
+        total = consume(b);
+    }
+    await Async::sleep(1);
+    return total + 1;
+}
+
+fn fails_when(x : i64) : i64 ! Boom {
+    if (x > 1) {
+        throw Boom(x);
+    }
+    return x;
+}
+
+async fn moved_then_raised(x : i64) : i64 {
+    let mut b : i8[] = new i8[16];
+    b[0] = 9 as i8;
+    let mut total : i64 = 0;
+    if (x == 1) {
+        total = consume(b);
+    }
+    await Async::sleep(1);
+    try {
+        total = total + fails_when(x);
+    } catch e : Boom {
+        total = total + 100 + e.code;
+    }
+    return total;
+}
+
+async fn moved_after_the_wait(x : i64) : i64 {
+    let mut b : i8[] = new i8[32];
+    b[0] = 7 as i8;
+    await Async::sleep(1);
+    let mut total : i64 = 0;
+    if (x > 0) {
+        total = consume(b);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let mut round : i64 = 0;
+    while (round < 50) {
+        if ((await moved_before_the_wait(0)) != 1) {
+            return 1;
+        }
+        if ((await moved_before_the_wait(1)) != 6) {
+            return 2;
+        }
+        if ((await moved_after_the_wait(0)) != 0) {
+            return 3;
+        }
+        if ((await moved_after_the_wait(1)) != 7) {
+            return 4;
+        }
+        if ((await moved_then_raised(0)) != 0) {
+            return 5;
+        }
+        if ((await moved_then_raised(1)) != 10) {
+            return 6;
+        }
+        if ((await moved_then_raised(2)) != 102) {
+            return 7;
+        }
+        round = round + 1;
+    }
+    return 0;
+}

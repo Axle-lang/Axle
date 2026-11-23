@@ -13,6 +13,11 @@
 //! for an iterable whose class speaks an iteration protocol
 //! ([`for_of_protocol`]): [`for_of_iteration`] writes it as the `while` loop an
 //! author would.
+//!
+//! The end of a `lo..hi` range is left as written here. Whether a second
+//! evaluation could answer differently reads which locals the whole function
+//! hands the address of, a fact that exists once the body is complete, so the
+//! pre-check pass `hir_passes::loops::for_of_range_end` decides it.
 
 mod for_of_array;
 mod for_of_iteration;
@@ -239,6 +244,12 @@ pub(crate) fn for_of(
 /// more complex (range over computed expressions, non-Range iterables)
 /// is left as `unknown` and the body's index checks fall back to
 /// the silent-accept path in `bounds::check_index_access`.
+///
+/// The symbolic `i < length(arr)` holds while the header reads `arr.length`
+/// again on every turn. Whether it does is decided over the finished function
+/// by `hir_passes::loops::for_of_range_end`, which binds the end once when the
+/// body may rebind `arr` and withdraws the elisions recorded here on the same
+/// verdict.
 fn bind_induction_range(
     ctx: &mut LowerCtx,
     pat: &axle_hir::HirForPattern,

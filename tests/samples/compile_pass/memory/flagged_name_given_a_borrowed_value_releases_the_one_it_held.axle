@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A name moved on some paths only, then handed a value the body does not own,
+// releases the buffer it held on the paths that did not move it: the flag says
+// which, and the store releases behind it before the name takes the borrowed
+// value. The exit then releases nothing of the borrowed value. The allocation
+// counter holds the program to as many releases as allocations.
+//
+// exit codes:
+//  1 — the borrowed value was read wrongly after the store
+
+fn sink(own xs : i64[]) : i64 {
+    return xs.length;
+}
+
+fn caller(n : i64, other : i64[]) : i64 {
+    let mut a : i64[] = new i64[4];
+    if (n > 0) {
+        sink(a);
+    }
+    a = other;
+    return a[0];
+}
+
+fn main() : i32 {
+    let mut keep : i64[] = new i64[2];
+    keep[0] = 3;
+    let moved : i64 = caller(1, keep);
+    let kept : i64 = caller(0, keep);
+    if (moved + kept != 6) {
+        return 1;
+    }
+    return 0;
+}

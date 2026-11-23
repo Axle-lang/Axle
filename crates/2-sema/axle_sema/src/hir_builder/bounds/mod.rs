@@ -25,43 +25,22 @@ pub mod scope;
 pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirExpr, HirLenSource, HirType};
+use axle_hir::{
+    ArraySize, BoundsCheckPolicy, HirExpr, HirLenSource, HirType, PassId, Reason, Stamped,
+};
 
 use axle_sema_kernel::bounds::{window_standing, WindowStanding};
 
 use crate::error::SemanticError;
 
-/// Run the index-access bounds check against a statically-sized
-/// receiver. Shared by `expr::collections::index_access` (rvalue
-/// reads) and `expr::lvalue::convert` (writes through `arr[i] = …`)
-/// so both surfaces enforce the same compile-time guarantees.
-///
-/// Emits hard errors only for *provably* bad accesses (literal
-/// out-of-range, for-of range overflow, provably-negative index).
-/// Unprovable indices are accepted silently — a strict-mode bounds
-/// check would reject realistic loops that mutate the index, so the
-/// "needs an `if` guard" diagnostic is intentionally not emitted: an
-/// unprovable index is accepted and left to the runtime guard
-/// (`BoundsCheckPolicy::Checked`).
-///
-/// Also returns the [`BoundsCheckPolicy`] codegen reads to decide
-/// whether to emit the runtime guard: `Elided` when `0 ≤ idx < N` is
-/// provable against a statically-known length (or `idx < length(arr)` for
-/// a dynamic array, see [`proves_len_bound`]), else `Checked` (the
-/// conservative default — codegen guards a static-length receiver and
-/// emits a bare GEP for a dynamic receiver). This is the only point the
-/// `BoundsScope` range info is live, so the policy is finalised here at
-/// lowering rather than in a later analysis pass.
-///
-/// [`BoundsCheckPolicy`]: axle_hir::BoundsCheckPolicy
 /// The two facts an index access carries away from lowering: whether its
 /// runtime guard is needed, and where the length that guard compares against
 /// lives. They are decided by the same receiver match and travel together to
 /// the same node, so they are returned together (CONV-014).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct IndexAccessFacts {
-    pub(crate) check: axle_hir::BoundsCheckPolicy,
-    pub(crate) len_source: axle_hir::HirLenSource,
+    pub(crate) check: Stamped<BoundsCheckPolicy>,
+    pub(crate) len_source: HirLenSource,
 }
 
 /// Where a receiver of this type keeps its element count.
@@ -80,7 +59,7 @@ pub(crate) struct IndexAccessFacts {
 /// inherit `Unknown` silently, and `Unknown` is not a neutral answer — it is
 /// the value `loop_bounds_hoist` refuses a candidate on and the one codegen has
 /// no length to read for. A new `HirType` must be classified here.
-pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
+pub(crate) fn len_source_of(ty: &HirType) -> HirLenSource {
     match ty {
         HirType::Array {
             size: ArraySize::Static(n),
@@ -127,6 +106,27 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
     }
 }
 
+/// Run the index-access bounds check against a statically-sized
+/// receiver. Shared by `expr::collections::index_access` (rvalue
+/// reads) and `expr::lvalue::convert` (writes through `arr[i] = …`)
+/// so both surfaces enforce the same compile-time guarantees.
+///
+/// Emits hard errors only for *provably* bad accesses (literal
+/// out-of-range, for-of range overflow, provably-negative index).
+/// Unprovable indices are accepted silently — a strict-mode bounds
+/// check would reject realistic loops that mutate the index, so the
+/// "needs an `if` guard" diagnostic is intentionally not emitted: an
+/// unprovable index is accepted and left to the runtime guard
+/// (`BoundsCheckPolicy::Checked`).
+///
+/// Also returns the [`BoundsCheckPolicy`] codegen reads to decide
+/// whether to emit the runtime guard: `Elided` when `0 ≤ idx < N` is
+/// provable against a statically-known length (or `idx < length(arr)` for
+/// a dynamic array, see [`proves_len_bound`]), else `Checked` (the
+/// conservative default — codegen guards a static-length receiver and
+/// emits a bare GEP for a dynamic receiver). This is the only point the
+/// `BoundsScope` range info is live, so the policy is finalised here at
+/// lowering rather than in a later analysis pass.
 pub(crate) fn check_index_access(
     receiver: &HirExpr,
     idx: &HirExpr,
@@ -134,7 +134,6 @@ pub(crate) fn check_index_access(
     errors: &mut Vec<SemanticError>,
     span: Span,
 ) -> IndexAccessFacts {
-    use axle_hir::BoundsCheckPolicy;
     // Where the length lives, read off the same receiver shape the policy is
     // decided from. This is the last point it is visible: afterwards the same
     // buffer's type reads `HeapOwned(elem)`, with no `Array` marker to tell a
@@ -156,11 +155,15 @@ pub(crate) fn check_index_access(
             elem: _,
         } => {
             if proves_len_bound(receiver, idx, scope) {
-                return facts(BoundsCheckPolicy::Elided);
+                return facts(Stamped::new(
+                    BoundsCheckPolicy::Elided,
+                    PassId::Lowering,
+                    Reason::SymbolicLengthGuard,
+                ));
             }
             None
         }
-        _ => return facts(BoundsCheckPolicy::Checked),
+        _ => return facts(Stamped::conservative(BoundsCheckPolicy::Checked)),
     };
     // The `[lo, hi[` window the index can take, and the kernel's single
     // `0 <= index < len` judgment of it. This module owns only the translation
@@ -168,16 +171,20 @@ pub(crate) fn check_index_access(
     // past `u64::MAX` cannot wrap back inside the array — is the kernel's.
     let r = infer::infer_range(idx, scope);
     match window_standing(r.lo, r.hi, static_len) {
-        WindowStanding::InBounds => facts(BoundsCheckPolicy::Elided),
+        WindowStanding::InBounds => facts(Stamped::new(
+            BoundsCheckPolicy::Elided,
+            PassId::Lowering,
+            Reason::StaticRangeBelowLength,
+        )),
         WindowStanding::Negative => {
             errors.push(SemanticError::index_negative(span));
-            facts(BoundsCheckPolicy::Checked)
+            facts(Stamped::conservative(BoundsCheckPolicy::Checked))
         }
         WindowStanding::PastBound { lo, hi, len } => {
             errors.push(SemanticError::index_out_of_bounds(lo, hi, len, span));
-            facts(BoundsCheckPolicy::Checked)
+            facts(Stamped::conservative(BoundsCheckPolicy::Checked))
         }
-        WindowStanding::Unknown => facts(BoundsCheckPolicy::Checked),
+        WindowStanding::Unknown => facts(Stamped::conservative(BoundsCheckPolicy::Checked)),
     }
 }
 

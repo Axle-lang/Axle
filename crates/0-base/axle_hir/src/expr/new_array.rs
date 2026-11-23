@@ -139,7 +139,7 @@ mod tests {
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
-    use crate::program::{ArrayCountCheck, HirAllocStrategy};
+    use crate::program::HirAllocStrategy;
     use crate::ty::HirType;
 
     /// The element count the fixtures allocate.
@@ -161,7 +161,7 @@ mod tests {
                 count,
             )),
             strategy: HirAllocStrategy::default(),
-            runtime_check: ArrayCountCheck::default(),
+            count_proof: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),

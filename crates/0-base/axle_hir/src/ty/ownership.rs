@@ -15,6 +15,14 @@ use super::HirType;
 use crate::TypeId;
 
 impl HirType {
+    /// `true` for a reference to a heap object of a class: a value a second
+    /// name may hold without owing a release, since the object's owner keeps
+    /// it. A struct value is a copy of its fields, so a second name on one is a
+    /// second holder of what they own, and is not one.
+    pub fn is_class_reference(&self) -> bool {
+        matches!(self, HirType::HeapOwned(inner) if matches!(**inner, HirType::User(_)))
+    }
+
     /// The class this type names **when a single holder owns it** — `T` for
     /// `T` and for `own T`, `None` for every other shape.
     ///

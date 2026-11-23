@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A monitor on an object that a task also locks must keep its lock. `main`
 // launches `bump` on its own counter and keeps locking it, so the counter is
 // reachable from the task: the exclusion is observable, and the two loops below

@@ -17,7 +17,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use axle_hir::{CastKind, HirExpr, HirExprKind, HirType, LocalId, ParamId, TypeId};
+use axle_hir::{CastKind, FieldSlot, HirExpr, HirExprKind, HirType, LocalId, ParamId};
 
 use super::writes::Mutated;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
@@ -32,14 +32,6 @@ pub(super) enum ArrayKey {
         base: FieldBase,
         slot: FieldSlot,
     },
-}
-
-/// A field's storage as its access names it: the receiver's class and the
-/// field's position in that class's flattened layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct FieldSlot {
-    pub(super) origin: TypeId,
-    pub(super) index: u32,
 }
 
 /// The place a field array hangs off — the method receiver (`self.data`), a
@@ -175,7 +167,7 @@ mod tests {
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;
     use axle_diagnostics::Span;
-    use axle_hir::{ArraySize, HirCastExpr, HirNodeId};
+    use axle_hir::{ArraySize, HirCastExpr, HirNodeId, TypeId};
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

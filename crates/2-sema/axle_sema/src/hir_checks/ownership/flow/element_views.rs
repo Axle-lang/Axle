@@ -20,15 +20,15 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{naming, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType};
+use axle_hir::{naming, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 use super::state::BindingKey;
 
 /// Container binding → the locals that view one of its elements.
 #[derive(Default)]
 pub(super) struct ElementViews {
-    views_of: HashMap<BindingKey, Vec<u32>>,
-    viewing: HashSet<u32>,
+    views_of: HashMap<BindingKey, Vec<LocalId>>,
+    viewing: HashSet<LocalId>,
 }
 
 impl ElementViews {
@@ -40,12 +40,12 @@ impl ElementViews {
     }
 
     /// The locals that view an element of `container`.
-    pub(super) fn views_of(&self, container: BindingKey) -> &[u32] {
+    pub(super) fn views_of(&self, container: BindingKey) -> &[LocalId] {
         self.views_of.get(&container).map_or(&[], Vec::as_slice)
     }
 
     /// Whether `local` is a view of a container's element.
-    pub(super) fn is_view(&self, local: u32) -> bool {
+    pub(super) fn is_view(&self, local: LocalId) -> bool {
         self.viewing.contains(&local)
     }
 
@@ -64,11 +64,8 @@ impl ElementViews {
                 continue;
             };
             if call_receiver(init) == Some(container) && views_storage(&decl.ty) {
-                self.views_of
-                    .entry(container)
-                    .or_default()
-                    .push(decl.local.0);
-                self.viewing.insert(decl.local.0);
+                self.views_of.entry(container).or_default().push(decl.local);
+                self.viewing.insert(decl.local);
             }
         }
     }
@@ -113,8 +110,8 @@ pub(super) fn call_receiver(call: &HirExpr) -> Option<BindingKey> {
 /// The binding an expression names directly, with no projection.
 pub(super) fn plain_binding(expr: &HirExpr) -> Option<BindingKey> {
     match &expr.peel_transparent().kind {
-        HirExprKind::Local(id) => Some(BindingKey::Local(id.0)),
-        HirExprKind::Param(id) => Some(BindingKey::Param(id.0)),
+        HirExprKind::Local(id) => Some(BindingKey::Local(*id)),
+        HirExprKind::Param(id) => Some(BindingKey::Param(*id)),
         _ => None,
     }
 }

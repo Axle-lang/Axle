@@ -15,6 +15,7 @@ use crate::hir_checks::ownership::flow::transfers::{
     apply_alloc_consume, apply_call_consume, apply_store_consume, charge_scrutinee_owned_binder,
     note_scrutinee_payload_move,
 };
+use crate::hir_checks::ownership::flow::transition_right::TransitionRight;
 
 /// Project an assignment, compound or inc-dec lvalue **root** to the binding key
 /// it writes. A `Local` / `Param` target is also the read half of a
@@ -23,8 +24,8 @@ use crate::hir_checks::ownership::flow::transfers::{
 /// carries no single tracked binding to check for readability here.
 fn rmw_target_key(lv: &HirLValue) -> Option<BindingKey> {
     match lv {
-        HirLValue::Local(id) => Some(BindingKey::Local(id.0)),
-        HirLValue::Param(id) => Some(BindingKey::Param(id.0)),
+        HirLValue::Local(id) => Some(BindingKey::Local(*id)),
+        HirLValue::Param(id) => Some(BindingKey::Param(*id)),
         HirLValue::Field { .. }
         | HirLValue::Index { .. }
         | HirLValue::Deref(_)
@@ -39,10 +40,10 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         // is walked below with everything else.
         HirExprKind::Prefetch(_) => {}
         HirExprKind::Local(id) => {
-            check_readable(t, BindingKey::Local(id.0), expr.span, state);
+            check_readable(t, BindingKey::Local(*id), expr.span, state);
         }
         HirExprKind::Param(id) => {
-            check_readable(t, BindingKey::Param(id.0), expr.span, state);
+            check_readable(t, BindingKey::Param(*id), expr.span, state);
         }
         HirExprKind::Call(c) => {
             // Walk args first so reads on the args (themselves Local/
@@ -96,13 +97,19 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             walk_expr(t, inner, state);
         }
         HirExprKind::ShareOwned(inner) => {
-            // `share x` consumes `x`: walk the inner read, then
-            // transition the binding to `Consumed` so a later read surfaces the
-            // use-after-move diagnostic.
+            // `share x` consumes `x`: walk the inner read, then transition the
+            // binding to `Consumed` so a later read surfaces the use-after-move
+            // diagnostic. A refused operand was never the function's to give,
+            // so its binding is left as it was: one misuse, one diagnostic.
             walk_expr(t, inner, state);
-            if let Some(key) = inner.as_place().and_then(key_of) {
-                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
-                    state.set(key, BindingState::Consumed { at: expr.span });
+            match TransitionRight::for_share(t, inner, state) {
+                TransitionRight::Refused => {}
+                TransitionRight::Held => {
+                    if let Some(key) = inner.as_place().and_then(key_of) {
+                        if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                            state.set(key, BindingState::Consumed { at: expr.span });
+                        }
+                    }
                 }
             }
         }
@@ -114,11 +121,18 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // `own T`; on the contended branch the reference is released
             // and `None` is returned. Either way the handle is gone, so
             // a later read surfaces use-after-move (E0501) and
-            // drop-insertion must not emit a second scope-exit release.
+            // drop-insertion must not emit a second scope-exit release. A
+            // refused operand held a reference that was not the function's to
+            // release, so its binding is left as it was.
             walk_expr(t, inner, state);
-            if let Some(key) = inner.as_place().and_then(key_of) {
-                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
-                    state.set(key, BindingState::Consumed { at: expr.span });
+            match TransitionRight::for_unshare(t, inner, state) {
+                TransitionRight::Refused => {}
+                TransitionRight::Held => {
+                    if let Some(key) = inner.as_place().and_then(key_of) {
+                        if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                            state.set(key, BindingState::Consumed { at: expr.span });
+                        }
+                    }
                 }
             }
         }
@@ -346,45 +360,8 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::Error => {} // sema diagnostic already emitted
     }
-    if raises_into_a_handler(t, expr) {
+    if unwind::raises_into_a_handler(t.program, t.facts, expr) {
         t.note_raise_site(state);
-    }
-}
-
-/// Whether a `catch` can be entered from this node.
-///
-/// A callee the walker can name is asked for its declared effect set; a checked
-/// program attests every `throw`, so an empty set means it cannot raise. An
-/// unnameable callee (a vtable slot, a function value, a builtin), a native
-/// shim, an `async` frame and a carried body keep the conservative answer.
-fn raises_into_a_handler(t: &Tracker<'_>, expr: &HirExpr) -> bool {
-    let may_raise = |fid: u32| {
-        t.program.functions.get(fid as usize).is_some_and(|f| {
-            !f.throws.is_empty()
-                || f.is_native
-                || f.is_async
-                || f.async_frame.is_some()
-                || f.carried_body
-        })
-    };
-    match &expr.kind {
-        HirExprKind::Call(call) => match t.facts.resolve(&call.target) {
-            Some(fid) => may_raise(fid),
-            // A dispatch or a value the resolver cannot name: the callee's
-            // effect set is not a fact here, so keep the edge.
-            None => true,
-        },
-        // An allocation raises through its constructor, which is an ordinary
-        // call; a site whose constructor was not resolved keeps the edge.
-        HirExprKind::StackAlloc(_) | HirExprKind::HeapAlloc(_) | HirExprKind::SharedAlloc(_) => {
-            match expr.allocation_ctor_fid() {
-                Some(fid) => may_raise(fid.0),
-                None => true,
-            }
-        }
-        // An `await`, a spawn, a timed wait: a task may complete exceptionally
-        // whatever its target declares, so these stay raising sites.
-        _ => unwind::carries_unwind_edge(expr),
     }
 }
 

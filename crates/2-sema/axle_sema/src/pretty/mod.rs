@@ -15,7 +15,7 @@
 use axle_hir::{ArraySize, HirType, HirTypeDef, TypeId};
 
 mod hir_dump;
-pub use hir_dump::{pretty_hir, pretty_hir_with, DumpDetail};
+pub use hir_dump::{pretty_expr, pretty_hir, pretty_hir_with, DumpDetail};
 
 /// Pretty-print a [`HirType`] for user-facing diagnostics. `TypeParam`s
 /// render as positional `T0`, `T1`, … — this surface should normally only

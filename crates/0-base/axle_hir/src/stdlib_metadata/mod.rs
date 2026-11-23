@@ -236,6 +236,7 @@ mod tests {
                     kept_params: Vec::new(),
                     param_ownership: Vec::new(),
                     wait: Wait::Returns,
+                    returned_argument: None,
                 }],
                 classes: vec![],
                 traits: vec![HirTraitExport {
@@ -358,6 +359,7 @@ mod tests {
                     kept_params: Vec::new(),
                     param_ownership: Vec::new(),
                     wait: Wait::Returns,
+                    returned_argument: None,
                 }],
                 classes: vec![],
                 traits: vec![],
@@ -642,6 +644,7 @@ mod tests {
                     kept_params: Vec::new(),
                     param_ownership: Vec::new(),
                     wait: Wait::Returns,
+                    returned_argument: None,
                 }],
                 ..Default::default()
             },

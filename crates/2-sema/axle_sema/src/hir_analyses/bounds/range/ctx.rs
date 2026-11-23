@@ -154,7 +154,7 @@ impl RangeCtx {
     /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
     /// operand).
     pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
-        if !id.is_table_keyable() {
+        if !id.names_one_node() {
             return;
         }
         self.nonneg.borrow_mut().insert(id, interval);
@@ -163,7 +163,7 @@ impl RangeCtx {
     /// Record a `return` value's interval, whatever it is — see
     /// [`Self::ret_ranges`].
     pub(super) fn mark_return(&self, id: HirNodeId, interval: Interval) {
-        if !id.is_table_keyable() {
+        if !id.names_one_node() {
             return;
         }
         self.ret_ranges.borrow_mut().insert(id, interval);
@@ -173,7 +173,7 @@ impl RangeCtx {
     /// the same guard already filed in this interpretation — a body replayed
     /// under another state answers for both.
     pub(super) fn mark_loop_guard(&self, id: HirNodeId, ranges: HirLoopGuardRanges) {
-        if !id.is_table_keyable() {
+        if !id.names_one_node() {
             return;
         }
         let mut filed = self.loop_guards.borrow_mut();

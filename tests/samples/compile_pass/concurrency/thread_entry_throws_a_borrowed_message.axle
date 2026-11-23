@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A thread's entry throws a message it read from its own parameter, and the
 // throw re-raises at `join`. The exception owns its message, so the worker must
 // hand it a copy of the parameter rather than the parameter itself: the

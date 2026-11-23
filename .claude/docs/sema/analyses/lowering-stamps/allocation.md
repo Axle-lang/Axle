@@ -32,12 +32,17 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `HirAllocation.ctor`, `HirArenaAllocation.ctor` | `CtorDisposition` | `ctor_inline` (`HirAllocation::set_ctor`); the arena promotion copies it from the heap node | `alloc::site::AllocSite` | the constructor body was spliced at the site, so codegen emits no constructor call |
 | `HirNewArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirNewArray::set_confinement` | none — `alloc_routing`, `drop_insertion` and `arena_usage` read it through `HirNewArray::lives_in_frame` / `lives_in_arena` | the buffer is reachable only from its own frame and a placement reclaims it there — a frame slot, or an arena bump a rewind closes: the function's, or the per-iteration rewind of the loop whose body declares it — so it owes no release |
 | `HirNewArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::new_array`, `mem::frame_buffer` | the tier of `new T[n]` |
-| `HirNewArray.runtime_check` | `ArrayCountCheck` | `alloc_routing`, downgraded by `array_count_check_downgrade` | `mem::new_array` | emit the `count >= 0` guard or not |
-| `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `unzeroed_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Unzeroed` | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
+| `HirNewArray.count_proof`, `ArrayRepeat.count_proof` | `Box<ArrayCountProof>` (`check` + `ceiling`), one shape on both | the sign guard of a `new T[n]` seeded by `alloc_routing` (`HirNewArray::set_count_check`, from the count's shape); both halves on both kinds concluded by `array_count_check_downgrade`, through `HirExprKind::set_array_count_proof`. Both doors conclude through `ArrayCountProof::concluded_by`, which only ever discharges the sign guard and only ever tightens the ceiling, so no write order puts a guard back. Never serialised: a carried body arrives with both guards and is re-stamped by the compile that consumes it, so a stdlib build stamps its own bodies as a user build does | `mem::new_array` (from `payload_lowerers::new_array`, and from `aggregates/array/repeat.rs` for the headered `T[n](v)`), the ceiling as `CountBound`; the HIR side reads it through `HirExprKind::array_count_proof` | `check`: emit the `count >= 0` guard or not; `ceiling`: the proven upper bound of the count, which discharges the `count x sizeof` overflow trap when the product fits |
+| `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `unzeroed_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Unzeroed` once a single fill loop (`for` or counted `while`) or a two-level `for` nest provably writes every slot before any read, through values whose calls are all direct calls to functions that cannot raise or suspend; it refuses a null fill, an owning element, a buffer used or a count rewritten before the fill ([`structural.md`](../../transforms/structural.md#unzeroed_alloc--skip-zero-fill)) | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
 | `HirNewArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::new_array` | this allocation replaces an older buffer; the copy and the free are gone |
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
+| `ArrayRepeat.data_init` | `DataInit` | `alloc_routing`, through `HirExprKind::set_array_repeat_data_init`, beside `fill_byte`: `Zeroed` for a zero fill, `Unzeroed` for any other fill or an `unzeroed_alloc`-elided one; never serialised (a carried body arrives `Zeroed`) | `aggregates/array/repeat.rs`, handed to `mem::new_array` for the headered buffer | whether the allocation clears the block before the fill; a zeroed block with a zero fill needs no fill after it |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
+| `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
+| `HirFunction.result_alias` | `ResultAlias` | `result_alias` (pre-check, after `retention`), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`), `own_arg_temps` | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput` (a native the stdlib declares as returning a receiver field included); `Unread`, read as `AnyInput`, for a body no stamp reached |
+| `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`hir_passes/memory/drop_insertion/program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
+| the block release of an allocation's `UnwindEdge`, read as `UnwindReplay::abandoned` | `AbandonedBlockRelease` | `abandoned_release` (analyses), through `UnwindEdge::set_abandoned_block_release`; never serialised | `alloc/heap.rs::lower_alloc` (through `AbandonedBlock::owed`) and the `spawn new` thunk (`ConstructorLaunch::abandoned`) | what the raised constructor edge releases of the block: `HeapFree`, `SharedRelease`, or `Withheld` (the default, a leak) |
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
 `hir_analyses::memory::array_count_check_downgrade`, `hir_passes::idioms::realloc_idiom`
@@ -94,7 +99,9 @@ the classifier and the runtime huge-page allocator read the same constants.
   width (a zero, `-1` as `0xFF`, `+0.0`);
 - `None` otherwise. `-0.0` is excluded, because its sign bit breaks uniformity.
 
-Codegen reads the byte to pick the `memset` path or the element loop. The stack
+Codegen reads the byte to pick the `memset` path or the element loop, and the
+`data_init` stamped beside it (`Zeroed` exactly when the byte is `Some(0)` and the
+fill is not elided) to decide whether a headered block is cleared. The stack
 tier and the memset share one precondition (`fill_byte.is_some() &&
 total <= STACK_ALLOC_BYTES_MAX`), so the two decisions cannot disagree.
 
@@ -265,6 +272,166 @@ dead.
 
 The pass runs after `ctor_init`, since it reads `ctor_inits_all`. The dependency
 is declared to the scheduler.
+
+## `abandoned_release`
+
+Stamps, on the unwind edge of every allocation whose constructor this site calls,
+what the edge releases of the block when the constructor raises
+(`AbandonedBlockRelease`). The block exists before the constructor runs and no local
+names it, so no cleanup can reach it: the allocation owes it back, or nobody does.
+
+| Tier (the node's variant) | Constructor's `unwind_owner` | Stamped |
+|---|---|---|
+| `HeapAlloc` | `Allocation { .. }` | `HeapFree` |
+| `SharedAlloc` | `Allocation { .. }` | `SharedRelease` |
+| `StackAlloc`, `ArenaAlloc` | any | `Withheld`: the frame or the arena reclaims it |
+| any | `Leaked { .. }`, `None` | `Withheld` |
+| a site whose constructor was spliced in (`CtorDisposition::InlinedAtSite`) | any | `Withheld`: no call, no raised edge |
+
+The tier half is `Tier::abandoned_block_release`. Whether the edge exists at all is
+the constructor's `may_throw`, the poll every call reads. The plain `new` lowering and
+the `spawn new` thunk read this one stamp, so the two doors cannot disagree on whether
+a block is freed.
+
+**When.** An analyses row: `unwind_owner` is concluded inside `drop_insertion`, and
+every transform that clones or rebuilds an allocation node runs before the analyses.
+Overwritten on every site, so a clone carries no stale verdict.
+
+## `retention`
+
+Stamps `HirFunction::receiver_retention` on every constructor it can read: what the
+constructor does with the object it builds. A constructor that raises abandons the
+block its allocation obtained, and the allocation frees it on the unwind edge only for
+a `Contained` one; a constructor that parked `self` in a field, a collection or a
+callee that may keep it would otherwise leave a reference to freed memory. The verdict
+`HirFunction::unwind_owner` is decided from this retention and the field plan, so
+`drop_insertion` stamps it (`hir_passes/memory/drop_insertion/program/unwind_owners.rs`), not this pass.
+
+The walk is the capture walk `nocapture` already reads
+(`axle_hir_facts::ownership::param::capture`), relaxed at two positions:
+
+| Position | Cleared when |
+|---|---|
+| `super(…)` | the base constructor the node names is itself contained |
+| a call argument, `self` or `&self.f` | the call only lends it (`OwnershipFacts::lends_address`): no party holds it once the call returns, and the call's value cannot carry an object address (`HirProgram::object_address_in`) |
+
+The second is what keeps `self.fill(i)` in a constructor from counting as a copy. Read
+as one, it kept every object whose constructor calls one of its own methods off the
+stack and the arena, and the escape analysis then left that object with no holder to
+release it.
+
+The address of a place inside the receiver is lent the same way: `self.spot.root()`
+on a struct field hands the method `&self.spot`, a pointer into the object, exactly
+as `self.fill(i)` hands it `self`. This walk clears that address when it is lent to a
+call; `nocapture` still counts it as taken (`CapturePolicy::lent_place_address`:
+`LentPlaceAddress::CountsAsTaken` there, `IsRead` for this walk). The
+`drop_insertion` hand-off set reads every interior address as its place, wherever it
+goes (`CapturePolicy::interior_address`, in
+[`abi.md`](abi.md#param_ref_attrs)).
+
+The value half asks about the object's address, not about storage its fields own,
+which is why it is not `lends_arg`'s question:
+
+| Call's value | Verdict |
+|---|---|
+| a number, `void`, a `string`, a struct, tuple or array of those | `Absent`: a `string` addresses a literal or a buffer of its own, never the inside of an object |
+| a class, `Shared<T>`, a raw `ptr`, a closure, a future, a type parameter | `Possible`: the call keeps the receiver |
+
+A wrong `Absent` frees, or parks in a frame slot, an object the callee's result
+still points into; a wrong `Possible` is a leak. Every type the walk cannot see
+through answers `Possible`.
+
+`ReceiverWalk` (`axle_hir_facts::ownership::param::receiver`) is the walk;
+the ownership kernel's `RetentionTable` solves the greatest fixpoint over the base
+chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
+the walk's capture channel) or `Unread` (native, body-less, `async`: outside the
+solve). The solve always converges, so the pass holds it as an invariant: an
+unconverged answer, read as "every constructor keeps its receiver", would
+heap-allocate every object and release none.
+
+The raising-path owner is the ownership kernel's `decide_unwind` over that verdict:
+`Allocation` for a contained receiver, `Leaked { ReceiverParked }` for a kept one,
+`Leaked { ReceiverUnread }` for an unread one. Every constructor is asked as one that
+may raise, since nothing this early proves otherwise; whether the raising path exists
+is the poll codegen emits from `may_throw`, and codegen picks only the release that
+matches the tier.
+
+**When.** A pre-check row, before `factory_inline` and `ctor_inline` splice bodies into
+constructors. Escape analysis and the allocation lowering read this one stamp rather
+than two verdicts taken at two points of the pipeline. A transform after the stamp may
+sharpen a body (kept before, contained after: a leak on a raising path) but must never
+make a contained receiver leave; `axle_sema/tests/receiver_retention.rs` re-runs the
+walk over every `compile_pass` sample's final program and holds that direction.
+
+| Reader | Behaviour |
+|---|---|
+| `hir_analyses::abandoned_release` | only `unwind_owner == Some(Allocation { .. })` lets the tier's release onto the edge, whatever fields it names: a declared leak or an unstamped constructor leaves the block on the throwing path |
+| `OwnershipFacts::allocation_may_park_receiver` (escape `collector::mark_retained_ctor_args`, arena `frame_escape`) | a `Kept` constructor escapes its own allocation: never `stack`, never arena, released by the holder; an `Unread` one is left where it was: it is a stdlib constructor compiled into `stdlib.bc`, and the stdlib build refuses one its own solve did not find `Contained` (`crates/5-stdlib/axle_stdlib/build_modules/constructor_retention.rs`, guarded by `crates/5-stdlib/axle_stdlib/tests/bodiless_constructor_retention.rs`). Read as parking, every stdlib object would be released by nobody |
+
+### The result alias
+
+The next pre-check row, `result_alias`, stamps `HirFunction::result_alias`: which
+argument a function's result names, when it is one. It requires `retention`, whose
+constructor verdicts the returns-fresh proof reads, and runs before the inliners for
+the same reason that row does. A method returning `self` hands the caller its receiver back
+under a second name, so a caller that moves the result moves the receiver, and a
+result that escapes escapes the receiver.
+
+| Verdict | When | What a caller reads |
+|---|---|---|
+| `NoInput` | the returns-fresh proof says the caller owns the result alone, or the result carries no storage; any other native, whose result the stdlib contract makes fresh | no argument |
+| `Input { index }` | every return path is the receiver or one borrowed parameter, whole, or a call whose verdict maps to it; a bodiless stdlib function whose body the stdlib build solved as handing that argument back (`stdlib_returned_arguments`) | that argument: the binding is its second name |
+| `AnyInput` | a body the solve read and could not narrow (a returned field, two parameters on two paths); a native the stdlib declares as returning a field of its receiver (`stdlib_opaque_returns`) | every argument holding a pointer |
+| `Unread` | a body no stamp reached: an `async` machine, a function synthesised after the stamp | every argument holding a pointer, as `AnyInput` |
+
+The walk (`hir_passes::memory::result_alias`) states each body's return sources; the
+ownership kernel's `ResultAliasTable` solves them over the call graph, from `AnyInput`
+down, so every round is a sound answer. A `string` result is left to the
+string-ownership passes, and a strong-refcounted one carries its own count.
+
+A stdlib function reaches a program bodiless, so its verdict comes from the build that
+compiled it, on `HirFunctionExport::returned_argument`:
+
+| The stdlib function | What the export carries | What the consumer states to the solve |
+|---|---|---|
+| an Axle body the build solved as `Input` (`StringBuilder::append` and the `ProcessBuilder` setters are `return self`) | that position | `Input { index }` |
+| a native, whose Rust body the build cannot read | nothing | the fresh reading above (`NoInput`, or `AnyInput` for `stdlib_opaque_returns`) |
+| any other | nothing | the fresh reading above |
+
+So a stdlib method that hands its receiver back is written as an Axle body, never as a
+native returning the receiver: a handle class edits itself through a `void` native the
+body calls, then `return self` (`ProcessBuilder::addArg` over `__addArg`).
+
+`stdlib_class` files the position on `HirProgram::stdlib_returned_arguments`, which
+`result_alias`, `ResultSources` and the owned-string producers read. Without it, a
+binding of a fluent call is a second owner: `let c = b.addArg(x);` would release the
+builder's handle twice, and `return sb.append(x)` would keep `sb` in the frame it
+escapes.
+
+A precise verdict is followed down a chain (`OwnershipFacts::arguments_named_by_result`):
+`b.setEnv(k, v).setDirectory(d)` names `b`, so the binding joins `b` rather than the
+unnamed inner call. A call in the chain that is anything less than one argument whole
+stops it.
+
+`OwnershipFacts::result_alias` answers per call target, so every reader gets the same
+verdict for one call. A function value (`Indirect`) is `AnyInput`, since it may be any
+function. A constructor, a builtin and an extern (`Import`) are `NoInput`: they
+allocate, compute or return a raw address, and run no body that hands back a view.
+Naming too many arguments costs a tier or a leak, and naming too few frees one value
+twice, so every unknown answers on the leak side. Guarded by the door's tests
+(`axle_hir_facts` `ownership/retention/aliases/tests.rs`), by
+`test_result_alias_native_declared_borrowed_any_input` and
+`test_result_alias_native_declared_returning_its_receiver_names_input_zero`, and end to
+end by `tests/samples/compile_pass/stdlib/process_builder_chain_bound_to_a_name_closes_once.axle`
+and `tests/samples/compile_pass/stdlib/text/string_builder_returned_through_append_outlives_its_frame.axle`.
+
+| Reader | Behaviour |
+|---|---|
+| escape (`OriginMap`, `collector::mark_reaching_allocs`, `reassign_sources`, arena `frame_escape`) | a binding of the result holds the named arguments' allocations: when it escapes, they escape |
+| `drop_insertion` `join_backing` and the flag candidates | a result naming one argument joins that argument's backing at the declaration, exactly as `let b = a;` does: moving `b` withholds `a`, and a flag serves a move on one path |
+| `drop_insertion` `bindings::result_names` | a result naming several arguments, or stored by an assignment, withholds every named argument when the name moves: a leak, never a second release |
+| `returns_fresh` | a callee handing back the argument it was given returns what that argument is in the caller: a fresh local through `me()` stays `SoleOwner` |
+| `own_arg_temps` (`OwnershipFacts::result_names_an_argument`) | a call result that may name one of its arguments is a view with an owner already, so no temporary is named for it: a leak at worst, never a second release |
 
 ## See also
 

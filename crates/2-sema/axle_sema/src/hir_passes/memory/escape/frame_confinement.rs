@@ -236,8 +236,8 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArraySize, DataInit, FunctionId, HirAllocStrategy, HirFunction,
-        HirFunctionKind, HirIndexExpr, HirLenSource, HirNewArray, HirNodeId, HirType, TypeId,
+        ArraySize, DataInit, FunctionId, HirAllocStrategy, HirFunction, HirFunctionKind,
+        HirIndexExpr, HirLenSource, HirNewArray, HirNodeId, HirType, TypeId,
     };
 
     use super::*;
@@ -265,7 +265,7 @@ mod tests {
                 elem,
                 count: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))),
                 strategy: HirAllocStrategy::default(),
-                runtime_check: ArrayCountCheck::default(),
+                count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: FrameConfinement::default(),

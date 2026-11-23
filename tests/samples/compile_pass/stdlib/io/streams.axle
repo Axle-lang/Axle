@@ -24,24 +24,26 @@ fn countBytes(s : InputStream) : i64 ! IOException {
 }
 
 fn main() : i32 ! IOException, FileNotFoundException {
+    // Each stream closes at every exit of the block that holds it, the early
+    // returns included.
     // ── ByteArrayOutputStream: append bytes, materialise as string.
-    let baos : ByteArrayOutputStream = new ByteArrayOutputStream();
-    baos.write(72);  // 'H'
-    baos.write(105); // 'i'
-    if (!baos.toString().equals("Hi")) { return 1; }
-    if (baos.size() != 2) { return 2; }
-    baos.close();
+    try (baos : ByteArrayOutputStream = new ByteArrayOutputStream()) {
+        baos.write(72);  // 'H'
+        baos.write(105); // 'i'
+        if (!baos.toString().equals("Hi")) { return 1; }
+        if (baos.size() != 2) { return 2; }
+    }
 
     // ── ByteArrayInputStream: read bytes, hit EOF, reset.
-    let bais : ByteArrayInputStream = ByteArrayInputStream::fromString("abc");
-    if (bais.read() != 97) { return 3; } // 'a'
-    if (bais.read() != 98) { return 4; } // 'b'
-    if (bais.available() != 1) { return 5; }
-    if (bais.read() != 99) { return 6; }      // 'c'
-    if (bais.read() != -1) { return 7; } // EOF
-    bais.reset();
-    if (bais.available() != 3) { return 8; }
-    bais.close();
+    try (bais : ByteArrayInputStream = ByteArrayInputStream::fromString("abc")) {
+        if (bais.read() != 97) { return 3; } // 'a'
+        if (bais.read() != 98) { return 4; } // 'b'
+        if (bais.available() != 1) { return 5; }
+        if (bais.read() != 99) { return 6; }      // 'c'
+        if (bais.read() != -1) { return 7; } // EOF
+        bais.reset();
+        if (bais.available() != 3) { return 8; }
+    }
 
     // ── FileOutputStream / FileInputStream byte roundtrip.
     let path : string = "axle_sample_stream_io.tmp";
@@ -51,17 +53,17 @@ fn main() : i32 ! IOException, FileNotFoundException {
     fos.write(67); // 'C'
     fos.close();
 
-    let fis : FileInputStream = new FileInputStream(path);
-    if (fis.read() != 65) { return 9; }
-    if (fis.read() != 66) { return 10; }
-    if (fis.read() != 67) { return 11; }
-    if (fis.read() != -1) { return 12; } // EOF
-    fis.close();
+    try (fis : FileInputStream = new FileInputStream(path)) {
+        if (fis.read() != 65) { return 9; }
+        if (fis.read() != 66) { return 10; }
+        if (fis.read() != 67) { return 11; }
+        if (fis.read() != -1) { return 12; } // EOF
+    }
 
     // The same trait counts a file stream too.
-    let fis2 : FileInputStream = new FileInputStream(path);
-    if (countBytes(fis2) != 3) { return 13; }
-    fis2.close();
+    try (fis2 : FileInputStream = new FileInputStream(path)) {
+        if (countBytes(fis2) != 3) { return 13; }
+    }
 
     let f : File = new File(path);
     f.delete();

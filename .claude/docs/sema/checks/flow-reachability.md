@@ -7,7 +7,7 @@ whether a variable is set before it is read, and whether `break`, `continue` and
 would reach codegen, where a missing piece of information is an internal error, not a diagnostic a user can act on.
 
 ```text
-function body ──► reachable_return   every path ends in return/throw  (E0001)
+function body ──► reachable_return   every path ends in return/throw  (E0009)
               ├─► bare_return         `return;` in a non-void function (E0009)
               ├─► break_continue      break/continue inside a loop     (E0008 / E0013)
               ├─► bool_condition      condition has type bool          (E0001)
@@ -18,15 +18,15 @@ function body ──► reachable_return   every path ends in return/throw  (E00
 
 | Code | Trigger |
 |---|---|
-| E0001 | Missing return at end of non-void function, or non-bool condition in `if` / `while` / `do-while` / `for` |
+| E0001 | Non-bool condition in `if` / `while` / `do-while` / `for` |
 | E0008 | `break` outside a loop |
-| E0009 | Bare `return;` (no value) inside a non-void function |
+| E0009 | Missing return at end of a non-void function, or a bare `return;` (no value) inside one |
 | E0010 | Read of a local uninitialised on every path reaching the read |
 | E0013 | `continue` outside a loop |
 
 The `flow/` check runs five rules per function: `bool_condition` (E0001),
 `break_continue` (E0008 / E0013), `bare_return` (E0009, non-void
-functions only), `reachable_return` (E0001, non-void functions only),
+functions only), `reachable_return` (E0009, non-void functions only),
 and `definite_assignment` (E0010, every function). Unreachable-code
 (E0021) is **not** part of this check — it is emitted earlier, during
 AST → HIR lowering (see "E0021 — unreachable" below).
@@ -35,16 +35,16 @@ AST → HIR lowering (see "E0021 — unreachable" below).
 of the blocking-check table; their codes are documented on their own pages. See
 [`exception-and-return.md`](exception-and-return.md) for `return_type`.
 
-## `flow/reachable_return.rs` — E0001 (missing return)
+## `flow/reachable_return.rs` — E0009 (missing return)
 
-Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, a call that never returns (`exit`, `panicMsg`: the `CallReturn` stamp on the call), or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::control_flow`). A statement that leaves the block by itself (`return`, `throw`, or an expression statement that diverges) ends the block wherever it sits, so `{ exit(1); log(); }` terminates exactly as `{ return; log(); }` does. An expression statement terminates when `HirExpr::diverges` says so: a call stamped never-returning, or a statement-position `match` or block whose every arm exits; a block's tail expression that diverges counts the same way. If a path falls off the end without one, E0001.
+Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, a call that never returns (`exit`, `panicMsg`: the `CallReturn` stamp on the call), or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::control_flow`). A nested loop keeps the `break` of its body, but not one written in its test or update: that one leaves the `while (true)`, which then does not diverge. A statement that leaves the block by itself (`return`, `throw`, or an expression statement that diverges) ends the block wherever it sits, so `{ exit(1); log(); }` terminates exactly as `{ return; log(); }` does. An expression statement terminates when `HirExpr::diverges` says so: a call stamped never-returning, or a statement-position `match` or block whose every arm exits; a block's tail expression that diverges counts the same way. If a path falls off the end without one, E0009.
 
 ```axle
 fn classify(x : i32) : string {
     if (x < 0) {
         return "negative";
     }
-    // E0001: missing return for the 'else' path
+    // E0009: missing return for the 'else' path
 }
 
 fn classify(x : i32) : string {
@@ -67,6 +67,13 @@ Tracks `loop_depth` during the walk. A `break` at `loop_depth == 0`
 emits **E0008**; a `continue` at `loop_depth == 0` emits **E0013**.
 Both `break` and `continue` resolve only against the innermost loop.
 
+Which part of a loop its own jumps are written in is
+`axle_hir_facts::cfg::loop_parts::LoopParts`'s answer: the body alone. The
+test, the update and a `for`'s init are walked at the enclosing depth, so a
+jump written in one (a `match` arm in a `for` update, say) leaves the enclosing
+loop, and is E0008 / E0013 when there is none — the same target codegen gives
+it, since it opens a loop's `break` and `continue` blocks around the body only.
+
 ## `flow/definite_assignment/` — E0010 (init before use)
 
 A local declared without an initialiser (`let x : i32;`) read before it
@@ -76,10 +83,14 @@ Without this rule such a program parses and lowers cleanly, then trips an
 ICE rather than a user diagnostic. The rule makes the illegal program a
 clean compile-fail and keeps the codegen "must have an initialiser"
 message a genuinely-unreachable invariant (`sema decides, codegen
-reads`). The walk is split across `definite_assignment/mod.rs` (the
-forward dataflow), `definite_assignment/collect.rs` (declaration /
-assignment collection) and `definite_assignment/assign_target.rs` (what an
-assignment target defines, and the reads it makes on the way).
+reads`). The control-flow walk is not this rule's own: it is
+`crates/2-sema/axle_sema/src/hir_checks/flow/assignment_flow.rs`, the one reading of how branches, loops, `try`,
+short-circuit operands and `match` arms combine assignments, shared with
+`ctor_field_init` (E0740 / E0777) through the `AssignmentFacts` trait and
+the kernel's `dataflow::must_assigned::MustAssigned` lattice. This directory
+holds what is specific to the rule: `definite_assignment/mod.rs` (which keys
+a site defines, what a read reports) and `definite_assignment/collect.rs`
+(declaration / assignment collection).
 
 The analysis is a conservative forward definite-assignment dataflow:
 it fires only on a read uninitialised on every path, never on one *some*
@@ -89,11 +100,29 @@ the pre-branch `assigned` set); an arm that leaves the join drops out of it.
 "Leaves" is the `HirBlock::leaves_join` (`axle_hir::control_flow`) predicate — an arm
 that exits via `return` / `throw` / a call that never returns **or** a terminal
 `break` / `continue` to an enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
-surviving arm did assign. A `while` / `for` / `for-of` body may run zero times
-so its assignments do not survive past the loop. A `do-while` body runs at
-least once, so its assignments survive, unless the body can `break` or
-`continue` on that first pass: then they are discarded, which can report an
-E0010 on valid code but never hides one. Only SSA-fitting scalar / pointer locals are
+surviving arm did assign.
+
+A loop is read through `LoopParts` (which end of the cycle runs the test,
+whether the test can end the loop, where the update sits) by
+`crates/2-sema/axle_sema/src/hir_checks/flow/assignment_flow/loops.rs`, and walked once: the assigned set only grows along
+a path, so the back edge brings nothing the entry lacks.
+
+| Point | State it is read under |
+|---|---|
+| the body | the state after the test (`while`, `for`, `for-of`) or before the loop (`do-while`) |
+| the `for` update, a `do-while` test | the meet of the body's fall-through and every `continue` |
+| after the loop | the meet of every way out: the failing test, when the test can fail, and every `break` |
+
+So a `while (true)` whose every `break` follows an assignment leaves it
+assigned, a `do-while` body's assignments survive through its test, and a
+`for` update reached by a `continue` that skipped an assignment reads the local
+unassigned. A jump written in the test or the update belongs to the enclosing
+loop and is recorded there. The stack of loops and the rule that picks the
+frame of a jump are `axle_sema_kernel::dataflow::loop_jumps::LoopJumps`, the
+same engine the ownership and closeable walks use; this walk opens a frame
+around the body alone.
+
+Only SSA-fitting scalar / pointer locals are
 tracked (the bindings `slot_class` can make `Direct`); aggregate buffers
 (`T[N]`) declared bare sit on the alloca path and never ICE, so they are
 left untracked. Address-taken locals (`&x`) are dropped from tracking.
@@ -104,8 +133,9 @@ new HIR variant that introduces a join must be wired here or it breaks the build
 (a straight-line walk would over-approximate the assigned set and mask an
 E0010). Beyond `If` and the loops, the joins covered are: `TryCatch` (each catch
 handler is played from the pre-try state, since a throw may precede any try
-assignment; the join keeps only locals assigned on every falling-through path,
-then `finally` threads straight over it), the `Ternary` / `Match` value forms,
+assignment — `MustAssigned`'s handler policy, `HandlerEntry::StartOfTheBlock`,
+read through the kernel's `ProtectedBlock::start_of_the_block` door; the join keeps only locals assigned on every falling-through path,
+then `finally` threads straight over it), the `Ternary` / `Match` value forms (a `match` joins over its arms only: lowering refuses a `match` that does not cover its scrutinee, so every `Match` the walk meets is exhaustive and no path skips the arms; an arm that exits leaves the join),
 and the short-circuit forms `LogicBinary` (`a && b` / `a || b`) and
 `NullCoalesce` (`a ?? b`) — their rhs is conditional, so it is played as a branch
 and joined with the rhs-skipped state. `Defer` runs its body at scope exit: it

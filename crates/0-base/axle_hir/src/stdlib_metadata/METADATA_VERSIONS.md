@@ -99,8 +99,9 @@ moving, and v22 then cites this one as its precedent.
 ## v22
 
 `HirFunction::nonneg_locals` — the proven-non-negative local set,
-stamped by `index_signedness` and read by the three passes that used to
-rebuild it. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
+stamped by `index_signedness` for the introspection tools; the analyses
+ask `relational::proven_nonneg_locals`, which recomputes it over the body in
+hand. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
 format is unchanged; the bump follows v21's precedent because the canary in
 `axle_stdlib`'s `ffi_symbols` suite watches `size_of` — a deliberately
 conservative proxy that cannot tell a skipped field from a carried one, and
@@ -1389,3 +1390,104 @@ new blob read by the old one fails to decode a stdlib body, rather than silently
 the release as somebody else's.
 
 **Snapshot:** none; `AllocEscape` is not among the pinned `size_of` types.
+
+## 84 — an inclusive range loop says whether its last step stays in the counter type
+
+**What changed:** `HirLoopMeta` gains `inclusive_step: InclusiveStep`, after `trip_count`,
+and `IntrinsicLowering` gains `FloorF32` and `CeilF32`, after `Trunc`.
+
+**Why the bytes move:** every loop statement in a carried body holds a `HirLoopMeta`, and
+bincode is positional: a blob written without the field and read by a compiler that expects
+it shifts every byte after the loop's metadata by one. The two appended variants keep the
+existing indices, but a blob that names one and is read by a compiler that does not know it
+decodes an index that names nothing.
+
+**What the mis-decode would have cost:** a stdlib body decoded as garbage or refused, never a
+silently wrong loop; the stamp defaults to the guarded latch.
+
+**Snapshot:** none; `HirLoopMeta` is not among the pinned `size_of` types.
+
+## 85 — a function's raise verdict is its mask alone, and a bounds verdict names its prover
+
+**What changed:** `HirFunction` loses `may_throw: bool`, between `fp_mode` and
+`returns_owned_string`; the fact is `escapes`, which is not serialised.
+`HirIndexExpr::check` and `HirLValue::Index`'s `check` become
+`Stamped<BoundsCheckPolicy>`. `PassId` gains `FaultLower` after `IntrinsicContract`,
+and `Reason` gains `AuthorWaived` and `SynthesisedInBounds` after `AliasHeldBySource`.
+
+**Why the bytes move:** a removed positional field moves every later field of every
+carried function one position up. Every index access in a carried body gains two
+variant indices after its policy. The appended variants keep the existing indices,
+but a new blob names indices an old reader does not know.
+
+**What the mis-decode would have cost:** read by the new compiler, a stale blob hands
+the old `may_throw` byte to `returns_owned_string`, so a carried function that may
+raise is read as returning a string its caller owns — a free of a borrowed buffer.
+Every carried index would read its neighbour's bytes as its provenance.
+
+**Snapshot:** `EXPECTED_ENCODED` `HirFunction` 75 → 74 (a bincode `bool` is one
+byte). Every `size_of` entry is unchanged: the bool sat in padding, and the
+`Stamped` provenance packs beside the one-byte policy.
+
+## 86 — the two counted array allocations hold one count proof
+
+**What changed:** `HirNewArray` loses `runtime_check: ArrayCountCheck`, between `strategy`
+and the skipped `count_ceiling`; both are replaced by `count_proof: Box<ArrayCountProof>`,
+not serialised, the shape `ArrayRepeat` now carries too (its `count_proof` is boxed, and
+stays skipped). `ArrayRepeat` also holds `data_init: DataInit`, `#[serde(skip)]` like its
+`count_proof`: it moves no byte, and a carried repeat arrives `Zeroed` and is re-stamped by
+`alloc_routing`.
+
+**Why the bytes move:** every `new T[n]` in a carried body wrote its sign-guard variant
+index after its strategy; it writes nothing there now, so every later field of the node
+and every node after it reads one position up.
+
+**What the mis-decode would have cost:** read by the new compiler, a stale blob hands the
+old guard byte to `data_init`, so a carried `new T[n]` could be read as `Unzeroed` and an
+owning element's teardown would walk slots nobody cleared. A carried body now arrives with
+both guards, and the consuming compile's `alloc_routing` and
+`array_count_check_downgrade` re-stamp it, as they already did for the ceiling.
+
+**Snapshot:** every `size_of` entry is unchanged: one box replaces another and a one-byte
+field goes, so neither payload grows, and neither is the largest expression variant. Only
+the version moves.
+
+## 87 — a result that is one of its arguments crosses
+
+**What changed:** `HirFunctionExport` gains `returned_argument: Option<usize>`, appended
+after `wait`: the argument position a function's result is, whole — the
+`ResultAlias::Input` the build solved for a body. A native's Rust body is unread, so a
+native carries `None`.
+
+**Why the bytes move:** an option appended to every function entry. Bincode is
+positional, so every entry after the first in a stale v86 blob would be read one field
+out of place.
+
+**What the mis-decode would have cost:** every export after the first decoded off its
+position, silently. No `#[serde(default)]` helps: bincode reports no missing field.
+
+**Why the field exists.** A consumer receives a stdlib method bodiless, and a bodiless
+result read as fresh. `ProcessBuilder::addArg` and `StringBuilder::append` are Axle
+bodies ending in `return self`: read as fresh, `let c = b.addArg(x);` made `c` a second
+owner and the builder's registry slot was released twice, and `return sb.append(x)` left
+`sb` in the frame it escaped. Consumed by `stdlib_class::native_fn` and
+`stdlib_class::free_function`, into `HirProgram::stdlib_returned_arguments`, which
+`result_alias` states to the solve as that input.
+
+**Snapshot:** `HirFunctionExport` grows by one `Option<usize>` (960 → 976). Every other
+`size_of` entry, and `EXPECTED_ENCODED`, is unchanged: no carried HIR type moves.
+
+## 88 — `ArrayElementCleanup` gains the inner-buffer release
+
+**What changed:** `ArrayElementCleanup` gains `FreeBuffer`, appended after `ValueDtor`:
+the per-slot release of a `T[][]` whose every live slot is a buffer of its own, named
+only under the new `ElementOwnership::buffers` evidence (not serialised).
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append
+leaves every index already written where it was, so a blob an 87 reader produced decodes
+identically. `ArrayElementCleanup` rides `FreeArray` and `ReclaimSlot` in carried bodies,
+and the append is what keeps that true.
+
+**What the mis-decode would have cost:** nothing — the case 68 already named. The bump
+is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
+see it. A unit variant moves no `size_of`, so the snapshot is unchanged.

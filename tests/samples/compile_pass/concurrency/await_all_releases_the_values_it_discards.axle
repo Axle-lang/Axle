@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A join owns the values its children produced until it hands them on, and it
 // discards them on two paths: a child that throws (the awaiter gets the
 // exception, not the array) and a `.timeout` that cancels the join while it is

@@ -12,11 +12,12 @@ release and drops the answer may still emit it.
 
 | Module | Owns |
 |---|---|
-| `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
+| `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in the order they joined it, a union's absorbed names after the survivor's) |
 | `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 | `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
+| `ownership::decide` | **who owes** — one verdict per allocation site from property facts: `Retention` and the greatest-fixpoint `RetentionTable` (the caller supplies the body walk as `CaptureWalk`), `ReleaseOwner` and `UnwindOwner`, `SiteFacts` and the pure total `decide` (its raising half `decide_unwind`), `DecisionTable` (a second filing is `Filed::Held`; `close` returns a `Closed`), `FieldClaims::verify` (both directions), `FieldDecisions` (one `FieldOwner` per `FieldSite`, a holder's field in a constructor or at teardown), `ResultAlias` and the solved `ResultAliasTable` (which input a function's result may name, over a call graph) |
 
 The ledger answers *whether* a storage is released and *with what plan*; it
 holds no order. Where a release runs is the exit frames' answer, kept apart
@@ -38,7 +39,7 @@ Nothing goes red; the program double-frees.
 
 The shape that the ledger replaces is one registry per producer pair. In
 `drop_insertion` that would mean six registries, three withholding sets and a
-`deregister_cleanup` erasing a local from all six at once. Two shapes of such a
+hand-written door erasing a local from all six at once. Two shapes of such a
 design are held by samples: two locals reading one container field before it is
 reassigned (`tests/samples/compile_pass/memory/field_aliases_free_the_abandoned_buffer_once.axle`),
 and a reassignment between two owned-object locals
@@ -115,7 +116,7 @@ repoint(name, of)        name — and only name — reaches `of`'s storage from 
 ```
 
 plus `declare` (a name of its own, no origin yet), `withdraw` (retract a
-filing, leaving the backing claimable) and `rebind` (this name now reaches
+filing, leaving the backing claimable) and `rebind` (this name reaches
 *fresh* storage, leaving the old backing intact, with no origin until the store
 says what it placed).
 
@@ -177,7 +178,7 @@ filing was superseded, and nobody released it. `repoint` moves one name. The
 release does not travel with it: when the moved name held its old backing's
 release, that backing still exists under its other names and still owes
 exactly one, so the release passes to the first name still reaching it —
-reported as `Repointed::successor`, because the consumer must now emit it where
+reported as `Repointed::successor`, because the consumer must emit it where
 *that* name lives. When no name is left, the filing is withdrawn and the backing
 is reported `abandoned`: a release nothing names is a release nothing emits.
 
@@ -265,7 +266,8 @@ and it reads two ways, told apart by the origin: `unaccounted_acquired()` is
 storage this body obtained and nobody released — a leak by omission, the set a
 consumer should find empty; `unproven()` is storage nobody vouched for, where
 every claim was refused — the safe direction, and the list of facts a producer
-could still supply.
+could still supply. `drop_insertion` reads the same two sets off the closed
+floor, as `Closed::acquired()` and `Closed::unproven()`.
 
 **What the acquired set holds.** A shape whose release happens *elsewhere* is
 not in it as long as its producer says so: storage a `rebind` abandons, the
@@ -273,11 +275,12 @@ value a call hands back, an `own` parameter a body returns each file their decis
 `withhold`. What remains is storage a producer forgot to decide about.
 
 **Who asks.** `ReleaseLedger::close` turns the floor's two readings into a
-`Closed`, each backing named, and `drop_insertion` closes every body it walks
-— at `driver::run`, the one place a walk ends. The two readings are treated
+`Closed`, each backing named, and `drop_insertion` closes each body it walks
+in `FunctionRewriter::rewrite` (`drop_insertion/driver.rs`), once per body that is not a
+carried generic body. The two readings are treated
 apart (`drop_insertion::ledger::release_audit`):
 
-- a non-empty `acquired()` is **refused** with an internal error naming the
+- a non-empty `Closed::acquired()` is **refused** with an internal error naming the
   function. A release nobody filed is a leak no exit code shows, so the
   compiler says so instead of emitting it;
 - a non-empty `unproven()` is a trace behind `AXLE_OWNERSHIP_AUDIT`. It is the
@@ -288,6 +291,10 @@ apart (`drop_insertion::ledger::release_audit`):
 `self.f = new T[n]` the old allocation is abandoned under no name, and unless
 a surviving alias claims it, it is unaccounted. That is the reading a
 constructor's second store into one field needs.
+
+The `drop_insertion` walk calls neither of the next two doors: it files through
+`claim` and `alias` and closes through `close`. They are the kernel's answer for a
+producer that files as it goes.
 
 `ReleaseLedger::resource(name)` returns a `Resource` handle whose `claim` /
 `withhold` / `alias_of` / `rebind` are the same operations addressed **to the
@@ -325,7 +332,7 @@ holder*, and the field store declines.
 | `store(into, family, source, witness)` | a value entered the owning place `into`. `Source::Fresh` / `Moved` have one holder and change nothing; `Source::Place(p)` is read out of another owning place and makes the family need counting, unless `p` is `into` itself |
 | `require_count` / `forbid` | a reason to count outside a store; a reason the family's representation cannot carry a count |
 | `unite(a, b)` | one representation: counted together |
-| `close` | consumes the ledger; `Sharing::arity` answers `Sole`, `Counted` or `Unrepresentable` (needs a count and is forbidden one) |
+| `close` | consumes the ledger; `Sharing::arity` answers `Sole`, `Counted` or `Unrepresentable` (needs a count and is forbidden one). |
 
 The verdict is **monotone** (`Sole → Counted`, never back), **independent of
 the order facts were filed in**, and **deterministic** (families in declaration
@@ -353,7 +360,9 @@ nothing to release, while the owner it points into is released on the way out.
 binder points into (`bindings::borrow_alias`), and what a net-zero `Shared<T>`
 alias reads through (`bindings::net_zero_alias`). Every exit closes its set of
 kept bindings through the first by one door (`Walker::kept_at_exit`,
-`Walker::read_at_exit`).
+`Walker::read_at_exit`). The second only widens what an expression reads
+(`Walker::reads_through`): a binding whose release is due at an exit but which the
+expression names through a net-zero alias is still read by it.
 
 ## Where a release runs: the exit frames
 
@@ -386,13 +395,20 @@ slicing away from the consumer.
   exception leaves the body. Together the lists name every entry of every open
   frame exactly once. A site no handler receives withholds nothing, since
   `released` is then every frame.
+- **`retract(gone)`** removes every entry the predicate accepts from every open
+  frame and answers how many it removed. The walk takes it (`drop_scope_entry`)
+  where the ledger reports that a local stopped holding its backing's release, so
+  the frames and the ledger cannot disagree on what will be emitted.
 - **`FrameSerial`** names a block independently of depth: a sibling reopens at
   the same depth, so an entry decided away from its block
   (`register_in`) is filed against a serial, and refused when that block has
   closed.
 - **Refusals.** `ExitFault` names what the stack could not do — no frame open, a
   serial that names no open frame, a region left without having been entered,
-  a frame closed under a region still open — and the stack is left unchanged.
+  a frame closed under a region still open, a loop left while a handler entered
+  inside it is open or the reverse (`RegionsCrossed`: loops and handlers nest in
+  one order), every serial already handed out (`SerialsExhausted`) — and the
+  stack is left unchanged.
   A region's floor therefore never exceeds the depth, which is why no exit can
   be asked about a slice that does not exist.
 
@@ -415,6 +431,29 @@ filings on the function's one registry: a claim by a local still reading it, a
 reader's release and the reclaim are claims on one backing in one registry, the
 ceiling runs between them: both cannot be granted.
 
+## The caller handover
+
+`ownership::handover` answers what no body can: whether **every** caller hands a
+parameter a value it owned alone. The consumer records, per slot, what each call
+site hands it (`Handed::Unique`, `Handed::Forwarded(slot)`, `Handed::Unproven`) and
+marks the slots a site it cannot see may reach; `CallerHandovers::solve` returns
+`UniqueHandovers`, total over every slot.
+
+| A slot is refused when | `HandoverRefusal` |
+|---|---|
+| no call site was recorded | `NoCallSite` |
+| a site outside the walk may reach it | `OpaqueEntry` |
+| one site handed an unproven value | `SiteUnproven` |
+| a site forwards a slot that is itself refused | `ForwardedUnproven` |
+
+The solve is a **least** fixpoint: a relay is proven only from a proven entry, so a
+recursion that only ever forwards stays refused. A refusal costs the callee a leak;
+a wrong proof would release storage a caller still reaches.
+
+Ridden by `drop_insertion::elements::unique_array_params`, which stamps
+`HirParameter::caller_elements` for an `own` array of objects (see
+[`../../sema/transforms/drop-insertion/elements.md`](../../sema/transforms/drop-insertion/elements.md)).
+
 ## See also
 
 - [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md) — the alias collapse as a user sees it
@@ -427,16 +466,99 @@ ceiling runs between them: both cannot be granted.
 |---|---|---|
 | A release decided but never emitted | Out of the ledger's sight: a backing that is `Claimed` or `Withheld` counts as decided, whether or not an exit then runs the release. | The exit frames (`ownership::exits`), which own the list each exit runs, and the allocation-balance marker on the run corpus. |
 
-## Uncabled / Unwired
+## The decision layer: `ownership::decide`
 
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `withhold_unaccounted(reason)` is the closing move of a walk that files as it goes | No production caller. Only kernel tests call it; the drop_insertion walk ends in `close` and never calls it | unwired | `crates/2-sema/axle_sema_kernel/src/ownership/resource.rs` `withhold_unaccounted`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` `FunctionRewriter` |
-| `ReleaseLedger::resource(name)` returns a `Resource` handle, "the shape a transition wants" | No production caller. drop_insertion files through `ReleaseLedger::claim` and `alias` directly | unwired | `crates/2-sema/axle_sema_kernel/src/ownership/resource.rs` `Resource`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs` `file_release_with` |
-| `unaccounted_acquired()` is "the set a consumer should find empty" | The production check reads `Closed::acquired()`. `unaccounted_acquired` has no caller outside the kernel | unwired | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release_audit.rs` `unreleased`; `crates/2-sema/axle_sema_kernel/src/ownership/close.rs` `Closed` |
-| `unproven()` is the list a consumer reports as "why is this not released" | The production audit reads `Closed::unproven()`. `ReleaseLedger::unproven` has no caller outside the kernel | unwired | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release_audit.rs` `report`; `crates/2-sema/axle_sema_kernel/src/ownership/close.rs` `Closed` |
-| drop_insertion closes every body it walks, "at `driver::run`" | The close (`Walker::close_releases`) sits in `FunctionRewriter::rewrite`, which `run` calls once per body; bodies with `carried_body` are skipped and never closed. The audit runs there too | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` `FunctionRewriter` |
-| The `ExitFrames` operation list (open, close, register, enter_loop, ...) | `ExitFrames::retract` removes entries from every open frame, and `drop_scope_entry` calls it. The list omits it | missing | `crates/2-sema/axle_sema_kernel/src/ownership/exits/frames.rs` `retract`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/stmt.rs` `drop_scope_entry` |
-| `ExitFault` names what the stack could not do: no frame open, serial not open, region not entered, frame closed under a region | Also `SerialsExhausted`, raised when every serial has been handed out | missing | `crates/2-sema/axle_sema_kernel/src/ownership/exits/fault.rs` `ExitFault` |
-| The second Reach (what a net-zero `Shared<T>` alias reads through) is named, but its use is not | `Walker::reads_through` widens an expression's reads by it, called from `walker_ops.rs` and `block_tail.rs`. `kept_at_exit` and `read_at_exit` close only the first (borrow alias) Reach and do not read it | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/net_zero_alias.rs` `reads_through` |
+Above the ledger sits the one place that turns facts into a verdict. A caller
+states **properties** of a site — how far the allocation escapes, whether its
+constructor can raise and what it does with the receiver, every way the value
+departs the frame — and `decide` answers one owner for the normal path and, when
+the constructor may raise, one for the raising path.
 
+`DepartureKind::HandedOn` is a departure proved without naming the holder: a returned
+value, a thrown one, a place the frame does not reclaim. It is stated only by a producer
+that proved it; a value nobody records a door for states no departure, and an escaping one
+is refused. `DepartureKind::Dropped` is a `drop` the program writes, which releases the value
+where it is written (`ReleaseOwner::Dropped`). `DepartureKind::IntoCount` is an owned value
+that becomes counted storage at its door (`share x`): a transfer like the others, so the count
+owns it on the paths through the door and the frame, behind a flag, on the paths that skip
+it. `DepartureKind::Counted` is a value born counted (`share new`), the count's on every path,
+whatever the reach. `DepartureReach::FromStatement`
+is a departure at a statement of the frame's own block, the frame owning the value until
+it. `LeakReason::EscapeUnproven` is the declared leak of a site no escape verdict reached;
+`StoredOffTheDeclaringBlock` the value written into a name under a branch or a loop, where
+the name's exit release would also run on the paths that skipped the store; `UnnamedTemporary`
+an array buffer built where it is read that no name holds.
+
+`ReleaseOwner::TierReclaims { tier: ReclaimingTier }` is the owner of storage whose tier
+hands the bytes back whole: `FrameSlot` (popped with the frame) and `ArenaRewind`. It is
+its own variant because `Frame` means a release statement runs at the scope exit, and a
+slot or an arena object has none.
+
+The departures come shaped by the paths they lie on (`Departures`), because two
+departures on exclusive branches are one rule per path, and the same two in
+sequence are two rules for one value.
+
+| Input shape | Normal owner |
+|---|---|
+| held by a tier (`Escape::HeldByTier`), whatever departs | `TierReclaims { tier }` |
+| a value a store displaces (`Escape::Displaced`), `None` | `StoreReclaims`; a departure or a declared leak answers as for an allocation |
+| `None`, confined or outlives its slot | `Frame` |
+| `None`, escapes | `Unproven { NoRuleClaimed }` |
+| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`, `Dropped`, `Counted` for `IntoCount`; `Counted` for a value born counted, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it (the statement is the transfer, so the kind's owner takes the value there and no later exit of the frame releases it) |
+| `Exclusive { flag, arms }` | each arm decided as a conditional departure; the shared owner when every arm agrees (transfers all leave `FrameFlagged`), else `Unproven { MixedArms }` |
+| `Stacked`, two or more on one path | `Unproven { TwoRulesClaimed }` |
+
+A shape holding fewer departures than its name promises answers as the shape it
+is: an empty list departs nowhere, a list of one departs once.
+
+| Constructor receiver | Raising-path owner (`UnwindOwner<F>`) |
+|---|---|
+| contained | `Allocation { fields }`: the block, after the constructor released each of the `sole_fields` it had written |
+| kept | `Leaked { ReceiverParked }`: neither the block nor a field |
+| unread | `Leaked { ReceiverUnread }`: neither the block nor a field |
+
+The raising side is its own type: it never refuses and never names a flag or a
+join, and `decide_unwind` answers it from the constructor alone, for a caller
+that knows nothing yet of the normal path. `F` is the key of a field of the object
+the constructor builds (a flattened layout index in the compiler); the fields are
+those the class's teardown would release as sole holder, so the verdict is stamped
+once the field plan exists (`drop_insertion::program::unwind_owners`).
+
+A value a store takes out of the place it was written to is a site of its own,
+keyed by the store, not an allocation: `Escape::Displaced` earns `StoreReclaims`
+when nothing departs with it (a store into a slot nothing wrote earns it too, and
+releases nothing), and `LeakReason::DisplacedValueShared` / `DisplacedStoreUnplaced` /
+`DisplacedOwnerUnproven` name the three reasons a reclaim declines.
+
+No variant means "nobody": `Unproven` is a refusal, listed by
+`DecisionTable::close` for a verifier to reject, which also lists the sites of the
+caller's own set that have no decision filed (`Closed::acquired`). The rule table has no default arm, so a new fact must be handled in
+`decide` before the crate compiles; a test enumerates the site shapes it
+builds from the departure, escape, constructor and receiver alphabets
+(`decide/tests/rules.rs`) and holds each to exactly one owner; it samples the
+product of facts, it does not close it.
+
+`RetentionTable` is the greatest fixpoint of "what does a function keep of its
+input": it starts from every function contained and only moves toward unread or
+kept, so a cycle in a base chain stays contained. The kernel owns the loop; the
+caller's `CaptureWalk` reads one body. A function outside the solve answers
+`Unread`, a value rather than a guess. Each round keeps the worse of the old
+verdict and the walk's answer, so no walk can keep the solve moving: the round
+cap's refusal, `Unconverged`, is never returned, and
+`test_retention_table_converges_under_a_walk_that_changes_its_answer` holds that
+against a walk that changes its answer every time. The receiver of a constructor
+is solved this way
+(`axle_hir_facts`' `ReceiverWalk`, stamped by `hir_passes::memory::retention`, which
+reports an `Unconverged` refusal as an internal error and stamps nothing);
+a position the walk does not classify is `KeptAt::Unmodelled`, still a keep.
+
+`FieldClaims::verify` compares a destructor's claims against the final solve in
+both directions: a claim not proven sole would free storage another holder keeps,
+and a proven release no destructor tears down has no owner.
+
+`FieldDecisions` is the table for the payloads no allocation or store site names: a
+`FieldSite` is a holder, a field and a `FieldScope` (`Constructor(F)` for a raising
+constructor's written fields, `Teardown` for the value the field holds last). Its verdict
+is `Released` or `Leaked { reason }`; a second filing is `Filed::Held`, and `close(owed)`
+lists the owed sites nothing filed. `LeakReason::HolderWithoutDestructor` is the declared
+leak of a sole-held field whose holder has no destructor to release it.

@@ -1,0 +1,35 @@
+// EXPECT_ERROR: E0511
+// A store into a binding drops the value it held. `p` still owns the first pipe
+// when `open2()`'s result is written over it, so the first pipe is never closed
+// even though the function ends with a `p.close()`.
+//
+// Closing `p` before the store releases the first pipe on that path.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn open1() : Pipe {
+    return new Pipe(1);
+}
+
+fn open2() : Pipe {
+    return new Pipe(2);
+}
+
+fn rebind() : void ! IOException {
+    let mut p : Pipe = open1();
+    p = open2();
+    p.close();
+}
+
+fn main() : i32 ! IOException {
+    rebind();
+    return 0;
+}

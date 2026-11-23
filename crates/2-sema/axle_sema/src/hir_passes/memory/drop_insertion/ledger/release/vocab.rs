@@ -8,9 +8,9 @@
 
 use axle_hir::{LocalId, ParamId};
 
-use super::super::super::fields::field_store::Decline;
-use super::super::super::program::collectors::PlaceRoot;
-use super::super::scope::ScopeSerial;
+use crate::hir_passes::memory::drop_insertion::fields::decline::Decline;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
+use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
 
 /// A name that can reach heap storage inside one function body.
 ///
@@ -20,7 +20,7 @@ use super::super::scope::ScopeSerial;
 /// locals have names. Naming what each reaches, rather than reading the
 /// *shape* of the initialiser, is what makes both answerable.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(in super::super::super) enum Backed {
+pub(in crate::hir_passes::memory::drop_insertion) enum Backed {
     /// A local binding.
     Local(LocalId),
     /// A parameter, including the `self` receiver.
@@ -48,7 +48,7 @@ pub(in super::super::super) enum Backed {
 /// boolean is what made "released elsewhere" mean two different things at two
 /// call sites.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in super::super::super) enum Withheld {
+pub(in crate::hir_passes::memory::drop_insertion) enum Withheld {
     /// Passed as an `own` argument, stored into an outliving place, spawned.
     /// The new holder releases it.
     MovedOut,
@@ -74,12 +74,30 @@ pub(in super::super::super) enum Withheld {
     DisplacedFieldValue(Decline),
 }
 
+impl Withheld {
+    /// `true` for a withholding a drop flag can stand in for: the value leaves
+    /// through a door the walk marks (`bindings::departure_doors`) — a move to
+    /// a new holder, or an `own → Shared` transition at a `share` — so on the
+    /// paths that skip the door the frame still owes the release, and the flag
+    /// says which path ran. Every other reason names a releaser the flag cannot
+    /// see, and keeps the release withheld.
+    pub(in crate::hir_passes::memory::drop_insertion) fn is_answered_by_a_flag(self) -> bool {
+        match self {
+            Withheld::MovedOut | Withheld::TransitionConsumed => true,
+            Withheld::ReleasedByHand
+            | Withheld::HandleIndexEscaped
+            | Withheld::CallerOwned
+            | Withheld::DisplacedFieldValue(_) => false,
+        }
+    }
+}
+
 /// One local that read a container field, and the block it was declared in.
 ///
 /// The block travels with it because the release it may later be handed is owed
 /// at *that* block's exit — see `Walker::register_cleanup_in`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(in super::super::super) struct FieldReader {
-    pub(in super::super::super) local: LocalId,
-    pub(in super::super::super) scope: ScopeSerial,
+pub(in crate::hir_passes::memory::drop_insertion) struct FieldReader {
+    pub(in crate::hir_passes::memory::drop_insertion) local: LocalId,
+    pub(in crate::hir_passes::memory::drop_insertion) scope: ScopeSerial,
 }

@@ -19,7 +19,7 @@ use std::collections::HashMap;
 
 use axle_hir::{FunctionId, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId};
 use axle_hir_facts::call::resolve::DtorIndex;
-use axle_hir_facts::call::trait_rows;
+use axle_hir_facts::call::trait_rows::TraitRows;
 
 /// Per type, the functions and the further types it keeps alive.
 #[derive(Debug, Default)]
@@ -95,15 +95,14 @@ impl TypeEdges {
     }
 
     fn note_trait_dispatch(&mut self, program: &HirProgram) {
-        let rows = trait_rows::build_by_trait(program);
-        for (trait_id, implementer_rows) in &rows {
+        let rows = TraitRows::of(program);
+        for trait_id in rows.traits() {
+            let implementer_rows = rows.rows_of(trait_id).unwrap_or_default();
             for function in implementer_rows.iter().flatten() {
-                self.keep_function(*trait_id, *function);
+                self.keep_function(trait_id, *function);
             }
-        }
-        for trait_id in rows.keys() {
-            for implementer in program.trait_impl_closure(*trait_id) {
-                self.name_type(*trait_id, implementer);
+            for implementer in program.trait_impl_closure(trait_id) {
+                self.name_type(trait_id, implementer);
             }
         }
         for method in &program.impl_methods {
@@ -116,9 +115,6 @@ impl TypeEdges {
             self.keep_function(owner, default.function);
         }
         for boxed in &program.trait_box_rows {
-            for shim in &boxed.shims {
-                self.keep_function(boxed.trait_id, *shim);
-            }
             self.name_type(boxed.trait_id, boxed.box_class);
             self.name_types_in(boxed.trait_id, &boxed.value_ty);
         }

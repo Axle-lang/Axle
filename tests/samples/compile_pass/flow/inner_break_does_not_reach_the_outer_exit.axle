@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A `break` leaves the innermost loop only. The inner loop's `break` here runs
+// before `x` is assigned, but the outer loop's one way out follows the
+// assignment, so `x` is assigned after the outer loop.
+
+fn pick() : i64 {
+    let mut x : i64;
+    while (true) {
+        while (true) {
+            break;
+        }
+        x = 7;
+        break;
+    }
+    return x;
+}
+
+fn main() : i32 {
+    if (pick() != 7) { return 1; }
+    return 0;
+}

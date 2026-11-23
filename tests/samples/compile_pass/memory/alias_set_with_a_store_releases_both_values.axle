@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// One value under two names, moved through one of them on some paths, while a
+// store gives one of the names a value of its own. The store leaves the first
+// value with the name that still reaches it, under the flag that says whether
+// it was moved, and starts the stored value with a flag of its own: each value
+// is released once on every path, and never twice.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+@inline(never)
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn moved_or_replaced(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        return eat(b);
+    }
+    a = new Node(2);
+    return a.n;
+}
+
+fn replaced_then_moved(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    if (c > 5) {
+        return eat(b);
+    }
+    a = new Node(c + 10);
+    if (c > 2) {
+        return eat(a);
+    }
+    return a.n;
+}
+
+fn alias_moved_after_the_store(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    a = new Node(4);
+    if (c > 5) {
+        return eat(b) + eat(a);
+    }
+    return a.n + b.n;
+}
+
+fn alias_replaced(c : i32) : i32 {
+    let a = new Node(c);
+    let mut b = a;
+    if (c > 5) {
+        return eat(a);
+    }
+    b = new Node(7);
+    if (c > 2) {
+        return eat(b) + a.n;
+    }
+    return b.n + a.n;
+}
+
+fn main() : i32 {
+    if (moved_or_replaced(9) != 9 || moved_or_replaced(1) != 2) {
+        return 1;
+    }
+    if (replaced_then_moved(9) != 9 || replaced_then_moved(4) != 14) {
+        return 2;
+    }
+    if (replaced_then_moved(1) != 11) {
+        return 3;
+    }
+    if (alias_moved_after_the_store(9) != 13 || alias_moved_after_the_store(1) != 5) {
+        return 4;
+    }
+    if (alias_replaced(9) != 9 || alias_replaced(4) != 11 || alias_replaced(1) != 8) {
+        return 5;
+    }
+    return 0;
+}

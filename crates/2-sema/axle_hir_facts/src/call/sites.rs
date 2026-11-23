@@ -7,7 +7,7 @@
 //! Apart from the walk because a consumer that only names a policy or reads a
 //! site should not have to open the code that visits bodies.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::{FunctionId, HirProgram, TypeId};
 
@@ -15,6 +15,7 @@ use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use super::edge::CallEdge;
 use super::resolve::{CtorIndex, DtorIndex};
+use super::trait_rows::TraitRows;
 
 /// How a vtable slot is treated.
 #[derive(Debug)]
@@ -23,7 +24,7 @@ pub enum TraitPolicy<'a> {
     Opaque,
     /// The caller holds the rows, keyed by trait: a slot becomes a precise
     /// edge to every body it can reach.
-    Expand(&'a HashMap<TypeId, Vec<Vec<FunctionId>>>),
+    Expand(&'a TraitRows),
 }
 
 /// Which calls the caller wants to see as an edge.

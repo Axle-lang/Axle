@@ -67,10 +67,48 @@ be reached by `axle_why fn:<name>`, which is the query a reader actually types.
 A verdict about a whole function (inlining) names the function instead, and the
 `fn:` query matches on either.
 
-**Two read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`) query
-it, and `axle build --emit=decisions` writes it whole. Both must open the
-recorder themselves — `record` writes nothing while none is live — which the CLI
-does around the analysis, the only phase that files.
+**Three read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`) query
+it, `axle build --emit=decisions` writes it whole, and `axle build --emit=checks`
+reads it from the other end. All must open the recorder themselves — `record`
+writes nothing while none is live — which the CLI does around the analysis, the
+only phase that files (`EmitKind::reads_the_journal`).
+
+**The check inventory starts from the guards.** `--emit=checks` walks the
+bodies codegen emits and prints every guard the program keeps in two sections.
+The walk (`HirProgram::walk_emitted_bodies`, `crates/0-base/axle_hir/src/query/emitted_bodies.rs`)
+hands each node to `HirProgram::indexed_accesses` and `HirProgram::guard_sites`
+with a `BodyPosition` (the function and the loops around the node), and drops
+only template bodies. Unreached bodies are dropped earlier, by the pipeline
+(`UnreachedBodies::Dropped` for `EmitKind::Checks`).
+
+The text is written by `crates/6-tools/axle_cli/src/pipeline/checks.rs`, from
+four small types:
+
+| Type | Role |
+|---|---|
+| `Inventory` | one program's `HirProgram`, `SourceIndex` and `Verdicts`; renders the header, the two sections and every entry |
+| `EntryLine` | the parts of an entry line (position, span, kind word, HIR description), built from an `IndexedAccess` or a `GuardSite` |
+| `GuardWording` | the kind word and the "what it checks" line of each `GuardKind` |
+| `AccessFacts` | the length source and index sign printed under a kept access |
+
+An entry is placed through `SourceIndex::place_of` (`file:line`) and its text
+read back through `SourceIndex::written_at`; a span that points into no file
+yields `None` for both, and the entry falls back to `-` and the HIR form.
+
+| Part | Role |
+|---|---|
+| header | the count kept (and how many of those sit in a loop), the guards outside an indexed access, proven, waived |
+| `## kept` entry | `[loop N] function file:line read\|store <text>`: the contract — each benchmark keeps its inventory as `<stem>.checks` beside the source, and `bench_check_inventory` reports a kept site that appears or disappears (`AXLE_BLESS=1` rewrites) |
+| lines under a kept entry | the length source and index sign stamped on the access, then every `refused:` and `knows:` verdict the journal filed for it — the log, not compared |
+| `## kept` entry after the accesses | a guard outside an indexed access (`HirProgram::guard_sites`): a `realloc` copy, a bulk copy, a loop precheck, a word access — `CopyBounds`, `BulkBounds`, `bounds_prechecks`, `WordGuard` decide them — with what it checks; compared like the accesses, so the inventory's guards add up to the traps the IR keeps |
+| `## proven` entry | the access and the stamp that dropped its guard (`Elided by <pass> (<rule>)`) |
+
+A verdict is joined to its access through **three nodes** — the access, its
+receiver and its index — because the passes file under the one they reason
+about (`relational` under the receiver, `range` under the index's receiver).
+An access with no verdict on any of them names the three ids searched. A body
+with no source text (the stdlib, a synthesised node) prints its HIR form
+(`pretty::pretty_expr`) and `-` for its place.
 
 ## Two tiers, and why neither subsumes the other
 
@@ -153,6 +191,27 @@ loop's bound). It is filed only for a loop whose *shape* qualified: a loop that
 was never a hoist candidate is not a missing premise, and reporting one for
 every loop in the program buries the refusals someone asked for.
 
+### The allocation tier
+
+`escape_promote` files one `AllocationTier` line per heap allocation it meets,
+for each of its two stages. The stack stage files `ProvenNonEscaping`, or the
+refusal `EscapesFrame` / `HandleClassHasNoStorage`. The arena stage then files
+its own verdict for every allocation the stack left on the heap, with a detail
+that starts with "the arena":
+
+| verdict | when |
+|---|---|
+| `ScopeEscapeOnly` | the value leaves its block but never its frame; the detail says whether a destructor is registered for the rewind |
+| `EscapesFrame` | the detail names the route that ruled the value out: returned, thrown, kept by a callee, kept by the object it is handed to, parked by its constructor, stored through a parameter or a pointer, stored into a place not tied to the frame, freed by its container's destructor, a branch of a conditional value, crossing to another task, shared or counted, reassigned into an escaping name, held by an escaping container |
+| `HandleClassHasNoStorage` | a stdlib handle class |
+| `TeardownHasNoDestructor` | the class's teardown does something and no destructor is named to register |
+
+The route is `EscapeRoute`
+(`crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/route.rs`): each rule of
+the frame-escape walk files its own, and an allocation keeps the first one met.
+One that escapes only through the reassignment seal or a container edge is
+filed as reassigned into an escaping name, or held by an escaping container.
+
 ### The refcount decisions
 
 Three passes decide what a `Shared<T>` costs, and all three file what they
@@ -191,6 +250,14 @@ over. The pass records the first cause per class while seeding
 escaping set, so the cause is bookkeeping beside the verdict and the sentences are
 worded only while a recorder is live.
 
+### A refused whole-program summary
+
+A summary built over the call graph falls back to every function's conservative
+answer when the graph refuses an edge. The fallback is the same value an unrun
+pass leaves, so it is filed: `callee_writes` and `callee_writes_final` record one
+`CalleeWrites` line, declined `CallGraphNotBuilt`, with the graph's refusal as
+its `detail`.
+
 ### What the fingerprint does and does not claim
 
 `axle_hir::program::hash_program` is the whole of it, and it lives in `axle_hir`
@@ -204,8 +271,8 @@ the pass that fills it as inert.
 |---|---|---|
 | expression | `Index::check` | `decision::fields::for_each` + the node's discriminant |
 | local | `HirLocal::slot_class` | `hash_function_facts` |
-| function | `HirFunction::may_throw` | `hash_function_facts` |
-| program | `HirProgram::tail_call_sites` | `hash_side_tables` |
+| function | `HirFunction::uses_arena` | `hash_function_facts` |
+| program | `HirProgram::discharged_faults` | `hash_side_tables` |
 
 The expression row is exhaustive over the *stamped* surface, not merely over the
 nodes a walk visits. A write site carries a verdict of its own — bounds policy,

@@ -1,11 +1,15 @@
 //! Statement-level walker for the ownership lattice.
 
-use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::query::control_flow::TailExpression;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
-use super::branches::{walk_loop_fixpoint, LoopCycle};
+use axle_hir_facts::cfg::loop_parts::LoopParts;
+
+use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
+use axle_sema_kernel::dataflow::loop_jumps::Jump;
+
+use super::branches::walk_loop_fixpoint;
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_protected_block, walk_scoped_block};
 use crate::error::SemanticError;
@@ -35,24 +39,26 @@ use crate::hir_checks::ownership::flow::transfers::charge_scrutinee_owned_binder
 /// lattice), and the constructs that bind their own locals — try-resources,
 /// synchronized, the `catch` temp — forget them so a consume inside cannot
 /// smear past the construct across loop iterations. A `catch` is not
-/// best-effort: it starts from the join of the states at its `try`'s raising
-/// sites, because that is the set of points it can be entered from.
+/// best-effort: it starts where [`State`]'s handler policy says, the join of
+/// the states at its `try`'s raising sites.
 pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
     match &stmt.kind {
         HirStmtKind::VariableDecl(v) => {
             if let Some(init) = &v.init {
                 walk_expr(t, init, state);
             }
-            state.set(BindingKey::Local(v.local.0), BindingState::LiveOwned);
-            dependents::rebind(t, BindingKey::Local(v.local.0), v.init.as_ref(), state);
+            state.set(BindingKey::Local(v.local), BindingState::LiveOwned);
+            dependents::rebind(t, BindingKey::Local(v.local), v.init.as_ref(), state);
         }
         HirStmtKind::Expression(e) => walk_expr(t, e, state),
-        HirStmtKind::Return(Some(e)) => {
-            walk_expr(t, e, state);
-            reject_escaping_binder(t, e, stmt.span, state);
+        HirStmtKind::Return(value) => {
+            if let Some(e) = value {
+                walk_expr(t, e, state);
+                reject_escaping_binder(t, e, stmt.span, state);
+            }
             t.leave_function(state);
+            state.leave_path();
         }
-        HirStmtKind::Return(None) => t.leave_function(state),
         HirStmtKind::Free(target) => {
             walk_expr(t, target, state);
             charge_release(t, target, stmt.span, state);
@@ -84,29 +90,10 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
 
         // A loop is its cycle: the test is a node of it, re-walked each turn on
         // the state the body left, so a consume the body performed is read
-        // again by the next turn's test.
-        HirStmtKind::While(w) => walk_loop_fixpoint(
-            t,
-            LoopCycle {
-                test: Some(&w.condition),
-                body: &w.body,
-                update: None,
-            },
-            state,
-        ),
-
-        // Modelled header-first, the same loosening `axle_hir_facts::cfg::descent`
-        // takes for its dominance queries: the entry path joins the header, so
-        // the body is walked from a state the first turn really begins with.
-        HirStmtKind::DoWhile(dw) => walk_loop_fixpoint(
-            t,
-            LoopCycle {
-                test: Some(&dw.condition),
-                body: &dw.body,
-                update: None,
-            },
-            state,
-        ),
+        // again by the next turn's test. `LoopParts` says which end of the
+        // cycle the test sits on.
+        HirStmtKind::While(w) => walk_loop_fixpoint(t, LoopParts::of_while(w), state),
+        HirStmtKind::DoWhile(dw) => walk_loop_fixpoint(t, LoopParts::of_do_while(dw), state),
         HirStmtKind::ForLoop(fl) => {
             if let Some(init) = &fl.init {
                 walk_stmt(t, init, state);
@@ -115,29 +102,13 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             // `init` runs once, before the header; the update runs at the
             // latch, after the body — so it is part of the cycle, not a
             // prologue.
-            walk_loop_fixpoint(
-                t,
-                LoopCycle {
-                    test: fl.condition.as_ref(),
-                    body: &fl.body,
-                    update: fl.update.as_ref(),
-                },
-                state,
-            );
+            walk_loop_fixpoint(t, LoopParts::of_for(fl), state);
         }
 
         // The iterable is the header: it is re-evaluated on every turn, and a
         // transport that hands its elements on is a consume the next turn's
         // evaluation sees.
-        HirStmtKind::ForOf(fo) => walk_loop_fixpoint(
-            t,
-            LoopCycle {
-                test: Some(&fo.iterable),
-                body: &fo.body,
-                update: None,
-            },
-            state,
-        ),
+        HirStmtKind::ForOf(fo) => walk_loop_fixpoint(t, LoopParts::of_for_of(fo), state),
         HirStmtKind::Block(b) => walk_block(t, b, state),
 
         // Idiom-rewritten loops walk their constituent expressions
@@ -164,7 +135,8 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         }
 
         // ── Exception / concurrency / cleanup flow ────────────────
-        HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
+        HirStmtKind::Break => t.leave_by(Jump::Break, state),
+        HirStmtKind::Continue => t.leave_by(Jump::Continue, state),
         HirStmtKind::Throw(thr) => {
             walk_expr(t, &thr.value, state);
             reject_escaping_binder(t, &thr.value, stmt.span, state);
@@ -183,11 +155,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 // whatever handler encloses it.
                 t.note_raise_sites(&raises);
             } else {
-                // A handler is entered from any point the protected block can
-                // raise, so its entry is the join of the states at those
-                // points. A consume the block performed before the raise is
-                // therefore visible in the handler instead of reading as live.
-                let handler_entry = meet_all(raises.iter().cloned()).unwrap_or(entry);
+                let handler_entry = ProtectedBlock::join_of_raising_sites(entry, raises);
                 for c in &tc.catches {
                     let mut catch_state = handler_entry.clone();
                     walk_scoped_block(t, &c.body, &mut catch_state);
@@ -303,7 +271,7 @@ fn reject_escaping_binder(t: &mut Tracker<'_>, value: &HirExpr, span: Span, stat
     let HirExprKind::Local(id) = &value.peel_transparent().kind else {
         return;
     };
-    charge_scrutinee_owned_binder(t, BindingKey::Local(id.0), span, state);
+    charge_scrutinee_owned_binder(t, BindingKey::Local(*id), span, state);
 }
 
 /// Charges a `drop target` to the place it releases: the binding itself and
@@ -319,7 +287,7 @@ fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut
                 // A local that holds a field read out of an object releases
                 // that field, so the right to do it is the object's.
                 if let BindingKey::Field { root, .. } = place {
-                    reject_drop_of_borrowed_param(t, root.key(), span);
+                    reject_drop_of_borrowed_param(t, BindingKey::of_root(root), span);
                 }
                 state.set(place, BindingState::Dropped { at: span });
             }
@@ -328,7 +296,7 @@ fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut
         // A field is a place with its own liveness: the release is
         // charged to it, and the root's right to release is the root's.
         if let Some(path) = field_path_of(&field.receiver, field.origin, field.index) {
-            reject_drop_of_borrowed_param(t, path.root.key(), span);
+            reject_drop_of_borrowed_param(t, BindingKey::of_root(path.root), span);
             state.set(path.place, BindingState::Dropped { at: span });
             for alias in t.field_aliases.locals_of(path.place) {
                 state.set(BindingKey::Local(alias), BindingState::Dropped { at: span });
@@ -340,7 +308,7 @@ fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut
         // release of the same constant slot is a double free the lattice can
         // name.
         if let Some(root) = element_root_of(&slot.receiver) {
-            reject_drop_of_borrowed_param(t, root.key(), span);
+            reject_drop_of_borrowed_param(t, BindingKey::of_root(root), span);
         }
         if let Some(key @ BindingKey::Element { .. }) = element_key_of(slot) {
             state.set(key, BindingState::Dropped { at: span });
@@ -377,15 +345,11 @@ fn end_dependents(t: &mut Tracker<'_>, owner: BindingKey, span: Span, state: &mu
 /// learn it happened. `own p : T[]` is the spelling that both grants the
 /// right and suppresses the caller's teardown, so the fix is one keyword.
 fn reject_drop_of_borrowed_param(t: &mut Tracker<'_>, key: BindingKey, span: Span) {
-    let BindingKey::Param(id) = key else { return };
-    let Some(p) = t.params.iter().find(|p| p.id.0 == id) else {
+    let Some(p) = t.lent_param(key) else {
         return;
     };
-    if p.ownership == OwnershipKind::Owned {
-        return;
-    }
-    t.errors
-        .push(SemanticError::drop_of_borrowed_param(&p.name, span));
+    let error = SemanticError::drop_of_borrowed_param(&p.name, span);
+    t.errors.push(error);
 }
 
 /// Source-level tests of the right to release a parameter's storage.

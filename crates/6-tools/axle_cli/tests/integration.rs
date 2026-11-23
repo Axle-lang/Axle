@@ -160,6 +160,9 @@ mod ports;
 #[path = "integration/cold_annotation_ir.rs"]
 mod cold_annotation_ir;
 
+#[path = "integration/extern_export_convention_ir.rs"]
+mod extern_export_convention_ir;
+
 #[path = "integration/collection_growth_ir.rs"]
 mod collection_growth_ir;
 
@@ -229,6 +232,12 @@ mod array_element_align_ir;
 #[path = "integration/float_div_ieee_ir.rs"]
 mod float_div_ieee_ir;
 
+#[path = "integration/f32_round_to_int_ir.rs"]
+mod f32_round_to_int_ir;
+
+#[path = "integration/inclusive_range_latch_ir.rs"]
+mod inclusive_range_latch_ir;
+
 #[path = "integration/gather_unroll_boost_ir.rs"]
 mod gather_unroll_boost_ir;
 #[path = "integration/libm_errno_only_ir.rs"]
@@ -297,6 +306,9 @@ mod bounds_redundancy_ir;
 
 #[path = "integration/relational_bound_ir.rs"]
 mod relational_bound_ir;
+
+#[path = "integration/relational_alias_matrix.rs"]
+mod relational_alias_matrix;
 
 #[path = "integration/relational_growfactor_ir.rs"]
 mod relational_growfactor_ir;
@@ -516,6 +528,9 @@ mod drop_releases;
 #[path = "integration/drop_shared.rs"]
 mod drop_shared;
 
+#[path = "integration/drop_aliases_and_deferred.rs"]
+mod drop_aliases_and_deferred;
+
 #[path = "integration/shared_field_handle_release.rs"]
 mod shared_field_handle_release;
 
@@ -604,6 +619,9 @@ mod runtime_leaf_memory_attrs_ir;
 
 #[path = "integration/bench_ir_floor.rs"]
 mod bench_ir_floor;
+
+#[path = "integration/bench_check_inventory.rs"]
+mod bench_check_inventory;
 
 #[path = "integration/array_element_range_ir.rs"]
 mod array_element_range_ir;
@@ -739,6 +757,9 @@ mod local_generation_matrix;
 
 #[path = "integration/branch_owner_matrix.rs"]
 mod branch_owner_matrix;
+
+#[path = "integration/borrowed_param_store_matrix.rs"]
+mod borrowed_param_store_matrix;
 
 #[path = "integration/soundness_matrix_support.rs"]
 mod soundness_matrix_support;

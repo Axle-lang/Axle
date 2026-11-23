@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0521
+// A `Shared<T>` field holds its object's reference, and the object releases it
+// at teardown. `unshare h.s` would release that same reference first.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class Holder {
+    pub s : Shared<Node>;
+    constructor(s : Shared<Node>) { self.s = s; }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(share new Node(5));
+    let o : Node | null = unshare h.s; // E0521: `h` still releases its field
+    if (o != null) { return o.v - 5; }
+    return 1;
+}

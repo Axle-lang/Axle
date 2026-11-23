@@ -54,7 +54,7 @@ pub mod built;
 pub mod frontier;
 pub mod shape;
 
-pub use builder::StructuredBuilder;
+pub use builder::{ExitRecording, StructuredBuilder};
 pub use built::BuiltCfg;
 pub use frontier::Frontier;
 pub use shape::{BranchArms, Jump, LoopHandle, LoopOpening, LoopPlan, Shape, Step};

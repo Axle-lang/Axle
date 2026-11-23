@@ -145,9 +145,75 @@ impl SemanticError {
     );
 
     def_error!(
+        share_of_lent_param(name: &str) = E0521,
+        "Cannot `share` '{name}' — the function only borrows it, so its owner releases it too \
+         and the object would be released twice",
+        hint = "`share` gives the object to a counted handle that releases it. Declare it \
+                `own {name} : …` (`own self` for a receiver) so the function owns what it \
+                shares, or share a fresh object with `share new …`."
+    );
+
+    def_error!(
+        share_of_lent_storage(name: &str, owner: &str) = E0521,
+        "Cannot `share` '{name}' — it names an object the function borrows through '{owner}', \
+         so its owner releases it too",
+        hint = "Declare it `own {owner} : …` so the function owns what it shares, or share a \
+                fresh object with `share new …`."
+    );
+
+    def_error!(
+        share_of_a_part(name: &str, holder: &str) = E0521,
+        "Cannot `share` '{name}' — it is held inside '{holder}', which still releases it at teardown",
+        hint = "Only an object the function owns whole can become a `Shared<T>`. Hold the part \
+                as a `Shared<T>` from the start (`share new …`), or share '{holder}' itself."
+    );
+
+    def_error!(
+        share_of_a_field(place: &str) = E0521,
+        "Cannot `share` '{place}' — the object it is read out of still releases it at teardown",
+        hint = "A field belongs to its object. Declare the field `Shared<T>` and fill it with \
+                `share new …`, or share the whole object when the function owns it."
+    );
+
+    def_error!(
+        share_of_an_element() = E0521,
+        "Cannot `share` an element — the array that holds it still releases it at teardown",
+        hint = "An element belongs to its array. Store `Shared<T>` elements filled with \
+                `share new …`, or share an object the function owns whole."
+    );
+
+    def_error!(
+        unshare_of_a_param(name: &str) = E0521,
+        "Cannot `unshare` '{name}' — a `Shared<T>` parameter holds its caller's reference, \
+         which the caller releases too",
+        hint = "`unshare` releases the reference it is given, whether or not it recovers the \
+                object, and `own` does not change whose reference a handle parameter holds. \
+                Return the handle and unshare it in the caller, or copy it into a local \
+                (`let mine = {name};`), whose `unshare` answers null while the caller holds \
+                '{name}'."
+    );
+
+    def_error!(
+        unshare_of_a_field(place: &str) = E0521,
+        "Cannot `unshare` '{place}' — the object it is read out of holds that reference and \
+         releases it at teardown",
+        hint = "`unshare` releases the reference it is given. Copy the handle into a local \
+                (`let s = {place};`), which holds a count of its own, and unshare the local."
+    );
+
+    def_error!(
+        unshare_of_an_element() = E0521,
+        "Cannot `unshare` an element — the array that holds it releases that reference at teardown",
+        hint = "`unshare` releases the reference it is given. Copy the element into a local, \
+                which holds a count of its own, and unshare the local."
+    );
+
+    def_error!(
         closeable_not_closed(name: &str) = E0511,
         "Resource '{name}' implements `Closeable` but no `close()` call is visible on this path",
-        hint = "Call `{name}.close()` before the binding leaves scope, or pass it to a function that consumes and closes it."
+        hint = "Close '{name}' on every path that ends its life: declare it with `try ({name} : T = …) {{ … }}`, \
+                or write `defer {name}.close();` right after the declaration. \
+                Handing it on (`return {name}`, an `own` parameter) moves the duty to the receiver."
     );
 
     def_error!(

@@ -2,8 +2,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirBlock, HirExpr, HirExprKind,
-    HirField, HirFieldExpr, HirFunctionKind, HirNodeId, HirStmt, HirStmtKind, Visibility,
+    ArrayElementCleanup, ArraySize, DtorOrigin, FieldSlot, Finalization, HirBlock, HirExpr,
+    HirExprKind, HirField, HirFieldExpr, HirFunctionKind, HirNodeId, HirStmt, HirStmtKind,
+    Visibility,
 };
 
 use super::*;
@@ -258,7 +259,10 @@ fn stamped_string_array_field_uses_free_string() {
         class_with_fields("PlainKeys", vec![("keys", dyn_arr(HirType::String))]),
     ));
     // Only the first class's field is stamped element-owning.
-    p.owned_string_array_fields.insert((owned, 0));
+    p.owned_string_array_fields.insert(FieldSlot {
+        origin: owned,
+        index: 0,
+    });
     run(&mut p);
 
     let owned_dtor = p
@@ -820,4 +824,50 @@ fn test_run_struct_holding_an_owning_struct_by_value_gets_a_destructor() {
         1,
         "one release for the held value"
     );
+}
+
+/// A class holding an owning enum gets the teardown of it as a candidate in its
+/// plan: the field plan solved late, not the synthesiser, decides which stay.
+#[test]
+fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
+    let enum_id = TypeId::new(0);
+    let holder = TypeId::new(1);
+    let types = vec![
+        (
+            enum_id,
+            HirTypeDef::Enum {
+                name: "Slot".into(),
+                backing: HirType::I32,
+                variants: vec![axle_hir::HirEnumVariant {
+                    name: "Full".into(),
+                    fields: vec![HirType::String],
+                    discriminant: 0,
+                    span: Span::dummy(),
+                }],
+                implements: Vec::new(),
+                methods: Vec::new(),
+                span: Span::dummy(),
+            },
+        ),
+        (
+            holder,
+            class_with_fields("Holder", vec![("slot", HirType::User(enum_id))]),
+        ),
+    ];
+    let no_types = HashSet::new();
+    let no_fields = HashSet::new();
+    let facts = DtorFacts {
+        explicit: &no_types,
+        all_dtors: &no_types,
+        owned_string: &no_fields,
+        owned_strings: &no_fields,
+        trait_ids: &no_types,
+        shared_slots: &no_fields,
+        types: &types,
+        handle_classes: &no_types,
+    };
+    let plan = plan_for_class(&facts, holder, &types[1].1, 0, None)
+        .expect("a candidate enum field keeps the plan");
+    assert_eq!(plan.owned.len(), 1);
+    assert!(plan.owned[0].cleanup.is_enum_payload());
 }

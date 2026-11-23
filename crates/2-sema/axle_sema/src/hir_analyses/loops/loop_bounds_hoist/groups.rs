@@ -42,7 +42,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
     builtins, refresh_subtree_ids, BoundsCheckPolicy, HirBlock, HirBoundsPrecheck, HirCallTarget,
     HirExpr, HirExprKind, HirLValue, HirLenSource, HirPrecheckLevel, HirPrecheckWindow, LocalId,
-    NodeIdAllocator,
+    NodeIdAllocator, PassId, Reason, Stamped,
 };
 
 use axle_hir_facts::loops::canon::AtomKey;
@@ -313,6 +313,13 @@ pub(super) fn flip(body: &mut HirBlock, covered: &HashSet<AccessId>, nonneg: &Ha
     GuardFlipper { covered, nonneg }.visit_block(body);
 }
 
+/// The verdict on an access the preheader precheck covers.
+const HOISTED: Stamped<BoundsCheckPolicy> = Stamped {
+    value: BoundsCheckPolicy::Elided,
+    by: PassId::LoopBoundsHoist,
+    why: Reason::HoistedPrecheck,
+};
+
 struct GuardFlipper<'a> {
     covered: &'a HashSet<AccessId>,
     /// The locals the body's non-negativity facts hold, the operand signs the
@@ -325,7 +332,7 @@ impl HirVisitMut for GuardFlipper<'_> {
         match &mut expr.kind {
             HirExprKind::Index(i) => {
                 if self.covered.contains(&access_id(&i.idx)) {
-                    i.check = BoundsCheckPolicy::Elided;
+                    i.set_check(HOISTED);
                     mark_exact(&mut i.idx, self.nonneg);
                 }
             }
@@ -347,9 +354,17 @@ impl HirVisitMut for GuardFlipper<'_> {
     }
 
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
-        if let HirLValue::Index { idx, check, .. } = lvalue {
-            if self.covered.contains(&access_id(idx)) {
-                *check = BoundsCheckPolicy::Elided;
+        let covered = match lvalue {
+            HirLValue::Index { idx, .. } => self.covered.contains(&access_id(idx)),
+            HirLValue::Local(_)
+            | HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => false,
+        };
+        if covered {
+            lvalue.set_index_check(HOISTED);
+            if let HirLValue::Index { idx, .. } = lvalue {
                 mark_exact(idx, self.nonneg);
             }
         }

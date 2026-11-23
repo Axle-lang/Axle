@@ -67,13 +67,16 @@ pub(crate) use interproc::accessor_stamp::stamp as stamp_accessor_shapes;
 /// stamps `Elided` on every access it proves in bounds.
 pub(crate) use run::run;
 
-/// The per-local non-negativity witness — a loop counter's `i = i + 1`
-/// self-induction, which no interval domain can state.
+/// The per-local non-negativity witness — the literal seeds, and a loop
+/// counter's `i = i + 1` self-induction no interval domain can state.
 ///
-/// Re-exported because the accessor-coalesce folder beside this one discharges
-/// a read's lower bound on the same witness `fault_lower` does, and a consumer
-/// reading a weaker set would keep a guard its sibling drops.
-pub(crate) use dataflow::nonneg::nonneg_locals;
+/// Re-exported because every consumer of "is this local `>= 0`" reads it: the
+/// accessor-coalesce folder, `loop_bounds_hoist`'s exactness marks and the
+/// `strength_reduce` transform. Each names the [`NonnegPremise`] it rests on:
+/// the bounds elisions accept the self-induction's bounded-execution policy,
+/// and the two that change what the program computes on a negative value (a
+/// logical shift for a division, a no-wrap flag on an add) do not.
+pub(crate) use dataflow::nonneg::{proven_nonneg_locals, NonnegPremise};
 
 /// The conditional-fault elision reached from the accessor-coalesce folder
 /// beside this one: its `shape`/`rewrite` read the guard a bounded read faults

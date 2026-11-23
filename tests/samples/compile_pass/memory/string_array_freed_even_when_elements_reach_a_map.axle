@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // The companion of `string_array_local_elements_freed.axle`, on the shape a
 // move-in rule would have to except: a locally-allocated `string[]` whose
 // elements are also handed to a `HashMap`.

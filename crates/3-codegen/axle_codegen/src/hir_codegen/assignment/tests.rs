@@ -6,10 +6,10 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, CompoundOp, HirBlock, HirExpr,
-    HirExprKind, HirField, HirFieldExpr, HirFieldInit, HirFunction, HirLValue, HirLenSource,
-    HirLocal, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    IncDecOp, IndexSignedness, LocalId, ParamAbiAttrs, ParamId, SlotClass, Visibility,
+    AccessBytes, ArithOp, ArraySize, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirField,
+    HirFieldExpr, HirFieldInit, HirFunction, HirLValue, HirLenSource, HirLocal, HirNodeId,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, IncDecOp, IndexSignedness,
+    LocalId, ParamAbiAttrs, ParamId, SlotClass, Stamped, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -331,6 +331,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }],
         return_type: HirType::Unit,
         body: HirBlock::new(body, Span::dummy()),
@@ -462,6 +463,7 @@ fn field_write_through_value_struct_local_persists() {
                     origin: point_id,
                     load_attrs: Default::default(),
                     bytes: AccessBytes::default(),
+                    receiver_storage: Default::default(),
                 }),
             ))),
             Span::dummy(),
@@ -784,7 +786,7 @@ fn assign_bool_to_array_element_widens_to_i8() {
         receiver: Box::new(recv),
         idx: Box::new(int(0)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: Stamped::synthesised_in_bounds(),
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),
     };
@@ -845,7 +847,7 @@ fn compound_add_assign_to_array_element_compiles() {
         receiver: Box::new(recv),
         idx: Box::new(int(1)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: Stamped::synthesised_in_bounds(),
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),
     };
@@ -907,7 +909,7 @@ fn post_inc_array_element_compiles() {
         receiver: Box::new(recv),
         idx: Box::new(int(2)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: Stamped::synthesised_in_bounds(),
         len_source: HirLenSource::Unknown,
         bytes: AccessBytes::default(),
     };
@@ -1137,7 +1139,7 @@ fn index_lvalue(receiver: HirExpr, index: i128) -> HirLValue {
         receiver: Box::new(receiver),
         idx: Box::new(int(index)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: Stamped::synthesised_in_bounds(),
         len_source: HirLenSource::Const(4),
         bytes: AccessBytes::default(),
     }
@@ -1200,7 +1202,7 @@ fn test_index_store_into_inline_array_invalidates_the_whole_slot_load() {
                     receiver: Box::new(local_ref(c, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Elided,
+                    check: Stamped::synthesised_in_bounds(),
                     len_source: HirLenSource::Const(4),
                     bytes: AccessBytes::default(),
                 }),
@@ -1281,6 +1283,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                 origin: s,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     };
@@ -1344,7 +1347,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                     receiver: Box::new(local_ref(b, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Elided,
+                    check: Stamped::synthesised_in_bounds(),
                     len_source: HirLenSource::Const(4),
                     bytes: AccessBytes::default(),
                 }),
@@ -1409,6 +1412,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
                 origin: s,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
+                receiver_storage: Default::default(),
             }),
         )
     };
@@ -1469,7 +1473,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
                     receiver: Box::new(local_ref(after, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Elided,
+                    check: Stamped::synthesised_in_bounds(),
                     len_source: HirLenSource::Const(4),
                     bytes: AccessBytes::default(),
                 }),
@@ -1618,7 +1622,7 @@ fn test_compound_index_target_evaluates_its_index_call_once() {
         receiver: Box::new(param_ref(&inline_array_4())),
         idx: Box::new(probe_index_call(callee)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: Stamped::synthesised_in_bounds(),
         len_source: HirLenSource::Const(4),
         bytes: AccessBytes::default(),
     };
@@ -1649,7 +1653,7 @@ fn test_post_inc_index_target_evaluates_its_index_call_once() {
         receiver: Box::new(param_ref(&inline_array_4())),
         idx: Box::new(probe_index_call(callee)),
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: Stamped::synthesised_in_bounds(),
         len_source: HirLenSource::Const(4),
         bytes: AccessBytes::default(),
     };

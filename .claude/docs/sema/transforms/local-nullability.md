@@ -120,7 +120,7 @@ pass proving a parameter fact from its callers reads.
 | a method | the reading records `Function` targets only |
 | exported to C | entered from outside the program |
 | a carried stdlib body | its stamps are the stdlib build's |
-| the parameter is written or address-taken (`axle_hir::collect_binding_writes`) | the slot may hold a value no caller passed |
+| the parameter is written or address-taken (`HirBlock::binding_writes`) | the slot may hold a value no caller passed |
 | not a strong-refcounted type | nothing reads the stamp |
 
 A lambda's sites are covered: every lambda that compiles is hoisted into

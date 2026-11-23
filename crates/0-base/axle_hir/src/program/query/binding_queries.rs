@@ -17,6 +17,12 @@ use crate::program::{HirLocal, HirParameter, ParamAbiAttrs};
 use crate::ty::HirType;
 
 impl HirParameter {
+    /// `true` for an `own` parameter of a dynamic array type: the only slot whose
+    /// elements the callee may come to own.
+    pub fn is_own_dynamic_array(&self) -> bool {
+        self.ownership.retains_argument() && self.ty.is_dynamic_array()
+    }
+
     /// The name the parameter binds, or `None` for a `_` parameter: it keeps
     /// its slot and binds nothing, so two of them share the spelling and
     /// neither may be named downstream.
@@ -95,9 +101,9 @@ impl HirParameter {
 impl HirLocal {
     /// A binding with real `(id, name, ty, span)` and every analysis-phase
     /// field (`slot_class`, `owns_ffi_string`, `frame_reclaims_owned_graph`,
-    /// `static_buf_count`, `load_nonnull`) at its `Default` — the shape every lowering site builds
-    /// before the slot-class / ffi-string / static-buffer passes stamp the
-    /// rest. Mirrors [`crate::HirParameter::new`].
+    /// `static_buf_count`, `load_nonnull`) at its `Default` — the shape every
+    /// lowering site builds before the slot-class / ffi-string / static-buffer
+    /// passes stamp the rest. Mirrors [`crate::HirParameter::new`].
     pub fn new(id: LocalId, name: String, ty: HirType, span: Span) -> Self {
         Self {
             id,
@@ -106,74 +112,5 @@ impl HirLocal {
             span,
             ..Default::default()
         }
-    }
-
-    /// Whether this binding owns heap storage the compiler owes a release for.
-    ///
-    /// Two facts, and each lives where it belongs:
-    /// [`HirType::names_heap_storage`] answers for the type, and
-    /// [`Self::static_buf_count`] is the stamp that says this binding's array
-    /// was promoted to inline frame storage — which nothing releases, because
-    /// the frame reclaims it.
-    pub fn owns_heap_storage(&self) -> bool {
-        let promoted_inline = self.static_buf_count.is_some();
-        self.ty.names_heap_storage() && !promoted_inline
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ty::ArraySize;
-
-    fn local(ty: HirType) -> HirLocal {
-        HirLocal::new(LocalId::new(0), "b".to_string(), ty, Span::dummy())
-    }
-
-    fn dyn_arr() -> HirType {
-        HirType::Array {
-            elem: Box::new(HirType::I32),
-            size: ArraySize::Dynamic,
-        }
-    }
-
-    /// The three shapes that name heap storage, read through `Nullable`: a
-    /// nullable owner still owns what it holds when it holds something.
-    #[test]
-    fn test_owns_heap_storage_holds_for_owned_string_and_dynamic_array() {
-        assert!(local(HirType::HeapOwned(Box::new(HirType::I32))).owns_heap_storage());
-        assert!(local(HirType::String).owns_heap_storage());
-        assert!(local(dyn_arr()).owns_heap_storage());
-        assert!(local(HirType::Nullable(Box::new(HirType::String))).owns_heap_storage());
-    }
-
-    /// What owns nothing: a borrow and an arena reference by construction, a
-    /// share because its discipline is balancing rather than one release, a
-    /// static array because it is the frame's, and every scalar for want of
-    /// storage. A leak list that reported these would be read once.
-    #[test]
-    fn test_owns_heap_storage_is_false_for_borrowed_shared_and_inline_shapes() {
-        assert!(!local(HirType::Borrow(Box::new(HirType::I32))).owns_heap_storage());
-        assert!(!local(HirType::HeapShared(Box::new(HirType::I32))).owns_heap_storage());
-        assert!(!local(HirType::I64).owns_heap_storage());
-        assert!(!local(HirType::Array {
-            elem: Box::new(HirType::I32),
-            size: ArraySize::Static(4),
-        })
-        .owns_heap_storage());
-    }
-
-    /// The stamp is the only thing that tells a promoted buffer from a heap
-    /// one: the type says `T[]` either way, and the frame reclaims what was
-    /// promoted, so a release would be a free of a frame address.
-    #[test]
-    fn test_owns_heap_storage_is_false_for_a_buffer_promoted_to_inline_storage() {
-        let mut promoted = local(dyn_arr());
-        promoted.static_buf_count = Some(16);
-        assert!(!promoted.owns_heap_storage());
-        assert!(
-            promoted.ty.names_heap_storage(),
-            "the type alone still names heap storage — the stamp is what decides"
-        );
     }
 }

@@ -8,6 +8,12 @@
 //! reads — or handed out whole by a `return`. A literal is tagged static, so a
 //! release of it is a no-op, which is what lets a literal count as owning.
 //!
+//! A `string | null` local qualifies by the same rule, `null` counting as a
+//! buffer of its own for the same reason: the string door skips a null, so
+//! releasing one releases nothing. This is what owes the copy a handler stores
+//! into a nullable declared outside its `try`, and what releases the value a
+//! later store displaces.
+//!
 //! Two readers ask the one predicate. `drop_insertion::reclaim::string_reclaim` releases
 //! the value each store supersedes and the final one at scope exit;
 //! `returns_owned_string` counts a returned accumulator as an owning producer,
@@ -24,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
-    HirStmtKind, HirType, LocalId,
+    HirStmtKind, LocalId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -132,11 +138,15 @@ impl Scan<'_> {
     }
 
     /// `true` when `value` is a buffer nothing else names: a literal (static,
-    /// so its release is a no-op), a concatenation, or a call proven to mint
-    /// one.
+    /// so its release is a no-op), a concatenation, a call proven to mint one,
+    /// or a `null` (nothing to release). The lift into a `string | null` slot
+    /// changes the slot's shape, not where the buffer came from, so it is
+    /// looked through.
     fn produces_own_buffer(&self, value: &HirExpr) -> bool {
-        match &value.kind {
-            HirExprKind::StringLiteral(_) | HirExprKind::StringConcat { .. } => true,
+        match &value.peel_nullable_wrap().kind {
+            HirExprKind::StringLiteral(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::NullLiteral => true,
             HirExprKind::Call(call) => self.callees.mints(&call.target),
             _ => false,
         }
@@ -175,7 +185,7 @@ impl HirVisit for Scan<'_> {
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if matches!(decl.ty, HirType::String) {
+            if decl.ty.carries_string() {
                 let owning = decl
                     .init
                     .as_ref()
@@ -197,7 +207,7 @@ impl HirVisit for Scan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(local) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+        if let Some(local) = expr.written_local() {
             self.usage_of(local).writes += 1;
         }
         if let HirExprKind::Local(local) = &expr.kind {

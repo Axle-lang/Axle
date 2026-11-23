@@ -102,10 +102,28 @@ when class `C`:
 - gives every owned-heap field a `new Child(pure args)` rhs, where `Child` has
   **no destructor at all**. A child that itself owns heap would leak its own
   children once it is promoted off the heap;
-- gives every plain-data field a pure-leaf rhs.
+- gives every plain-data field a pure-leaf rhs;
+- has at least one field;
+- has a constructor that `HirFunction::may_be_spliced_into_call_site` admits: a
+  body a pass may rewrite, which the author did not keep out of line
+  (`@inline(never)`, `@heat(cold)`, a `branch_outline` split).
 
 The un-inlined `C::__ctor` stays in the program, so an escaping `new C(...)`
-(returned, stored or thrown) still calls it.
+(returned, stored or thrown) still calls it. A site the gate refuses keeps
+`CtorDisposition::Invoked`, so codegen emits the call; a spliced site is stamped
+`CtorDisposition::InlinedAtSite`.
+
+A constructor that declares what it throws is spliced only into a container that
+does not escape. The question is asked of the bodies before the splice, through
+`escape::escaping_allocations` (the escape walk, read-only, so `escape_analyse`
+still finds every allocation unproven), and only when some eligible constructor
+raises. A non-escaping container is a named local: when a spliced store raises,
+its scope release and the unwind edge free what was written, over a block the
+allocation zeroed (a raising constructor never has `ctor_inits_all`). An escaping
+container has no scope release, so a splice would leak its block and the children
+already stored; it keeps the call, which frees what it built and the block it
+abandoned. A node id no minter issued cannot carry a verdict and counts as
+escaping.
 
 **The child's tier follows the container's.** `owned_stack` runs between the
 stack pass and the arena pass:
@@ -232,10 +250,14 @@ Whether a callee keeps an argument is answered by the shared
 It has two entry points that matter here:
 
 - `holders_of` answers for a call argument, joined over the bodies of a trait
-  slot, and `retains_arg_async` is its projection the escape walkers read. An
-  `async` callee retains **every** argument, because the arguments move into a
-  heap coroutine frame; `lends_arg` is the stricter projection a frame-bounded
-  placement trusts, and a stdlib build's trait slots never lend.
+  slot, and the escape walkers read it whole. An `async` callee retains
+  **every** argument, because the arguments move into a heap coroutine frame;
+  `lends_arg` is the stricter projection a frame-bounded placement trusts, and a
+  stdlib build's trait slots never lend. The stack walk alone asks one more
+  question, of a call an `await` consumes where it is made: whether the release
+  side's door (`CallMoves::argument_holders`) strikes the frame, which leaves
+  the argument with its caller, frame-owned and off the stack
+  ([escape analysis](../../memory/ownership/escape-analysis.md)).
 - `allocation_ctor_args` answers for the value arguments of a
   `new Class(...)` allocation. A constructor has no static call target, so the
   site's resolved constructor (`HirExpr::allocation_ctor_fid`) is the subject:
@@ -281,8 +303,9 @@ allocation sits in an escape position:
 - a slot's declaration, when the slot is reassigned from a loop it outlives or
   from an object with a destructor and the value stored is an allocation, fresh
   or held by another local (`prev = cur`). A reassigned slot keeps every value it
-  holds in one tier, because the release differs per tier. An alias of a value no
-  allocation of the body leads to (a call result) does not count.
+  holds in one tier, because the release differs per tier. A call result that may
+  name one of its arguments (`OwnershipFacts::arguments_named_by_result`) counts as
+  an alias of that argument; any other call result carries nothing to follow.
 
 A borrowed or `mut` parameter does not cause an escape. The exception is a
 callee whose body parks the parameter somewhere that outlives the call. That
@@ -294,6 +317,13 @@ The collector builds a `HashSet<HirNodeId>` of escaped allocations, and
 `AllocEscape::Confined`. The set does not leave the pass. A set keyed on node ids
 would not survive the inlining and instantiation that renumber the nodes they
 copy, which is why the verdict rides on the node itself.
+
+A fourth and fifth verdict follow the same row: `OutlivesItsSlot` (frame-owned,
+off the stack) and `EscapesToJoinedTasks` (an `Escapes` allocation every task
+launched on which the frame awaits on every normal path, so the frame releases it
+after the awaits — written by `escape/handover/joined_tasks`, after the handovers
+it reads). Neither is stack-promotable, and a monitor on the second is never
+private to its frame.
 
 ### Phase 2: StackPromoter (a `Lower` pass, by position)
 

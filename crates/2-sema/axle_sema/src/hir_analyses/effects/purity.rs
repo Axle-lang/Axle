@@ -31,7 +31,7 @@
 //! body, so [`classify_function`] cannot classify it. [`native_purity`] is the
 //! per-symbol whitelist that vouches for the ones whose foreign effect IS
 //! known, and it holds exactly two families, both libm: the faithful ops the
-//! compiler lowers to a pure `@llvm.<op>.f64` intrinsic, and the operations
+//! compiler lowers to a pure `@llvm.<op>.{f32,f64}` intrinsic, and the operations
 //! whose only effect is an `errno` write ([`libm_symbol::ERRNO_ONLY`]). Both
 //! are `memory(none)`.
 //!
@@ -141,7 +141,7 @@ pub(in crate::hir_analyses) fn raise_no_free(
 ///
 /// - Faithful libm ops (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) →
 ///   `memory(none)`. These are exactly the symbols the compiler already
-///   lowers to the pure `@llvm.<op>.f64` intrinsic
+///   lowers to the pure `@llvm.<op>.{f32,f64}` intrinsic
 ///   ([`axle_hir::IntrinsicLowering::for_symbol`]); the intrinsic form is
 ///   `memory(none)` and errno-free, so the native declaration carries the
 ///   same summary consistently.
@@ -635,7 +635,7 @@ mod tests {
 
     /// The first family's justification, made mechanical: every symbol vouched
     /// for outside [`libm_symbol::ERRNO_ONLY`] is one the compiler already
-    /// lowers to a pure `@llvm.<op>.f64` intrinsic, so the native declaration
+    /// lowers to a pure `@llvm.<op>.{f32,f64}` intrinsic, so the native declaration
     /// and the intrinsic form carry the same summary. A symbol added there
     /// without that lowering would be a `memory(none)` claim resting on
     /// nothing but the author's reading of a foreign body.
@@ -649,6 +649,8 @@ mod tests {
             libm_symbol::FLOOR,
             libm_symbol::CEIL,
             libm_symbol::TRUNC,
+            libm_symbol::FLOORF,
+            libm_symbol::CEILF,
         ];
         for symbol in candidates {
             let mut f = HirFunction {

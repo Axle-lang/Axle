@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A holder of an owning-enum field is itself a field of another class that
+// also holds an owning-enum field.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Inner {
+    pub slot : Slot;
+    constructor(v : i32) { self.slot = Slot::Full(new Node(v)); }
+}
+
+class Outer {
+    pub inner : Inner;
+    pub tail : Slot;
+    constructor() {
+        self.inner = new Inner(4);
+        self.tail = Slot::Full(new Node(5));
+    }
+}
+
+fn main() : i32 {
+    let o : Outer = new Outer();
+    let a : i32 = match o.inner.slot { Slot::Full(n) => n.v, Slot::Empty => 100 };
+    let b : i32 = match o.tail { Slot::Full(n) => n.v, Slot::Empty => 100 };
+    return a + b - 9;
+}

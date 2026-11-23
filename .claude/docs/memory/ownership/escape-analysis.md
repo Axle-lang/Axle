@@ -90,15 +90,32 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
 - Returned from the function (return / throw payload) or a block tail
 - Passed to a callee whose parameter could retain it: an `own` param, an
   unknown target (a constructor / builtin / vector / lambda / import, with
-  no static `HirParameter` list), or **any** argument of an `async` callee
+  no static `HirParameter` list), or an argument of an `async` callee
   (moved into the heap coroutine frame the caller's `Future<T>` owns). The
-  decision is `OwnershipFacts::retains_arg_async` — a borrow / `mut` param
+  decision is `OwnershipFacts::holders_of` — a borrow / `mut` param
   of a known synchronous callee does not retain, **unless the callee's body
   writes it somewhere that outlives the call**. A builtin has no parameter
   list either, but its table row declares whether it keeps an argument
   (`BuiltinEffect::arguments`, an explicit `ArgumentUse::Lends` or `Keeps`
   on every row, never a default by omission), and that row is the answer
-- Stored in a struct field (assignment or `StructInit`)
+- …except an argument of a call an `await` consumes where it is made, whose
+  coroutine frame the release side's door (`CallMoves::argument_holders`)
+  strikes because the awaited value may name the argument. The frame then
+  files no drop for it and the caller releases it, so it is stamped
+  `OutlivesItsSlot`: the caller's, kept off the stack because the frame reads
+  it through its address across a suspension. A future stored, returned,
+  passed on or awaited later keeps the argument `Escapes`, since the frame may
+  read it after the caller's release. The door is the one `drop_insertion`
+  files its releases from, built over the same result tables
+  (`escape::result_tables`), so the stamp and the release read one answer
+- Stored in a struct field by an assignment, or taken over by a `StructInit`.
+  A literal takes a field over when the value was obtained at the literal
+  (`field_value_is_fresh`, asked with `NoTemps`): it releases that field with
+  itself. A field it only carries (a name, a read, a call result naming an
+  argument) goes where the literal goes: the origin map records it as an
+  origin of the literal's binding, and a literal that escapes in place
+  escapes what it carries (`mark_reaching_allocs`). A struct confined to its
+  frame leaves a carried object confined, so its own name releases it
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
   `DropEnumPayload` teardown)
 - Placed in a collection (`ArrayInit`, `TupleInit`, `ArrayRepeat` value)
@@ -151,7 +168,10 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   itself an origin (its heap environment escapes exactly like a `HeapAlloc`,
   so `let f = <closure>; return f` reaches the closure node through the
   binding). It records that origin only at the `VariableDecl` (`let q = p`),
-  never at a later `Assign`. The stack pass builds it with `OriginVariants::HeapOnly` (only
+  never at a later `Assign`. A `VariableDecl` whose init holds no pointer
+  (`let t = b.n` over a number or a truth value, `HirType::holds_no_pointer`) records
+  none: it reads `b`'s field without keeping `b`'s allocation, so returning `t`
+  does not escape `b`. The stack pass builds it with `OriginVariants::HeapOnly` (only
   `HeapAlloc` is an origin at that stage); the arena pass rebuilds it with
   `OriginVariants::AllFour` (a `HeapAlloc` may already have been rewritten
   to `StackAlloc`). So a value
@@ -169,6 +189,14 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   container, not the child, is what a stack promotion would free under the
   returned pointer. Conservative: a slot that does not escape leaves its
   reassigned value free to promote.
+
+  The arena walk also seeds a slot whose **declaration** value escapes by its
+  own position, not through a read of the local: an arm of a branching
+  initialiser, a constructor that parks its object
+  (`slots_declared_from_an_escape`, `arena/frame_escape/collect.rs`). The frame
+  releases such a slot as a heap value, so a reassigned value promoted to the
+  arena would be freed by that release and rewound by the reset
+  (`compile_pass/memory/branch_initialised_slot_reassigned_stays_on_the_heap.axle`).
 - **Stored from a loop into a slot declared outside it.** A fresh allocation
   assigned to a local from inside a loop the local outlives stays off the stack
   (one reused alloca would let the next iteration re-initialise the object the
@@ -192,8 +220,10 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
 - **The store is another local.** `prev = cur` hands the slot the allocation
   `cur` was declared with, and that counts like a fresh `new` for both rules
   above: `keep_declaration_with_stores` keeps `prev`'s declaration off the stack
-  when the alias's origins are allocations (`source_holds_allocation`). An alias
-  of a value no allocation of the body leads to (a call result, a parameter)
+  when the alias's origins are allocations (`source_holds_allocation`). A call result
+  that may name one of its arguments (`OwnershipFacts::arguments_named_by_result`)
+  is an alias of that argument, and so is an `await` of such a call, read at the
+  awaited type (`HirExpr::produced_by_call`). A parameter, or a call result that names none,
   carries nothing to follow and leaves the declaration promotable.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`
@@ -211,6 +241,16 @@ The collector's set does not outlive the stamping: `stamp_escapes` turns each
 member into `AllocEscape::Escapes` and every other allocation into `Confined`. A
 set keyed on node ids would not survive the inlining that renumbers nodes, which
 is why the verdict is carried on the node.
+
+An `Escapes` allocation whose every escape is a launch the frame awaits is then
+refined to `AllocEscape::EscapesToJoinedTasks` by `escape/handover/joined_tasks`,
+once the launches' handovers are written: the frame owes its release after the
+awaits, at its normal exits only. The collector is asked a second time with the
+launch arguments read as borrows, so an allocation that also escapes for another
+reason never reaches the refinement. The allocation is the whole initialiser of a
+`let`, or every object arm of a `?:` / `match` / `??` initialiser of a never-rebound
+`let` (the other arms `null`); the arms are promoted together or not at all. See
+[`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-frame-releases-after-it-awaits).
 
 ### 2. `StackPromoter`
 
@@ -299,6 +339,19 @@ Constructor arguments follow the constructor's own ownership. A
 (`axle_hir_facts::ownership::retention`). A retained argument, an `own`
 parameter the constructor stores in a field, is marked frame-escaping. Any
 other argument is tied to its container instead.
+
+A retained argument escapes with **everything it carries**. An enum value or a
+struct literal built at the call stores its operands
+(`HirExpr::aggregate_flow`, `AggregateFlow::Stores`), and the walk that collects
+the allocations a value reaches descends into them. So
+`new Other(Slot::Full(new Node(..)))` and
+`new Holder(Pair { s: Slot::Full(new Node(..)), k: 2 })` keep the `Node` on the
+heap, where the kept object's destructor frees it. Tied to the container
+instead, the `Node` would join the arena beside a stack-promoted object, and
+the destructor would hand an arena block to `libc::free`.
+
+The stack walk (`mark_reaching_allocs`) reads the same door, so a struct
+literal and an enum value that leave take their operands along in both passes.
 
 `FrameWalker` (`arena/frame_escape/`) decides which allocations must stay
 heap-resident (`collect_frame_escape`). A field/index store
@@ -476,11 +529,39 @@ unresolved target, a builtin row that keeps), the coroutine frame of an `async`
 callee, and the owned container of a move-in slot. For a trait slot the three are
 **joined over every body together**, so one `async` or container-moving
 implementer is seen whichever axis the reader asks. `retains_arg`,
-`retains_arg_async`, `moves_into_container` and `lends_arg` are projections of
-it; no reader derives a narrower answer of its own.
+`retains_arg_async`, `moves_into_container`, `lends_arg` and `lends_address` are
+projections of it; no reader derives a narrower answer of its own.
+
+A method target resolves through the type's method slots
+(`HirTypeDef::method_slots`), the table `HirProgram::resolve_call_fid` reads, so a
+struct or enum method names its body here as a class method does. A type left out
+of that table would answer every argument of its method calls as kept by an
+unresolved callee: no release after the call, and a struct method called on a
+constructor's field would keep the object off the stack.
+
+**What a loan asks of the call's value.** `lends_arg` has two proofs for "the value
+cannot be a view of the argument". The type: a primitive or `void`. And the callee's
+result alias (`OwnershipFacts::result_alias`, the verdict the release side reads): a
+`string` result of a callee that is a body, whose alias is `NoInput`, is a copy that
+names no argument. That is what lets a scratch `new i8[n]` handed to `bytesToString`
+(a native the stdlib contract makes fresh) stay in its frame instead of going to the
+heap. The alias half stops at `string` and at a callee that is a body: a builtin,
+a constructor and an extern answer `NoInput` for what they compute, and an object or
+array result can embed the argument in a way only the callee's retention states.
+
+| Result of the call | Lent when nobody holds the argument |
+|---|---|
+| primitive, `void`, a lane builtin's value | yes |
+| `string` of a body with alias `NoInput` | yes |
+| `string` with alias `Input`, `AnyInput` or `Unread` (a getter returning a field, a native the stdlib flags as returning a field) | no: the string may be a view of the argument |
+| object, array, struct | no |
+
+Which way it errs: a wrong `true` places the buffer in a frame or an arena reclaimed
+while the returned string still points into it, a use-after-free; a wrong `false`
+costs an allocator round trip.
 
 **A loan is refused on an open slot.** `lends_arg` (the callee holds nothing and
-the call's value `names_no_storage`) is what a frame-confined buffer and a
+the call's value cannot name the argument) is what a frame-confined buffer and a
 loop's arena scope trust, and both stamps are persisted with the node. A stdlib
 build compiles the library without the classes a user will write, so its trait
 slots are an **open** implementer set (`ImplementerSet::Open`): a later class can
@@ -650,16 +731,20 @@ storage:
   shims, plus the functions every one of whose returns is an owning producer.
   Each of those shapes is a buffer of the callee's own (or rodata, which
   nothing frees), so the result names none of the operands.
-- **A scalar buffer the callee builds where it returns it.** A callee with a
-  body whose declared result is a buffer of scalars (`i8[]`, `i64[]`) and every
-  return path of which — and its tail — **is** the allocation expression
-  (`return new i8[n];`, an array literal) reaches no operand: the buffer
-  holds no pointer, and no local named it that the body could have parked in an
-  operand's field first. `hir_passes::drop_insertion::elements::fresh_arrays` collects the
-  set; a builder that fills a local and returns it is outside it, because
-  freshness by a local does not prove the buffer was not stored away.
+- **A scalar buffer the callee builds and hands back.** A callee with a body
+  whose declared result is a buffer of scalars (`i8[]`, `i64[]`) reaches no
+  operand when every return path hands back either the allocation expression
+  itself (`return new i8[n];`, an array literal) or a local declared from one
+  that the body otherwise only indexes, measures or lends
+  (`let out = new i64[2]; out[0] = …; return out;`). The buffer holds no
+  pointer, and no other name exists to park it in an operand's field: the
+  door is `IndexOnlyLocals::lending_and_returning`, the only one a bare
+  `return x` passes. `hir_passes::drop_insertion::elements::fresh_arrays`
+  collects the set. A local re-bound, stored, captured, read into a second
+  name or passed to a call that may keep it stays outside it.
 - **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a
-  `Shared<U>`, a raw pointer, an array, a struct, an owned object. Which way it
+  `Shared<U>`, a raw pointer, an array not built as above, a struct, an owned
+  object. Which way it
   errs: towards **holding**, so towards leaking — an open leak, described
   below.
 
@@ -691,7 +776,10 @@ the path, and a second owner holds it: the receiver's field. The verdict stays
   copy loop `array_idioms` folded indexed it, so folding must not change the verdict
   (`HirStmtKind::bulk_array_operands`);
 - a rename;
-- an argument whose callee provably does not keep it.
+- an argument whose callee provably does not keep it;
+- an argument of a new object stored back under the same name
+  (`head = new Cell(t, head)`): the old value goes into the object the name
+  then holds, so the name stays the only holder of both.
 
 The caller then registers no release for the result, and the receiver's teardown
 is the block's one release.
@@ -707,6 +795,59 @@ is not a transfer. A rename joins both names, so parking either parks both.
   Its guards are the unit tests in `returns_fresh.rs` and `parked_locals.rs`
   (`test_returns_fresh_*_parked_*`, `test_parked_locals_*`); the bulk-statement half
   also has `compile_pass/memory/field_replaced_by_an_idiom_copy_releases_the_old_buffer.axle`.
+
+### A rewritten local is fresh only if every write is
+
+`let mut a = new Node(1); a = new Node(2); return a;` returns the second
+allocation, which only `a` holds. `returns_fresh` keeps a rewritten local proven
+when each write is a plain `a = <value>` whose value is proven on its own
+(an allocation or a handing-over call) and does not read `a`; the verdict is the
+weakest of the initialiser and the stores.
+
+A value that reads `a` is usually a part of the old value (`a = a.next`), and
+is refused. The one exception is a new object whose every read of `a` is a bare
+argument its constructor consumes: `head = new Cell(t, head)` puts the old list
+inside the new cell, so the store leaves `a` holding one object nothing else
+names (`fresh_locals::moves_itself_into_a_new_object`). That is how a list is
+accumulated, and the caller then releases all of it.
+
+`parked_locals` asks the same question at the same door: a name rebuilt as
+`name = new C(.., name, ..)` is not parked only when the constructor consumes
+that argument (`ConstructorArgument::consumes_local`). A constructor that takes
+it without consuming it leaves the old value named by the new object and by the
+caller, so the name is parked.
+
+A compound write, `++`, an address taken, a store from a parameter, another
+local or a `match`, and any other self-reading value (`a = new Node(a.next)`)
+leave the function `Unproven`: the caller then registers no release, the leak
+side. A transferred name keeps the stricter rule, no rewrite at all. Guards:
+`test_returns_fresh_local_rewritten_*`,
+`test_returns_fresh_list_built_by_consuming_itself_is_fresh` and
+`drop_releases::test_rebind_then_return_is_released_by_the_caller`.
+
+### A returned struct literal that carries a buffer
+
+`return SB { xs: xs, n: n }` hands the caller a value whose field is the local
+`xs`. The literal's freshness asks of each owning field whether it is storage
+the body obtained; a local qualifies on a return path when it is a buffer of
+scalars declared from a new allocation and every other use only indexes,
+measures or lends it, with this literal's one field the only place it leaves
+(`IndexOnlyLocals::lending_and_carried_out`, read through
+`path_verdict::ReturnSources`). No `let` literal can name such a buffer, so the
+other readers of a literal's freshness are unchanged. Guards:
+`test_returns_fresh_literal_carrying_its_filled_buffer_is_fresh`, and the
+refusals for one buffer in two fields and for a literal bound before it is
+returned.
+
+### A nullable result
+
+A `T | null` over a single-owner `T` is a single-owner return
+(`returns_single_owner` reads through the nullable). A `return null` hands the
+caller nothing to release and nothing another name holds, so it is proven like
+an allocation, and the other paths decide: `null` or `new T(..)` is the
+caller's, `null` or `self.field` is not. The caller's release skips a null.
+Guards: `test_returns_fresh_null_or_new_is_fresh`,
+`test_returns_fresh_nullable_field_view_is_not_the_callers`.
 
 ### Freshness is not independence
 

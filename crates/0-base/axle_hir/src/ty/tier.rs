@@ -21,9 +21,10 @@
 //! tier later means one new enum variant and a compile error
 //! at every site that decides on the tier.
 
-use crate::expr::{HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind, UnwindEdge};
 use crate::ids::{FunctionId, TypeId};
 use crate::ty::HirType;
+use crate::verdict::AbandonedBlockRelease;
 
 /// Storage tier of a value in the Axle memory model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -44,6 +45,30 @@ pub enum Tier {
     /// header). Freed by `axle_shared_free` once the strong count
     /// reaches zero.
     Shared,
+}
+
+/// The parts of a `new`-allocation a pass rewrites in place, borrowed from
+/// whichever payload the tier's variant carries.
+struct AllocationSiteMut<'a> {
+    args: &'a mut Vec<HirExpr>,
+    unwind: &'a mut UnwindEdge,
+}
+
+impl Tier {
+    /// The release that returns a block of this tier when the allocation owns
+    /// it and its constructor raises.
+    ///
+    /// A heap block is the allocation's own to free, and a shared block goes
+    /// back through the refcounted release because its payload carries a header
+    /// the plain `free` would not match. The frame reclaims a stack slot and the
+    /// arena rewinds, so neither has a release to owe.
+    pub fn abandoned_block_release(self) -> AbandonedBlockRelease {
+        match self {
+            Tier::Heap => AbandonedBlockRelease::HeapFree,
+            Tier::Shared => AbandonedBlockRelease::SharedRelease,
+            Tier::Stack | Tier::Arena => AbandonedBlockRelease::Withheld,
+        }
+    }
 }
 
 impl HirExpr {
@@ -174,6 +199,15 @@ impl HirExpr {
         }
     }
 
+    /// The unwind edge of a `new`-allocation of any tier, for the pass that
+    /// stamps what the edge releases of the block; `None` for every other
+    /// expression.
+    ///
+    /// Read through the same enumeration as [`Self::allocation_args_mut`].
+    pub fn allocation_unwind_mut(&mut self) -> Option<&mut UnwindEdge> {
+        self.as_allocation_mut().map(|site| site.unwind)
+    }
+
     /// The value arguments a `new`-allocation hands to its constructor, across
     /// all four storage tiers. `None` for every other expression.
     ///
@@ -188,15 +222,26 @@ impl HirExpr {
 
     /// Mutable counterpart of [`Self::allocation_args`], for a rewrite of the
     /// arguments a constructor receives.
+    pub fn allocation_args_mut(&mut self) -> Option<&mut Vec<HirExpr>> {
+        self.as_allocation_mut().map(|site| site.args)
+    }
+
+    /// The mutable parts of a `new`-allocation of any tier.
     ///
     /// Enumerated with **no wildcard**, like `Self::as_allocation` it must
     /// agree with: a fifth tier answers here or fails to compile.
-    pub fn allocation_args_mut(&mut self) -> Option<&mut Vec<HirExpr>> {
+    fn as_allocation_mut(&mut self) -> Option<AllocationSiteMut<'_>> {
         match &mut self.kind {
             HirExprKind::StackAlloc(a)
             | HirExprKind::HeapAlloc(a)
-            | HirExprKind::SharedAlloc(a) => Some(&mut a.args),
-            HirExprKind::ArenaAlloc(a) => Some(&mut a.args),
+            | HirExprKind::SharedAlloc(a) => Some(AllocationSiteMut {
+                args: &mut a.args,
+                unwind: &mut a.unwind,
+            }),
+            HirExprKind::ArenaAlloc(a) => Some(AllocationSiteMut {
+                args: &mut a.args,
+                unwind: &mut a.unwind,
+            }),
             HirExprKind::Prefetch(_)
             | HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
@@ -492,6 +537,38 @@ mod tests {
             alloc.settle_allocation_ctor(FunctionId::new(CTOR));
             assert_eq!(alloc.allocation_ctor_fid(), Some(FunctionId::new(CTOR)));
         }
+    }
+
+    /// Only the two heap tiers owe their block back: a frame slot handed to
+    /// `free` is an address that never came from the allocator, and a shared
+    /// payload handed to it misses its header.
+    #[test]
+    fn test_abandoned_block_release_names_the_release_of_each_tier() {
+        let cases = [
+            (Tier::Heap, AbandonedBlockRelease::HeapFree),
+            (Tier::Shared, AbandonedBlockRelease::SharedRelease),
+            (Tier::Stack, AbandonedBlockRelease::Withheld),
+            (Tier::Arena, AbandonedBlockRelease::Withheld),
+        ];
+        for (tier, release) in cases {
+            assert_eq!(tier.abandoned_block_release(), release, "{tier:?}");
+        }
+    }
+
+    /// Every allocation tier exposes its edge to the stamp, and nothing else does.
+    #[test]
+    fn test_allocation_unwind_mut_reaches_every_tier_and_nothing_else() {
+        for mut alloc in every_allocation_tier() {
+            let edge = alloc
+                .allocation_unwind_mut()
+                .expect("an allocation has an edge");
+            edge.set_abandoned_block_release(AbandonedBlockRelease::HeapFree);
+            assert_eq!(
+                alloc.allocation_unwind_mut().map(|e| e.replay().abandoned),
+                Some(AbandonedBlockRelease::HeapFree)
+            );
+        }
+        assert!(int_arg().allocation_unwind_mut().is_none());
     }
 
     #[test]

@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// A function that fills a buffer it allocated and returns it hands back a new
+// buffer, so the buffers its caller passed in are released.
+//
+// # What this locks
+//
+// `halves` builds `bytes` and returns `halvesOf(bytes, n)`. `halvesOf` fills
+// `out` and returns it. A buffer that is filled and then returned counts as a
+// new buffer, as `return new T[n]` does: were it not, `halves` would keep
+// `bytes` alive in case the result named it, and every call would leak it.
+// `out` is only indexed before it is returned, so nothing else can hold it:
+// the result names none of the operands.
+//
+// Both call shapes are covered, a `let` and an argument. Every round must
+// release what it allocates.
+
+class Seeds {
+    pub static fn halves(text : string) : i64[] {
+        let n : i32 = text.byteLength as i32;
+        let mut bytes : u8[] = new u8[n as i64];
+        for (i of 0..n) {
+            bytes[i] = text.byteAt(i) as u8;
+        }
+        return Seeds::halvesOf(bytes, n);
+    }
+
+    pub static fn halvesOf(bytes : u8[], n : i32) : i64[] {
+        let mut acc : i64 = 0;
+        for (i of 0..n) {
+            acc = acc + (bytes[i] as i64);
+        }
+        let mut out : i64[] = new i64[2];
+        out[0] = acc;
+        out[1] = acc * 2;
+        return out;
+    }
+}
+
+class Rng {
+    pub lo : i64;
+    constructor(lo : i64) { self.lo = lo; }
+}
+
+class Factory {
+    base : i64;
+    constructor(b : i64) { self.base = b; }
+    pub fn fromHashOf(self, h : i64[]) : Rng { return new Rng(h[0] + h[1] + self.base); }
+}
+
+fn main() : i32 {
+    let f : Factory = new Factory(1);
+    let mut got : i64 = 0;
+    for (i of 0..20) {
+        let halves : i64[] = Seeds::halves("ab");
+        got = got + halves[0];
+        let r : Rng = f.fromHashOf(Seeds::halves("ab"));
+        got = got + r.lo;
+    }
+    // "ab" is 97 + 98 = 195; fromHashOf adds 195, 390 and 1.
+    return (got - 20 * (195 + 586)) as i32;
+}

@@ -14,7 +14,7 @@ use clap::Parser;
 use colored::*;
 
 use axle_cli::pipeline::{CheckDepth, EmitKind, PipelineOptions};
-use axle_codegen::{OptLevel, TargetSpec};
+use axle_codegen::{NativeLeaves, OptLevel, TargetSpec};
 
 use cli_args::{Cli, Commands};
 use commands::{
@@ -48,6 +48,7 @@ fn default_output_for(input: &Path, emit: EmitKind) -> String {
         EmitKind::Ast => format!("{}.ast", stem),
         EmitKind::Header => format!("{}.h", stem),
         EmitKind::Decisions => format!("{}.decisions", stem),
+        EmitKind::Checks => format!("{}.checks", stem),
     }
 }
 
@@ -199,6 +200,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    native_leaves: NativeLeaves::Folded,
                     profile: profile_hooks,
                     features: features.clone(),
                     codegen_units,
@@ -227,6 +229,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    native_leaves: NativeLeaves::Folded,
                     profile: profile_hooks,
                     features: features.clone(),
                     codegen_units,

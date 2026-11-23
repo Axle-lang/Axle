@@ -1,0 +1,143 @@
+# bounds checks — 30 kept (7 in loops), 1 other guards, 6 proven, 0 waived
+## kept
+[loop 2] Frame.fill sparse_fill.axle:159 read self.pos[i * 3]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 2] Frame.fill sparse_fill.axle:159 read self.pos[i * 3 + 1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 2] Frame.fill sparse_fill.axle:159 read self.pos[i * 3 + 2]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 2] Frame.fill sparse_fill.axle:160 read self.sid[i]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k8 shift=None off=0 bound=Key(9) upper=false lower=false
+[loop 2] Frame.fill sparse_fill.axle:161 store self.out[i * 3] = lit.x
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 2] Frame.fill sparse_fill.axle:162 store self.out[i * 3 + 1] = lit.y
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 2] Frame.fill sparse_fill.axle:163 store self.out[i * 3 + 2] = lit.z
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] Frame.sharedLight sparse_fill.axle:186 read self.sid[k.a]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] Frame.sharedLight sparse_fill.axle:187 read self.light[k.ga * 3]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:188 read self.light[k.ga * 3 + 1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:189 read self.light[k.ga * 3 + 2]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:192 read self.sid[k.b]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k3 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] Frame.sharedLight sparse_fill.axle:193 read self.light[k.gb * 3]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:194 read self.light[k.gb * 3 + 1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:195 read self.light[k.gb * 3 + 2]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:198 read self.sid[k.c]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #8 idx=k4 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] Frame.sharedLight sparse_fill.axle:199 read self.light[k.gc * 3]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:200 read self.light[k.gc * 3 + 1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:201 read self.light[k.gc * 3 + 2]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:204 read self.sid[k.d]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #12 idx=k5 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] Frame.sharedLight sparse_fill.axle:205 read self.light[k.gd * 3]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:206 read self.light[k.gd * 3 + 1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:207 read self.light[k.gd * 3 + 2]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): access is not a bare `base[index]` this walk can key on
+[loop 0] Frame.sharedLight sparse_fill.axle:236 read self.light[from * 3]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] Frame.sharedLight sparse_fill.axle:236 read self.light[from * 3 + 1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] Frame.sharedLight sparse_fill.axle:236 read self.light[from * 3 + 2]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] Frame.kin sparse_fill.axle:241 read self.sid[at]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
+[loop 0] Frame.kin sparse_fill.axle:242 read self.pos[at * 3]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] Frame.kin sparse_fill.axle:242 read self.pos[at * 3 + 1]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 0] Frame.kin sparse_fill.axle:242 read self.pos[at * 3 + 2]
+    length read from the header; index sign unknown
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+[loop 1] main sparse_fill.axle:292 precheck for (i of 0..1572864) { total = total + ((fr.out[i] * (256.0 as f32)) as i64); }
+    the loop's accesses, checked once before it runs
+## proven
+[loop 2] main sparse_fill.axle:270 store sid[i] = id
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main sparse_fill.axle:271 store pos[i * 3] = (x as f32) * (0.0625 as f32) + (((id * 37) & 15) as f32) * (0.5 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main sparse_fill.axle:272 store pos[i * 3 + 1] = (y as f32) * (0.0625 as f32) + (((id * 53) & 15) as f32) * (0.5 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main sparse_fill.axle:273 store pos[i * 3 + 2] = (4.0 as f32) + ((((id >> 3) & 63)) as f32) * (0.5 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 1] main sparse_fill.axle:278 store light[i] = unit(hash32((i as u32) + 0x6d000000)) * (4.0 as f32)
+    Elided by Range (StaticRangeBelowLength)
+[loop 2] main sparse_fill.axle:293 read fr.out[i]
+    Elided by LoopBoundsHoist (HoistedPrecheck)

@@ -14,11 +14,10 @@
 // freeing the one `last` still points at. Get the rebind order wrong (dec before
 // inc) and the chain frees itself mid-loop.
 //
-// This is the SOUND twin of the parked
-// `pending_features/codegen_incomplete/loop_object_escapes_to_outer_local.axle`,
-// where the same shape over a stack-promoted plain object reads a re-zeroed
-// reused slot. Keeping both makes the difference between the tiers explicit:
-// what follows is a claim about `Shared`, and it must not regress with it.
+// The plain-object twin is `memory/loop_object_escapes_to_outer_local.axle`,
+// where each `new` must get storage of its own rather than a reused stack slot.
+// Keeping both makes the difference between the tiers explicit: what follows is
+// a claim about `Shared`, and it must not regress with it.
 //
 // exit codes:
 //  1 — a cross-iteration read observed a wiped or freed object

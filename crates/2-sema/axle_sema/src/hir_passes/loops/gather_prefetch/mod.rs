@@ -51,7 +51,6 @@
 //! Every refusal is filed as a `Subject::Prefetch` decision, one verdict per
 //! `for … of` loop anchored on its iterable; a gather outside a loop files nothing.
 
-mod declared;
 mod recognise;
 #[cfg(test)]
 mod tests;
@@ -60,10 +59,10 @@ use axle_common::limits::PREFETCH_DISTANCE;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    refresh_subtree_ids, visitor, AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, CmpOp,
-    HirArithBinary, HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr,
-    HirExprKind, HirForPattern, HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind,
-    HirType, IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, Reason, ScalarSignedness,
+    refresh_subtree_ids, visitor, AccessBytes, ArithOp, CastKind, CmpOp, HirArithBinary,
+    HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
+    HirForPattern, HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType,
+    IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, Reason, ScalarSignedness, Stamped,
 };
 
 use recognise::Gather;
@@ -222,6 +221,11 @@ impl Prefetcher<'_> {
     }
 
     /// `index[<ahead>]` — a real read, whose index the clamp already bounded.
+    ///
+    /// The clamp is the proof: the ternary yields a value the unsigned compare
+    /// placed below `len`, or `0`, in range whenever `len > 0`. A program
+    /// reaching `len == 0` does an out-of-range read that traps, so the hint
+    /// only precedes the fault where a `Checked` guard would trap on the hint.
     fn index_read(&mut self, g: &Gather, ahead: HirExpr, span: axle_diagnostics::Span) -> HirExpr {
         let recv = self.copy(&g.inner);
         self.build_expr(
@@ -231,12 +235,7 @@ impl Prefetcher<'_> {
                 receiver: Box::new(recv),
                 idx: Box::new(ahead),
                 idx_signedness: IndexSignedness::KnownNonNeg,
-                // The clamp is the proof: the ternary yields a value the
-                // unsigned compare placed below `len`, or `0` — in range
-                // whenever `len > 0`. A program reaching `len == 0` next does an
-                // out-of-range read that traps, so the hint only precedes the
-                // fault. `Checked` would trap on the hint.
-                check: BoundsCheckPolicy::Elided,
+                check: Stamped::synthesised_in_bounds(),
                 len_source: g.inner_len,
                 bytes: AccessBytes::default(),
             }),
@@ -260,7 +259,7 @@ impl Prefetcher<'_> {
                 // Addressed without a guard: an out-of-range prefetch is a
                 // hardware no-op, and codegen forms the address without an
                 // `inbounds` claim so no fold rests on it.
-                check: BoundsCheckPolicy::Elided,
+                check: Stamped::synthesised_in_bounds(),
                 len_source: g.base_len,
                 bytes: AccessBytes::default(),
             }),

@@ -9,6 +9,12 @@
 //! up, because the day a stamp lands on `HirLocal` the list would not know and
 //! the rule would pass over the very drift it exists to catch.
 //!
+//! The write confinement also covers the stamps an expression payload carries
+//! ([`PAYLOAD_STRUCTS`]): the access an `HirExprKind::Index(i)` binds, and the
+//! fields an `HirLValue::Index { check, .. }` pattern binds. Those are reached
+//! through a pattern, never through an accessor, so [`payload_patterns`] reads
+//! which enum variants carry them out of `axle_hir` too.
+//!
 //! This is the pattern the fact-call rule already uses for the helpers it
 //! derives: the names are read out of L0, never spelled here.
 //!
@@ -21,7 +27,7 @@
 //!   not about this subject, so a caller keeps whatever seed it carries rather
 //!   than treating the absence as an empty subject.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::item_is_test_gated;
 use crate::corpus::Corpus;
@@ -29,6 +35,15 @@ use crate::corpus::Corpus;
 /// The structs whose fields codegen must read through the reading surface, and
 /// must never mirror on its own state.
 pub(crate) const NODE_STRUCTS: [&str; 3] = ["HirLocal", "HirParameter", "HirFunction"];
+
+/// The expression payloads whose stamps are written through a setter: a
+/// struct reached as the field of an `HirExprKind` variant, and an enum whose
+/// variant fields a struct pattern binds.
+///
+/// Kept apart from [`NODE_STRUCTS`], which the two read rules and the mirror
+/// rule share: a payload's fields are read everywhere a lowerer dispatches on
+/// the node, and only the write is confined.
+pub(crate) const PAYLOAD_STRUCTS: [&str; 2] = ["HirIndexExpr", "HirLValue"];
 
 /// The field that *addresses* a node rather than saying anything about it.
 ///
@@ -40,12 +55,13 @@ const ADDRESS_FIELD: &str = "id";
 
 const HIR_CRATE: &str = "axle_hir";
 
-/// The prefix a setter carries: `set_may_throw` declares `may_throw` a fact
+/// The prefix a setter carries: `set_uses_arena` declares `uses_arena` a fact
 /// whose only write door is that method.
 const SETTER_PREFIX: &str = "set_";
 
-/// The facts a node struct declares a setter for — the fields named by its
-/// `set_<fact>` methods.
+/// The facts a node struct or a payload declares a setter for — the fields
+/// named by its `set_<fact>` methods. On a payload enum the setter carries the
+/// variant too: `set_<variant>_<field>`, so `set_index_check` names `check`.
 ///
 /// Derived rather than listed, for the reason the field names above are: the
 /// setter *is* the declaration (CONV-040), so a fact that gains one joins the
@@ -55,59 +71,204 @@ const SETTER_PREFIX: &str = "set_";
 ///
 /// Returns the same three answers as [`node_field_names`], for the same reason.
 pub(crate) fn stamped_fact_names(corpus: &Corpus) -> Option<BTreeSet<String>> {
-    let mut found_crate = false;
+    let items = hir_items(corpus)?;
+    let enum_variants = payload_enum_variants(&items);
     let mut out = BTreeSet::new();
-    for file in corpus.production() {
-        if file.crate_name() != Some(HIR_CRATE) {
+    for item in &items {
+        let syn::Item::Impl(imp) = item else {
+            continue;
+        };
+        // Only an inherent impl declares the type's own write doors; a trait
+        // impl's `set_…` is some other contract.
+        if imp.trait_.is_some() {
             continue;
         }
-        found_crate = true;
-        collect_setters(&file.ast.items, &mut out);
+        let Some(target) = impl_target(&imp.self_ty) else {
+            continue;
+        };
+        let declared = imp.items.iter().filter_map(|member| match member {
+            syn::ImplItem::Fn(f) => Some(f.sig.ident.to_string()),
+            _ => None,
+        });
+        for name in declared {
+            let Some(rest) = name.strip_prefix(SETTER_PREFIX) else {
+                continue;
+            };
+            if let Some(fact) = declared_fact(&target, rest, &enum_variants) {
+                out.insert(fact.to_string());
+            }
+        }
     }
-    found_crate.then_some(out)
+    Some(out)
 }
 
-fn collect_setters(items: &[syn::Item], out: &mut BTreeSet<String>) {
+/// Every production item of `axle_hir`, nested modules flattened in, or `None`
+/// when the corpus does not hold the crate.
+fn hir_items(corpus: &Corpus) -> Option<Vec<&syn::Item>> {
+    let mut found_crate = false;
+    let mut items: Vec<&syn::Item> = Vec::new();
+    for file in corpus.production() {
+        if file.crate_name() == Some(HIR_CRATE) {
+            found_crate = true;
+            flatten(&file.ast.items, &mut items);
+        }
+    }
+    found_crate.then_some(items)
+}
+
+/// The fact a setter of `target` named `set_<rest>` declares, if `target` is
+/// one the rule covers.
+fn declared_fact<'a>(
+    target: &str,
+    rest: &'a str,
+    enum_variants: &BTreeMap<String, Vec<String>>,
+) -> Option<&'a str> {
+    if NODE_STRUCTS.contains(&target) {
+        return Some(rest);
+    }
+    if !PAYLOAD_STRUCTS.contains(&target) {
+        return None;
+    }
+    match enum_variants.get(target) {
+        // The longest variant prefix wins: `set_index_range_check` belongs to
+        // `IndexRange`, not to `Index` with a fact named `range_check`.
+        //
+        // A setter naming no variant is still a declaration: it joins the rule
+        // under its whole name, which over-reports a write rather than letting
+        // the fact it names go unconfined.
+        Some(variants) => variants
+            .iter()
+            .filter_map(|variant| rest.strip_prefix(&format!("{}_", snake_case(variant))))
+            .min_by_key(|fact| fact.len())
+            .or(Some(rest)),
+        None => Some(rest),
+    }
+}
+
+/// Every non-test item of a file, nested modules flattened in.
+fn flatten<'a>(items: &'a [syn::Item], out: &mut Vec<&'a syn::Item>) {
     for item in items {
         if item_is_test_gated(item) {
             continue;
         }
-        match item {
-            syn::Item::Impl(imp) => {
-                // Only an inherent impl on a node struct declares the node's own
-                // write doors; a trait impl's `set_…` is some other contract.
-                if imp.trait_.is_some() || !impl_target_is_node(&imp.self_ty) {
-                    continue;
-                }
-                for member in &imp.items {
-                    let syn::ImplItem::Fn(f) = member else {
-                        continue;
-                    };
-                    let name = f.sig.ident.to_string();
-                    if let Some(fact) = name.strip_prefix(SETTER_PREFIX) {
-                        out.insert(fact.to_string());
-                    }
-                }
+        if let syn::Item::Mod(m) = item {
+            if let Some((_, inner)) = &m.content {
+                flatten(inner, out);
             }
-            syn::Item::Mod(m) => {
-                if let Some((_, inner)) = &m.content {
-                    collect_setters(inner, out);
-                }
-            }
-            _ => {}
+            continue;
         }
+        out.push(item);
     }
 }
 
-/// Whether an impl's self type names one of [`NODE_STRUCTS`].
-fn impl_target_is_node(ty: &syn::Type) -> bool {
+/// The variant names of each [`PAYLOAD_STRUCTS`] type `axle_hir` declares as
+/// an enum.
+fn payload_enum_variants(items: &[&syn::Item]) -> BTreeMap<String, Vec<String>> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Enum(e) if PAYLOAD_STRUCTS.contains(&e.ident.to_string().as_str()) => {
+                let variants = e.variants.iter().map(|v| v.ident.to_string()).collect();
+                Some((e.ident.to_string(), variants))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The patterns that bind a payload stamp, read off the `axle_hir` enums.
+#[derive(Debug, Default)]
+pub(crate) struct PayloadPatterns {
+    /// `(enum, variant)` of every variant whose one positional field is a
+    /// [`PAYLOAD_STRUCTS`] struct: `HirExprKind::Index(i)` binds `i` to the
+    /// access whose `check` is a stamp.
+    pub(crate) carriers: BTreeSet<(String, String)>,
+    /// `(enum, variant)` of every variant with named fields of a
+    /// [`PAYLOAD_STRUCTS`] enum: `HirLValue::Index { check, .. }` binds `check`
+    /// to the stamp's own place.
+    pub(crate) places: BTreeSet<(String, String)>,
+}
+
+/// The payload patterns `axle_hir` declares; empty when the corpus holds none
+/// of it, so a fixture tree that is not about payloads binds nothing.
+pub(crate) fn payload_patterns(corpus: &Corpus) -> PayloadPatterns {
+    let items = hir_items(corpus).unwrap_or_default();
+    let mut patterns = PayloadPatterns::default();
+    for item in &items {
+        let syn::Item::Enum(e) = item else {
+            continue;
+        };
+        let owner = e.ident.to_string();
+        let payload_enum = PAYLOAD_STRUCTS.contains(&owner.as_str());
+        for variant in &e.variants {
+            let key = (owner.clone(), variant.ident.to_string());
+            match &variant.fields {
+                syn::Fields::Unnamed(fields) => {
+                    let carries = fields.unnamed.len() == 1
+                        && fields
+                            .unnamed
+                            .first()
+                            .is_some_and(|field| names_payload_struct(&field.ty));
+                    if carries {
+                        patterns.carriers.insert(key);
+                    }
+                }
+                syn::Fields::Named(_) => {
+                    if payload_enum {
+                        patterns.places.insert(key);
+                    }
+                }
+                syn::Fields::Unit => {}
+            }
+        }
+    }
+    patterns
+}
+
+/// Whether `ty` is a [`PAYLOAD_STRUCTS`] type, directly or boxed.
+fn names_payload_struct(ty: &syn::Type) -> bool {
     let syn::Type::Path(p) = ty else {
         return false;
     };
-    p.path
-        .segments
-        .last()
-        .is_some_and(|s| NODE_STRUCTS.contains(&s.ident.to_string().as_str()))
+    let Some(last) = p.path.segments.last() else {
+        return false;
+    };
+    if PAYLOAD_STRUCTS.contains(&last.ident.to_string().as_str()) {
+        return true;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &last.arguments else {
+        return false;
+    };
+    last.ident == "Box"
+        && args.args.iter().any(|arg| match arg {
+            syn::GenericArgument::Type(inner) => names_payload_struct(inner),
+            _ => false,
+        })
+}
+
+/// `Index` → `index`, `ArrayCopy` → `array_copy`: a variant as a setter spells
+/// it.
+fn snake_case(ident: &str) -> String {
+    let mut out = String::with_capacity(ident.len() + 4);
+    for (i, ch) in ident.chars().enumerate() {
+        if ch.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// The last segment of an impl's self type.
+fn impl_target(ty: &syn::Type) -> Option<String> {
+    let syn::Type::Path(p) = ty else {
+        return None;
+    };
+    p.path.segments.last().map(|s| s.ident.to_string())
 }
 
 /// The field names the node structs declare. See the module doc for the three
@@ -165,5 +326,20 @@ fn collect(items: &[syn::Item], out: &mut BTreeSet<String>) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_declared_fact_variant_sharing_a_prefix_takes_the_longest() {
+        let variants = BTreeMap::from([(
+            "HirLValue".to_string(),
+            vec!["Index".to_string(), "IndexRange".to_string()],
+        )]);
+        let fact = declared_fact("HirLValue", "index_range_check", &variants);
+        assert_eq!(fact, Some("check"));
     }
 }

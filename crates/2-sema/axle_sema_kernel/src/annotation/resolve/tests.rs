@@ -264,6 +264,16 @@ fn test_resolve_repeated_free_annotation_written_once_is_refused() {
     assert_eq!(resolution.resolved.value("target"), Some(&Value::Free));
 }
 
+/// A marker states one fact, so writing it twice says it twice and is not a
+/// refusal. Reddens if a repeat starts producing a refusal or a second value.
+#[test]
+fn test_resolve_repeated_marker_is_taken_once_without_a_refusal() {
+    let written = [at(0, "pure", vec![]), at(1, "pure", vec![])];
+    let resolution = on_function(&written);
+    assert!(resolution.refusals.is_empty(), "{:?}", resolution.refusals);
+    assert_eq!(resolution.resolved.value("pure"), Some(&Value::Marker));
+}
+
 #[test]
 fn test_resolve_repeated_free_annotation_that_accumulates_is_taken() {
     let written = [

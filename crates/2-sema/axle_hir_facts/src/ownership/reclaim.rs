@@ -15,12 +15,12 @@ use std::collections::HashSet;
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 use axle_hir::{
-    AllocationShape, EnumPayloadDrop, HirCallTarget, HirExpr, HirExprKind, HirType, LocalId,
+    EnumPayloadDrop, HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit, HirType,
+    LocalId, StorageOrigin,
 };
 
 pub use crate::ownership::clean_move_ins::{clean_move_in_locals, CleanMoveIns};
 use crate::ownership::literal_block::fills_a_buffer_it_allocated;
-use crate::ownership::retention::OwnershipFacts;
 
 /// `true` when `expr` is an array allocation `alloc_routing` will route to
 /// the **huge (mmap) tier** — a `new T[N]` / `T[N](v)` whose
@@ -139,13 +139,14 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
     // A cast over a producer is the same storage under another type: the
     // widening to `T | null` that a nullable slot's initialiser carries.
     let expr = expr.peel_casts();
-    if expr.allocation_shape().is_some() {
-        return true;
-    }
-    if expr.is_branching_value() {
-        return branch_yields_fresh_objects(expr, temps);
-    }
-    match &expr.kind {
+    match expr.storage_origin() {
+        StorageOrigin::Object(_)
+        | StorageOrigin::ZeroedBuffer
+        | StorageOrigin::ArrayLiteral(_)
+        | StorageOrigin::ArrayRepeat
+        | StorageOrigin::ArrayConcat
+        | StorageOrigin::StringConcat => true,
+        StorageOrigin::Branch => branch_yields_fresh_objects(expr, temps),
         // A struct literal is fresh only when the storage its fields hold was
         // allocated here too: the value itself has no header and no counter, so
         // "fresh" can only mean every pointer inside it was obtained at this
@@ -155,11 +156,9 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // **borrowed** buffer is not fresh for any of them, and answering by the
         // shape alone made it fresh for all three: the caller then released a
         // buffer its real owner released again.
-        HirExprKind::StructInit(literal) => literal
-            .fields
-            .iter()
-            .filter(|f| f.value.ty.can_carry_storage() && !temps.owns_nothing(&f.value.ty))
-            .all(|f| field_value_is_fresh(&f.value, temps)),
+        StorageOrigin::StructLiteral(literal) => {
+            LiteralTakeover::of(literal, temps).takes_every_field()
+        }
 
         // An enum value is inline, so it is fresh when every payload operand it
         // takes over is: a scalar owns nothing and is not asked, a `Shared<T>`
@@ -167,7 +166,7 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // enum's release, and every other owning operand must be storage this
         // expression obtained. One borrowed operand refuses the whole value,
         // because releasing the enum would free what its real owner frees.
-        HirExprKind::EnumCtor { payload, .. } => payload
+        StorageOrigin::EnumLiteral(payload) => payload
             .iter()
             .filter(|operand| operand.ty.enum_payload_owns_resource())
             .all(|operand| enum_payload_operand_is_fresh(operand, temps)),
@@ -176,8 +175,63 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // `false`, so this arm is inert for every caller that holds only an
         // expression — and it is the whole reason a struct literal built the
         // ordinary way could not state an origin.
-        HirExprKind::Local(LocalId(id)) => temps.is_sole_use_fresh(*id),
-        _ => false,
+        StorageOrigin::LocalRead(LocalId(id)) => temps.is_sole_use_fresh(id),
+        StorageOrigin::FrameObject
+        | StorageOrigin::SharedObject
+        | StorageOrigin::ShareOfOwned
+        | StorageOrigin::Environment
+        | StorageOrigin::Call(_)
+        | StorageOrigin::Awaited
+        | StorageOrigin::Launch
+        | StorageOrigin::TupleLiteral
+        | StorageOrigin::Block(_)
+        | StorageOrigin::Cast
+        | StorageOrigin::Null
+        | StorageOrigin::StringLiteral
+        | StorageOrigin::ParamRead(_)
+        | StorageOrigin::OtherRead
+        | StorageOrigin::NoStorage => false,
+    }
+}
+
+/// Which owning fields of a struct literal it takes over and which it only
+/// carries, by flattened field index.
+///
+/// The one per-field answer the readers of a literal share: the release of a
+/// `let` (a literal that carries nothing is fresh), the value positions (a
+/// taken field leaves by the field door, a carried one goes where the literal
+/// goes) and the field plan (a carried field holds a value its own owner
+/// releases, so a store into it must not release what it displaces).
+///
+/// A field that can hold no storage anyone releases (a scalar, a `Shared<T>`,
+/// a value the caller vouches owns nothing) is in neither list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LiteralTakeover {
+    /// The fields whose value the literal is the only holder of.
+    pub taken: Vec<u32>,
+    /// The fields whose value another owner keeps releasing.
+    pub carried: Vec<u32>,
+}
+
+impl LiteralTakeover {
+    /// Split `literal`'s owning fields by [`field_value_is_fresh`], asked with
+    /// what the caller knows about its temps.
+    pub fn of(literal: &HirStructInit, temps: &dyn FreshTemps) -> LiteralTakeover {
+        let (taken, carried): (Vec<&HirFieldInit>, Vec<&HirFieldInit>) = literal
+            .fields
+            .iter()
+            .filter(|f| f.value.ty.can_carry_storage() && !temps.owns_nothing(&f.value.ty))
+            .partition(|f| field_value_is_fresh(&f.value, temps));
+        LiteralTakeover {
+            taken: taken.iter().map(|f| f.index).collect(),
+            carried: carried.iter().map(|f| f.index).collect(),
+        }
+    }
+
+    /// `true` when the literal carries no field for another owner: what it
+    /// holds was all obtained at it.
+    pub fn takes_every_field(&self) -> bool {
+        self.carried.is_empty()
     }
 }
 
@@ -210,7 +264,7 @@ fn branch_is_fresh(branch: &HirExpr, arm_is_fresh: impl Fn(&HirExpr) -> bool) ->
     };
     arms.into_iter().all(|arm| {
         let arm = arm.peel_casts();
-        matches!(arm.kind, HirExprKind::NullLiteral) || arm_is_fresh(arm)
+        matches!(arm.storage_origin(), StorageOrigin::Null) || arm_is_fresh(arm)
     })
 }
 
@@ -224,25 +278,42 @@ fn branch_is_fresh(branch: &HirExpr, arm_is_fresh: impl Fn(&HirExpr) -> bool) ->
 fn branch_yields_fresh_objects(branch: &HirExpr, temps: &dyn FreshTemps) -> bool {
     let yields_object = branch.value_children().is_some_and(|arms| {
         arms.into_iter()
-            .any(|arm| !matches!(arm.peel_casts().kind, HirExprKind::NullLiteral))
+            .any(|arm| !matches!(arm.peel_casts().storage_origin(), StorageOrigin::Null))
     });
     yields_object
-        && branch_is_fresh(branch, |arm| match arm.allocation_shape() {
-            Some(AllocationShape::Object) => true,
-            Some(
-                AllocationShape::ArrayBuffer
-                | AllocationShape::ArrayConcat
-                | AllocationShape::StringConcat,
-            ) => false,
-            None => match &arm.kind {
-                HirExprKind::Block(block) => block.result.as_deref().is_some_and(|tail| {
-                    let tail = tail.peel_casts();
-                    (tail.allocation_shape() == Some(AllocationShape::Object)
-                        || tail.is_branching_value())
-                        && is_fresh_owned_alloc_with(tail, temps)
-                }),
-                _ => arm.is_branching_value() && is_fresh_owned_alloc_with(arm, temps),
-            },
+        && branch_is_fresh(branch, |arm| match arm.storage_origin() {
+            StorageOrigin::Object(_) => true,
+            StorageOrigin::Block(block) => block.result.as_deref().is_some_and(|tail| {
+                let tail = tail.peel_casts();
+                let yields_an_object = matches!(
+                    tail.storage_origin(),
+                    StorageOrigin::Object(_) | StorageOrigin::Branch
+                );
+                yields_an_object && is_fresh_owned_alloc_with(tail, temps)
+            }),
+            StorageOrigin::Branch => is_fresh_owned_alloc_with(arm, temps),
+            StorageOrigin::ZeroedBuffer
+            | StorageOrigin::ArrayLiteral(_)
+            | StorageOrigin::ArrayRepeat
+            | StorageOrigin::ArrayConcat
+            | StorageOrigin::StringConcat
+            | StorageOrigin::FrameObject
+            | StorageOrigin::SharedObject
+            | StorageOrigin::ShareOfOwned
+            | StorageOrigin::Environment
+            | StorageOrigin::Call(_)
+            | StorageOrigin::Awaited
+            | StorageOrigin::Launch
+            | StorageOrigin::StructLiteral(_)
+            | StorageOrigin::EnumLiteral(_)
+            | StorageOrigin::TupleLiteral
+            | StorageOrigin::Cast
+            | StorageOrigin::Null
+            | StorageOrigin::StringLiteral
+            | StorageOrigin::LocalRead(_)
+            | StorageOrigin::ParamRead(_)
+            | StorageOrigin::OtherRead
+            | StorageOrigin::NoStorage => false,
         })
 }
 
@@ -254,18 +325,47 @@ fn branch_yields_fresh_objects(branch: &HirExpr, temps: &dyn FreshTemps) -> bool
 /// it, so it says nothing about the literal's other fields. The destructor
 /// leaves such a field alone, since a `string` field is released only when
 /// every store into it writes an owned producer.
-fn field_value_is_fresh(value: &HirExpr, temps: &dyn FreshTemps) -> bool {
-    match &value.peel_casts().kind {
-        HirExprKind::Call(call) => temps.call_hands_over(&call.target),
-        HirExprKind::StringLiteral(_) => true,
+///
+/// The one answer to "does the literal take this field over", and to whether a
+/// later store into a field the literal carried takes that field over
+/// (`drop_insertion::walk::carried_fields`). A field it does
+/// not take over is a value it only carries: it goes where the literal goes,
+/// and its own owner keeps releasing it. The release side
+/// (`drop_insertion::bindings::value_positions`) asks it with the body's
+/// temps, the escape walk with [`NoTemps`]; since temps only turn answers to
+/// `true`, every field the escape walk pins to the heap is one the release
+/// side hands to the literal.
+pub fn field_value_is_fresh(value: &HirExpr, temps: &dyn FreshTemps) -> bool {
+    let peeled = value.peel_casts();
+    match peeled.storage_origin() {
+        StorageOrigin::Call(call) => temps.call_hands_over(&call.target),
+        StorageOrigin::StringLiteral => true,
         // A value chosen between nothing and storage obtained here, which is
         // how a nullable field is duplicated: every arm leaves the literal the
         // only holder of what it yields.
-        _ if value.peel_casts().is_branching_value() => {
-            branch_is_fresh(value.peel_casts(), |arm| field_value_is_fresh(arm, temps))
-        }
-        HirExprKind::Block(_) => fills_a_buffer_it_allocated(value.peel_casts()),
-        _ => is_fresh_owned_alloc_with(value, temps),
+        StorageOrigin::Branch => branch_is_fresh(peeled, |arm| field_value_is_fresh(arm, temps)),
+        StorageOrigin::Block(_) => fills_a_buffer_it_allocated(peeled),
+        StorageOrigin::Object(_)
+        | StorageOrigin::FrameObject
+        | StorageOrigin::SharedObject
+        | StorageOrigin::ShareOfOwned
+        | StorageOrigin::Environment
+        | StorageOrigin::ZeroedBuffer
+        | StorageOrigin::ArrayLiteral(_)
+        | StorageOrigin::ArrayRepeat
+        | StorageOrigin::ArrayConcat
+        | StorageOrigin::StringConcat
+        | StorageOrigin::Awaited
+        | StorageOrigin::Launch
+        | StorageOrigin::StructLiteral(_)
+        | StorageOrigin::EnumLiteral(_)
+        | StorageOrigin::TupleLiteral
+        | StorageOrigin::Cast
+        | StorageOrigin::Null
+        | StorageOrigin::LocalRead(_)
+        | StorageOrigin::ParamRead(_)
+        | StorageOrigin::OtherRead
+        | StorageOrigin::NoStorage => is_fresh_owned_alloc_with(value, temps),
     }
 }
 
@@ -282,30 +382,6 @@ pub fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
         HirExprKind::Local(LocalId(id)) => clean.contains(id),
         _ => is_fresh_owned_alloc(value),
     }
-}
-
-/// `true` when passing a candidate as argument `i` of `target` moves it out —
-/// an `own` parameter, a parameter the callee parks somewhere that outlives
-/// the call, or a callee that cannot be resolved. A resolved borrow argument
-/// does not move, whether it is spelled as a method or as a free function.
-///
-/// **The question is what the callee does with the argument, not how the call
-/// reads.** Disqualifying every `HirCallTarget::Method` looks conservative and
-/// is a leak: a buffer both rebound from a producer and handed to an ordinary
-/// method — `out = grow(out, …)` beside `inp.readBytes(out, …)`, the shape
-/// every HTTP reader in the stdlib has — never released the copy it
-/// superseded, once per growth, for the life of the process.
-///
-/// [`OwnershipFacts::retains_arg`] already answers the real question and
-/// already errs the safe way: it resolves a method through `method_fids`,
-/// reads `store_away` before the declared convention, and answers `true` for
-/// a callee it cannot resolve or an index out of range.
-///
-/// Which way that runs matters and is why it is the whole test — an unknown
-/// answering `true` costs a leak, and answering `false` would cost a release of
-/// storage something else still holds.
-pub fn arg_is_moved(ownership: &OwnershipFacts, target: &HirCallTarget, i: usize) -> bool {
-    ownership.retains_arg(target, i)
 }
 
 /// The argument operands of an allocation-constructor expression — `new C(a)`
@@ -328,12 +404,13 @@ pub fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, ArraySize, CallEffect, DataInit, FunctionId, HirAllocStrategy, HirBlock,
-        HirCallExpr, HirFunction, HirLValue, HirNewArray, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, TypeId,
+        ArrayCountCheck, ArrayCountProof, ArraySize, CallEffect, DataInit, FunctionId,
+        HirAllocStrategy, HirBlock, HirCallExpr, HirFunction, HirLValue, HirNewArray, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, TypeId,
     };
 
     use super::*;
+    use crate::ownership::retention::OwnershipFacts;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I8, kind)
@@ -344,7 +421,10 @@ mod tests {
             elem: HirType::I8,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: ArrayCountCheck::None,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
@@ -548,15 +628,59 @@ mod tests {
 
     #[test]
     fn test_one_borrowed_field_disqualifies_the_whole_literal() {
-        // The release is filed against the value, not per field: a teardown
-        // that ran over some fields and not others is a verdict the
-        // `StackDtor` shape cannot carry.
+        // Freshness is asked of the whole value: a literal that carries one
+        // field for another owner is not storage obtained here, whatever it
+        // takes over beside it. The per-field split is `LiteralTakeover`'s.
         let lit = struct_lit(vec![
             fresh_array(),
             fresh_array(),
             read_local(dyn_array_ty()),
         ]);
         assert!(!is_fresh_owned_alloc(&lit));
+    }
+
+    /// The literal of `struct_lit`, which every test builds as a `StructInit`.
+    fn literal_of(lit: &HirExpr) -> &axle_hir::HirStructInit {
+        match &lit.kind {
+            HirExprKind::StructInit(literal) => literal,
+            _ => panic!("struct_lit builds a struct literal"),
+        }
+    }
+
+    #[test]
+    fn test_a_literal_taking_one_field_and_carrying_another_splits_its_fields() {
+        let lit = struct_lit(vec![fresh_array(), read_local(dyn_array_ty())]);
+        let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
+        assert_eq!(takeover.taken, vec![0], "the fresh buffer is the literal's");
+        assert_eq!(
+            takeover.carried,
+            vec![1],
+            "the read buffer stays its owner's"
+        );
+        assert!(!takeover.takes_every_field());
+    }
+
+    #[test]
+    fn test_a_literal_split_leaves_out_the_fields_that_own_nothing() {
+        // A scalar copies a number and a `Shared<T>` is balanced by its count:
+        // neither is a value the literal takes or carries.
+        let lit = struct_lit(vec![
+            read_local(HirType::I32),
+            fresh_array(),
+            read_local(HirType::HeapShared(Box::new(HirType::I32))),
+            read_local(HirType::String),
+        ]);
+        let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
+        assert_eq!(takeover.taken, vec![1]);
+        assert_eq!(takeover.carried, vec![3]);
+    }
+
+    #[test]
+    fn test_a_literal_of_fresh_fields_carries_nothing() {
+        let lit = struct_lit(vec![fresh_array(), fresh_array()]);
+        let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
+        assert_eq!(takeover.taken, vec![0, 1]);
+        assert!(takeover.takes_every_field());
     }
 
     #[test]

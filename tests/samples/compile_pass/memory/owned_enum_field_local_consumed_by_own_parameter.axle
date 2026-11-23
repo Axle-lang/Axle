@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// An owning enum local handed to an `own` parameter whose body matches it and
+// binds the payload: the caller gave the enum up, so the callee releases the
+// payload.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+fn consume(own s : Slot) : i32 {
+    return match s { Slot::Full(n) => n.v, Slot::Empty => 0 };
+}
+
+fn main() : i32 {
+    let local : Slot = Slot::Full(new Node(4));
+    return consume(local) - 4;
+}

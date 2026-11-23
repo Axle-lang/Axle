@@ -9,7 +9,7 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
-use crate::assignability::{self, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::{infer, IntRange, PlaceKey};
@@ -94,8 +94,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     );
     // Peek the constant element count of an array-init expression (`T[N]` /
     // `T[N](v)` / `new T[N]` with literal N). Stamped on
-    // `HirLocal::static_buf_count` so codegen emits typed `[N x T]` GEPs that
-    // preserve SCEV info, reading it via `cg.current_local(id)`.
+    // `HirLocal::static_buf_count`, which the length and bounds proofs read
+    // through `axle_hir_facts::place::counts::BufferCounts`.
     let static_buf_count = init.as_ref().and_then(static_array_count);
     ctx.fn_ctx.current_locals.push(HirLocal {
         static_buf_count,
@@ -138,8 +138,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 /// (`NewArray` with a literal count). Falls through cleanly on
 /// runtime-sized counts and non-array initialisers.
 ///
-/// Decided here, at the binding, so it is stamped once and codegen reads
-/// it from `HirLocal::static_buf_count`.
+/// Decided here, at the binding, so it is stamped once; the proofs read it
+/// through `axle_hir_facts::place::counts::BufferCounts`, and codegen does not
+/// read the field.
 fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
     use axle_hir::HirExprKind;
 
@@ -172,15 +173,6 @@ fn check_assignability(
     // A poisoned initializer — an unknown callee, a name that resolved nowhere —
     // carries a placeholder type and was reported where it failed.
     if matches!(init.kind, HirExprKind::Error) {
-        return;
-    }
-    // A plain `let s : Shared<T> = new T(...)` promotes a non-shared allocation
-    // (no refcount header) into a refcounted slot — the unsound tier jump the
-    // return path rejects. Give it the dedicated `share new` hint, not the
-    // generic type-mismatch, and skip the generic path so one diagnostic fires.
-    if let Some(class_id) = assignability::plain_new_into_shared(init, slot_ty) {
-        let name = ctx.pretty_type(&HirType::User(class_id));
-        ctx.err(SemanticError::plain_new_into_shared(&name, init.span));
         return;
     }
     if ctx.is_assignable_in(&init.ty, slot_ty, AssignContext::VariableInit) {

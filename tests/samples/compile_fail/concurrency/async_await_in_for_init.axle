@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0721
+// A `for` init runs once, before the loop's cycle, but it is still part of the
+// loop statement, and the state machine keeps a loop statement in one arm: an
+// await there has no state to resume into, so it is gated like one in the body.
+
+async fn start() : i32 {
+    return 1;
+}
+
+async fn countFrom(n : i32) : i32 {
+    let mut acc : i32 = 0;
+    for (let mut i : i32 = await start(); i < n; i = i + 1) {
+        acc = acc + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    return await countFrom(3);
+}

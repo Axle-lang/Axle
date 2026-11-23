@@ -38,18 +38,19 @@ A later access `A = base[v + kA]` is stamped `Elided` only when some access
    an `unsafe { getUnchecked(…) }` waived it.
 4. **`D` covers `A`'s upper bound** — `kD >= kA`.
 5. **`A`'s lower bound holds independently** — `kA >= 0`, and where the index has
-   an affine variable `v`, `v` proven `>= 0` (the `index_signedness` stamp, read as
-   `HirFunction::nonneg_locals`; a purely constant index needs neither).
+   an affine variable `v`, `v` proven `>= 0` by the lower-bound witness
+   `relational::proven_nonneg_locals` (literal seeds plus relational
+   self-induction; a purely constant index needs neither).
 6. **`v` holds the same value at both** — the affine variable is rejected at
    recognition when the body writes it, so the `v` `D` guarded is the `v` `A`
    indexes with.
 
 Then `0 <= v + kA <= v + kD < len`, so `A`'s guard is redundant.
 
-Rule 6 restates what rule 5 already implies — `nonneg_locals` drops any local the
-body writes — so it changes no emitted guard. It is kept so the coverage argument
-does not depend on that coincidence: a refinement that admitted a
-written-but-provably-positive local would otherwise un-guard an overrun here.
+Rule 6 is not implied by rule 5. The relational witness proves written locals
+non-negative (`i = i + 1` keeps `i >= 0`), and non-negative is not unchanged:
+rule 6 is what keeps a re-assigned index from inheriting the guard of its old
+value (`a[v + 2]; v = 100000; a[v];` stays checked).
 
 ## How the pass runs
 
@@ -84,8 +85,9 @@ The only durable output is `BoundsCheckPolicy::Elided`, on the same
 `HirIndexExpr.check` / `HirLValue::Index.check` field [`range`](range.md) and
 [`bounds-dom`](bounds-dom.md) write; codegen reads it at
 `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` unchanged. The
-pass reads `index_signedness`'s stamp rather than recomputing it, so the two stay
-one proof. It only ever writes `Elided` — an un-run pass, or any access it cannot
+pass asks `relational::proven_nonneg_locals` for its non-negative locals, the door
+that unions `index_signedness`'s literal seeds with the relational proof, so every
+consumer shares one proof. It only ever writes `Elided` — an un-run pass, or any access it cannot
 prove covered, keeps the conservative guard.
 
 Every access the walk considered files one verdict in the decision journal: the

@@ -14,7 +14,7 @@
 //! `LocalTermination::callees_return`, so the failure mode of a missed edge is
 //! a lost `will_return`, never a silent miscompile.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -24,10 +24,11 @@ use axle_hir::{
 
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
+use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_hir_facts::place::addr_taken::AddressTaken;
 
 use super::call_edges::owning_object_class;
 use super::compute::LocalTermination;
-use super::counted_for::Root;
 use super::loop_class::{loop_class, LoopClass};
 
 pub(super) struct TerminationWalker<'a> {
@@ -43,7 +44,10 @@ pub(super) struct TerminationWalker<'a> {
     /// destructor edges (`StackDtor` / `DropOwnedObject` / `DtorThenFree`
     /// element walks / `DropEnumPayload` owning fields).
     pub(super) dtor_lookup: &'a HashMap<TypeId, FunctionId>,
-    pub(super) addr_taken: &'a HashSet<Root>,
+    /// The bodies a call through a trait-typed receiver can run, so a trait
+    /// call is an edge per implementer rather than an unknown callee.
+    pub(super) trait_rows: &'a TraitRows,
+    pub(super) addr_taken: &'a AddressTaken,
     pub(super) local: LocalTermination,
     /// Nesting depth of the loops currently being descended (0 outside any
     /// loop). A call reached at depth > 0 sits inside a loop body.
@@ -120,7 +124,8 @@ impl TerminationWalker<'_> {
             ArrayElementCleanup::None
             | ArrayElementCleanup::RefcountDec(..)
             | ArrayElementCleanup::WeakDec
-            | ArrayElementCleanup::FreeString => {}
+            | ArrayElementCleanup::FreeString
+            | ArrayElementCleanup::FreeBuffer => {}
         }
     }
 
@@ -204,8 +209,27 @@ impl TerminationWalker<'_> {
             // them, so the caller forfeits its proof — hence ctor is consulted first.
             CallEdge::UnresolvedBody
             | CallEdge::UnresolvedCtor { .. }
-            | CallEdge::TraitSlot { .. }
             | CallEdge::Opaque { .. } => self.record_edge(None),
+
+            CallEdge::TraitSlot {
+                trait_id,
+                method_index,
+            } => self.record_trait_slot(trait_id, method_index),
+        }
+    }
+
+    /// Record a call through a trait-typed receiver as one edge per
+    /// implementer: the dispatch `switch` is closed over exactly those rows, so
+    /// the call returns when each of them does. A slot whose rows are not known
+    /// whole stays opaque, the direction that denies the proof.
+    fn record_trait_slot(&mut self, trait_id: TypeId, method_index: u32) {
+        match self.trait_rows.bodies(trait_id, method_index) {
+            Some(bodies) => {
+                for body in bodies {
+                    self.record_edge(Some(body));
+                }
+            }
+            None => self.record_edge(None),
         }
     }
 }

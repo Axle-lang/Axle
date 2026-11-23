@@ -22,7 +22,7 @@ mod stmt;
 
 use std::fmt::Write;
 
-use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::{HirExpr, HirFunction, HirProgram, HirTypeDef};
 
 use super::pretty_type;
 use stmt::StatementWriter;
@@ -51,6 +51,12 @@ pub enum DumpDetail {
     /// Plus one `//` line per decision, with its provenance where the field
     /// carries one.
     WithDecisions,
+}
+
+/// One expression as the HIR dump prints it — the readable form of a node
+/// that has no source text of its own (a stdlib body, a synthesised node).
+pub fn pretty_expr(program: &HirProgram, e: &HirExpr) -> String {
+    expr::expr_to_str(program, e)
 }
 
 /// [`pretty_hir`] at a chosen detail level.
@@ -256,7 +262,7 @@ fn write_function(
             .collect();
         let _ = writeln!(out, "      throws: [{}]", throws.join(", "));
     }
-    if f.may_throw {
+    if f.may_throw() {
         out.push_str("      may_throw: true\n");
     }
     if f.uses_arena {

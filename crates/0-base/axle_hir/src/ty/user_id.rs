@@ -1,9 +1,9 @@
 //! Which user type a value is, read through its wrappers.
 //!
-//! Two questions, apart from [`HirType::peel_class_id`]: that one answers a
+//! Three questions, apart from [`HirType::peel_class_id`]: that one answers a
 //! trait object with its trait, which names a contract and not the type of the
-//! value behind it. Both matches are exhaustive, so a new `HirType` variant
-//! has to be placed in each.
+//! value behind it. Every match is exhaustive, so a new `HirType` variant has
+//! to be placed in each.
 
 use super::HirType;
 use crate::TypeId;
@@ -85,6 +85,45 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::Ptr(_)
             | HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// Whether a field receiver of this type is a class object — the object
+    /// itself or an owning, shared, borrowed or arena pointer to it. A raw
+    /// pointer is not: it carries no claim about the bytes behind it, so a
+    /// store through it may address anything.
+    pub fn names_class_object(&self) -> bool {
+        match self {
+            HirType::User(_) | HirType::TraitObject { .. } => true,
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => matches!(**inner, HirType::User(_)),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::HeapWeak(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
         }
     }
 }

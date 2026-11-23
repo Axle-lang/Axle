@@ -43,5 +43,7 @@ mod count;
 mod dec;
 mod inc;
 
-pub(in crate::hir_codegen) use dec::{emit_dec_is_last, emit_refcount_dec_with_drop, refcount_dec};
+pub(in crate::hir_codegen) use dec::{
+    emit_dec_is_last, emit_refcount_dec_with_drop, emit_unconstructed_block_release, refcount_dec,
+};
 pub(in crate::hir_codegen) use inc::{emit_refcount_inc_ptr, refcount_inc};

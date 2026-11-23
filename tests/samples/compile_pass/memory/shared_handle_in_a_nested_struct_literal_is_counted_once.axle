@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// A shared handle stored in a struct literal nested inside another: the outer
+// teardown releases the inner field, so the inner literal takes its own count.
+// Without it the first call's teardown frees the box the caller still reads.
+class Box { pub v : i32; constructor(v : i32) { self.v = v; } drop() { self.v = 0; } }
+struct Inner { b : Shared<Box>; }
+struct Outer { i : Inner; k : i32; }
+
+fn make(s : Shared<Box>) : i32 {
+    let o : Outer = Outer { i: Inner { b: s }, k: 1 };
+    return o.i.b.v + o.k;
+}
+
+fn main() : i32 {
+    let s : Shared<Box> = share new Box(7);
+    let a : i32 = make(s);
+    let b : i32 = make(s);
+    return a + b + s.v - 23;
+}

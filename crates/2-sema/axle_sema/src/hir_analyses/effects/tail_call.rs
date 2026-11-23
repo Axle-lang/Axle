@@ -1,7 +1,8 @@
-//! Tail-call analysis — collects every `Call` expression that occurs
-//! directly as the payload of a `Return` statement AND whose arguments
-//! are all by-value scalars, so codegen can stamp the LLVM `tail`
-//! qualifier on its call site.
+//! Tail-call analysis — stamps `effect.tail_position` on every `Call`:
+//! `Tail` when it occurs directly as the payload of a `Return` statement AND
+//! its arguments are all by-value scalars, so codegen can put the LLVM `tail`
+//! qualifier on its call site, and `No` everywhere else. The sole writer of
+//! the stamp.
 //!
 //! The detector is intentionally conservative:
 //!
@@ -24,58 +25,77 @@
 //! requires matching ABIs and stack-frame discipline the frontend
 //! does not verify, so it is the TCE rewriter's responsibility.
 
-use std::collections::HashSet;
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::{
+    HirBlock, HirCallExpr, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    TailPosition,
+};
 
-use axle_hir::{HirBlock, HirCallExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind};
-
-/// Walk every function and publish `program.tail_call_sites`. The publish
-/// replaces the set, so a repeated run cannot accumulate stale ids.
+/// Stamp `effect.tail_position` on every call: `Tail` for a recognised site,
+/// `No` for every other. Stamped both ways, so a rerun after the
+/// analyses-phase rewrites clears a `Tail` from a call whose shape the rewrite changed.
+///
+/// The fact lives on the call it describes. A table keyed by node id would
+/// lose every call a rewrite re-minted, which is what made the second run
+/// necessary in the first place.
 pub(crate) fn compute(program: &mut HirProgram) {
-    let mut sites: HashSet<HirNodeId> = HashSet::new();
-    for f in program.iter_user_functions() {
-        scan_block(&f.body, &mut sites);
+    for f in program.functions.iter_mut() {
+        ClearTails.visit_block(&mut f.body);
     }
-    program.set_tail_call_sites(sites);
-}
-
-/// Scan a block for `Return(Some(Call(_)))` and recurse into nested
-/// structured control flow. Doesn't differentiate "this block is at
-/// the function tail"; any return-of-call is still a tail call from
-/// LLVM's point of view because `ret <call>` is the next instruction.
-fn scan_block(block: &HirBlock, out: &mut HashSet<HirNodeId>) {
-    for stmt in &block.stmts {
-        scan_stmt(stmt, out);
+    for f in program.iter_user_functions_mut() {
+        mark_block(&mut f.body);
     }
 }
 
-fn scan_stmt(stmt: &HirStmt, out: &mut HashSet<HirNodeId>) {
-    match &stmt.kind {
+/// Resets every call's tail stamp to `No`.
+struct ClearTails;
+
+impl HirVisitMut for ClearTails {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::Call(call) = &mut expr.kind {
+            call.effect.set_tail_position(TailPosition::No);
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+}
+
+/// Mark the tail calls of a block and recurse into nested structured
+/// control flow. Doesn't differentiate "this block is at the function tail";
+/// any return-of-call is still a tail call from LLVM's point of view because
+/// `ret <call>` is the next instruction.
+fn mark_block(block: &mut HirBlock) {
+    for stmt in &mut block.stmts {
+        mark_stmt(stmt);
+    }
+}
+
+fn mark_stmt(stmt: &mut HirStmt) {
+    match &mut stmt.kind {
         HirStmtKind::Return(Some(expr)) => {
-            if let HirExprKind::Call(call) = &expr.kind {
+            if let HirExprKind::Call(call) = &mut expr.kind {
                 if args_are_by_value_scalar(call) {
-                    out.insert(expr.id);
+                    call.effect.set_tail_position(TailPosition::Tail);
                 }
             }
         }
         HirStmtKind::If(stmt) => {
-            scan_block(&stmt.then_block, out);
-            if let Some(else_block) = stmt.else_block() {
-                scan_block(else_block, out);
-            }
-            if let Some(else_if) = stmt.else_if() {
-                scan_stmt(else_if, out);
+            mark_block(&mut stmt.then_block);
+            match &mut stmt.else_arm {
+                Some(HirElse::Block(else_block)) => mark_block(else_block),
+                Some(HirElse::ElseIf(else_if)) => mark_stmt(else_if),
+                None => {}
             }
         }
-        HirStmtKind::While(stmt) => scan_block(&stmt.body, out),
-        HirStmtKind::DoWhile(stmt) => scan_block(&stmt.body, out),
-        HirStmtKind::ForOf(stmt) => scan_block(&stmt.body, out),
+        HirStmtKind::While(stmt) => mark_block(&mut stmt.body),
+        HirStmtKind::DoWhile(stmt) => mark_block(&mut stmt.body),
+        HirStmtKind::ForOf(stmt) => mark_block(&mut stmt.body),
         HirStmtKind::TryCatch(stmt) => {
-            scan_block(&stmt.try_block, out);
-            for c in &stmt.catches {
-                scan_block(&c.body, out);
+            mark_block(&mut stmt.try_block);
+            for c in &mut stmt.catches {
+                mark_block(&mut c.body);
             }
-            if let Some(fb) = &stmt.finally_block {
-                scan_block(fb, out);
+            if let Some(fb) = &mut stmt.finally_block {
+                mark_block(fb);
             }
         }
         // The remaining statement kinds are not descended into: a `return f()`
@@ -125,7 +145,10 @@ fn args_are_by_value_scalar(call: &HirCallExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_diagnostics::Span;
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirDoWhileStmt, HirElse,
         HirExpr, HirExprKind, HirForLoopStmt, HirFunction, HirIfStmt, HirNodeId, HirProgram,
@@ -157,6 +180,30 @@ mod tests {
         )
     }
 
+    /// The ids of every call `compute` stamped `Tail`.
+    fn tail_ids(p: &HirProgram) -> HashSet<HirNodeId> {
+        struct Tails {
+            ids: HashSet<HirNodeId>,
+        }
+        impl HirVisit for Tails {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Call(c) = &e.kind {
+                    if c.effect.tail_position == TailPosition::Tail {
+                        self.ids.insert(e.id);
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut tails = Tails {
+            ids: HashSet::new(),
+        };
+        for f in &p.functions {
+            HirVisit::visit_block(&mut tails, &f.body);
+        }
+        tails.ids
+    }
+
     fn fn_with_body(stmts: Vec<HirStmt>) -> HirFunction {
         HirFunction {
             name: "f".into(),
@@ -175,7 +222,7 @@ mod tests {
             Span::dummy(),
         )]));
         compute(&mut p);
-        assert!(p.tail_call_sites.contains(&HirNodeId::new(42)));
+        assert!(tail_ids(&p).contains(&HirNodeId::new(42)));
     }
 
     #[test]
@@ -186,7 +233,7 @@ mod tests {
             Span::dummy(),
         )]));
         compute(&mut p);
-        assert!(p.tail_call_sites.is_empty());
+        assert!(tail_ids(&p).is_empty());
     }
 
     #[test]
@@ -197,7 +244,7 @@ mod tests {
             Span::dummy(),
         )]));
         compute(&mut p);
-        assert!(p.tail_call_sites.is_empty());
+        assert!(tail_ids(&p).is_empty());
     }
 
     #[test]
@@ -209,7 +256,7 @@ mod tests {
         )]));
         compute(&mut p);
         compute(&mut p);
-        assert_eq!(p.tail_call_sites.len(), 1);
+        assert_eq!(tail_ids(&p).len(), 1);
     }
 
     fn typed(id: u32, ty: HirType) -> HirExpr {
@@ -263,7 +310,7 @@ mod tests {
     }
 
     fn is_tagged(p: &HirProgram, id: u32) -> bool {
-        p.tail_call_sites.contains(&HirNodeId::new(id))
+        tail_ids(p).contains(&HirNodeId::new(id))
     }
 
     #[test]
@@ -554,5 +601,45 @@ mod tests {
         p.push_function(fn_with_body(vec![outer]));
         compute(&mut p);
         assert!(is_tagged(&p, 42));
+    }
+
+    /// Over the real pipeline, a `return f(x)` with scalar arguments is
+    /// stamped `Tail` on the call itself, and a call used in an expression is
+    /// not: the stamp survives the rewrites that re-mint node ids, since it
+    /// travels with the call.
+    #[test]
+    fn test_compute_pipeline_stamps_the_returned_calls() {
+        let src = "@inline(never)
+fn leaf(n : i64) : i64 { return n + 1; }
+@inline(never)
+fn middle(n : i64) : i64 {
+    if (n > 3) {
+        return leaf(n);
+    }
+    return leaf(n * 2) + 1;
+}
+fn main() : i32 { return middle(4) as i32; }
+";
+        let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+        let middle = program
+            .functions
+            .iter()
+            .find(|f| f.name == "middle")
+            .expect("the fixture declares `middle`");
+        let mut tails = Vec::new();
+        struct Calls<'a> {
+            stamps: &'a mut Vec<TailPosition>,
+        }
+        impl HirVisit for Calls<'_> {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Call(c) = &e.kind {
+                    self.stamps.push(c.effect.tail_position);
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        HirVisit::visit_block(&mut Calls { stamps: &mut tails }, &middle.body);
+        assert!(tails.contains(&TailPosition::Tail), "{tails:?}");
+        assert!(tails.contains(&TailPosition::No), "{tails:?}");
     }
 }

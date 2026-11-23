@@ -51,7 +51,7 @@ use axle_hir::{
 };
 
 use axle_sema_kernel::graph::build::{
-    BuiltCfg, Frontier, Jump, LoopPlan, Shape, StructuredBuilder,
+    BuiltCfg, ExitRecording, Frontier, Jump, LoopPlan, Shape, StructuredBuilder,
 };
 
 /// What one graph node stands for in the source.
@@ -119,8 +119,12 @@ impl<D: Descend> Descent<'_, D> {
             return None;
         }
         let mut builder = self.builder;
-        builder.record_exits(&tail);
-        Some(builder.finish())
+        // A tail the builder refuses names a node it never minted: the walk
+        // went wrong, and a graph missing an exit proves nothing.
+        match builder.record_exits(&tail) {
+            ExitRecording::Recorded => Some(builder.finish()),
+            ExitRecording::Refused => None,
+        }
     }
 
     fn bail(&mut self) -> Frontier {

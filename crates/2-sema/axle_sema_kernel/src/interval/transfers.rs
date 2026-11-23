@@ -144,8 +144,22 @@ impl Interval {
         }
     }
 
+    /// The smaller of two values, one from each interval: `[min(a, c), min(b, d)]`.
+    /// `min` is monotone in both arguments, so the endpoints alone decide it, and
+    /// an infinite endpoint needs no case — `min(x, +inf)` is `x`, `min(x, -inf)`
+    /// is `-inf`. ⊥ in either operand yields ⊥: no pair exists to take a minimum of.
+    pub fn min_with(self, other: Interval) -> Interval {
+        self.pointwise(other, i128::min, i128::min)
+    }
+
+    /// The larger of two values, one from each interval: `[max(a, c), max(b, d)]`.
+    /// The [`Interval::min_with`] mirror.
+    pub fn max_with(self, other: Interval) -> Interval {
+        self.pointwise(other, i128::max, i128::max)
+    }
+
     /// `self % c` for a **constant non-zero** `c`. When the dividend is proven
-    /// non-negative the result is `[0, |c|-1]`; otherwise the signed remainder
+    /// non-negative the result is `[0, min(hi, |c|-1)]`; otherwise the signed remainder
     /// spans `[-(|c|-1), |c|-1]`. `c == 0` yields ⊤ (the caller keeps the guard).
     pub fn rem_const(self, c: i128) -> Interval {
         if self.is_empty() {
@@ -166,34 +180,47 @@ impl Interval {
             };
         }
         let m = (c.abs()).saturating_sub(1);
-        if self.is_nonneg() {
-            Interval::range(0, m)
-        } else {
-            Interval::range(sat_neg(m), m)
+        match self {
+            // The remainder of a non-negative dividend never exceeds it.
+            Interval::Range { lo, hi } if lo >= 0 => Interval::range(0, hi.min(m)),
+            Interval::Range { .. } | Interval::Empty => Interval::range(sat_neg(m), m),
         }
     }
 
     /// `self % divisor` for an **arbitrary** divisor interval. A constant
     /// non-zero divisor defers to the tighter [`Self::rem_const`]. Otherwise
-    /// the two's-complement signed remainder follows the dividend's sign and
-    /// never exceeds it in magnitude (`a >= 0 ⇒ a % b ∈ [0, a]`), so a
-    /// non-negative dividend yields `[0, hi]` regardless of the divisor's sign
-    /// or width; a possibly-negative dividend is ⊤ (the caller keeps the
-    /// guard). A zero divisor is UB the `div_guard` analysis handles
-    /// separately — the value bound here stays sound either way.
+    /// the two's-complement signed remainder follows the dividend's sign, never
+    /// exceeds it in magnitude (`a >= 0 ⇒ a % b ∈ [0, a]`) and is below the
+    /// largest divisor magnitude `M` (`|a % b| ≤ M − 1`): a non-negative
+    /// dividend yields `[0, min(hi, M − 1)]`, a possibly-negative one
+    /// `[−(M − 1), M − 1]` capped by its own magnitude. A divisor that is
+    /// exactly zero has no such `M`, so only the dividend's own bound is left.
+    /// A zero divisor is UB the `div_guard` analysis handles separately — the
+    /// value bound here stays sound either way.
     pub fn rem_by(self, divisor: Interval) -> Interval {
-        if self.is_empty() || divisor.is_empty() {
+        match (self, divisor) {
+            (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
+            (_, Interval::Range { lo, hi }) if lo == hi && lo != 0 => self.rem_const(lo),
+            (_, Interval::Range { lo, hi }) => self.remainder_below(max_remainder(lo, hi)),
+        }
+    }
+
+    /// The remainders of `self` when no remainder exceeds `below` in magnitude.
+    /// The sign follows the dividend, so a remainder is never past the
+    /// dividend's own end on either side.
+    fn remainder_below(self, below: i128) -> Interval {
+        let Interval::Range { lo, hi } = self else {
             return Interval::Empty;
-        }
-        if let Interval::Range { lo, hi } = divisor {
-            if lo == hi && lo != 0 {
-                return self.rem_const(lo);
-            }
-        }
-        match self {
-            Interval::Range { lo, hi } if lo >= 0 => Interval::nonneg_upto(hi),
-            _ => Interval::top(),
-        }
+        };
+        let ceiling = match hi > 0 {
+            true => hi.min(below),
+            false => 0,
+        };
+        let floor = match lo >= 0 {
+            true => 0,
+            false => lo.max(sat_neg(below)),
+        };
+        Interval::range(floor, ceiling)
     }
 
     /// `self / other` — truncated (toward-zero) integer division.

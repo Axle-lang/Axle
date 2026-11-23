@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A dynamic array field read into a local and indexed in place stays the
+// field's alone, so a method that replaces the buffer releases the old one.
+//
+// # What this locks
+//
+// `expand` reads `let data = self.data;` to index it in a loop. The local is a
+// view of the buffer the field owns: it is read only by index and by length,
+// and nothing it runs stores into the field. Taken for a second holder, it made
+// the field shared for the whole program, and every `reserve` that grew the
+// pool left the buffer it replaced behind.
+//
+// Every round must release what it allocates, and the sums must come out
+// exact.
+
+class Pool {
+    data : i64[];
+    used : i32 = 0;
+
+    constructor() {
+        self.data = new i64[4];
+    }
+
+    fn reserve(mut self, n : i32) : void {
+        if (self.used + n <= (self.data.length as i32)) {
+            return;
+        }
+        let mut cap : i32 = (self.data.length as i32) * 2;
+        while (cap < self.used + n) {
+            cap = cap * 2;
+        }
+        let mut bigger : i64[] = new i64[cap as i64];
+        for (i of 0..self.used) {
+            bigger[i] = self.data[i];
+        }
+        self.data = bigger;
+    }
+
+    pub fn push(mut self, v : i64) : void {
+        self.reserve(1);
+        self.data[self.used] = v;
+        self.used = self.used + 1;
+    }
+
+    pub fn expand(self) : i64 {
+        let data : i64[] = self.data;
+        let mut sum : i64 = 0;
+        for (i of 0..self.used) {
+            sum = sum + data[i];
+        }
+        return sum;
+    }
+}
+
+fn main() : i32 {
+    let mut got : i64 = 0;
+    for (round of 0..10) {
+        let mut pool : Pool = new Pool();
+        for (i of 0..100) {
+            pool.push(i as i64);
+        }
+        got = got + pool.expand();
+    }
+    // 0 + 1 + ... + 99 = 4950, ten times.
+    return (got - 49500) as i32;
+}

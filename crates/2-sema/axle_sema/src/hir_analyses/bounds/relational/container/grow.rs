@@ -36,9 +36,9 @@ use axle_hir::{
     TypeId,
 };
 
-use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
+use axle_sema_kernel::relational::{grown_edges, Dbc, DiffKey, MaxBound};
 
-use super::field_write::for_each_self_field_write;
+use super::field_write::{for_each_self_field_write, FieldOwner};
 use crate::hir_analyses::relational::domain::decompose::{is_self, self_field};
 use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
@@ -198,34 +198,20 @@ pub(crate) fn node_grow_keys(
 }
 
 /// The difference edges the capacity-doubling transfer proves at a grow node,
-/// read from the **pre-kill** state: for each grown field `cap` the state proves
-/// `cap >= 1`, every term `t <= cap` that the helper leaves unchanged becomes
-/// `t < cap'` — because the helper rebinds `cap' = cap * k` with `k >= 2`, so
-/// `cap' >= cap + 1` (given `cap >= 1`) and hence `t <= cap < cap'`. The caller
-/// applies these after the node's kills, so they describe the post-grow capacity.
+/// read from the **pre-kill** state: for each grown field the kernel's
+/// [`grown_edges`] turns every unchanged `t <= cap` into `t < cap'`, once the
+/// state proves `cap >= 1`. The caller applies them after the node's kills, so
+/// they describe the post-grow capacity.
 pub(crate) fn grow_edges(
     d: &Dbc,
     facts: &[GrowFact],
     all_keys: &[u32],
 ) -> Vec<(DiffKey, MaxBound)> {
-    let mut edges = Vec::new();
-    for fact in facts {
-        // `cap >= 1` in the pre-state:  `0 - cap <= -1`.
-        if query_diff(d, 0, fact.cap, limits::REL_MAX_HOPS) > -1 {
-            continue;
-        }
-        for &t in all_keys {
-            // `t <= cap` (`t - cap <= 0`) becomes `t < cap'` (`t - cap <= -1`) —
-            // unless the helper also rebinds `t`.
-            if t != fact.cap
-                && !fact.excluded.contains(&t)
-                && query_diff(d, t, fact.cap, limits::REL_MAX_HOPS) <= 0
-            {
-                edges.push((DiffKey::new(t, fact.cap), MaxBound { limit: -1 }));
-            }
-        }
-    }
-    edges
+    facts
+        .iter()
+        .filter_map(|fact| grown_edges(d, fact.cap, &fact.excluded, all_keys, limits::REL_MAX_HOPS))
+        .flatten()
+        .collect()
 }
 
 /// Every function that is a grow-helper: it rebinds some scalar field `F`
@@ -245,7 +231,11 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
         }
         // field -> (write count, the single param the value came from)
         let mut rebinds: HashMap<u32, (u32, Option<u32>)> = HashMap::new();
-        for_each_self_field_write(&f.body, recv, |w| {
+        let Some(class) = f.kind.class() else {
+            continue;
+        };
+        let owner = FieldOwner { program, class };
+        for_each_self_field_write(&f.body, recv, owner, |w| {
             let entry = rebinds.entry(w.field).or_insert((0, None));
             entry.0 += 1;
             // A clean `F' == arg` helper stores `self.F = <bare parameter>` on

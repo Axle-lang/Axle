@@ -25,7 +25,7 @@ use super::exit_value::ExitChain;
 use super::terminates;
 use super::walker::Walker;
 use crate::error::SemanticError;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
@@ -55,9 +55,19 @@ impl Walker<'_> {
 
     /// What a site raising `raised` owes, split by who runs it: the innermost
     /// `try` that receives it sets the floor.
+    ///
+    /// A raise runs only the entries whose paths include a raising edge: the
+    /// one place every unwind edge and `throw` reads its list from, so a release
+    /// owed at normal exits only cannot reach one.
     pub(super) fn raise_of(&self, raised: &Raised) -> Raise<CleanupEntry> {
-        let types = self.types;
-        self.exits.raising(|frame| frame.receives(raised, types))
+        let types = self.tables.types;
+        let mut raise = self.exits.raising(|frame| frame.receives(raised, types));
+        let runs_on_unwind = |entry: &CleanupEntry| entry.exit_paths().runs_on(ExitEdge::Raising);
+        raise.released.retain(runs_on_unwind);
+        for level in &mut raise.withheld {
+            level.retain(runs_on_unwind);
+        }
+        raise
     }
 
     /// Emit `entries` in the order given, until one leaves the function.
@@ -65,9 +75,10 @@ impl Walker<'_> {
         &mut self,
         out: &mut Vec<HirStmt>,
         entries: Vec<CleanupEntry>,
+        edge: ExitEdge,
         span: Span,
     ) {
-        for entry in self.batch(entries) {
+        for entry in self.batch(entries, edge) {
             if self.push_entry(out, entry, span) {
                 return;
             }
@@ -88,8 +99,14 @@ impl Walker<'_> {
         span: Span,
     ) -> bool {
         match entry {
-            CleanupEntry::Release(local) => {
+            CleanupEntry::Release(local)
+            | CleanupEntry::ReleaseAfterTasks(local)
+            | CleanupEntry::ReleaseOnRaise(local) => {
                 let dec = self.mk_dec_stmt(local, span);
+                // The one door every exit, jump and unwind edge emits a release
+                // through, so a name handed on some paths reads its flag at all of
+                // them.
+                let dec = self.guarded_by_drop_flag(local, dec, span);
                 out.push(dec);
                 false
             }
@@ -103,6 +120,16 @@ impl Walker<'_> {
                 let exits = terminates::stmt_exits(&body);
                 out.push(body);
                 exits
+            }
+            CleanupEntry::ReleaseWrittenField(mut release) => {
+                // One template, one copy per unwind edge: each copy takes
+                // fresh node ids so a fact keyed by `HirNodeId` names one
+                // statement.
+                for stmt in &mut release {
+                    build::refresh_stmt_ids(stmt, self.ids);
+                }
+                out.extend(release);
+                false
             }
         }
     }
@@ -122,7 +149,7 @@ impl Walker<'_> {
 
     /// What a `return` runs: every open frame, sparing the bindings of `skip`.
     pub(super) fn return_chain(&self, skip: &HashSet<LocalId>) -> ExitChain {
-        ExitChain::sparing(self.exits.leaving_body(), skip)
+        ExitChain::sparing(self.exits.leaving_body(), skip, ExitEdge::Normal)
     }
 
     /// The scope-exit cleanups active at a site raising `raised`, down to the
@@ -204,7 +231,7 @@ impl Walker<'_> {
         span: Span,
     ) -> Vec<HirStmt> {
         let mut out = Vec::new();
-        self.emit_entries(&mut out, entries, span);
+        self.emit_entries(&mut out, entries, ExitEdge::Raising, span);
         out
     }
 
@@ -213,8 +240,8 @@ impl Walker<'_> {
     /// nothing.
     pub(super) fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
         target
-            .and_then(|t| self.exit_retention.facts.resolve(&t))
-            .and_then(|fid| self.declared_throws.get(fid as usize))
+            .and_then(|t| self.tables.exit_retention.facts.resolve(&t))
+            .and_then(|fid| self.tables.declared_throws.get(fid as usize))
             .cloned()
             .unwrap_or(Raised::Unknown)
     }
@@ -247,7 +274,7 @@ impl Walker<'_> {
         let Ok(entries) = self.exits.leaving_loop() else {
             return;
         };
-        self.emit_entries(out, entries, span);
+        self.emit_entries(out, entries, ExitEdge::Normal, span);
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the
@@ -308,13 +335,16 @@ impl Walker<'_> {
     /// the returned call. Such a binding is freeable, but only once the
     /// value is evaluated, so its presence drives the return-value hoist.
     ///
-    /// A net-zero alias counts as a read of the binding it stands for.
+    /// A net-zero alias counts as a read of the binding it stands for, and so
+    /// does a borrow alias of the owner it points into: the read set closes
+    /// over the same relation `escaping` was closed over, so a scratch reached
+    /// through `bufferPtr(store)` is seen here as it is spared there.
     pub(super) fn reads_freeable_owning_binding(
         &self,
         expr: &HirExpr,
         escaping: &HashSet<LocalId>,
     ) -> bool {
-        let read = self.reads_through(expr);
+        let read = self.held_with(self.reads_through(expr));
         self.exits
             .entries()
             .filter_map(CleanupEntry::released_local)
@@ -336,12 +366,17 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init.kind else {
             return false;
         };
+        self.callee_returns().hands_over(&call.target)
+    }
+
+    /// What the callees of the program hand their callers, over the tables this
+    /// walk holds.
+    pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'_> {
         CalleeReturns {
-            facts: self.exit_retention.facts,
-            proven: self.returns_owned_fresh,
-            dispatch: self.trait_dispatch,
+            facts: self.tables.exit_retention.facts,
+            proven: self.tables.returns_owned_fresh,
+            dispatch: self.tables.trait_dispatch,
         }
-        .hands_over(&call.target)
     }
 
     /// `true` when `init` is a `Call` to a function that provably returns a
@@ -366,8 +401,8 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init?.kind else {
             return None;
         };
-        let fid = self.exit_retention.facts.resolve(&call.target)?;
-        self.returns_owned_closure.get(fid as usize)?.clone()
+        let fid = self.tables.exit_retention.facts.resolve(&call.target)?;
+        self.tables.returns_owned_closure.get(fid as usize)?.clone()
     }
 }
 

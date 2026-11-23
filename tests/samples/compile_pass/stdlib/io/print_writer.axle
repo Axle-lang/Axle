@@ -31,13 +31,13 @@ fn main() : i32 ! IOException, FileNotFoundException {
     pw.println("line two");
     pw.close();
 
-    let f : File = new File(path);
-    if (!f.exists()) { return 1; }
-    if (!readBack(path).equals("line one\nline two\n")) {
-        return 2;
+    try (f : File = new File(path)) {
+        if (!f.exists()) { return 1; }
+        if (!readBack(path).equals("line one\nline two\n")) {
+            return 2;
+        }
+        f.delete();
+        if (f.exists()) { return 3; }
     }
-    f.delete();
-    if (f.exists()) { return 3; }
-    f.close();
     return 0;
 }

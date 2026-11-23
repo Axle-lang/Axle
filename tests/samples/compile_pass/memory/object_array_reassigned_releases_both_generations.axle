@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A local array of objects re-bound to a second fresh array: every value the
+// name holds is a buffer whose objects it alone holds, so the displaced one is
+// released with its objects at the store and the last one at scope exit.
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+@inline(never)
+fn mk(base : i32) : Node[] {
+    let mut x : Node[] = new Node[2];
+    x[0] = new Node(base);
+    x[1] = new Node(base + 1);
+    return x;
+}
+
+fn main() : i32 {
+    let mut a : Node[] = mk(1);
+    let mut i : i32 = 0;
+    while (i < 50) {
+        a = mk(i);
+        i = i + 1;
+    }
+    a = mk(5);
+    return a[0].n + a[1].n - 11;
+}

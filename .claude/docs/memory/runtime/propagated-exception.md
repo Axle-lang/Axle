@@ -30,6 +30,74 @@ Related: [`destructors.md`](destructors.md) (index), [`unwind-floor.md`](unwind-
 The edge rides the node, so it survives a clone that a node-id-keyed table would not.
 The `Thread::create` door raises nothing, so its edge is never taken.
 
+## The block a raising constructor abandons
+
+A heap or shared allocation takes its block **before** the constructor runs, so when
+the constructor raises no local names the block and no stamped release can reach it.
+The `HeapAlloc` site (and a bare `Foo(args)` construction, which always heap-allocates)
+frees it on the constructor's unwind arm, before the replayed locals, with the same
+`free` the scope exit of a raw heap block uses; a `SharedAlloc` site returns its
+refcounted block through the release a last strong drop calls, without a destructor or
+a count change. Both go through one door, `AbandonedBlock::release`
+(`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`), whose owner is the allocation's tier. The arm is private to
+the site: the address is a value of that site, so it is never shared with a twin of
+the same cleanup set.
+
+The constructor's **arguments** open no such window: the allocation evaluates them
+before it obtains the block, so an argument that raises finds nothing to release. A
+nested `new A(new B())` takes `B`'s block before `A`'s.
+
+A constructor that declares what it throws is spliced into its `let` site by
+`ctor_inline` only when the container does not escape. A spliced body has no
+constructor call, hence no edge on which the allocation could release the block;
+the container is a named local instead, whose scope release and unwind replay free
+what the stores wrote, and its block is zeroed because a constructor that can raise
+never proves it writes every field (`hir_analyses::ctor_init`). A container that
+escapes has no scope release, so it keeps the call and the edge the call owns.
+
+The release is conditional on a proof that nothing else names the block. A constructor
+that stored `self` in a field, a collection or a global, captured it, launched it, or
+passed it to a call that may keep it would leave a reference to freed memory.
+`hir_passes::memory::retention` stamps `HirFunction::receiver_retention` on every
+constructor it can read: `Contained` when the shared capture walk
+(`axle_hir_facts::ownership::param::capture`) never sees the receiver leave the
+body, `Kept { at }` otherwise. The walk (`ReceiverWalk`) clears exactly one position
+the `nocapture` stamp refuses, `super(…)`, and only into a base constructor that is
+itself contained; the ownership kernel's `RetentionTable` solves that greatest
+fixpoint over the base chain. `drop_insertion` asks the kernel's `decide_unwind`, with
+that retention and the field plan's sole-held fields, who releases the abandoned block and
+stamps `HirFunction::unwind_owner`: `Allocation { fields }` for a contained receiver, a
+declared `Leaked` otherwise, which keeps the conservative behaviour: the block leaks on the
+throwing path. Codegen transcribes the owner and picks the release the tier needs; the fields
+are released by the constructor itself, on its own raising paths
+([`unwind.md`](../../sema/transforms/drop-insertion/unwind.md#fields-a-raising-constructor-wrote)).
+
+The stamp is taken before `factory_inline` and `ctor_inline` rewrite any
+constructor body, and the escape analysis reads the same stamp: a constructor
+that parks `self` has its own allocation escaped, so it is neither stack-promoted nor
+arena-promoted (the arena rewinds at the allocating frame's exit, the holder outlives it). Two
+readers of one proof is the point: a block escape keeps in a frame slot is a block the
+holder's teardown would hand to `free`.
+
+| Case | On the constructor's unwind edge |
+|---|---|
+| the block of a constructor proven to keep no copy of `self` | freed once; the object is not built, so no destructor runs |
+| the block of a constructor that parks `self`, or whose callee or base may keep it | left alone: a leak, never a dangling reference |
+| a field the constructor wrote before it raised | released by the constructor, at the raises its store dominates: a store that is a statement of the body files the release of the field's current value on the raising exits, so the block is freed by the allocation and the field by the constructor, and the author's `drop()` never runs. A store in a branch, a loop or a `try` leaks |
+| storage inside a parent object (an inlined field) | untouched: the parent's teardown frees it |
+| the payload of a `share new` whose constructor is proven contained | returned through the refcounted release once; no destructor runs and no count moves |
+| a stack slot, an arena bump | untouched: the frame or the arena rewind owns it |
+
+The tier is the node's own kind and the containment is the stamped set, so codegen
+reads both and derives nothing. Guards:
+`tests/samples/compile_pass/exceptions/heap_object_whose_constructor_raises_is_freed.axle`,
+`share_new_with_a_raising_constructor_releases_the_block.axle`,
+`new_with_a_raising_argument_releases_the_block.axle`,
+`inlined_raising_constructor_releases_the_block.axle` and
+`throw_raising_value_releases_once.axle`, all held to balanced allocation counts,
+and `heap_object_whose_constructor_parks_self_then_raises.axle` for the case that must
+not free.
+
 Guards: the invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp` in
 `crates/2-sema/axle_sema/tests/invariants.rs`; the samples
 `tests/samples/compile_pass/memory/owned_locals_freed_on_ctor_throw.axle` and
@@ -109,6 +177,18 @@ The integration test `test_a_finally_releases_what_the_try_was_entered_with_afte
 in `crates/6-tools/axle_cli/tests/integration/unwind_floor_reach.rs` makes the order
 visible: the buffer is a huge (mmap) one, so a release that ran before the `finally`
 faults rather than reading freed storage.
+
+## A handler's message kept in a nullable
+
+An exception's `message` is a view of a buffer the exception frees with itself, so a
+handler that stores it into a name declared outside the `try` stores a copy
+(`string_acquire`). When that name is a `string | null`, the copy has an owner: the
+local is a string accumulator, so each store releases the value it displaces and
+every exit of the declaring scope, the early `return` and the end of the iteration
+included, releases the last. The release is null-safe, so a path on which no handler
+stored anything frees nothing. A nullable that is also read through `??`, `?.` or `!`
+is left alone, since those reads yield a view of the buffer. Guard:
+`tests/samples/compile_pass/exceptions/caught_message_kept_in_a_nullable_local_is_released.axle`.
 
 ## Async bodies
 

@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A name handed to an `own` parameter and then given the callee's fresh result
+// owns that result: the callee released the value that left, and the scope exit
+// releases the one that replaced it, once, on straight-line code, in a loop and
+// in a branch that holds both the move and the store.
+fn widen(own buf : i8[], used : i64, want : i64) : i8[] {
+    let mut next : i8[] = new i8[want];
+    let mut i : i64 = 0;
+    while (i < used) {
+        next[i] = buf[i];
+        i = i + 1;
+    }
+    drop buf;
+    return next;
+}
+
+fn widened_once(n : i64) : i64 {
+    let mut b : i8[] = new i8[n];
+    b[0] = 3 as i8;
+    b = widen(b, 1, n * 2);
+    return b[0] as i64;
+}
+
+fn widened_in_a_loop(n : i64) : i64 {
+    let mut b : i8[] = new i8[n];
+    b[0] = 5 as i8;
+    let mut round : i64 = 0;
+    while (round < 3) {
+        b = widen(b, 1, n + round * n);
+        round = round + 1;
+    }
+    return b[0] as i64;
+}
+
+fn widened_in_a_branch(n : i64) : i64 {
+    let mut b : i8[] = new i8[n];
+    b[0] = 7 as i8;
+    if (n > 0) {
+        b = widen(b, 1, n * 2);
+    }
+    return b[0] as i64;
+}
+
+fn main() : i32 {
+    return (widened_once(8) + widened_in_a_loop(8) + widened_in_a_branch(8)) as i32 - 15;
+}
