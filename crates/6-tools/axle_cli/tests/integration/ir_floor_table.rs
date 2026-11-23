@@ -68,6 +68,8 @@ pub(super) struct Budget {
     /// File stem under `tests/bench/`.
     pub bench: &'static str,
     pub o1: Level,
+    /// Read by the O2 floor test, which runs on a Windows host only.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub o2: Level,
 }
 
