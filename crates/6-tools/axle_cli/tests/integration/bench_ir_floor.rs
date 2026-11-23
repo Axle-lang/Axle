@@ -149,6 +149,9 @@ fn test_bench_ir_o1_stays_at_the_floor() {
     );
 }
 
+/// Windows only: at O2 the inliner reaches the runtime bitcode, compiled for
+/// the build host, so a Linux host's O2 figures are not this table's.
+#[cfg(windows)]
 #[test]
 fn test_bench_ir_o2_stays_at_the_floor() {
     let problems = held_to_floor(&LevelView {

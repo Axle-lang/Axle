@@ -3170,3 +3170,18 @@ cargo doc --no-deps --document-private-items` une ligne de la définition de don
 **Garde** : la ligne CI, vue rouge sur un lien cassé exprès.
 
 **Taille** : M.
+
+### §857 — Le plancher d'IR des benchmarks en O2 n'est tenu que sous Windows 🟡
+
+`bench_ir_floor::test_bench_ir_o2_stays_at_the_floor` ne tourne que sur un hôte Windows
+(`#[cfg(windows)]`). Même feuilles natives hors ligne (`NativeLeaves::OutOfLine`), le module O2
+d'un hôte Linux diffère de la table : l'inliner y atteint le bitcode du runtime
+(`RUNTIME_BITCODE`), compilé pour la machine qui a construit le compilateur. Le plancher O1 et le
+test des pièges O1/O2 tournent partout.
+
+**Piste** : mesurer sans les blobs compilés sur l'hôte, ou tenir une table par hôte, mesurée sur
+chacun, puis rendre le test à tous les hôtes.
+
+**Garde** : le test O2 sans son `#[cfg(windows)]`, vert sur la CI Linux et sous Windows.
+
+**Taille** : S.
