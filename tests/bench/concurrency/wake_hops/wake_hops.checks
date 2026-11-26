@@ -40,9 +40,9 @@
     Elided by BoundsDom (DominatingGuard)
 [loop 1] sortInPlace wake_hops.axle:73 read a[i]
     Elided by LoopBoundsHoist (HoistedPrecheck)
-[loop 1] measure wake_hops.axle:89 store threads[i] = Thread::run(crewLoop, c)
+[loop 1] measure wake_hops.axle:89 store threads[i] = Thread::run(crewLoop, mut c)
     Elided by Range (StaticRangeBelowLength)
-[loop 1] measure wake_hops.axle:91 store tasks[i] = spawn crewLoop(c)
+[loop 1] measure wake_hops.axle:91 store tasks[i] = spawn crewLoop(mut c)
     Elided by Range (StaticRangeBelowLength)
 [loop 1] measure wake_hops.axle:114 read c.done[0]
     Elided by Range (StaticRangeBelowLength)

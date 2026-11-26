@@ -40,7 +40,7 @@ fn give(own xs : i64[]) : i64 { return xs[0]; }",
 fn f(n : i64) : i64 {
     var b : i64[] = new i64[n];
     b[0] = n;
-    return give(b);
+    return give(own b);
 }",
         check: "if (f(n) != n) { return 1; }",
         placement: Placement::Allocator,

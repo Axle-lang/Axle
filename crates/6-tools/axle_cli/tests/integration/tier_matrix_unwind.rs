@@ -119,7 +119,7 @@ fn consume(own big : i64[], k : i64) : i64 ! Boom {
 fn risky(k : i64) : i64 ! Boom {
     var big : i64[] = new i64[300000];
     big[299999] = k;
-    return consume(big, k);
+    return consume(own big, k);
 }
 
 fn main() : i32 {

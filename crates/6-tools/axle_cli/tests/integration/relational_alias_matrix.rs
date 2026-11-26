@@ -140,7 +140,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -159,7 +159,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -179,7 +179,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -199,7 +199,7 @@ fn probe(mut h : Holder, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var h : Holder = new Holder(new Bag(4)); return probe(h, 2) as i32; }
+fn main() : i32 { var h : Holder = new Holder(new Bag(4)); return probe(mut h, 2) as i32; }
 ",
     );
 }
@@ -219,7 +219,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -239,7 +239,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -254,12 +254,12 @@ fn probe(mut b : Bag, i : i64) : i64 {
     var got : i64 = 0;
     var q : Bag = b;
     if (i >= 0 && i < b.size()) {
-        b.emptyOther(q);
+        b.emptyOther(mut q);
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -278,7 +278,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -297,7 +297,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -316,7 +316,7 @@ fn probe(mut b : Bag, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { var b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -330,7 +330,7 @@ fn test_relational_invariant_broken_in_another_instance_keeps_the_masked_check()
     let r : Ring = new Ring();
     r.regrow(32);
     var h : RingHolder = new RingHolder(new Ring());
-    r.shrinkOther(h);
+    r.shrinkOther(mut h);
     return h.ring.probe(5) as i32;
 }
 ",

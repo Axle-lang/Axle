@@ -629,7 +629,8 @@ fn test_handover_own_param_launched_in_a_loop_stays_lent() {
 /// not, or the object is released twice.
 #[test]
 fn test_handover_own_param_to_an_own_target_stays_lent() {
-    let src = format!("{CELL}fn start(own c : Cell) : Future<i32> {{ return spawn take(own c); }}\n");
+    let src =
+        format!("{CELL}fn start(own c : Cell) : Future<i32> {{ return spawn take(own c); }}\n");
     let hir = tests::analyze_code(&src).expect("the fixture compiles");
     assert_eq!(only_handover(&hir), ArgHandover::Lent);
 }

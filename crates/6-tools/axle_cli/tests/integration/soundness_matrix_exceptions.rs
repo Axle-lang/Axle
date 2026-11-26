@@ -52,8 +52,8 @@ fn risky(mut log : Shared<Log>, c : bool) : i32 ! Boom {
 }
 fn scenario(mut log : Shared<Log>) : i32 {
     try {
-        let a : i32 = risky(log, false);
-        let b : i32 = risky(log, true);
+        let a : i32 = risky(mut log, false);
+        let b : i32 = risky(mut log, true);
         return a + b;
     } catch e : Boom { return -1; }
 }

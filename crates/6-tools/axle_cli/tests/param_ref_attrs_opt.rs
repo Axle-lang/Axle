@@ -123,7 +123,7 @@ fn test_write_through_array_param_survives_o2_o3() {
 fn fill(mut a : i32[]) { a[0] = 42; }
 fn main() : i32 {
     var a : i32[] = [1, 2, 3];
-    fill(a);
+    fill(mut a);
     if (a[0] != 42) { return 9; }
     return 0;
 }
@@ -154,8 +154,8 @@ class Box {
 fn incr(mut p : Box) { p.n = p.n + 1; }
 fn main() : i32 {
     var b : Box = new Box(10);
-    incr(b);
-    incr(b);
+    incr(mut b);
+    incr(mut b);
     if (b.n != 12) { return 8; }
     return 0;
 }
@@ -187,7 +187,7 @@ class Pt {
 fn init(mut p : Pt) { p.x = 7; p.y = 9; }
 fn main() : i32 {
     var p : Pt = new Pt(0, 0);
-    init(p);
+    init(mut p);
     if (p.x + p.y != 16) { return 8; }
     return 0;
 }
@@ -349,10 +349,10 @@ fn bump(mut p : P) : void { p.x = p.x + 1; }
 fn reset(mut p : P) : void { p.x = 20; p.y = 30; }
 fn main() : i32 {
     var a = P { x : 1, y : 2 };
-    bump(a);
-    bump(a);
+    bump(mut a);
+    bump(mut a);
     if (a.x != 3 || a.y != 2) { return 3; }
-    reset(a);
+    reset(mut a);
     if (a.x != 20 || a.y != 30) { return 4; }
     return 0;
 }
@@ -378,7 +378,7 @@ struct P { x : i32; }
 fn bump(mut p : P) : void { p.x = p.x + 1; }
 fn main() : i32 {
     var a = P { x : 1 };
-    bump(a);
+    bump(mut a);
     return a.x;
 }
 ";

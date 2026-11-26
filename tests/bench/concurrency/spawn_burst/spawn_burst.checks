@@ -21,7 +21,7 @@
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k1 shift=None off=0 bound=Key(6) upper=false lower=false
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 12 } is not contained in [0, 9)
-[loop 2] measure spawn_burst.axle:96 store fs[k] = spawn job(r, k + 1)
+[loop 2] measure spawn_burst.axle:96 store fs[k] = spawn job(mut r, k + 1)
     length constant 8; index proven non-negative
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 170141183460469231731687303715884105727 } is not contained in [0, 8)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it

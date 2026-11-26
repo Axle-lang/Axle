@@ -371,7 +371,7 @@ fn main() : i32 {
     while (k < 20) {
         var a = new i64[4];
         a[0] = k;
-        if (take(a) != k) { return 1; }
+        if (take(own a) != k) { return 1; }
         k = k + 1;
     }
     return 0;
@@ -387,7 +387,7 @@ fn main() : i32 {
     var k : i64 = 0;
     while (k < 20) {
         var b = make(k);
-        if (take(b) != k) { return 1; }
+        if (take(own b) != k) { return 1; }
         k = k + 1;
     }
     return 0;
@@ -405,7 +405,7 @@ fn main() : i32 {
     while (k < 20) {
         var a = new i64[4];
         a[0] = k;
-        if (take(a) != k) { return 1; }
+        if (take(own a) != k) { return 1; }
         k = k + 1;
     }
     return 0;
@@ -421,7 +421,7 @@ fn main() : i32 {
     var k : i64 = 0;
     while (k < 20) {
         var b = make(k);
-        if (take(b) != k) { return 1; }
+        if (take(own b) != k) { return 1; }
         k = k + 1;
     }
     return 0;
@@ -506,7 +506,7 @@ class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf;
 fn sink(own xs : i64[]) : i64 { var b = xs; return b[0]; }
 fn by_hand(own xs : i64[]) : i64 { var c = xs; let v = c[0]; drop xs; return v; }
 fn handed_back(own xs : i64[]) : i64[] { var c = xs; if (c[0] < 0) { return c; } return xs; }
-fn forwarded(own xs : i64[]) : i64 { var c = xs; let v = c[0]; return sink(xs) + v - v; }
+fn forwarded(own xs : i64[]) : i64 { var c = xs; let v = c[0]; return sink(own xs) + v - v; }
 fn parked(own xs : i64[]) : i64 { var c = xs; let v = c[0]; let h = new Holder(xs); return h.buf[0] + v - v; }
 
 fn fresh(v : i64) : i64[] { var a = new i64[4]; a[0] = v; return a; }

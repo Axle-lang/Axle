@@ -366,7 +366,11 @@ struct Plain { pub x : i32; }
     /// slot.
     #[test]
     fn test_a_struct_copy_of_a_parameter_is_not_its_storage() {
-        assert!(!local_may_be_param("p : Plain", "var d = p; d.x = 1;", "d"));
+        assert!(!local_may_be_param(
+            "p : Plain",
+            "var d = copy p; d.x = 1;",
+            "d"
+        ));
     }
 
     #[test]

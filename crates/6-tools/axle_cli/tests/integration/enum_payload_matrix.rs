@@ -132,7 +132,7 @@ fn take(own n : Node) : void { }
 fn scenario(log : Shared<Log>) : void {
     var s : Slot = Slot::Full(new Node(1, log));
     match s {
-        Slot::Full(n) => { take(n); }
+        Slot::Full(n) => { take(own n); }
         Slot::Empty => { }
     }
     s = Slot::Full(new Node(2, log));

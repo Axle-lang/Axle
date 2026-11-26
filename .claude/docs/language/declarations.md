@@ -71,7 +71,10 @@ These modifiers span **three orthogonal channels** — keep them distinct:
    `var` that read a struct out of a place without `copy` and is then written
    in part is E0799. Both are one door,
    `hir_builder::expr::access_grp::value_write`, asked by the field and
-   element assignment, the `mut self` receiver and the `mut` grant.
+   element assignment, the `mut self` receiver and the `mut` grant. The
+   written place is followed to its local through fields, elements and tuple
+   elements of values (`HirExpr::local_holding_the_value`); a step through an
+   object, a `T[]` or a pointer is a handle and stops the walk.
 
 ### `async fn`
 
@@ -176,7 +179,8 @@ var (a, b) = pair();   // both names reassignable
   [`../sema/lowering/int-eval.md`](../sema/lowering/int-eval.md).
 - **Function parameters.** A parameter is never re-bound: `p = …` is
   **E0004** (`parameter_reassignment`), and the hint says to copy it into a
-  `var` of its own name. The one exception is a `mut` parameter held by value
+  `var` of its own name (`var left = copy p;` for a struct the body changes in
+  part, which is E0799 without `copy`). The one exception is a `mut` parameter held by value
   (a struct, a tuple, a `T[N]`): its name is the caller's value, so
   `p = Point { … }` writes the caller, as `p.x = …` does
   (`compile_pass/structs/mut_param_whole_value_store_writes_through.axle`). A

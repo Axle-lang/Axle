@@ -23,7 +23,7 @@ use std::mem;
 
 use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirExpr, HirProgram, HirType, HirTypeDef};
+use axle_hir::{HirExpr, HirProgram, HirType};
 
 use super::contract::{self, DeclaredParameter};
 use super::lower::ValueGesture;
@@ -57,19 +57,12 @@ impl ArgumentGrant {
     }
 
     /// Whether a value of type `ty` has anything this right is a right over.
-    ///
-    /// `mut` is asked what a `mut` parameter is: the same answer as E0797, so a
-    /// type that cannot be declared `mut` cannot be granted. `own` is asked of
-    /// what is handed over by a handle: an object, an array, a `Shared<T>`, a
-    /// `dyn Trait`. A struct is not one of them: its `own` is a gesture with a
-    /// transfer of its own, and a plain-data struct is copied by the call.
+    /// `mut` is asked what a `mut` parameter is asked (E0797), so a type that
+    /// cannot be declared `mut` cannot be granted it either.
     pub(crate) fn applies_to(self, program: &HirProgram, ty: &HirType) -> bool {
         match self {
-            ArgumentGrant::Mutable => {
-                let enum_value = matches!(ty, HirType::User(id) if program.is_enum(*id));
-                !(ty.holds_no_pointer() || ty.is_string() || enum_value)
-            }
-            ArgumentGrant::Owned => carries_a_handle(program, ty),
+            ArgumentGrant::Mutable => program.has_something_to_write(ty),
+            ArgumentGrant::Owned => program.hands_over_by_handle(ty),
         }
     }
 
@@ -94,7 +87,7 @@ impl ArgumentGrant {
         }
         if !self.applies_to(&ctx.program, &value.ty) {
             let found = ctx.pretty_type(&value.ty);
-            ctx.err(SemanticError::value_gesture_on_non_struct(
+            ctx.err(SemanticError::gesture_has_nothing_to_act_on(
                 self.keyword(),
                 &found,
                 span,
@@ -116,54 +109,6 @@ impl ArgumentGrant {
         }
         ctx.value_gestures.grants.note(value.span, self);
         value
-    }
-}
-
-/// Whether a value of type `ty` is handed over by a handle that `own` names.
-fn carries_a_handle(program: &HirProgram, ty: &HirType) -> bool {
-    match ty {
-        HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::Ptr(_)
-        | HirType::ArenaRef(..)
-        | HirType::Borrow(_)
-        | HirType::Function(_)
-        | HirType::Future(_)
-        | HirType::TypeParam(_)
-        | HirType::Error => false,
-        HirType::Nullable(inner) => carries_a_handle(program, inner),
-        HirType::Tuple(shape) => shape.elems.iter().any(|e| carries_a_handle(program, e)),
-        HirType::Array { elem, size } => match size {
-            ArraySize::Dynamic => true,
-            ArraySize::Static(_) => carries_a_handle(program, elem),
-        },
-        HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_)
-        | HirType::TraitObject { .. } => true,
-        HirType::User(id) => match program.is_inert_value_type(*id) {
-            true => false,
-            false => matches!(
-                program.resolved_def(*id),
-                Some(
-                    HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } | HirTypeDef::Trait { .. }
-                )
-            ),
-        },
     }
 }
 
@@ -212,7 +157,8 @@ impl DeclaredParameter {
         match (self.ownership, written) {
             (OwnershipKind::Borrowed, Written::Nothing)
             | (OwnershipKind::Mutable, Written::Grant(ArgumentGrant::Mutable))
-            | (OwnershipKind::Owned, Written::Grant(ArgumentGrant::Owned) | Written::Gesture(_)) => {}
+            | (OwnershipKind::Owned, Written::Grant(ArgumentGrant::Owned) | Written::Gesture(_)) => {
+            }
             (OwnershipKind::Mutable, Written::Nothing) => {
                 self.demand(ctx, ArgumentGrant::Mutable, arg, callee)
             }
@@ -309,11 +255,14 @@ impl Grants {
         }
     }
 
-    /// Record that the argument at `operand` sits in the argument list of a
-    /// call, whatever that call's callee is.
-    pub(crate) fn reach(&mut self, operand: Span) {
-        if let Some(written) = self.written.get_mut(&operand) {
-            written.reading = Reading::Reached;
+    /// Record that `args` are the argument list of a call, whatever that call's
+    /// callee is: a marker written over one of them is in an argument
+    /// position, and every other marker is written where nothing claims it.
+    pub(crate) fn reach_arguments(&mut self, args: &[HirExpr]) {
+        for arg in args {
+            if let Some(written) = self.written.get_mut(&arg.span) {
+                written.reading = Reading::Reached;
+            }
         }
     }
 

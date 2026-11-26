@@ -28,7 +28,7 @@ class Owner {
     user : Holder,
     constructor() {
         self.shared = share new Data();
-        self.user = new Holder(own self.shared);
+        self.user = new Holder(self.shared);
     }
 
     pub fn sum(self) : i32 {
@@ -38,8 +38,8 @@ class Owner {
 
 fn locals() : i32 {
     let d : Shared<Data> = share new Data();
-    let a : Holder = new Holder(own d);
-    let b : Holder = new Holder(own d);
+    let a : Holder = new Holder(d);
+    let b : Holder = new Holder(d);
     return a.get() + b.get() + d.v;
 }
 

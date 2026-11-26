@@ -234,10 +234,7 @@ fn test_read_struct_parameter_given_mut_is_refused_as_not_claimed() {
 
 #[test]
 fn test_mut_and_own_receivers_take_no_marker() {
-    let source = main_of(
-        CELL,
-        "var c = new Cell(1); c.bump(); return c.finish();",
-    );
+    let source = main_of(CELL, "var c = new Cell(1); c.bump(); return c.finish();");
     assert_eq!(codes_of(&source), Vec::new());
 }
 

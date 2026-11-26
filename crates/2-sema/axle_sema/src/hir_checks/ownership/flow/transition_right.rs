@@ -324,7 +324,7 @@ fn main() : i32 { let s : Shared<Node> = share new Node(1); return take(s) - 1; 
 
     const UNSHARE_OF_AN_OWN_PARAMETER: &str = r#"
 fn take(own s : Shared<Node>) : i32 { let o : Node | null = unshare s; return value_of(o); }
-fn main() : i32 { let s : Shared<Node> = share new Node(1); return take(own s) - 1; }
+fn main() : i32 { let s : Shared<Node> = share new Node(1); return take(s) - 1; }
 "#;
 
     const UNSHARE_OF_A_NARROWED_NULLABLE_PARAMETER: &str = r#"

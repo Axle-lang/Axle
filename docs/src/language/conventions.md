@@ -318,8 +318,8 @@ fn worker(mut c : Shared<Counter>) : i32 {
 fn main() : i32 ! InterruptedException {
     let c : Shared<Counter> = share new Counter();
 
-    let f1 : Future<i32> = spawn worker(c);
-    let f2 : Future<i32> = spawn worker(c);
+    let f1 : Future<i32> = spawn worker(mut c);
+    let f2 : Future<i32> = spawn worker(mut c);
 
     await f1;
     await f2;

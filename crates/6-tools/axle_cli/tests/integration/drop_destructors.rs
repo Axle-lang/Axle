@@ -488,7 +488,7 @@ class Owner {
     constructor(own n : Node, log : Shared<Log>) { self.inner = n; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-fn wrap(own n : Node, log : Shared<Log>) : Owner { return new Owner(n, log); }
+fn wrap(own n : Node, log : Shared<Log>) : Owner { return new Owner(own n, log); }
 fn scenario(log : Shared<Log>) : void { let o : Owner = wrap(new Node(1, log), log); }
 "#,
     );

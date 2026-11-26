@@ -261,7 +261,7 @@ to immutable variable", and the hint says to declare it `var`.
 
 What a `let` keeps depends on what the name designates:
 
-| The `let` names | Its fields, elements, a `mut self` call | `x = …` |
+| The `let` names | A field or element write, a `mut self` call, `f(mut x)` | `x = …` |
 |---|---|---|
 | a value: a struct, a tuple, a `T[N]` | ✗ **E0004** — the `let` keeps the whole value; declare it `var` | ✗ |
 | a handle: an object, a `T[]`, a `Shared<T>` | ✓ — the object changes, the name still designates it | ✗ |
@@ -316,7 +316,8 @@ A parameter is never reassigned either: it keeps the value the caller passed,
 and `p = …` is **E0004**. A `mut` parameter of a struct is the one exception —
 its name is the caller's value, so `p = Point { … }` writes the caller's
 struct, as `p.x = …` does. A body that needs to evolve the value copies it into a
-local of its own name — `var left = n;` — since a local cannot take a parameter's
+local of its own name — `var left = n;`, or `var left = copy p;` for a struct the
+body changes in part (**E0799** otherwise) — since a local cannot take a parameter's
 name either (**E0003**). What a callee may write *through* a
 parameter is the parameter's own marker, `mut`, described with the ownership
 keywords below: `mut` says nothing about the binding.
@@ -732,9 +733,10 @@ struct Point {
 
 fn main() : i32 {
     let a = Point { x: 1, y: 2 };    // literal initialisation
-    var b = a;                   // a full copy
-    b.x = 99;                        // … so `a.x` is still 1
-    return a.x;
+    let b = a;                       // a full copy, read as it is
+    var c = copy a;                  // a copy the body changes says `copy`
+    c.x = 99;                        // … and `a.x` is still 1
+    return a.x + b.y;
 }
 ```
 
@@ -799,7 +801,7 @@ fn bump(mut p : Point) : void {
 
 fn main() : i32 {
     var a = Point { x: 1, y: 2 };
-    bump(a);
+    bump(mut a);
     return a.x;                      // 2
 }
 ```
@@ -1118,8 +1120,9 @@ fn main() : i32 {
 ```
 
 The marker applies to a value with something to write or hand over: a struct,
-an object, a `T[]`, a `Shared<T>`, a `dyn Trait`. A number, a `bool`, a `char`,
-a `string` or an enum takes none. A receiver stays implicit (`b.bump()` on a
+an object, a `T[]`, a `dyn Trait`. A number, a `bool`, a `char`, a `string`,
+an enum or a `Shared<T>` takes none (a `Shared<T>` is shared by the call: the
+callee takes a reference of its own and the caller keeps its). A receiver stays implicit (`b.bump()` on a
 `mut self` method), and a call through a function value is not checked, since
 its parameters declare nothing to hold the call to.
 

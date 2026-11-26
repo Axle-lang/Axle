@@ -169,8 +169,8 @@ fn main() : i32 {
 | `own b : Buf` — takes it | `keep(copy a)` or `keep(own a)` | `keep(a)` is `E0794`: choose |
 | `mut b : Buf` — writes it | `fill(mut a)` | `fill(a)` is `E0798`: the function writes the caller's own value, so say so; `fill(own a)` is `E0795` |
 
-`own` in front of an argument is not only for structs: an object, an array, a
-`Shared<T>` or a `dyn Trait` handed to an `own` parameter is written the same
+`own` in front of an argument is not only for structs: an object, an array or a
+`dyn Trait` handed to an `own` parameter is written the same
 way (`keep(own c)`), and a bare variable there is `E0798`. A temporary
 (`keep(new Cell(1))`) takes no marker.
 

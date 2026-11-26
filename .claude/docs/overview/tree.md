@@ -240,7 +240,7 @@ src/
 
 ```
 src/
-  lib.rs                                      30
+  lib.rs                                      26
   source.rs                                  230
   span.rs                                    287
 ```
@@ -289,7 +289,7 @@ src/
   doc_scan.rs                                223
   error.rs                                    60
   keywords.rs                                115
-  lexer.rs                                   240
+  lexer.rs                                   239
   lib.rs                                      45
   literals.rs                                220
   token.rs                                   435
@@ -505,7 +505,7 @@ src/
       queries.rs                             422
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2959  (25 fichiers)
+  query/                                    3023  (25 fichiers)
     array_fill.rs                             98
     binders.rs                               100
     borrowed_return.rs                        66
@@ -522,7 +522,7 @@ src/
     local_mentions.rs                         55
     memory_effects.rs                        130
     mod.rs                                    36
-    param_copies.rs                           61
+    param_copies.rs                          125
     place_peel.rs                            144
     probes.rs                                 73
     return_sites.rs                          152

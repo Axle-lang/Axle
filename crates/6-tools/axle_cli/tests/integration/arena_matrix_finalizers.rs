@@ -119,7 +119,7 @@ fn arena_work(log : Shared<Log>, stop : i32) : i32 {
 
 fn scenario(mut log : Shared<Log>) : void {
     let r : i32 = arena_work(log, 4);
-    expect_eq(log, r, 3);
+    expect_eq(mut log, r, 3);
 }
 "#,
     );
@@ -195,7 +195,7 @@ fn arena_work(log : Shared<Log>) : i32 {
 
 fn scenario(mut log : Shared<Log>) : void {
     let r : i32 = arena_work(log);
-    expect_eq(log, r, 7);
+    expect_eq(mut log, r, 7);
 }
 "#,
     );
@@ -234,7 +234,7 @@ fn arena_work(log : Shared<Log>) : i32 {
 
 fn scenario(mut log : Shared<Log>) : void {
     let r : i32 = arena_work(log);
-    expect_eq(log, r, 4);
+    expect_eq(mut log, r, 4);
 }
 "#,
     );

@@ -73,7 +73,7 @@ class Hold {
 @inline(never)
 fn build(log : Shared<Log>) : Hold {
     let n : Node = new Node(1, log);
-    return new Hold(n);
+    return new Hold(own n);
 }
 
 fn scenario(log : Shared<Log>) : void {
@@ -137,10 +137,10 @@ fn test_heap_own_chain_releases_the_block_once_in_the_last_callee() {
 fn stage3(own n : Node) : i32 { return n.v; }
 
 @inline(never)
-fn stage2(own n : Node) : i32 { return stage3(n) + 1; }
+fn stage2(own n : Node) : i32 { return stage3(own n) + 1; }
 
 @inline(never)
-fn stage1(own n : Node) : i32 { return stage2(n) + 1; }
+fn stage1(own n : Node) : i32 { return stage2(own n) + 1; }
 
 fn scenario(log : Shared<Log>) : void {
     let k : i32 = stage1(new Node(5, log));
@@ -319,7 +319,7 @@ fn take(own c : Cell) : i64 { return c.v; }
 fn hand_over(k : i64) : i64 {
     let c : Cell = new Cell(k);
     c.bump();
-    return take(c) + 1;
+    return take(own c) + 1;
 }
 
 fn main() : i32 {

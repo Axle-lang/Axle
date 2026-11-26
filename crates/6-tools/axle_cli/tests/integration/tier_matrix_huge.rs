@@ -85,7 +85,7 @@ fn stripes() : i64 {
     var k : i64 = 0;
     while (k < 300) { b[k * 1000] = k; k = k + 1; }
     b[299999] = 5;
-    return total(b);
+    return total(own b);
 }
 
 fn main() : i32 {
@@ -127,7 +127,7 @@ fn read_and_release(own b : i64[]) : i64 {
 fn round(k : i64) : i64 {
     var b : i64[] = new i64[300000];
     b[299999] = k;
-    return read_and_release(b);
+    return read_and_release(own b);
 }
 
 fn main() : i32 {
@@ -170,7 +170,7 @@ fn below() : i64 {
     var b = new i64[200000];
     b[199999] = 5;
     b[1] = 2;
-    return read_and_release(b);
+    return read_and_release(own b);
 }
 
 fn main() : i32 {

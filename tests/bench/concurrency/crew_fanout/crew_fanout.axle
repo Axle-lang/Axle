@@ -267,7 +267,7 @@ fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
 
 fn show(kind : string, spins : i32, r : Report) : void {
     var curSpins = spins;
-    println("${kind} curSpins=${curSpins}: empty ${r.emptyUs} us (worst ${r.worstUs})"
+    println("${kind} spins=${curSpins}: empty ${r.emptyUs} us (worst ${r.worstUs})"
         + " | loaded ${r.busyUs} us, x${r.par / 100}.${r.par % 100} at once,"
         + " caller sees the end +${r.lateUs} us"
         + " | workers on ${r.homes}/11 OS threads");

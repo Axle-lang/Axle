@@ -1173,7 +1173,11 @@ fn function_export(
     // export writes it: a sibling module's call is held to these by the
     // call-site grant rule before the lowered export supersedes this one.
     let param_ownership: Vec<OwnershipKind> = match params.len() > user_params.len() {
-        true => f.params[..1].iter().chain(user_params).map(|p| p.ownership).collect(),
+        true => f.params[..1]
+            .iter()
+            .chain(user_params)
+            .map(|p| p.ownership)
+            .collect(),
         false => user_params.iter().map(|p| p.ownership).collect(),
     };
     HirFunctionExport {

@@ -271,10 +271,11 @@ fn main() : i32 {
 A field store takes one reference of its own, and so does a `return`: a
 `Shared<T>` parameter — borrowed or `own` — may be stored into a field or
 handed back, and either way the count goes up by one, so the caller's handle
-and the stored or returned one are released separately. `own` on a
-`Shared<T>` hands the callee **one more reference**, not the object: the
+and the stored or returned one are released separately. An `own`
+`Shared<T>` parameter takes **one more reference**, not the object: the
 caller's handle stays live, which is why `c` is handed to both services
-above. The same holds for a `Shared<T>` field of
+above, and why the call site writes no `own` in front of it — the caller
+gives nothing away. The same holds for a `Shared<T>` field of
 `self` handed on (`new Service(self.cache)`). Each `Service` holds its own
 count on the cache; destroying a `Service` releases its reference, and the
 last drop frees the `Cache`.

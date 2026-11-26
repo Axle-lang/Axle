@@ -24,5 +24,4 @@ mod lower;
 
 pub(crate) use contract::{check_arguments, holds_a_resource, names_a_binding, note_whole_read};
 pub(crate) use functions::{settle, ValueGestureFns};
-pub(crate) use grants::ArgumentGrant;
 pub(crate) use lower::{lower, lower_mutable, ValueGesture};

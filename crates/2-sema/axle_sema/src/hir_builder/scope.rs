@@ -103,9 +103,8 @@ impl ScopeEnv {
     /// Leave the innermost scope. Does nothing if only the root frame
     /// remains — the kernel stack never pops its root.
     ///
-    /// Does **not** purge entries from the `local_types` / `param_types`
-    /// rev-indices — local ids are
-    /// monotonic, so a popped frame's ids can never be re-resolved under
+    /// Does **not** purge entries from the id-keyed reverse indices — local
+    /// ids are monotonic, so a popped frame's ids can never be re-resolved under
     /// a new binding; keeping them simplifies the id-keyed accessors
     /// without changing observable behaviour. The whole [`ScopeEnv`] is
     /// rebuilt per function body (`FunctionCtx::fresh`), so no

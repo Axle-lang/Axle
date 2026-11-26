@@ -41,7 +41,8 @@ under **Breaking**.
   `T[N]`) keeps its whole-value store: `p = P { … }` writes the caller's value, as `p.x = …` does.
 
   Migration: copy the parameter into a local of its own name at the top of the body,
-  `var left = n;`. A local cannot take a parameter's name (`E0003`).
+  `var left = n;` (`var left = copy p;` for a struct the body changes in part, `E0799` otherwise). A
+  local cannot take a parameter's name (`E0003`).
 
 - **`mut` on a number, a `bool`, a `char`, a `string` or an enum parameter is refused (`E0797`).** Nothing
   the callee did reached the caller through it.
@@ -50,8 +51,8 @@ under **Breaking**.
 
 - **A call site writes the right a parameter claims (`mut x`, `own x`).** An argument that is a
   variable, a parameter, a field or an element is written `reset(mut p)` for a `mut` parameter and
-  `keep(own b)` for an `own` one, whatever the type: a struct, an object, an array, a `Shared<T>` or
-  a `dyn Trait`. Leaving the word out is `E0798`; writing one the parameter does not claim is `E0795`
+  `keep(own b)` for an `own` one, whatever the type: a struct, an object, an array or a `dyn Trait`. A
+  `Shared<T>` takes no marker: the callee takes a reference of its own and the caller keeps its. Leaving the word out is `E0798`; writing one the parameter does not claim is `E0795`
   (`own` on an object or an array used to be `E0795` everywhere). A value built in the argument, a
   receiver and a number, `string` or enum take no marker.
 

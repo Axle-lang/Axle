@@ -82,7 +82,7 @@ fn launch(own job : Job) : Thread ! IllegalStateException { return Thread::run(w
 fn scenario(log : Shared<Log>) : void {
     try {
         let job : Counted = new Counted(log);
-        let t : Thread = launch(job);
+        let t : Thread = launch(own job);
         t.join();
     } catch e : IllegalStateException {}
 }
@@ -106,7 +106,7 @@ fn scenario(log : Shared<Log>) : void {
     try {
         var xs : i64[] = new i64[8];
         xs[0] = 3;
-        let t : Thread = launch(xs);
+        let t : Thread = launch(own xs);
         t.join();
     } catch e : IllegalStateException {}
 }

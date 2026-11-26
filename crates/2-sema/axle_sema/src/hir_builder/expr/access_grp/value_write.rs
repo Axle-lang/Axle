@@ -18,8 +18,9 @@
 
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirProgram, LocalId};
+use axle_hir::HirExpr;
 
+use crate::error::msg::ownership::copy_label;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -27,7 +28,7 @@ impl LowerCtx {
     /// Refuse a write at `at` that changes the value `place` names, when a
     /// `let` keeps that value or a `var` holds it as a silent copy.
     pub(crate) fn refuse_write_into_a_held_value(&mut self, place: &HirExpr, at: Span) {
-        let Some(local) = value_held_by(&self.program, place) else {
+        let Some(local) = place.local_holding_the_value(&self.program) else {
             return;
         };
         let Some(binding) = self.fn_ctx.scope.binding_of_local(local) else {
@@ -37,35 +38,11 @@ impl LowerCtx {
             (Mutability::Immutable, _) => SemanticError::let_value_written(&binding.name, at),
             (Mutability::Mutable, Some(from)) => {
                 SemanticError::write_into_a_silent_copy(&binding.name, at)
-                    .with_label(from, "copied here, without `copy`")
+                    .with_label(from, copy_label::COPIED_WITHOUT_COPY)
             }
             (Mutability::Mutable, None) => return,
         };
         self.err(refusal);
-    }
-}
-
-/// The local whose value a write into `place` changes: `place` is a value
-/// (a struct, a tuple, a `T[N]`) reached from a local through fields and
-/// elements of values only. A step through an object or a `T[]` is a handle,
-/// and what it designates is not the binding's value.
-#[allow(clippy::wildcard_enum_match_arm)]
-fn value_held_by(program: &HirProgram, place: &HirExpr) -> Option<LocalId> {
-    let place = match &place.kind {
-        HirExprKind::AddrOf(inner) => inner,
-        HirExprKind::Cast(cast) => &cast.expr,
-        _ => place,
-    };
-    if !program.is_aggregate_value(&place.ty) {
-        return None;
-    }
-    match &place.kind {
-        HirExprKind::Local(id) => Some(*id),
-        HirExprKind::Field(field) => value_held_by(program, &field.receiver),
-        HirExprKind::Index(index) => value_held_by(program, &index.receiver),
-        // A temporary, a parameter, `self`, a global: no local keeps it, and
-        // the parameter and receiver rules (E0283) answer for those.
-        _ => None,
     }
 }
 
@@ -120,6 +97,14 @@ class Box { pub at : P; constructor() { self.at = P { x: 0, y: 0 }; } }
         assert_eq!(
             codes_of("var p = P { x: 1, y: 2 }; p.x = 9; p.bump(); return p.x;"),
             Vec::new()
+        );
+    }
+
+    #[test]
+    fn test_value_write_mut_self_on_a_struct_in_a_let_tuple_is_e0004() {
+        assert_eq!(
+            codes_of("let t = (P { x: 1, y: 2 }, 3); t.0.bump(); return t.0.x;"),
+            vec![ErrorCode::E0004]
         );
     }
 

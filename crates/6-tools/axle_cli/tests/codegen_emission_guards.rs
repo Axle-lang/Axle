@@ -278,7 +278,7 @@ fn total(mut c : Counter, n : i32) : i32 {
     var s = 0;
     for (i of 0..arr.length) {
         s = s + arr[i];
-        s = s + bump(c, i);
+        s = s + bump(mut c, i);
         s = s + arr[i];
     }
     return s;
@@ -286,7 +286,7 @@ fn total(mut c : Counter, n : i32) : i32 {
 
 fn main() : i32 {
     let c = new Counter();
-    return total(c, 4) - total(c, 4);
+    return total(mut c, 4) - total(mut c, 4);
 }
 "#;
     let ir = emit(
@@ -416,7 +416,7 @@ fn main() : i32 {{
     var a : f32[] = new f32[4096];
     var b : f32[] = new f32[4096];
     for (i of 0..4096) {{ a[i] = (i as f32) * (0.37 as f32); }}
-    waves(b, a);
+    waves(mut b, a);
     return (b[argc() as i64] as i32) & 127;
 }}
 "#

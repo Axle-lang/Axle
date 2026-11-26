@@ -228,17 +228,28 @@ fn guarded(scenario: &str) -> String {
 /// The whole program a scenario runs in: the prelude, the scenario, and a `main`
 /// exiting `log.n - expected`.
 fn scenario_source(expected: i32, scenario: &str) -> String {
+    let log = scenario_argument(scenario);
     format!(
         "{PRELUDE}
 {scenario}
 
 fn main() : i32 {{
     let log : Shared<Log> = share new Log();
-    scenario(log);
+    scenario({log});
     return log.n - {expected};
 }}
 "
     )
+}
+
+/// How `main` hands the log to `scenario`: the call site grants the right the
+/// scenario's parameter claims, so a scenario that writes the log is lent it
+/// `mut` and every other one reads it.
+pub(super) fn scenario_argument(scenario: &str) -> &'static str {
+    match scenario.contains("fn scenario(mut log") {
+        true => "mut log",
+        false => "log",
+    }
 }
 
 /// [`assert_drop_count`] for a scenario that may call `expect_eq`.

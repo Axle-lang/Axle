@@ -109,9 +109,7 @@ fn super_arg_check(
     }
     // The base constructor's parameters claim their rights as any callee's do,
     // so `super(mut reg)` and `super(own c)` are held to them like a call.
-    for arg in args.iter() {
-        ctx.value_gestures.grants.reach(arg.span);
-    }
+    ctx.value_gestures.grants.reach_arguments(args);
     value_gestures::check_arguments(ctx, base_ctor, args);
 }
 

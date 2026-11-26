@@ -24,6 +24,7 @@ pub mod lambda;
 pub mod object_address;
 pub mod owned_children;
 pub mod param_passing;
+mod param_rights;
 mod param_rc_convention;
 pub mod reach;
 pub mod type_def;

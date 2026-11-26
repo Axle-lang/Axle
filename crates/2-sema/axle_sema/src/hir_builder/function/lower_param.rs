@@ -9,7 +9,6 @@ use axle_hir::{HirParameter, HirType, ParamId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::mem::value_gestures::ArgumentGrant;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
 
@@ -23,8 +22,7 @@ use crate::hir_builder::types::resolve_type;
 /// nothing extra is needed here.
 pub(in crate::hir_builder) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
-    let nothing_to_write = !ArgumentGrant::Mutable.applies_to(&ctx.program, &ty);
-    if p.ownership == OwnershipKind::Mutable && nothing_to_write {
+    if p.ownership == OwnershipKind::Mutable && !ctx.program.has_something_to_write(&ty) {
         let shown = ctx.pretty_type(&ty);
         ctx.err(SemanticError::mut_parameter_has_nothing_to_write(
             &p.name, &shown, p.span,

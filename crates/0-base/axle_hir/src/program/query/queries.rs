@@ -85,15 +85,6 @@ impl HirProgram {
             .unwrap_or_default()
     }
 
-    /// `true` when `id` names an `enum`. An out-of-range id answers `false`, as
-    /// a miss does.
-    pub fn is_enum(&self, id: TypeId) -> bool {
-        matches!(
-            self.types.get(id.0 as usize).map(|(_, def)| def),
-            Some(HirTypeDef::Enum { .. })
-        )
-    }
-
     /// Look up a type definition by id. Panics on out-of-range ids
     /// because ids are always minted from the program itself.
     pub fn type_def(&self, id: TypeId) -> &HirTypeDef {

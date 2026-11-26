@@ -190,7 +190,7 @@ fn test_own_move_then_rebind() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    eat(a);
+    eat(own a);
     a = new Node(2, log);
 }
 "#,
@@ -206,7 +206,7 @@ fn test_own_move_then_rebind_in_a_loop() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(9, log);
-    for (i of 0..3) { eat(a); a = new Node(i, log); }
+    for (i of 0..3) { eat(own a); a = new Node(i, log); }
 }
 "#,
     );
@@ -222,7 +222,7 @@ fn eat(own n : Node) : void {}
 fn remake(log : Shared<Log>) : Node { return new Node(7, log); }
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    eat(a);
+    eat(own a);
     a = remake(log);
 }
 "#,
@@ -238,9 +238,9 @@ fn test_own_move_then_rebind_then_move_again() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    eat(a);
+    eat(own a);
     a = new Node(2, log);
-    eat(a);
+    eat(own a);
 }
 "#,
     );
@@ -255,7 +255,7 @@ fn test_own_move_then_rebind_in_a_taken_branch() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); a = new Node(2, log); }
+    if (log.n == 0) { eat(own a); a = new Node(2, log); }
 }
 "#,
     );
@@ -270,7 +270,7 @@ fn test_own_move_then_rebind_in_a_skipped_branch() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); a = new Node(2, log); }
+    if (log.n == 7) { eat(own a); a = new Node(2, log); }
 }
 "#,
     );
@@ -285,7 +285,7 @@ fn test_own_move_in_a_taken_branch_then_rebind_after_the_join() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); }
+    if (log.n == 0) { eat(own a); }
     a = new Node(2, log);
 }
 "#,
@@ -301,7 +301,7 @@ fn test_own_move_in_a_skipped_branch_then_rebind_after_the_join() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); }
+    if (log.n == 7) { eat(own a); }
     a = new Node(2, log);
 }
 "#,
@@ -317,7 +317,7 @@ fn test_own_move_in_a_taken_branch_without_rebind() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); }
+    if (log.n == 0) { eat(own a); }
 }
 "#,
     );
@@ -332,7 +332,7 @@ fn test_own_move_in_a_skipped_branch_without_rebind() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); }
+    if (log.n == 7) { eat(own a); }
 }
 "#,
     );
@@ -348,7 +348,7 @@ fn eat(own n : Node) : void {}
 fn make(log : Shared<Log>) : Node { return new Node(1, log); }
 fn scenario(log : Shared<Log>) : void {
     let b : Node = make(log);
-    if (log.n == 0) { eat(b); }
+    if (log.n == 0) { eat(own b); }
 }
 "#,
     );
@@ -364,7 +364,7 @@ fn eat(own n : Node) : void {}
 fn make(log : Shared<Log>) : Node { return new Node(1, log); }
 fn scenario(log : Shared<Log>) : void {
     let b : Node = make(log);
-    if (log.n == 7) { eat(b); }
+    if (log.n == 7) { eat(own b); }
 }
 "#,
     );
@@ -380,7 +380,7 @@ fn eat(own n : Node) : void {}
 fn make(log : Shared<Log>) : Node { return new Node(1, log); }
 fn scenario(log : Shared<Log>) : void {
     var b : Node = make(log);
-    if (log.n == 7) { eat(b); }
+    if (log.n == 7) { eat(own b); }
     b = make(log);
 }
 "#,
@@ -396,7 +396,7 @@ fn test_own_move_in_one_arm_and_rebind_in_the_other_taken() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); } else { a = new Node(2, log); }
+    if (log.n == 0) { eat(own a); } else { a = new Node(2, log); }
 }
 "#,
     );
@@ -411,7 +411,7 @@ fn test_own_move_in_one_arm_and_rebind_in_the_other_skipped() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); } else { a = new Node(2, log); }
+    if (log.n == 7) { eat(own a); } else { a = new Node(2, log); }
 }
 "#,
     );
@@ -426,7 +426,7 @@ fn test_own_move_on_one_iteration_of_a_loop_then_rebind() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(0, log);
-    for (i of 0..4) { if (i == 2) { eat(a); a = new Node(10, log); } }
+    for (i of 0..4) { if (i == 2) { eat(own a); a = new Node(10, log); } }
 }
 "#,
     );
@@ -441,7 +441,7 @@ fn test_own_move_on_the_last_iteration_of_a_loop() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(0, log);
-    for (i of 0..3) { if (i == 2) { eat(a); break; } }
+    for (i of 0..3) { if (i == 2) { eat(own a); break; } }
 }
 "#,
     );
@@ -460,7 +460,7 @@ fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     if (log.n == 0) {
-        try { eatThenFail(a); } catch e : Boom { }
+        try { eatThenFail(own a); } catch e : Boom { }
     }
 }
 "#,
@@ -478,7 +478,7 @@ fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     if (log.n == 7) {
-        try { eatThenFail(a); } catch e : Boom { }
+        try { eatThenFail(own a); } catch e : Boom { }
     }
 }
 "#,
@@ -612,7 +612,7 @@ fn test_own_parameter_is_dropped_by_the_callee() {
         1,
         r#"
 fn take(own n : Node) : i32 { return n.v; }
-fn scenario(log : Shared<Log>) : void { let a : Node = new Node(3, log); let v = take(a); }
+fn scenario(log : Shared<Log>) : void { let a : Node = new Node(3, log); let v = take(own a); }
 "#,
     );
 }
@@ -674,7 +674,7 @@ class Pair {
 fn scenario(log : Shared<Log>) : void {
     let x : Node = new Node(1, log);
     let y : Node = new Node(2, log);
-    let p : Pair = new Pair(x, y);
+    let p : Pair = new Pair(own x, own y);
 }
 "#,
     );
@@ -1268,7 +1268,7 @@ class Pool {
     done : CountDownLatch;
     constructor(own k : Kernel) {
         self.done = new CountDownLatch(1);
-        try { Thread::run(work, self.done, k); } catch e : IllegalStateException {}
+        try { Thread::run(work, self.done, mut k); } catch e : IllegalStateException {}
     }
     pub fn waitFor(self) : void {
         try { self.done.waitFor(); } catch e : InterruptedException {}
@@ -1277,7 +1277,7 @@ class Pool {
 
 fn viaPool() : void {
     let k : Kernel = new Kernel();
-    let p : Pool = new Pool(k);
+    let p : Pool = new Pool(own k);
     p.waitFor();
 }
 
@@ -1431,7 +1431,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 0) { eat(b); }
+    if (log.n == 0) { eat(own b); }
 }
 "#,
     );
@@ -1447,7 +1447,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 7) { eat(b); }
+    if (log.n == 7) { eat(own b); }
 }
 "#,
     );
@@ -1463,7 +1463,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 7) { eat(a); }
+    if (log.n == 7) { eat(own a); }
 }
 "#,
     );
@@ -1480,7 +1480,7 @@ fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
     let c : Node = b;
-    if (log.n == 0) { eat(c); }
+    if (log.n == 0) { eat(own c); }
 }
 "#,
     );
@@ -1497,7 +1497,7 @@ fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
     let c : Node = b;
-    if (log.n == 7) { eat(c); }
+    if (log.n == 7) { eat(own c); }
 }
 "#,
     );
@@ -1512,7 +1512,7 @@ fn test_own_move_of_an_alias_declared_in_the_branch_in_a_taken_branch() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 0) { let b : Node = a; eat(b); }
+    if (log.n == 0) { let b : Node = a; eat(own b); }
 }
 "#,
     );
@@ -1527,7 +1527,7 @@ fn test_own_move_of_an_alias_declared_in_the_branch_in_a_skipped_branch() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 7) { let b : Node = a; eat(b); }
+    if (log.n == 7) { let b : Node = a; eat(own b); }
 }
 "#,
     );
@@ -1543,7 +1543,7 @@ fn eat(own n : Node) : void {}
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
     var b : Node = new Node(1, log);
-    if (log.n == 0) { eat(b); } else { b = grow(b, log); }
+    if (log.n == 0) { eat(own b); } else { b = grow(own b, log); }
 }
 "#,
     );
@@ -1559,7 +1559,7 @@ fn eat(own n : Node) : void {}
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
     var b : Node = new Node(1, log);
-    if (log.n == 7) { eat(b); } else { b = grow(b, log); }
+    if (log.n == 7) { eat(own b); } else { b = grow(own b, log); }
 }
 "#,
     );
@@ -1574,7 +1574,7 @@ fn test_own_move_into_own_store_under_a_condition_taken() {
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
     var b : Node = new Node(1, log);
-    if (log.n == 0) { b = grow(b, log); }
+    if (log.n == 0) { b = grow(own b, log); }
 }
 "#,
     );
@@ -1589,7 +1589,7 @@ fn test_own_move_into_own_store_in_a_loop() {
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
     var b : Node = new Node(1, log);
-    for (i of 0..3) { b = grow(b, log); }
+    for (i of 0..3) { b = grow(own b, log); }
 }
 "#,
     );
@@ -1605,7 +1605,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 0) { eat(b); return; }
+    if (log.n == 0) { eat(own b); return; }
     a = new Node(2, log);
 }
 "#,
@@ -1622,7 +1622,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 7) { eat(b); return; }
+    if (log.n == 7) { eat(own b); return; }
     a = new Node(2, log);
 }
 "#,
@@ -1640,7 +1640,7 @@ fn scenario(log : Shared<Log>) : void {
     var a : Node = new Node(1, log);
     let b : Node = a;
     a = new Node(2, log);
-    if (log.n == 0) { eat(b); }
+    if (log.n == 0) { eat(own b); }
 }
 "#,
     );
@@ -1691,8 +1691,8 @@ fn once(log : Shared<Log>, take : bool) : i32 {
     let a : Node = new Node(1, log);
     var r : i32 = 0;
     if (take) {
-        let b : Box = new Box(a);
-        r = keep(b);
+        let b : Box = new Box(own a);
+        r = keep(own b);
     }
     return r;
 }

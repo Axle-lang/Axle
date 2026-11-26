@@ -38,13 +38,14 @@ class Tag {
 
 /// `scenario` wrapped in the prelude and a `main` exiting `log.n - expected`.
 fn program(expected: i32, scenario: &str) -> String {
+    let log = super::arena_matrix_support::scenario_argument(scenario);
     format!(
         "{PRELUDE}
 {scenario}
 
 fn main() : i32 {{
     let log : Shared<Log> = share new Log();
-    scenario(log);
+    scenario({log});
     return log.n - {expected};
 }}
 "

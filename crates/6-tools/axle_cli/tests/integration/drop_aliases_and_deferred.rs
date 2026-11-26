@@ -47,7 +47,7 @@ fn test_call_result_naming_the_receiver_moved_releases_once() {
 fn scenario(log : Shared<Log>) : void {
     let a : Link = new Link(3, log);
     let b : Link = a.me();
-    eat(b);
+    eat(own b);
 }
 "#,
         ),
@@ -64,7 +64,7 @@ fn test_call_result_naming_the_receiver_moved_on_one_path_releases_once() {
 fn once(log : Shared<Log>, take : bool) : void {
     let a : Link = new Link(3, log);
     let b : Link = a.me();
-    if (take) { eat(b); }
+    if (take) { eat(own b); }
 }
 fn scenario(log : Shared<Log>) : void {
     once(log, true);
@@ -103,7 +103,7 @@ fn scenario(log : Shared<Log>) : void {
     let a : Link = new Link(3, log);
     let c : Link = new Link(4, log);
     let b : Link = a.pick(c, true);
-    eat(b);
+    eat(own b);
 }
 "#,
         ),
@@ -126,7 +126,7 @@ fn scenario(log : Shared<Log>) : void {
     let a : Link = new Link(3, log);
     var b : Link = new Link(0, log);
     b = a.me();
-    eat(b);
+    eat(own b);
 }
 "#,
         ),

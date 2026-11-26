@@ -68,6 +68,15 @@ impl HirProgram {
         )
     }
 
+    /// `true` when `id` names an `enum`, whose value is its tag (and, for a
+    /// payload variant, the fields beside it).
+    pub fn is_enum_type(&self, id: TypeId) -> bool {
+        matches!(
+            self.types.get(id.0 as usize).map(|(_, def)| def),
+            Some(HirTypeDef::Enum { .. })
+        )
+    }
+
     /// `true` when `ty` is an aggregate held by value — a struct, a tuple, a
     /// `T[N]` — as opposed to a handle (an object, a `T[]`, a `Shared<T>`)
     /// and to a word (a number, an enum's tag).

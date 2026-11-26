@@ -251,8 +251,9 @@ mod tests {
 
     #[test]
     fn test_loop_consume_then_outer_break_from_the_inner_loop_is_accepted() {
-        let source =
-            scenario("for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(own xs); return; } } }");
+        let source = scenario(
+            "for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(own xs); return; } } }",
+        );
         assert!(accepts(&source), "{:?}", refusals(&source));
     }
 }

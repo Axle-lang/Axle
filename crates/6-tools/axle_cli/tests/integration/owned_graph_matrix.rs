@@ -41,7 +41,7 @@ fn scenario(body: &str) -> String {
 fn test_owned_graph_field_replaced_through_a_parameter_balances() {
     let source = scenario(
         "    let p = new Pair(3);
-    swapIn(p, new Wrap(9));
+    swapIn(mut p, new Wrap(9));
     log.n = log.n + p.a.v + p.b.v;",
     );
     assert_drop_count("owned_graph_param_overwrite", 13, &source);
@@ -89,7 +89,7 @@ fn test_owned_graph_written_only_at_construction_balances() {
 fn test_owned_graph_refused_and_admitted_pairs_in_one_body_balance() {
     let source = scenario(
         "    let refused = new Pair(3);
-    swapIn(refused, new Wrap(9));
+    swapIn(mut refused, new Wrap(9));
     let kept = new Pair(5);
     log.n = log.n + refused.a.v + refused.b.v + kept.a.v + kept.b.v;",
     );
@@ -102,7 +102,7 @@ fn test_owned_graph_replaced_pair_per_round_balances() {
     let source = scenario(
         "    for (i of 0..3) {
         let p = new Pair(i);
-        swapIn(p, new Wrap(10));
+        swapIn(mut p, new Wrap(10));
         log.n = log.n + p.a.v + p.b.v;
     }",
     );

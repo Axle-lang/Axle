@@ -366,8 +366,9 @@ mod tests {
 
     #[test]
     fn test_lvalue_element_write_through_a_let_is_accepted() {
-        // `let arr : i32[3] = …; arr[0] = 9;` — a `let` is never re-bound,
-        // and writing an element re-binds nothing.
+        // `let arr : i32[] = …; arr[0] = 9;` — a `T[]` is a handle, so the
+        // `let` keeps the handle and the element stays writable. A `T[N]` is
+        // a value the `let` keeps whole (`let_fixed_array_element_is_not_written`).
         let mut ctx = LowerCtx::new();
         ctx.fn_ctx.scope.declare(
             "arr".into(),
@@ -375,7 +376,7 @@ mod tests {
                 kind: SymbolKind::Local(LocalId::new(7)),
                 ty: HirType::Array {
                     elem: Box::new(HirType::I32),
-                    size: ArraySize::Static(3),
+                    size: ArraySize::Dynamic,
                 },
                 mutability: Mutability::Immutable,
             },

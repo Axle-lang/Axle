@@ -174,8 +174,8 @@ impl HirVisit for MutationTracker<'_> {
 
 impl MutationTracker<'_> {
     /// The arguments of `super(…)` the base constructor takes `mut`: it may
-    /// write them, as any callee may write what it is lent. The base
-    /// constructor's first parameter is the receiver the call does not write.
+    /// write them, as any callee may write what it is lent. The constructor's
+    /// receiver is not written in the call, so it pairs with no argument.
     fn lent_to_the_base_constructor<'c>(&self, call: &'c HirSuperCall) -> Vec<&'c HirExpr> {
         let Some(base) = call.base_ctor else {
             return Vec::new();
@@ -183,9 +183,10 @@ impl MutationTracker<'_> {
         let Some(ctor) = self.program.functions.get(base.0 as usize) else {
             return Vec::new();
         };
+        let receiver = ctor.receiver_param();
         ctor.params
             .iter()
-            .skip(1)
+            .filter(|param| Some(param.id) != receiver)
             .zip(&call.args)
             .filter(|(param, _)| param.ownership == OwnershipKind::Mutable)
             .map(|(_, arg)| arg)

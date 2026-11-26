@@ -215,10 +215,10 @@ fn bump(mut c : Shared<Counter>, times : i32) : void {
 fn main() : i32 {
     let c : Shared<Counter> = share new Counter();
 
-    let a : Future<void> = spawn bump(c, 250);
-    let b : Future<void> = spawn bump(c, 250);
-    let d : Future<void> = spawn bump(c, 250);
-    let e : Future<void> = spawn bump(c, 250);
+    let a : Future<void> = spawn bump(mut c, 250);
+    let b : Future<void> = spawn bump(mut c, 250);
+    let d : Future<void> = spawn bump(mut c, 250);
+    let e : Future<void> = spawn bump(mut c, 250);
     await a;
     await b;
     await d;

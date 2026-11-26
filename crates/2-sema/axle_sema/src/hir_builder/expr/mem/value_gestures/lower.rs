@@ -62,7 +62,7 @@ pub(crate) fn lower(
         // An operand that already failed to lower has said why.
         if !matches!(value.ty, HirType::Error) {
             let found = pretty::pretty_type(&ctx.program.types, &value.ty);
-            ctx.err(SemanticError::value_gesture_on_non_struct(
+            ctx.err(SemanticError::gesture_has_nothing_to_act_on(
                 gesture.keyword(),
                 &found,
                 span,

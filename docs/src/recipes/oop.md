@@ -668,7 +668,7 @@ fn main() : i32 {
     let g : Goblin = new Goblin();     // Goblin : Mob
     let b : Bat    = new Bat();        // Bat : Mob, Flies
     let mobs : dyn Mob[] = [g, b];     // heterogeneous: mixed concrete types
-    shockwave(mobs, 2);
+    shockwave(mut mobs, 2);
     return 0;
 }
 ```

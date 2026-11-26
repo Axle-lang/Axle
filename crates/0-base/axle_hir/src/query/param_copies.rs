@@ -62,9 +62,9 @@ impl HirFunction {
         }
         let overwritten = self.body.binding_writes().locals;
         let declared_at_the_top = |local: LocalId| {
-            self.body.stmts.iter().any(|stmt| {
-                matches!(&stmt.kind, HirStmtKind::VariableDecl(decl) if decl.local == local)
-            })
+            self.body.stmts.iter().any(
+                |stmt| matches!(&stmt.kind, HirStmtKind::VariableDecl(decl) if decl.local == local),
+            )
         };
         self.body
             .param_copies()
@@ -187,8 +187,14 @@ mod tests {
         let block = HirBlock {
             stmts: vec![
                 decl(Mutability::Mutable, HirExprKind::Param(ParamId::new(PARAM))),
-                decl(Mutability::Immutable, HirExprKind::Param(ParamId::new(PARAM))),
-                decl(Mutability::Immutable, HirExprKind::Param(ParamId::new(COPY))),
+                decl(
+                    Mutability::Immutable,
+                    HirExprKind::Param(ParamId::new(PARAM)),
+                ),
+                decl(
+                    Mutability::Immutable,
+                    HirExprKind::Param(ParamId::new(COPY)),
+                ),
             ],
             ..HirBlock::default()
         };

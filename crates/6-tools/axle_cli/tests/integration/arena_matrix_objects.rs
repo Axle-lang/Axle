@@ -39,7 +39,7 @@ fn scenario(mut log : Shared<Log>) : void {{
         let h : Holder = new Holder(new Tag(i, log));
         acc = acc + h.n;
     }}
-    expect_eq(log, acc, 6);
+    expect_eq(mut log, acc, 6);
 }}
 "
     );
@@ -85,7 +85,7 @@ fn scenario(mut log : Shared<Log>) : void {{
         let h : Holder = new Holder(t);
         acc = acc + peek(t) + h.n;
     }}
-    expect_eq(log, acc, 12);
+    expect_eq(mut log, acc, 12);
 }}
 "
     );
@@ -107,9 +107,9 @@ fn scenario(mut log : Shared<Log>) : void {
     var acc : i32 = 0;
     for (i of 1..4) {
         let t : Tag = new Tag(i, log);
-        acc = acc + eat(t);
+        acc = acc + eat(own t);
     }
-    expect_eq(log, acc, 6);
+    expect_eq(mut log, acc, 6);
 }
 "#,
     );
@@ -133,7 +133,7 @@ fn scenario(mut log : Shared<Log>) : void {
         let t : Tag = make(i, log);
         acc = acc + t.v;
     }
-    expect_eq(log, acc, 6);
+    expect_eq(mut log, acc, 6);
 }
 "#,
     );

@@ -7,7 +7,7 @@ use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+use axle_hir::{HirExpr, HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
@@ -144,13 +144,14 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 fn silent_copy_source(
     ctx: &LowerCtx,
     mutability: &Mutability,
-    init: Option<&axle_hir::HirExpr>,
+    init: Option<&HirExpr>,
 ) -> Option<Span> {
     let init = init?;
     let is_struct = matches!(&init.ty, HirType::User(id) if ctx.program.is_struct_type(*id));
-    match (mutability, is_struct, init.is_held_place()) {
-        (Mutability::Mutable, true, true) => Some(init.span),
-        _ => None,
+    let read_out_of_a_place = is_struct && init.is_held_place();
+    match (mutability, read_out_of_a_place) {
+        (Mutability::Mutable, true) => Some(init.span),
+        (Mutability::Mutable, false) | (Mutability::Immutable, _) => None,
     }
 }
 

@@ -38,7 +38,7 @@ and contain a separator no source identifier can.
 The operand of `copy` must be a struct value (E0795 on anything else). `own` of a struct additionally needs a
 binding — a local or a parameter — because only a binding can be dead afterwards; `own h.inner` is E0795 and lowers
 to an error node of the operand's type, so the one diagnostic is not followed by a cascade. `own` of an object, an
-array, a `Shared<T>` or a `dyn Trait` is not a gesture but a grant, below.
+array or a `dyn Trait` is not a gesture but a grant, below.
 
 ## A call site grants what its parameter claims
 
@@ -57,8 +57,8 @@ The marker concerns a value that carries something to write or hand over:
 
 | Marker | Asked of the argument's type | Source of the answer |
 |---|---|---|
-| `mut` | whatever a `mut` parameter may be declared with: not a number, `bool`, `char`, `string` or enum | `ArgumentGrant::applies_to`, shared with E0797 at `lower_param` |
-| `own` | an object, a `T[]`, a `Shared<T>`, a `dyn Trait`, or a nullable or tuple of one | `ArgumentGrant::applies_to` |
+| `mut` | whatever a `mut` parameter may be declared with: not a number, `bool`, `char`, `string` or enum | `HirProgram::has_something_to_write`, shared with E0797 at `lower_param` |
+| `own` | an object, a `T[]`, a `dyn Trait`, or a nullable, tuple or `T[N]` of one; never a `Shared<T>` or a `Weak<T>`, which an `own` parameter takes one more reference of while the caller keeps its own | `HirProgram::hands_over_by_handle` |
 
 A struct's `own a` stays the gesture above (a transfer call) and its `copy a` is accepted for an `own` parameter; a
 struct that holds a resource handed to an `own` parameter without either is E0794, not E0798, and a plain-data
@@ -75,7 +75,7 @@ neither required to carry a marker nor refused one.
 |---|---|
 | parse `mut a` (`Token::Mut` in operand position) | `axle_parser::expressions::prefix`, `ExpressionKind::Mutable` |
 | `mut a` and `own a` of a non-struct lower to the operand; the marker is noted by the operand's span | `grants::ArgumentGrant::admit`, from `lower::lower` and `lower::lower_mutable` |
-| every argument list marks the markers it contains as reached | `signature::coerce_call_args` |
+| every argument list marks the markers it contains as reached | `Grants::reach_arguments`, from `signature::coerce_call_args` and `super_call::super_arg_check` |
 | each argument of a declared callee is judged against its parameter | `contract::check_arguments`, `DeclaredParameter::judge` |
 | a marker no argument list reached (`let d = own c;`) is E0795 | `grants::settle_unreached`, from `settle` |
 

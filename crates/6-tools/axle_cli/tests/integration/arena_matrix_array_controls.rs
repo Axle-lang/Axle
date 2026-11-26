@@ -87,7 +87,7 @@ fn main() : i32 {
     while (s < 50) {
         let n : i64 = 4 + s % 6;
         var h : Holder = new Holder(3);
-        attach(h, n);
+        attach(mut h, n);
         if (h.total() != n * (n + 1) / 2) { return 1; }
         s = s + 1;
     }
@@ -125,7 +125,7 @@ fn give_away(n : i64) : i64 {
         xs[i] = i;
         i = i + 1;
     }
-    return consume(xs);
+    return consume(own xs);
 }
 
 fn main() : i32 {
