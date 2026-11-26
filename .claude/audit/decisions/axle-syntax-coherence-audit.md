@@ -34,7 +34,7 @@ sujet distinct, pas une réécriture de la surface nullable.
 
 Tout le reste est dans l'arbre et gardé : l'accès statique en `::` (rejeté en `.` par
 E0027, avec son sample `compile_fail`), la fusion des façades `math::` / `Math::` en une
-seule surface, `let mut` rejeté au parse, le narrowing `is` avec `as` autorisé seulement
+seule surface, le narrowing `is` avec `as` autorisé seulement
 là où un `is` l'a prouvé, la visibilité réduite à `pub`, le mot-clé `impl` retiré de bout
 en bout, le destructeur sur le membre réservé `drop()`, `KEYWORDS` resynchronisé avec son
 test de complétude, et le corpus normalisé au `;` (1 339 insertions sur 326 fichiers,
