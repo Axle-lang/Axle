@@ -65,7 +65,7 @@ class Pool {
 
     constructor(own job : Job) {
         self.gate = share new Gate();
-        self.crew = Thread::create(worker, self.gate, job);
+        self.crew = Thread::create(worker, self.gate, mut job);
         try {
             self.crew.run();
         } catch e : IllegalStateException {
@@ -86,7 +86,7 @@ fn main() : i32 {
     let localTally : Shared<Tally> = share new Tally();
     let launched : Work = new Work(table, launchedTally);
     var local : Work = new Work(table, localTally);
-    let pool : Pool = new Pool(launched);
+    let pool : Pool = new Pool(own launched);
     local.spin();
     pool.wait();
     let expected : i64 = (TURNS as i64) * (VALUE as i64);

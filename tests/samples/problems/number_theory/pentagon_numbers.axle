@@ -16,12 +16,12 @@ fn isqrt(n : i64) : i64 {
 }
 
 fn is_pentagonal(x : i64) : bool {
-    var x = x;
-    if (x <= 0) {
+    var curX = x;
+    if (curX <= 0) {
         return false;
     }
-    // x = m(3m-1)/2  <=>  24x + 1 is a perfect square and its root ≡ 5 (mod 6).
-    let t : i64 = 24 * x + 1;
+    // curX = m(3m-1)/2  <=>  24x + 1 is a perfect square and its root ≡ 5 (mod 6).
+    let t : i64 = 24 * curX + 1;
     let s : i64 = isqrt(t);
     if (s * s != t) {
         return false;

@@ -40,18 +40,18 @@ fn grow(n : i32) : Bytes {
         buf[used] = k as i8;
         used = used + 1;
     }
-    return new Bytes(buf, used);
+    return new Bytes(own buf, used);
 }
 
 fn refill(n : i32) : i32 {
     var buf : i8[] = new i8[4];
     var total : i32 = 0;
     for (k of 0..n) {
-        let held : Bytes = new Bytes(buf, k);
+        let held : Bytes = new Bytes(own buf, k);
         total = total + held.size;
         buf = new i8[8];
     }
-    let last : Bytes = new Bytes(buf, 0);
+    let last : Bytes = new Bytes(own buf, 0);
     return total + last.data.length as i32;
 }
 

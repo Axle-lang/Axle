@@ -23,7 +23,7 @@ fn run(go : bool) : i64 {
     var b : Node = new Node(0);
     b = a.me();
     if (go) {
-        return eat(b);
+        return eat(own b);
     }
     return b.n;
 }

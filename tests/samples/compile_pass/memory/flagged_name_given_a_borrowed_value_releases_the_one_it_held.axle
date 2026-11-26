@@ -15,7 +15,7 @@ fn sink(own xs : i64[]) : i64 {
 fn caller(n : i64, other : i64[]) : i64 {
     var a : i64[] = new i64[4];
     if (n > 0) {
-        sink(a);
+        sink(own a);
     }
     a = other;
     return a[0];

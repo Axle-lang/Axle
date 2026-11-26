@@ -77,8 +77,9 @@ fn test_store_verdicts_local_rebound_to_another_local_is_declared() {
 fn test_store_verdicts_store_into_a_returned_borrowed_param_is_declared() {
     let errors = internal_errors(
         "fn f(a : i32[]) : i32[] {
-    a = new i32[2];
-    return a;
+    var curA = a;
+    curA = new i32[2];
+    return curA;
 }
 fn main() : i32 {
     let x : i32[] = new i32[4];

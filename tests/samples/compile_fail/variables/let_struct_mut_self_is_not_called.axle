@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0004
+// A `mut self` method writes the struct it is called on, so calling one on a
+// struct `let` would change the value the `let` keeps.
+
+struct Point { x : i32; y : i32;
+    pub fn bump(mut self) : void { self.x = self.x + 1; }
+}
+
+fn main() : i32 {
+    let p = Point { x: 1, y: 2 };
+    p.bump();
+    return p.x;
+}

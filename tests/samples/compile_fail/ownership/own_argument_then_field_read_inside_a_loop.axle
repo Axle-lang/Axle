@@ -14,7 +14,7 @@ fn take(own n : Node) : void {
 
 fn main() : i32 {
     let a = new Node(1);
-    take(a);
+    take(own a);
     var s : i32 = 0;
     for (i of 0..2) {
         s = s + a.v;

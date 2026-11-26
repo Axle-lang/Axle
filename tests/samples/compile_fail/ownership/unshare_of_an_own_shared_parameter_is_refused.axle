@@ -15,5 +15,5 @@ fn take(own s : Shared<Node>) : i32 {
 
 fn main() : i32 {
     let s : Shared<Node> = share new Node(5);
-    return take(s) - 5;
+    return take(own s) - 5;
 }

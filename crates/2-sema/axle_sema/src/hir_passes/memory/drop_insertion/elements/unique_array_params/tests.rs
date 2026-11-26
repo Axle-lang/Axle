@@ -32,7 +32,7 @@ fn test_unique_array_params_sole_owner_caller_stamps_and_walks_the_slots() {
         "{ITEM}{TOTAL}fn main() : i32 {{
     var items : Item[] = new Item[1];
     items[0] = new Item(3);
-    return total(items) - 3;
+    return total(own items) - 3;
 }}
 "
     ));
@@ -50,7 +50,7 @@ fn test_unique_array_params_caller_keeping_an_element_name_refuses_the_slot() {
     var items : Item[] = new Item[1];
     items[0] = new Item(3);
     let kept : Item = items[0];
-    return total(items) - kept.v;
+    return total(own items) - kept.v;
 }}
 "
     ));
@@ -65,13 +65,13 @@ fn test_unique_array_params_one_unproven_caller_refuses_every_caller() {
 fn fresh() : i32 {{
     var items : Item[] = new Item[1];
     items[0] = new Item(1);
-    return total(items);
+    return total(own items);
 }}
 fn main() : i32 {{
     var items : Item[] = new Item[1];
     items[0] = new Item(3);
     let kept : Item = items[0];
-    return total(items) + fresh() - kept.v - 1;
+    return total(own items) + fresh() - kept.v - 1;
 }}
 "
     ));
@@ -83,12 +83,12 @@ fn test_unique_array_params_forwarded_parameter_is_proven_through_the_relay() {
     let program = tests::analyze_code_uninlined(&format!(
         "{ITEM}{TOTAL}@inline(never)
 fn relay(own items : Item[]) : i32 {{
-    return total(items);
+    return total(own items);
 }}
 fn main() : i32 {{
     var items : Item[] = new Item[1];
     items[0] = new Item(3);
-    return relay(items) - 3;
+    return relay(own items) - 3;
 }}
 "
     ));

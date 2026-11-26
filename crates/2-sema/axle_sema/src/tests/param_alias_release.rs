@@ -94,8 +94,8 @@ const OWNED: &str = "class Box { pub(file) v : i64; constructor(v : i64) { self.
      fn arr_rebound_twice(own xs : i64[]) : i64 { var b = xs; var c = b; return c[0]; }\n\
      fn arr_freed(own xs : i64[]) : i64 { let v = xs[0]; drop xs; return v; }\n\
      fn arr_rebound_then_freed(own xs : i64[]) : i64 { var b = xs; let v = b[0]; drop xs; return v; }\n\
-     fn arr_forwarded(own xs : i64[]) : i64 { return sink(xs); }\n\
-     fn arr_rebound_then_forwarded(own xs : i64[]) : i64 { var b = xs; let v = b[0]; return sink(xs) + v - v; }\n\
+     fn arr_forwarded(own xs : i64[]) : i64 { return sink(own xs); }\n\
+     fn arr_rebound_then_forwarded(own xs : i64[]) : i64 { var b = xs; let v = b[0]; return sink(own xs) + v - v; }\n\
      fn arr_handed_back(own xs : i64[]) : i64[] { return xs; }\n\
      fn arr_parked(own xs : i64[]) : i64 { let h = new Holder(xs); return h.buf[0]; }\n\
      fn obj_bare(own b : Box) : i64 { return b.v; }\n\
@@ -187,11 +187,11 @@ fn test_drop_insertion_own_parameter_parked_in_a_container_is_freed_by_it() {
 #[test]
 fn test_drop_insertion_own_parameter_written_by_the_body_releases_each_value() {
     let program = analyze_code(
-        "fn churn(own xs : i64[]) : i64 {\n\
-             xs = new i64[4];\n\
-             xs[0] = 2;\n\
-             xs = new i64[4];\n\
-             return xs[0];\n\
+        "fn churn(own xs : i64[]) : i64 { var curXs = xs;\n\
+             curXs = new i64[4];\n\
+             curXs[0] = 2;\n\
+             curXs = new i64[4];\n\
+             return curXs[0];\n\
          }\n",
     )
     .expect("the fixture compiles");

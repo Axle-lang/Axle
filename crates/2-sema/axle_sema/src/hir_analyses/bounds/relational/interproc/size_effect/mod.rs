@@ -542,8 +542,8 @@ class Bag {
         var p = &self.len;
         *p = 0;
     }
-    pub fn clearOther(mut self, mut other : Bag) : void { emptied(other); }
-    pub fn touchOtherCap(mut self, mut other : Bag) : void { capped(other); }
+    pub fn clearOther(mut self, mut other : Bag) : void { emptied(mut other); }
+    pub fn touchOtherCap(mut self, mut other : Bag) : void { capped(mut other); }
     pub fn readOther(mut self, other : Bag) : i64 { return other.len; }
     pub fn callPure(mut self) : i64 { return twice(self.cap); }
 }

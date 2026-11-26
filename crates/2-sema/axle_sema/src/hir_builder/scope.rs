@@ -8,10 +8,11 @@
 //! innermost → outermost. The kernel owns the mechanism — the frame stack, the
 //! shadowing search, the root frame that a stray `pop` can never drain.
 //!
-//! On top of that stack this type keeps two id-keyed reverse indices
-//! (`local_types` / `param_types`): the HIR `Local` / `Param` nodes carry
-//! only a [`LocalId`] / [`ParamId`], so the result-typing path recovers the
-//! binding's type from the id without a name.
+//! On top of that stack this type keeps id-keyed reverse indices
+//! (`local_types` / `param_types` / `local_bindings`): the HIR `Local` /
+//! `Param` nodes carry only a [`LocalId`] / [`ParamId`], so the result-typing
+//! path recovers the binding's type, and the write rules its name and
+//! assignability, from the id without a name.
 //!
 //! Tracks locals and parameters only, by name. Globals / functions /
 //! types live in separate maps on the `HirProgram`; identifier
@@ -20,6 +21,7 @@
 use std::collections::HashMap;
 
 use axle_ast::Mutability;
+use axle_diagnostics::Span;
 use axle_hir::{HirType, LocalId, ParamId};
 
 use axle_sema_kernel::scope::ScopeStack;
@@ -36,9 +38,9 @@ pub(crate) enum SymbolKind {
 pub(crate) struct Symbol {
     pub kind: SymbolKind,
     pub ty: HirType,
-    /// Whether the name may be re-bound: a `var` local is `Mutable`, a `let`
-    /// local `Immutable`. A parameter is bound `Mutable` and refused
-    /// re-binding by the assignment door on its kind, not on this field.
+    /// Whether `name = …` is legal: a `var` local is `Mutable`, a `let` local
+    /// `Immutable`. A parameter is `Immutable` unless it is a `mut` one held
+    /// by value, whose store writes the caller (`lower_param::bind_param`).
     pub mutability: Mutability,
 }
 
@@ -64,6 +66,23 @@ pub(crate) struct ScopeEnv {
     /// `ParamId.0 → HirType` reverse index. Same design as
     /// `local_types`.
     param_types: HashMap<u32, HirType>,
+    /// `LocalId.0 → what the write rules ask of the binding`, the third
+    /// reverse index of the same design, read where a write reaches a local
+    /// only by its id (`value_write`).
+    local_bindings: HashMap<u32, LocalBinding>,
+}
+
+/// What a write into a value held by a local asks of that local.
+#[derive(Debug, Clone)]
+pub(crate) struct LocalBinding {
+    /// The name the author gave it, for the diagnostic.
+    pub name: String,
+    /// `let` or `var`.
+    pub mutability: Mutability,
+    /// Where a `var` read its initial value out of a place without `copy`
+    /// (`var it = items[i];`), so a write into it changes a copy the author
+    /// may take for the place itself.
+    pub copied_from_place: Option<Span>,
 }
 
 impl ScopeEnv {
@@ -72,6 +91,7 @@ impl ScopeEnv {
             names: ScopeStack::new(),
             local_types: HashMap::new(),
             param_types: HashMap::new(),
+            local_bindings: HashMap::new(),
         }
     }
 
@@ -100,6 +120,14 @@ impl ScopeEnv {
         match &sym.kind {
             SymbolKind::Local(id) => {
                 self.local_types.insert(id.0, sym.ty.clone());
+                self.local_bindings.insert(
+                    id.0,
+                    LocalBinding {
+                        name: name.clone(),
+                        mutability: sym.mutability.clone(),
+                        copied_from_place: None,
+                    },
+                );
             }
             SymbolKind::Param(id) => {
                 self.param_types.insert(id.0, sym.ty.clone());
@@ -119,6 +147,30 @@ impl ScopeEnv {
     /// Walk frames innermost → outermost and return the first hit.
     pub(crate) fn lookup(&self, name: &str) -> Option<&Symbol> {
         self.names.get(name)
+    }
+
+    /// The write rules' view of the local `id`.
+    pub(crate) fn binding_of_local(&self, id: LocalId) -> Option<&LocalBinding> {
+        self.local_bindings.get(&id.0)
+    }
+
+    /// Record that the `var` `id` read its initial value out of the place
+    /// at `from`, with no `copy` written.
+    pub(crate) fn mark_copied_from_place(&mut self, id: LocalId, from: Span) {
+        if let Some(binding) = self.local_bindings.get_mut(&id.0) {
+            binding.copied_from_place = Some(from);
+        }
+    }
+
+    /// `true` when `name` resolves to one of the function's parameters.
+    pub(crate) fn names_a_parameter(&self, name: &str) -> bool {
+        matches!(
+            self.lookup(name),
+            Some(Symbol {
+                kind: SymbolKind::Param(_),
+                ..
+            })
+        )
     }
 
     /// Find the type of a local variable by its [`LocalId`] in O(1).

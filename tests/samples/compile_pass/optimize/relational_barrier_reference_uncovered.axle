@@ -48,5 +48,5 @@ fn main() : i32 {
     let r : Ring = new Ring();
     let o : Ring = new Ring();
     r.grow(32);
-    return r.probe(3, o) as i32;
+    return r.probe(3, mut o) as i32;
 }

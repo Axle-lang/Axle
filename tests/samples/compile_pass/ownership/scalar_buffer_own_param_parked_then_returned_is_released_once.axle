@@ -37,7 +37,7 @@ fn keep() : i32 {
     let h : Holder = new Holder();
     var fresh : i8[] = new i8[64];
     fresh[0] = 7;
-    let parked : i8[] = h.park(fresh);
+    let parked : i8[] = h.park(own fresh);
     return parked[0] as i32;
 }
 
@@ -45,7 +45,7 @@ fn keep_renamed() : i32 {
     let h : Holder = new Holder();
     var fresh : i8[] = new i8[64];
     fresh[0] = 9;
-    let parked : i8[] = h.park_renamed(fresh);
+    let parked : i8[] = h.park_renamed(own fresh);
     return parked[0] as i32;
 }
 

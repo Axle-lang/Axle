@@ -259,9 +259,12 @@ Three declaration forms:
 Reassigning a `let` is rejected at compile time with **E0004** "Cannot assign
 to immutable variable", and the hint says to declare it `var`.
 
-What the binding holds is a separate question. Writing a field, an element or
-through a `mut self` method changes the value without reassigning the name, so
-it is allowed through a `let` as through a `var`:
+What a `let` keeps depends on what the name designates:
+
+| The `let` names | Its fields, elements, a `mut self` call | `x = …` |
+|---|---|---|
+| a value: a struct, a tuple, a `T[N]` | ✗ **E0004** — the `let` keeps the whole value; declare it `var` | ✗ |
+| a handle: an object, a `T[]`, a `Shared<T>` | ✓ — the object changes, the name still designates it | ✗ |
 
 ```axle
 let b = new Box(1);
@@ -270,8 +273,21 @@ b.x = 99;                    // ✓ the object changes, `b` still names it
 b = new Box(2);              // ✗ E0004 — `b` is a `let`
 
 let p = Point { x: 1, y: 2 };
-p.x = 5;                     // ✓
-p = Point { x: 0, y: 0 };    // ✗ E0004
+p.x = 5;                     // ✗ E0004 — a struct is a value: declare `var p`
+var q = Point { x: 1, y: 2 };
+q.x = 5;                     // ✓
+```
+
+A struct read out of somewhere else is a copy. When a `var` takes one and the
+body changes part of it, the line says which it means, or it is **E0799**:
+
+```axle
+var it = items[0];           // a copy of the element…
+it.tag = 7;                  // ✗ E0799 — …so this would not change items[0]
+var mine = copy items[0];    // ✓ a copy of your own
+items[0].tag = 7;            // ✓ the element itself
+var albedo = mat.albedo;
+albedo = albedo.scaled(2.0); // ✓ replacing the whole value is not a write to `mat`
 ```
 
 ```axle
@@ -297,8 +313,11 @@ to carry what it proved about the value, a range for instance, to every later
 use.
 
 A parameter is never reassigned either: it keeps the value the caller passed,
-and `p = …` is **E0004**. A body that needs to evolve the value copies it into a
-local — `var n = n;` is the usual spelling. What a callee may write *through* a
+and `p = …` is **E0004**. A `mut` parameter of a struct is the one exception —
+its name is the caller's value, so `p = Point { … }` writes the caller's
+struct, as `p.x = …` does. A body that needs to evolve the value copies it into a
+local of its own name — `var left = n;` — since a local cannot take a parameter's
+name either (**E0003**). What a callee may write *through* a
 parameter is the parameter's own marker, `mut`, described with the ownership
 keywords below: `mut` says nothing about the binding.
 
@@ -1048,12 +1067,62 @@ fn main() : i32 { return 0; }
 `mut` and `own` are prefix qualifiers. For a class, an exception or a trait they
 don't change the runtime representation, only the contract. A `struct` is lent by
 address under `mut` (the callee writes the caller's value) and passed by value under
-any other prefix. A number, a `bool`, a `char` or a `string` has nothing a callee
-can write through, so `mut` on one is refused (**E0797**). The read-only contract of
+any other prefix. A number, a `bool`, a `char`, a `string` or an enum has nothing
+a callee can write through, so `mut` on one is refused (**E0797**). The read-only contract of
 a plain parameter is enforced (**E0283**): a write through `self`, a struct, an
 object, an array or a `Shared<T>` handle — or through a local alias of one — needs
 `mut` on the parameter. Whatever the prefix, the parameter itself is never
 reassigned (**E0004**).
+
+### The call site writes the right the parameter claims
+
+A parameter claims a right, and the caller grants exactly that one, in front of
+the argument, whenever the argument is a variable, a parameter, a field or an
+element the caller still holds:
+
+| The parameter declares | `f(x)` | `f(mut x)` | `f(own x)` |
+|---|---|---|---|
+| nothing (it reads) | ✓ | ✗ nothing is written (**E0795**) | ✗ the callee does not keep it (**E0795**); write `drop x;` after the call to end its life |
+| `mut` | ✗ write `f(mut x)` (**E0798**) | ✓ | ✗ (**E0795**) |
+| `own` | ✗ write `f(own x)` (**E0798**) | ✗ (**E0795**) | ✓ |
+
+```axle
+struct Point {
+    x : i64;
+    y : i64;
+}
+
+class Box {
+    pub v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+fn read(p : Point)         : i64  { return p.x; }
+fn reset(mut p : Point)    : void { p.x = 0; }
+fn keep(own b : Box)       : void { }
+
+fn main() : i32 {
+    var p = Point { x: 1, y: 2 };
+    reset(mut p);           // ✓ the callee writes p
+    read(p);                // ✓ a read needs no marker
+    let b = new Box(1);
+    keep(own b);            // ✓ b is the callee's now
+    keep(new Box(2));       // ✓ a temporary needs and takes no marker
+    // reset(p);            // ✗ E0798 — write reset(mut p)
+    // keep(b);             // ✗ E0798 — write keep(own b)
+    return 0;
+}
+```
+
+The marker applies to a value with something to write or hand over: a struct,
+an object, a `T[]`, a `Shared<T>`, a `dyn Trait`. A number, a `bool`, a `char`,
+a `string` or an enum takes none. A receiver stays implicit (`b.bump()` on a
+`mut self` method), and a call through a function value is not checked, since
+its parameters declare nothing to hold the call to.
+
 `Shared<T>` is a real type wrapper (refcounted, 16-byte header) — written in the
 type position, not as a prefix.
 

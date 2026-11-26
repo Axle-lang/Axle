@@ -26,7 +26,7 @@ fn moved_when(x : i64) : i64 {
     let b : i8[] = make(3);
     var total : i64 = 0;
     if (x > 0) {
-        total = consume(b);
+        total = consume(own b);
     }
     return total;
 }
@@ -34,7 +34,7 @@ fn moved_when(x : i64) : i64 {
 fn rebound_after(x : i64) : i64 {
     var b : i8[] = make(5);
     if (x > 0) {
-        consume(b);
+        consume(own b);
     }
     b = make(7);
     return b[0] as i64;
@@ -46,7 +46,7 @@ fn moved_in_a_loop(n : i64) : i64 {
     var i : i64 = 0;
     while (i < n) {
         if (i == 2) {
-            total = consume(b);
+            total = consume(own b);
             b = make(9);
         }
         i = i + 1;

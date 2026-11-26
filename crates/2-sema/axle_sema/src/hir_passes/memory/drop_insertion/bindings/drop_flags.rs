@@ -498,7 +498,7 @@ mod tests {
 fn caller(n : i64) : i64 {
     var a : i64[] = new i64[4];
     a[0] = 1;
-    if (n > 0) { sink(a); }
+    if (n > 0) { sink(own a); }
     return 0;
 }
 ";
@@ -534,7 +534,7 @@ fn caller(n : i64) : i64 {
 fn caller() : i64 {
     var a : i64[] = new i64[4];
     a[0] = 1;
-    sink(a);
+    sink(own a);
     return 0;
 }
 ",
@@ -705,7 +705,7 @@ fn caller(n : i64) : i64 {
     a[0] = 1;
     let b : i64[] = a;
     if (n > 1) {{ a = new i64[2]; }}
-    sink(b);
+    sink(own b);
     return 0;
 }}
 "
@@ -727,7 +727,7 @@ fn caller(n : i64) : i64 {
     var a : i64[] = new i64[4];
     let b : i64[] = a;
     if (n > 1) { a = new i64[2]; }
-    if (n > 0) { sink(b); return new i64[1]; }
+    if (n > 0) { sink(own b); return new i64[1]; }
     return b;
 }",
             ),
@@ -738,7 +738,7 @@ fn caller(n : i64) : i64 {
     let b : i64[] = a;
     if (n > 1) { a = new i64[2]; }
     let d : i64[] = a;
-    sink(d);
+    sink(own d);
     return b[0];
 }",
             ),
@@ -749,7 +749,7 @@ fn caller(n : i64) : i64 {
     var a : string[] = new string[2];
     let b : string[] = a;
     if (n > 1) { a = new string[3]; }
-    take(b);
+    take(own b);
     return 0;
 }",
             ),
@@ -816,7 +816,7 @@ fn caller(n : i64) : i64 {
     var b : i64[] = a;
     b[0] = 1;
     if (n > 1) {{ a = new i64[2]; }}
-    sink(a);
+    sink(own a);
     return 0;
 }}
 "
@@ -858,7 +858,7 @@ fn caller(n : i64) : i64 {
     let b : i64[] = a;
 {wait}    a = new i64[2];
     a[0] = 2;
-    if (n > 0) {{ sink(b); }}
+    if (n > 0) {{ sink(own b); }}
     return a[0];
 }}
 "
@@ -896,13 +896,13 @@ fn caller(n : i64) : i64 {
             (
                 "stored under a branch",
                 "    if (n > 1) { a = new i64[2]; }
-    sink(b);",
+    sink(own b);",
             ),
             (
                 "stored twice",
                 "    a = new i64[2];
     a = new i64[3];
-    sink(b);",
+    sink(own b);",
             ),
         ];
         let unflagged: Vec<&str> = cases
@@ -979,7 +979,7 @@ fn caller(n : i64) : i64 {
 fn refill(n : i64) : i64 {
     var buf : i8[] = new i8[4];
     for (k of 0..n) {
-        let held : Bytes = new Bytes(buf, k);
+        let held : Bytes = new Bytes(own buf, k);
         buf = new i8[8];
     }
     return buf.length;
@@ -1036,7 +1036,7 @@ async fn caller(n : i64) : i64 {
     var a : i64[] = new i64[4];
     a[0] = 1;
     await Async::sleep(1);
-    if (n > 0) { sink(a); }
+    if (n > 0) { sink(own a); }
     return 0;
 }
 ",

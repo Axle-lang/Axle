@@ -11,23 +11,23 @@ class Cell {
 }
 
 fn replaceOnce(a : i32[]) : i32 {
-    var a = a;
-    var kept = a;
-    a = new i32[1];
-    return kept[0] + a.length;
+    var curA = a;
+    var kept = curA;
+    curA = new i32[1];
+    return kept[0] + curA.length;
 }
 
 fn replaceTwice(a : i32[]) : i32 {
-    var a = a;
-    a = new i32[2];
-    a = new i32[3];
-    return a.length;
+    var curA = a;
+    curA = new i32[2];
+    curA = new i32[3];
+    return curA.length;
 }
 
 fn replaceObject(c : Cell) : i32 {
-    var c = c;
-    c = new Cell(9);
-    return c.v;
+    var curC = c;
+    curC = new Cell(9);
+    return curC.v;
 }
 
 fn main() : i32 {

@@ -17,7 +17,8 @@ The module is `hir_builder::expr::mem::value_gestures`:
 | `copy_source.rs` | `CopySource`: the place a duplicate reads — the parameter, a field, an element, the payload behind a null test |
 | `duplicate.rs` | `CopySource::duplicate`: the duplicate of one place, one method per `CopyShape` |
 | `array_copy.rs` | the function that walks an array and duplicates each element |
-| `contract.rs` | which reads owe a gesture, and which arguments must or must not carry one |
+| `contract.rs` | which reads owe a gesture, and the walk that holds each argument of a call to its parameter |
+| `grants.rs` | `mut a` and `own a` over a value that is not a struct, and the verdict on what a call site wrote in front of an argument |
 
 ## No new HIR node
 
@@ -34,9 +35,54 @@ One function of each kind exists per struct, minted on first use and reused (`Va
 `::transfers`, keyed by `TypeId`). Their names come from `axle_hir::naming` (`value_copy_fn`, `value_transfer_fn`)
 and contain a separator no source identifier can.
 
-The operand of either gesture must be a struct value (E0795 on anything else). `own` additionally needs a binding —
-a local or a parameter — because only a binding can be dead afterwards; `own h.inner` is E0795 and lowers to an
-error node of the operand's type, so the one diagnostic is not followed by a cascade.
+The operand of `copy` must be a struct value (E0795 on anything else). `own` of a struct additionally needs a
+binding — a local or a parameter — because only a binding can be dead afterwards; `own h.inner` is E0795 and lowers
+to an error node of the operand's type, so the one diagnostic is not followed by a cascade. `own` of an object, an
+array, a `Shared<T>` or a `dyn Trait` is not a gesture but a grant, below.
+
+## A call site grants what its parameter claims
+
+A parameter declares a right: nothing (it reads), `mut` (it writes the caller's value), `own` (it keeps the value).
+The caller writes the same word in front of the argument, no more and no less. The marker is required only for an
+argument that is a place the caller still holds — a local, a parameter, a field, an element
+(`HirExpr::is_held_place`); a temporary (`new Box(1)`, `make()`, a literal) needs none and is refused one.
+
+| The parameter | `f(x)` | `f(mut x)` | `f(own x)` |
+|---|---|---|---|
+| reads (`p : T`) | accepted | E0795: nothing is written | E0795: the function does not keep it; `drop` the variable after the call to end its life |
+| `mut p : T` | E0798: write `mut` | accepted | E0795 |
+| `own p : T` | E0798: write `own` | E0795 | accepted |
+
+The marker concerns a value that carries something to write or hand over:
+
+| Marker | Asked of the argument's type | Source of the answer |
+|---|---|---|
+| `mut` | whatever a `mut` parameter may be declared with: not a number, `bool`, `char`, `string` or enum | `ArgumentGrant::applies_to`, shared with E0797 at `lower_param` |
+| `own` | an object, a `T[]`, a `Shared<T>`, a `dyn Trait`, or a nullable or tuple of one | `ArgumentGrant::applies_to` |
+
+A struct's `own a` stays the gesture above (a transfer call) and its `copy a` is accepted for an `own` parameter; a
+struct that holds a resource handed to an `own` parameter without either is E0794, not E0798, and a plain-data
+struct is copied by the call and owes no marker. A number, `string` or enum owes none either way, and a marker on one
+is E0795. A value whose type is a generic parameter owes none, so the check leans toward accepting what it cannot see.
+
+Receivers are out of the rule: `b.bump()` on a `mut self` method and `x.consume()` on an `own self` method stay
+implicit. Calls through a function value or to a trait method have no contract the caller can be held to, and are
+neither required to carry a marker nor refused one.
+
+### Where it is decided
+
+| Step | Where |
+|---|---|
+| parse `mut a` (`Token::Mut` in operand position) | `axle_parser::expressions::prefix`, `ExpressionKind::Mutable` |
+| `mut a` and `own a` of a non-struct lower to the operand; the marker is noted by the operand's span | `grants::ArgumentGrant::admit`, from `lower::lower` and `lower::lower_mutable` |
+| every argument list marks the markers it contains as reached | `signature::coerce_call_args` |
+| each argument of a declared callee is judged against its parameter | `contract::check_arguments`, `DeclaredParameter::judge` |
+| a marker no argument list reached (`let d = own c;`) is E0795 | `grants::settle_unreached`, from `settle` |
+
+No HIR node carries the marker: it changes nothing the callee's contract does not already say, and a marker kept
+in a node is one more field every pass that rebuilds the node would have to carry. The note is keyed by the operand's
+span, which the wrappers coercion puts around an argument (a cast, the address read of a struct, the box of a
+`dyn Trait` slot) leave unchanged.
 
 ## A copy body is written late
 
@@ -131,14 +177,17 @@ one name and is not noted.
 `settle` then calls `contract::settle_reads`: each noted read whose struct turns out to hold a resource is E0794,
 "write `copy a` or `own a`". Judging at one point is what makes the answer independent of declaration order.
 
-Arguments are checked in both directions, against the parameter the callee declares:
+Struct arguments are checked in both directions, against the parameter the callee declares:
 
 | The parameter | The argument | Verdict |
 |---|---|---|
 | plain (lent) | a bare place | accepted: nothing is copied or kept |
 | plain (lent) | `copy a` or `own a` | E0795: the function does not keep the struct, so the gesture has nothing to say |
+| `mut` | `copy a` or `own a` | E0795: the function writes the caller's struct, which is granted with `mut` |
 | `own` | a bare place | noted, E0794 at settle |
 | `own` | `copy a` or `own a` | accepted |
+
+The same walk holds every other argument to the grant table above.
 
 ## What is never asked
 
@@ -162,7 +211,8 @@ depend on the order of the declarations.
 | Code | Raised by | Says |
 |---|---|---|
 | E0794 | `contract::settle_reads` | this line leaves two values naming one buffer: write `copy` or `own` |
-| E0795 | `lower::lower`, `contract::check_arguments` | the gesture is on a value that is not a struct, `own` is on a field or an element, or the parameter only reads |
+| E0795 | `lower::lower`, `grants::ArgumentGrant::admit`, `DeclaredParameter::judge`, `grants::settle_unreached` | the gesture is on a value it has nothing to say about, `own` of a struct is on a field or an element, a marker is over a temporary or outside a call, or the parameter does not claim what was written |
+| E0798 | `DeclaredParameter::judge` | a place is given to a `mut` or `own` parameter without the word |
 | E0796 | `CopySource::refused`, from `CopySource::duplicate` | a field has no duplicate; the message names the field and its type, the hint names `clone()` |
 | E0501 | the ownership flow walker | a binding read after `own` |
 
@@ -173,7 +223,8 @@ depend on the order of the declarations.
 | `copy` of a function value or a `Weak<T>` | Refused, E0796 | a shape per type in `CopyShape` |
 | `copy` of a nullable struct | Refused, E0796: its nullable form is a tagged value whose teardown nothing runs | the tagged slot's teardown, then `UnderNullTest` over a struct payload |
 | `copy` of an array of arrays | Refused, E0796 | `ElementwiseArray` over an element that is itself a walk |
-| `copy` and `own` on an array or a class object | Not accepted: the gestures take a struct | `lower::struct_of`, once the aggregate rule covers those types |
+| `copy` of an array or a class object | Not accepted: `copy` takes a struct; a class says how it is duplicated with `clone()` | `lower::struct_of`, once the aggregate rule covers those types |
+| A call through a function value or to a trait method | Not checked: no declared parameter to hold the call site to | the callee's signature, once a function type carries ownership |
 | A `clone` declared with an overload that takes arguments first | The name-only resolution may find that one, and the field is refused | overload-aware resolution in `CopyShape::of_object` |
 
 ## See also
@@ -181,4 +232,4 @@ depend on the order of the declarations.
 - [`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md) — the rule itself, and who releases what
 - [`../transforms/drop-insertion/elements.md`](../transforms/drop-insertion/elements.md) — an array of structs
 - [`../typing/traits-and-generics/dispatch.md`](../typing/traits-and-generics/dispatch.md) — `@derive(Clone)`
-- [`../../errors/codes/ownership-and-bounds.md`](../../errors/codes/ownership-and-bounds.md) — E0794 to E0796
+- [`../../errors/codes/ownership-and-bounds.md`](../../errors/codes/ownership-and-bounds.md) — E0794 to E0798

@@ -286,7 +286,7 @@ fn test_const_reading_a_mutable_global_is_one_diagnostic() {
         ErrorCode::E0720,
     );
     only_error(
-        "const NEXT : i32 = COUNTER + 1;\nlet mut COUNTER : i32 = 1;\n",
+        "const NEXT : i32 = COUNTER + 1;\nvar COUNTER : i32 = 1;\n",
         ErrorCode::E0720,
     );
 }

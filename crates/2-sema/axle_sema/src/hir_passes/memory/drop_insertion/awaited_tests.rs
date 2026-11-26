@@ -171,7 +171,7 @@ fn consume(ctr : Shared<Counter>) : i32 {
     var s : Slot = new Slot();
     s.f = spawn fresh(7, ctr);
     let p : Node = await s.f;
-    rebind(s, spawn fresh(8, ctr));
+    rebind(mut s, spawn fresh(8, ctr));
     return p.v;
 }
 fn main() : i32 { return consume(share new Counter()) - 7; }

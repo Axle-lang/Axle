@@ -264,12 +264,13 @@ fn test_loop_hoist_while_break_before_the_access_keeps_the_guard() {
 #[test]
 fn test_loop_hoist_while_bound_reassigned_in_the_body_keeps_the_guard() {
     let h = hoist(
-        r#"fn g(a : i32[], mut n : i32) : i32 {
+        r#"fn g(a : i32[], n : i32) : i32 {
+               var curN = n;
                var total : i32 = 0;
                var i : i32 = 0;
-               while (i < n) {
+               while (i < curN) {
                    total = total + a[i];
-                   n = n - 1;
+                   curN = curN - 1;
                    i = i + 1;
                }
                return total;

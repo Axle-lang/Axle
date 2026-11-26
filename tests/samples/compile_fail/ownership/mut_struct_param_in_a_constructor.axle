@@ -10,6 +10,6 @@ class Holder {
 
 fn main() : i32 {
     var a = P { x : 1 };
-    let h : Holder = new Holder(a);
+    let h : Holder = new Holder(mut a);
     return a.x;
 }

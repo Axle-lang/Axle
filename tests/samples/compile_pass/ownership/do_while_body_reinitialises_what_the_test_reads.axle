@@ -7,7 +7,7 @@ fn eat(own n : Node) : void {}
 
 fn main() : i32 {
     var a : Node = new Node(0);
-    eat(a);
+    eat(own a);
     do {
         a = new Node(5);
     } while (a.v < 3);

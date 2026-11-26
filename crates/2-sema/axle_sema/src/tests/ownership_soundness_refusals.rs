@@ -239,7 +239,7 @@ fn test_read_after_an_own_argument_consumed_the_binding_is_refused() {
         TAKE,
         "fn f() : i64 {
             let a = new Node(1);
-            take(a);
+            take(own a);
             return a.v;
         }",
     ]));
@@ -254,7 +254,7 @@ fn test_read_before_an_own_argument_consumes_the_binding_is_accepted() {
         "fn f() : i64 {
             let a = new Node(1);
             let v : i64 = a.v;
-            take(a);
+            take(own a);
             return v;
         }",
     ]));
@@ -279,8 +279,8 @@ fn test_binding_widened_into_a_nullable_own_param_twice_is_refused() {
         LEAF,
         "fn f() : i64 {
             let a : Node = new Node(1);
-            let x : i64 = take_maybe(a);
-            return x + take_maybe(a);
+            let x : i64 = take_maybe(own a);
+            return x + take_maybe(own a);
         }",
     ]));
     assert!(found.contains(&ErrorCode::E0501), "{found:?}");
@@ -294,7 +294,7 @@ fn test_child_upcast_into_a_nullable_own_param_then_read_is_refused() {
         LEAF,
         "fn f() : i64 {
             let a : Leaf = new Leaf(1);
-            let x : i64 = take_maybe(a);
+            let x : i64 = take_maybe(own a);
             return x + a.v;
         }",
     ]));
@@ -313,8 +313,8 @@ fn test_binding_widened_into_two_owning_ctors_is_refused() {
         }
         fn f() : i64 {
             let a : Leaf = new Leaf(1);
-            let h : Holder = new Holder(a);
-            let g : Holder = new Holder(a);
+            let h : Holder = new Holder(own a);
+            let g : Holder = new Holder(own a);
             return (h.slot?.v ?? 0) + (g.slot?.v ?? 0);
         }",
     ]));
@@ -340,7 +340,7 @@ fn test_borrowed_param_given_to_an_own_param_is_refused() {
     let found = codes(&program(&[
         NODE,
         TAKE,
-        "fn pass(n : Node) : void { take(n); }",
+        "fn pass(n : Node) : void { take(own n); }",
     ]));
     assert!(found.contains(&ErrorCode::E0504), "{found:?}");
 }
@@ -350,7 +350,7 @@ fn test_own_param_given_to_an_own_param_is_accepted() {
     let found = codes(&program(&[
         NODE,
         TAKE,
-        "fn pass(own n : Node) : void { take(n); }",
+        "fn pass(own n : Node) : void { take(own n); }",
     ]));
     assert!(found.is_empty(), "{found:?}");
 }
@@ -511,7 +511,7 @@ fn test_spawn_of_an_own_param_is_accepted() {
         NODE,
         "fn read(own n : Node) : i64 { return n.v; }
         fn launch(own n : Node) : i64 {
-            let f : Future<i64> = spawn read(n);
+            let f : Future<i64> = spawn read(own n);
             return await f;
         }",
     ]));

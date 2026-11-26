@@ -46,7 +46,7 @@ class Cell {
 fn build(log : Shared<Log>, n : i64) : Cell | null {
     var head : Cell | null = null;
     for (i of 0..n) {
-        head = new Cell(new Tracked(i, log), head);
+        head = new Cell(new Tracked(i, log), own head);
     }
     return head;
 }

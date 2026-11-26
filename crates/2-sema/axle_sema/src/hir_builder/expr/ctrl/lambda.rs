@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_ast::expression::{LambdaBody, LambdaParam};
+use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FnAbi, FunctionId,
@@ -272,8 +273,9 @@ fn lower_params(
                     .unwrap_or(HirType::Error),
             };
             let id = ctx.alloc_param_id();
-            bind_param(ctx, &p.name, id, &ty, span);
-            HirParameter::new(id, p.name.clone(), ty, Default::default(), span)
+            let ownership = OwnershipKind::Borrowed;
+            bind_param(ctx, &p.name, id, &ty, ownership, span);
+            HirParameter::new(id, p.name.clone(), ty, ownership, span)
         })
         .collect()
 }

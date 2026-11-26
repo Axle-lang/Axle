@@ -13,7 +13,7 @@ fn take(own n : Node) : void {
 }
 
 fn pass(n : Node) : void {
-    take(n);
+    take(own n);
 }
 
 fn main() : i32 {

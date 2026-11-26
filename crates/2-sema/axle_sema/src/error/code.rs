@@ -416,17 +416,27 @@ pub enum ErrorCode {
     /// A struct that holds an array, an object or a `Shared<T>`, read whole into a second
     /// place with neither `copy` nor `own` written: the line would share the resource.
     E0794,
-    /// A `copy` or an `own` where the gesture has no meaning: an operand that is not a
-    /// struct, an `own` of a field or an element, or a gesture written for a parameter that
-    /// only reads the value.
+    /// A `copy`, `own` or `mut` where the gesture has no meaning: an operand with nothing to
+    /// copy, hand over or write, an `own` of a struct's field or element, a temporary, or a
+    /// gesture written for a parameter that does not claim it (a parameter that only reads, or
+    /// that claims the other right).
     E0795,
     /// A `copy` of a struct holding a field nothing duplicates: an object whose class
     /// declares no `clone()`, a function value, a `Weak<T>`.
     E0796,
-    /// A `mut` parameter of a number, a `bool`, a `char` or a `string`: nothing reaches the
-    /// caller through it, so the marker promises a write that cannot happen.
+    /// A `mut` parameter of a number, a `bool`, a `char`, a `string` or an enum: nothing
+    /// reaches the caller through it, so the marker promises a write that cannot happen.
     /// Raised by `hir_builder::function::lower_param`.
     E0797,
+    /// A call that does not grant what its parameter claims: a `mut` parameter given a place
+    /// without `mut`, or an `own` parameter given a place without `own`.
+    /// Raised by `hir_builder::expr::mem::value_gestures::grants`.
+    E0798,
+    /// A `var` initialised from a place without `copy` (`var it = items[i];`) and then
+    /// written in part — a field, an element, a `mut self` method, a `mut` grant: the write
+    /// changes the copy, which the author may take for the place itself.
+    /// Raised by `hir_builder::expr::access_grp::value_write`.
+    E0799,
 }
 
 #[cfg(test)]

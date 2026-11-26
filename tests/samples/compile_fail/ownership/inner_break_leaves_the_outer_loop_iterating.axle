@@ -7,7 +7,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(0, log);
     for (i of 0..3) {
-        for (j of 0..3) { if (j == 2) { eat(a); break; } }
+        for (j of 0..3) { if (j == 2) { eat(own a); break; } }
     }
 }
 

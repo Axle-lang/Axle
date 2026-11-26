@@ -24,7 +24,7 @@ fn give_away(n : i64) : i64 {
         xs[i] = i;
         i = i + 1;
     }
-    return consume(xs);
+    return consume(own xs);
 }
 
 fn main() : i32 {

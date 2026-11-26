@@ -159,7 +159,7 @@ fn crewLoop(mut c : Crew, me : i32) : i32 {
         if (!c.alive.get()) {
             return 0;
         }
-        runShare(c, c.ticket.incrementAndGet());
+        runShare(mut c, c.ticket.incrementAndGet());
         c.ended.release();
     }
     return 0;
@@ -171,7 +171,7 @@ fn pass(mut c : Crew, work : i32) : void {
     for (i of 0..(SHARES - 1)) {
         c.begin.release();
     }
-    runShare(c, 0);
+    runShare(mut c, 0);
     for (i of 0..(SHARES - 1)) {
         takePermit(c.ended, c.spins);
     }
@@ -199,20 +199,20 @@ fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
     var tasks : Future<i32>[11];
     for (i of 0..(SHARES - 1)) {
         if (kind == "thread") {
-            threads[i] = Thread::run(crewLoop, c, i);
+            threads[i] = Thread::run(crewLoop, mut c, i);
         } else {
-            tasks[i] = spawn crewLoop(c, i);
+            tasks[i] = spawn crewLoop(mut c, i);
         }
     }
     for (w of 0..20) {
-        pass(c, 0);
+        pass(mut c, 0);
     }
 
     let e0 : i64 = monotonicNanos();
     var worst : i64 = 0;
     for (r of 0..EMPTY_PASSES) {
         let s : i64 = monotonicNanos();
-        pass(c, 0);
+        pass(mut c, 0);
         let d : i64 = monotonicNanos() - s;
         if (d > worst) {
             worst = d;
@@ -224,7 +224,7 @@ fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
     var parSum : i64 = 0;
     var lagSum : i64 = 0;
     for (r of 0..BUSY_PASSES) {
-        pass(c, SHARE_STEPS);
+        pass(mut c, SHARE_STEPS);
         let seen : i64 = monotonicNanos();
         var first : i64 = c.t0[0];
         var last : i64 = c.t1[0];
@@ -266,8 +266,8 @@ fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
 }
 
 fn show(kind : string, spins : i32, r : Report) : void {
-    var spins = spins;
-    println("${kind} spins=${spins}: empty ${r.emptyUs} us (worst ${r.worstUs})"
+    var curSpins = spins;
+    println("${kind} curSpins=${curSpins}: empty ${r.emptyUs} us (worst ${r.worstUs})"
         + " | loaded ${r.busyUs} us, x${r.par / 100}.${r.par % 100} at once,"
         + " caller sees the end +${r.lateUs} us"
         + " | workers on ${r.homes}/11 OS threads");

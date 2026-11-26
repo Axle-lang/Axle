@@ -18,10 +18,10 @@ fn drop_it(own b : Box) : void {
 
 fn rebind_then_move(mut p : Box) : void {
     p.value = 1;         // mutate through the borrow (satisfies `mut`)
-    drop_it(p);          // still a borrowed binding → E0504
+    drop_it(own p);          // still a borrowed binding → E0504
 }
 
 fn main() : void {
     let owned : Box = new Box(42);
-    rebind_then_move(owned);
+    rebind_then_move(mut owned);
 }

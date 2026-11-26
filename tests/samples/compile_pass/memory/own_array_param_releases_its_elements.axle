@@ -19,7 +19,7 @@ fn fresh_pair(a : i32, b : i32) : i32 {
     var items : Item[] = new Item[2];
     items[0] = new Item(a);
     items[1] = new Item(b);
-    return total(items);
+    return total(own items);
 }
 
 fn main() : i32 {
@@ -31,5 +31,5 @@ fn main() : i32 {
     var items : Item[] = new Item[2];
     items[0] = new Item(3);
     items[1] = new Item(4);
-    return total(items) - 7;
+    return total(own items) - 7;
 }

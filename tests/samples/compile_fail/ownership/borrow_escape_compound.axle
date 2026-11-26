@@ -30,6 +30,6 @@ class Holder {
 
 fn main() : i32 {
     let leaf = new Node(3);
-    let h = new Holder(leaf);
+    let h = new Holder(own leaf);
     return h.item.n;
 }

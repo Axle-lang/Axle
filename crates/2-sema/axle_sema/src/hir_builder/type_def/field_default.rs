@@ -204,6 +204,7 @@ fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
         | ExpressionKind::Upgrade(_)
         | ExpressionKind::Copy(_)
         | ExpressionKind::Own(_)
+        | ExpressionKind::Mutable(_)
         | ExpressionKind::TypeCheck { .. }
         | ExpressionKind::CatchExpr { .. }
         | ExpressionKind::Lambda { .. }

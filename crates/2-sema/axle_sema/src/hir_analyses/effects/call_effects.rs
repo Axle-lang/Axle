@@ -509,7 +509,7 @@ fn poke(mut a : i32[]) : i32 {
     a[0] = 1;
     return 0;
 }
-fn f(mut a : i32[]) : i32 { return lenOf(a) + poke(a); }
+fn f(mut a : i32[]) : i32 { return lenOf(a) + poke(mut a); }
 ";
         let program = analyze_code(src).expect("the fixture compiles");
         let mut calls = PreservingCalls::default();
@@ -585,7 +585,7 @@ fn launch(a : i32[]) : i32 {
 }
 fn f(mut c : Counter, mut a : i32[], mut h : Holder) : i32 {
     let k : i32 = a[0];
-    return bump(c) + poke(a) + swap(h) + apply((x : i32) => x + k) + launch(a);
+    return bump(mut c) + poke(mut a) + swap(mut h) + apply((x : i32) => x + k) + launch(a);
 }
 ";
         let program = analyze_code(src).expect("the fixture compiles");

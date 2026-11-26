@@ -50,9 +50,10 @@ impl Parser {
                 Ok(self.make_expr(ExpressionKind::SelfExpr, start))
             }
 
-            // `own a`: reserved for the parameter prefix, so in an expression the
-            // word can only be the verb.
+            // `own a`, `mut a`: reserved for the parameter prefix, so in an
+            // expression each word can only be the grant a call site writes.
             Token::Own => self.parse_ownership_verb(OwnershipVerb::Own, start),
+            Token::Mut => self.parse_ownership_verb(OwnershipVerb::Mut, start),
 
             // `share x`, `unshare s`, `downgrade s`, `upgrade w`, `copy a`: words
             // only where an operand follows, so the same spellings stay ordinary

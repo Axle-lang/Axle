@@ -19,7 +19,7 @@ fn main() : i32 {
         var words : string[] = new string[2];
         words[0] = "ab" + k.toString();
         words[1] = "cde" + k.toString();
-        let sizes : i64[] = lengths(words, 2);
+        let sizes : i64[] = lengths(own words, 2);
         total = total + sizes[0] + sizes[1];
         k = k + 1;
     }

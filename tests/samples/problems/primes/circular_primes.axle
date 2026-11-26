@@ -23,11 +23,11 @@ fn is_prime(n : i32) : bool {
 }
 
 fn digit_count(n : i32) : i32 {
-    var n = n;
+    var curN = n;
     var c : i32 = 0;
-    while (n > 0) {
+    while (curN > 0) {
         c = c + 1;
-        n = n / 10;
+        curN = curN / 10;
     }
     return c;
 }

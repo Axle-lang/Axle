@@ -47,7 +47,7 @@ fn main() : i32 {
     let i : i64 = 0;
     if (i < v.size()) {
         try {
-            v.set(i, shrink_value(v));
+            v.set(i, shrink_value(mut v));
         } catch e : IndexOutOfBoundsException {
             return 42;
         }

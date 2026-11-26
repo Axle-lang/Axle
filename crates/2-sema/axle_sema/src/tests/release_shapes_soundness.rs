@@ -171,7 +171,7 @@ fn test_object_handed_to_an_own_param_is_not_released_by_the_caller_again() {
         "fn eat(own r : Res) : i64 { return r.v; }
         fn f() : i64 {
             let a : Res = new Res(1);
-            return eat(a);
+            return eat(own a);
         }",
         "f",
     );

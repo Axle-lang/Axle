@@ -13,11 +13,11 @@ fn factorial(n : i32) : i32 {
 }
 
 fn digit_factorial_sum(n : i32) : i32 {
-    var n = n;
+    var curN = n;
     var total : i32 = 0;
-    while (n > 0) {
-        total = total + factorial(n % 10);
-        n = n / 10;
+    while (curN > 0) {
+        total = total + factorial(curN % 10);
+        curN = curN / 10;
     }
     return total;
 }

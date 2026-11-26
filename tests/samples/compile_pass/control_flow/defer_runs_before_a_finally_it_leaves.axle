@@ -46,11 +46,11 @@ fn countIter(mut t : Shared<Trace>) : void {
 /// A `defer` in the body's own block, and a `return` inside a nested
 /// `try`/`finally`: the return leaves both blocks at once.
 fn leavesBoth(mut t : Shared<Trace>) : i32 {
-    defer markDefer(t);
+    defer markDefer(mut t);
     try {
         return 1;
     } finally {
-        markFinally(t);
+        markFinally(mut t);
     }
 }
 
@@ -58,7 +58,7 @@ fn leavesBoth(mut t : Shared<Trace>) : i32 {
 fn perIteration(mut t : Shared<Trace>) : i32 {
     var i : i32 = 0;
     while (i < 3) {
-        defer countIter(t);
+        defer countIter(mut t);
         i = i + 1;
     }
     return 0;
@@ -66,14 +66,14 @@ fn perIteration(mut t : Shared<Trace>) : i32 {
 
 fn main() : i32 {
     let t : Shared<Trace> = share new Trace();
-    let r : i32 = leavesBoth(t);
+    let r : i32 = leavesBoth(mut t);
     if (t.deferAt == -1) { return 1; }
     // A `finally` that never ran leaves `finallyAt` at -1, which is also
     // before the deferred body — the same failure, reported the same way.
     if (t.finallyAt < t.deferAt) { return 2; }
 
     let t2 : Shared<Trace> = share new Trace();
-    let n : i32 = perIteration(t2);
+    let n : i32 = perIteration(mut t2);
     if (t2.perIter != 3) { return 3; }
 
     println("ok");

@@ -468,17 +468,19 @@ fn test_branch_outline_else_block_that_allocates_leaves_its_caller() {
 /// A `then` block that stores into a parameter it also reads: passed by value,
 /// the store would land in the new function's copy. The control removes the
 /// store and the `mut` that only the store justified.
-const PARAM_WRITE: &str = "fn size_param(mut n : i32) : i32 {
-    if (n > 0) {
-        var xs : i32[] = new i32[n];
+const PARAM_WRITE: &str = "struct Size { n : i32; }
+fn size_param(mut s : Size) : i32 {
+    if (s.n > 0) {
+        var xs : i32[] = new i32[s.n];
         xs[0] = 1;
         let pinned : i32[] = xs;
-        n = 0;
+        s.n = 0;
     }
-    return n;
+    return s.n;
 }
 fn main() : i32 {
-    return size_param(4);
+    var s = Size { n: 4 };
+    return size_param(mut s);
 }
 ";
 
@@ -490,8 +492,9 @@ fn test_branch_outline_region_writing_a_parameter_stays() {
         "a write to a caller parameter must keep the region"
     );
     let control = PARAM_WRITE
-        .replace("mut n : i32", "n : i32")
-        .replace("        n = 0;\n", "");
+        .replace("mut s : Size", "s : Size")
+        .replace("size_param(mut s)", "size_param(s)")
+        .replace("        s.n = 0;\n", "");
     let program = crate::tests::analyze_code(&control).expect("the control compiles");
     assert!(
         function(&program, "size_param$tail").is_some(),

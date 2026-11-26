@@ -15,5 +15,5 @@ fn scale(mut dst : i32[], src : i32[], n : i32) : i32 {
 fn main() : i32 {
     let a : i32[] = new i32[4];
     let b : i32[] = new i32[4];
-    return scale(a, b, 100);
+    return scale(mut a, b, 100);
 }

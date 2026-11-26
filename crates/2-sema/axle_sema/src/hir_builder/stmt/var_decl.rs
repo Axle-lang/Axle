@@ -83,6 +83,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     if ctx.fn_ctx.scope.has_in_top_frame(&decl.name) {
         ctx.err(SemanticError::duplicate_variable_in_scope(&decl.name, span));
     }
+    ctx.refuse_parameter_name(&decl.name, span);
     let local = ctx.alloc_local_id();
     ctx.fn_ctx.scope.declare(
         decl.name.clone(),
@@ -92,6 +93,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             mutability: decl.mutability.clone(),
         },
     );
+    if let Some(from) = silent_copy_source(ctx, &decl.mutability, init.as_ref()) {
+        ctx.fn_ctx.scope.mark_copied_from_place(local, from);
+    }
     // Peek the constant element count of an array-init expression (`T[N]` /
     // `T[N](v)` / `new T[N]` with literal N). Stamped on
     // `HirLocal::static_buf_count`, which the length and bounds proofs read
@@ -131,6 +135,23 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         }),
         span,
     )
+}
+
+/// Where a `var` reads a struct out of a place without `copy`
+/// (`var it = items[i];`): the binding is a copy that a later write into it
+/// changes alone (E0799, `value_write`). A struct built where it stands, a
+/// call's result and a written `copy` are values of their own.
+fn silent_copy_source(
+    ctx: &LowerCtx,
+    mutability: &Mutability,
+    init: Option<&axle_hir::HirExpr>,
+) -> Option<Span> {
+    let init = init?;
+    let is_struct = matches!(&init.ty, HirType::User(id) if ctx.program.is_struct_type(*id));
+    match (mutability, is_struct, init.is_held_place()) {
+        (Mutability::Mutable, true, true) => Some(init.span),
+        _ => None,
+    }
 }
 
 /// Peek the constant element-count of a heap-array init expression,

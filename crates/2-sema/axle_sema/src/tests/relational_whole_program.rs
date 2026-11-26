@@ -34,7 +34,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let v : ArrayList<i64> = new ArrayList<i64>();
     var n : i32 = 0;
     while (n < 100) {
-        push(v, n);
+        push(mut v, n);
         n = n + 1;
     }
     return 0;
@@ -61,7 +61,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     while (outer < 10) {
         var k : i32 = 0;
         while (k < 5) {
-            push(v, n);
+            push(mut v, n);
             n = n + 1;
             k = k + 1;
         }
@@ -89,7 +89,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let v : ArrayList<i64> = new ArrayList<i64>();
     var n : i32 = 0;
     while (n < 100) {
-        push(v, n);
+        push(mut v, n);
         n = n + 2;
     }
     return 0;
@@ -110,7 +110,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let v : ArrayList<i64> = new ArrayList<i64>();
     var n : i32 = 0;
     while (n < 100) {
-        poke(v, n);
+        poke(mut v, n);
         n = n + 1;
     }
     return 0;
@@ -152,7 +152,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let v : ArrayList<i64> = new ArrayList<i64>();
     var n : i32 = 0;
     while (n < 100) {
-        push(v, n);
+        push(mut v, n);
         n = n + 1;
     }
     return 0;
@@ -178,17 +178,17 @@ pub fn stray(mut v : ArrayList<i64>) : void ! IndexOutOfBoundsException {
     do {
         r = r + 1;
     } while (r < 2);
-    push(v, 100);
+    push(mut v, 100);
 }
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let v : ArrayList<i64> = new ArrayList<i64>();
     var n : i32 = 0;
     while (n < 100) {
-        push(v, n);
+        push(mut v, n);
         n = n + 1;
     }
-    stray(v);
+    stray(mut v);
     return 0;
 }
 "#;

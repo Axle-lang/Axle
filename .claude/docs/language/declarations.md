@@ -63,9 +63,15 @@ These modifiers span **three orthogonal channels** — keep them distinct:
    cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
 3. **Assignability of a binding, writability of a field** — `let` (binding)
    refuses a new value for the name, `readonly` (field) refuses a write after
-   the constructor (both E0004). Neither governs ownership or sharing, and a
-   `let` does not govern what the binding holds: a field, an element or a
-   `mut self` call through a `let` is allowed.
+   the constructor (both E0004). Neither governs ownership or sharing. A
+   `let` keeps what its name designates: the handle of an object, a `T[]` or
+   a `Shared<T>`, whose contents stay writable through it, and the whole of a
+   struct, a tuple or a `T[N]`, which it freezes — a field, an element, a
+   `mut self` call or a `mut` grant on one is E0004 (`let_value_written`). A
+   `var` that read a struct out of a place without `copy` and is then written
+   in part is E0799. Both are one door,
+   `hir_builder::expr::access_grp::value_write`, asked by the field and
+   element assignment, the `mut self` receiver and the `mut` grant.
 
 ### `async fn`
 
@@ -169,15 +175,30 @@ var (a, b) = pair();   // both names reassignable
   and other compile-time slots — see
   [`../sema/lowering/int-eval.md`](../sema/lowering/int-eval.md).
 - **Function parameters.** A parameter is never re-bound: `p = …` is
-  **E0004** (`parameter_reassignment`), whatever its prefix, and the hint
-  says to copy it into a `var`. The scope still binds every parameter
-  `Mutability::Mutable` (`lower_param::bind_param`), so an analysis reading
-  the binding stays conservative about it; the refusal is the assignment
-  door's, keyed on the symbol being a parameter. What a callee writes
+  **E0004** (`parameter_reassignment`), and the hint says to copy it into a
+  `var` of its own name. The one exception is a `mut` parameter held by value
+  (a struct, a tuple, a `T[N]`): its name is the caller's value, so
+  `p = Point { … }` writes the caller, as `p.x = …` does
+  (`compile_pass/structs/mut_param_whole_value_store_writes_through.axle`). A
+  `mut` object or array is a handle, and re-binding it would leave the caller's
+  untouched, so it is refused like any other. No local may take a
+  parameter's name (**E0003**, `local_reuses_parameter_name`) — a `let` /
+  `var`, a destructuring, a `for … of` variable, a `catch` binding or a `match`
+  binder — so inside the body the name always means what the caller passed.
+  `lower_param::bind_param` binds that one exception `Mutability::Mutable`
+  and every other parameter `Immutable`, and the assignment door reads the
+  binding alone. What a callee writes
   *through* a parameter is its `OwnershipKind`: plain is read only (E0283),
   `mut` writes the caller's value, and `mut` on a number, a `bool`, a
-  `char` or a `string` is **E0797** — nothing reaches the caller through
-  one.
+  `char`, a `string` or an enum is **E0797** — nothing reaches the caller
+  through one. The call site mirrors the parameter's contract: an argument
+  that is a place the caller still holds (a local, a parameter, a field, an
+  element) is written `f(mut x)` for a `mut` parameter and `f(own x)` for an
+  `own` one, and bare for a parameter that reads. A bare place for a `mut` or
+  `own` parameter is **E0798**; a marker the parameter does not claim, or one
+  over a temporary, is **E0795**. A temporary (`keep(new Box(1))`) takes no
+  marker; a receiver (`b.bump()`) stays implicit. The rule is on
+  [`../sema/lowering/value-gestures.md`](../sema/lowering/value-gestures.md).
 
 ```axle
 fn main() : void {
@@ -323,9 +344,16 @@ one, which is the failure the feature exists to prevent.
 |---|---|---|
 | `let mut name` | parse error (`ERR_LET_MUT_IS_VAR`) | `compile_fail/variables/let_mut_is_refused.axle` |
 | assignment to an immutable `let` binding | E0004 | `compile_fail/functions/const_reassignment.axle`, `compile_fail/variables/let_is_not_reassigned.axle` |
-| reassigning a parameter, whatever its prefix | E0004 | `compile_fail/variables/parameter_is_not_reassigned.axle`, `compile_fail/variables/mut_parameter_is_not_reassigned.axle` |
-| `mut` on a number, `bool`, `char` or `string` parameter | E0797 | `compile_fail/ownership/mut_parameter_of_a_number.axle`, `compile_fail/ownership/mut_parameter_of_a_string.axle` |
-| a field, an element or a `mut self` call through a `let` | accepted | `compile_pass/variables/let_contents_are_writable.axle` |
+| a local named like a parameter (`var n = n;`) | E0003 | `compile_fail/variables/local_takes_a_parameter_name.axle` |
+| reassigning a parameter, except a `mut` one held by value | E0004 | `compile_fail/variables/parameter_is_not_reassigned.axle`, `compile_fail/variables/mut_parameter_is_not_reassigned.axle` |
+| `mut` on a number, `bool`, `char`, `string` or enum parameter | E0797 | `compile_fail/ownership/mut_parameter_of_a_number.axle`, `compile_fail/ownership/mut_parameter_of_a_string.axle`, `compile_fail/ownership/mut_parameter_of_an_enum.axle` |
+| a place given to a `mut` or `own` parameter without `mut` / `own` | E0798 | `compile_fail/ownership/mut_parameter_given_a_bare_place.axle`, `compile_fail/ownership/own_parameter_given_a_bare_place.axle` |
+| a marker the parameter does not claim, or over a temporary | E0795 | `compile_fail/ownership/mut_written_for_a_parameter_that_only_reads.axle`, `compile_fail/ownership/own_written_for_a_mut_parameter.axle`, `compile_fail/ownership/grant_written_over_a_temporary.axle` |
+| every grant written as the parameter claims it | accepted | `compile_pass/ownership/call_site_grants_mirror_the_parameter.axle` |
+| a field, an element or a `mut self` call through a `let` object or `T[]` | accepted | `compile_pass/variables/let_keeps_a_value_and_a_handle.axle` |
+| a field, an element or a `mut self` call through a `let` struct, tuple or `T[N]` | E0004 | `compile_fail/variables/let_struct_field_is_not_written.axle`, `compile_fail/variables/let_struct_mut_self_is_not_called.axle`, `compile_fail/variables/let_fixed_array_element_is_not_written.axle` |
+| a `var` read out of a place without `copy`, then written in part | E0799 | `compile_fail/variables/var_copy_of_an_element_written_without_copy.axle` |
+| `p = S { … }` on a `mut` struct parameter | accepted, writes the caller | `compile_pass/structs/mut_param_whole_value_store_writes_through.axle` |
 | the try-with-resources binding is written | E0004 | `compile_fail/exceptions/try_resource_binding_is_immutable.axle` |
 | a top-level initialiser that is not a constant | E0720 | `compile_fail/globals/non_const_initializer.axle` |
 | a top-level constant that reads a file-scope `var` or forms a cycle | E0720 | `compile_fail/globals/const_mutable_global.axle`, `compile_fail/globals/const_cycle.axle` |

@@ -48,6 +48,6 @@ fn main() : i32 {
     let sk : Sink = new Sink();
     // Masked, so `range` proves `[0, 65535]` without any interprocedural step.
     let seed : i64 = 12345 & 65535;
-    if (feed(sk, seed, 50000) % 251 != 181) { return 1; }
+    if (feed(mut sk, seed, 50000) % 251 != 181) { return 1; }
     return 0;
 }

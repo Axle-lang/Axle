@@ -40,7 +40,7 @@ fn start(own job : Job) : Thread ! IllegalStateException {
 fn main() : i32 ! IllegalStateException {
     let log : Shared<Log> = share new Log();
     let job : Counting = new Counting(log);
-    let t : Thread = start(job);
+    let t : Thread = start(own job);
     t.join();
     if (log.n != 1) {
         return 1;

@@ -319,7 +319,7 @@ fn consume(own xs : i64[]) : i64 {
 fn caller(n : i64) : i64 {
     var a : i64[] = new i64[n];
     a[0] = 3;
-    return consume(a);
+    return consume(own a);
 }
 ",
     );
@@ -822,7 +822,7 @@ fn consume(own xs : i64[]) : i64 {
 }
 
 fn pick(own xs : i64[], c : bool) : i64 {
-    if (c) { return consume(xs); }
+    if (c) { return consume(own xs); }
     let n : i64 = xs.length;
     return n;
 }

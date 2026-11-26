@@ -44,7 +44,7 @@ fn fill(mut xs : i64[]) {
 
 fn main() : i32 {
     let m : i64[] = new i64[4];
-    fill(m);
+    fill(mut m);
     if (m.length != 4) { return 1; }
     if (total(m) != 10) { return 2; }
     if (count(m) != 4) { return 3; }
@@ -59,7 +59,7 @@ fn main() : i32 {
     // `i64[]` whether or not the size is known before the program runs.
     let n : i64 = m.length + 2;
     let big : i64[] = new i64[n];
-    fill(big);
+    fill(mut big);
     if (big.length != 6) { return 5; }
     if (total(big) != 21) { return 5; }
     return 0;

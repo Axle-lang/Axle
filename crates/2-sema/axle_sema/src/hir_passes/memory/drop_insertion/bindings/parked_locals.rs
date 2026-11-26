@@ -652,13 +652,13 @@ mod tests {
 fn build(n : i64) : Cell | null {
     var head : Cell | null = null;
     for (i of 0..n) {
-        head = new Cell(i, head);
+        head = new Cell(i, own head);
     }
     return head;
 }
 fn handOff(n : i64) : Cell | null {
     let head : Cell | null = new Cell(0, null);
-    let other : Cell | null = new Cell(n, head);
+    let other : Cell | null = new Cell(n, own head);
     return other;
 }
 class Tally {

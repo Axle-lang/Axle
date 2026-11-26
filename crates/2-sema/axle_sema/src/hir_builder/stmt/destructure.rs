@@ -152,6 +152,7 @@ fn declare(
             binding.span,
         ));
     }
+    ctx.refuse_parameter_name(&binding.name, binding.span);
     let local = ctx.alloc_local_id();
     ctx.push_local(local, &binding.name, ty.clone(), binding.span);
     ctx.fn_ctx.scope.declare(

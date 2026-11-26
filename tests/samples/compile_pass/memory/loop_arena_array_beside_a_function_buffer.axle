@@ -22,7 +22,7 @@ fn main() : i32 {
             flat[i] = (i + round) as u16;
         }
         var out : u64[] = new u64[n as i64];
-        fill(out, 64, flat);
+        fill(mut out, 64, flat);
         if (out[1] != (1 + round) as u64) {
             return round;
         }

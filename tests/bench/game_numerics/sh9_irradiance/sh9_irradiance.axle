@@ -98,7 +98,7 @@ fn main() : void {
         z = z * inv;
         accepted = accepted + 1;
         let l : Rgb = sky(x, y, z);
-        shBasis(basis, x, y, z);
+        shBasis(mut basis, x, y, z);
         for (j of 0..9) {
             acc[j * 3 + 0] = acc[j * 3 + 0] + ((l.r * basis[j]) as f64);
             acc[j * 3 + 1] = acc[j * 3 + 1] + ((l.g * basis[j]) as f64);
@@ -137,7 +137,7 @@ fn main() : void {
         y = y * inv;
         z = z * inv;
         done = done + 1;
-        shBasis(basis, x, y, z);
+        shBasis(mut basis, x, y, z);
         var sr : f32 = 0.0;
         var sg : f32 = 0.0;
         var sb : f32 = 0.0;

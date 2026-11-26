@@ -12,6 +12,6 @@ fn fill(mut out : i32[], n : i32) : i32 {
 
 fn main() : i32 {
     let out : i32[] = new i32[4];
-    let written : i32 = fill(out, 4);
+    let written : i32 = fill(mut out, 4);
     return written + out[0] + out[1] + out[2] + out[3];
 }

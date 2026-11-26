@@ -346,7 +346,7 @@ struct P { x : i32; y : i32; }
 @inline(never)
 fn bump(mut p : P) : void { p.x = p.x + 1; }
 @inline(never)
-fn reset(mut p : P) : void { p = P { x : 20, y : 30 }; }
+fn reset(mut p : P) : void { p.x = 20; p.y = 30; }
 fn main() : i32 {
     var a = P { x : 1, y : 2 };
     bump(a);

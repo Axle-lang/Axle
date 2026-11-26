@@ -41,7 +41,7 @@ fn replaced_in_a_branch(c : i32) : i32 {
     if (c > 5) {
         a = new Node(2);
     }
-    return a.n + eat(b);
+    return a.n + eat(own b);
 }
 
 fn alias_replaced_in_a_branch(c : i32) : i32 {
@@ -53,7 +53,7 @@ fn alias_replaced_in_a_branch(c : i32) : i32 {
     if (c > 8) {
         return b.n;
     }
-    return b.n + eat(a);
+    return b.n + eat(own a);
 }
 
 fn replaced_twice(c : i32) : i32 {
@@ -62,7 +62,7 @@ fn replaced_twice(c : i32) : i32 {
     a = new Node(2);
     a = new Node(3);
     if (c > 5) {
-        return a.n + eat(b);
+        return a.n + eat(own b);
     }
     return a.n;
 }
@@ -76,7 +76,7 @@ fn replaced_in_a_loop(c : i32) : i32 {
             break;
         }
     }
-    return a.n + eat(b);
+    return a.n + eat(own b);
 }
 
 fn replaced_then_raised(c : i32) : i32 {
@@ -91,7 +91,7 @@ fn replaced_then_raised(c : i32) : i32 {
     } catch e : Refused {
         r = 100;
     }
-    return r + a.n + eat(b);
+    return r + a.n + eat(own b);
 }
 
 fn main() : i32 {

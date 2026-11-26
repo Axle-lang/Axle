@@ -5,18 +5,18 @@
 
 // Letter count of `n` for 1 <= n <= 1000.
 fn count_word(n : i32) : i32 {
-    var n = n;
-    if (n == 1000) {
+    var curN = n;
+    if (curN == 1000) {
         return 11;   // "one" (3) + "thousand" (8)
     }
     // Length 11 (index 0..10): the static bounds checker sees `hundreds`
-    // reach 10 for n = 1000 even though that case returns above.
+    // reach 10 for curN = 1000 even though that case returns above.
     let ones : i32[11] = [0, 3, 3, 5, 4, 4, 3, 5, 5, 4, 0];
     let teens : i32[11] = [3, 6, 6, 8, 8, 7, 7, 9, 8, 8, 0];   // ten..nineteen
     let tens : i32[11] = [0, 0, 6, 6, 5, 5, 5, 7, 6, 6, 0];    // by tens digit
     var total : i32 = 0;
-    let hundreds : i32 = n / 100;
-    let rem : i32 = n % 100;
+    let hundreds : i32 = curN / 100;
+    let rem : i32 = curN % 100;
     if (hundreds > 0) {
         total = total + ones[hundreds] + 7;   // "x hundred"
     }

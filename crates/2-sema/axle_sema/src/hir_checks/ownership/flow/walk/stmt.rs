@@ -368,7 +368,7 @@ fn release(own xs : i32[][]) : void {
 fn main() : i32 {
     var a : i32[][] = new i32[][1];
     a[0] = new i32[2];
-    release(a);
+    release(own a);
     return 0;
 }
 "#;

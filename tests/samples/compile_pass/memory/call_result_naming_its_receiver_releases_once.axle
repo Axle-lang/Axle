@@ -26,7 +26,7 @@ fn eat(own node : Node) : i64 {
 fn moved_always(x : i64) : i64 {
     let a : Node = new Node(x);
     let b : Node = a.me();
-    return eat(b);
+    return eat(own b);
 }
 
 fn moved_when(x : i64) : i64 {
@@ -34,7 +34,7 @@ fn moved_when(x : i64) : i64 {
     let b : Node = a.me();
     var total : i64 = 0;
     if (x > 5) {
-        total = eat(b);
+        total = eat(own b);
     }
     return total;
 }

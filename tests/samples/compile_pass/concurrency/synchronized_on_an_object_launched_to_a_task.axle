@@ -31,7 +31,7 @@ fn bump(mut c : Counter) : i32 {
 
 fn main() : i32 {
     var c : Counter = new Counter();
-    let f : Future<i32> = spawn bump(c);
+    let f : Future<i32> = spawn bump(mut c);
     var i : i32 = 0;
     while (i < 1000) {
         synchronized (c) {

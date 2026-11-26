@@ -243,9 +243,10 @@ impl SemanticError {
 
     def_error!(
         value_gesture_on_non_struct(gesture: &str, found: &str) = E0795,
-        "`{gesture}` applies to a struct value, and this is a `{found}`",
-        hint = "Remove `{gesture}`. A number or a `string` is copied by the assignment \
-                itself; an array or an object is handed over by it."
+        "`{gesture}` has nothing to say about a `{found}`",
+        hint = "Remove `{gesture}`. A number, a `string` or an enum is copied by the \
+                assignment itself, and `copy` takes a struct. `own` takes a struct, an \
+                object, an array or a `Shared<T>`; `mut` takes a value the callee can write."
     );
 
     def_error!(
@@ -256,10 +257,59 @@ impl SemanticError {
     );
 
     def_error!(
-        value_gesture_for_a_lent_parameter(gesture: &str, parameter: &str) = E0795,
-        "`{gesture}` is written for the parameter `{parameter}`, which only reads the struct",
+        call_mut_for_a_reading_parameter(parameter: &str) = E0795,
+        "`mut` is written for the parameter `{parameter}`, which only reads its argument",
+        hint = "Remove `mut`: the function does not write the value. Declare the parameter \
+                `mut` if it should."
+    );
+
+    def_error!(
+        call_own_for_a_reading_parameter(gesture: &str, parameter: &str) = E0795,
+        "`{gesture}` is written for the parameter `{parameter}`, which only reads its argument",
         hint = "Remove `{gesture}`: the function does not keep the value. Declare the \
-                parameter `own` if it should."
+                parameter `own` if it should, or write `drop` on the variable after the \
+                call to end the value's life."
+    );
+
+    def_error!(
+        call_grant_for_a_mut_parameter(gesture: &str, parameter: &str) = E0795,
+        "`{gesture}` is written for the parameter `{parameter}`, which writes its argument \
+         and does not keep it",
+        hint = "Write `mut` in front of the argument: the parameter is declared `mut`."
+    );
+
+    def_error!(
+        call_grant_for_an_own_parameter(gesture: &str, parameter: &str) = E0795,
+        "`{gesture}` is written for the parameter `{parameter}`, which takes its argument \
+         and does not write the caller's value",
+        hint = "Write `own` in front of the argument: the parameter is declared `own`."
+    );
+
+    def_error!(
+        call_grant_on_a_temporary(gesture: &str) = E0795,
+        "`{gesture}` names a variable the caller still holds, and this is a temporary",
+        hint = "Remove `{gesture}`: a value built in the argument is the callee's already, \
+                and nothing of the caller's is written or given up."
+    );
+
+    def_error!(
+        call_grant_outside_an_argument(gesture: &str) = E0795,
+        "`{gesture}` is written where no declared parameter claims it",
+        hint = "`{gesture}` goes in front of an argument of a call whose parameter is \
+                declared `{gesture}`. Remove it here."
+    );
+
+    def_error!(
+        call_grant_missing(gesture: &str, verb: &str, callee: &str, parameter: &str) = E0798,
+        "`{callee}` {verb} its argument `{parameter}`: write `{gesture}` before it at the call site",
+        hint = "The parameter `{parameter}` is declared `{gesture}`, so the caller grants it \
+                the same way: `{callee}({gesture} value)`."
+    );
+
+    def_error!(
+        write_into_a_silent_copy(name: &str) = E0799,
+        "`{name}` is a copy of the place it was read from, and this write changes the copy only",
+        hint = "Say which one you mean: `var {name} = copy …;` for a copy of your own, or write                 the place itself (`items[i].x = …`) to change it."
     );
 
     def_error!(
@@ -267,7 +317,8 @@ impl SemanticError {
         "the parameter `{parameter}` is declared `mut`, and a `{ty}` has nothing a callee \
          can write through",
         hint = "`mut` says the callee writes the caller's struct, object or array. Remove \
-                it: the callee reads the `{ty}`, and copies it into a `var` to change it."
+                it: the callee reads the `{ty}`, and copies it into a `var` of its own name \
+                to change it."
     );
 
     def_error!(

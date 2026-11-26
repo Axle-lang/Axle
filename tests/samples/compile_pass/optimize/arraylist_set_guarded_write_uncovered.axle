@@ -20,7 +20,7 @@ fn main() : i32 {
     h.add(1);
     h.add(2);
     h.add(3);
-    fill(h, 100);
+    fill(mut h, 100);
     var total : i64 = 0;
     var j : i32 = 0;
     while (j < h.size()) {

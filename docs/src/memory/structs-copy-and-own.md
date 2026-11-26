@@ -167,7 +167,12 @@ fn main() : i32 {
 |---|---|---|
 | `b : Buf` — reads it | `total(a)` | `total(copy a)` is `E0795`: the function keeps nothing |
 | `own b : Buf` — takes it | `keep(copy a)` or `keep(own a)` | `keep(a)` is `E0794`: choose |
-| `mut b : Buf` — writes it | `fill(a)` | the function writes the caller's own value |
+| `mut b : Buf` — writes it | `fill(mut a)` | `fill(a)` is `E0798`: the function writes the caller's own value, so say so; `fill(own a)` is `E0795` |
+
+`own` in front of an argument is not only for structs: an object, an array, a
+`Shared<T>` or a `dyn Trait` handed to an `own` parameter is written the same
+way (`keep(own c)`), and a bare variable there is `E0798`. A temporary
+(`keep(new Cell(1))`) takes no marker.
 
 Turning a parameter into `own` therefore fails every call that passed a bare
 variable, each with what to write. No call changes meaning quietly.
@@ -242,7 +247,7 @@ class and store `Shared<T>` handles
 | Code | You wrote | Fix |
 |---|---|---|
 | `E0794` | `let b = a;` — or a store, a returned field, an argument to an `own` parameter — on a struct that holds an array, an object or a `Shared<T>` | write `copy a` or `own a` |
-| `E0795` | `copy` or `own` where it means nothing: on a value that is not a struct, `own` on a field or an element, or either one for a parameter that only reads | drop the word, or name a variable |
+| `E0795` | `copy`, `own` or `mut` where it means nothing: on a value with nothing to copy, hand over or write, `own` on a struct's field or element, over a temporary, or for a parameter that does not claim it | drop the word, or name a variable |
 | `E0796` | `copy` of a struct with a field that has no copy | declare `clone()` on the field's class, hand the struct over with `own`, or hold the field as a `Shared<T>` |
 | `E0501` | a variable read after `own` | read it before, or `copy` it instead |
 | `E0604` | a collection of a struct that holds an array, an object or a `Shared<T>` | a plain array of the struct, or `Shared<T>` elements |

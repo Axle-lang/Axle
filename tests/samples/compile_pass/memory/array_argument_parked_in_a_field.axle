@@ -30,6 +30,6 @@ fn main() : i32 {
     let bx = new Box(new i64[1]);
     var a : i64[] = new i64[4];
     a[0] = 5;
-    keep(bx, a);
+    keep(mut bx, a);
     return bx.data[0] as i32 - 5;
 }

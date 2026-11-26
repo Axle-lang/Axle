@@ -84,7 +84,7 @@ fn probe({receiver} : ArrayList<i64>, k : i32, d : i32) : i64 {{ return {probe_b
 fn main() : i32 {{
     let h : ArrayList<i64> = new ArrayList<i64>();
     h.add(4);
-    return (probe(h, 0, 2) + probe(h, 9, 3)) as i32;
+    return (probe({receiver}, 0, 2) + probe({receiver}, 9, 3)) as i32;
 }}
 "#
     );
@@ -115,7 +115,7 @@ fn test_coalesce_with_arithmetic_index_becomes_a_guarded_read() {
 fn test_coalesce_default_with_an_effect_stays_on_the_out_of_range_arm() {
     let program = probe_program(
         "fn bump(mut h : ArrayList<i64>) : i64 { h.add(1); return 1; }",
-        "h.get(k) ?? bump(h)",
+        "h.get(k) ?? bump(mut h)",
     );
     let shape = shape_of(&program, "probe");
     assert_eq!(shape.ternaries, 1);

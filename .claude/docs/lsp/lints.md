@@ -55,7 +55,7 @@ Three kinds of name are exempt from the unused check, through `skip_name`: a bin
 
 ## Wire-up
 
-`diagnostics.rs` appends the lints to the sema diagnostics on every (re)analysis. `code_actions` recognises the two stable `code` strings (`lints::UNUSED` and `lints::UNUSED_MUT`) and builds these quick fixes:
+`diagnostics.rs` appends the lints to the sema diagnostics on every (re)analysis. `code_actions` recognises the two stable `code` strings (`lints::UNUSED` and `lints::UNUSED_VAR`) and builds these quick fixes:
 
 | Diagnostic | Fix | Where |
 |---|---|---|

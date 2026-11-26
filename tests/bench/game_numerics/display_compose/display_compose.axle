@@ -267,7 +267,7 @@ fn main() : void {
     var hot : i64 = 0;
     for (pass of 0..PASSES) {
         let exposure : f32 = (0.5 as f32) + (pass as f32) * (0.0625 as f32);
-        compose(hdr, lv1, tone, word, grain, out, exposure);
+        compose(hdr, lv1, tone, word, grain, mut out, exposure);
         for (i of 0..524288) {
             total = total + (out[i] as i64);
             if ((out[i] & 255) == 255) {

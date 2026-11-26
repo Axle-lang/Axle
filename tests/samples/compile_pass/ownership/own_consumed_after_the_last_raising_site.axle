@@ -38,7 +38,7 @@ fn run(mut r : Rec, flag : bool) : void {
 
 fn main() : i32 {
     let r : Rec = new Rec();
-    run(r, false);
+    run(mut r, false);
     if (r.n != 5) {
         return 1;
     }

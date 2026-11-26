@@ -26,7 +26,7 @@ class Pinned {
         let reason = refuse();
     }
 }
-fn adopt(reg : Registry) : void ! Boom { let p = new Pinned(reg); }
+fn adopt(reg : Registry) : void ! Boom { let p = new Pinned(mut reg); }
 fn main() : i32 { return 0; }
 ";
 
@@ -49,7 +49,7 @@ class Pinned {
         reg.last = self;
     }
 }
-fn adopt(reg : Registry) : void { let p = new Pinned(reg); }
+fn adopt(reg : Registry) : void { let p = new Pinned(mut reg); }
 fn main() : i32 { return 0; }
 ";
 
@@ -72,7 +72,7 @@ class Pinned {
         reg.last = null;
     }
 }
-fn adopt(reg : Registry) : void { let p = new Pinned(reg); }
+fn adopt(reg : Registry) : void { let p = new Pinned(mut reg); }
 fn main() : i32 { return 0; }
 ";
 
@@ -138,10 +138,10 @@ class Pinned {
     pub tag : i32;
     constructor(mut reg : Registry) {
         self.tag = 7;
-        park(reg, self);
+        park(mut reg, self);
     }
 }
-fn adopt(reg : Registry) : void { let p = new Pinned(reg); }
+fn adopt(reg : Registry) : void { let p = new Pinned(mut reg); }
 fn main() : i32 { return 0; }
 ";
 

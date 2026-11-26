@@ -75,7 +75,7 @@ const RETURNED_THROUGH_A_LOCAL: &str = "fn make(k : i64) : Wrap {
 /// The callee `eat` takes ownership, so the object is its to release.
 const GIVEN_TO_AN_OWNING_CALLEE: &str = "fn f(k : i64) : i64 {
     let w : Wrap = new Wrap(k);
-    return eat(w);
+    return eat(own w);
 }
 ";
 
@@ -100,7 +100,7 @@ fn f(c : bool) : i64 ! Coded {
 const SPAWNED: &str = "fn consume(own w : Wrap) : i64 { return w.value; }
 fn f(k : i64) : i64 {
     let w : Wrap = new Wrap(k);
-    let t : Future<i64> = spawn consume(w);
+    let t : Future<i64> = spawn consume(own w);
     return await t;
 }
 ";

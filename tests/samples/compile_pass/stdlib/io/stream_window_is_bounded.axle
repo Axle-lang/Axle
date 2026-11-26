@@ -31,7 +31,7 @@ const SCRATCH : string = "axle_sample_stream_window.bin";
 /** Did the stream refuse this window? */
 fn refused(stream : FileInputStream, mut buf : i8[], offset : i64, len : i64) : bool {
     try {
-        stream.readBytes(buf, offset, len);
+        stream.readBytes(mut buf, offset, len);
         return false;
     } catch e : IOException {
         return true;
@@ -57,12 +57,12 @@ fn check() : i32 ! IOException {
     // ── The three ways a window leaves the buffer ───────────────
     // A non-positive length is not here: it takes the early `return 0`
     // path, which reads nothing and is already safe.
-    if (!refused(src, small, 0, 5))  { src.close(); return 1; }
-    if (!refused(src, small, -1, 1)) { src.close(); return 2; }
-    if (!refused(src, small, 5, 1))  { src.close(); return 4; }
+    if (!refused(src, mut small, 0, 5))  { src.close(); return 1; }
+    if (!refused(src, mut small, -1, 1)) { src.close(); return 2; }
+    if (!refused(src, mut small, 5, 1))  { src.close(); return 4; }
 
     // ── An exact fit is not a refusal ───────────────────────────
-    let got : i64 = src.readBytes(small, 0, 4);
+    let got : i64 = src.readBytes(mut small, 0, 4);
     src.close();
     if (got != 4) { return 5; }
     if (small[0] != 48 || small[3] != 51) { return 6; }

@@ -25,7 +25,7 @@ class Owner {
         if (fresh) {
             s = new Store();
         }
-        self.holder = new Holder(s);
+        self.holder = new Holder(own s);
     }
 }
 

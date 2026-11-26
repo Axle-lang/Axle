@@ -22,7 +22,7 @@ class Owner {
     constructor() {
         self.store = new Store();
         let s : Store = self.store;
-        self.holder = new Holder(s);
+        self.holder = new Holder(own s);
     }
 }
 

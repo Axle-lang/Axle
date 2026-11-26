@@ -26,5 +26,5 @@ fn main() : i32 {
     v.add(5);
     v.add(6);
     v.add(7);
-    return foo(v, v.size()) as i32;
+    return foo(mut v, v.size()) as i32;
 }

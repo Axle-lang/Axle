@@ -1355,7 +1355,7 @@ class Cell {
 fn build(n : i64) : Cell | null {
     var head : Cell | null = null;
     for (i of 0..n) {
-        head = new Cell(i, head);
+        head = new Cell(i, own head);
     }
     return head;
 }

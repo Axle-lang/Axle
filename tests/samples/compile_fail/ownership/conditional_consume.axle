@@ -19,7 +19,7 @@ fn drop_it(own b : Box) : void {
 fn maybe_drop(cond : bool) : void {
     let b : Box = new Box(0);
     if (cond) {
-        drop_it(b);
+        drop_it(own b);
     }
     println(b.value);
 }

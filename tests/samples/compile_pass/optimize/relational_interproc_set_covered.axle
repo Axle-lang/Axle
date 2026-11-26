@@ -54,7 +54,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     v.add(3);
     let n : i32 = 2;
     if (n <= v.size()) {
-        fill(v, n);
+        fill(mut v, n);
     }
     return (v.get(0) ?? 0) as i32;
 }

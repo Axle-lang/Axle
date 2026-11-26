@@ -95,6 +95,9 @@ pub(crate) fn catch_expr(
         },
         span,
     );
+    if let Some(name) = binding {
+        ctx.refuse_parameter_name(name, span);
+    }
     let exc_local = ctx.alloc_local_id();
     let exc_name = binding
         .clone()

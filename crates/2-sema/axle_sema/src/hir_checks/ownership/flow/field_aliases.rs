@@ -381,7 +381,7 @@ fn takeNode(own n : Node) : i32 {
     #[test]
     fn test_field_alias_of_an_object_handed_to_an_own_constructor_is_e0502() {
         assert_refused_only_with(
-            &holder_program("    let c : Node = h.n;\n    let w : Wrap = new Wrap(c);"),
+            &holder_program("    let c : Node = h.n;\n    let w : Wrap = new Wrap(own c);"),
             ErrorCode::E0502,
         );
     }
@@ -389,7 +389,7 @@ fn takeNode(own n : Node) : i32 {
     #[test]
     fn test_field_alias_of_an_object_handed_to_an_own_parameter_is_e0502() {
         assert_refused_only_with(
-            &holder_program("    let c : Node = h.n;\n    let r : i32 = takeNode(c);"),
+            &holder_program("    let c : Node = h.n;\n    let r : i32 = takeNode(own c);"),
             ErrorCode::E0502,
         );
     }
@@ -424,7 +424,7 @@ fn takeNode(own n : Node) : i32 {
             &holder_program(
                 "    h.n = new Node(3);
     let c : Node = h.n;
-    let r : i32 = takeNode(c);",
+    let r : i32 = takeNode(own c);",
             ),
             ErrorCode::E0502,
         );
@@ -442,7 +442,7 @@ fn takeNode(own n : Node) : i32 {
     #[test]
     fn test_field_alias_handed_on_after_its_field_is_refilled_is_accepted() {
         let source = holder_program(
-            "    let c : Node = h.n;\n    h.n = new Node(3);\n    let w : Wrap = new Wrap(c);",
+            "    let c : Node = h.n;\n    h.n = new Node(3);\n    let w : Wrap = new Wrap(own c);",
         );
         assert!(accepts(&source), "{:?}", refusals(&source));
     }

@@ -38,7 +38,7 @@ fn consume(own xs : i64[]) : i64 {
 
 fn eaten_in_a_return(own a : Node, c : i32) : i32 {
     if (c > 5) {
-        return eat(a);
+        return eat(own a);
     }
     return 0;
 }
@@ -46,14 +46,14 @@ fn eaten_in_a_return(own a : Node, c : i32) : i32 {
 fn consumed_in_a_branch(own xs : i64[], c : i32) : i64 {
     var r : i64 = 0;
     if (c > 5) {
-        r = consume(xs);
+        r = consume(own xs);
     }
     return r;
 }
 
 fn boxed_in_a_branch(own a : Node, c : i32) : i32 {
     if (c > 5) {
-        let b = new Box(a);
+        let b = new Box(own a);
         return b.node.n;
     }
     return 0;
@@ -67,7 +67,7 @@ fn main() : i32 {
     first[0] = 4;
     var second : i64[] = new i64[2];
     second[0] = 5;
-    if (consumed_in_a_branch(first, 9) + consumed_in_a_branch(second, 1) != 4) {
+    if (consumed_in_a_branch(own first, 9) + consumed_in_a_branch(own second, 1) != 4) {
         return 2;
     }
     if (boxed_in_a_branch(new Node(7), 7) + boxed_in_a_branch(new Node(2), 2) != 7) {

@@ -89,11 +89,12 @@ fn test_array_param_len_callee_that_rebinds_the_parameter_keeps_the_guard() {
     let source = with_main(
         r#"
 fn last(mut a : i64[], b : i64[]) : i64 {
-    a = b;
-    return a[7];
+    var curA = a;
+    curA = b;
+    return curA[7];
 }
 "#,
-        "let x = new i64[8];\n let y = new i64[3];\n return last(x, y) as i32;",
+        "let x = new i64[8];\n let y = new i64[3];\n return last(mut x, y) as i32;",
     );
     assert_eq!(
         relationally_elided_in(&lowered(&source), "last"),

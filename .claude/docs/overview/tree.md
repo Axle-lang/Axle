@@ -188,7 +188,7 @@ src/
   id_alloc.rs                                 61
   int_kind.rs                                228
   journal.rs                                 139
-  lang.rs                                    177
+  lang.rs                                    192
   layout.rs                                  204
   lib.rs                                      63
   limits.rs                                  724
@@ -240,7 +240,7 @@ src/
 
 ```
 src/
-  lib.rs                                      26
+  lib.rs                                      30
   source.rs                                  230
   span.rs                                    287
 ```
@@ -254,7 +254,7 @@ src/
   program.rs                                  29
   statement.rs                               189
   types.rs                                   304
-  declaration/                              1228  (13 fichiers)
+  declaration/                              1229  (13 fichiers)
     annotation.rs                            106
     class.rs                                  86
     enum_decl.rs                              35
@@ -267,18 +267,18 @@ src/
     trait_decl.rs                            163
     type_alias.rs                              9
     use_decl.rs                               84
-    variable.rs                               51
-  expression/                                624  (6 fichiers)
+    variable.rs                               52
+  expression/                                626  (6 fichiers)
     lambda.rs                                 17
-    mod.rs                                   433
+    mod.rs                                   435
     number.rs                                 25
     operators.rs                             125
     parts.rs                                  24
     tests.rs                                 209  [test]
-  visitor/                                   717  (4 fichiers)
+  visitor/                                   718  (4 fichiers)
     mod.rs                                    40
     walk_declarations.rs                     214
-    walk_expressions.rs                      283
+    walk_expressions.rs                      284
     walk_statements.rs                       180
 ```
 
@@ -288,12 +288,12 @@ src/
 src/
   doc_scan.rs                                223
   error.rs                                    60
-  keywords.rs                                114
-  lexer.rs                                   239
+  keywords.rs                                115
+  lexer.rs                                   240
   lib.rs                                      45
   literals.rs                                220
-  token.rs                                   431
-  token_display.rs                           169
+  token.rs                                   435
+  token_display.rs                           170
 ```
 
 `axle_parser`:
@@ -302,7 +302,7 @@ src/
 src/
   error.rs                                   142
   lib.rs                                      59
-  messages.rs                                408
+  messages.rs                                415
   operator.rs                                 93
   patterns.rs                                279
   types.rs                                   386
@@ -328,27 +328,27 @@ src/
       struct_decl.rs                         105
       trait_decl.rs                          192
       type_alias.rs                           20
-  expressions/                              1787  (13 fichiers)
+  expressions/                              1790  (13 fichiers)
     alloc.rs                                 166
     infix.rs                                 180
     lambda.rs                                148
     match_expr.rs                             69
     mod.rs                                   276
-    ownership_verb.rs                         48
-    ownership_verbs_tests.rs                 335  [test]
+    ownership_verb.rs                         50
+    ownership_verbs_tests.rs                 364  [test]
     postfix.rs                               221
-    prefix.rs                                447
+    prefix.rs                                448
     strings.rs                               145
     struct_literal.rs                         87
     tests.rs                                 566  [test]
     unzeroed_array_tests.rs                   68  [test]
-  parser/                                    996  (5 fichiers)
+  parser/                                    997  (5 fichiers)
     cursor.rs                                326
     mod.rs                                   261
     nesting_tests.rs                         379  [test]
-    recovery.rs                              409
+    recovery.rs                              410
     tests.rs                                 531  [test]
-  statements/                               1292  (10 fichiers)
+  statements/                               1286  (10 fichiers)
     foreign.rs                               232
     foreign_tests.rs                         241  [test]
     if_stmt.rs                                49
@@ -356,9 +356,9 @@ src/
     loops.rs                                 296
     match_stmt.rs                             46
     mod.rs                                   279
-    tests.rs                                 860  [test]
+    tests.rs                                 859  [test]
     throw_try.rs                             125
-    variables.rs                             171
+    variables.rs                             165
   types/                                     104  (1 fichiers)
     paren.rs                                 104
 ```
@@ -389,7 +389,7 @@ src/
     mod.rs                                   138
     repair.rs                                242
     subject.rs                               124
-  expr/                                     7877  (48 fichiers)
+  expr/                                     7904  (48 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -411,7 +411,7 @@ src/
     new_array.rs                             134
     place_root.rs                            173
     predicates.rs                            373
-    project.rs                               362
+    project.rs                               389
     projection_root.rs                        62
     pure_leaf.rs                              64
     realloc.rs                                83
@@ -445,7 +445,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           211
-  program/                                  7944  (55 fichiers)
+  program/                                  7976  (55 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -465,7 +465,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  4071  (26 fichiers)
+    model/                                  4094  (26 fichiers)
       alloc_strategy.rs                      191
       analysis_doors.rs                      366
       annotation_value.rs                     92
@@ -491,8 +491,8 @@ src/
       type_def.rs                            303
       type_def_accessors.rs                  196
       upsert.rs                               88
-      value_type.rs                          362
-    query/                                  1413  (12 fichiers)
+      value_type.rs                          385
+    query/                                  1422  (12 fichiers)
       accessor.rs                             77
       binding_queries.rs                     116
       call_resolve.rs                        230
@@ -502,10 +502,10 @@ src/
       launch_storage.rs                       30
       mod.rs                                  18
       native_result.rs                        62
-      queries.rs                             413
+      queries.rs                             422
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2896  (24 fichiers)
+  query/                                    2959  (25 fichiers)
     array_fill.rs                             98
     binders.rs                               100
     borrowed_return.rs                        66
@@ -521,7 +521,8 @@ src/
     local_collect.rs                         372
     local_mentions.rs                         55
     memory_effects.rs                        130
-    mod.rs                                    34
+    mod.rs                                    36
+    param_copies.rs                           61
     place_peel.rs                            144
     probes.rs                                 73
     return_sites.rs                          152

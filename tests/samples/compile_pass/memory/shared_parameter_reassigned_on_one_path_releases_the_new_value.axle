@@ -28,21 +28,21 @@ class Node {
 }
 
 fn maybeReplace(s : Shared<Node>, log : Shared<Log>, replace : bool) : i32 {
-    var s = s;
+    var curS = s;
     if (replace) {
-        s = share new Node(9, log);
+        curS = share new Node(9, log);
     }
-    return s.v;
+    return curS.v;
 }
 
 fn replaceInLoop(s : Shared<Node>, log : Shared<Log>, times : i32) : i32 {
-    var s = s;
+    var curS = s;
     var i : i32 = 0;
     while (i < times) {
-        s = share new Node(10 + i, log);
+        curS = share new Node(10 + i, log);
         i = i + 1;
     }
-    return s.v;
+    return curS.v;
 }
 
 fn scenario(log : Shared<Log>) : i32 {

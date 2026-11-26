@@ -93,13 +93,13 @@ fn measure(jobs : i32, gapUs : i32) : Burst {
     for (round of 0..(WARMUP + ROUNDS)) {
         let s : i64 = monotonicNanos();
         for (k of 0..jobs) {
-            fs[k] = spawn job(r, k + 1);
+            fs[k] = spawn job(mut r, k + 1);
             let until : i64 = monotonicNanos() + (gapUs as i64) * 1000;
             while (monotonicNanos() < until) {
             }
         }
         let m0 : i64 = monotonicNanos();
-        let mine : i32 = job(r, 0);
+        let mine : i32 = job(mut r, 0);
         let m1 : i64 = monotonicNanos();
         for (k of 0..jobs) {
             let d : i32 = await fs[k];

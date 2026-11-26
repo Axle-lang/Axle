@@ -16,6 +16,6 @@ fn set(mut c : Counter) : void {
 
 fn main() : i32 {
     var counter = new Counter(0);
-    set(counter);
+    set(mut counter);
     return counter.n;
 }

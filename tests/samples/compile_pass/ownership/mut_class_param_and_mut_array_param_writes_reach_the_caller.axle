@@ -19,9 +19,9 @@ fn set0(mut a : i32[]) : void {
 
 fn main() : i32 {
     let c = new Counter();
-    bump(c);
+    bump(mut c);
     var a : i32[] = new i32[2];
-    set0(a);
+    set0(mut a);
     if (c.n != 2) {
         return 1;
     }

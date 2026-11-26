@@ -50,16 +50,18 @@ fn identifier_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> HirLValue {
         return HirLValue::Error;
     };
     // Re-binding a `let` (`x = v`, `x += v`, `x++`) is E0004, and so is
-    // re-binding a parameter: a parameter keeps what the caller passed, and
-    // what a callee writes *through* it is its `OwnershipKind`'s business.
-    match sym.kind {
-        SymbolKind::Local(id) => {
-            if matches!(sym.mutability, Mutability::Immutable) {
-                ctx.err(SemanticError::immutable_assignment(name, span));
-            }
+    // re-binding a parameter. The one parameter bound `Mutable` is a `mut`
+    // one held by value: its name is the caller's value, so the store writes
+    // the caller rather than re-binding anything (`bind_param`).
+    let writable = matches!(sym.mutability, Mutability::Mutable);
+    match (sym.kind, writable) {
+        (SymbolKind::Local(id), true) => HirLValue::Local(id),
+        (SymbolKind::Local(id), false) => {
+            ctx.err(SemanticError::immutable_assignment(name, span));
             HirLValue::Local(id)
         }
-        SymbolKind::Param(id) => {
+        (SymbolKind::Param(id), true) => HirLValue::Param(id),
+        (SymbolKind::Param(id), false) => {
             ctx.err(SemanticError::parameter_reassignment(name, span));
             HirLValue::Param(id)
         }
@@ -124,6 +126,7 @@ fn field_access_lvalue(
     // relational engine, which drops any invariant whose fields are
     // written from outside the class.
     enforce_field_writable(ctx, id, index, written_through, field, span);
+    ctx.refuse_write_into_a_held_value(&receiver, span);
     HirLValue::Field {
         receiver: Box::new(receiver),
         index,
@@ -168,6 +171,7 @@ fn index_access_lvalue(
         &mut ctx.errors,
         span,
     );
+    ctx.refuse_write_into_a_held_value(&receiver, span);
     HirLValue::Index {
         receiver: Box::new(receiver),
         idx: Box::new(idx),
@@ -309,7 +313,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(2)),
                 ty: HirType::Bool,
-                mutability: Mutability::Mutable,
+                mutability: Mutability::Immutable,
             },
         );
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
@@ -320,6 +324,23 @@ mod tests {
             "re-binding a parameter is refused, got {:?}",
             ctx.errors
         );
+    }
+
+    #[test]
+    fn test_lvalue_param_bound_writable_is_stored_without_e0004() {
+        let mut ctx = LowerCtx::new();
+        ctx.fn_ctx.scope.declare(
+            "p".into(),
+            Symbol {
+                kind: SymbolKind::Param(ParamId::new(2)),
+                ty: HirType::Bool,
+                mutability: Mutability::Mutable,
+            },
+        );
+        let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
+        let lv = convert(&mut ctx, &e);
+        assert!(matches!(lv, HirLValue::Param(id) if id.0 == 2));
+        assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
     }
 
     #[test]
@@ -499,8 +520,8 @@ mod tests {
     }
 
     #[test]
-    fn deref_through_const_root_emits_immutable_assignment() {
-        // `let const p : *i32 = …; *p = 1;` — same logic as above.
+    fn test_lvalue_deref_write_through_a_let_is_accepted() {
+        // `let p = …; *p = 1;` writes what `p` points at and re-binds nothing.
         let mut ctx = LowerCtx::new();
         ctx.fn_ctx.scope.declare(
             "p".into(),
@@ -519,11 +540,8 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
-        let _ = convert(&mut ctx, &e);
-        assert!(
-            ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
-            "expected E0004 on *p = … through const root, got {:?}",
-            ctx.errors
-        );
+        let lv = convert(&mut ctx, &e);
+        assert!(matches!(lv, HirLValue::Deref(_)));
+        assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
     }
 }

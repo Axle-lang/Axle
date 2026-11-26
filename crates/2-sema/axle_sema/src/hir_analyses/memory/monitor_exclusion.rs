@@ -162,7 +162,7 @@ fn bump(mut c : Counter) : i32 {{
 }}
 fn main() : i32 {{
     var c : Counter = new Counter();
-    var f : Future<i32> = spawn bump(c);
+    var f : Future<i32> = spawn bump(mut c);
     synchronized (c) {{ c.n = c.n + 1; }}
     return await f;
 }}

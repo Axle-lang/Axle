@@ -30,7 +30,7 @@ fn main() : i32 {
     let d : Shared<Data> = share new Data();
     let a : Slot = new Slot();
     let b : Slot = new Slot();
-    a.adopt(d);
-    b.adopt(d);
-    return peek(d) + peek(d) + d.v;
+    a.adopt(own d);
+    b.adopt(own d);
+    return peek(own d) + peek(own d) + d.v;
 }

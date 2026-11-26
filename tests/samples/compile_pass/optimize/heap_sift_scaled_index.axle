@@ -52,7 +52,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // Heapify: sift every internal node down, deepest first.
     var start : i64 = n / 2 - 1;
     while (start >= 0) {
-        sift_down(h, n, start);
+        sift_down(mut h, n, start);
         start = start - 1;
     }
 
@@ -66,7 +66,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
         h.set(0, last);
         h.set(size - 1, top);
         size = size - 1;
-        sift_down(h, size, 0);
+        sift_down(mut h, size, 0);
     }
 
     // The list is now sorted descending. A sift that read or wrote the wrong

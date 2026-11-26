@@ -5,16 +5,16 @@
 // transferred, each buffer a later store supersedes, and the one it still
 // holds at the return.
 fn churn(own xs : i64[]) : i64 {
-    var xs = xs;
-    xs = new i64[4];
-    xs[0] = 2;
-    xs = new i64[4];
-    xs[0] = 3;
-    return xs[0];
+    var curXs = xs;
+    curXs = new i64[4];
+    curXs[0] = 2;
+    curXs = new i64[4];
+    curXs[0] = 3;
+    return curXs[0];
 }
 
 fn main() : i32 {
     var a : i64[] = new i64[4];
     a[0] = 1;
-    return churn(a) as i32;
+    return churn(own a) as i32;
 }

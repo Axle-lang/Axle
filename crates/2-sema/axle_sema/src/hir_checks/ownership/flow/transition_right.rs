@@ -255,12 +255,12 @@ fn main() : i32 { let n : Node = new Node(1); let s : Shared<Node> = keep(n); re
 
     const SHARE_OF_AN_OWN_PARAMETER: &str = r#"
 fn keep(own n : Node) : Shared<Node> { return share n; }
-fn main() : i32 { let n : Node = new Node(1); let s : Shared<Node> = keep(n); return s.v - 1; }
+fn main() : i32 { let n : Node = new Node(1); let s : Shared<Node> = keep(own n); return s.v - 1; }
 "#;
 
     const SHARE_OF_A_MUT_PARAMETER: &str = r#"
 fn keep(mut n : Node) : Shared<Node> { n.v = 2; return share n; }
-fn main() : i32 { var n : Node = new Node(1); let s : Shared<Node> = keep(n); return s.v - 2; }
+fn main() : i32 { var n : Node = new Node(1); let s : Shared<Node> = keep(mut n); return s.v - 2; }
 "#;
 
     const SHARE_OF_A_LOCAL_NAMING_A_BORROWED_PARAMETER: &str = r#"
@@ -324,7 +324,7 @@ fn main() : i32 { let s : Shared<Node> = share new Node(1); return take(s) - 1; 
 
     const UNSHARE_OF_AN_OWN_PARAMETER: &str = r#"
 fn take(own s : Shared<Node>) : i32 { let o : Node | null = unshare s; return value_of(o); }
-fn main() : i32 { let s : Shared<Node> = share new Node(1); return take(s) - 1; }
+fn main() : i32 { let s : Shared<Node> = share new Node(1); return take(own s) - 1; }
 "#;
 
     const UNSHARE_OF_A_NARROWED_NULLABLE_PARAMETER: &str = r#"

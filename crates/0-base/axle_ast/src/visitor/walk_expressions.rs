@@ -52,7 +52,8 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::Downgrade(inner)
         | ExpressionKind::Upgrade(inner)
         | ExpressionKind::Copy(inner)
-        | ExpressionKind::Own(inner) => walk_expression(visitor, inner),
+        | ExpressionKind::Own(inner)
+        | ExpressionKind::Mutable(inner) => walk_expression(visitor, inner),
 
         // Both measurements name a type and hold no sub-expression. The
         // field of an `offsetof` is a name resolved against that type, not
@@ -604,13 +605,14 @@ mod tests {
     /// the formatter and the editor.
     #[test]
     fn test_walk_expression_ownership_verbs_visit_their_operand() {
-        let verbs: [fn(Box<Expression>) -> ExpressionKind; 6] = [
+        let verbs: [fn(Box<Expression>) -> ExpressionKind; 7] = [
             ExpressionKind::Share,
             ExpressionKind::Unshare,
             ExpressionKind::Downgrade,
             ExpressionKind::Upgrade,
             ExpressionKind::Copy,
             ExpressionKind::Own,
+            ExpressionKind::Mutable,
         ];
         for build in verbs {
             let expr = Expression::new(build(Box::new(int(7))), Span::new(0, 1), NodeId::new(0));

@@ -24,7 +24,7 @@ fn main() : i32 {
         state = lcg(state);
         table[i] = (state >> 30) & 3;
     }
-    poke(table, 5, 7);
+    poke(mut table, 5, 7);
 
     var counts : i32[4] = i32[4];
     for (i of 0..64) {

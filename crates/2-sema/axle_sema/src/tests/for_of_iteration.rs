@@ -400,7 +400,7 @@ fn test_for_of_array_and_protocol_accept_the_same_iterable_forms() {
              var t : i32 = 0;
              for x of local {{ t = t + x; }}
              for x of c {{ t = t + x; }}
-             return t + sumArray(local) + sumCounter(c);
+             return t + sumArray(local) + sumCounter(mut c);
          }}"
     );
     analyze_code(&src).expect("a parameter and a local iterate in both forms");

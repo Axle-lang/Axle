@@ -32,10 +32,10 @@ fn main() : i32 {
     let bound : Grand | null = leaf;
     if ((bound?.t ?? -1) != 1) { return 1; }
     if (take(leaf) != 1) { return 2; }
-    let h : Holder = new Holder(leaf);
+    let h : Holder = new Holder(own leaf);
     if (h.tag() != 1) { return 3; }
     let replacement : Leaf = new Leaf(1);
-    h.put(replacement);
+    h.put(own replacement);
     if (h.tag() != 1) { return 4; }
     let back : Grand | null = make();
     if ((back?.t ?? -1) != 7) { return 5; }

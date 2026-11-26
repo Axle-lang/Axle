@@ -290,12 +290,13 @@ fn probeInclusive(a : i32[], n : i64) : i64 {
         // lets `i` run past the length the guard measured.
         let p = lowered(
             r#"
-fn probeGrownBound(a : i32[], mut n : i64) : i64 {
+fn probeGrownBound(a : i32[], n : i64) : i64 {
+    var curN = n;
     var s : i64 = 0;
-    if (n <= a.length) {
-        for (var i : i64 = 0; i < n; i = i + 1) {
+    if (curN <= a.length) {
+        for (var i : i64 = 0; i < curN; i = i + 1) {
             s = s + (a[i] as i64);
-            n = n + 1;
+            curN = curN + 1;
         }
     }
     return s;
@@ -315,11 +316,12 @@ fn probeGrownBound(a : i32[], mut n : i64) : i64 {
         let p = lowered(
             r#"
 fn probeReallocated(mut a : i32[], n : i64) : i64 {
+    var curA = a;
     var s : i64 = 0;
-    if (n <= a.length) {
+    if (n <= curA.length) {
         for (var i : i64 = 0; i < n; i = i + 1) {
-            a = new i32[1];
-            s = s + (a[i] as i64);
+            curA = new i32[1];
+            s = s + (curA[i] as i64);
         }
     }
     return s;
@@ -361,10 +363,11 @@ fn probeForOfSame(a : i32[]) : i64 {
         let p = lowered(
             r#"
 fn probeForOfRealloc(mut a : i32[]) : i64 {
+    var curA = a;
     var s : i64 = 0;
     for (i of 0..a.length) {
-        a = new i32[1];
-        s = s + (a[i] as i64);
+        curA = new i32[1];
+        s = s + (curA[i] as i64);
     }
     return s;
 }

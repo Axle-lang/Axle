@@ -102,7 +102,7 @@ fn brew(seed : i64, outer : i64, inner : i64, keyspace : i64) : i64 {
     var s : i64 = seed;
     var a : i64 = 0;
     while (a < outer) {
-        s = stir(m, s, inner, keyspace);
+        s = stir(mut m, s, inner, keyspace);
         a = a + 1;
     }
     let hits : i64 = probe(m, s, 30, keyspace);
@@ -114,7 +114,7 @@ fn brew(seed : i64, outer : i64, inner : i64, keyspace : i64) : i64 {
 // the caller — the map ESCAPES this frame.
 fn forge(seed : i64, rounds : i64, keyspace : i64) : HashMap<i64, i64> {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
-    stir(m, seed, rounds, keyspace);
+    stir(mut m, seed, rounds, keyspace);
     return m;
 }
 

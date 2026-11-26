@@ -8,6 +8,6 @@ fn bump(mut p : P) : i32 { p.x = p.x + 1; return p.x; }
 
 fn main() : i32 {
     var a = P { x : 1 };
-    let f : Future<i32> = spawn bump(a);
+    let f : Future<i32> = spawn bump(mut a);
     return await f;
 }

@@ -53,7 +53,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     var start : i64 = n / 2 - 1;
     while (start >= 0) {
-        sift_down(h, n, start, arity);
+        sift_down(mut h, n, start, arity);
         start = start - 1;
     }
 
@@ -64,7 +64,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
         h.set(0, last);
         h.set(size - 1, top);
         size = size - 1;
-        sift_down(h, size, 0, arity);
+        sift_down(mut h, size, 0, arity);
     }
 
     var prev : i64 = h.get(0) ?? -1;

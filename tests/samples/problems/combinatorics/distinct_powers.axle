@@ -5,17 +5,17 @@
 // (base, scaled_exponent) pairs encoded as a single integer.
 
 fn canonical_base_log(a : i32) : i32 {
-    var a = a;
-    // Returns the exponent k such that a = (smallest_root)^k.
+    var curA = a;
+    // Returns the exponent k such that curA = (smallest_root)^k.
     var root : i32 = 2;
-    while (root * root <= a) {
+    while (root * root <= curA) {
         var candidate : i32 = root;
         var exp : i32 = 1;
-        while (candidate < a) {
+        while (candidate < curA) {
             candidate = candidate * root;
             exp = exp + 1;
         }
-        if (candidate == a) {
+        if (candidate == curA) {
             return exp;
         }
         root = root + 1;

@@ -38,7 +38,7 @@ fn sweep(mut b : Box) : i32 {
 
 fn main() : i32 {
     let b : Box = new Box();
-    let seen : i32 = sweep(b);
+    let seen : i32 = sweep(mut b);
     if (b.fired != 5) { exit(101); }
     if (seen != 5) { exit(102); }
     return 0;

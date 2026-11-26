@@ -21,6 +21,6 @@ fn run(mut b : Box) : i32 {
 
 fn main() : i32 {
     let b = new Box();
-    let r : i32 = run(b);
+    let r : i32 = run(mut b);
     return b.value + r;
 }

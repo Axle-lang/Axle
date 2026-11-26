@@ -227,7 +227,7 @@ mod tests {
         let source = format!(
             "{OWN_SINK}fn caller() : i64 {{
     var a : i64[] = new i64[4];
-    sink(a);
+    sink(own a);
     return 0;
 }}"
         );

@@ -172,7 +172,7 @@ class Node {
         let reason = refuse();
     }
 }
-fn make(reg : Registry) : Node ! Boom { return new Node(reg); }
+fn make(reg : Registry) : Node ! Boom { return new Node(mut reg); }
 fn main() : i32 {
     let reg : Registry = new Registry();
     try { let n : Node = make(reg); return 1; } catch e : Boom { return 0; }

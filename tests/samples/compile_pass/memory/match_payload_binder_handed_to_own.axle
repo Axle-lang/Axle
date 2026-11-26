@@ -45,7 +45,7 @@ fn main() : i32 {
     {
         let s : Slot = Slot::Full(new Guard(cell));
         let tag : i32 = match s {
-            Slot::Full(g) => eat(g),
+            Slot::Full(g) => eat(own g),
             Slot::Empty => 0,
         };
         if (tag != 1) {

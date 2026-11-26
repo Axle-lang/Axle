@@ -18,7 +18,7 @@ fn main() : i32 {
     for (i of 0..n) {
         src[i] = i * 3;
     }
-    shift(dst, src, n);
+    shift(mut dst, src, n);
     var bad : i32 = 0;
     for (i of 0..n) {
         if (dst[i] != i * 3 + 7) {

@@ -771,9 +771,9 @@ release:
 
 ```axle
 fn f(a : i32[]) : i32 {
-    var a = a;          // starts on the caller's array
-    var b = a;
-    a = new i32[1];     // owned by `f`, released at its exit
+    var cur = a;        // starts on the caller's array
+    var b = cur;
+    cur = new i32[1];   // owned by `f`, released at its exit
     return b[0];        // still the caller's array
 }
 ```

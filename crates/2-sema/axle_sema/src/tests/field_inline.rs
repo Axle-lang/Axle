@@ -113,7 +113,7 @@ class Pair {
 fn keep(own w : Wrap) : Wrap { return w; }
 fn use_it(v : i64) : i64 {
     var p : Pair = new Pair(v, v + 1);
-    let held : Wrap = keep(p.a);
+    let held : Wrap = keep(own p.a);
     p.a = new Wrap(0);
     return held.value + p.b.value;
 }

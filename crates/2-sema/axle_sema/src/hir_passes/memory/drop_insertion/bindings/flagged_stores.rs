@@ -216,7 +216,7 @@ mod tests {
 fn caller(n : i64) : i64 {
     var a : i64[] = new i64[4];
     a[0] = 1;
-    if (n > 0) { sink(a); }
+    if (n > 0) { sink(own a); }
     a = new i64[4];
     a[0] = 2;
     return 0;
@@ -253,7 +253,7 @@ fn grow(own xs : i64[]) : i64[] {
 fn caller(n : i64) : i64 {
     var a : i64[] = new i64[4];
     a[0] = 1;
-    if (n > 0) { sink(a); } else { a = grow(a); }
+    if (n > 0) { sink(own a); } else { a = grow(own a); }
     return 0;
 }
 ",
@@ -313,7 +313,7 @@ fn caller(n : i64) : i64 {
             "    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     b = a;
-    if (n > 0) { sink(b); }
+    if (n > 0) { sink(own b); }
     return 0;",
         );
         assert_eq!(writes.values, vec![true], "only the move marks a flag");
@@ -334,7 +334,7 @@ fn caller(n : i64) : i64 {
     var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     b = a;
-    if (n > 0) {{ sink(b); }}
+    if (n > 0) {{ sink(own b); }}
     return 0;
 }}
 "
@@ -367,7 +367,7 @@ fn caller(n : i64) : i64 {
             "    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     if (n > 1) { b = a; }
-    if (n > 0) { sink(b); }
+    if (n > 0) { sink(own b); }
     return 0;",
         );
         assert!(writes.values.is_empty());
@@ -384,7 +384,7 @@ fn caller(n : i64) : i64 {
     let c : i64[] = new i64[4];
     b = a;
     b = c;
-    if (n > 0) { sink(b); }
+    if (n > 0) { sink(own b); }
     return 0;",
         );
         assert!(writes.values.is_empty());
@@ -403,7 +403,7 @@ fn caller(n : i64) : i64 {
     var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     b = a;
-    if (n > 0) { sink(b); }
+    if (n > 0) { sink(own b); }
     return 0;
 }
 ",
@@ -413,7 +413,7 @@ fn caller(n : i64) : i64 {
     b[0] = 3;
     let a : i64[] = new i64[4];
     b = a;
-    if (n > 0) { sink(b); } else if (n < 0) { sink(b); }
+    if (n > 0) { sink(own b); } else if (n < 0) { sink(own b); }
     return 0;
 }
 ",
@@ -426,7 +426,7 @@ fn caller(n : i64) : i64 {
     var b : Node = new Node(1);
     let a : Node = new Node(2);
     b = a;
-    if (n > 0) { sink(b); }
+    if (n > 0) { sink(own b); }
     return 0;
 }
 ",
@@ -436,7 +436,7 @@ async fn caller(n : i64) : i64 {
     let a : i64[] = new i64[4];
     await Async::sleep(1);
     b = a;
-    if (n > 0) { sink(b); }
+    if (n > 0) { sink(own b); }
     return 0;
 }
 ",

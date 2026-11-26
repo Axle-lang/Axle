@@ -22,6 +22,6 @@ fn consume(own p : Pipe, release : bool) : void ! IOException {
 
 fn main() : i32 ! IOException {
     let p : Pipe = new Pipe(3);
-    consume(p, true);
+    consume(own p, true);
     return 0;
 }

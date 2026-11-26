@@ -72,7 +72,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     while (k < 200) {
         seed = (seed * 48271) % 2147483647;
         let value : i64 = seed % 1000;
-        heap_push(heap, size, value);
+        heap_push(mut heap, size, value);
         size = size + 1;
         pushed = pushed + value;
         k = k + 1;
@@ -80,7 +80,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     var previous : i64 = -1;
     var popped : i64 = 0;
     while (size > 0) {
-        let top : i64 = heap_pop(heap, size);
+        let top : i64 = heap_pop(mut heap, size);
         size = size - 1;
         if (top < previous) {
             return 1;

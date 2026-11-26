@@ -386,7 +386,7 @@ fn make(n : i32) : Tree {
 }
 fn make(n : i32) : Tree {
     var bounds : i64[] = new i64[n as i64];
-    return new Tree(bounds);
+    return new Tree(own bounds);
 }
 ";
 

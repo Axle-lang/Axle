@@ -1156,7 +1156,7 @@ fn consume(own p : Pipe) : void ! IOException {
 }
 fn hand_over() : void ! IOException {
     let p : Pipe = new Pipe(3);
-    consume(p);
+    consume(own p);
 }
 "#,
         );
@@ -1264,7 +1264,7 @@ class Holder {
 }
 fn keep() : Holder {
     let p : Pipe = new Pipe(3);
-    return new Holder(p);
+    return new Holder(own p);
 }
 "#,
         );

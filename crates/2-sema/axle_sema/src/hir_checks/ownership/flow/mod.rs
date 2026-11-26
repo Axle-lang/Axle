@@ -896,12 +896,12 @@ class Box {
 }
 fn take(own w : Box) : void { drop w; }
 fn drop_twice(own w : Box) : void {
-    take(w);
-    take(w);
+    take(own w);
+    take(own w);
 }
 fn main() : void {
     let w : Box = new Box(9);
-    drop_twice(w);
+    drop_twice(own w);
 }
 "#;
 
@@ -913,15 +913,15 @@ class Widget {
 fn take(own w : Widget) : void { drop w; }
 fn drop_both(cond : bool, own w : Widget) : void {
     if (cond) {
-        take(w);
+        take(own w);
     } else {
-        take(w);
+        take(own w);
     }
     println(w.id);
 }
 fn main() : void {
     let w : Widget = new Widget(7);
-    drop_both(true, w);
+    drop_both(true, own w);
 }
 "#;
 
@@ -934,7 +934,7 @@ fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
     let b : Box = new Box(0);
     if (cond) {
-        drop_it(b);
+        drop_it(own b);
     }
     println(b.value);
 }
@@ -952,7 +952,7 @@ fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
     let b : Box = new Box(0);
     if (cond) {
-        drop_it(b);
+        drop_it(own b);
     } else {
         println(b.value);
     }
@@ -1010,7 +1010,7 @@ fn take(own b : Box) : bool {
 }
 fn main() : void {
     let x : Box = new Box(1);
-    while (take(x)) {
+    while (take(own x)) {
     }
 }
 "#;
@@ -1022,7 +1022,7 @@ class Box {
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(b : Box) : void {
-    drop_it(b);
+    drop_it(own b);
 }
 fn main() : void {
     let owned : Box = new Box(42);
@@ -1037,11 +1037,11 @@ class Box {
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(own b : Box) : void {
-    drop_it(b);
+    drop_it(own b);
 }
 fn main() : void {
     let owned : Box = new Box(42);
-    forward(owned);
+    forward(own owned);
 }
 "#;
 
@@ -1136,7 +1136,7 @@ class Box {
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
     var b : Box = new Box(1);
-    drop_it(b);
+    drop_it(own b);
     b = new Box(2);
     println(b.value);
 }
@@ -1269,7 +1269,7 @@ class Box {
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
     let b : Box = new Box(1);
-    drop_it(b);
+    drop_it(own b);
     println(b.value);
 }
 "#;
@@ -1283,7 +1283,7 @@ fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
     let b : Box = new Box(1);
     println(b.value);
-    drop_it(b);
+    drop_it(own b);
 }
 "#;
 
@@ -1298,7 +1298,7 @@ fn maybe_drop(cond : bool) : void {
     if (cond) {
         println(b.value);
     } else {
-        drop_it(b);
+        drop_it(own b);
     }
     println(b.value);
 }
@@ -1314,7 +1314,7 @@ fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
     let b : Box = new Box(0);
     if (cond) {
-        drop_it(b);
+        drop_it(own b);
         println(b.value);
     }
 }
@@ -1330,7 +1330,7 @@ fn drop_it(own b : Box) : void { drop b; }
 fn maybe_drop(cond : bool) : void {
     let b : Box = new Box(0);
     if (cond) {
-        drop_it(b);
+        drop_it(own b);
         return;
     }
     println(b.value);
@@ -1352,7 +1352,7 @@ fn settle(cond : bool, own b : Box) : void {
 }
 fn main() : void {
     let b : Box = new Box(1);
-    settle(true, b);
+    settle(true, own b);
 }
 "#;
 
@@ -1406,7 +1406,7 @@ fn main() : void {
     let b : Box = new Box(1);
     var i : i32 = 0;
     while (i < 3) {
-        drop_it(b);
+        drop_it(own b);
         i = i + 1;
     }
 }
@@ -1422,7 +1422,7 @@ fn main() : void {
     var i : i32 = 0;
     while (i < 3) {
         let b : Box = new Box(i);
-        drop_it(b);
+        drop_it(own b);
         i = i + 1;
     }
 }
@@ -1443,7 +1443,7 @@ class Pair {
 }
 fn main() : void {
     let b : Box = new Box(1);
-    let p = new Pair(b, b);
+    let p = new Pair(own b, own b);
 }
 "#;
 
@@ -1458,7 +1458,7 @@ fn pair(own a : Box, own b : Box) : void {
 }
 fn main() : void {
     let b : Box = new Box(1);
-    pair(b, b);
+    pair(own b, own b);
 }
 "#;
 
@@ -1474,7 +1474,7 @@ fn pair(own a : Box, own b : Box) : void {
 fn main() : void {
     let a : Box = new Box(1);
     let b : Box = new Box(2);
-    pair(a, b);
+    pair(own a, own b);
 }
 "#;
 
@@ -1492,7 +1492,7 @@ fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
     let buf : Box = new Box(7);
     try {
-        drop_it(buf);
+        drop_it(own buf);
         throw Boom("gone");
     } catch e : Boom {
         let read : i32 = buf.value;
@@ -1510,7 +1510,7 @@ class Holder {
 fn take(own h : Holder) : void { drop h; }
 fn main() : i32 {
     let h : Holder = new Holder(8);
-    take(h);
+    take(own h);
     return h.buf[0] as i32;
 }
 "#;
@@ -1526,7 +1526,7 @@ fn take(own h : Holder) : void { drop h; }
 fn main() : i32 {
     let h : Holder = new Holder(8);
     let first : i8 = h.buf[0];
-    take(h);
+    take(own h);
     return first as i32;
 }
 "#;
@@ -1589,7 +1589,7 @@ class Box {
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(b : Box, cond : bool) : void {
     if (cond) {
-        drop_it(b);
+        drop_it(own b);
     }
 }
 fn main() : void {
@@ -1606,12 +1606,12 @@ class Box {
 fn drop_it(own b : Box) : void { drop b; }
 fn forward(own b : Box, cond : bool) : void {
     if (cond) {
-        drop_it(b);
+        drop_it(own b);
     }
 }
 fn main() : void {
     let x : Box = new Box(1);
-    forward(x, true);
+    forward(own x, true);
 }
 "#;
 

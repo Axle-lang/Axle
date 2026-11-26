@@ -24,7 +24,7 @@ class Pool {
 
     constructor(own k : Kernel) {
         self.done = new CountDownLatch(1);
-        self.worker = Thread::create(work, self.done, k);
+        self.worker = Thread::create(work, self.done, mut k);
         try {
             self.worker.run();
         } catch e : IllegalStateException {
@@ -41,7 +41,7 @@ class Pool {
 
 fn viaPool() : void {
     let k : Kernel = new Kernel();
-    let p : Pool = new Pool(k);
+    let p : Pool = new Pool(own k);
     p.waitFor();
 }
 

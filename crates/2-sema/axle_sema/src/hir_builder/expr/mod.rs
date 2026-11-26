@@ -249,6 +249,9 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::Own(operand) => {
             value_gestures::lower(ctx, ValueGesture::Own, operand, expr.span)
         }
+        ExpressionKind::Mutable(operand) => {
+            value_gestures::lower_mutable(ctx, operand, expr.span)
+        }
         ExpressionKind::NewArray {
             element_type,
             count,

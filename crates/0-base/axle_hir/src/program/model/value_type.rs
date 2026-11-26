@@ -68,6 +68,29 @@ impl HirProgram {
         )
     }
 
+    /// `true` when `ty` is an aggregate held by value — a struct, a tuple, a
+    /// `T[N]` — as opposed to a handle (an object, a `T[]`, a `Shared<T>`)
+    /// and to a word (a number, an enum's tag).
+    ///
+    /// The name of such a value *is* the value: writing it in part or in whole
+    /// writes the binding, where writing through a handle leaves the handle as
+    /// it was. A `mut` parameter of one is the caller's value, so `p = …`
+    /// writes the caller too.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn is_aggregate_value(&self, ty: &HirType) -> bool {
+        match ty {
+            HirType::User(id) => self.is_struct_type(*id),
+            HirType::Tuple(_) => true,
+            HirType::Array {
+                size: ArraySize::Static(_),
+                ..
+            } => true,
+            // Every other shape is a word or a handle: the controlled wildcard
+            // answers "not an aggregate value", which keeps `p = …` refused.
+            _ => false,
+        }
+    }
+
     /// Whether a value of `ty` is an **object address** — a pointer an
     /// operation can read *through*: dereference, GEP, index a field, walk the
     /// object graph.

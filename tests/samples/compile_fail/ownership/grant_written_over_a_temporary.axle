@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0795
+// A marker names a variable the caller still holds. `new Cell(1)` is built in
+// the argument and is the callee's already, so there is nothing to give up.
+
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn keep(own c : Cell) : i32 {
+    return c.v;
+}
+
+fn main() : i32 {
+    return keep(own new Cell(1));
+}

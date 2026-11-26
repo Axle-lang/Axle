@@ -106,7 +106,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     // — OOP —
     ("new", "Heap-constructs a class instance: `new Point(1, 2)` yields an `own` pointer (or `share new Point(...)` for a refcounted one). `new T[n]` allocates a heap buffer of `n` zeroed slots; the caller owns it and releases it with `drop`."),
     ("own", "Unique-ownership tier. An `own<T>` pointer is freed deterministically when its binding goes out of scope — no refcount, no GC."),
-    ("mut", "On a parameter or a receiver: the callee writes what the caller passed — `fn reset(mut c : Counter)`, `fn bump(mut self)`. A parameter without it is read only (E0283). A number, a `bool` or a `string` has nothing to write through, so `mut` on one is refused (E0797)."),
+    ("mut", "On a parameter or a receiver: the callee writes what the caller passed — `fn reset(mut c : Counter)`, `fn bump(mut self)`. A parameter without it is read only (E0283). A number, a `bool` or a `string` has nothing to write through, so `mut` on one is refused (E0797). The caller grants it in front of the argument: `reset(mut c)` (E0798 when left out)."),
     ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
     ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),

@@ -468,10 +468,10 @@ class Path {
         let src : FileInputStream = new FileInputStream(self.repr);
         let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
         let chunk : i8[] = new i8[CHUNK];
-        var n : i64 = src.readBytes(chunk, 0, CHUNK);
+        var n : i64 = src.readBytes(mut chunk, 0, CHUNK);
         while (n > 0) {
             acc.writeBytes(chunk, 0, n);
-            n = src.readBytes(chunk, 0, CHUNK);
+            n = src.readBytes(mut chunk, 0, CHUNK);
         }
         src.close();
         let text : string = acc.toString();

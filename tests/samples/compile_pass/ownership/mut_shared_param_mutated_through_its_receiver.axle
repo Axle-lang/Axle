@@ -23,7 +23,7 @@ fn bumpTwice(mut c : Shared<Cell>) {
 
 fn main() : i32 {
     let c : Shared<Cell> = share new Cell();
-    bumpTwice(c);
+    bumpTwice(mut c);
     if (c.value != 2) { return 1; }
     return 0;
 }

@@ -294,7 +294,8 @@ impl BodyShape<'_> {
             | ExpressionKind::Downgrade(_)
             | ExpressionKind::Upgrade(_)
             | ExpressionKind::Copy(_)
-            | ExpressionKind::Own(_) => Some(CarryRefusal::Construct("an ownership transition")),
+            | ExpressionKind::Own(_)
+            | ExpressionKind::Mutable(_) => Some(CarryRefusal::Construct("an ownership transition")),
             ExpressionKind::Cast { .. } | ExpressionKind::TypeCheck { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))
             }

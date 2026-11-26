@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0795
+// `peek` only reads its argument, so a `mut` in front of it promises a write
+// that cannot happen. The grant is exactly the right the parameter claims.
+
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn peek(c : Cell) : i32 {
+    return c.v;
+}
+
+fn main() : i32 {
+    var c = new Cell(1);
+    return peek(mut c);
+}

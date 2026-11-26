@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0799
+// `var it = items[0];` reads a copy of the element. Writing a field of the copy
+// leaves the element as it was, which reads like a write to the element. The
+// line says which it means: `var it = copy items[0];` for a copy, or
+// `items[0].tag = 7;` for the element.
+
+struct Item { tag : i32; }
+
+fn main() : i32 {
+    let items : Item[] = new Item[1];
+    var it = items[0];
+    it.tag = 7;
+    return items[0].tag;
+}

@@ -109,7 +109,7 @@ into a function called on the caller's own value.
 
 | Code | Meaning | Emitted by | Held by sample |
 |---|---|---|---|
-| E0797 | `mut` on a parameter of a number, a `bool`, a `char` or a `string` | `hir_builder/function/lower_param.rs`, `error/msg/ownership.rs` (`mut_parameter_has_nothing_to_write`) | `compile_fail/ownership/mut_parameter_of_a_number.axle`, `compile_fail/ownership/mut_parameter_of_a_string.axle` |
+| E0797 | `mut` on a parameter of a number, a `bool`, a `char`, a `string` or an enum | `hir_builder/function/lower_param.rs`, `error/msg/ownership.rs` (`mut_parameter_has_nothing_to_write`) | `compile_fail/ownership/mut_parameter_of_a_number.axle`, `compile_fail/ownership/mut_parameter_of_a_string.axle`, `compile_fail/ownership/mut_parameter_of_an_enum.axle` |
 
 `mut` says the callee writes what the caller passed. A scalar is passed by
 value and a `string` is an immutable value, so no write of the callee's reaches
@@ -118,14 +118,15 @@ promise a write that cannot happen. Raised where the parameter is lowered, once
 its type is resolved.
 
 **Fix:** remove `mut`. A body that needs a changing copy declares
-`var n = n;`.
+`var left = n;` — a local of its own name, since a local cannot take a
+parameter's (E0003).
 
 ## A struct copied or handed over in writing (E0794-E0796)
 
 | Code | Meaning | Emitted by | Held by sample |
 |---|---|---|---|
 | E0794 | A struct that holds an array, an object or a `Shared<T>`, read whole out of a place into a second place with neither `copy` nor `own` written | `hir_builder/expr/mem/value_gestures/contract.rs`, `error/msg/ownership.rs` (`struct_copy_unwritten`) | `compile_fail/structs/let_of_a_struct_holding_a_buffer_needs_a_gesture.axle`, `compile_fail/structs/store_of_a_struct_holding_a_buffer_needs_a_gesture.axle`, `compile_fail/structs/return_of_a_struct_field_needs_a_gesture.axle`, `compile_fail/structs/own_parameter_needs_a_gesture_from_the_caller.axle` |
-| E0795 | A gesture with no meaning: an operand that is not a struct, an `own` of a field or an element, a `copy` or an `own` written for a parameter that only reads | `hir_builder/expr/mem/value_gestures/lower.rs` and `contract.rs`, `error/msg/ownership.rs` (`value_gesture_on_non_struct`, `own_of_a_projection`, `value_gesture_for_a_lent_parameter`) | `compile_fail/structs/copy_of_a_value_that_is_not_a_struct.axle`, `compile_fail/structs/own_of_a_struct_field.axle`, `compile_fail/structs/copy_for_a_parameter_that_only_reads.axle` |
+| E0795 | A gesture with no meaning: an operand with nothing to copy, hand over or write, an `own` of a struct's field or element, a marker over a temporary or outside a call's arguments, a `copy`, `own` or `mut` written for a parameter that does not claim it | `hir_builder/expr/mem/value_gestures/lower.rs`, `grants.rs` and `contract.rs`, `error/msg/ownership.rs` (`value_gesture_on_non_struct`, `own_of_a_projection`, `call_mut_for_a_reading_parameter`, `call_own_for_a_reading_parameter`, `call_grant_for_a_mut_parameter`, `call_grant_for_an_own_parameter`, `call_grant_on_a_temporary`, `call_grant_outside_an_argument`) | `compile_fail/structs/copy_of_a_value_that_is_not_a_struct.axle`, `compile_fail/structs/own_of_a_struct_field.axle`, `compile_fail/structs/copy_for_a_parameter_that_only_reads.axle`, `compile_fail/ownership/mut_written_for_a_parameter_that_only_reads.axle`, `compile_fail/ownership/own_written_for_a_parameter_that_only_reads.axle`, `compile_fail/ownership/own_written_for_a_mut_parameter.axle`, `compile_fail/ownership/mut_written_for_an_own_parameter.axle`, `compile_fail/ownership/grant_written_over_a_temporary.axle`, `compile_fail/ownership/own_of_an_object_outside_a_call.axle` |
 | E0796 | A `copy` of a struct holding a field nothing duplicates | `hir_builder/expr/mem/value_gestures/copy_source.rs` (`CopySource::refused`, reached when `functions.rs` writes the copy's body), `error/msg/ownership.rs` (`value_has_no_copy`) | `compile_fail/structs/copy_of_a_struct_holding_an_object.axle` |
 
 E0796 names the field and its type, and its hint names the way out a class has: declaring `clone()`. The other
@@ -144,6 +145,40 @@ E0501, from the flow lattice
 (`compile_fail/structs/read_of_a_struct_after_own.axle`). The rule and its
 lowering are in
 [`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md).
+
+## A call that does not grant what its parameter claims (E0798)
+
+| Code | Meaning | Emitted by | Held by sample |
+|---|---|---|---|
+| E0798 | A place given to a `mut` parameter without `mut`, or to an `own` parameter of an object, an array, a `Shared<T>` or a `dyn Trait` without `own` | `hir_builder/expr/mem/value_gestures/grants.rs` (`DeclaredParameter::judge`), `error/msg/ownership.rs` (`call_grant_missing`) | `compile_fail/ownership/mut_parameter_given_a_bare_place.axle`, `compile_fail/ownership/own_parameter_given_a_bare_place.axle` |
+
+A parameter claims a right and the caller grants exactly that one, in front of
+the argument, when the argument is a variable, a parameter, a field or an
+element the caller still holds. A temporary needs and takes no marker. The
+other half of the rule, a marker the parameter does not claim, is E0795. A
+struct holding a resource handed to an `own` parameter keeps its own refusal,
+E0794. The table and where each cell is decided are on
+[`value-gestures.md`](../../sema/lowering/value-gestures.md).
+
+**Fix:** write the word the message names in front of the argument:
+`reset(mut p)`, `keep(own b)`.
+
+## A write into a silent copy (E0799)
+
+| Code | Meaning | Emitted by | Held by sample |
+|---|---|---|---|
+| E0799 | A `var` initialised from a place without `copy` (`var it = items[i];`), then written in part: a field, an element, a `mut self` method, a `mut` grant | `hir_builder/expr/access_grp/value_write.rs` (`refuse_write_into_a_held_value`), `error/msg/ownership.rs` (`write_into_a_silent_copy`) | `compile_fail/variables/var_copy_of_an_element_written_without_copy.axle` |
+
+A struct read out of a place is a copy, and writing part of the copy leaves the
+place as it was: the line reads like a write to the element. `var_decl` marks a
+`var` whose initialiser is a held place of a struct type (`silent_copy_source`),
+and the write door refuses a partial write into it. Replacing the whole value
+(`it = other`) is not refused: nobody reads it as a write to the place. The
+`let` half of the same door is E0004 (`let_value_written`). The rule is D1-bis of
+the v0.23 syntax review.
+
+**Fix:** `var it = copy items[i];` for a copy of your own, or write the place
+itself: `items[i].tag = 7;`.
 
 ## Bounds (E0293-E0294)
 

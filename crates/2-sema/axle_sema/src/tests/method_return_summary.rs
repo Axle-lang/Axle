@@ -317,14 +317,16 @@ class Shifter {
     }
 
     pub fn shifted(self, v : i32) : i32 {
-        v = v - 4;
-        return v % 8;
+        var curV = v;
+        curV = curV - 4;
+        return curV % 8;
     }
 }
 
 fn shifted(v : i32) : i32 {
-    v = v - 4;
-    return v % 8;
+    var curV = v;
+    curV = curV - 4;
+    return curV % 8;
 }
 
 fn plain(v : i32) : i32 {

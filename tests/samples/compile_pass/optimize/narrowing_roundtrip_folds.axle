@@ -70,13 +70,13 @@ fn main() : i32 ! IndexOutOfBoundsException {
     var k : i64 = 0;
     while (k < 64) {
         seed = (seed * 48271) % 2147483647;
-        heap_push(heap, size, seed % 1000);
+        heap_push(mut heap, size, seed % 1000);
         size = size + 1;
         k = k + 1;
     }
     var previous : i64 = -1;
     while (size > 0) {
-        let top : i64 = heap_pop(heap, size);
+        let top : i64 = heap_pop(mut heap, size);
         size = size - 1;
         if (top < previous) {
             return 1;

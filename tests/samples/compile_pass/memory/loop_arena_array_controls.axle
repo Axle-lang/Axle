@@ -70,7 +70,7 @@ fn given(n : i64) : i64 {
     while (r < n) {
         var buf : i64[] = new i64[4 + r % 3];
         buf[0] = r;
-        total = total + consume(buf);
+        total = total + consume(own buf);
         r = r + 1;
     }
     return total;

@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0797
+// An enum is passed as a value and has no field to write: a callee cannot
+// reach the caller's enum through the parameter, and cannot re-bind it either
+// (E0004), so `mut` on one is refused.
+
+enum Light { Red, Green }
+
+fn flip(mut l : Light) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return flip(Light::Red);
+}

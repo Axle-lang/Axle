@@ -251,13 +251,13 @@ fn __parseIpv6(s : string, mut out : i32[]) : bool {
         k = k + 1;
     }
     if (elide < 0) {
-        return __readIpv6Run(s, 0, n, true, out, 0) == IPV6_GROUPS;
+        return __readIpv6Run(s, 0, n, true, mut out, 0) == IPV6_GROUPS;
     }
 
     // The tail is read first and then slid to the end, which is what lets
     // the head be written over the slots it vacated — the alternative is a
     // second buffer for a value that is eight numbers long.
-    let tailLen : i64 = __readIpv6Run(s, elide + 2, n, true, out, 0);
+    let tailLen : i64 = __readIpv6Run(s, elide + 2, n, true, mut out, 0);
     if (tailLen < 0) { return false; }
     var m : i64 = tailLen;
     while (m > 0) {
@@ -269,7 +269,7 @@ fn __parseIpv6(s : string, mut out : i32[]) : bool {
         out[z] = 0;
         z = z + 1;
     }
-    let headLen : i64 = __readIpv6Run(s, 0, elide, false, out, 0);
+    let headLen : i64 = __readIpv6Run(s, 0, elide, false, mut out, 0);
     if (headLen < 0) { return false; }
     // `::` stands for at least one elided group, so an address that names
     // all eight leaves nothing for it to mean.
@@ -317,7 +317,7 @@ fn isIpv4Literal(s : string) : bool {
  */
 fn isIpv6Literal(s : string) : bool {
     let groups : i32[] = new i32[IPV6_GROUPS];
-    return __parseIpv6(s, groups);
+    return __parseIpv6(s, mut groups);
 }
 
 /**
@@ -334,7 +334,7 @@ fn isLoopback(host : string) : bool {
         return packed / 16777216 == 127;
     }
     let groups : i32[] = new i32[IPV6_GROUPS];
-    if (!__parseIpv6(host, groups)) { return false; }
+    if (!__parseIpv6(host, mut groups)) { return false; }
     var i : i64 = 0;
     while (i < IPV6_GROUPS - 1) {
         if (groups[i] != 0) { return false; }

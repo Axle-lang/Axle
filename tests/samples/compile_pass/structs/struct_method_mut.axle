@@ -22,7 +22,7 @@ struct Counter {
 }
 
 fn main() : i32 {
-    let c : Counter = Counter { value: 10 };
+    var c : Counter = Counter { value: 10 };
     let other : Counter = Counter { value: 100 };
 
     c.bump();            // 11

@@ -18,6 +18,6 @@ fn main() : i32 {
     items[0] = new Item(3);
     items[1] = new Item(4);
     items[2] = new Item(5);
-    let a : Item = pick(items);
+    let a : Item = pick(own items);
     return a.v - 4;
 }

@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0795
+// `peek` only reads its argument and keeps nothing, so an `own` in front of it
+// gives away what the function hands straight back. Write `drop c;` after the
+// call to end the object's life.
+
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn peek(c : Cell) : i32 {
+    return c.v;
+}
+
+fn main() : i32 {
+    let c = new Cell(1);
+    return peek(own c);
+}

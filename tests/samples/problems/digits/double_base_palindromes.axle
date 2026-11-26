@@ -3,11 +3,11 @@
 // both base 10 and base 2.
 
 fn reverse_in_base(n : i32, base : i32) : i32 {
-    var n = n;
+    var curN = n;
     var r : i32 = 0;
-    while (n > 0) {
-        r = r * base + n % base;
-        n = n / base;
+    while (curN > 0) {
+        r = r * base + curN % base;
+        curN = curN / base;
     }
     return r;
 }

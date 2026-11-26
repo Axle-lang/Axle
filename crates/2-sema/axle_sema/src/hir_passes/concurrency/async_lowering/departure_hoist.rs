@@ -297,7 +297,7 @@ fn eat(own n : Node) : i32 { return n.v; }
         let source = "async fn moved(c : i32, naps : i64) : i32 {
     let a = new Node(c);
     if (c > 5) {
-        eat(a);
+        eat(own a);
     }
     await Async::sleep(naps);
     return c;
@@ -315,7 +315,7 @@ fn eat(own n : Node) : i32 { return n.v; }
     let b = a;
     await Async::sleep(naps);
     if (c > 5) {
-        return eat(b);
+        return eat(own b);
     }
     return a.v;
 }
@@ -334,7 +334,7 @@ fn eat(own n : Node) : i32 { return n.v; }
     await Async::sleep(naps);
     a = new Node(2);
     if (c > 5) {
-        return a.v + eat(b);
+        return a.v + eat(own b);
     }
     return a.v;
 }
@@ -355,7 +355,7 @@ fn eat(own n : Node) : i32 { return n.v; }
         a = new Node(2);
     }
     if (c > 5) {
-        return a.v + eat(b);
+        return a.v + eat(own b);
     }
     return a.v;
 }

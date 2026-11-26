@@ -36,7 +36,7 @@ fn main() : i32 {
     var items : Item[] = new Item[2];
     items[0] = new Item(6);
     items[1] = new Item(7);
-    let a : Item = park(h, items);
+    let a : Item = park(mut h, own items);
     let b : Item = shifted(1);
     return a.v + h.kept.v + b.v - 15;
 }

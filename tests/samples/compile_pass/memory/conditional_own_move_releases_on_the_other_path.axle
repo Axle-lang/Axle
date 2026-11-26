@@ -23,7 +23,7 @@ fn moved_when(x : i64) : i64 {
     b[0] = 3 as i8;
     var total : i64 = 0;
     if (x > 0) {
-        total = consume(b);
+        total = consume(own b);
     }
     return total;
 }
@@ -32,7 +32,7 @@ fn rebound_after(x : i64) : i64 {
     var b : i8[] = new i8[64];
     b[0] = 5 as i8;
     if (x > 0) {
-        consume(b);
+        consume(own b);
     }
     b = new i8[32];
     b[0] = 7 as i8;
@@ -46,7 +46,7 @@ fn moved_in_a_loop(n : i64) : i64 {
     var i : i64 = 0;
     while (i < n) {
         if (i == 2) {
-            total = consume(b);
+            total = consume(own b);
             b = new i8[16];
             b[0] = 9 as i8;
         }
@@ -62,7 +62,7 @@ fn moved_through_a_copy(x : i64) : i64 {
     let alias : i8[] = b;
     var total : i64 = 0;
     if (x > 0) {
-        total = consume(alias);
+        total = consume(own alias);
     }
     return total;
 }

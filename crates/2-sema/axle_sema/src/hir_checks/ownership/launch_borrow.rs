@@ -444,7 +444,7 @@ fn start(own h : Node) : Future<i64> {
 
 fn main() : i32 {
     let h : Node = new Node(1);
-    let f : Future<i64> = start(h);
+    let f : Future<i64> = start(own h);
     let v : i64 = await f;
     return 0;
 }

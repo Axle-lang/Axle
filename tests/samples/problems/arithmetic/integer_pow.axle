@@ -1,15 +1,15 @@
 // Fast integer exponentiation by squaring.
 
 fn pow(base : i64, exp : i32) : i64 {
-    var exp = exp;
+    var curExp = exp;
     var result : i64 = 1;
     var b : i64 = base;
-    while (exp > 0) {
-        if (exp % 2 == 1) {
+    while (curExp > 0) {
+        if (curExp % 2 == 1) {
             result = result * b;
         }
         b = b * b;
-        exp = exp / 2;
+        curExp = curExp / 2;
     }
     return result;
 }

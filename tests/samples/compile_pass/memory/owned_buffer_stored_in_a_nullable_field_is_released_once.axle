@@ -17,6 +17,6 @@ fn park(mut s : Keeper) : i64 {
 
 fn main() : i32 {
     var k : Keeper = new Keeper();
-    park(k);
+    park(mut k);
     return 3;
 }

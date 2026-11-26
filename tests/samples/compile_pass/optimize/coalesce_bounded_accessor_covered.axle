@@ -58,9 +58,9 @@ fn main() : i32 {
     total = total + (probe32(b, 2) as i64);
     total = total + (probe32(b, 0 - 5) as i64);
 
-    total = total + probeLazy(a, 1, c);
-    total = total + probeLazy(a, 5, c);
-    total = total + probeLazy(a, 0 - 1, c);
+    total = total + probeLazy(a, 1, mut c);
+    total = total + probeLazy(a, 5, mut c);
+    total = total + probeLazy(a, 0 - 1, mut c);
     total = total + (c.count() as i64);
     return total as i32;
 }

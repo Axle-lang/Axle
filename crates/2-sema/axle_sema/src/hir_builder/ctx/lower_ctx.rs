@@ -367,6 +367,15 @@ impl LowerCtx {
             .push(HirLocal::new(id, name.to_string(), ty, span));
     }
 
+    /// Refuse a local the author names like one of the function's parameters:
+    /// inside the body the name keeps meaning the value the caller passed, so a
+    /// copy the body changes is a local of its own name (E0003).
+    pub(crate) fn refuse_parameter_name(&mut self, name: &str, span: axle_diagnostics::Span) {
+        if self.fn_ctx.scope.names_a_parameter(name) {
+            self.err(SemanticError::local_reuses_parameter_name(name, span));
+        }
+    }
+
     /// Drain the per-function `current_locals` buffer. Called at the
     /// end of `function::convert_*` when assembling the `HirFunction`.
     pub(crate) fn take_current_locals(&mut self) -> Vec<HirLocal> {

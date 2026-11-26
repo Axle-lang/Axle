@@ -27,22 +27,22 @@ class Node {
 }
 
 fn readNew(s : Shared<Node>, log : Shared<Log>) : i32 {
-    var s = s;
-    s = share new Node(9, log);
-    return s.v;
+    var curS = s;
+    curS = share new Node(9, log);
+    return curS.v;
 }
 
 fn replaceTwice(s : Shared<Node>, log : Shared<Log>) : i32 {
-    var s = s;
-    s = share new Node(1, log);
-    s = share new Node(2, log);
-    return s.v;
+    var curS = s;
+    curS = share new Node(1, log);
+    curS = share new Node(2, log);
+    return curS.v;
 }
 
 fn handBack(s : Shared<Node>, log : Shared<Log>) : Shared<Node> {
-    var s = s;
-    s = share new Node(4, log);
-    return s;
+    var curS = s;
+    curS = share new Node(4, log);
+    return curS;
 }
 
 fn scenario(log : Shared<Log>) : i32 {

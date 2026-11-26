@@ -128,6 +128,7 @@ pub(super) fn declare_pattern_local(
     mutability: Mutability,
     span: Span,
 ) -> LocalId {
+    ctx.refuse_parameter_name(name, span);
     let local = ctx.alloc_local_id();
     ctx.fn_ctx.scope.declare(
         name.to_string(),

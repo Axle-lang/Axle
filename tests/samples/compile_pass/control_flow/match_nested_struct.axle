@@ -21,7 +21,7 @@ class Outer {
 fn main() : i32 {
     var inner : Inner = new Inner();
     inner.value = 42;
-    let outer : Outer = new Outer(inner);
+    let outer : Outer = new Outer(own inner);
     return match outer {
         Outer { inner: Inner { value: v } } => v,
         _ => 0,

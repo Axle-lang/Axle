@@ -444,8 +444,9 @@ fn main() : i32 {
     fn test_returns_owned_string_written_own_parameter_is_not_owned() {
         assert!(!owns_its_result(
             "fn shout(own s : string) : string {
-    s = s + \"!\";
-    return s;
+    var curS = s;
+    curS = curS + \"!\";
+    return curS;
 }
 fn main() : i32 {
     let t : string = shout(\"x\" + \"y\");

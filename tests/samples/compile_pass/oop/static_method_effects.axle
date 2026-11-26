@@ -83,11 +83,11 @@ fn main() : i32 {
     if (Guarded::positiveOr(-9, 5) != 5) { return 7; }
 
     let c : Counter = new Counter(40);
-    Guarded::bumpTwice(c);
+    Guarded::bumpTwice(mut c);
     if (c.value() != 42) { return 4; }
     if (Guarded::valueOf(c) != 42) { return 5; }
 
-    Guarded::bumpTwice(c);
+    Guarded::bumpTwice(mut c);
     if (c.value() != 44) { return 6; }
     return 0;
 }

@@ -47,7 +47,7 @@ fn main() : i32 {
     // returned alias `d`.
     var b = make(5);
     b.n = 99;
-    let d = passthrough(b);
+    let d = passthrough(own b);
     if (d.get() != 99) { return 2; }
 
     return 0;

@@ -295,9 +295,10 @@ class MiniVec {
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
     }
     pub fn reserve(mut self, capacity : i64) : void {
-        if (capacity > self.cap) {
-            capacity = 0;
-            self.__growTo(capacity);
+        var curCapacity = capacity;
+        if (curCapacity > self.cap) {
+            curCapacity = 0;
+            self.__growTo(curCapacity);
         }
     }
     pub fn add(mut self, value : i64) : void {
@@ -393,7 +394,7 @@ fn corrupt(mut t : Table) : void {
 }
 fn main() : i32 {
     var t : Table = new Table();
-    corrupt(t);
+    corrupt(mut t);
     return t.probe(1) as i32;
 }
 "#;
@@ -535,7 +536,7 @@ fn hpush(mut h : Vec, size : i64, v : i64) : void {
 fn noop(h : Vec, size : i64) : void { }
 fn main() : i32 {
     let h : Vec = new Vec();
-    hpush(h, 0, 10);
+    hpush(mut h, 0, 10);
     noop(h, 0);
     return 0;
 }

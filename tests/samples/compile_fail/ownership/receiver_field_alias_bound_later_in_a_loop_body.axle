@@ -24,7 +24,7 @@ class Owner {
         var total : i32 = 0;
         var turn : i32 = 0;
         while (turn < 2) {
-            total = total + keep(s);
+            total = total + keep(own s);
             s = self.store;
             turn = turn + 1;
         }

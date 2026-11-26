@@ -16,7 +16,7 @@ fn first() : string {
 
 fn main() : i32 {
     let words : string[] = ["ab", "cd"];
-    let a : string = pick(words);
+    let a : string = pick(own words);
     let b : string = first();
     return a.length + b.length - 4;
 }

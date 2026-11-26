@@ -45,8 +45,8 @@ fn main() : i32 {
     let b : i32[] = [0, 0, 0, 0];
     let half : Half = new Half(1);
     let triple : Triple = new Triple(0);
-    scaleAll(a, s, half, 4);
-    scaleAll(b, s, triple, 4);
+    scaleAll(mut a, s, half, 4);
+    scaleAll(mut b, s, triple, 4);
     if (a[0] != 5) { return 1; }
     if (a[1] != -4) { return 2; }
     if (a[2] != 13) { return 3; }

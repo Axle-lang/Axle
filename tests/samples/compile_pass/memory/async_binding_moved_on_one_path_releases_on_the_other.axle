@@ -26,7 +26,7 @@ async fn moved_before_the_wait(x : i64) : i64 {
     b[0] = 5 as i8;
     var total : i64 = 0;
     if (x > 0) {
-        total = consume(b);
+        total = consume(own b);
     }
     await Async::sleep(1);
     return total + 1;
@@ -44,7 +44,7 @@ async fn moved_then_raised(x : i64) : i64 {
     b[0] = 9 as i8;
     var total : i64 = 0;
     if (x == 1) {
-        total = consume(b);
+        total = consume(own b);
     }
     await Async::sleep(1);
     try {
@@ -61,7 +61,7 @@ async fn moved_after_the_wait(x : i64) : i64 {
     await Async::sleep(1);
     var total : i64 = 0;
     if (x > 0) {
-        total = consume(b);
+        total = consume(own b);
     }
     return total;
 }

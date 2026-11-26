@@ -10,9 +10,9 @@
 // compiler may not do is conclude that from the call.
 
 fn shifted(v : i32) : i32 {
-    var v = v;
-    v = v + 1;
-    return v;
+    var curV = v;
+    curV = curV + 1;
+    return curV;
 }
 
 fn main() : i32 {

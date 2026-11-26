@@ -21,6 +21,7 @@ use crate::hir_builder::expr;
 use crate::hir_builder::expr::coerce::slot_fit;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::mem::ctor_check::{self, CtorChoice};
+use crate::hir_builder::expr::mem::value_gestures;
 
 pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
     // The body lowerer pins `current_class` for every method and constructor
@@ -76,7 +77,8 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
 /// implicit `self` slot at index 0 and routing each user arg through
 /// `wrap_implicit_widening` so width-mismatched numerics land as `HirCast`
 /// rather than raw under-typed values. Arity mismatches emit E0006, mirroring
-/// `check_call_signature` on free-function calls.
+/// `check_call_signature` on free-function calls, and the call-site grants are
+/// judged against the base constructor's parameters.
 fn super_arg_check(
     ctx: &mut LowerCtx,
     base_ctor: FunctionId,
@@ -105,6 +107,12 @@ fn super_arg_check(
         }
         calls::wrap_implicit_widening(ctx.node_ids(), arg, pty);
     }
+    // The base constructor's parameters claim their rights as any callee's do,
+    // so `super(mut reg)` and `super(own c)` are held to them like a call.
+    for arg in args.iter() {
+        ctx.value_gestures.grants.reach(arg.span);
+    }
+    value_gestures::check_arguments(ctx, base_ctor, args);
 }
 
 /// What a `super(args)` site resolves to — the constructor to call, or the

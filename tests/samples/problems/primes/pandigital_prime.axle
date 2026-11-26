@@ -21,17 +21,17 @@ fn is_prime(n : i32) : bool {
 
 // True iff `n` uses each of the digits 1..7 exactly once.
 fn is_pandigital_1to7(n : i32) : bool {
-    var n = n;
+    var curN = n;
     var seen : i32[8] = i32[8];
     var count : i32 = 0;
-    while (n > 0) {
-        let d : i32 = n % 10;
+    while (curN > 0) {
+        let d : i32 = curN % 10;
         if (d == 0 || d > 7 || seen[d] == 1) {
             return false;
         }
         seen[d] = 1;
         count = count + 1;
-        n = n / 10;
+        curN = curN / 10;
     }
     return count == 7;
 }

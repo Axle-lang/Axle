@@ -9,7 +9,7 @@ fn keep(mut k : Keeper, own a : i64[]) : void {
     k.arr = a;
 }
 fn f(mut k : Keeper, own p : i64[], c : bool) : void {
-    keep(k, p);
+    keep(mut k, own p);
     if (c) { return; }
     return;
 }
@@ -17,6 +17,6 @@ fn main() : i32 {
     var k : Keeper = new Keeper();
     var p : i64[] = new i64[4];
     p[2] = 7;
-    f(k, p, true);
+    f(mut k, own p, true);
     return k.arr[2] as i32;
 }

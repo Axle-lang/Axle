@@ -39,6 +39,6 @@ fn walk(b : Buf, mut m : Mover, n : i32) : i32 {
 
 fn main() : i32 {
     let b : Buf = new Buf();
-    if (walk(b, b, 4) != 19) { return 1; }
+    if (walk(b, mut b, 4) != 19) { return 1; }
     return 0;
 }

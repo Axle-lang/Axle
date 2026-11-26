@@ -97,7 +97,7 @@ fn sink(own n : Node) : i64 {
 
 fn forwarded_via_alias(own n : Node) : i64 {
     let c = n;
-    return sink(c);
+    return sink(own c);
 }
 
 fn live(cell : i64) : i32 {

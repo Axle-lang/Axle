@@ -17,7 +17,7 @@ fn identity(own c : Shared<Cell>) : Shared<Cell> {
 
 fn make(cells : Shared<Cell>[]) : () => Shared<Cell> {
     let x : Shared<Cell> = cells[1];
-    return () => identity(x);
+    return () => identity(own x);
 }
 
 fn main() : i32 {

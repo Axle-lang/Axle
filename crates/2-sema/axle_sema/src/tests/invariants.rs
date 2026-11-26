@@ -317,7 +317,10 @@ fn test_owned_param_consumed_twice_rejected() {
 /// T9: `mut` parameter never mutated → diagnostic.
 #[test]
 fn test_mut_param_never_mutated_rejected() {
-    let result = analyze_code("fn f(mut x : i32) : void { var a : i32 = x; }");
+    let result = analyze_code(
+        "struct P { v : i32; }
+fn f(mut p : P) : void { let a : i32 = p.v; }",
+    );
     assert!(result.is_err(), "expected mut warning, got {:?}", result);
     let errs = result.unwrap_err();
     assert!(
@@ -330,7 +333,10 @@ fn test_mut_param_never_mutated_rejected() {
 /// T9: `mut` parameter assigned to in the body is accepted.
 #[test]
 fn test_mut_param_mutated_ok() {
-    let result = analyze_code("fn f(mut x : i32) : void { x = 42; }");
+    let result = analyze_code(
+        "struct P { v : i32; }
+fn f(mut p : P) : void { p.v = 42; }",
+    );
     assert!(result.is_ok(), "expected ok, got {:?}", result);
 }
 

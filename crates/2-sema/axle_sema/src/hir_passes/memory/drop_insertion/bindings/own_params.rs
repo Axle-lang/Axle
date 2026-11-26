@@ -457,7 +457,7 @@ mod tests {
 }
 fn maybeSink(own xs : i64[], n : i64) : i64 {
     if (n > 0) {
-        return sink(xs);
+        return sink(own xs);
     }
     return 0;
 }
@@ -485,7 +485,7 @@ fn maybeSink(own xs : i64[], n : i64) : i64 {
 }
 fn sinkOrBack(own xs : i64[], n : i64) : i64[] {
     if (n > 0) {
-        sink(xs);
+        sink(own xs);
         return new i64[1];
     }
     return xs;
@@ -543,7 +543,7 @@ fn sinkOrBack(own xs : i64[], n : i64) : i64[] {
     return xs[0];
 }
 fn relaySink(own xs : i64[]) : i64 {
-    return sink(xs);
+    return sink(own xs);
 }
 ",
         );
@@ -712,7 +712,7 @@ fn relay(own s : Slot) : i32 {{
 fn firstOf(own b : i64[]) : i64[] {
     var m : i64[] = new i64[2];
     m[0] = b[0];
-    return identity(m, b[1]);
+    return identity(own m, b[1]);
 }
 fn identity(own xs : i64[], skipped : i64) : i64[] {
     return xs;

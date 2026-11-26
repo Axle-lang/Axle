@@ -30,7 +30,7 @@ fn main() : i32 {
     let s : i32[] = [10, -10, 25, -25, 7, -7, 0, 99];
     let d : i32[] = [0, 0, 0, 0, 0, 0, 0, 0];
     let q = new Quantizer(2, 5);
-    quantizeAll(d, s, q, 8);
+    quantizeAll(mut d, s, q, 8);
     if (d[0] != 2) { return 1; }
     if (d[1] != -2) { return 2; }
     if (d[2] != 5) { return 3; }

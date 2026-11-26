@@ -25,6 +25,7 @@ use axle_hir::{
 
 use super::contract::{self, WholeRead};
 use super::copy_source::CopySource;
+use super::grants::{self, Grants};
 use super::lower::ValueGesture;
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -41,6 +42,8 @@ pub(crate) struct ValueGestureFns {
     unwritten_copies: Vec<UnwrittenCopy>,
     /// The whole reads noted while lowering, judged once the fields are known.
     whole_reads: Vec<WholeRead>,
+    /// The `mut a` / `own a` markers written over values that are not structs.
+    pub(crate) grants: Grants,
 }
 
 impl ValueGestureFns {
@@ -162,6 +165,7 @@ pub(crate) fn settle(ctx: &mut LowerCtx) {
         write_body(ctx, copy.function, duplicate, copy.requested_at);
     }
     contract::settle_reads(ctx);
+    grants::settle_unreached(ctx);
 }
 
 /// The first parameter of a function being synthesised: numbered from zero

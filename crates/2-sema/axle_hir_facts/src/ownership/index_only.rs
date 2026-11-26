@@ -368,7 +368,7 @@ fn read(n : i64) : i64 {
 fn give(n : i64) : i64 {
     var given = new i64[n];
     given[0] = 1;
-    return keep(given);
+    return keep(own given);
 }
 fn launch(n : i64) : i64 {
     var launched = new i64[n];

@@ -30,6 +30,6 @@ fn walk(mut b : Buf, n : i32) : i32 {
 fn main() : i32 {
     let init : i32[] = [10, 20];
     let b = new Buf(init);
-    if (walk(b, 4) != 19) { return 1; }
+    if (walk(mut b, 4) != 19) { return 1; }
     return 0;
 }

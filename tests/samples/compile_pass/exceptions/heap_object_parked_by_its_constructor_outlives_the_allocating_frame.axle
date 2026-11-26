@@ -25,7 +25,7 @@ class Pinned {
 
 @inline(never)
 fn adopt(reg : Registry) : void {
-    let p = new Pinned(reg);
+    let p = new Pinned(mut reg);
 }
 
 @inline(never)

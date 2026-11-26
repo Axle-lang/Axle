@@ -18,11 +18,11 @@ fn consume(own b : Box) : void {
 fn main() : i32 {
     let a : Box = new Box(7);
     let snapshot : i32 = a.value; // read while still owned
-    consume(a);                   // ownership transferred + freed once
+    consume(own a);                   // ownership transferred + freed once
     if (snapshot != 7) { return 1; }
 
     // A second, independent owned value down a different path.
     let other : Box = new Box(13);
-    consume(other);
+    consume(own other);
     return 0;
 }

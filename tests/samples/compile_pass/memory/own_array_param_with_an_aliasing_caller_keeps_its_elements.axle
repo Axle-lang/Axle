@@ -22,7 +22,7 @@ fn fresh_pair() : i32 {
     var items : Item[] = new Item[2];
     items[0] = new Item(1);
     items[1] = new Item(2);
-    return total(items);
+    return total(own items);
 }
 
 fn main() : i32 {
@@ -31,6 +31,6 @@ fn main() : i32 {
     items[0] = new Item(3);
     items[1] = new Item(4);
     let kept : Item = items[0];
-    let sum : i32 = total(items);
+    let sum : i32 = total(own items);
     return sum - 7 + kept.v - 3;
 }

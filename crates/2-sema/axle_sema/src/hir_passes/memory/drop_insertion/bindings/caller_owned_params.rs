@@ -25,7 +25,7 @@
 //! hand-off releases it, and a second release here would free it twice.
 //!
 //! Source code never re-binds a parameter: a body that evolves one copies it,
-//! `var a = a;`. That copy is the same entry binding written by the author, so
+//! `var cur = a;`. That copy is the same entry binding written by the author, so
 //! it is adopted under the same conditions rather than given a second one.
 //!
 //! Entry: the body as the author wrote it. Exit: the stores that qualify have

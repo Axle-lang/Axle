@@ -17,11 +17,11 @@ fn drop_box(own b : Box) : void {
 }
 
 fn double_drop(own b : Box) : void {
-    drop_box(b);
-    drop_box(b);
+    drop_box(own b);
+    drop_box(own b);
 }
 
 fn main() : void {
     let b : Box = new Box(42);
-    double_drop(b);
+    double_drop(own b);
 }

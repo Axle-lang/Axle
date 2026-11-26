@@ -1058,7 +1058,7 @@ fn loop_bounds_hoist_reaches_a_nested_field_array() {
         fn main() : i32 {
             let samples : i32[] = [10, 20, 30, 40];
             var p : Plane = new Plane(samples);
-            let r : Rows = new Rows(p);
+            let r : Rows = new Rows(own p);
             return r.sum(4);
         }
     "#,

@@ -17,5 +17,5 @@ fn clear(mut a : i32[], n : i64) : i64 {
 
 fn main() : i32 {
     let a : i32[] = [9, 9, 9, 9, 9];
-    return clear(a, 5) as i32;
+    return clear(mut a, 5) as i32;
 }

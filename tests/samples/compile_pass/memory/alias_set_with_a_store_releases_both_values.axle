@@ -22,7 +22,7 @@ fn moved_or_replaced(c : i32) : i32 {
     var a = new Node(c);
     let b = a;
     if (c > 5) {
-        return eat(b);
+        return eat(own b);
     }
     a = new Node(2);
     return a.n;
@@ -32,11 +32,11 @@ fn replaced_then_moved(c : i32) : i32 {
     var a = new Node(c);
     let b = a;
     if (c > 5) {
-        return eat(b);
+        return eat(own b);
     }
     a = new Node(c + 10);
     if (c > 2) {
-        return eat(a);
+        return eat(own a);
     }
     return a.n;
 }
@@ -46,7 +46,7 @@ fn alias_moved_after_the_store(c : i32) : i32 {
     let b = a;
     a = new Node(4);
     if (c > 5) {
-        return eat(b) + eat(a);
+        return eat(own b) + eat(own a);
     }
     return a.n + b.n;
 }
@@ -55,11 +55,11 @@ fn alias_replaced(c : i32) : i32 {
     let a = new Node(c);
     var b = a;
     if (c > 5) {
-        return eat(a);
+        return eat(own a);
     }
     b = new Node(7);
     if (c > 2) {
-        return eat(b) + a.n;
+        return eat(own b) + a.n;
     }
     return b.n + a.n;
 }

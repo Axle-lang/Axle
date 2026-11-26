@@ -87,7 +87,7 @@ fn main() : i32 {
     let c : Crew = new Crew();
     var tasks : Future<i32>[4];
     for (i of 0..WORKERS) {
-        tasks[i] = spawn worker(c, i);
+        tasks[i] = spawn worker(mut c, i);
     }
     for (i of 0..WORKERS) {
         takePermit(c.started);

@@ -41,7 +41,7 @@ use std::{env, fs, io};
 
 use axle_ast::declaration::{HasGenericParams, StructDecl, VariableDecl};
 use axle_ast::expression::Expression;
-use axle_ast::{AxleType, ExternLink, Mutability};
+use axle_ast::{AxleType, ExternLink, Mutability, OwnershipKind};
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
 use axle_common::target::TargetFacts;
@@ -966,6 +966,12 @@ fn prediscover_stdlib_classes(
             let ctor_param_names: Vec<String> = ctor
                 .map(|k| k.params.iter().map(|p| p.name.clone()).collect())
                 .unwrap_or_default();
+            // Read off the AST like the types beside it: a sibling module's
+            // call is held to these by the call-site grant rule, and an empty
+            // list would read every parameter as one that only reads.
+            let ctor_param_ownership: Vec<OwnershipKind> = ctor
+                .map(|k| k.params.iter().map(|p| p.ownership).collect())
+                .unwrap_or_default();
             // Filled here as well as in `build_modules::metadata`: an empty
             // error set is a *claim* that the ctor declares none, and "not
             // carried" must not read as "declares nothing".
@@ -1030,7 +1036,7 @@ fn prediscover_stdlib_classes(
                 ctor_param_names,
                 ctor_throws,
                 ctor_kept_params: Vec::new(),
-                ctor_param_ownership: Vec::new(),
+                ctor_param_ownership,
                 ctor_doc: None,
                 generic_params: generic_param_names,
                 method_docs: Vec::new(),
@@ -1163,6 +1169,13 @@ fn function_export(
             .map(|p| ast_type_to_shallow_ref(&p.param_type)),
     );
     param_names.extend(user_params.iter().map(|p| p.name.clone()));
+    // One row per entry of `params`, the receiver included, as the lowered
+    // export writes it: a sibling module's call is held to these by the
+    // call-site grant rule before the lowered export supersedes this one.
+    let param_ownership: Vec<OwnershipKind> = match params.len() > user_params.len() {
+        true => f.params[..1].iter().chain(user_params).map(|p| p.ownership).collect(),
+        false => user_params.iter().map(|p| p.ownership).collect(),
+    };
     HirFunctionExport {
         name,
         params,
@@ -1196,7 +1209,7 @@ fn function_export(
         // Same supersession: the freshness verdict needs the lowered body.
         returns_fresh_alloc: false,
         kept_params: Vec::new(),
-        param_ownership: Vec::new(),
+        param_ownership,
         wait: binding.wait,
         // A body's `return self` is solved on the lowered HIR in
         // `build_modules::metadata`, which supersedes this; the AST alone
@@ -1230,7 +1243,15 @@ fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
                 // Superseded by the lowered-HIR export, like the rows of a
                 // function export built here.
                 receiver: None,
-                param_ownership: Vec::new(),
+                param_ownership: m
+                    .params
+                    .iter()
+                    .filter(|p| {
+                        p.name != naming::SELF_PARAM_NAME
+                            || !matches!(p.param_type, AxleType::Inferred)
+                    })
+                    .map(|p| p.ownership)
+                    .collect(),
                 // The parser's `self` receiver is `Inferred`-typed and is
                 // not a declared parameter; `function_export` drops it the
                 // same way for a class method.

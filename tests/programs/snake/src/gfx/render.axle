@@ -64,7 +64,7 @@ fn render(game : Game) : void {
     let h : i32 = boardHeight;
     let sb : StringBuilder = new StringBuilder();
 
-    repeat(sb, "#", w * 2 + 2);
+    repeat(mut sb, "#", w * 2 + 2);
     sb.append("\n");
 
     var y : i32 = 0;
@@ -79,7 +79,7 @@ fn render(game : Game) : void {
         y = y + 1;
     }
 
-    repeat(sb, "#", w * 2 + 2);
+    repeat(mut sb, "#", w * 2 + 2);
     sb.append("\n");
     sb.append("Score: ");
     sb.appendI32(game.score);

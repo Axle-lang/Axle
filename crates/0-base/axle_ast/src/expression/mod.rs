@@ -209,6 +209,8 @@ pub enum ExpressionKind {
     Copy(Box<Expression>),
     /// `own a` — the struct value itself, handed to a new owner; `a` is dead.
     Own(Box<Expression>),
+    /// `mut a` in an argument position — the caller grants the callee the right to write `a`.
+    Mutable(Box<Expression>),
 
     /// `new T[count]` — a heap buffer of `count` slots, zeroed unless the form
     /// is `new unzeroed T[count]` (see [`DataInit`]). `element_type` is spelled,

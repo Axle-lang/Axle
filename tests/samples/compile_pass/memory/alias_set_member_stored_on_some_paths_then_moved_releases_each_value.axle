@@ -35,7 +35,7 @@ fn replaced_then_eaten(c : i32) : i32 {
     if (c > 5) {
         a = new Node(2);
     }
-    let r = eat(a);
+    let r = eat(own a);
     return seen + r;
 }
 
@@ -48,7 +48,7 @@ fn replaced_then_eaten_on_one_path(c : i32) : i32 {
     }
     var r = 0;
     if (c > 2) {
-        r = eat(a);
+        r = eat(own a);
     }
     return seen + r;
 }
@@ -58,7 +58,7 @@ fn eaten_then_refilled(c : i32) : i32 {
     let b = a;
     var total = b.n;
     for (var i = 0; i < 3; i = i + 1) {
-        total = total + eat(a);
+        total = total + eat(own a);
         a = new Node(i);
     }
     return total + a.n;

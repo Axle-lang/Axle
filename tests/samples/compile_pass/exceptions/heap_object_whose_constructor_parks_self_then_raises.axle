@@ -38,7 +38,7 @@ class Pinned {
 fn main() : i32 {
     let reg : Registry = new Registry();
     try {
-        let p = new Pinned(reg);
+        let p = new Pinned(mut reg);
         return 1;
     } catch e : Boom { }
     let kept : Pinned | null = reg.last;

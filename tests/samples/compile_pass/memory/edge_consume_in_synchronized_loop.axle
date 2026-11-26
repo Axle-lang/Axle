@@ -33,7 +33,7 @@ fn main() : i32 {
     while (i < 3) {
         synchronized (g) {
             let x : Box = new Box(i);
-            sink(x);
+            sink(own x);
         }
         i = i + 1;
     }

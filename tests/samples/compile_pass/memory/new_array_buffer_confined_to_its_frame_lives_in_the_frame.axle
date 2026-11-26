@@ -84,7 +84,7 @@ fn handed_on(seed : i64) : i64 {
         buf[i] = seed + i;
         i = i + 1;
     }
-    return consume(buf);
+    return consume(own buf);
 }
 
 @inline(never)

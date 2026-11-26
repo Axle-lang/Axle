@@ -24,7 +24,7 @@ fn take(own n : Node) : void {
 
 fn scenario(log : Shared<Log>) : i32 {
     let a : Node = new Node(1, log);
-    take(a);
+    take(own a);
     let b : Node = new Node(2, log);
     if (b.v != 2) {
         return 1;

@@ -144,7 +144,7 @@ pub(super) fn inject(
         UserParams::Resolved(resolved) => {
             for p in resolved {
                 let id = ctx.alloc_param_id();
-                bind_param(ctx, &p.name, id, &p.ty, p.span);
+                bind_param(ctx, &p.name, id, &p.ty, p.ownership, p.span);
                 // The contract keeps its own copy; this function owns a fresh id.
                 params.push(HirParameter { id, ..p.clone() });
             }

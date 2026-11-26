@@ -33,7 +33,7 @@ fn keep(own s : Shared<Point>) : Shared<Point> {
 
 fn scope(cell : i64) : i32 {
     let s : Shared<Point> = share new Point(cell, 2); // strong count 1
-    let s2 : Shared<Point> = keep(s);                  // co-own → 2
+    let s2 : Shared<Point> = keep(own s);                  // co-own → 2
     return s2.v + s.v;
 } // s2 → 1 ; s → 0 → Point::drop once
 

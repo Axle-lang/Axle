@@ -65,12 +65,12 @@ fn fill_descending(mut a : i64[], n : i64) : void {
 fn main() : i32 {
     let a : i64[] = new i64[8];
     let out : i64[] = new i64[8];
-    fill_descending(a, 8);
-    fill_descending(out, 8);
+    fill_descending(mut a, 8);
+    fill_descending(mut out, 8);
     if (running_minimum(a, 8) != 7) {
         return 1;
     }
-    store_arm(a, out, 8);
+    store_arm(a, mut out, 8);
     if (out[0] != 0) {
         return 2;
     }

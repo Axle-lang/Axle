@@ -21,7 +21,7 @@ fn moved_through_the_target(c : i32) : i32 {
     let a = new Node(c);
     b = a;
     if (c > 5) {
-        return eat(b);
+        return eat(own b);
     }
     return 0;
 }
@@ -32,7 +32,7 @@ fn moved_after_a_read_of_the_displaced_value(c : i32) : i32 {
     let before = b.n;
     b = a;
     if (c > 5) {
-        return eat(b) + before;
+        return eat(own b) + before;
     }
     return before;
 }

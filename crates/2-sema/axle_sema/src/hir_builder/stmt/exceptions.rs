@@ -256,6 +256,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
             c.span,
         )
     };
+    ctx.refuse_parameter_name(&c.variable_name, c.span);
     let local = ctx.alloc_local_id();
     ctx.push_local(local, &c.variable_name, bound_type.clone(), c.span);
     let body = ctx.with_scope(|ctx| {

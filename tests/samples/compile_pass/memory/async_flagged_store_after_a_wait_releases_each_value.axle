@@ -23,7 +23,7 @@ async fn split_then_moved_on_one_path(c : i32) : i32 {
     a = new Node(2);
     let r = a.n;
     if (c > 5) {
-        return r + eat(b);
+        return r + eat(own b);
     }
     return r;
 }
@@ -32,7 +32,7 @@ async fn split_then_moved_on_one_path(c : i32) : i32 {
 async fn moved_on_one_path_then_stored_twice(c : i32) : i32 {
     var a = new Node(c);
     if (c > 7) {
-        eat(a);
+        eat(own a);
     }
     await Async::sleep(1);
     a = new Node(2);

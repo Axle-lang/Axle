@@ -18,18 +18,18 @@ fn make() : Counter { return Counter { n : 40 }; }
 
 fn main() : i32 {
     var a = Counter { n : 1 };
-    bump(a);
+    bump(mut a);
     if (a.n != 2) { return 1; }
 
-    let b = Counter { n : 10 };
-    bump(b);
+    var b = Counter { n : 10 };
+    bump(mut b);
     if (b.n != 11) { return 2; }
 
     bump(make());
     if (make().n != 40) { return 3; }
 
-    bump(a);
-    bump(a);
+    bump(mut a);
+    bump(mut a);
     if (a.n != 4) { return 4; }
     return 0;
 }

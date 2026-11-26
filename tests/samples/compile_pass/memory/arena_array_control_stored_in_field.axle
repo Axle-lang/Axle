@@ -38,7 +38,7 @@ fn main() : i32 {
     while (s < 500) {
         let n : i64 = 4 + s % 6;
         var h : Holder = new Holder(3);
-        attach(h, n);
+        attach(mut h, n);
         // 1 + ... + n
         if (h.total() != n * (n + 1) / 2) { return 1; }
         s = s + 1;

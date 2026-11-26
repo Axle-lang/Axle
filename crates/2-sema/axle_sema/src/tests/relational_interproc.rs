@@ -60,30 +60,6 @@ fn main() : i32 {
 }
 "#;
 
-/// Every site proves it, but the body **reassigns** the count parameter — so the
-/// entry value is not the value the loop runs against, and nothing stated about
-/// that parameter survives.
-const BODY_REASSIGNS_THE_COUNT: &str = r#"
-use std::collections::ArrayList;
-
-fn readAll(v : ArrayList<i64>, n : i64) : i64 {
-    n = 1000;
-    var total : i64 = 0;
-    var i : i64 = 0;
-    while (i < n) {
-        total = total + (v.get(i) ?? 0);
-        i = i + 1;
-    }
-    return total;
-}
-
-fn main() : i32 {
-    var a : ArrayList<i64> = new ArrayList<i64>();
-    a.add(1);
-    return readAll(a, a.size()) as i32;
-}
-"#;
-
 /// Every site proves it, but the body **shrinks** the container — so
 /// `recv.size()` can fall below the fixed entry count on a later iteration.
 const BODY_SHRINKS_THE_CONTAINER: &str = r#"
@@ -103,7 +79,7 @@ fn readAll(mut v : ArrayList<i64>, n : i64) : i64 {
 fn main() : i32 {
     var a : ArrayList<i64> = new ArrayList<i64>();
     a.add(1);
-    return readAll(a, a.size()) as i32;
+    return readAll(mut a, a.size()) as i32;
 }
 "#;
 
@@ -206,17 +182,6 @@ fn test_entry_fact_dropped_when_one_call_site_passes_a_violating_argument() {
     assert!(
         !proves(ONE_SITE_PASSES_A_LITERAL),
         "a single violating call site must drop the fact for every caller"
-    );
-}
-
-#[test]
-fn test_entry_fact_dropped_when_the_body_reassigns_the_parameter() {
-    // `n = 1000` means the loop runs against a value no call site ever
-    // guaranteed. The gate forgets the whole parameter group, so no relation
-    // stated about `n` survives — not merely the size one.
-    assert!(
-        !proves(BODY_REASSIGNS_THE_COUNT),
-        "a reassigned parameter no longer holds its entry value"
     );
 }
 

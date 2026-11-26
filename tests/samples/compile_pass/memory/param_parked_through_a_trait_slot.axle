@@ -35,6 +35,6 @@ fn main() : i32 {
     var a : i64[] = new i64[4];
     a[0] = 11;
     let b : Box = new Box();
-    mid(b, a);
+    mid(mut b, a);
     return b.data[0] as i32;
 }

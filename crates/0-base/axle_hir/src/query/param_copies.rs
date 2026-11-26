@@ -1,5 +1,5 @@
 //! The locals a body declares as a reassignable copy of a parameter:
-//! `var n = n;`, `var b = a;`.
+//! `var left = n;`.
 //!
 //! Source code never re-binds a parameter, so a body that evolves one copies
 //! it into a `var` first. Such a copy starts on the caller's value and may take
@@ -32,6 +32,7 @@ impl HirBlock {
         walk_hir_block(&mut collector, self);
         collector.copies
     }
+
 }
 
 struct Collector {
@@ -39,6 +40,9 @@ struct Collector {
 }
 
 impl HirVisit for Collector {
+    // Only a bare parameter read starts a copy; every other initialiser is
+    // the same "not one", which the wildcard says once.
+    #[allow(clippy::wildcard_enum_match_arm)]
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             let initial_param = decl.init.as_ref().and_then(|init| match init.kind {
@@ -72,7 +76,12 @@ mod tests {
                 local: LocalId::new(COPY),
                 name: "n".into(),
                 ty: HirType::I32,
-                init: Some(HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, init)),
+                init: Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    init,
+                )),
                 mutability,
             }),
             Span::dummy(),

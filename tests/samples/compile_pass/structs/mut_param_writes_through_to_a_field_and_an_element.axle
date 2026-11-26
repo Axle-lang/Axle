@@ -21,19 +21,19 @@ fn bump(mut p : P) : void { p.x = p.x + 1; }
 
 fn main() : i32 {
     let h = new Holder();
-    bump(h.pos);
+    bump(mut h.pos);
     if (h.pos.x != 11) { return 1; }
 
     var pair = Pair { a : P { x : 5 }, b : P { x : 6 } };
-    bump(pair.b);
+    bump(mut pair.b);
     if (pair.b.x != 7 || pair.a.x != 5) { return 2; }
 
     var xs : P[] = [P { x : 100 }, P { x : 200 }];
-    bump(xs[1]);
+    bump(mut xs[1]);
     if (xs[1].x != 201 || xs[0].x != 100) { return 3; }
 
     var boxes : Box[] = [Box { inner : P { x : 1 } }, Box { inner : P { x : 2 } }];
-    bump(boxes[1].inner);
+    bump(mut boxes[1].inner);
     if (boxes[1].inner.x != 3 || boxes[0].inner.x != 1) { return 4; }
     return 0;
 }

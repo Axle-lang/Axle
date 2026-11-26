@@ -35,7 +35,7 @@ fn start(own h : Holder, gate : AtomicI32) : Future<i64> {
 
 fn outer(gate : AtomicI32) : Future<i64> {
     let h : Holder = new Holder(41);
-    return start(h, gate);
+    return start(own h, gate);
 }
 
 fn scribble() : i64 {

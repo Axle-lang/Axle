@@ -16,6 +16,6 @@ fn reset(mut h : Node) : void {
 
 fn main() : i32 {
     let h = new Node();
-    reset(h);
+    reset(mut h);
     return h.n;
 }

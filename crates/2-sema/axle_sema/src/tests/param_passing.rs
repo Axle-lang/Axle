@@ -50,7 +50,7 @@ struct P { x : i32; }
 fn bump(mut p : P) : void { p.x = p.x + 1; }
 fn main() : i32 {
     var a = P { x : 1 };
-    bump(a);
+    bump(mut a);
     return a.x;
 }
 ";
@@ -85,8 +85,8 @@ struct P { x : i32; }
 enum E { A, B }
 fn plain(p : P) : i32 { return p.x; }
 fn own_it(own p : P) : i32 { return p.x; }
-fn scalar(mut n : i32) : i32 { n = n + 1; return n; }
-fn variant(mut e : E) : void { e = E::B; }
+fn scalar(n : i32) : i32 { return n + 1; }
+fn variant(e : E) : bool { return e == E::B; }
 fn main() : i32 { return 0; }
 ",
     );
@@ -113,8 +113,8 @@ class Holder {
 fn task(mut p : P) : i32 { p.x = p.x + 1; return p.x; }
 fn main() : i32 {
     var a = P { x : 1 };
-    let t = spawn task(a);
-    let h = new Holder(a);
+    let t = spawn task(mut a);
+    let h = new Holder(mut a);
     return await t;
 }
 ",

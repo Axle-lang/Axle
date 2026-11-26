@@ -45,7 +45,7 @@ async fn shared_name_stored_twice(c : i32) : i32 {
     a = new Node(2);
     a = new Node(3);
     if (c > 5) {
-        return a.n + eat(b);
+        return a.n + eat(own b);
     }
     return a.n;
 }
@@ -56,7 +56,7 @@ async fn stored_then_moved_unconditionally(c : i32) : i32 {
     let b = a;
     await Async::sleep(1);
     a = new Node(5);
-    return a.n + eat(b);
+    return a.n + eat(own b);
 }
 
 fn sink(own xs : i64[]) : i64 {
@@ -85,7 +85,7 @@ async fn array_member_parts_and_stored_twice(n : i64) : i64 {
         a = new i64[2];
         a[0] = 5;
     }
-    let total = a[0] + sink(b);
+    let total = a[0] + sink(own b);
     return total;
 }
 
@@ -98,7 +98,7 @@ async fn array_shared_stored_twice(n : i64) : i64 {
     a = new i64[3];
     a[0] = 7;
     if (n > 0) {
-        return a[0] + sink(b);
+        return a[0] + sink(own b);
     }
     return a[0];
 }

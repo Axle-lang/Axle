@@ -33,7 +33,7 @@ fn probe(t : Slot) : i32 {
 fn main() : i32 {
     let s : Slot = Slot::Full(new Guard(0));
     let r : i32 = match s {
-        Slot::Full(g) => eat(g),
+        Slot::Full(g) => eat(own g),
         Slot::Empty => 0,
     };
     return r + probe(s);

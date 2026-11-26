@@ -11,3 +11,6 @@ pub mod access;
 pub mod builtin_property_lowering;
 pub mod lvalue;
 pub mod pointer_ops;
+/// The refusal of a write into a value a `let` keeps, or a `var` holds as a
+/// silent copy of a place.
+pub mod value_write;

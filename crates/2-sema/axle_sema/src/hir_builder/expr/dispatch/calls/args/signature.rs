@@ -171,6 +171,12 @@ pub(crate) fn coerce_call_args(
     args: &mut [HirExpr],
     receiver: LeadingReceiver,
 ) {
+    // Every call with a signature passes through here, whether or not its callee
+    // is one the caller can be held to: a `mut` or `own` marker that no argument
+    // list reaches is written where nothing claims it.
+    for arg in args.iter() {
+        ctx.value_gestures.grants.reach(arg.span);
+    }
     for (slot, (arg, pty)) in args.iter_mut().zip(params.iter()).enumerate() {
         // Tried before assignability: a box and a thin-function adoption make
         // the types agree, and a refusal has already named its reason, which the

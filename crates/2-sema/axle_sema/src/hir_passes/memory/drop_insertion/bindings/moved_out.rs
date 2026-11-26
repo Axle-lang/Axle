@@ -506,7 +506,7 @@ fn probe(own xs : i64[]) : i64 {
             "{OWN_SINK}fn caller() : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 5;
-    sink(a);
+    sink(own a);
     a = new i64[4];
     return 0;
 }}
@@ -523,7 +523,7 @@ fn probe(own xs : i64[]) : i64 {
             "{OWN_SINK}fn caller(n : i64) : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 5;
-    if (n > 0 && probe(a) > 0) {{
+    if (n > 0 && probe(own a) > 0) {{
         return 1;
     }}
     return 0;
@@ -546,7 +546,7 @@ fn probe(own xs : i64[]) : i64 {
 fn park(mut s : Keeper) : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 6;
-    sink(a);
+    sink(own a);
     a = new i64[4];
     s.data = a;
     return 0;
@@ -592,7 +592,7 @@ fn park(mut s : Keeper) : i64 {{
             "{OWN_SINK}fn park(n : i64) : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 6;
-    defer {{ sink(a); }}
+    defer {{ sink(own a); }}
     return 0;
 }}
 "
@@ -611,7 +611,7 @@ fn park(mut s : Keeper) : i64 {{
 fn caller() : i64 {
     var a : i64[] = new i64[4];
     a[0] = 5;
-    return sink(a);
+    return sink(own a);
 }
 ",
             "caller",
@@ -651,7 +651,7 @@ fn caller() : i64 {
     var b : i64[] = new i64[4];
     a[0] = 1;
     b[0] = 2;
-    return pick(a, b);
+    return pick(a, own b);
 }
 ",
             "caller",

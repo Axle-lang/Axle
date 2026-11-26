@@ -32,5 +32,5 @@ fn main() : i32 {
     let s : i32[] = [10, 20, 30, 40];
     let d : i32[] = [0, 0, 0, 0];
     let q : QTable = new QTable(2, 4);
-    return quantizeAll(d, s, q, 4);
+    return quantizeAll(mut d, s, q, 4);
 }

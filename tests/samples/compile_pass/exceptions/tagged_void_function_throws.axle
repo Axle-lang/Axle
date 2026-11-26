@@ -18,14 +18,14 @@ fn check(mut h : Hits, n : i32) : void ! Stop {
 fn main() : i32 {
     let h : Hits = new Hits();
     try {
-        check(h, 1);
-        check(h, 2);
+        check(mut h, 1);
+        check(mut h, 2);
     } catch e : Stop {
         return 4;
     }
     if (h.n != 2) { return 1; }
     try {
-        check(h, 3);
+        check(mut h, 3);
         return 2;
     } catch e : Stop {
         if (h.n != 3) { return 3; }

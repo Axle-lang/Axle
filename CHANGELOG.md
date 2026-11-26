@@ -22,20 +22,40 @@ under **Breaking**.
   Migration: replace `let mut` with `var` (a file-scope `let mut` included). `axle fmt` prints the
   new keyword, and the editor offers *Make it a `let`* on a `var` nothing reassigns.
 
-- **A `let` only refuses being reassigned.** `p.x = 5`, `xs[0] = 1`, `*q = v` and a `mut self` call
-  through a `let` are accepted; `p = other` stays **E0004**. A `let` never guaranteed more: an alias
-  could already write the object or the array it held.
+- **A `let` keeps what its name designates.** For an object, a `T[]` or a `Shared<T>` that is the
+  handle: `b.x = 5`, `xs[0] = 1` and a `mut self` call through a `let` are accepted, and `b = other`
+  is **E0004**. For a value — a struct, a tuple, a `T[N]` — it is the whole value: writing a field or
+  an element of it, calling a `mut self` method on it or granting it `mut` is **E0004** too.
+
+  Migration: declare `var` a struct, tuple or `T[N]` binding the body changes in part.
+
+- **Changing part of a copy read out of a place says `copy` (`E0799`).** `var it = items[i]; it.x = 1;`
+  changed a copy and left the element as it was. It is refused; replacing the whole value
+  (`it = other`) is not.
+
+  Migration: `var it = copy items[i];` to keep a copy you change, or write the place itself,
+  `items[i].x = 1;`.
 
 - **A parameter is never reassigned (`E0004`).** `fn f(n : i32) { n = n - 1; }` is refused, with
-  every prefix, `mut` and `own` included. A `mut` struct parameter is written field by field; a
-  whole-value store `p = P { … }` is refused.
+  every prefix, `mut` and `own` included. A `mut` parameter held by value (a struct, a tuple, a
+  `T[N]`) keeps its whole-value store: `p = P { … }` writes the caller's value, as `p.x = …` does.
 
-  Migration: copy the parameter into a local at the top of the body, `var n = n;`.
+  Migration: copy the parameter into a local of its own name at the top of the body,
+  `var left = n;`. A local cannot take a parameter's name (`E0003`).
 
-- **`mut` on a number, a `bool`, a `char` or a `string` parameter is refused (`E0797`).** Nothing
+- **`mut` on a number, a `bool`, a `char`, a `string` or an enum parameter is refused (`E0797`).** Nothing
   the callee did reached the caller through it.
 
   Migration: remove the `mut`.
+
+- **A call site writes the right a parameter claims (`mut x`, `own x`).** An argument that is a
+  variable, a parameter, a field or an element is written `reset(mut p)` for a `mut` parameter and
+  `keep(own b)` for an `own` one, whatever the type: a struct, an object, an array, a `Shared<T>` or
+  a `dyn Trait`. Leaving the word out is `E0798`; writing one the parameter does not claim is `E0795`
+  (`own` on an object or an array used to be `E0795` everywhere). A value built in the argument, a
+  receiver and a number, `string` or enum take no marker.
+
+  Migration: add the word the compiler names in front of the argument.
 
 ## [0.23.0] - 2026-11-22
 

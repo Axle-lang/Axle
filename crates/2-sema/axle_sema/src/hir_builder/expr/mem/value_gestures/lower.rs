@@ -3,7 +3,8 @@
 //! Entry: the gesture's operand as the AST holds it. Exit: a call to the
 //! struct's synthesised copy or transfer, typed as the struct. An operand the
 //! gesture has no meaning for is reported once and the line keeps its type, so
-//! it earns no second diagnostic.
+//! it earns no second diagnostic. `own` of a value that is not a struct and
+//! `mut` of any value are grants, not calls: see [`super::grants`].
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -11,6 +12,7 @@ use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
 
 use super::contract;
 use super::functions;
+use super::grants::ArgumentGrant;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -35,6 +37,13 @@ impl ValueGesture {
     }
 }
 
+/// Lower `mut operand`: the operand itself, with the grant noted for the call
+/// that receives it.
+pub(crate) fn lower_mutable(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
+    let value = convert_expression(ctx, operand);
+    ArgumentGrant::Mutable.admit(ctx, value, span)
+}
+
 /// Lower `gesture operand`.
 pub(crate) fn lower(
     ctx: &mut LowerCtx,
@@ -44,6 +53,12 @@ pub(crate) fn lower(
 ) -> HirExpr {
     let value = convert_expression(ctx, operand);
     let Some(struct_id) = struct_of(ctx, &value.ty) else {
+        // `own` of an object, an array or a `Shared<T>` is the grant a call
+        // writes for an `own` parameter; `copy` has no meaning for them.
+        match gesture {
+            ValueGesture::Own => return ArgumentGrant::Owned.admit(ctx, value, span),
+            ValueGesture::Copy => {}
+        }
         // An operand that already failed to lower has said why.
         if !matches!(value.ty, HirType::Error) {
             let found = pretty::pretty_type(&ctx.program.types, &value.ty);

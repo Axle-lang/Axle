@@ -121,7 +121,7 @@ class Registry {
 }
 class Node {
     pub tag : i32;
-    constructor(mut reg : Registry) { self.tag = 1; park(reg, self); }
+    constructor(mut reg : Registry) { self.tag = 1; park(mut reg, self); }
 }
 @inline(never)
 fn park(mut reg : Registry, n : Node) : void { reg.last = n; }
@@ -250,7 +250,7 @@ class Boot {
     pub problem : string = \"\";
     constructor(mut reg : Registry) {
         self.spot = Spot { dir: \"x\" };
-        let r : string = self.spot.park(reg);
+        let r : string = self.spot.park(mut reg);
         self.problem = r;
     }
 }
@@ -335,12 +335,12 @@ class Registry {
 }
 class Base {
     pub a : i32;
-    constructor(mut reg : Registry) { self.a = 1; park(reg, self); }
+    constructor(mut reg : Registry) { self.a = 1; park(mut reg, self); }
 }
 @inline(never)
 fn park(mut reg : Registry, b : Base) : void { reg.last = b; }
 class Derived : Base {
-    constructor(mut reg : Registry) { super(reg); }
+    constructor(mut reg : Registry) { super(mut reg); }
 }
 fn main() : i32 { return 0; }
 ";

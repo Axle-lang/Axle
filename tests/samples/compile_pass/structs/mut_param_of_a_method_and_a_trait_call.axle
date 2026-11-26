@@ -37,7 +37,7 @@ fn fill(mut a : Acc) : void { a.add(5); }
 fn main() : i32 {
     let adder = new Adder(10);
     var a = P { x : 1 };
-    adder.shift(a);
+    adder.shift(mut a);
     if (a.x != 11) { return 1; }
 
     let through : Shifter = adder;
@@ -47,12 +47,12 @@ fn main() : i32 {
 
     var acc = Acc { total : 0 };
     var c = P { x : 4 };
-    acc.feed(c);
+    acc.feed(mut c);
     if (c.x != 0) { return 3; }
     if (acc.total != 4) { return 4; }
 
     var other = Acc { total : 1 };
-    fill(other);
+    fill(mut other);
     if (other.total != 6) { return 5; }
     return 0;
 }

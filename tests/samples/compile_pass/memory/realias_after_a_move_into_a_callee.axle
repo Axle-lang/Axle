@@ -20,7 +20,7 @@ fn main() : i32 {
     var c = new i64[4];
     c[0] = 6;
 
-    let taken = sink(a);
+    let taken = sink(own a);
     a = c;
 
     if (taken != 5) { return 1; }

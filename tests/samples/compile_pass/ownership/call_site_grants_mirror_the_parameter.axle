@@ -1,0 +1,95 @@
+// EXPECTED_EXIT: 0
+// A call site writes the right the parameter claims: `mut x` for a `mut`
+// parameter, `own x` for an `own` one, nothing for a parameter that reads and
+// nothing for a temporary. Each check returns its own exit code.
+
+struct Point {
+    pub x : i32;
+    pub y : i32;
+}
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+class Counter {
+    pub n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+
+    pub fn bump(mut self) : void {
+        self.n = self.n + 1;
+    }
+}
+
+fn reset(mut p : Point) : void {
+    p.x = 0;
+}
+
+fn bump(mut c : Counter) : void {
+    c.n = c.n + 2;
+}
+
+fn set0(mut a : i32[]) : void {
+    a[0] = 9;
+}
+
+fn keepCounter(own c : Counter) : i32 {
+    return c.n;
+}
+
+fn keepArray(own a : i32[]) : i32 {
+    return a[0];
+}
+
+fn keepBuf(own b : Buf) : i32 {
+    return b.n + b.buf[0];
+}
+
+fn read(p : Point) : i32 {
+    return p.x + p.y;
+}
+
+fn main() : i32 {
+    var p = Point { x: 5, y: 3 };
+    reset(mut p);
+    if (p.x != 0) {
+        return 1;
+    }
+
+    let c = new Counter();
+    bump(mut c);
+    if (c.n != 2) {
+        return 2;
+    }
+
+    var a : i32[] = new i32[2];
+    set0(mut a);
+    if (a[0] != 9) {
+        return 3;
+    }
+
+    c.bump();
+    if (keepCounter(own c) != 3) {
+        return 4;
+    }
+    if (keepArray(own a) != 9) {
+        return 5;
+    }
+
+    let b = Buf { buf: [4, 5], n: 6 };
+    if (keepBuf(own b) != 10) {
+        return 6;
+    }
+
+    if (keepCounter(new Counter()) != 0) {
+        return 7;
+    }
+    if (read(p) != 3) {
+        return 8;
+    }
+    return 0;
+}

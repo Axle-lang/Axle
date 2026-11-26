@@ -17,14 +17,14 @@ fn take(own w : Widget) : void {
 
 fn drop_both(cond : bool, own w : Widget) : void {
     if (cond) {
-        take(w);
+        take(own w);
     } else {
-        take(w);
+        take(own w);
     }
     println(w.id); // w moved on both branches → E0501
 }
 
 fn main() : void {
     let w : Widget = new Widget(7);
-    drop_both(true, w);
+    drop_both(true, own w);
 }

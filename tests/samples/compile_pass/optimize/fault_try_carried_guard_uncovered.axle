@@ -35,5 +35,5 @@ fn main() : i32 {
     v.add(5);
     v.add(7);
     v.add(9);
-    return probe(v) as i32;
+    return probe(mut v) as i32;
 }

@@ -168,9 +168,11 @@ The catalogue is organised by concern, not by phase:
 | `E0792`         | A function with a `mut` struct parameter used as a function value — the parameter is the caller's own struct, and a call through a value passes every argument by value |
 | `E0793`         | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` of a function that declares one — such a function works on a copy of its arguments, so the write would never reach the caller |
 | `E0794`         | A struct that holds an array, an object or a `Shared<T>` assigned, stored, returned out of a field or passed to an `own` parameter without `copy` or `own` — the line must say whether the value is duplicated or handed over |
-| `E0795`         | `copy` or `own` where it means nothing: on a value that is not a struct, `own` on a field or an element, or either one written for a parameter that only reads the struct |
+| `E0795`         | `copy`, `own` or `mut` where it means nothing: on a value with nothing to copy, hand over or write, `own` on a struct's field or an element, in front of a temporary or outside a call, or written for a parameter that does not claim it |
 | `E0796`         | `copy` of a struct holding a field that has no duplicate (an object whose class declares no `clone()`, a function value, a `Weak<T>`). Declare `clone()` on the class, hand the value over with `own`, or hold the field as a `Shared<T>` |
-| `E0797`         | `mut` on a parameter of a number, a `bool`, a `char` or a `string` — nothing a callee does reaches the caller through one. Remove `mut`, and copy the value into a `var` to change it |
+| `E0797`         | `mut` on a parameter of a number, a `bool`, a `char`, a `string` or an enum — nothing a callee does reaches the caller through one. Remove `mut`, and copy the value into a `var` to change it |
+| `E0798`         | A variable, parameter, field or element given to a `mut` or `own` parameter without `mut` / `own` in front of it. Write the word the message names: `reset(mut p)`, `keep(own c)` |
+| `E0799`         | A `var` read out of a place without `copy`, then changed in part: the change reaches the copy only. Write `var it = copy items[i];`, or change the place itself: `items[i].tag = 7;` |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -767,12 +769,13 @@ fn main() : i32 {
 ```
 
 ```
-✗ E0795 — `copy` is written for the parameter `b`, which only reads the struct
-  Help: Remove `copy`: the function does not keep the value. Declare the parameter `own` if it should.
+✗ E0795 — `copy` is written for the parameter `b`, which only reads its argument
+  Help: Remove `copy`: the function does not keep the value. Declare the parameter `own` if it should, or write `drop` on the variable after the call to end the value's life.
 ```
 
-**Fix:** pass `a` as it is. The same code is raised by `copy` or `own` on a value that is not a struct, and by
-`own` on a field or an array element — only a variable can be dead afterwards:
+**Fix:** pass `a` as it is. The same code is raised by `mut` or `own` written for a parameter that claims the
+other right (or none), by a marker in front of a temporary or outside a call, by `copy` on a value that is not a
+struct, and by `own` on a struct's field or an array element — only a variable can be dead afterwards:
 
 ```
 ✗ E0795 — `own` takes a variable or an `own` parameter, not a field or an element
@@ -806,7 +809,7 @@ fn main() : i32 {
 **Fix:** give the class a `pub fn clone(self) : Cell` (or `@derive(Clone)`), and `copy` calls it. A function
 value, a `Weak<T>` and a nullable struct have no copy; hand such a struct over with `own`. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md).
 
-### E0797 — `mut` on a number or a string
+### E0797 — `mut` on a number, a string or an enum
 
 `mut` says the callee writes what the caller passed: its struct, its object,
 its array. A number, a `bool`, a `char` or a `string` is handed over as a
@@ -823,9 +826,61 @@ fn grow(mut n : i32) : void {   // ✗ E0797
   Help: `mut` says the callee writes the caller's struct, object or array. Remove it: the callee reads the `i32`, and copies it into a `var` to change it.
 ```
 
-**Fix:** remove `mut`. To work on a changing copy, write `var n = n;` at the
+**Fix:** remove `mut`. To work on a changing copy, write `var left = n;` at the
 top of the body — a parameter itself is never reassigned (E0004). To hand a
 new value back, return it.
+
+### E0798 — a call that does not grant what its parameter claims
+
+A parameter declared `mut` writes the caller's value, and one declared `own` takes it. The call site says
+the same thing in front of the argument, whenever the argument is a variable, a parameter, a field or an
+element the caller still holds.
+
+```axle
+struct Point { pub x : i32; pub y : i32; }
+
+fn reset(mut p : Point) : void { p.x = 0; }
+
+fn main() : i32 {
+    var p = Point { x: 1, y: 2 };
+    reset(p);                    // ✗ E0798
+    return p.x;
+}
+```
+
+```
+✗ E0798 — `reset` writes its argument `p`: write `mut` before it at the call site
+  Help: The parameter `p` is declared `mut`, so the caller grants it the same way: `reset(mut value)`.
+```
+
+**Fix:** write the word in front of the argument: `reset(mut p)`, or `keep(own c)` for an `own` parameter of an
+object, an array, a `Shared<T>` or a `dyn Trait`. A value built in the argument (`keep(new Cell(1))`) takes no
+marker. The reverse mistake — `mut` or `own` written for a parameter that does not claim it — is E0795.
+
+### E0799 — a write into a silent copy
+
+A struct read out of an element, a field or a parameter is a copy. Changing part of that copy leaves the place
+as it was, which reads like a change to the place.
+
+```axle
+struct Item { tag : i32; }
+
+fn main() : i32 {
+    let items : Item[] = new Item[1];
+    var it = items[0];
+    it.tag = 7;                  // ✗ E0799
+    return items[0].tag;
+}
+```
+
+```
+✗ E0799 — `it` is a copy of the place it was read from, and this write changes the copy only
+  Help: Say which one you mean: `var it = copy …;` for a copy of your own, or write the place itself
+  (`items[i].x = …`) to change it.
+```
+
+**Fix:** `var it = copy items[0];` keeps a copy you change; `items[0].tag = 7;` changes the element. Replacing
+the whole value (`it = Item { tag: 7 };`) is never refused.
 
 ### A construct from another language
 

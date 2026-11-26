@@ -47,6 +47,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::Upgrade(_)
         | ExpressionKind::Copy(_)
         | ExpressionKind::Own(_)
+        | ExpressionKind::Mutable(_)
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)

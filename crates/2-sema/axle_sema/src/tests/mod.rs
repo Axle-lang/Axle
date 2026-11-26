@@ -225,6 +225,7 @@ mod async_handle_move;
 mod auto_vectorize_const_global_bound;
 mod bound_locals;
 mod bounds_hoist_adversarial;
+mod call_grants;
 mod cast_range;
 mod core;
 mod departing_release;

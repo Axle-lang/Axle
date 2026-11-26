@@ -50,7 +50,7 @@ fn forwarded(k : i64) : i64 {
     var a = new i64[4];
     a[0] = k;
     let b = a;
-    return sink(b);
+    return sink(own b);
 }
 
 /// The control: one name, and this scope owes its release.

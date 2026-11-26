@@ -83,6 +83,33 @@ impl HirExpr {
         }
     }
 
+    /// Whether a call argument reads a place the caller still holds afterwards,
+    /// as opposed to a temporary: a binding, a field, an element, `self`.
+    ///
+    /// Looks through what coercion into the parameter's slot wraps around the
+    /// read: a cast, the address read of a struct, and the box a `dyn Trait`
+    /// slot is given (told from a written `new C(place)` by the box taking its
+    /// operand's own span).
+    pub fn is_held_place(&self) -> bool {
+        self.held_place().is_some()
+    }
+
+    /// The place [`Self::is_held_place`] finds under the coercion, typed as the
+    /// caller holds it: an `i32` boxed into a `dyn Trait` slot is still an
+    /// `i32` the caller keeps.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn held_place(&self) -> Option<&HirExpr> {
+        match &self.kind {
+            HirExprKind::Cast(cast) => cast.expr.held_place(),
+            HirExprKind::Deref(inner) => inner.held_place(),
+            HirExprKind::HeapAlloc(HirAllocation { args, .. }) => match args.as_slice() {
+                [operand] if operand.span == self.span => operand.held_place(),
+                _ => None,
+            },
+            _ => self.as_place().map(|_| self),
+        }
+    }
+
     /// Whether `self` names one buffer, the same one however often it is
     /// evaluated: a binding, `self` or a global, reached through fields,
     /// tuple elements and casts. A pass that evaluates a receiver once where

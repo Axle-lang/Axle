@@ -191,7 +191,7 @@ fn main() : void {
     }
 
     var share = new f32[14400];
-    skyShare(sids, 0, W, H, STEP, share, 0, GH);
+    skyShare(sids, 0, W, H, STEP, mut share, 0, GH);
     var shareSum : i64 = 0;
     for (i of 0..14400) {
         shareSum = shareSum + ((share[i] * (1048576.0 as f32)) as i64);

@@ -340,8 +340,11 @@ not accepted on an array or an object.
   (`apply_store_consume` and `apply_alloc_consume`, see [`transitions.md`](transitions.md)), and which one applies
   depends on a transform's shape; an explicit node removes that dependence.
 
-Reading a whole aggregate field into a binding (`let p = h.pos;`) and copying an element (`a[i] = a[j]`) are refused
-for the same reason. The author reads `h.pos.x`, lends `h.pos` to a function, or builds a new value.
+Copying an element (`a[i] = a[j]`) is refused for the same reason. Reading a whole aggregate field into a binding
+(`let p = h.pos;`) stays a read: a `let` of a struct keeps its whole value (E0004 on a field write), so the copy
+cannot be mistaken for the field, and a `var` read out of a place and then written in part must say `copy`
+(E0799). The narrowing is D1-bis of the v0.23 syntax review; the door is
+[`../../language/declarations.md`](../../language/declarations.md)'s `value_write`.
 
 ### Sharing a value
 

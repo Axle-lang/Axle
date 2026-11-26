@@ -51,7 +51,7 @@ class Other {
 fn main() : i32 {
     let reg : Registry = new Registry();
     try {
-        let f : Future<Pinned> = spawn new Pinned(reg);
+        let f : Future<Pinned> = spawn new Pinned(mut reg);
         let p : Pinned = await f;
         return 1;
     } catch e : Boom { }

@@ -35,6 +35,6 @@ class Rows {
 fn main() : i32 {
     let samples : i32[] = [10, 20, 30, 40];
     let p : Plane = new Plane(samples);
-    let r : Rows = new Rows(p);
+    let r : Rows = new Rows(own p);
     return r.sum(4);
 }

@@ -86,9 +86,9 @@ fn measure(kind : string) : void ! IllegalStateException {
     var tasks : Future<i32>[11];
     for (i of 0..WORKERS) {
         if (kind == "thread") {
-            threads[i] = Thread::run(crewLoop, c);
+            threads[i] = Thread::run(crewLoop, mut c);
         } else {
-            tasks[i] = spawn crewLoop(c);
+            tasks[i] = spawn crewLoop(mut c);
         }
     }
 
@@ -118,7 +118,7 @@ fn measure(kind : string) : void ! IllegalStateException {
                     latestDone = c.done[k];
                 }
             }
-            sortInPlace(order, WORKERS);
+            sortInPlace(mut order, WORKERS);
             released = released + (r - s);
             first = first + order[0];
             median = median + order[WORKERS / 2];

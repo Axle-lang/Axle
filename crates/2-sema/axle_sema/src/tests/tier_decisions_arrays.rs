@@ -179,7 +179,7 @@ const LENT_SMALL: &str = "fn f() : i64 {
 const GIVEN_TO_AN_OWNING_CALLEE: &str = "fn f(n : i64) : i64 {
     var b : i64[] = new i64[n];
     b[0] = 7;
-    return keep(b);
+    return keep(own b);
 }
 ";
 
@@ -194,7 +194,7 @@ const KEPT_BY_A_CONSTRUCTOR: &str = "fn f(n : i64) : i64 {
 const SPAWNED: &str = "fn f(n : i64) : i64 {
     var b : i64[] = new i64[n];
     b[0] = 3;
-    let t : Future<i64> = spawn keep(b);
+    let t : Future<i64> = spawn keep(own b);
     return await t;
 }
 ";

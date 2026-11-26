@@ -26,5 +26,5 @@ fn take(own n : Node) : i32 {
 fn main() : i32 {
     let h : Holder = new Holder();
     let c : Node = h.n;
-    return take(c) - 2;
+    return take(own c) - 2;
 }

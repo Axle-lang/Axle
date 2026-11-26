@@ -20,7 +20,7 @@ class Owner {
     holder : Holder,
     constructor() {
         self.store = new Store();
-        self.holder = new Holder(self.store);
+        self.holder = new Holder(own self.store);
     }
 }
 

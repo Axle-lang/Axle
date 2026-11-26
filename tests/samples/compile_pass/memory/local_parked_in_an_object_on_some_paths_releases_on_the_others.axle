@@ -44,7 +44,7 @@ class Branchy {
 fn refill(n : i64) : i64 {
     var buf : i8[] = new i8[4];
     for (k of 0..n) {
-        let held : Bytes = new Bytes(buf, k);
+        let held : Bytes = new Bytes(own buf, k);
         buf = new i8[8];
     }
     return buf.length;
@@ -54,7 +54,7 @@ fn spliced(log : Shared<Log>, take : bool) : i32 {
     let a : Node = new Node(1, log);
     var r : i32 = 0;
     if (take) {
-        let b : Box = new Box(a);
+        let b : Box = new Box(own a);
         r = b.inner.v;
     }
     return r;
@@ -64,7 +64,7 @@ fn kept(log : Shared<Log>, take : bool) : i32 {
     let a : Node = new Node(2, log);
     var r : i32 = 0;
     if (take) {
-        let b : Branchy = new Branchy(a, 3);
+        let b : Branchy = new Branchy(own a, 3);
         r = b.inner.v + b.tag;
     }
     return r;

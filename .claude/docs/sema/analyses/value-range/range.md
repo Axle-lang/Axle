@@ -621,7 +621,7 @@ loop carries across its back edge.
 
 **A parameter the body writes is not seeded.** A seed describes the parameter on entry, a `Param`
 read answers it for the whole body, and the interpreter tracks writes of locals only. Source
-code never re-binds a parameter (E0004): a body evolving one copies it, `var v = v;`, and the copy
+code never re-binds a parameter (E0004): a body evolving one copies it, `var left = v;`, and the copy
 is a local the interpreter tracks through every write. A pass may still write a parameter in the
 HIR, so `collect_rewritten_params` drops every parameter the body assigns, updates or takes the
 address of — in `interpret_function`, so the premise probe, the interprocedural seed and the

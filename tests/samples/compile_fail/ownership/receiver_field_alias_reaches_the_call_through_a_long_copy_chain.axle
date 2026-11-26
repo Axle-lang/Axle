@@ -32,7 +32,7 @@ class Owner {
         var total : i32 = 0;
         var turn : i32 = 0;
         while (turn < 20) {
-            total = total + keep(chain8);
+            total = total + keep(own chain8);
             chain8 = chain7;
             chain7 = chain6;
             chain6 = chain5;

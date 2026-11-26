@@ -1,15 +1,21 @@
 // EXPECT_ERROR: E0004
-// `mut` says the callee writes the caller's struct; it does not make the
-// parameter reassignable. The caller's value is written field by field.
+// A `mut` parameter of an object lets the callee write the caller's object;
+// it does not re-bind the caller's name. `b = new Box(9)` would point the
+// parameter at a fresh object and leave the caller's untouched, so it is
+// refused. Only a `mut` parameter held by value (a struct) is stored whole,
+// because its name is the caller's value.
 
-struct P { x : i32; y : i32; }
+class Box {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
 
-fn reset(mut p : P) : void {
-    p = P { x : 9, y : 8 };
+fn reset(mut b : Box) : void {
+    b = new Box(9);
 }
 
 fn main() : i32 {
-    var a = P { x : 5, y : 5 };
-    reset(a);
-    return a.x;
+    let a = new Box(5);
+    reset(mut a);
+    return a.v;
 }

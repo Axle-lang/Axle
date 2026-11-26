@@ -41,7 +41,7 @@ fn main() : i32 {
     log[1] = 0;
     log[2] = 0;
 
-    let r : i64 = two(tick(log, 1), mk(log));
+    let r : i64 = two(tick(mut log, 1), mk(mut log));
 
     // The source evaluates `tick` first, so it holds the first stamp.
     if (log[1] != 1) { return 1; }
