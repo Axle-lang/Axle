@@ -726,7 +726,7 @@ fn test_sh_handle_across_an_exception() {
         "sh_handle_across_an_exception",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn risky(s : Shared<Node>) : i32 ! Boom { let t = s; if (t.v == 1) { throw Boom("x"); } return 0; }
 fn scenario(log : Shared<Log>) : void {
     let a : Shared<Node> = share new Node(1, log);
@@ -742,7 +742,7 @@ fn test_sh_handle_built_inside_a_failing_call() {
         "sh_handle_built_inside_a_failing_call",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : i32 ! Boom {
     let s : Shared<Node> = share new Node(1, log);
     let t = s;
@@ -882,7 +882,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     constructor(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n + 1; }
 }

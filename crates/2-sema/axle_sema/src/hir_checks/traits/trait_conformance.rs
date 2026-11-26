@@ -29,7 +29,7 @@ use crate::error::SemanticError;
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mismatched = MismatchedEdges::of(program);
     for (id, def) in &program.types {
-        // Exceptions ride this loop so E0609 below fires on `exception Foo : SomeTrait`.
+        // Exceptions ride this loop so E0609 below fires on `exception Foo extends SomeTrait`.
         let (HirTypeDef::Class {
             name: class_name,
             traits,
@@ -1241,7 +1241,7 @@ exception BaseErr {}
 trait Greet {
     fn greet(self) : i32;
 }
-exception Boom : BaseErr, Greet {
+exception Boom extends BaseErr : Greet {
     constructor() {}
     fn greet(self) : i32 { return 1; }
 }

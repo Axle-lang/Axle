@@ -201,7 +201,7 @@ pub struct ClassBody<'a> {
     /// The declared supertype: a class's base class, an exception's base
     /// exception. `None` when the declaration names none.
     pub base: Option<&'a AxleType>,
-    /// Traits written after the base. Always empty in practice on the
+    /// The traits the `:` list names. Always empty in practice on the
     /// exception side, where sema refuses them (E0609).
     pub traits: &'a [AxleType],
     pub members: &'a [ClassMember],
@@ -243,10 +243,10 @@ pub enum DeclarationKind {
     /// struct Name { fields }
     Struct(StructDecl),
 
-    /// class Name extends Base implements I1, I2 { members }
+    /// class Name extends Base : Trait1, Trait2 { members }
     Class(ClassDecl),
 
-    /// exception Name : Base { members }
+    /// exception Name extends Base { members }
     ///
     /// Its own kind, not a flagged class: what a `catch` matches and what a
     /// method call dispatches on are two circuits, and the keyword is what

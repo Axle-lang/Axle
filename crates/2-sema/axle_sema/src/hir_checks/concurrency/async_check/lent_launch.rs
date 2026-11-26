@@ -496,7 +496,7 @@ mod tests {
     /// A `throw` outside every `try` leaves the frame just as a `return` does.
     #[test]
     fn test_lent_launch_abandoned_by_a_throw_emits_e0769() {
-        let body = "exception Boom : IOException {\n\
+        let body = "exception Boom extends IOException {\n\
                         constructor(message : string) { super(message); }\n\
                     }\n\
                     fn thrower(fail : bool) : i32 ! Boom {\n\

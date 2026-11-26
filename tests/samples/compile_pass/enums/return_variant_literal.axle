@@ -3,7 +3,7 @@
 // must be lifted into the enum's `{ iN }` wrapper struct to match the
 // return slot's type (the return path is the one site that doesn't
 // normalise otherwise — params wrap, loads/ctors produce the struct).
-enum Level : i32 {
+enum Level as i32 {
     Off = 0,
     Warn = 10,
     Err = 20,

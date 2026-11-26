@@ -9,7 +9,7 @@ use crate::types::AxleType;
 #[derive(Debug, Clone)]
 pub struct EnumDecl {
     pub name: String,
-    /// Backing integer type controlling the tag width (`enum E : i32`).
+    /// Backing integer type controlling the tag width (`enum E as i32`).
     /// `None` defaults to `i32` at lowering.
     pub backing: Option<AxleType>,
     pub variants: Vec<EnumVariant>,
@@ -17,7 +17,7 @@ pub struct EnumDecl {
     /// A value type dispatched statically, mirroring the struct-body method
     /// path; the receiver is the enum value.
     pub methods: Vec<FunctionDecl>,
-    /// Traits this enum implements (`enum E implements Speaks { … }`), by
+    /// Traits this enum implements (`enum E : Speaks { … }`), by
     /// name — resolved to `TypeId`s at lowering. Mirrors the struct-body
     /// `implements` list; the enum value is boxed into a tagged class-box
     /// when it flows into a trait-typed slot.

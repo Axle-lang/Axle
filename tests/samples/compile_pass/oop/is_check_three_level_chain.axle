@@ -21,7 +21,7 @@ class Root {
     constructor(v : i32) { self.a = v; }
 }
 
-class Mid : Root {
+class Mid extends Root {
     pub(file) b : i32;
     constructor(v : i32) {
         super(v);
@@ -29,7 +29,7 @@ class Mid : Root {
     }
 }
 
-class Leaf : Mid {
+class Leaf extends Mid {
     pub(file) c : i32;
     constructor(v : i32) {
         super(v);
@@ -37,7 +37,7 @@ class Leaf : Mid {
     }
 }
 
-class Other : Root {
+class Other extends Root {
     pub(file) d : i32;
     constructor(v : i32) {
         super(v);

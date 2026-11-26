@@ -7,7 +7,7 @@ class Base {
     constructor(a : i32) { self.v = a; }
     constructor(a : i32, b : i32) { self.v = a + b; }
 }
-class Der : Base {
+class Der extends Base {
     pub tag : i32;
     constructor(a : i32) { super(a, 10); self.tag = 1; }
     constructor(a : i32, b : i32) { super(a); self.tag = 2; }

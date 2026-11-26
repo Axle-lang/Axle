@@ -100,24 +100,13 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
 /// when there is no base, it is unnamed, or it does not resolve (a
 /// cross-module stdlib base under single-module sema).
 ///
-/// Mirrors `type_def::class`'s classification: an `exception` states its base,
-/// while a `class`'s `: …` clause lists every supertype in `traits`. In the
-/// latter case the base is the first supertype that resolves to a registered
-/// class (`class_type_ids`, stamped at preregister so reliable even for
-/// forward references); the rest are traits and are ignored here.
+/// The base is the one `extends` names, on a class as on an exception; the
+/// `:` list holds traits only (a class there is refused when the clause is
+/// lowered, `type_def::class_inherit`).
 fn base_of(ctx: &LowerCtx, decl: ClassBody<'_>) -> Option<TypeId> {
-    if let Some(base) = decl
-        .base
+    decl.base
         .and_then(as_named)
         .and_then(|n| ctx.naming.ids.lookup_type(n))
-    {
-        return Some(base);
-    }
-    decl.traits
-        .iter()
-        .filter_map(as_named)
-        .filter_map(|n| ctx.naming.ids.lookup_type(n))
-        .find(|id| ctx.naming.sigs.class_type_ids.contains(id))
 }
 
 /// How `start`'s base chain ends.

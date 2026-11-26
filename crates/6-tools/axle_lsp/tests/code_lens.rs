@@ -40,7 +40,7 @@ fn test_code_lens_counts_function_references() {
 #[test]
 fn test_code_lens_counts_implementors() {
     let src =
-        "class Animal { n : i32 }\nclass Dog : Animal { a : i32 }\nfn main() : i32 { return 0; }\n";
+        "class Animal { n : i32 }\nclass Dog extends Animal { a : i32 }\nfn main() : i32 { return 0; }\n";
     let doc = doc_with(src);
     let lenses = code_lens::code_lens(&doc, &uri());
     // The lens on `Animal` (line 0) resolves to one implementor (Dog).

@@ -297,10 +297,10 @@ mod tests {
         }
     }
 
-    /// `enum Color : i8 { … }` stamps the explicit backing type.
+    /// `enum Color as i8 { … }` stamps the explicit backing type.
     #[test]
     fn test_enum_explicit_backing_type_is_stamped() {
-        let src = "enum Color : i8 { Red, Green, Blue }\n";
+        let src = "enum Color as i8 { Red, Green, Blue }\n";
         let hir = analyze_code(src).expect("i8-backed enum compiles");
         let def = enum_def(&hir, "Color");
         match def {
@@ -315,7 +315,7 @@ mod tests {
     /// end-to-end.
     #[test]
     fn test_enum_auto_increment_follows_explicit_seed() {
-        let src = "enum Level : i32 { Lo = 5, Mid, Hi }\n";
+        let src = "enum Level as i32 { Lo = 5, Mid, Hi }\n";
         let hir = analyze_code(src).expect("seeded auto-increment enum compiles");
         let vs = variants(enum_def(&hir, "Level"));
         let discs: Vec<(String, i64)> = vs
@@ -336,7 +336,7 @@ mod tests {
     /// lowering time, not just a bare literal.
     #[test]
     fn test_enum_const_folded_discriminant_expression() {
-        let src = "enum Flags : i32 { A = 1 << 4, B }\n";
+        let src = "enum Flags as i32 { A = 1 << 4, B }\n";
         let hir = analyze_code(src).expect("const-folded discriminant compiles");
         let vs = variants(enum_def(&hir, "Flags"));
         assert_eq!(vs[0].discriminant, 16);
@@ -373,7 +373,7 @@ mod tests {
     /// rejected rather than silently truncated.
     #[test]
     fn test_enum_discriminant_out_of_range_for_backing_reports_e0001() {
-        let src = "enum Small : i8 { Over = 200 }\n";
+        let src = "enum Small as i8 { Over = 200 }\n";
         let errs = analyze_code(src).expect_err("out-of-range discriminant must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0001),
@@ -386,7 +386,7 @@ mod tests {
     /// on a missing backing type.
     #[test]
     fn test_enum_non_integer_backing_reports_e0001_and_falls_back_to_i32() {
-        let src = "enum Color : string { Red, Green }\n";
+        let src = "enum Color as string { Red, Green }\n";
         let errs = analyze_code(src).expect_err("non-integer backing must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0001),

@@ -10,10 +10,10 @@ class Grand {
     pub t : i32;
     constructor(t : i32) { self.t = t; }
 }
-class Mid : Grand {
+class Mid extends Grand {
     constructor(t : i32) { super(t); }
 }
-class Leaf : Mid {
+class Leaf extends Mid {
     constructor(t : i32) { super(t); }
 }
 class Holder {

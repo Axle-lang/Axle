@@ -16,7 +16,7 @@
 //             4 — the control raised
 //             5 — the reassigned container raised late and did not report it
 //             6 — the reassigned container built a wrong object
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

@@ -20,7 +20,7 @@ exception NotFound {
         self.path = path;
     }
 }
-exception BadInput : RuntimeException {         // subclass another exception
+exception BadInput extends RuntimeException {         // subclass another exception
     constructor(message : string) {
         super(message);
     }

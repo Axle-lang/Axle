@@ -6,7 +6,7 @@
 // by name here rather than left to the ternary that shares the token, whose
 // "expected `:`" would name the wrong cause.
 
-exception ConfigError : ParseException {
+exception ConfigError extends ParseException {
     constructor(message : string) {
         super(message);
     }

@@ -469,7 +469,7 @@ fn calls(ir: &str, symbol: &str) -> bool {
         .any(|line| line.contains("call") && line.contains(&needle))
 }
 
-/// `exception name : RuntimeException {}`, registered in the type table.
+/// `exception name extends RuntimeException {}`, registered in the type table.
 fn exception_def(name: &str) -> HirTypeDef {
     HirTypeDef::Exception {
         name: name.into(),

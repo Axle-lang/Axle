@@ -76,7 +76,7 @@ and keeps no variant.
 | `E0030` | Method called through a trait is not in its contract | live | `error/msg/oop.rs` |
 | `E0031` | `share new` on a stdlib handle class (i64 handle can't be refcounted) | live | `error/msg/oop.rs` |
 | `E0032` | Inheritance cycle — a class's `extends` chain reaches itself | live | `error/msg/oop.rs` |
-| `E0033` | Multiple base classes in a `:` supertype list (single inheritance only) | live | `error/msg/oop.rs` |
+| `E0033` | A class named in a `:` list (which lists the traits implemented); a base class is `extends` | live | `error/msg/oop.rs` |
 | `E0034` | Plain `new T(...)` (owned, no refcount header) put into a `Shared<T>` slot: a binding, store, return, argument, field, payload | live | `error/msg/oop.rs` |
 | `E0036` | Cross-crate item does not exist in the named dependency | live | `error/msg/name.rs` |
 | `E0037` | Signed and unsigned integers mixed in one operation — the join is refused rather than resolved, because picking a side would silently decide the answer | live | `error/msg/arith.rs` |

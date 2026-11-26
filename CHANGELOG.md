@@ -22,13 +22,23 @@ under **Breaking**.
 
 ### Breaking
 
+- **`extends` names a base class; `:` lists the traits a type implements.**
+  `class Sprite : Node, Renderable` is now `class Sprite extends Node : Renderable`, and
+  `exception NotFound : IOException` is `exception NotFound extends IOException`. A class named in
+  a `:` list is `E0033`, with the `extends` spelling. An enum's representation moves to `as`:
+  `enum Level : i8, Area` is `enum Level as i8 : Area`; the old place is a parse error that names
+  `as`. `extends` is a word only after a class or exception name.
+
+  Migration: move the base class of each class out of its `:` list into `extends`, the base of
+  each exception from `:` to `extends`, and an enum's tag type from `:` to `as`.
+
 - **`===` is reference identity, and `!==` is its negation.** `a === b` asks whether two names hold
   the same object, array, `Shared<T>`, `Weak<T>` or trait object (a nullable of those included). On
   a value — a number, `bool`, `char`, `string`, enum, struct, tuple or `T[N]` — it is **E0772**.
   `===` no longer means "equality with nothing converted".
 
   Migration: replace `a === b` on values with `a == b`; keep `===` where you meant "the same
-  object". `==` on two objects is unchanged for now (an address comparison).
+  object".
 
 - **`==` is content equality.** A `struct`, an enum with a payload and a class are compared through
   their `equals`; without one, `==` is **E0761** (hint: `@derive(Eq)`, or `===` for identity). An
@@ -52,8 +62,8 @@ under **Breaking**.
 
   Migration: declare `var` a struct, tuple or `T[N]` binding the body changes in part.
 
-- **Changing part of a copy read out of a place says `copy` (`E0799`).** `var it = items[i]; it.x = 1;`
-  changed a copy and left the element as it was. It is refused; replacing the whole value
+- **Changing part of a copy read out of a place says `copy` (`E0799`).**
+  `var it = items[i]; it.x = 1;` changed a copy and left the element as it was. It is refused; replacing the whole value
   (`it = other`) is not.
 
   Migration: `var it = copy items[i];` to keep a copy you change, or write the place itself,
@@ -67,16 +77,17 @@ under **Breaking**.
   `var left = n;` (`var left = copy p;` for a struct the body changes in part, `E0799` otherwise). A
   local cannot take a parameter's name (`E0003`).
 
-- **`mut` on a number, a `bool`, a `char`, a `string` or an enum parameter is refused (`E0797`).** Nothing
-  the callee did reached the caller through it.
+- **`mut` on a number, a `bool`, a `char`, a `string` or an enum parameter is refused
+  (`E0797`).** Nothing the callee did reached the caller through it.
 
   Migration: remove the `mut`.
 
 - **A call site writes the right a parameter claims (`mut x`, `own x`).** An argument that is a
   variable, a parameter, a field or an element is written `reset(mut p)` for a `mut` parameter and
-  `keep(own b)` for an `own` one, whatever the type: a struct, an object, an array or a `dyn Trait`. A
-  `Shared<T>` takes no marker: the callee takes a reference of its own and the caller keeps its. Leaving the word out is `E0798`; writing one the parameter does not claim is `E0795`
-  (`own` on an object or an array used to be `E0795` everywhere). A value built in the argument, a
+  `keep(own b)` for an `own` one, whatever the type: a struct, an object, an array or a
+  `dyn Trait`. A `Shared<T>` takes no marker: the callee takes a reference of its own and the
+  caller keeps its. Leaving the word out is `E0798`; writing one the parameter does not claim is
+  `E0795` (`own` on an object or an array used to be `E0795` everywhere). A value built in the argument, a
   receiver and a number, `string` or enum take no marker.
 
   Migration: add the word the compiler names in front of the argument.

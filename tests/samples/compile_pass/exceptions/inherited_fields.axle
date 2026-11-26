@@ -16,7 +16,7 @@ class Message {
 }
 
 // SpecialMessage declares no own fields — inherits Message's layout.
-class SpecialMessage : Message {
+class SpecialMessage extends Message {
     constructor(c : i32, t : string) {
         self.code = c;
         self.text = t;

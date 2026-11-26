@@ -35,7 +35,7 @@ class Guard {
     }
 }
 
-enum Held : i32 {
+enum Held as i32 {
     Full(Shared<Guard>) = -1,
     Empty,
 }

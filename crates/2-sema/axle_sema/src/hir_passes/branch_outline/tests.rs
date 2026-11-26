@@ -267,7 +267,7 @@ fn main() : i32 {
 #[test]
 fn test_branch_outline_throwing_callee_stays_without_licm() {
     let src = format!(
-        "exception Boom : IOException {{
+        "exception Boom extends IOException {{
     constructor(message : string) {{
         super(message);
     }}

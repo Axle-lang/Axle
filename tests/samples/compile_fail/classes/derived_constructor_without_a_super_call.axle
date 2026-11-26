@@ -12,7 +12,7 @@ class Base {
     }
 }
 
-class Derived : Base {
+class Derived extends Base {
     pub w : i32;
 
     constructor(w : i32) {

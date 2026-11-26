@@ -54,8 +54,8 @@ fn test_class_constructor_and_destructor_lay_out_with_field_blank() {
 
 #[test]
 fn test_enum_with_explicit_discriminants() {
-    let out = fmt("enum Color:i32{Red=1,Green=2,Blue=3,}\n");
-    let expected = "enum Color : i32 {\n    Red = 1,\n    Green = 2,\n    Blue = 3,\n}\n";
+    let out = fmt("enum Color as i32{Red=1,Green=2,Blue=3,}\n");
+    let expected = "enum Color as i32 {\n    Red = 1,\n    Green = 2,\n    Blue = 3,\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out);
 }
@@ -644,23 +644,24 @@ fn test_statement_match_type_takes_no_terminator() {
     assert_eq!(fmt(&out), out, "the terminator-free form is idempotent");
 }
 
-/// An `exception` whose implicit base carries a trait keeps that base written.
-///
-/// The parser reads the *first* `:` entry as the base and every later one as a
-/// trait, so a head printed as `: Loggable` re-parses with `Loggable` promoted
-/// into the base slot — a different declaration, and one that stays stable
-/// under a second format, so idempotency alone never sees it.
+/// An `exception` whose implicit base is written before a trait drops it: `:`
+/// lists traits only, so `: Loggable` re-parses with the same implicit
+/// `Exception` base and `Loggable` as a trait — the same declaration.
 #[test]
-fn test_exception_base_is_printed_when_a_trait_follows_it() {
-    let src = "exception Boom : Exception, Loggable {}\n";
-    assert_formats(src, src);
+fn test_exception_implicit_base_stays_unwritten_before_a_trait() {
+    assert_formats(
+        "exception Boom extends Exception : Loggable {}\n",
+        "exception Boom : Loggable {}\n",
+    );
 }
 
-/// The other half: with no trait behind it the base stays unwritten, so the
-/// clause above does not put `Exception` back into every head.
+/// With no trait behind it the base stays unwritten too.
 #[test]
 fn test_exception_implicit_base_stays_unwritten_alone() {
-    assert_formats("exception Boom : Exception {}\n", "exception Boom {}\n");
+    assert_formats(
+        "exception Boom extends Exception {}\n",
+        "exception Boom {}\n",
+    );
 }
 
 /// A blank line above a member opens it, and a modifier or an annotation is

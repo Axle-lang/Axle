@@ -1046,7 +1046,7 @@ fn main() : void {
 "#;
 
     const CATCH_READS_FREED_BINDING: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -1067,7 +1067,7 @@ fn main() : void {
 "#;
 
     const CATCH_READS_UNTOUCHED_BINDING: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -1479,7 +1479,7 @@ fn main() : void {
 "#;
 
     const CATCH_READS_A_BINDING_THE_TRY_CONSUMED: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

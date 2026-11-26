@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // The same fallible call fails on some iterations and answers on others; the
 // tag is read afresh at every site.
-exception Odd : RuntimeException {
+exception Odd extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

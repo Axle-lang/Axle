@@ -10,7 +10,7 @@ exception AppError {
     }
 }
 
-exception ConfigError : AppError {
+exception ConfigError extends AppError {
     line : i32;
 
     constructor(line : i32, message : string) {

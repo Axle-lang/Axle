@@ -1229,7 +1229,7 @@ fn use_pipe(c : bool) : i32 ! IOException {
     fn test_closeable_check_close_after_a_raising_call_is_accepted_on_the_handler_path() {
         let source = with_pipe(
             r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

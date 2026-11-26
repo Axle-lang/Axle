@@ -93,7 +93,7 @@ fn test_site_constructor_subclass_site_names_the_inherited_constructor() {
              n : i64;
              constructor(n : i64) { self.n = n; }
          }
-         class Leaf : Base { }
+         class Leaf extends Base { }
          fn main() : i32 {
              let leaf : Leaf = new Leaf(1);
              return 0;

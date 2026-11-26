@@ -4,7 +4,7 @@
 // Desugars to a block wrapping a `try/catch` over a result temp, so it
 // rides the existing exception codegen. Exit 1 if either arm is wrong.
 
-exception ConfigError : ParseException {
+exception ConfigError extends ParseException {
     constructor(message : string) {
         super(message);
     }

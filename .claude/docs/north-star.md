@@ -24,7 +24,7 @@ Each status reads as follows:
 | Decision | Target | Status |
 |---|---|---|
 | One capability contract keyword | `trait` (no `interface`) | **Shipped** — there is no `interface` keyword: the lexer, parser and sema know only `trait`, and `interface` lexes as a plain identifier. |
-| Supertypes after one `:` | `class C : Base, Trait1, Trait2` | **Shipped** — the `:` supertype list is the only form (class base plus traits, struct and enum traits, `enum E : i32, Trait`, `exception E : Base`). Sema classifies each entry. `extends` and `implements` lex as plain identifiers. |
+| Supertypes: `extends` + `:` | `class C extends Base : Trait1, Trait2` | **Shipped** — `extends` names the base of a class or an exception, `:` lists the traits implemented (classes, structs, enums `enum E as i32 : Trait`, traits' super-traits). `extends` is contextual and lexes as an identifier. |
 | One arm arrow | `=>` everywhere (`match` / `match type` / an impl-block arm / lambda) | **Shipped** — `=>` is the only arm arrow. |
 | Explicit method receiver | `self` / `mut self` / `own self` as the first parameter | **Shipped** — every instance method on a `class`, `struct`, `enum` or `trait` names its receiver as the first parameter. `self` is a read-only borrow, `mut self` allows field writes, `own self` consumes the receiver. Constructors and `drop()` keep an implicit mutable receiver. `this` is not a keyword. |
 | Generic bounds | `<T: A + B>` and a `where T: …` clause | **Partial** — `<T: A + B>` is **shipped** and verified at instantiation (E0601). The `where` clause and the `where T: … { … }` conditional method group are **design-only**; the shipped spelling for a conditional group is the `when` block. |

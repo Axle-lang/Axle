@@ -20,7 +20,7 @@ class Base {
     }
 }
 
-class Derived : Base {
+class Derived extends Base {
     pub n : i32;
 
     constructor(n : i32) {
@@ -28,19 +28,19 @@ class Derived : Base {
     }
 }
 
-class Plain : Base { }
+class Plain extends Base { }
 
-class Explicit : Base {
+class Explicit extends Base {
     constructor() {
         super();
     }
 }
 
-class Middle : Base {
+class Middle extends Base {
     constructor() { }
 }
 
-class Grandchild : Middle {
+class Grandchild extends Middle {
     constructor() { }
 }
 

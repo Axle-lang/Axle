@@ -10,7 +10,7 @@ class Base {
     }
 }
 
-class CallsSuper : Base {
+class CallsSuper extends Base {
     pub w : i32;
 
     constructor(v : i32, w : i32) {
@@ -19,7 +19,7 @@ class CallsSuper : Base {
     }
 }
 
-class NoOwnConstructor : Base {}
+class NoOwnConstructor extends Base {}
 
 fn main() : i32 {
     let a = new CallsSuper(3, 4);

@@ -132,7 +132,7 @@ fn test_object_sharing_counts_a_base_and_its_descendant_together() {
     let source = "class Base {
     pub n : i32;
 }
-class Derived : Base {
+class Derived extends Base {
     pub m : i32;
 }
 class Holder {

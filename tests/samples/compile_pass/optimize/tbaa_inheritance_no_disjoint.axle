@@ -12,7 +12,7 @@ class Base {
         self.x = x;
     }
 }
-class Derived : Base {
+class Derived extends Base {
     y : i32;
 
     constructor(x : i32, y : i32) {

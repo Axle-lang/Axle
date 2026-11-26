@@ -35,7 +35,7 @@ class Early {
     }
 }
 
-class Derived : Early {
+class Derived extends Early {
     pub fn inherited(self, n : i32) : i32 {
         return Later::inc(n);
     }

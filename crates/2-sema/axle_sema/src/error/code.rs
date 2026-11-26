@@ -57,7 +57,7 @@ pub enum ErrorCode {
     E0030, // Method called through a trait is not in its contract
     E0031, // `share new` on a stdlib handle class (i64 handle can't be refcounted)
     E0032, // Inheritance cycle — a class's `extends` chain reaches itself
-    E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
+    E0033, // A class named in a `:` list, which holds the traits implemented; a base is `extends`
     E0034, // Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot
     E0036, // Cross-crate item does not exist in the named dependency
     E0037, // Signed and unsigned integers mixed in one operation

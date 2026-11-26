@@ -2,13 +2,13 @@
 // The control for `caught_call_marks_no_caller.axle`, one clause short: the
 // wrapper catches `Boom` and lets `Bang` out, so the wrapper itself answers for
 // it and the call into it keeps its poll. exit 1 / 2 / 3 on a wrong value.
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
 }
 
-exception Bang : RuntimeException {
+exception Bang extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

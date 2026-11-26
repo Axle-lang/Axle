@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 46
 // The unified `:` header carries BOTH a base class and a trait in one
-// supertype list: `class Sprite : Shape, Renderable`. Sema splits the
+// supertype list: `class Sprite extends Shape : Renderable`. Sema splits the
 // list — the class supertype becomes the `:` parent (struct layout
 // prepends `Shape`'s fields, `super(4)` runs the base constructor), and
 // the trait supertype becomes a conformance obligation satisfied by the
@@ -23,7 +23,7 @@ trait Renderable {
     fn render(self) : i32;
 }
 
-class Sprite : Shape, Renderable {
+class Sprite extends Shape : Renderable {
     depth : i32;
 
     constructor(depth : i32) {

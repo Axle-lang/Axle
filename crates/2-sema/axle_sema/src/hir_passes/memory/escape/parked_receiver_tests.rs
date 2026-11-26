@@ -11,7 +11,7 @@ fn adopt_tiers(source: &str) -> Vec<&'static str> {
 }
 
 const PARKS_THEN_RAISES: &str = "\
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 @inline(never)
 fn refuse() : string ! Boom { throw Boom(\"refused\"); }
 class Registry {

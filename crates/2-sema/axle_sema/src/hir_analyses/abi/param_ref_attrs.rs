@@ -618,7 +618,7 @@ mod tests {
     /// the `super` edge in the capture walk the receiver would read `nocapture`.
     #[test]
     fn test_run_super_call_captures_the_derived_receiver() {
-        let src = "class Base {\n  n : i32,\n  constructor(x : i32) { self.n = x; }\n}\nclass Derived : Base {\n  m : i32,\n  constructor(x : i32) { super(x); self.m = x; }\n}";
+        let src = "class Base {\n  n : i32,\n  constructor(x : i32) { self.n = x; }\n}\nclass Derived extends Base {\n  m : i32,\n  constructor(x : i32) { super(x); self.m = x; }\n}";
         let hir = crate::tests::analyze_code_uninlined(src);
         assert!(
             !receiver_is_nocapture(&hir, "Derived::__ctor"),

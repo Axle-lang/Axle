@@ -117,16 +117,21 @@ types neither of which accepts the other.
 
 ### Supertypes: one base class, any number of traits
 
-The class header places the base class and any traits in one `:` list.
-The list is the only supertype syntax, and it accepts at most **one
-class** (a second class is **E0033**). Every other entry is a trait:
+`extends` names the base class, and `:` lists the traits the class
+implements. `:` means "implements" on every declaration — a class, a
+struct, an enum, a trait's super-traits — so a class named in the list is
+refused (**E0033**) with the `extends` spelling:
 
 ```text
-class Sprite : Node, Renderable, Serialisable { … }
-               ─────  ──────────────────────────
-               base   traits (any number)
-               class  (at most one)
+class Sprite extends Node : Renderable, Serialisable { … }
+             ────────────   ──────────────────────────
+             its one base   the traits it implements
+             class          (any number)
 ```
+
+An exception names its base the same way
+(`exception NotFound extends IOException { … }`); without `extends` it
+derives `Exception`.
 
 A trait may carry **default method bodies** (inherited by an implementer
 that omits the method). A trait may also carry an `impl Type : Trait { … }`
@@ -148,8 +153,9 @@ full `@derive` table.
 ### Enums at a glance
 
 An `enum` is a value type: a named integer tag, never heap-allocated.
-The optional `: T` after the name picks the backing integer type
-(`i8`–`i64`, `u8`–`u64`, default `i32`). Variants may carry data — scalar
+The optional `as T` after the name picks the backing integer type
+(`i8`–`i64`, `u8`–`u64`, default `i32`), as `x as T` converts a value;
+`:` then lists the traits it implements (`enum Level as i8 : Area`). Variants may carry data — scalar
 or `string` payloads, stored inline:
 
 ```axle

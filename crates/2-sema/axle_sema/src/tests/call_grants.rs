@@ -311,7 +311,7 @@ class Base {
     pub n : i32;
     constructor(mut c : Cell) { c.v = 2; self.n = c.v; }
 }
-class Derived : Base {
+class Derived extends Base {
 ";
 
 #[test]

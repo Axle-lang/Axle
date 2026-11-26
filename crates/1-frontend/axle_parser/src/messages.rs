@@ -84,6 +84,12 @@ pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class met
 // === Declaration messages ===
 pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
 
+/// An enum's tag type written in its `:` list rather than after `as`.
+pub const ERR_ENUM_BACKING_AFTER_COLON: &str =
+    "an enum's representation is written after `as`, not in its `:` list";
+pub const HINT_ENUM_BACKING_AFTER_COLON: &str = "`:` lists the traits an enum implements; its tag \
+    type is written `enum Level as i8 : Area { … }`.";
+
 // === Type and interpolation messages ===
 pub const ERR_EXPECTED_TYPE: &str = "Expected type";
 pub const ERR_ARRAY_SIZE_NEGATIVE: &str = "Array size must be non-negative";
@@ -323,15 +329,15 @@ pub const ERR_UNKNOWN_VISIBILITY_SCOPE: &str =
     "expected `file`, `crate` or `derived` inside `pub(…)` — the three a `pub` narrows to";
 
 // === variable declarations ===
-/// A declaration that names neither `let` nor `const`. The retired bare
+/// A declaration that names neither `let`, `var` nor `const`. The retired bare
 /// `name : T = v` and type-first `T name = v` spellings both parse as
 /// *something*, so the refusal has to name the keyword rather than let a stray
 /// parse error point at the wrong token.
 pub const ERR_DECLARATION_NEEDS_KEYWORD: &str =
-    "a declaration begins with `let` — write `let name : T = value`, or `var` if it is \
+    "a declaration begins with `let` or `var` — write `let name : T = value`, or `var` if it is \
      reassigned afterwards";
 
-/// `var name`. A binding the body reassigns is a `var`; `mut` says only
+/// `let mut name`. A binding the body reassigns is a `var`; `mut` says only
 /// that a callee writes through a parameter.
 pub const ERR_LET_MUT_IS_VAR: &str = "`let mut` is not a binding form";
 pub const HINT_LET_MUT_IS_VAR: &str =

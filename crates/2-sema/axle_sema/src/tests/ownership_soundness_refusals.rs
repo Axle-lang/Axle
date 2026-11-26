@@ -263,7 +263,7 @@ fn test_read_before_an_own_argument_consumes_the_binding_is_accepted() {
 
 /// The classes an argument can be widened into: a child of `Node`, handed to a
 /// parameter typed by the parent or by a nullable slot.
-const LEAF: &str = "class Leaf : Node {
+const LEAF: &str = "class Leaf extends Node {
     constructor(v : i64) { super(v); }
 }
 fn take_maybe(own n : Node | null) : i64 { return n?.v ?? -1; }

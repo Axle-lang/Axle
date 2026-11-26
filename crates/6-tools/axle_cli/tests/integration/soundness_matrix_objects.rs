@@ -372,8 +372,8 @@ class Base {
     constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Mid : Base { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
-class Leaf : Mid { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
+class Mid extends Base { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
+class Leaf extends Mid { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
 fn scenario(log : Shared<Log>) : i32 {
     let l : Leaf = new Leaf(3, log);
     return l.v;
@@ -392,7 +392,7 @@ class Base {
     pub(file) n : Node;
     constructor(own n : Node) { self.n = n; }
 }
-class Sub : Base {
+class Sub extends Base {
     pub(file) m : Node;
     constructor(log : Shared<Log>) { super(new Node(1, log)); self.m = new Node(2, log); }
 }

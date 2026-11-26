@@ -151,8 +151,9 @@ fn test_oop_keywords() {
 
 #[test]
 fn test_extends_implements_are_plain_identifiers() {
-    // Supertypes use the single `:` form (`class Dog : Animal, Speaks`);
-    // `extends` / `implements` are ordinary identifiers.
+    // `extends` is a word only right after a class or exception name
+    // (`class Dog extends Animal : Speaks`), and `implements` is not one at
+    // all, so both lex as ordinary identifiers.
     let tokens = tokenize("extends implements").unwrap();
     assert_eq!(tokens[0].token, Token::Identifier("extends".to_string()));
     assert_eq!(tokens[1].token, Token::Identifier("implements".to_string()));

@@ -8,7 +8,7 @@
 // exit codes: 1 — the construction did not raise
 //             2 — the registry did not keep the object
 //             any other — the parked object was read after its block was freed
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

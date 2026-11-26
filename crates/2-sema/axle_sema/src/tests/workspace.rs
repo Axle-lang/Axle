@@ -83,7 +83,7 @@ fn test_workspace_cross_crate_exception_is_exported() {
         // The runtime exception root resolves in this harness, so the fixture
         // declares only the derived exception; the export of the name is what
         // is under test.
-        "pub exception ConfigError : Exception {}
+        "pub exception ConfigError extends Exception {}
 ",
     );
     let app = crate_input(
@@ -261,7 +261,7 @@ fn test_workspace_cross_crate_exception_static_is_exported() {
         0,
         "libx",
         &[],
-        "pub exception ConfigError : Exception {
+        "pub exception ConfigError extends Exception {
     pub static CODE : i32 = 7;
 }
 ",
@@ -712,7 +712,7 @@ fn test_workspace_cross_crate_struct_default_names_a_type_the_site_never_importe
         0,
         "dep",
         &[],
-        "pub enum Mode : i8 { Off = 0, On = 1 }
+        "pub enum Mode as i8 { Off = 0, On = 1 }
 
 pub struct Rules {
     pub dt : f64 = 0.5;
@@ -746,7 +746,7 @@ fn test_workspace_cross_crate_struct_default_is_not_shadowed_by_the_sites_type()
         0,
         "dep",
         &[],
-        "pub enum Mode : i8 { Off = 0, On = 1 }
+        "pub enum Mode as i8 { Off = 0, On = 1 }
 
 pub struct Rules {
     pub dt : f64 = 0.5;
@@ -760,7 +760,7 @@ pub struct Rules {
         &[("dep", 0)],
         "use dep::Rules;
 
-enum Mode : i8 { Idle = 0 }
+enum Mode as i8 { Idle = 0 }
 
 fn run() : f64 {
     let rules : Rules = Rules { dt: 1.0 };

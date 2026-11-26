@@ -3,7 +3,7 @@
 // its own signature, so a fallible plain function it calls reports through the
 // machine's own record: caught inside the body, and forwarded out of it to the
 // `await` that consumes the future.
-exception Bad : RuntimeException {
+exception Bad extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

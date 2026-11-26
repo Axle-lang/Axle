@@ -118,7 +118,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n * 10 + 2; }
 }
-class Sub : Base {
+class Sub extends Base {
     constructor(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n * 10 + 1; }
 }
@@ -138,7 +138,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; self.bf = new Tag(4, log); }
     drop() { self.log.n = self.log.n * 10 + 2; }
 }
-class Sub : Base {
+class Sub extends Base {
     sf : Tag;
     constructor(log : Shared<Log>) { super(log); self.sf = new Tag(3, log); }
     drop() { self.log.n = self.log.n * 10 + 1; }

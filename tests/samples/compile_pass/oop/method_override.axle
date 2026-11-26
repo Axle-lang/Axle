@@ -13,7 +13,7 @@ class Block {
     }
 }
 
-class Dirt : Block {
+class Dirt extends Block {
     depth : i32;
 
     constructor(depth : i32) {
@@ -24,7 +24,7 @@ class Dirt : Block {
     }
 }
 
-class Grass : Block {
+class Grass extends Block {
     blades : i32;
 
     constructor(blades : i32) {

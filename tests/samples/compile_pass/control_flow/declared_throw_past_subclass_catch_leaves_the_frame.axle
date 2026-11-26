@@ -5,11 +5,11 @@
 // once, where the exception leaves the frame, and the caller's handler runs.
 use std::lang::IOException;
 
-exception Fault : IOException {
+exception Fault extends IOException {
     constructor(message : string) { super(message); }
 }
 
-exception Sub : Fault {
+exception Sub extends Fault {
     constructor(message : string) { super(message); }
 }
 

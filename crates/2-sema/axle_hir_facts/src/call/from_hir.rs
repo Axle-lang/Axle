@@ -511,7 +511,7 @@ fn make() : void {
         self.n = k;
     }
 }
-class Derived : Base {
+class Derived extends Base {
     m : i64;
 
     constructor(k : i64) {
@@ -545,7 +545,7 @@ class Derived : Base {
         self.n = k;
     }
 }
-class Derived : Base {
+class Derived extends Base {
     m : i64;
 
     constructor(k : i64) {

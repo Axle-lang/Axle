@@ -47,7 +47,7 @@ class Body {
     }
 }
 
-class Walker : Body {
+class Walker extends Body {
     yaw  : f64;
     hp   : i32;
     name : string;

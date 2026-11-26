@@ -4,7 +4,7 @@
 // its default `i32` (a store of the wrong width is an internal codegen error).
 // Both the throwing and the non-throwing path are read back.
 
-exception ConfigError : RuntimeException {
+exception ConfigError extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

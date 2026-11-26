@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A recursive fallible function raises at the bottom; every frame forwards the
 // failure and runs its `finally` on the way out.
-exception Deep : RuntimeException {
+exception Deep extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

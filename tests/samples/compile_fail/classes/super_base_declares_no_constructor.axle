@@ -7,7 +7,7 @@ class Base {
     n : i32,
 }
 
-class Derived : Base {
+class Derived extends Base {
     constructor() {
         super();
     }

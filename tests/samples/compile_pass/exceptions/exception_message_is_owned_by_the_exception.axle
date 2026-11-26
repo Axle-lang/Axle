@@ -38,7 +38,7 @@ exception Mine {
     }
 }
 
-exception Wrapped : Mine {
+exception Wrapped extends Mine {
     constructor(m : string) {
         super(m, 1);
     }

@@ -20,7 +20,7 @@ section covers it.
 | `const` (file-scope constant) | [Language tour → Variables](./tour.md#variables) |
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `class` / `trait` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
-| `class Foo : Base, Trait` (unified supertype list) | [OOP recipe → Unified class header](../recipes/oop.md#unified-class-header-class-foo--base-trait) |
+| `class Foo extends Base : Trait` (base class, implemented traits) | [OOP recipe → Class header](../recipes/oop.md#class-header-class-foo-extends-base--trait) |
 | `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait-explicit-trait-objects) |
 | Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
 | `impl` blocks (a type satisfies a trait without declaring it) | [OOP recipe → impl blocks](../recipes/oop.md#impl-blocks-a-type-satisfies-a-trait-without-declaring-it) |

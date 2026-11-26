@@ -1,0 +1,13 @@
+// EXPECT_ERROR: PARSE
+// `:` lists the traits an enum implements. Its tag type is its representation,
+// written after `as`: `enum Level as i8 { … }`. The old place is refused by
+// name, with the `as` spelling.
+
+enum Level : i8 {
+    Low = 0,
+    High = 1
+}
+
+fn main() : i32 {
+    return 0;
+}

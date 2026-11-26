@@ -136,7 +136,7 @@ fn test_arena_finalizer_runs_once_when_a_throw_is_caught_by_the_caller() {
         321,
         "arena_risky",
         r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -171,7 +171,7 @@ fn test_arena_finalizer_runs_once_per_object_when_a_throw_is_caught_in_the_loop(
         54321,
         "arena_work",
         r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -213,7 +213,7 @@ fn test_arena_finalizer_waits_for_the_frame_when_the_try_encloses_the_loop() {
         321,
         "arena_work",
         r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -394,7 +394,7 @@ class Base {
     drop() { self.log.n = self.log.n * 10 + 7; }
 }
 
-class Sub : Base {
+class Sub extends Base {
     pub id : i32;
     constructor(id : i32, log : Shared<Log>) { super(log); self.id = id; }
     drop() { self.log.n = self.log.n * 10 + self.id; }

@@ -10,11 +10,11 @@
 // chain that has no end. Unbounded, this hangs the compiler with a diagnostic
 // already in hand — no crash, no output, just a build that never returns.
 
-class A : B {
+class A extends B {
     x : i64;
 }
 
-class B : A {
+class B extends A {
     y : i64;
 }
 

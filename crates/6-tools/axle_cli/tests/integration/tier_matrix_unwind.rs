@@ -14,7 +14,8 @@ use axle_common::abi::symbol;
 use super::tier_matrix_support::{assert_balanced, assert_counted, counted_source, EmittedModule};
 
 /// The exception every scenario throws.
-const BOOM: &str = "exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+const BOOM: &str =
+    "exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 ";
 
 /// A stack object and a frame buffer, both live when `risky` throws, are

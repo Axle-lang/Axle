@@ -414,7 +414,7 @@ fn choose(c : i32 | null) : i32 {\n\
     #[test]
     fn test_definite_assignment_try_only_assign_reports_e0010() {
         let src = "\
-exception Boom : IOException {}\n\
+exception Boom extends IOException {}\n\
 fn attempt() : i32 {\n\
     var x : i32;\n\
     try {\n\
@@ -434,7 +434,7 @@ fn attempt() : i32 {\n\
     #[test]
     fn test_definite_assignment_try_and_catch_both_assign_is_silent() {
         let src = "\
-exception Boom : IOException {}\n\
+exception Boom extends IOException {}\n\
 fn attempt() : i32 {\n\
     var x : i32;\n\
     try {\n\

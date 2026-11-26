@@ -9,7 +9,7 @@
 // bound the program leaves, and from `-O2` on the loop in `countUp` folds to
 // that bound. Exit 1..6 names the path that lost its state.
 
-exception Stop : ParseException {
+exception Stop extends ParseException {
     constructor(message : string) {
         super(message);
     }

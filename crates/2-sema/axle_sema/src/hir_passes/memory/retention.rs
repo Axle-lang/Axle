@@ -316,7 +316,7 @@ class Base {
     pub a : i32;
     constructor(a : i32) { self.a = a; }
 }
-class Derived : Base {
+class Derived extends Base {
     constructor(a : i32) { super(a); }
 }
 fn main() : i32 { let d = new Derived(2); return d.a; }
@@ -339,7 +339,7 @@ class Base {
 }
 @inline(never)
 fn park(mut reg : Registry, b : Base) : void { reg.last = b; }
-class Derived : Base {
+class Derived extends Base {
     constructor(mut reg : Registry) { super(mut reg); }
 }
 fn main() : i32 { return 0; }

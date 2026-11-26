@@ -19,13 +19,13 @@ class Base {
     }
 }
 
-class Mid : Base {
+class Mid extends Base {
     constructor(v : i32, log : Shared<Log>) {
         super(v, log);
     }
 }
 
-class Leaf : Mid {
+class Leaf extends Mid {
     constructor(v : i32, log : Shared<Log>) {
         super(v, log);
     }

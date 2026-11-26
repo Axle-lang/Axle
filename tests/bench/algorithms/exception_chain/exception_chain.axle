@@ -14,7 +14,7 @@
 // Equivalent to exception_chain.{cpp,rs} — same chain, same failure rate, same
 // checksum.
 
-exception Odd : RuntimeException {
+exception Odd extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

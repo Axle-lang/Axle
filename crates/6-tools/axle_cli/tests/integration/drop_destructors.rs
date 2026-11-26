@@ -150,7 +150,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     constructor(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -170,7 +170,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     pub extra : i64[];
     constructor(log : Shared<Log>) { super(log); self.extra = new i64[8]; }
 }
@@ -189,7 +189,7 @@ class Base {
     inner : Node;
     constructor(log : Shared<Log>) { self.inner = new Node(1, log); }
 }
-class Sub : Base {
+class Sub extends Base {
     log : Shared<Log>;
     constructor(log : Shared<Log>) { super(log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
@@ -210,7 +210,7 @@ class Base {
     constructor(log : Shared<Log>) { self.a = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     b : Node;
     constructor(log : Shared<Log>) { super(log); self.b = new Node(2, log); }
     drop() { self.log.n = self.log.n + 1; }
@@ -500,7 +500,7 @@ fn test_drop_with_a_try_catch_inside() {
         "drop_with_a_try_catch_inside",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn fail() : void ! Boom { throw Boom("x"); }
 class Careful {
     log : Shared<Log>;

@@ -206,7 +206,7 @@ pub enum ScalarSignedness {
     Signed,
     /// Unsigned integer op — `udiv`/`urem`, the `U*` order predicates,
     /// `zext` widening, `uitofp`. The witness `u8`…`u64` and an unsigned
-    /// `enum` backing (`enum E : u8`) carry.
+    /// `enum` backing (`enum E as u8`) carry.
     Unsigned,
 }
 

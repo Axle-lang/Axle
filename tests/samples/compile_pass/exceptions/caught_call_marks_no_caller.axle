@@ -2,7 +2,7 @@
 // A `try` that catches everything the callee declares leaves nothing for the
 // caller to answer for: the call into `swallows` carries no exception poll.
 // exit 1 / 2 if the caught value did not come back.
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

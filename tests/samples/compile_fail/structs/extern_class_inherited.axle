@@ -9,7 +9,7 @@ extern "C" class Base {
     constructor(v : i32) { self.x = v; }
 }
 
-class Derived : Base {
+class Derived extends Base {
     y : i32;
 
     constructor(a : i32, b : i32) { super(a); self.y = b; }

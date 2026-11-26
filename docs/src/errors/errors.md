@@ -92,7 +92,7 @@ The catalogue is organised by concern, not by phase:
 | `E0009`, `E0014`–`E0018` | A bare `return;` in a function that returns a value (`E0009`); a type name that is not registered (`E0014`); a method (`E0015`) or a field (`E0016`) the type does not declare; a `Namespace::name` path whose namespace resolves to nothing (`E0017`); a callee that is not a function, method or builtin (`E0018`) |
 | `E0026`, `E0029`–`E0030` | Trait conformance: a class that claims a trait but lacks one of its methods (`E0026`), a method whose signature differs from the trait's (`E0029`), a method called through a trait-typed receiver that the trait does not declare (`E0030`) |
 | `E0028` | A crate item named through a dependency that exists but is not `pub` |
-| `E0033`         | More than one base class in a `:` supertype list — Axle has single inheritance only |
+| `E0033`         | A class named in a `:` list, which lists the traits a type implements. Write the base class with `extends`: `class Sprite extends Node : Renderable` |
 | `E0034`         | A plain `new T(...)` (owned, no refcount header) put into a `Shared<T>` slot (binding, store, return, argument, field or payload) |
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
 | `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
@@ -246,7 +246,7 @@ A throwable type is declared with the `exception` keyword, not by
 subclassing `Exception` from a plain `class`:
 
 ```axle
-class MyError : Exception { }   // ✗ E0001
+class MyError extends Exception { }   // ✗ E0001
 ```
 
 **Fix:** declare it as an exception type instead — it implicitly
@@ -265,8 +265,8 @@ exception MyError {
 A class's base chain loops back to itself:
 
 ```axle
-class A : B { }
-class B : A { }   // ✗ E0032 — A → B → A is a cycle
+class A extends B { }
+class B extends A { }   // ✗ E0032 — A → B → A is a cycle
 ```
 
 **Fix:** break the loop — a class hierarchy must be a tree. One of

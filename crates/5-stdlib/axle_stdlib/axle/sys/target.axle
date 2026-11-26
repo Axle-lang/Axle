@@ -30,14 +30,14 @@
  */
 
 /** The operating system this build targets. */
-enum TargetOs : i32 {
+enum TargetOs as i32 {
     WINDOWS = 0,
     MACOS = 1,
     LINUX = 2,
 }
 
 /** The processor architecture this build targets. */
-enum TargetArch : i32 {
+enum TargetArch as i32 {
     X86_64 = 0,
     AARCH64 = 1,
 }

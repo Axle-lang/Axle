@@ -75,7 +75,7 @@ fn test_store_consume_reading_a_buffer_after_a_called_ctor_parked_it_emits_e0501
     }
 }
 
-class Wrapper : Base {
+class Wrapper extends Base {
     pub(file) w : i8[];
 
     constructor(b : i8[]) {

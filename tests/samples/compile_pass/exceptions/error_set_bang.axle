@@ -5,7 +5,7 @@
 // parent type in the caller. Pins that `!` parses and feeds the same
 // machinery as `throws` (exit 1 if the catch is missed, 2 if no throw).
 
-exception ConfigError : ParseException {
+exception ConfigError extends ParseException {
     constructor(message : string) {
         super(message);
     }

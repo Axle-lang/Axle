@@ -25,10 +25,10 @@ impl SemanticError {
     );
 
     def_error!(
-        multiple_base_classes(name: &str) = E0033,
-        "class `{name}` lists more than one base class in its `:` supertype list",
-        hint = "A class has at most one base class; the rest of the `:` list must be \
-                traits. Keep one base class and move the others to traits."
+        class_in_implemented_list(name: &str, base: &str) = E0033,
+        "`{base}` is a class, and the `:` list of `{name}` names the traits it implements",
+        hint = "A base class is written with `extends`, before the traits: \
+                `class {name} extends {base} : TraitA, TraitB`."
     );
 
     def_error!(

@@ -288,7 +288,7 @@ class Base {
     pub(file) inner : Inner;
     constructor(v : i64) { self.inner = new Inner(v); }
 }
-class Derived : Base {
+class Derived extends Base {
     pub(file) tag : i64;
     constructor(v : i64) { super(v); self.tag = 7; }
 }
@@ -312,7 +312,7 @@ fn use_it(v : i64) : i64 {
 fn test_field_inline_refuses_a_child_that_has_a_subclass() {
     const SUBCLASSED: &str = r#"
 class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
-class BigWrap : Wrap {
+class BigWrap extends Wrap {
     pub(file) extra : i64;
     constructor(v : i64) { super(v); self.extra = v; }
 }

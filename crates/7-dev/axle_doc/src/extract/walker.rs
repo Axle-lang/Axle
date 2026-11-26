@@ -9,6 +9,11 @@ use axle_lexer::Token;
 
 use super::{clean_doc_line, Class, Function, Module, Trait, Walker};
 
+/// The word that names an exception's base, a word only after the name.
+const EXTENDS: &str = "extends";
+/// The header an exception with no written base is rendered with.
+const IMPLICIT_EXCEPTION_HEADER: &str = "extends Exception";
+
 impl<'a> Walker<'a> {
     pub(super) fn walk(&mut self, module: &mut Module) {
         // A file's first `/** … */` block is its module header (the stdlib
@@ -227,7 +232,7 @@ impl<'a> Walker<'a> {
         Some(class)
     }
 
-    /// Parse an `exception Name [: Base] { body }` declaration.
+    /// Parse an `exception Name [extends Base] [: Trait…] { body }` declaration.
     /// An `exception` uses the same grammar as a `class` — fields,
     /// methods, and a `constructor` live in the body — with an implicit
     /// `Exception` base when no explicit one is given. Rendered as a
@@ -247,13 +252,18 @@ impl<'a> Walker<'a> {
         let generics = self.consume_generics();
         let doc = mem::take(&mut self.pending_doc);
 
-        // `: Base [, Trait…]` (explicit) or the implicit `Exception` base.
-        // `consume_until_lbrace` also consumes the opening `{`, entering
-        // the body directly, so that branch skips the `{`-consume below.
-        let (header, entered_body) = if matches!(self.peek_token(), Some(Token::Colon)) {
-            (self.consume_until_lbrace(), true)
-        } else {
-            (": Exception".to_string(), false)
+        // `extends Base [: Trait…]` or `: Trait…` (explicit), or the implicit
+        // `Exception` base alone. `consume_until_lbrace` also consumes the
+        // opening `{`, entering the body directly, so that branch skips the
+        // `{`-consume below.
+        let written = match self.peek_token() {
+            Some(Token::Colon) => true,
+            Some(Token::Identifier(word)) => word == EXTENDS,
+            _ => false,
+        };
+        let (header, entered_body) = match written {
+            true => (self.consume_until_lbrace(), true),
+            false => (IMPLICIT_EXCEPTION_HEADER.to_string(), false),
         };
 
         let mut class = Class {

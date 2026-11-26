@@ -11,7 +11,7 @@ trait Greet {
     fn greet(self) : i32;
 }
 
-exception Boom : BaseErr, Greet {
+exception Boom extends BaseErr : Greet {
     constructor() {}
     fn greet(self) : i32 { return 1; }
 }

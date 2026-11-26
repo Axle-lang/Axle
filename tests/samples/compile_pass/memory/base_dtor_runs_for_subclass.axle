@@ -26,7 +26,7 @@ class Loud {
     }
 }
 
-class Quiet : Loud {
+class Quiet extends Loud {
     tag : i32;
 
     constructor(c : i64) {

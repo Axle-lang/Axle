@@ -272,7 +272,7 @@ fn test_local_nullability_cast_of_element_bound_local_is_maybe_null() {
              pub(file) legs : i32;\n\
              constructor(legs : i32) { self.legs = legs; }\n\
          }\n\
-         class Dog : Animal {\n\
+         class Dog extends Animal {\n\
              barks : i32;\n\
              constructor(barks : i32) { super(4); self.barks = barks; }\n\
          }\n\

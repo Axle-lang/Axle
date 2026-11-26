@@ -242,7 +242,7 @@ exception AppError {
     }
 }
 
-exception ConfigError : AppError {
+exception ConfigError extends AppError {
     line: i32;
     constructor(line: i32, message: string) {
         super(message);          // forward to AppError's constructor
@@ -557,7 +557,7 @@ A constructor declares its error set the same way — `constructor(...) ! E`
 call:
 
 ```axle
-exception ConfigParseException : ParseException {
+exception ConfigParseException extends ParseException {
     line: i32;
     constructor(line: i32, message: string) {
         super(message);              // `message` lives on `Exception`, the root

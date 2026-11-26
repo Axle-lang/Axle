@@ -13,7 +13,7 @@
 
 use std::sys::process::argc;
 
-exception Stop : RuntimeException {
+exception Stop extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

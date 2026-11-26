@@ -181,7 +181,7 @@ int→float, and float widen / narrow.
 
 A **widening** reads the source the way its type is declared: `zext` from
 an unsigned type, `sext` from a signed one. An `enum` operand is read at
-its **backing** width and by that type's signedness, so `enum E : u8 { B =
+its **backing** width and by that type's signedness, so `enum E as u8 { B =
 200 }` gives `E::B as i32 == 200` and a signed repr keeps sign-extending.
 
 A **narrowing** is refused when sema can prove no value of the target's

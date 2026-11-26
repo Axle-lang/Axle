@@ -23,11 +23,10 @@ impl Parser {
         self.expect(Token::Enum)?;
         let name = self.expect_identifier()?;
 
-        // Optional `: <backing?>, <traits…>` supertype clause. A leading
-        // primitive type is the backing tag width (`enum E : i32`); every
-        // other name — and anything after a comma — is a trait
-        // (`enum E : Area`, `enum Flags : i32, Serialize`).
-        let (backing, implements) = self.parse_enum_supertypes()?;
+        // `enum E as i32 : Area, Serialize` — the representation after `as`,
+        // the traits after `:`.
+        let backing = self.parse_enum_backing()?;
+        let implements = self.parse_enum_traits()?;
 
         self.expect(Token::LBrace)?;
         let mut variants = vec![];
@@ -61,30 +60,38 @@ impl Parser {
         }))
     }
 
-    /// Parse the enum `: <backing?>, <traits…>` supertype clause. Returns
-    /// the optional backing type (tag width) and the trait names.
-    ///
-    /// Classification rule: the first supertype is the backing type when it
-    /// is a primitive type token — these can never name a trait, since a
-    /// trait reference is an identifier — and a trait otherwise. Every
-    /// entry after the first comma is a trait. A leading non-integer
-    /// primitive (`enum E : f32`) is still routed to the backing so sema
-    /// reports it as a non-integer backing rather than a missing trait.
-    fn parse_enum_supertypes(&mut self) -> Result<(Option<AxleType>, Vec<String>), ParseError> {
-        if !self.match_token(&Token::Colon) {
-            return Ok((None, vec![]));
+    /// `as <backing>`, the tag's representation, or nothing. `as` says how the
+    /// enum is represented, as `x as i32` says how a value is converted. A
+    /// non-integer backing (`enum E as f32`) is still parsed so sema reports it
+    /// as one.
+    fn parse_enum_backing(&mut self) -> Result<Option<AxleType>, ParseError> {
+        match self.match_token(&Token::As) {
+            true => Ok(Some(self.parse_type()?)),
+            false => Ok(None),
         }
-        let mut backing = None;
+    }
+
+    /// `: <traits…>`, the traits the enum implements, or an empty list. A
+    /// primitive written after `:` is the representation in the place it used
+    /// to take, refused by name with the `as` spelling.
+    fn parse_enum_traits(&mut self) -> Result<Vec<String>, ParseError> {
         let mut implements = vec![];
-        if Self::is_type_token(&self.peek()) {
-            backing = Some(self.parse_type()?);
-        } else {
-            implements.push(self.expect_identifier()?);
+        if !self.match_token(&Token::Colon) {
+            return Ok(implements);
         }
-        while self.match_token(&Token::Comma) {
+        loop {
+            if Self::is_type_token(&self.peek()) {
+                return Err(self.error_hint(
+                    messages::ERR_ENUM_BACKING_AFTER_COLON,
+                    messages::HINT_ENUM_BACKING_AFTER_COLON,
+                ));
+            }
             implements.push(self.expect_identifier()?);
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
         }
-        Ok((backing, implements))
+        Ok(implements)
     }
 
     /// Parse one enum-body member — a method (`fn` shape) or a variant.

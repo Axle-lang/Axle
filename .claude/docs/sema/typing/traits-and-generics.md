@@ -35,7 +35,7 @@ names the pass for each row.
 | Default method | `has_default` field | `reserve_trait_default_grafts` (pass 1), `fill_trait_default_bodies` (pass 3) | via dispatch row slot |
 | `impl Type : Trait { m => body }` | `ImplMethod { trait, receiver, method, function }` rows + `trait_impl_targets` membership | `TraitImplLowering` validates and lowers one body per arm | no specialisation |
 | Trait-typed receiver | `HirCallTarget::TraitMethod` | dispatch row lookup by `(trait, class)` pair | read `__type_id`, index row |
-| `class : Base, Trait` | supertype list → classified | E0033 on 2+ bases; base-chain walk for conformance | no new code |
+| `class C extends Base : Trait` | base from `extends`, traits from `:` | E0033 on a class in the `:` list; base-chain walk for conformance | no new code |
 | `class : Trait<Args>` | `HirTypeDef::Trait::type_params` + `HirProgram::trait_edge_args` row (read through `edge_args_of`) | `lower_class_inheritance` records the row; conformance binds `TypeParam(i)` to `args[i]` before comparing | no new code |
 | `for (x of it)` over an `Iterator<T>` / `Iterable<T>` class | an ordinary `while` over the class's own methods | `loops::for_of_iteration` writes AST, recognition reads the declared methods | no new code |
 | Trait super-trait | trait chain | `trait_chain_reaches` walk for subtyping | unchanged |

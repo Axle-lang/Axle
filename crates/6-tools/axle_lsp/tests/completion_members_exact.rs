@@ -91,7 +91,7 @@ fn test_member_completion_inherits_instance_method_from_base_class() {
                  fn speak(self) : string { return \"...\"; }\n  \
                  static fn create() : Animal { return new Animal(); }\n\
                }\n\
-               class Dog : Animal { bark : bool }\n\
+               class Dog extends Animal { bark : bool }\n\
                fn main() : void {\n  \
                  let d = new Dog();\n  \
                  var q = d.bark;\n\

@@ -5,7 +5,7 @@
 // variant — no `_` arm required. `Level::Hi` is constructed and matched;
 // codegen compares the stored tag (7) against each variant's stamped
 // discriminant and runs the `Hi` arm, so the process exits 7.
-enum Level : i32 {
+enum Level as i32 {
     Lo = 5,
     Mid,
     Hi,

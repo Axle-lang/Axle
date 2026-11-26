@@ -6,7 +6,7 @@ class Base {
     pub t : i32;
     constructor(t : i32) { self.t = t; }
 }
-class Sub : Base {
+class Sub extends Base {
     constructor(t : i32) { super(t); }
 }
 fn main() : i32 {

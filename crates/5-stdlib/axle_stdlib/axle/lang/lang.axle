@@ -5,7 +5,7 @@
  * `runtime/lang` (axle_runtime). This file carries the stdlib-level
  * subclass hierarchy, declared with the `exception` form:
  *
- *   exception ThingError : IOException {
+ *   exception ThingError extends IOException {
  *       path: string,
  *       constructor(message: string, path: string) {
  *          super(message);
@@ -35,31 +35,31 @@
 exception RuntimeException {}
 
 /** An argument fails the precondition of the called operation. */
-exception IllegalArgumentException : RuntimeException {}
+exception IllegalArgumentException extends RuntimeException {}
 
 /** The object is in a state where the requested operation is invalid. */
-exception IllegalStateException : RuntimeException {}
+exception IllegalStateException extends RuntimeException {}
 
 /** A null reference was dereferenced. */
-exception NullPointerException : RuntimeException {}
+exception NullPointerException extends RuntimeException {}
 
 /** An index falls outside the valid range of a sequence. */
-exception IndexOutOfBoundsException : RuntimeException {}
+exception IndexOutOfBoundsException extends RuntimeException {}
 
 /** An arithmetic fault, e.g. integer division by zero. */
-exception ArithmeticException : RuntimeException {}
+exception ArithmeticException extends RuntimeException {}
 
 /** A cast to an incompatible runtime type was attempted. */
-exception ClassCastException : RuntimeException {}
+exception ClassCastException extends RuntimeException {}
 
 /** The requested operation is not implemented for this type. */
-exception UnsupportedOperationException : RuntimeException {}
+exception UnsupportedOperationException extends RuntimeException {}
 
 /** An iteration or lookup found no element to return. */
-exception NoSuchElementException : RuntimeException {}
+exception NoSuchElementException extends RuntimeException {}
 
 /** A collection was mutated while being iterated. */
-exception ConcurrentModificationException : RuntimeException {}
+exception ConcurrentModificationException extends RuntimeException {}
 
 // ─── Recoverable failures ─────────────────────────────────────
 //
@@ -74,19 +74,19 @@ exception ConcurrentModificationException : RuntimeException {}
 exception IOException {}
 
 /** The requested file or directory does not exist. */
-exception FileNotFoundException : IOException {}
+exception FileNotFoundException extends IOException {}
 
 /** End of stream reached before the expected data. */
-exception EOFException : IOException {}
+exception EOFException extends IOException {}
 
 /** A socket-level networking failure. */
-exception SocketException : IOException {}
+exception SocketException extends IOException {}
 
 /** Establishing a connection to the remote endpoint failed. */
-exception ConnectException : IOException {}
+exception ConnectException extends IOException {}
 
 /** An HTTP request or response was rejected at the protocol level. */
-exception HttpException : IOException {}
+exception HttpException extends IOException {}
 
 /** A blocking wait was interrupted before it could complete. */
 exception InterruptedException {}

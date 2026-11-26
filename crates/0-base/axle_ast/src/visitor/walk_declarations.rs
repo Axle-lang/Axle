@@ -75,7 +75,7 @@ fn walk_class_members(visitor: &mut dyn AstVisitor, members: &[ClassMember]) {
 pub fn walk_exception(visitor: &mut dyn AstVisitor, exception: &ExceptionDecl) {
     visitor.visit_exception(exception);
     // The header's type references, for the same reason a class's are walked:
-    // `exception E : Base, Trait` names real types, and a pass collecting every
+    // `exception E extends Base : Trait` names real types, and a pass collecting every
     // mention (LSP hover, a bound walk) must see them — the trait entries
     // included, since the refusal that meets them needs their spans.
     if let Some(base) = &exception.base {
@@ -174,7 +174,7 @@ pub fn walk_type_pattern(visitor: &mut dyn AstVisitor, pattern: &TypePattern) {
 
 pub fn walk_enum(visitor: &mut dyn AstVisitor, enum_decl: &EnumDecl) {
     visitor.visit_enum(enum_decl);
-    // `enum E : i32` — the backing integer type is a real type reference
+    // `enum E as i32` — the backing integer type is a real type reference
     // controlling the tag width; a walk that skipped it never sees it.
     if let Some(backing) = &enum_decl.backing {
         walk_type(visitor, backing);
@@ -677,7 +677,7 @@ mod tests {
     }
 
     /// The exception header carries real type references, exactly as a class's
-    /// does: `exception Boom : Base, Loggable`. This proves the walk descends
+    /// does: `exception Boom extends Base : Loggable`. This proves the walk descends
     /// into `base` then each entry of `traits`, in order, before the members —
     /// deleting either descent in `walk_exception` turns this red.
     #[test]
@@ -1022,7 +1022,7 @@ mod tests {
         );
     }
 
-    /// `enum Color : i32 { Red = 5, Green }` carries a backing type and an
+    /// `enum Color as i32 { Red = 5, Green }` carries a backing type and an
     /// explicit discriminant initializer. This proves the walk descends into
     /// `backing` then each present `variant.discriminant` — deleting either
     /// descent in `walk_enum` turns this red. A variant with no discriminant

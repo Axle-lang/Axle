@@ -9,7 +9,7 @@ class Bird {
     pub wings : i32;
 }
 
-class Eagle : Bird {
+class Eagle extends Bird {
     pub talons : i32;
 }
 

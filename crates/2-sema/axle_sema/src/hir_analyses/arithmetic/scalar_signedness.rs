@@ -18,7 +18,7 @@
 //! An `enum` operand is the one source whose type does not answer on its
 //! own: `E::B as i32` reads a tag stored at the enum's **backing** width,
 //! and `HirType::User(id)` says nothing about that width's signedness.
-//! The declaration does — `enum E : u8` is checked against `0..=255` at
+//! The declaration does — `enum E as u8` is checked against `0..=255` at
 //! every variant — so the backing type's signedness is collected from the
 //! type table here and stamped on the cast. Without it the widening reads
 //! every tag as signed, and `E::B = 200` on a `u8` enum arrives as `-56`.

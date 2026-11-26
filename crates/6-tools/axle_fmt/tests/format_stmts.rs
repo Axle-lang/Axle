@@ -92,9 +92,10 @@ fn test_throw_statement_keeps_one_space_before_expression() {
 
 #[test]
 fn test_super_call_forwards_constructor_args() {
-    let out =
-        fmt("class Base { constructor() {} }\nclass Derived : Base { constructor(){super();} }\n");
-    let expected = "class Base {\n    constructor() {}\n}\nclass Derived : Base {\n    constructor() {\n        super();\n    }\n}\n";
+    let out = fmt(
+        "class Base { constructor() {} }\nclass Derived extends Base { constructor(){super();} }\n",
+    );
+    let expected = "class Base {\n    constructor() {}\n}\nclass Derived extends Base {\n    constructor() {\n        super();\n    }\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out);
 }

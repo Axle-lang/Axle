@@ -844,7 +844,7 @@ fn main() : i32 {
     /// straight line of leaf stores the splice accepts, and `Leaf`'s raises.
     /// `BUILD_BODY` is the one thing a case varies.
     const RAISING_PAIR_TEMPLATE: &str = "
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 class Leaf {

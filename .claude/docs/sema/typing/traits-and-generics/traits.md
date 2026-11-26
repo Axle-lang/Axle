@@ -261,14 +261,16 @@ owned-trait representation (the box owning and freeing its field exactly once).
 
 ## The `:` supertype clause
 
-`class Foo : Base, Trait1, Trait2 { … }` is the sole supertype form.
-The parser stores the supertype list and leaves `base_class = None` as the
-marker; sema (`type_def/class_inherit.rs` `lower_class_inheritance`) classifies each
-resolved supertype as **base class** vs **trait** using the
-`class_type_ids` set stamped in pass 1 (`preregister_ids`), read through
-`ClassEdges::resolve` — *not* the `HirTypeDef`, which may still be the pre-pass
-`Struct` placeholder at that point. More than one base class is **E0033**. The `:` clause is the
-only supertype syntax; there is no separate base-class or trait keyword.
+`class Foo extends Base : Trait1, Trait2 { … }`: the parser stores the
+`extends` type in `base_class` and the `:` list in `traits` (an exception
+likewise, defaulting its base to `Exception`). Sema
+(`type_def/class_inherit.rs` `lower_class_inheritance`) resolves the base and
+checks that every `:` entry is a trait, using the `class_type_ids` set stamped
+in pass 1 (`preregister_ids`), read through `ClassEdges::resolve` — *not* the
+`HirTypeDef`, which may still be the pre-pass `Struct` placeholder at that
+point. A class in the `:` list is **E0033**, whose hint gives the `extends`
+spelling. `extends` is contextual: a word only after a class or exception
+name.
 
 A trait may itself name **super-traits** (`trait Reader : Closeable`), and
 the subtyping relation honours them: a value statically typed as a sub-trait

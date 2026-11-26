@@ -15,7 +15,7 @@ class Greeter {
     }
 }
 
-class Bot : Greeter {
+class Bot extends Greeter {
     pub(file) value : i32;
 
     constructor(v : i32) {

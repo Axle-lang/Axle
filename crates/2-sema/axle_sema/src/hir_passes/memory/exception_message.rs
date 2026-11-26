@@ -381,12 +381,12 @@ fn main() : i32 { return 0; }
         self.message = m;
     }
 }
-exception Middle : Base {
+exception Middle extends Base {
     constructor(m : string) {
         super(m);
     }
 }
-exception Leaf : Middle {
+exception Leaf extends Middle {
     constructor(prefix : string, m : string) {
         super(m);
     }

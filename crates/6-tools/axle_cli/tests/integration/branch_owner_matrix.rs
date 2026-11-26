@@ -158,7 +158,7 @@ fn test_ternary_is_released_when_an_exception_unwinds() {
         "branch_ternary_unwinds",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : void ! Boom {
     let c = true;
     let n : Node = c ? new Node(1, log) : new Node(2, log);

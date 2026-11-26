@@ -8,7 +8,7 @@
 // path taken, so a poll that disappeared here would mean the elision is
 // reading the concrete receiver rather than the vtable rows.
 
-exception Negative : ParseException {
+exception Negative extends ParseException {
     constructor(message : string) {
         super(message);
     }

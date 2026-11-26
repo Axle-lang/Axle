@@ -14,7 +14,7 @@ class Base {
     constructor() {}
 }
 
-class Derived : Base {
+class Derived extends Base {
     pub(file) extra : i32 = 20;
 
     constructor() {

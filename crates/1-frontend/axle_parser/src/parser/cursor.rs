@@ -256,9 +256,9 @@ impl Parser {
 
     /// Check if current token can start a variable declaration.
     ///
-    /// `let`, `var` and `const` are the three that *do*; the rest — a type token before
-    /// an identifier, an identifier before an
-    /// identifier or a `<` — are the retired spellings, recognised here so the
+    /// `let`, `var` and `const` are the three that *do*; the rest — a type
+    /// token before an identifier, an identifier before an identifier or a
+    /// `<` — are the retired spellings, recognised here so the
     /// declaration parser can refuse each by name. Leaving them out would send
     /// them to the expression path, where `x : i32 = 0;` fails on the colon and
     /// the diagnostic names a token the author never wrote by mistake.
@@ -295,7 +295,7 @@ impl Parser {
     /// nothing but that sentence keeps the two together — a type missing here
     /// still *parses* wherever a type is expected outright, and is invisible
     /// at every site that decides by lookahead whether a type is coming. An
-    /// enum's backing type is one of those: `enum Flag : u8` reported
+    /// enum's backing type is one of those: `enum Flag as u8` reported
     /// "expected an identifier, found `u8`".
     /// `test_is_type_token_covers_every_primitive_spelling` holds it.
     pub fn is_type_token(t: &Token) -> bool {
@@ -339,7 +339,7 @@ mod tests {
     /// list still parses wherever a type is *expected*, and disappears at
     /// every site that decides by lookahead whether a type is coming. A width
     /// known to `parse_base_type` and not to this list gives
-    /// `enum Flag : u8` the diagnostic "expected an identifier, found `u8`"
+    /// `enum Flag as u8` the diagnostic "expected an identifier, found `u8`"
     /// while `let x : u8` parses.
     #[test]
     fn test_is_type_token_covers_every_primitive_spelling() {

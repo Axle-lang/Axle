@@ -30,7 +30,7 @@ class Origin {
 
 /// Derived, so E0740 does not reach it — `r` is whatever `zero_init` left,
 /// which is null unless something assigns one.
-class Holder : Origin {
+class Holder extends Origin {
     pub(file) r   : Shared<Leaf>;
     pub(file) tag : i64;
 

@@ -57,7 +57,7 @@ Two knobs override that:
   already taken — each of these is **E0001**.
 
 ```axle
-enum Level : i8 {
+enum Level as i8 {
     Lo = 5,       // 5
     Mid,          // 6  (auto-incremented)
     Hi = 10,      // 10 (explicit again)
@@ -69,7 +69,7 @@ type (or any wider integer). The widening reads the tag the way the
 backing type is declared, so an unsigned repr keeps its value:
 
 ```axle
-enum Flags : u8 {
+enum Flags as u8 {
     All = 200,
 }
 
@@ -79,7 +79,7 @@ fn main() : i32 {
 ```
 
 ```axle
-enum Level : i8 {
+enum Level as i8 {
     Lo = 5,
     Mid,
     Hi = 10,
@@ -373,7 +373,7 @@ fn main() : i32 {
 ```
 
 With a backing type as well, the trait follows it after a comma:
-`enum Level : i8, Area { … }`.
+`enum Level as i8 : Area { … }`.
 
 Because the enum is a value type with no RTTI header of its own, flowing into
 a trait slot boxes it into a tagged carrier whose type tag drives the
@@ -436,7 +436,7 @@ forgotten case before the program runs.
 | Payload accessed by name | Not supported | A payload is positional; bind it in `match` (`Shape::Rect(w, h)`) |
 | Adding a variant from another file or module | Not possible | The variant set is closed where the enum is declared |
 | Duplicate discriminant, or a discriminant outside the backing type | Refused (**E0001**) | Give each variant a distinct value that fits the backing type |
-| Non-integer backing type (`enum E : f64`) | Refused (**E0001**) | Use an integer type (`i8`–`i64`, `u8`–`u64`) |
+| Non-integer backing type (`enum E as f64`) | Refused (**E0001**) | Use an integer type (`i8`–`i64`, `u8`–`u64`) |
 
 ## See also
 

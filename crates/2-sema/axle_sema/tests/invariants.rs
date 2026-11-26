@@ -655,7 +655,7 @@ fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() 
 fn base_edges_never_cross_the_class_exception_circuits() {
     let hir = analyze_hir(
         r#"
-        exception AppFailure : IOException {
+        exception AppFailure extends IOException {
             constructor(message : string) {
                 super(message);
             }

@@ -489,7 +489,7 @@ the constructor the call reaches.
 | E0001 | A user `class` subclasses `Exception`, directly or transitively | `` `class {name}` cannot extend `Exception` (or one of its subclasses) — declare it with `exception {name} { … }` instead `` | `error::msg::exception` (`class_extends_exception_forbidden`) | `classes/class_extends_exception_forbidden.axle` |
 | E0001 | An `exception` whose first field is not a `string` (it declares `message` after another field) | `` `exception {name}` starts with a `{found}` field, but an exception's first field is its `message : string` `` | `error::msg::exception` (`exception_message_slot`) | `exceptions/exception_message_declared_after_another_field.axle` |
 | E0032 | An inheritance cycle: a class's base chain reaches itself | `class `{name}` is part of an inheritance cycle — following its base chain reaches `{name}` again` | `inheritance_check.rs` | `classes/inheritance_cycle_with_new_terminates.axle` |
-| E0033 | More than one base class in a `:` supertype list | `class `{name}` lists more than one base class in its `:` supertype list` | `inheritance_check.rs` (via the `name → DeclarationKind` registry) | `oop/multiple_base_classes.axle` |
+| E0033 | A class named in a `:` list, which holds the traits a type implements; a base class is written `extends` | `` `{base}` is a class, and the `:` list of `{name}` names the traits it implements `` | `hir_builder/type_def/class_inherit.rs` (`lower_class_inheritance`) | `oop/class_in_the_implemented_list.axle` |
 | E0040 | `super(...)` in a class that declares no base class | `` `super(...)` in `{class}`, which declares no base class `` | `hir_builder/stmt/super_call.rs` | `classes/super_in_class_without_base.axle` |
 | E0041 | `super(...)` where no class from the base up the chain declares a constructor | `` `super(...)` calls a constructor of `{base}`, and no class from there up the base chain declares one `` | `hir_builder/stmt/super_call.rs` | `classes/super_base_declares_no_constructor.axle` |
 | E0777 | A derived constructor may complete without reaching any `super(...)`, and the nearest ancestor with constructors has no zero-argument entry | `` `{class}` may complete construction without ever calling a `{base}` constructor `` | `hir_checks/ctor_field_init/` (the E0740 dataflow) | `classes/derived_constructor_without_a_super_call.axle` |
@@ -504,7 +504,7 @@ that merely descend into it, so the error count is the cycle size.
 
 ```axle
 class A : B { }
-class B : A { }     // E0032: A -> B -> A
+class B extends A { }     // E0032: A -> B -> A
 ```
 
 E0040 and E0041 describe a single supertype and a missing constructor:

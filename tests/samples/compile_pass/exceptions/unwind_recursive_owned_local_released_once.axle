@@ -22,7 +22,7 @@ class Node {
     drop() { self.log.n = self.log.n + 1; }
 }
 
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

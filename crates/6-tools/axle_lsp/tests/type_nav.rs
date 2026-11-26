@@ -46,7 +46,7 @@ fn main() : void { var p = new Point(); p.get(); }
 fn implementation_finds_subtype() {
     let src = "\
 class Greeter { fn handle(self) : i32 { return 7; } }
-class Bot : Greeter { value : i32, constructor(v : i32) { self.value = v; } }
+class Bot extends Greeter { value : i32, constructor(v : i32) { self.value = v; } }
 fn use_g(g : Greeter) : void { g.handle(); }
 ";
     let doc = doc_with(src);

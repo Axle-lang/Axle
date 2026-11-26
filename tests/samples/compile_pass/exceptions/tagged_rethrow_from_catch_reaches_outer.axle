@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 0
 // A handler that throws leaves past its own clause and is caught one frame up.
-exception First : RuntimeException {
+exception First extends RuntimeException {
     constructor(m : string) { super(m); }
 }
-exception Second : RuntimeException {
+exception Second extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

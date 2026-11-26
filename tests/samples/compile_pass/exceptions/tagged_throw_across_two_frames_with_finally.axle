@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A failure leaves two fallible frames in a row, each with a `finally`, and is
 // caught by the third. exit 1..4 name the check that failed.
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

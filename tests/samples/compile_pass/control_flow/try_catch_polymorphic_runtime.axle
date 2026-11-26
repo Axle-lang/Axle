@@ -5,7 +5,7 @@
 
 exception AppError {}
 
-exception BadInput : AppError {}
+exception BadInput extends AppError {}
 
 fn mayThrow() : i32 ! BadInput {
     throw BadInput("BadInput");

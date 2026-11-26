@@ -3,30 +3,30 @@
 // a larger integer must read it the way that width is declared: `zext` for a
 // `u8` / `u16` / `u32` repr, `sext` for a signed one.
 //
-// The declaration is what says which: `enum E : u8 { B = 200 }` is checked
+// The declaration is what says which: `enum E as u8 { B = 200 }` is checked
 // against `0..=255` at the variant, and 200 is accepted there. Reading the
 // same tag back as signed hands `E::B as i32` the value -56 — a value the
 // program never wrote, from a cast that names no conversion.
 //
 // The signed reprs are the control: they must keep sign-extending, so a
 // compiler that zero-extended everything fails here rather than passing.
-pub enum U8Repr : u8 {
+pub enum U8Repr as u8 {
     B = 200,
 }
 
-pub enum U16Repr : u16 {
+pub enum U16Repr as u16 {
     B = 40000,
 }
 
-pub enum U32Repr : u32 {
+pub enum U32Repr as u32 {
     B = 3000000000,
 }
 
-pub enum I8Repr : i8 {
+pub enum I8Repr as i8 {
     B = -100,
 }
 
-pub enum I16Repr : i16 {
+pub enum I16Repr as i16 {
     B = -300,
 }
 

@@ -45,7 +45,7 @@ class Sum : Kern {
     }
 }
 
-class Der : Base {
+class Der extends Base {
     constructor() {
         super();
     }

@@ -17,7 +17,7 @@ mod struct_decl;
 mod trait_decl;
 mod type_alias;
 
-use axle_ast::{DeclarationKind, Mutability, Span, Visibility};
+use axle_ast::{AxleType, DeclarationKind, Mutability, Span, Visibility};
 
 use axle_lexer::Token;
 
@@ -25,6 +25,10 @@ use crate::declarations::functions::FnModifiers;
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
+
+/// The contextual word that names a class's or an exception's base class. It
+/// is a word only right after the declared name, so it is not a keyword.
+const EXTENDS: &str = "extends";
 
 /// What a member-shaped probe found.
 ///
@@ -168,22 +172,28 @@ impl Parser {
         Ok(list)
     }
 
-    /// Parse a class's supertype clause: `: Base, TraitA, TraitB` — a
-    /// unified list. The parser cannot tell a base class from a trait (both
-    /// are type names), so it returns `(None, list)` and sema classifies
-    /// each entry (a registered class id becomes the base, the rest traits).
-    /// With no `:` clause the list is empty.
-    pub(crate) fn parse_supertypes(
-        &mut self,
-    ) -> Result<(Option<axle_ast::AxleType>, Vec<axle_ast::AxleType>), ParseError> {
-        if self.match_token(&Token::Colon) {
-            let mut list = vec![self.parse_type()?];
-            while self.match_token(&Token::Comma) {
-                list.push(self.parse_type()?);
+    /// `extends Base`, or nothing. `extends` is a word only here, right after
+    /// a class or exception name, so a variable named `extends` stays legal.
+    pub(crate) fn parse_extends(&mut self) -> Result<Option<AxleType>, ParseError> {
+        match self.peek() {
+            Token::Identifier(word) if word == EXTENDS => {
+                self.advance();
+                Ok(Some(self.parse_type()?))
             }
-            Ok((None, list))
-        } else {
-            Ok((None, vec![]))
+            _ => Ok(None),
         }
+    }
+
+    /// `: TraitA, TraitB`, or an empty list: `:` means "implements" on every
+    /// declaration.
+    pub(crate) fn parse_implemented_traits(&mut self) -> Result<Vec<AxleType>, ParseError> {
+        let mut traits = vec![];
+        if self.match_token(&Token::Colon) {
+            traits.push(self.parse_type()?);
+            while self.match_token(&Token::Comma) {
+                traits.push(self.parse_type()?);
+            }
+        }
+        Ok(traits)
     }
 }

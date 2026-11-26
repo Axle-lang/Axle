@@ -26,7 +26,7 @@
  * layer compares against, so an enum value crosses to the shim as its
  * raw discriminant with no ABI change.
  */
-enum LogLevel : i32 {
+enum LogLevel as i32 {
     TRACE = 0,
     DEBUG = 10,
     INFO = 20,

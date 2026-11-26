@@ -73,7 +73,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
                 downcast::expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
                 downcast::expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
                 // For an enum operand the stamp is its **backing** type's rule
-                // (`enum E : u8` widens with `zext`, `enum E : i8` with `sext`);
+                // (`enum E as u8` widens with `zext`, `enum E as i8` with `sext`);
                 // `User(id)`'s own default would sign-extend `E::B = 200`.
                 signedness,
             )

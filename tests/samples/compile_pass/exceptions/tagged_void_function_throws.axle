@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // A function answering nothing but a failure: the tag is the whole return.
-exception Stop : RuntimeException {
+exception Stop extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

@@ -18,8 +18,8 @@ your head:
 | a class (`Point`, `Circle`) | **statically**, at compile time, on the declared type |
 | a `trait` or `dyn Trait` | **dynamically**, at run time, from the instance's concrete type |
 
-The canonical class header is `class Foo : Base, Trait`: one base class and any
-number of traits in a single `:` list. That list is the only supertype syntax.
+The class header is `class Foo extends Base : Trait`: `extends` names the one
+base class, `:` lists the traits the class implements.
 Generics are monomorphised, so each instantiation is compiled for its own
 element types, though you write them like ordinary generic types.
 
@@ -77,7 +77,7 @@ class Shape {
     }
 }
 
-class Circle : Shape {
+class Circle extends Shape {
     radius : f64;
 
     constructor(radius : f64) {
@@ -90,7 +90,7 @@ class Circle : Shape {
     }
 }
 
-class Square : Shape {
+class Square extends Shape {
     side : f64;
 
     constructor(side : f64) {
@@ -144,14 +144,14 @@ class A {
         self.x = x;
     }
 }
-class B : A {
+class B extends A {
     pub y : i32;
     constructor(x : i32, y : i32) {
         super(x);
         self.y = y;
     }
 }
-class C : B {
+class C extends B {
     pub z : i32;
     constructor(x : i32, y : i32, z : i32) {
         super(x, y);
@@ -238,11 +238,12 @@ fn main() : i32 {
   exception that can escape a trait-typed call must be handled, or declared in
   the caller's `!` set, exactly like a direct call. Otherwise it is **E0005**.
 
-### Unified class header: `class Foo : Base, Trait`
+### Class header: `class Foo extends Base : Trait`
 
-The `:` form lists the base class and the traits together, separated by commas,
-after a single `:`. Sema classifies each entry from its declaration. A class has
-at most one base class; a second one is **E0033**.
+`extends` names the base class — there is one at most — and `:` lists the
+traits the class implements, separated by commas. `:` means "implements" on
+every declaration, so a class named in that list is **E0033**, whose message
+gives the `extends` spelling.
 
 ```axle
 class Shape {
@@ -264,7 +265,7 @@ trait Serialisable {
 }
 
 // Shape is the base class; Renderable and Serialisable are traits.
-class Sprite : Shape, Renderable, Serialisable {
+class Sprite extends Shape : Renderable, Serialisable {
     x : i32;
     y : i32;
 
@@ -522,7 +523,7 @@ class Base {
     }
 }
 
-class Derived : Base {
+class Derived extends Base {
     extra : string;
     constructor(id : i32, extra : string) {
         super(id);                              // MUST be first
@@ -600,7 +601,7 @@ class Animal {
     }
 }
 
-class Dog : Animal {
+class Dog extends Animal {
     pub barks : i32;
     constructor(barks : i32) {
         super(4);
@@ -835,7 +836,7 @@ class Block {
     }
 }
 
-class Dirt : Block {
+class Dirt extends Block {
     depth : i32;
     constructor(depth : i32) {
         self.depth = depth;
@@ -938,7 +939,7 @@ zero.
 ### Forgetting `super(…)` in a derived constructor
 
 ```axle
-class Derived : Base {
+class Derived extends Base {
     extra : string;
     constructor(extra : string) {
         self.extra = extra;        // E0777: the base constructor never runs

@@ -159,7 +159,7 @@ fn test_acquire_copies_once_across_a_super_chain() {
         self.message = m;
     }
 }
-exception Derived : Base {
+exception Derived extends Base {
     constructor(m : string) {
         super(m);
     }

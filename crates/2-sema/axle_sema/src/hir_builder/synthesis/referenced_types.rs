@@ -116,7 +116,7 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                     collect_member_types(memb, decl.span, &push_type, &mut to_resolve);
                 }
             }
-            // The base carries the whole hierarchy here: `exception E : Base`
+            // The base carries the whole hierarchy here: `exception E extends Base`
             // names a stdlib exception this window must materialise before any
             // user id is reserved, exactly as a class base does. The trait
             // entries are pushed too — they are refused later, and the refusal

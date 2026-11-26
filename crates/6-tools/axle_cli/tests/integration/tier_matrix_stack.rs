@@ -318,7 +318,7 @@ fn scenario(log : Shared<Log>) : void {
 fn test_stack_objects_drop_in_reverse_order_when_a_throw_unwinds() {
     const EXPECTED_LOG: i32 = 21;
     const SCENARIO: &str = r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 
 @inline(never)
 fn risky(log : Shared<Log>) : void ! Boom {

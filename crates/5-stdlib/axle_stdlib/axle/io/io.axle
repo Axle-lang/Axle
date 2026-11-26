@@ -81,7 +81,7 @@ fn clampedTo(len : i64, capacity : i64) : i64 {
  * content (`"wb"`); `APPEND` keeps it and writes past the end (`"ab"`).
  * Backed by `i32` for a stable ABI.
  */
-enum FileOpenMode : i32 {
+enum FileOpenMode as i32 {
     READ = 0,
     WRITE = 1,
     APPEND = 2,

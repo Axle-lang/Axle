@@ -34,7 +34,7 @@ class Base {
     }
 }
 
-class Derived : Base {
+class Derived extends Base {
     tag : i32;
 
     constructor(id : i32) ! Exception {

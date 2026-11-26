@@ -17,7 +17,7 @@ fn uri() -> Url {
     Url::parse("file:///tmp/scratch.axle").unwrap()
 }
 
-const SRC: &str = "class Animal { name : i32 }\nclass Dog : Animal { age : i32 }\nfn main() : i32 { return 0; }\n";
+const SRC: &str = "class Animal { name : i32 }\nclass Dog extends Animal { age : i32 }\nfn main() : i32 { return 0; }\n";
 
 #[test]
 fn test_subtypes_lists_derived_class() {

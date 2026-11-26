@@ -116,7 +116,7 @@ fat-pointer string is not viable). Two production sites:
 An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`):
 
 - **Payload-free** (every variant nullary) → `{ iN }`, where `iN` is the
-  backing integer width (`enum E : i8`, default `i32`).
+  backing integer width (`enum E as i8`, default `i32`).
 - **Payload-bearing** → `{ iN tag, [K x iA] storage }`, an inline **tagged
   union**: `storage` is sized to the largest variant's payload and aligned
   to its alignment. The element is the widest integer the alignment admits

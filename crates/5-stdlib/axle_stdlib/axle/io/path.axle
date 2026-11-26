@@ -262,7 +262,7 @@ fn __pathWriteAll(out : FileOutputStream, content : string) : void ! IOException
  * `pathKind` shim's return convention: `MISSING = 0`, `FILE = 1`,
  * `DIRECTORY = 2`.
  */
-enum PathKind : i32 {
+enum PathKind as i32 {
     MISSING = 0,
     FILE = 1,
     DIRECTORY = 2,

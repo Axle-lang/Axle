@@ -455,7 +455,7 @@ fn test_own_move_into_a_callee_that_raises_then_caught() {
         "own_move_into_a_callee_that_raises_then_caught",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
@@ -473,7 +473,7 @@ fn test_own_move_skipped_before_a_try_releases_at_exit() {
         "own_move_skipped_before_a_try_releases_at_exit",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
@@ -757,7 +757,7 @@ fn test_exception_after_a_local_is_built() {
         "exception_after_a_local_is_built",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : void ! Boom {
     let a : Node = new Node(1, log);
     throw Boom("x");
@@ -775,7 +775,7 @@ fn test_exception_between_two_locals() {
         "exception_between_two_locals",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn fail(n : i32) : i32 ! Boom { if (n > 0) { throw Boom("x"); } return n; }
 fn risky(log : Shared<Log>) : void ! Boom {
     let a : Node = new Node(1, log);
@@ -1233,7 +1233,7 @@ fn test_caught_exception_in_a_loop_with_scratch_array_and_object() {
         "caught_exception_in_a_loop_with_scratch_array_and_object",
         12,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn check(k : i64) : i64 ! Boom { if (k % 2 == 0) { throw Boom("x"); } return k; }
 fn scenario(log : Shared<Log>) : void {
     for (i of 0..12) {

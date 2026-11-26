@@ -13,7 +13,7 @@
 // `message`, took a class layout with its tag in the leading slot, and
 // was neither throwable nor catchable — with no diagnostic anywhere.
 
-class Smuggler : IOException {
+class Smuggler extends IOException {
     code : i32;
 }
 

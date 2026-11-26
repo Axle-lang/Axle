@@ -6,7 +6,7 @@
 // type boundary: if they drift, the throw either fails coverage (sema E0005)
 // or escapes the parent catch at runtime (exit 2).
 
-exception MyIO : IOException {
+exception MyIO extends IOException {
     constructor(message : string) {
         super(message);
     }

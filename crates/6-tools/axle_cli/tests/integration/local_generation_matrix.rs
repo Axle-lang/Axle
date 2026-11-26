@@ -233,7 +233,7 @@ fn main() : i32 { return run(); }
 #[test]
 fn test_buffer_replaced_in_a_function_that_may_throw_balances() {
     let source =
-        "exception Oops : ParseException { constructor(message : string) { super(message); } }
+        "exception Oops extends ParseException { constructor(message : string) { super(message); } }
 fn grow(total : i32) : i32 ! Oops {
     var buf : i8[] = new i8[64];
     buf[0] = 7;

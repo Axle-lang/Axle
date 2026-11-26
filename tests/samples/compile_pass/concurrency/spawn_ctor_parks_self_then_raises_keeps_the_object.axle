@@ -13,7 +13,7 @@
 // exit codes: 1 — the spawned construction did not raise
 //             2 — the registry lost the parked object
 //             3 — the parked object was overwritten after the raise
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

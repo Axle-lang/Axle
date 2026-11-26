@@ -618,7 +618,7 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 | A class as an impl-block target | Refused (**E0784**) | Declare `: Trait` on the class |
 | Structural conformance that relies on a trait default, without declaring the trait | Refused (**E0606**) | Declare the trait in the class header (`: Trait`) |
 | Trait with no implementor used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add an implementer, or drop the trait-typed slot |
-| `exception` declaration that names a trait after its base (`exception E : Base, Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
+| `exception` declaration that names a trait after its base (`exception E extends Base : Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
 | Stdlib handle class (a class whose instances are native registry handles) implementing a trait | Refused (**E0610**) | Wrap the handle in a plain class of your own |
 | Trait-typed field whose trait has a class implementer | Refused (**E0709**) | Store the concrete class type in the field instead of the trait |
 | `when T : Bound` method called on an instantiation that does not satisfy the bound | Absent, call refused (**E0015**) | Check the bound, or instantiate with a satisfying type |
@@ -628,7 +628,7 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 
 ## See also
 
-- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, impl blocks, `dyn Trait`, `class : Base, Trait`
+- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, impl blocks, `dyn Trait`, `class Foo extends Base : Trait`
 - [Enums](./enums.md) — value-type variants, payloads, methods, and trait implementation
 - [Pattern matching](./pattern-matching.md) — the value `match` that `match type T` mirrors
 - [Collections recipe](../recipes/collections.md) — using generic stdlib containers

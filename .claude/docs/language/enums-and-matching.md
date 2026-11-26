@@ -7,7 +7,7 @@ Payload-bearing enums as inline tagged unions, and the `match` forms that destru
 ## Enums
 
 ```axle
-enum Color : i32 {
+enum Color as i32 {
     Red,
     Green = 5,
     Blue,
@@ -192,7 +192,7 @@ a binding inside an or-pattern branch) are listed under the limits below.
 | `null` arm on a non-nullable scrutinee | dead arm | E0001 (`null_pattern_on_non_nullable`) | none; unit test `null_pattern_on_non_nullable_errors` in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` |
 | range `'a'..9` | mixed `char` and numeric bounds | E0001 (`range_pattern_bound_mismatch`) | `compile_fail/match_range_bounds_mixed.axle` |
 | binding inside an or-pattern | would read an unset slot | E0001 (`or_pattern_binding`) | `compile_fail/enums/or_pattern_nested_binding.axle`, `compile_fail/enums/or_pattern_two_bindings.axle` |
-| `enum E : i8 { X = 200 }` | discriminant does not fit the backing | E0001 (`enum_discriminant_out_of_range`) | none; unit test `test_enum_discriminant_out_of_range_for_backing_reports_e0001` in `crates/2-sema/axle_sema/src/hir_builder/type_def/enum_.rs` |
+| `enum E as i8 { X = 200 }` | discriminant does not fit the backing | E0001 (`enum_discriminant_out_of_range`) | none; unit test `test_enum_discriminant_out_of_range_for_backing_reports_e0001` in `crates/2-sema/axle_sema/src/hir_builder/type_def/enum_.rs` |
 | `Red = 1, Green = 1` | two variants share a tag | E0001 (`duplicate_enum_discriminant`) | `compile_fail/enums/duplicate_discriminant.axle` |
 | payload of a payload-bearing enum | inline union cannot nest | E0001 (`enum_payload_unsupported`) | `compile_fail/enums/payload_carries_payload_enum.axle` |
 

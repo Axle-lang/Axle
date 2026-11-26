@@ -22,7 +22,7 @@ enum PieceKind {
  * colour of the piece that locked there. Stored in the board as its
  * `i32` tag, so the discriminants double as the on-board colour codes.
  */
-enum Color : i32 {
+enum Color as i32 {
     Empty,
     I,
     O,

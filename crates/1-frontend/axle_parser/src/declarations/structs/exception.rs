@@ -26,28 +26,20 @@ impl Parser {
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
 
-        // A `: Base [, Trait…]` clause names the base exception and any trailing
-        // traits; with no clause it derives `exception_name::BASE`. The root is
-        // the one declaration that cannot — a type never derives itself — so it
-        // is base-less (`HirTypeDef::Exception { base: None }`).
-        let (base, traits) = if self.match_token(&Token::Colon) {
-            let base = Some(self.parse_type()?);
-            let mut traits = vec![];
-            while self.match_token(&Token::Comma) {
-                traits.push(self.parse_type()?);
-            }
-            (base, traits)
-        } else if name == exception_name::BASE {
-            (None, vec![])
-        } else {
-            (
-                Some(AxleType::Named {
-                    name: exception_name::BASE.to_string(),
-                    generic_args: vec![],
-                    is_dyn: false,
-                }),
-                vec![],
-            )
+        // `extends Base` names the base exception and `: Trait…` the traits it
+        // implements; with no `extends` it derives `exception_name::BASE`. The
+        // root is the one declaration that cannot — a type never derives
+        // itself — so it is base-less (`HirTypeDef::Exception { base: None }`).
+        let written_base = self.parse_extends()?;
+        let traits = self.parse_implemented_traits()?;
+        let base = match written_base {
+            Some(base) => Some(base),
+            None if name == exception_name::BASE => None,
+            None => Some(AxleType::Named {
+                name: exception_name::BASE.to_string(),
+                generic_args: vec![],
+                is_dyn: false,
+            }),
         };
 
         // `when T : Bound` groups gate on a type parameter; an exception has
@@ -132,7 +124,8 @@ mod tests {
 
     #[test]
     fn test_exception_decl_explicit_base() {
-        let DeclarationKind::Exception(c) = parse_decl("exception BadInput : AppError {}") else {
+        let DeclarationKind::Exception(c) = parse_decl("exception BadInput extends AppError {}")
+        else {
             panic!("expected an exception declaration");
         };
         assert!(
@@ -144,7 +137,7 @@ mod tests {
     #[test]
     fn test_exception_body_constructor_kept() {
         let DeclarationKind::Exception(c) = parse_decl(
-            "exception BadInput : AppError { constructor(message : string) { self.message = message; } }",
+            "exception BadInput extends AppError { constructor(message : string) { self.message = message; } }",
         ) else {
             panic!("expected an exception declaration");
         };
@@ -176,17 +169,17 @@ mod tests {
 
     #[test]
     fn test_exception_missing_body_rejected() {
-        let tokens = tokenize("exception Foo : RuntimeException").expect("lex");
+        let tokens = tokenize("exception Foo extends RuntimeException").expect("lex");
         let mut parser = Parser::new(tokens);
         assert!(
             parser.parse_declaration().is_err(),
-            "the `{{ … }}` body is mandatory — `exception Foo : RuntimeException` lacks it"
+            "the `{{ … }}` body is mandatory — `exception Foo extends RuntimeException` lacks it"
         );
     }
 
     #[test]
     fn test_exception_no_parens_parses_with_base() {
-        let DeclarationKind::Exception(c) = parse_decl("exception Foo : RuntimeException {}")
+        let DeclarationKind::Exception(c) = parse_decl("exception Foo extends RuntimeException {}")
         else {
             panic!("expected an exception declaration");
         };

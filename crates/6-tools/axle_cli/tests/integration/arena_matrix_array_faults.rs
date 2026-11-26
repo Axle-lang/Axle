@@ -90,7 +90,7 @@ fn main() : i32 {
 #[test]
 fn test_arena_array_catch_inside_the_loop_reads_the_live_scratch() {
     const SOURCE: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -141,7 +141,7 @@ fn main() : i32 {
 #[test]
 fn test_arena_array_throwing_callee_is_rewound_and_later_calls_stay_correct() {
     const SOURCE: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

@@ -134,7 +134,7 @@ fn test_an_unmatched_exception_releases_what_the_try_was_entered_with() {
 #[test]
 fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
     let source = "exception Base { }
-         exception Derived : Base { }
+         exception Derived extends Base { }
          
          fn boom() : void ! Derived {
              throw Derived(\"raised\");
@@ -191,7 +191,7 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
 #[test]
 fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
     let source = "exception Base { }
-         exception Derived : Base { }
+         exception Derived extends Base { }
          
          fn boom() : void ! Base {
              throw Base(\"raised\");
