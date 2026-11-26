@@ -28,6 +28,7 @@
 | `§5.11` | Trait / generics surface — residual edges | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§5.12` | Overload resolution — no ambiguity detection | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§859` | Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§866` | D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` | 🟠 | Surface du langage — types, syntaxe, ergonomie |
 | `§73` | Aucune assertion à la compilation | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§21.8` | `T \| null` sur un type valeur **possédant une ressource** | 🟢 | Surface du langage — types, syntaxe, ergonomie |
@@ -142,6 +143,48 @@ l'appel nu `5.v()`.
 **Sévérité** : 🟡.
 **Dépendances** : le passage des blocs `impl` hors du trait (`impl Trait for Type`) rencontre la même
 règle ; §860 pour le nom qualifié dans le message.
+
+### §866 — D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` 🟠
+
+Décidé le 2026-11-26 (fiche `2026-11-23-syntax-review-v0.23.md`, section D2). Rien n'est construit.
+
+```axle
+class Sprite extends Node : Renderable, Closeable { … }
+exception IllegalStateException extends RuntimeException { }
+enum Level as i8 : Area { … }
+let lvl : Level | null = Level::from(raw);
+impl MapKey for i32 { fn hashKey(self) : i64 { return hashMix(self); } }
+fn geo::Shape::v(self) : i32 { … }          // dans une classe à traits homonymes
+```
+
+**Aujourd'hui** : une seule liste `:` mêle classe mère, représentation d'enum et traits (E0033) ; un
+primitif est équipé par `impl Type : Trait { m => expr }` écrit dans le corps du trait ; une borne
+accepte aussi une conformité structurelle ; aucune conversion entier → enum (`raw as Level` refusé) ;
+deux traits homonymes sont refusés à la déclaration (E0785, §859).
+
+**Cible, par lots** :
+1. Parseur : `extends` contextuel après `class` / `exception` ; `enum E as T` ; `impl Trait for X` au
+   niveau du module ; `fn Trait::m(...)` dans un corps de type ; `unsupported "msg"` comme corps.
+2. Sema : la liste `:` ne contient que des traits (une classe y est refusée avec le conseil
+   `extends`) ; `impl … for` avec la règle d'orphelin, traits génériques permis (E0780 tombe) ;
+   `@derive` déclare la conformité qu'il implémente ; `E::from(raw) : E | null` synthétisé pour un
+   enum à représentation ; E0785 déplacé à l'appel nu ambigu, avec `geo::Shape::v(t)` en conseil.
+3. Suppression de la conformité structurelle, **après mesure** de ce qui s'en sert (stdlib,
+   protocole de `for … of`, collections, ludax, smalt) ; E0601 gagne le conseil `: Trait`.
+4. Phase 2 : un trait local pour une classe d'un autre crate (table de dispatch à côté de la vtable),
+   E0784 tombe.
+5. Migration par `axle fix` (§865).
+
+**Où** : `crates/1-frontend/axle_parser/src/declarations/structs/` (`parse_supertypes`,
+`trait_decl.rs`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/bounds.rs`
+(`graft_structural_impl`), `crates/2-sema/axle_sema/src/hir_checks/impl_method_ambiguity.rs`.
+**Docs** : `.claude/docs/language/traits-and-generics.md`, `classes-and-structs.md`,
+`enums-and-matching.md`, le tour.
+**Garde** : un sample par forme (`extends` + traits, `impl … for` d'un primitif et d'un trait
+générique, `E::from` sur une valeur connue et inconnue, homonymes qualifiés) et un refus par règle
+(classe dans la liste `:`, `impl … for` orphelin, appel nu ambigu, borne sans conformité écrite).
+**Taille** : L. **Dépendances** : §859, §860, §865.
 
 ### §77. Pas de surcharge d'opérateurs 🔴
 

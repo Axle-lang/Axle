@@ -54,6 +54,8 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | 🟢 | sema · accès aux champs |
 | `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | 🟢 | sema · codes de diagnostic |
 | `§860` | Un diagnostic ne dit pas de quel crate vient un trait homonyme | 🟢 | sema · rendu des types |
+| `§863` | Un `store` vectoriel dans un paramètre ne compte pas comme une écriture : E0281 fait retirer un `mut` exact | 🟡 | sema · règle `mut` |
+| `§864` | Un struct ou une méthode `pub(file)` déclarés plus bas dans le fichier sont introuvables | 🟢 | sema · ordre des déclarations |
 
 ## Fuites et libérations de mémoire
 
@@ -1512,6 +1514,49 @@ chaque littéral le prend (`LiteralTakeover::taken`), et le disqualifier dès qu
 par `alloc_balanced`.
 
 **Sévérité** : 🟢 (fuite, jamais une double libération).
+
+### §863 — Un `store` vectoriel dans un paramètre ne compte pas comme une écriture : E0281 fait retirer un `mut` exact 🟡
+
+```axle
+fn fill(mut o : f32[]) : void { f32x8.splat(1.0 as f32).store(o, 0); }
+```
+
+**Repro** : `axle check` → E0281 « `mut` parameter 'o' is never mutated ». La forme sans `mut` compile, et
+le paramètre déclaré en lecture écrit alors son tableau. Avec le miroir d'appel, l'appelant écrit
+`fill(o)` sans `mut` : la signature et l'appel disent « lit » pour une fonction qui écrit, et E0283 ne
+garde rien puisqu'il ne voit pas l'écriture non plus. Signalé par ludax (`AXLE_COMPILER_FINDINGS.md`,
+F12).
+
+**Cause** : l'écriture d'un builtin vectoriel (`store`, et les autres builtins qui écrivent leur tableau)
+n'est pas un lvalue ni un argument prêté à un paramètre `mut` : `hir_checks/ownership/mutate.rs`
+(`MutationTracker`) et `receiver_mut.rs` ne la comptent pas.
+**Piste** : le builtin déclare son tableau écrit ; E0281 et E0283 le lisent par la même porte que
+`lent_arguments`. À trancher avec le miroir : l'appel s'écrit-il `v.store(mut o, 0)` ? Traité sur une
+branche à part.
+**Garde** : `fill(mut o)` compile sans E0281 ; un `store` dans un paramètre sans `mut` est E0283.
+**Sévérité** : 🟡 (une signature qui ment, pas un mauvais binaire).
+
+### §864 — Un struct ou une méthode `pub(file)` déclarés plus bas dans le fichier sont introuvables 🟢
+
+```axle
+class Walker {
+    pub fn ray(self) : Ray { return Ray { ox: 1, oy: 2 }; }
+}
+struct Ray { ox : i32; oy : i32; }
+```
+
+**Repro** : `axle check` → E0016 « Field `ox` not found on type `Ray` », pour chaque champ. Déplacer le
+struct au-dessus de la classe corrige. Même dépendance à l'ordre pour `pub(file)` : une classe
+déclarée plus haut ne peut ni appeler une méthode `pub(file)` d'une autre ni lire son champ
+`pub(file)`. Signalé par ludax (F13, `examples/rendering/dusk`).
+
+**Cause** : les champs et la visibilité d'un type sont lus pendant que les corps se lowerent, avant que
+la déclaration plus basse soit enregistrée.
+**Piste** : enregistrer la forme de chaque type (champs, visibilités) avant de lower un corps, comme
+les signatures de fonctions le sont déjà.
+**Garde** : le repro compile ; une classe déclarée plus haut appelle une méthode `pub(file)` d'une
+classe déclarée plus bas.
+**Sévérité** : 🟢 (refus à tort, contournable par l'ordre).
 
 ### §860 — Un diagnostic ne dit pas de quel crate vient un trait homonyme 🟢
 

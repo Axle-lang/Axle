@@ -22,6 +22,7 @@
 | `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | 🟢 | Feuille de route et surface CLI à venir |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit | 🟠 | Tests, fuzzing et CI |
 | `§X8` | `axle test` : trancher §74, et décider d'abord où tournent les tests | 🟠 | Tests, fuzzing et CI |
+| `§865` | Pas d'`axle fix` : une rupture de syntaxe se migre à la main | 🟠 | Feuille de route et surface CLI à venir |
 | `§74` | Pas de `axle test` : un test utilisateur est un exemple à code de sortie | 🟡 | Tests, fuzzing et CI |
 | `§88` | Codegen multiplateforme (MSVC / ELF / Mach-O) : les tests sont minces | 🟡 | Tests, fuzzing et CI |
 | `§194` | Aucun test de bout en bout ne voit le `probe-stack` d'un thunk de `spawn` ou de `join` | 🟡 | Tests, fuzzing et CI |
@@ -407,6 +408,24 @@ pour ce que contient l'image.
 les images, volumes = les caches, /builds = les répertoires de travail) — puis
 appliquer le cron. Rien de tout ça n'est versionné ici — d'où cette entrée plutôt qu'un
 correctif.
+
+### §865 — Pas d'`axle fix` : une rupture de syntaxe se migre à la main 🟠
+
+Chaque rupture récente a été migrée par des scripts jetables qui lisaient les diagnostics : `let mut`
+→ `var`, les marques `mut` / `own` à l'appel (E0798, plus de 500 sites dans les samples, les tests
+Rust et la doc), `copy` (E0799). ludax en a encore 6 145 `let mut`, 4 703 paramètres `mut` dont les
+appels doivent écrire `mut`, et D2 (§866) en ajoute (`extends`, `enum E as T`, `impl … for`).
+
+**Cible** : `axle fix [--check] [chemins]` applique les corrections que le compilateur connaît déjà,
+portées par la charge structurée des diagnostics (`SemanticErrorData`, déjà lue par le LSP) : chaque
+diagnostic migrable déclare son remplacement (texte, étendue) ; `fix` les applique et relance jusqu'au
+point fixe. Les mêmes corrections deviennent des actions rapides de l'éditeur.
+
+**Où** : `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema/src/error/diag.rs`
+(`SemanticErrorData`), `crates/6-tools/axle_lsp` (actions rapides).
+**Garde** : un corpus avant / après par rupture migrable, `fix` idempotent (une seconde passe ne change
+rien).
+**Taille** : M. **Dépendances** : §499 (politique de rupture), §866.
 
 ### §X8 — `axle test` : trancher §74, et décider d'abord où tournent les tests 🟠
 
