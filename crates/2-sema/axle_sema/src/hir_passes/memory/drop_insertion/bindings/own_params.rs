@@ -213,6 +213,10 @@ pub(super) struct EntryBindings {
     pub(super) retargeted: Vec<RetargetedParam>,
     pub(super) read: Vec<RetargetedParam>,
     pub(super) scrutinised: Vec<RetargetedParam>,
+    /// The author's own `var` copies of a parameter, adopted as entry bindings:
+    /// reclaimed as `retargeted` ones are, but no reading of the parameter is
+    /// renamed onto them, because the parameter keeps its own value beside them.
+    pub(super) adopted: Vec<RetargetedParam>,
 }
 
 /// A solely-owned parameter the body writes, and the entry binding that names
@@ -253,6 +257,7 @@ impl Walker<'_> {
             retargeted: Vec::new(),
             read: Vec::new(),
             scrutinised: Vec::new(),
+            adopted: Vec::new(),
         };
         for p in params {
             if p.handed_on {
@@ -360,7 +365,9 @@ impl Walker<'_> {
         }
         .apply(&mut f.body);
         f.body.stmts.splice(0..0, entry.stmts);
-        self.reclaim_retargeted_params(f, &entry.retargeted);
+        let mut reclaimed = entry.retargeted;
+        reclaimed.extend(entry.adopted);
+        self.reclaim_retargeted_params(f, &reclaimed);
     }
 
     /// Hand the entry binding of each written parameter to the reclaim, so every

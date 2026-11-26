@@ -764,21 +764,25 @@ and the `test_own_array_param_*` cases of `own_params`.
 
 ### A written borrowed parameter
 
-A borrowed parameter names storage the caller owns and releases, and writing to
-it rebinds only the name inside the callee. The value it is given is therefore
-this body's, and nobody else will release it:
+A borrowed parameter names storage the caller owns and releases. Source code
+never re-binds a parameter (E0004): a body that evolves one copies it into a
+`var`, and a value stored into that copy is this body's, which nobody else will
+release:
 
 ```axle
 fn f(a : i32[]) : i32 {
-    let mut b = a;
+    var a = a;          // starts on the caller's array
+    var b = a;
     a = new i32[1];     // owned by `f`, released at its exit
     return b[0];        // still the caller's array
 }
 ```
 
-`bindings/caller_owned_params` gives such a parameter an entry binding, as a
-written `own` parameter gets one, but the binding starts on the **caller-owned
-backing** and releases nothing. A store moves it onto a backing of its own
+`bindings/caller_owned_params` treats such a copy as the parameter's entry
+binding: it starts on the **caller-owned backing** and releases nothing. The
+author's `var` is adopted as that binding (`HirBlock::param_copies`); a
+parameter a pass writes in the HIR gets a synthesised one, as a written `own`
+parameter does. A store moves it onto a backing of its own
 (`rebind`, then the ordinary filing door) only when it is
 
 - a statement of the block that declares the binding, so no path reaches the

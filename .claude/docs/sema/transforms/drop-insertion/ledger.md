@@ -459,8 +459,8 @@ scope releases nothing.
 A parameter whose convention is not `own`. Its owner is the caller, who releases it at
 the call site.
 
-A borrowed parameter the body overwrites with a value it owns is named through an entry
-binding that starts on this withheld backing and leaves it at a qualifying store, filed
+A borrowed parameter copied into a `var` the body overwrites with a value it owns (or one
+a pass writes) is named through an entry binding that starts on this withheld backing and leaves it at a qualifying store, filed
 by `bindings/caller_owned_params` (see
 [`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md)).
 

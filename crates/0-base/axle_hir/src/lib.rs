@@ -141,7 +141,7 @@ pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finali
 pub use query::trip_count::const_trip_count;
 pub use query::{
     record_binding_write, value_escapes_block, BindingReads, BindingWrites, FieldSlotWrites,
-    MemoryEffects,
+    MemoryEffects, ParamCopy,
 };
 pub use stamp::{PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
