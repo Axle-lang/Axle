@@ -1441,6 +1441,57 @@ par `alloc_balanced`.
 
 **Sévérité** : 🟢 (fuite, jamais une double libération).
 
+### §858 — Une copie `var` d'un paramètre `own`, réassignée, ne libère pas les valeurs qu'elle remplace 🟢
+
+```axle
+fn churn(own xs : i64[]) : i64 {
+    var cur = xs;
+    cur = new i64[4];
+    cur[0] = 2;
+    cur = new i64[4];
+    cur[0] = 3;
+    return cur[0];
+}
+
+fn main() : i32 {
+    var a : i64[] = new i64[4];
+    a[0] = 1;
+    return churn(a) as i32;
+}
+```
+
+**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire → `allocs=3 frees=1`.
+Le buffer transféré par l'appelant et le premier `new` ne sont jamais libérés. En `-O 2` le compte
+s'équilibre, parce que LLVM supprime les allocations que rien ne lit.
+
+**Cause** : `drop_insertion` ne tient un local pour propriétaire de ses valeurs que si son
+initialiseur est frais (`local_reclaim`, plancher `fresh_init`). `var cur = xs` lit un paramètre :
+`cur` ne possède rien, ses stores ne sont pas récupérés et sa dernière valeur n'est pas libérée en
+sortie. Quand le corps écrivait le paramètre lui-même (`xs = new …`), `bindings/own_params` lui
+donnait une liaison d'entrée propriétaire, récupérée par `eligible_retargeted_params`. Un paramètre
+n'étant plus réassignable (E0004), tout corps qui fait évoluer une valeur `own` passe par une copie,
+et la copie ne prend pas ce chemin. La même forme fuyait déjà avant, écrite `let mut b = xs;`.
+
+Le cas emprunté est couvert : `bindings/caller_owned_params` adopte la copie d'un paramètre emprunté
+(`HirBlock::param_copies`, `EntryBindings::adopted`). Il ne manque que le pendant `own`.
+
+**Pourquoi rien ne l'a vu** : le balayage `alloc_balanced` construit chaque échantillon en `-O 2`
+(`§843`), où la fuite disparaît.
+
+**Piste** : adopter la copie comme la liaison d'entrée du paramètre `own` qu'elle lit, aux mêmes
+conditions que la copie empruntée (corps non `async`, déclaration au bloc de tête, paramètre lu nulle
+part ailleurs, ni remis, ni receveur) : déposer l'origine `Acquired` du paramètre sur elle
+(`originate_transferred_param`), la marquer `adopted_params`, et la passer à
+`eligible_retargeted_params` sans renommer les lectures du paramètre. Une autre voie est le rôle
+`LocalRole::TransferredParam`, qu'`adopt_bound_params` adopte déjà ; il est lié au plan des drapeaux
+de `own_param_binding` et demande d'en vérifier les conditions.
+
+**Garde** : `tests/samples/compile_pass/memory/own_param_reassigned_releases_each_value.axle`
+équilibré en `-O 0`, et le test `param_alias_release::test_drop_insertion_own_parameter_written_by_the_body_releases_each_value`
+(3 libérations attendues, 1 aujourd'hui).
+
+**Sévérité** : 🟢 (fuite, jamais une double libération).
+
 ### §843 — L'environnement d'une fermeture passée directement en argument n'est jamais libéré en `-O 0` 🟢
 
 ```axle

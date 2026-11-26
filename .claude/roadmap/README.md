@@ -492,7 +492,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§853` | Un paramètre de type `void` est accepté | [`bugs.md`](bugs.md) |
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | [`bugs.md`](bugs.md) |
 | `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | [`bugs.md`](bugs.md) |
-| `§856` | `tour.md` dit qu'un paramètre de classe ou de tableau écrit chez l'appelant sans `mut` | [`docs.md`](docs.md) |
+| `§858` | Une copie `var` d'un paramètre `own`, réassignée, ne libère pas les valeurs qu'elle remplace | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 
