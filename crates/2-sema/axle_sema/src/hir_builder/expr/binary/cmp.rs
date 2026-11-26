@@ -11,8 +11,9 @@ use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType, ScalarSignedn
 use crate::assignability::{self, AssignContext, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::literals;
 use crate::hir_builder::expr::thin_fn;
+
+use super::structural;
 
 pub(crate) fn equality(
     ctx: &mut LowerCtx,
@@ -21,53 +22,46 @@ pub(crate) fn equality(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    build(ctx, op, lhs, rhs, span, Comparison::Equality)
+    match structural::through_equals(ctx, op, lhs, rhs, span) {
+        structural::EqualsRewrite::Called(call) => call,
+        structural::EqualsRewrite::Declined { lhs, rhs } => {
+            build(ctx, op, lhs, rhs, span, Comparison::Equality)
+        }
+    }
 }
 
-/// `===` — equality of two operands of the **same** type, with nothing
-/// converted to bring them together.
+/// `===` / `!==` — reference identity: the two operands are the same object,
+/// array or handle.
 ///
-/// `==` converts: it widens an `i32` to an `i64`, floats a `T | null` against
-/// a concrete payload, and joins two numerics at the wider of the two. That is
-/// what a comparison usually wants, and it is also how `count == 0` answers
-/// `true` for a `count` that no `i32` can hold. `===` is the spelling that
-/// refuses to do it: a pair whose two sides are not the same type is **E0772**
-/// rather than being answered after a conversion the reader cannot see. It is
-/// the one comparison that cannot surprise.
+/// Both operands must have an identity (`HirProgram::has_identity`): a
+/// number, a `bool`, a `char`, a `string`, an enum, a struct, a tuple or a
+/// `T[N]` is a value, and the refusal (**E0772**) points at `==`. The pair
+/// must also be compatible exactly as under `==`, and what lowers is the
+/// address comparison `==` already emits for two handles, so codegen needs no
+/// second path.
 ///
-/// A literal is not a conversion: `255` has no type of its own, so an untyped
-/// integer takes its counterpart's width here exactly as it does in an argument
-/// slot (`n === 0` on an `i64`). Equality computes nothing from its operands —
-/// unlike `+`, where adopting the literal would change the arithmetic — so the
-/// adoption is unconditional.
-///
-/// What the pair means is `==`'s answer for that same type: two `string`s by
-/// content, a class by its address, an enum by its tag. A shape no comparison
-/// lowering consumes is the same **E0761** the same pair written `==` earns —
-/// `===` narrows which *types* may meet, not which values may be compared.
-/// The `build` below still runs, so the node types `Bool` and nothing
-/// downstream cascades on the refusal.
-pub(crate) fn strict_equality(
+/// A `User(id)` whose definition has not been registered yet reads as a
+/// reference here, the same placeholder rule `aggregate_equality` documents;
+/// only a definition already in the table is held to the value rule.
+pub(crate) fn identity(
     ctx: &mut LowerCtx,
+    op: CmpOp,
     lhs: HirExpr,
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    let mut lhs = lhs;
-    let mut rhs = rhs;
-    literals::adopt_literal_type(&mut lhs, &rhs.ty);
-    literals::adopt_literal_type(&mut rhs, &lhs.ty);
-    // An already-errored operand has its own diagnostic filed; a second one on
-    // the same mistake would name this operator as the cause.
-    let reported = matches!(lhs.ty, HirType::Error) || matches!(rhs.ty, HirType::Error);
-    if lhs.ty != rhs.ty && !reported {
-        let l = ctx.pretty_type(&lhs.ty);
-        let r = ctx.pretty_type(&rhs.ty);
-        ctx.err(SemanticError::strict_equality_requires_same_type(
-            &l, &r, span,
-        ));
+    for operand in [&lhs, &rhs] {
+        if !ctx.program.has_identity(&operand.ty) {
+            let found = ctx.pretty_type(&operand.ty);
+            ctx.err(SemanticError::identity_on_value(&found, span));
+            break;
+        }
     }
-    build(ctx, CmpOp::Eq, lhs, rhs, span, Comparison::Equality)
+    let mut compared = build(ctx, op, lhs, rhs, span, Comparison::Equality);
+    if let HirExprKind::CmpBinary(payload) = &mut compared.kind {
+        payload.unified_ty = HirCmpBinary::identity_type();
+    }
+    compared
 }
 
 pub(crate) fn ordering(
@@ -286,6 +280,47 @@ mod tests {
             ctx.errors.is_empty(),
             "ordering on a `T | null` over a numeric payload must be allowed"
         );
+    }
+
+    /// `===` on two numbers: a value has no identity, so the pair is refused
+    /// with the hint toward `==`.
+    #[test]
+    fn test_cmp_identity_on_numbers_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = literals::int_literal(&mut ctx, 1, sp());
+        let rhs = literals::int_literal(&mut ctx, 1, sp());
+        let _ = identity(&mut ctx, CmpOp::Eq, lhs, rhs, sp());
+        assert_eq!(ctx.errors.len(), 1, "{:?}", ctx.errors);
+        assert_eq!(ctx.errors[0].code, crate::error::ErrorCode::E0772);
+    }
+
+    /// `===` on two strings compares no content: a string is a value.
+    #[test]
+    fn test_cmp_identity_on_strings_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = literals::string_literal(&mut ctx, "a", sp());
+        let rhs = literals::string_literal(&mut ctx, "a", sp());
+        let _ = identity(&mut ctx, CmpOp::NotEq, lhs, rhs, sp());
+        assert_eq!(ctx.errors.len(), 1, "{:?}", ctx.errors);
+        assert_eq!(ctx.errors[0].code, crate::error::ErrorCode::E0772);
+    }
+
+    /// `===` on two dynamic arrays is the address comparison `==` lowers to.
+    #[test]
+    fn test_cmp_identity_on_dynamic_arrays_is_accepted() {
+        let mut ctx = LowerCtx::new();
+        let array = || {
+            typed(
+                HirType::Array {
+                    elem: Box::new(HirType::I32),
+                    size: axle_hir::ArraySize::Dynamic,
+                },
+                HirExprKind::IntLiteral(0),
+            )
+        };
+        let e = identity(&mut ctx, CmpOp::Eq, array(), array(), sp());
+        assert!(ctx.errors.is_empty(), "{:?}", ctx.errors);
+        assert_eq!(e.ty, HirType::Bool);
     }
 
     /// `Bool == i32` — incompatible equality pair surfaces

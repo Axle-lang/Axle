@@ -55,12 +55,11 @@ impl SemanticError {
     );
 
     def_error!(
-        strict_equality_requires_same_type(lhs: &str, rhs: &str) = E0772,
-        "`===` compares two operands of the same type, got {lhs} and {rhs}",
-        hint = "`===` converts nothing, so `{lhs} === {rhs}` has no one type to \
-                compare in. Write `==` to let the wider of the two answer (it \
-                widens an `i32` to an `i64`, and floats a `T | null` against a \
-                concrete value), or cast one side so both are the same type."
+        identity_on_value(ty: &str) = E0772,
+        "`===` compares identity, and `{ty}` is a value: there is no \"same one\" to ask",
+        hint = "Use `==` (or `!=`) to compare what the two values hold. `===` and \
+                `!==` are for objects, arrays, `Shared<T>`, `Weak<T>` and trait \
+                objects, where two names may be the same instance."
     );
 
     def_error!(

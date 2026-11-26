@@ -353,15 +353,15 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4836  (26 fichiers)
+  error/                                    4835  (26 fichiers)
     code.rs                                  441
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    4142  (22 fichiers)
+    msg/                                    4141  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
-      arith.rs                               130
+      arith.rs                               129
       async_rules.rs                         194
       bounds.rs                               49
       concurrency.rs                         150
@@ -755,7 +755,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             53347  (310 fichiers)
+  hir_builder/                             53516  (311 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -790,7 +790,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  20475  (126 fichiers)
+    expr/                                  20641  (127 fichiers)
       layout_query.rs                        157
       mod.rs                                 391
       tests.rs                               324  [test]
@@ -808,22 +808,23 @@ src/
         mod.rs                               217
         narrowing.rs                          93
         rmw.rs                               200
-      binary/                               1387  (10 fichiers)
-        arith.rs                             227
+      binary/                               1538  (11 fichiers)
+        arith.rs                             228
         bit.rs                                98
         bit_tests.rs                         316
         bit_vector.rs                        120
-        cmp.rs                               195
-        dispatch.rs                          143
+        cmp.rs                               199
+        dispatch.rs                          144
         logic.rs                              42
-        mod.rs                                73
+        mod.rs                                94
         range.rs                              81
         shift_count.rs                        92
-      coerce/                               1998  (11 fichiers)
+        structural.rs                        124
+      coerce/                               2013  (11 fichiers)
         cast_classify.rs                     211
         const_int.rs                          86
         fn_ptr_cast.rs                        63
-        into_slot.rs                         368
+        into_slot.rs                         383
         mod.rs                                23
         slot_fit.rs                           86
         string_concat.rs                     226
@@ -956,7 +957,7 @@ src/
       null_scope.rs                          118
       type_propagate.rs                       88
       type_scope.rs                           95
-    passes/                                 4842  (26 fichiers)
+    passes/                                 4845  (26 fichiers)
       annotation_check.rs                     76
       annotation_check_tests.rs              320
       class_statics.rs                        65
@@ -965,7 +966,7 @@ src/
       folded_const.rs                        114
       global_const_eval.rs                   317
       global_const_eval_tests.rs             542
-      global_const_fold.rs                   305
+      global_const_fold.rs                   308
       global_const_literals.rs               156
       global_const_operands.rs                87
       global_constants.rs                    169
@@ -1105,7 +1106,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              13317  (90 fichiers)
+  hir_checks/                              13330  (90 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1204,8 +1205,8 @@ src/
       trait_field_gate.rs                     93
       trait_handle_dispatch.rs               128
       value_trait_use.rs                      80
-    types/                                   676  (8 fichiers)
-      aggregate_equality.rs                  155
+    types/                                   689  (8 fichiers)
+      aggregate_equality.rs                  168
       enum_payload.rs                         47
       mod.rs                                  18
       nullable_repr.rs                       153

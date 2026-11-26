@@ -227,10 +227,12 @@ pub enum Token {
     // === MULTI-CHAR OPERATORS (must come before single-char) ===
     #[token("==")]
     EqEq,
-    /// `===` — the strict spelling of equality: it compares the *content* of
-    /// two `string`s and refuses every other operand type.
+    /// `===` — reference identity: the same object, array or handle.
     #[token("===")]
     StrictEqEq,
+    /// `!==` — the negation of `===`.
+    #[token("!==")]
+    StrictNotEq,
     #[token("!is")]
     NotIs,
     #[token("!=")]

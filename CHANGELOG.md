@@ -22,6 +22,22 @@ under **Breaking**.
 
 ### Breaking
 
+- **`===` is reference identity, and `!==` is its negation.** `a === b` asks whether two names hold
+  the same object, array, `Shared<T>`, `Weak<T>` or trait object (a nullable of those included). On
+  a value — a number, `bool`, `char`, `string`, enum, struct, tuple or `T[N]` — it is **E0772**.
+  `===` no longer means "equality with nothing converted".
+
+  Migration: replace `a === b` on values with `a == b`; keep `===` where you meant "the same
+  object". `==` on two objects is unchanged for now (an address comparison).
+
+- **`==` is content equality.** A `struct`, an enum with a payload and a class are compared through
+  their `equals`; without one, `==` is **E0761** (hint: `@derive(Eq)`, or `===` for identity). An
+  enum with a payload was compared by tag alone (`Shape::Circle(1) == Shape::Circle(2)` was true);
+  two objects were compared by address. `@derive(Eq, Hashable)` now applies to `struct` and `enum`
+  too (field by field; tag then payload).
+
+  Migration: `@derive(Eq)` the type, or write `a === b` where the object itself was meant.
+
 - **`var` replaces `let mut`.** A binding the body reassigns is declared `var n = 0;`, and
   `var (a, b) = pair();` for a destructuring. `let mut` is a parse error whose hint names `var`.
   `mut` now has one meaning: on a parameter or a receiver, the callee writes what the caller passed.

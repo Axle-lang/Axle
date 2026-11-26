@@ -512,11 +512,18 @@ duplicates that object by calling its class's `clone()` — the derived one or
 one you wrote — so a class with `@derive(Clone)` can sit in a struct that is
 copied. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied).
 
-`@derive` applies to a **concrete `class`** only. The parser refuses it
-on an `exception` — an exception implements no trait — and on a generic
-class, whose synthesised members would have to carry the class's own type
-arguments. On a `struct` or an `enum` sema rejects it with **E0012**, the
-same error an annotation on the wrong site earns anywhere else.
+`@derive` applies to a **concrete `class`**, and `@derive(Eq, Hashable)` to a
+concrete `struct` or `enum` as well. A struct folds its fields; an enum
+compares the tag, then the payload (and hashes the variant position, then the
+payload). The parser refuses it on an `exception` — an exception implements no
+trait — on a generic class, struct or enum, whose synthesised members would
+have to carry the type's own arguments, and on a struct or enum for any trait
+but `Eq` and `Hashable`. On a function it is **E0012**, the error an annotation
+on the wrong site earns anywhere else.
+
+`==` is what makes the derived `equals` useful: on a struct, an enum with a
+payload or a class, `a == b` is `a.equals(b)`, and `!=` its negation. A type
+with no `equals` has no `==` (**E0761**), and `===` asks about identity.
 
 Three more parse errors surround it: a name that is not a derivable trait,
 a non-identifier argument (`@derive("Eq")`), and a collision with a
@@ -604,7 +611,8 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 |---|---|---|
 | `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Refused (**E0517**) | Take the concrete class as the parameter type |
 | `@derive` on a generic class | Refused by the parser | Write the members by hand |
-| `@derive` on an `exception` or on a `struct` / `enum` | Refused (**E0012** for struct / enum) | Write the members by hand |
+| `@derive` on an `exception` | Refused | Write the members by hand |
+| `@derive(Ord, ToString, Clone)` on a `struct` / `enum` | Refused | `@derive(Eq, Hashable)` are the traits a struct or enum derives |
 | Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
 | A generic trait carrying an impl block | Refused (**E0780**) | Apply the trait at the type site, or drop the type parameter |
 | A class as an impl-block target | Refused (**E0784**) | Declare `: Trait` on the class |

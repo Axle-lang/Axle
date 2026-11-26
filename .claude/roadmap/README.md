@@ -377,7 +377,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | [`bugs.md`](bugs.md) |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | [`bugs.md`](bugs.md) |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | [`bugs.md`](bugs.md) |
-| `§582` | `===` compare le contenu, `==` compare l'adresse (et la valeur pour un nombre) | [`features.md`](features.md) |
+| `§582` | `==` compare le contenu : nombres mixtes exacts, tuples et `T[N]` restent à faire | [`features.md`](features.md) |
 | `§583` | `Path` ne sait pas lister un dossier | [`features.md`](features.md) |
 | `§585` | Le runtime refuse tout pointeur de 32 bits : choisir `wasm64` ou `wasm32` | [`wasm.md`](wasm.md) |
 | `§586` | Aucun back-end wasm : ni axe de cible, ni LLVM, ni éditeur de liens | [`wasm.md`](wasm.md) |

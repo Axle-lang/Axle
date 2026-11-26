@@ -55,7 +55,7 @@
 | `§511` | La concurrence expose deux points d'entrée pour un thread, et un `join` qui jette sur le chemin heureux | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§512` | La même intention a plusieurs formes d'appel dans la stdlib | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§513` | `type X = Y` crée un type distinct, pas un alias | 🟡 | Surface du langage — types, syntaxe, ergonomie |
-| `§582` | `===` compare le contenu, `==` compare l'adresse (et la valeur pour un nombre) | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§582` | `==` compare le contenu : nombres mixtes exacts, tuples et `T[N]` restent à faire | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§583` | `Path` ne sait pas lister un dossier | 🟠 | Bibliothèque standard et migration natif → Axle |
 | `§611` | `copy` ne duplique ni une valeur de fonction, ni un `Weak<T>`, ni un struct nullable | 🟢 | Mémoire et propriété |
 | `§483` | Un motif de `match` refuse un `struct` valeur alors que la classe marche | 🟠 | Surface du langage — types, syntaxe, ergonomie |
@@ -1386,7 +1386,7 @@ des modules par segment final) et tiennent tous en 0.19. Les autres portent le m
 
 | PDF | Constat | Sévérité | Repro (forme refusée ou surprenante aujourd'hui) | Ledger |
 |---|---|---|---|---|
-| I-01 | `==` change de sens selon le récepteur : tag (enum), contenu (string), adresse (classe), refus (struct, tuple, tableau, SIMD) ; `===` exige le même type statique et compare aussi le contenu des chaînes | 🔴 | `p == q` sur deux structs → E0761 ; le contenu d'une classe : `@derive(Eq)` puis `equals()`, jamais `==` | nouveau |
+| I-01 | `==` refuse encore un tuple et un `T[N]` (E0761), et `i32 == u32` (E0001) ; `i64 == f64` arrondit l'entier | 🔴 | `9007199254740993 == 9007199254740992.0` → vrai ; voir §582 | nouveau |
 | I-02 | `==` convertit silencieusement ses opérandes (« converts operands, widening, nullable payloads ») | 🟠 | `let n : i64 = 1; let m : i32 = 2;` puis `n == m` passe par widening silencieux | §5.7 |
 | I-04 | Le deux-points porte au moins sept rôles, et deux conventions d'espacement cohabitent (params `a : i32`, labels `(w: i32)`) | 🟠 | `fn clientSize() : (w: i32, h: i32)` — les deux orthographes dans une signature | nouveau |
 | I-06 | La liste après le nom déclare trois choses selon le mot-clé : base d'abord (class), backing d'abord (enum), base (exception) | 🟡 | `enum Level : i8, Area { … }` — le premier élément change de nature | nouveau |
@@ -1397,7 +1397,7 @@ des modules par segment final) et tiennent tous en 0.19. Les autres portent le m
 | I-12 | `break` / `continue` non labellisés : sortir de deux boucles passe par un drapeau booléen | 🟡 | `outer: for … { break outer; }` ne parse pas | §251 |
 | I-13 | Backticks et guillemets lexent le même jeton et interpolent tous deux `${…}` ; le backtick n'apporte que le multi-ligne | 🟢 | `` println(`hi ${name}`) `` identique au guillemet | nouveau |
 | I-14 | Payload d'enum : refuse struct, tuple, tableau fixe, vecteur et l'enum portant payload — pas d'ADT récursif, donc pas d'AST | 🔴 | `enum Expr { Num(f64), Add(Expr, Expr) }` → E0001 | §78, §84 |
-| I-15 | `@derive` refusé sur struct et enum (E0012), sur classe générique et exception — le boilerplate qu'il existe pour tuer est préservé sur les types de données | 🟠 | `@derive(Eq)` devant `struct Point { … }` → E0012 | nouveau |
+| I-15 | `@derive` refusé sur une classe, un struct ou un enum générique, sur une exception, et `Ord` / `ToString` / `Clone` sur un struct ou un enum ; `Eq` / `Hashable` sur un struct ou un enum ne postent pas la conformité au trait (`K : Hashable` d'un struct n'est pas satisfait) | 🟠 | `@derive(Ord) struct P { x : i32; }` → erreur du parseur | nouveau |
 | I-16 | Labels d'arguments figés (E0745), pas de valeurs par défaut, surcharges de constructeurs ambiguës (E0774) | 🟠 | `checker(cells: 1, size: 2)` → E0745, bien que tout soit labellisé | §253 (défauts) |
 | I-17 | Le même hors-bornes emprunte quatre canaux : `a[i]` abort (non rattrapable), `get` → `T \| null`, `set` → `bool`, `removeAt` → exception vérifiée | 🟠 | `xs.removeAt(10)` lève là où `xs.get(10)` rend null | nouveau |
 | I-18 | Le handler d'un `expr catch` doit finir par une instruction-valeur (`value;`), signalée par E0001 générique | 🟡 | `parse(text) catch _ { println("err"); }` → E0001 | nouveau |
@@ -3193,57 +3193,34 @@ un mot distinct pour le type nominal (`newtype`).
 
 ---
 
-### 582. `===` compare le contenu, `==` compare l'adresse (et la valeur pour un nombre) 🟡
+### 582. `==` compare le contenu : il reste les nombres mixtes exacts, les tuples et `T[N]` 🟡
 
-Décision de langage (12 novembre 2026) : les deux opérateurs d'égalité prennent chacun un sens
-fixe, lisible sans connaître le type des opérandes.
+Décision de langage : `==` est l'égalité de **contenu**, `===` l'**identité**. Livré : `===` /
+`!==` (identité, E0772 sur une valeur), `@derive(Eq, Hashable)` sur struct et enum, `==` sur un
+struct / enum à données / classe par son `equals` (E0761 sans `equals`, indice `@derive(Eq)` /
+`===`).
 
-| Opérateur | Sens voulu |
-|---|---|
-| `a == b` | la **même adresse** pour une valeur qui en a une (objet, tableau, `Shared<T>`, chaîne) ; la **même valeur** pour un nombre, un booléen, un caractère, une étiquette d'enum |
-| `a === b` | le **même contenu** : les chaînes octet par octet, un struct champ par champ, un tableau élément par élément |
+**Ce qui reste.**
 
-**Ce que fait le compilateur aujourd'hui.**
+- **Nombres mixtes exacts** : `i32 == u32` (refusé aujourd'hui, E0001), `i64 == f64` exact
+  (`9007199254740993 == 9007199254740992.0` vaut vrai : l'entier est arrondi en `f64`), un signé
+  négatif jamais égal à un non signé, `NaN` égal à rien. Demande une marque de la forme
+  d'égalité sur `HirCmpBinary` (champ sérialisé : bump de `CURRENT_SCHEMA_VERSION`) et une porte
+  `axle_codegen_kernel` (test de plage + aller-retour de conversion).
+- **Tuples et `T[N]` d'éléments Eq** : refusés (E0761) ; ils n'ont pas de méthode `equals` à
+  appeler, l'égalité élément par élément reste à écrire.
+- **`T | null`** : `==` entre deux `T | null` compare l'adresse tant que `T` est une classe, et
+  refuse un struct ; la comparaison des charges utiles quand les deux sont présentes reste à faire.
+- **Marque d'identité** : `===` marque son nœud par un type commun `Ptr(None)`, faute d'un champ
+  dédié ; un `User(id)` pas encore enregistré n'est pas refusé par `===`.
 
-- `==` convertit ses opérandes pour qu'ils se rencontrent (un `i32` élargi en `i64`, un
-  `T | null` contre un `T`) ; sur deux `string` il compare le **contenu**.
-- `===` est l'égalité de deux opérandes **de même type**, sans conversion : une règle de
-  typage, pas un autre sens de l'égalité.
-- Un struct n'a pas d'égalité du tout : `s1 == s2` et `s1 === s2` sont **E0761**.
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/binary/` (`cmp.rs`, `structural.rs`),
+`crates/2-sema/axle_sema/src/hir_checks/types/aggregate_equality.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/ops/cmp.rs`.
 
-> **À reconfirmer :** ce que `==` fait aujourd'hui sur deux objets de classe (l'adresse,
-> d'après le message de E0761 qui range les adresses parmi ce qui se compare) n'a pas été
-> rejoué.
+**Garde** : un `compile_pass` par cas à exit code distinct, un `compile_fail` par refus.
 
-**Ce qui change.**
-
-- `==` sur deux chaînes devient une comparaison d'adresse ; le contenu passe à `===`. C'est le
-  point le plus cassant : `if (name == "Ada")` est partout, dans le corpus, la stdlib et la
-  doc. Sans migration, une comparaison qui valait vrai vaudrait faux sans diagnostic.
-- `===` gagne un sens structurel sur les struct, les tableaux, les tuples et les enums à
-  données, qu'aucun opérateur ne compare aujourd'hui.
-- La règle « même type des deux côtés » que `===` porte aujourd'hui disparaît ou change de
-  nom.
-
-**Ce qui reste à décider.**
-
-- `===` sur deux objets de classe : champ par champ (et alors que fait-il d'un cycle ?), un
-  appel à une méthode `equals` que la classe déclare, ou un refus.
-- `==` entre un `T | null` et `null`, et entre deux enums à données.
-- `===` sur des flottants : `NaN === NaN`, `0.0 === -0.0`.
-- Le sort de `!=` et d'un éventuel `!==`.
-- La migration : un mode du compilateur qui signale chaque `==` sur deux chaînes, et
-  `axle fmt` qui le réécrit en `===`, avant de changer le sens.
-
-**Où** : le typage des opérateurs binaires et la coercition de `==` dans
-`crates/2-sema/axle_sema/src/hir_builder/expr/`, l'émission de la comparaison dans
-`crates/3-codegen/axle_codegen/src/hir_codegen/ops/`, le message de E0761, et les pages
-`.claude/docs/language/expressions-and-control-flow.md` et `docs/src/language/tour.md`.
-
-**Garde** : un `compile_pass` par ligne du tableau (adresse, valeur, contenu), un
-`compile_fail` par forme refusée, et le balayage du corpus après migration.
-
-**Taille** : L. Cassant ; à livrer dans une version mineure avec son outil de migration.
+**Taille** : M.
 
 ### §611 — `copy` ne duplique ni une valeur de fonction, ni un `Weak<T>`, ni un struct nullable 🟢
 

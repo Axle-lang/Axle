@@ -379,10 +379,10 @@ impl SemanticError {
     pub fn equality_on_aggregate(ty: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0761,
-            format!("`{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are"),
+            format!("`{ty}` has no equality: `==` compares content, and only numbers, strings, payload-free enums and types with an `equals` have one"),
             span,
-            "Compare the parts that make up the identity (`a.x == b.x && a.y == b.y`), \
-             or declare the type a `class` and `@derive(Eq)` to get an `equals` method. \
+            "Add `@derive(Eq)` to the type to compare it field by field, or write \
+             `equals`. To ask whether two names hold the same object, use `===`. \
              A `T | null` may still be compared against `null`.",
         )
     }

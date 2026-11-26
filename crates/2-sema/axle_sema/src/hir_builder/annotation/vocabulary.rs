@@ -100,7 +100,7 @@ const SPECS: &[Spec<Site>] = &[
     },
     Spec {
         name: DERIVE,
-        sites: &[Site::Class],
+        sites: &[Site::Class, Site::Struct, Site::Enum],
         value: ValueShape::Free(Repeat::Accumulates),
         doc: "@derive(Trait, …) — synthesise trait impls",
     },

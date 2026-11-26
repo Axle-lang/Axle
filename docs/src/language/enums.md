@@ -429,7 +429,8 @@ forgotten case before the program runs.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| `@derive` on an enum | Refused (**E0012**) | `@derive` applies to a non-generic `class` only. Write `equals` or `hashCode` by hand, or implement a trait that declares them |
+| `@derive(Eq, Hashable)` on an enum | Allowed | `Eq` compares the tag, then the payload; `==` on an enum with a payload and no `equals` is **E0761** |
+| `@derive(Ord, ToString, Clone)` on an enum | Refused | Derivable on a class only |
 | `static` on a variant | Refused | A variant is not storage. A class-level constant belongs to a `static` field on a `class` |
 | `struct` as a variant payload | Refused (**E0001**) | Use scalar fields, a class object, or a plain enum |
 | Payload accessed by name | Not supported | A payload is positional; bind it in `match` (`Shape::Rect(w, h)`) |

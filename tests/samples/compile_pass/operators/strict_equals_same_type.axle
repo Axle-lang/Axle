@@ -1,24 +1,16 @@
 // EXPECTED_EXIT: 0
-// `===` compares two operands of the same type and converts nothing to get
-// there. Two integers of one width, two bools, two chars and two strings are
-// all the same pair; what `===` refuses is a pair whose two sides only meet
-// after a conversion `==` would have made silently.
-//
-// The literal is the one form that is not a conversion: `255` has no type of
-// its own, so it takes the width of the value it is written against. Without
-// that rule `n === 0` on an `i64` would read as a comparison between `i64` and
-// the literal's own `i32` and be refused — which would make the operator
-// unusable on every integer that is not an `i32`.
+// `===` is reference identity: it asks whether two names hold the same object.
+// Two objects with equal fields are two objects, so `===` answers false for
+// them and true for a name compared with itself or with an alias of it. `!==`
+// is its negation.
 //
 // exit codes:
-//  101 — two equal integers compared unequal under `===`
-//  102 — two different integers compared equal under `===`
-//  103 — an untyped literal written against an `i64` was not adopted
-//  104 — two equal bools compared unequal
-//  105 — two equal chars compared unequal
-//  106 — two strings of equal content compared unequal
-//  107 — two distinct objects compared equal by `===` (it is an address)
-//  108 — an object did not compare equal to itself
+//  101 — two distinct objects with equal content compared identical
+//  102 — an object was not identical to itself
+//  104 — `!==` answered false for two distinct objects
+//  105 — `!==` answered true for an object and itself
+//  106 — a nullable object was identical to `null` while present
+//  107 — two distinct dynamic arrays compared identical
 
 class Tag {
     n : i32;
@@ -29,32 +21,20 @@ class Tag {
 }
 
 fn main() : i32 {
-    let a : i32 = 7;
-    let b : i32 = 7;
-    let c : i32 = 8;
-    if (!(a === b)) { exit(101); }
-    if (a === c) { exit(102); }
-
-    // The untyped literal takes the width of what it is compared against.
-    let n : i64 = 5;
-    if (!(n === 5)) { exit(103); }
-
-    let t : bool = true;
-    if (!(t === true)) { exit(104); }
-
-    let x : char = 'q';
-    if (!(x === 'q')) { exit(105); }
-
-    // Content, at two addresses no other string shares.
-    let s : string = "cree" + "per";
-    let r : string = "cr" + "eeper";
-    if (!(s === r)) { exit(106); }
-
-    // A class compares by its address, as `==` does for the same pair.
     let p : Tag = new Tag(1);
     let q : Tag = new Tag(1);
-    if (p === q) { exit(107); }
-    if (!(p === p)) { exit(108); }
+    if (p === q) { exit(101); }
+    if (!(p === p)) { exit(102); }
+
+    if (!(p !== q)) { exit(104); }
+    if (p !== p) { exit(105); }
+
+    let maybe : Tag | null = new Tag(2);
+    if (maybe === null) { exit(106); }
+
+    let xs : i32[] = new i32[2];
+    let ys : i32[] = new i32[2];
+    if (xs === ys) { exit(107); }
 
     println("ok");
     return 0;

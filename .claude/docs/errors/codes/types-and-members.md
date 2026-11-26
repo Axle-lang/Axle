@@ -463,13 +463,15 @@ another struct built from those, and an array literal in either shape
 the constructor, one place and one scope, so `px : i32[] = new i32[8]` stays
 legal there.
 
-**E0761.** Equality lowers to a comparison of two words: a numeric compare on a
-scalar, a pointer identity on a class, `__stringEquals` on a `string`, an enum's
-tag on an `enum`. An aggregate is none of those, and no derivation could supply
-one, since which fields make up a value's identity is the author's decision.
-Fix by comparing the parts that make up the identity, or by declaring the type a
-`class` and deriving `Eq` for an `equals` method. `x == null` on a nullable
-aggregate stays legal: it is a present-flag test and never looks at the payload.
+**E0761.** `==` is content equality. It lowers to a numeric compare on a scalar,
+`__stringEquals` on a `string`, the tag of a payload-free `enum`, or — for a
+struct, an enum with a payload and a class — a call of the type's `equals`. A
+type with none of those has no `==`: an enum with a payload is never compared by
+tag alone, two objects are never compared by address. Fix by `@derive(Eq)` on the
+type (or a hand-written `equals`), by comparing the parts, or by `===` when the
+address is what is meant. A tuple, a `T[N]`, a vector and a function value are
+refused too. `x == null` on a nullable aggregate stays legal: it is a
+present-flag test and never looks at the payload.
 
 **Fix (E0027):** write `<Type>::<method>(...)`. The `.` operator is for instance
 members.

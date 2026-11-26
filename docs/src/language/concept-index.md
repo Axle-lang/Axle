@@ -173,7 +173,7 @@ section covers it.
 | `E0720` | File-scope `const` or `static` field whose initialiser is not a constant expression (a call, a cycle) | [Language tour → Variables](./tour.md#variables) |
 | `E0761` | `==` on a struct, tuple, array or SIMD vector | [Language tour → Operators](./tour.md#operators) |
 | `E0779`–`E0786` | impl-block diagnostics (wrong header, generic trait, unknown/missing/duplicate method, duplicate target, non-concrete target, ambiguous method) | [Generics and traits → impl blocks](./generics-and-traits.md#impl-blocks--equipping-a-type-with-a-trait) |
-| `E0772` | `===` on operands of two different types | [Language tour → Operators](./tour.md#operators) |
+| `E0772` | `===` / `!==` on a value rather than a reference | [Language tour → Operators](./tour.md#operators) |
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `E0700`, `E0701`, `E0705` | Unimplemented features: a lambda capturing `self` or nested in a capturing lambda (E0700), an `async { … }` block (E0701), a nested type declaration (E0705). `E0702`–`E0704` are unused | [Language tour → Lambdas](./tour.md#lambdas) · [Limits / Uncabled](./tour.md#limits--uncabled) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |

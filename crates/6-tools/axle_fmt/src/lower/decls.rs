@@ -57,12 +57,22 @@ pub(crate) fn lower_decl_skipping_annotations(
 
 /// Whether a declaration must be re-emitted verbatim from source rather
 /// than reconstructed: a `trait` (its impl blocks are not rebuilt), or a
-/// class carrying `@derive` (whose methods the parser already synthesised in
-/// place, so reconstructing them would duplicate them on recompile).
+/// class, struct or enum carrying `@derive` (whose methods the parser already
+/// synthesised in place, so reconstructing them would duplicate them on
+/// recompile).
 fn is_verbatim_decl(decl: &Declaration) -> bool {
-    matches!(decl.kind, DeclarationKind::Trait(_))
-        || (matches!(decl.kind, DeclarationKind::Class(_))
-            && decl.annotations.iter().any(|a| a.name == DERIVE))
+    let derives = decl.annotations.iter().any(|a| a.name == DERIVE);
+    match decl.kind {
+        DeclarationKind::Trait(_) => true,
+        DeclarationKind::Class(_) | DeclarationKind::Struct(_) | DeclarationKind::Enum(_) => {
+            derives
+        }
+        DeclarationKind::Function(_)
+        | DeclarationKind::Variable(_)
+        | DeclarationKind::Exception(_)
+        | DeclarationKind::TypeAlias(_)
+        | DeclarationKind::Use(_) => false,
+    }
 }
 
 /// Re-emit a declaration's exact source text over its extent. Drains the

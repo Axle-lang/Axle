@@ -147,6 +147,7 @@ fn int(
         BinaryOp::Greater => return FoldedConst::boolean(lhs > rhs),
         BinaryOp::GreaterEq => return FoldedConst::boolean(lhs >= rhs),
         BinaryOp::StrictEq
+        | BinaryOp::StrictNotEq
         | BinaryOp::And
         | BinaryOp::Or
         | BinaryOp::ShiftLeft
@@ -244,6 +245,7 @@ fn float(
         BinaryOp::Greater => return FoldedConst::boolean(lhs > rhs),
         BinaryOp::GreaterEq => return FoldedConst::boolean(lhs >= rhs),
         BinaryOp::StrictEq
+        | BinaryOp::StrictNotEq
         | BinaryOp::And
         | BinaryOp::Or
         | BinaryOp::BitAnd
@@ -273,6 +275,7 @@ fn boolean(ctx: &mut LowerCtx, site: OperatorSite, operands: OperandPair<bool>) 
         | BinaryOp::Div
         | BinaryOp::Mod
         | BinaryOp::StrictEq
+        | BinaryOp::StrictNotEq
         | BinaryOp::Less
         | BinaryOp::LessEq
         | BinaryOp::Greater

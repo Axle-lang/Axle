@@ -24,6 +24,7 @@ mod eq;
 mod hashable;
 mod ord;
 mod tostring;
+mod value;
 
 use axle_ast::declaration::ClassDecl;
 use axle_ast::{Annotation, AnnotationArg, DeclarationKind, ExpressionKind, Span, DERIVE};
@@ -45,7 +46,7 @@ struct Derivable {
 /// Every derivable trait. Extending derivation = one row here + its file.
 const DERIVABLES: &[Derivable] = &[
     Derivable {
-        name: "Eq",
+        name: eq::TRAIT,
         synthesise: Parser::derive_eq,
     },
     Derivable {
@@ -53,7 +54,7 @@ const DERIVABLES: &[Derivable] = &[
         synthesise: Parser::derive_ord,
     },
     Derivable {
-        name: "Hashable",
+        name: hashable::TRAIT,
         synthesise: Parser::derive_hashable,
     },
     Derivable {
@@ -68,8 +69,8 @@ const DERIVABLES: &[Derivable] = &[
 
 impl Parser {
     /// Expand every `@derive(...)` on a freshly-parsed declaration. A no-op
-    /// for anything but a class, and for a class with no derive annotation —
-    /// except on an exception, where the annotation is refused.
+    /// for anything but a class, a struct or an enum, and for one with no derive
+    /// annotation — except on an exception, where the annotation is refused.
     pub(crate) fn expand_derives(
         &mut self,
         kind: &mut DeclarationKind,
@@ -86,6 +87,14 @@ impl Parser {
                 .is_empty()
         {
             return Err(self.error_at(messages::ERR_DERIVE_ON_EXCEPTION, class_span));
+        }
+        if let DeclarationKind::Struct(decl) = kind {
+            let traits = self.collect_derive_traits(annotations, class_span)?;
+            return self.derive_on_struct(decl, &traits, class_span);
+        }
+        if let DeclarationKind::Enum(decl) = kind {
+            let traits = self.collect_derive_traits(annotations, class_span)?;
+            return self.derive_on_enum(decl, &traits, class_span);
         }
         let DeclarationKind::Class(class) = kind else {
             return Ok(());

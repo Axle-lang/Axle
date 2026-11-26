@@ -9,30 +9,48 @@ The operator table with precedence and short-circuit behaviour, and every contro
 | Group | Operators |
 |---|---|
 | Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
-| Comparison | `==` `!=` `===` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
+| Comparison | `==` `!=` `===` `!==` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
 | Logical | `&&` `\|\|` `!` |
 | Bitwise | `&` `\|` `^` `~` `<<` `>>` `>>>` (integer operands) |
 | Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `&&=` `\|\|=` `??=` |
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
 
-**`===` is equality of two operands of the same type.** `==` converts to make
-its sides meet: it widens an `i32` to an `i64`, floats a `T | null` against a
-concrete value, and joins two numerics at the wider of the two.
+**`===` / `!==` are reference identity.** They ask whether two names hold the
+same object, and are allowed on objects, `T[]` arrays, `Shared<T>`, `Weak<T>`,
+trait objects and the nullable forms of those (`x === null` included).
 
-`===` refuses to do any of that. A pair whose two sides are not the same type
-is **E0772**, instead of an answer that depends on a conversion the reader
-cannot see.
+On a value (a number, `bool`, `char`, `string`, enum, struct, tuple, `T[N]`) the
+question has no meaning and the pair is **E0772**, with a hint toward `==`.
+Sema decides it in `crates/2-sema/axle_sema/src/hir_builder/expr/binary/cmp.rs` through `HirProgram::has_identity`;
+the node that reaches codegen is the same `CmpBinary` an address comparison of
+two handles already is, so codegen has no identity path of its own.
 
-- `i32 === i32` compares.
-- Two `string`s compare by content.
-- An object compares by its address, as `==` does for that pair.
-- `i32 === i64` does not compile.
+A `User(id)` whose definition is not registered yet when a body lowers reads
+as a reference there: only a definition already in the type table is held to
+the value rule. The node carries no comparison kind of its own, so nothing
+later can re-ask the question once the definition is known.
 
-A literal is not a conversion. `255` has no type of its own and takes its
-counterpart's width, so `n === 0` on an `i64` is the same pair. A shape no
-comparison lowering consumes (a struct, a tuple) is the same **E0761** that the
-pair written with `==` earns.
+An identity comparison is stamped on its `CmpBinary` by a `Ptr(None)` common
+operand type (`HirCmpBinary::identity_type`, read back by
+`HirCmpBinary::compares_addresses`): codegen compares two addresses, and
+`aggregate_equality` leaves the node alone whatever the operand types. `==` is
+**not** identity.
+
+**`==` is content equality.** Numbers and `string`s compare by value, a
+payload-free enum by tag. A struct, an enum with a payload and a class compare
+through their `equals` (`@derive(Eq)` or hand-written): `crates/2-sema/axle_sema/src/hir_builder/expr/binary/structural.rs`
+rewrites `a == b` into `a.equals(b)` at lowering, and `!=` into that call
+compared with `false`. A type with no `equals` keeps its `CmpBinary` and
+`aggregate_equality` refuses it with **E0761**, whose hint names `@derive(Eq)`
+and `===`. A tuple and a `T[N]` have no `equals` to call and are refused the
+same way, and a mixed-width numeric pair (`i32 == u32`, `i64 == f64`) compares
+at the join of the two types, not exactly.
+
+`@derive(Eq, Hashable)` applies to a struct and an enum as well as a class: the
+parser desugar (`crates/1-frontend/axle_parser/src/declarations/derive/value.rs`) pushes `equals` /
+`hashCode` onto the declaration's method list. An enum's `equals` is a
+`match self` over the variants, each arm a `match other` comparing the payload.
 
 `>>` takes its meaning from the operand's type. On a signed value it is the
 arithmetic shift and replicates the sign bit, so `-16 >> 2 == -4`. On an
@@ -261,8 +279,9 @@ escape, and the block then emits its body alone.
 
 | Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
 |---|---|---|---|
-| `a === b` with `i32` and `i64` | operands are not one type | E0772 | `compile_fail/operators/strict_equals_across_widths_is_e0772.axle` |
-| `s === p` on structs | aggregate has no equality | E0761 | none located |
+| `a === b` on numbers (`i32` and `i64`) | a value has no identity | E0772 | `compile_fail/operators/strict_equals_across_widths_is_e0772.axle` |
+| `a === b` on `string`s | a value has no identity | E0772 | `compile_fail/operators/identity_on_string_is_e0772.axle` |
+| `a !== b` on enums | a value has no identity | E0772 | `compile_fail/operators/not_identical_on_enum_is_e0772.axle` |
 | `1 << 32` | literal shift count outside the width | E0001 (`shift_count_too_wide`) | `compile_fail/shift_count_overflow.axle` |
 | `a[i] &&= b` | target has a call or index | E0001 (`logical_compound_target_impure`) | none located |
 | `obj.field` on a `T \| null` that is not narrowed | use `?.`, or narrow first | E0001 (`field_on_nullable_receiver`) | `compile_fail/field_on_nullable_unproven.axle` |

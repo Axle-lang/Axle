@@ -1,12 +1,7 @@
 // EXPECT_ERROR: E0772
-// A literal takes its counterpart's width, but only when its value fits. `300`
-// is not an `i8`, so it keeps its own width, the two sides are not the same
-// type, and `===` refuses the pair — where `==` would have widened both to
-// `i32` and answered `false` for every `i8` there is.
-//
-// This is the boundary of the one conversion `===` does make, and it is the
-// reason the rule is written as "the literal adopts the type when it fits"
-// rather than "a literal always adopts".
+// `===` on a number and a literal is still a question about identity asked of
+// values, so it is refused whatever the literal's width; `==` is the operator
+// for it.
 
 fn main() : i32 {
     let small : i8 = 1;

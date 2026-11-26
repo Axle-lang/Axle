@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0761
+// An enum with a payload compared with `==` and no `equals` used to answer by
+// tag alone, so `Circle(1) == Circle(2)` was true. It is refused, with a hint
+// toward `@derive(Eq)`.
+
+enum Shape {
+    Circle(i32),
+    Dot,
+}
+
+fn main() : i32 {
+    let a : Shape = Shape::Circle(1);
+    let b : Shape = Shape::Circle(2);
+    if (a == b) { return 101; }
+    return 0;
+}

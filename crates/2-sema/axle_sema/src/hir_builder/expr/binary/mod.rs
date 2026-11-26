@@ -17,6 +17,7 @@ pub mod dispatch;
 pub mod logic;
 pub mod range;
 pub mod shift_count;
+pub mod structural;
 
 /// Give a bare integer literal written against an unsigned operand that
 /// operand's type, when the value fits it.
@@ -55,7 +56,6 @@ fn adopt_against_unsigned(lit: &mut HirExpr, other: &HirType) {
     literals::adopt_literal_type(lit, other);
 }
 
-/// Report a signed/unsigned mix on a binary operator, naming the signed side
 /// Give a float constant written against an `f32` operand the operand's width.
 ///
 /// A float literal has no width of its own, and an `f32` beside it is the
@@ -76,6 +76,7 @@ pub(crate) fn adopt_float_literal_width(lhs: &mut HirExpr, rhs: &mut HirExpr) {
     }
 }
 
+/// Report a signed/unsigned mix on a binary operator, naming the signed side
 /// first whichever order the user wrote the operands in.
 ///
 /// Shared by the three operators that join their operands (`arith`, `bit`,

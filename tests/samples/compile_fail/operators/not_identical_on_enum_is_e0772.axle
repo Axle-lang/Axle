@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0772
+// `!==` is the negation of `===` and takes the same operands: an enum is a
+// value, so the pair is refused and `!=` is the spelling.
+
+enum Color { Red, Green }
+
+fn main() : i32 {
+    let a : Color = Color::Red;
+    let b : Color = Color::Green;
+    if (a !== b) { return 101; }
+    return 0;
+}

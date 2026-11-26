@@ -975,9 +975,10 @@ class A {
 }
 ```
 
-### Comparing class instances with `==`
+### Comparing class instances
 
 ```axle
+@derive(Eq)
 class Point {
     x : f64;
     y : f64;
@@ -990,15 +991,19 @@ class Point {
 fn main() : i32 {
     let a : Point = new Point(1.0, 2.0);
     let b : Point = new Point(1.0, 2.0);
-    if (a == b) {                                // identity check, not value
+    if (a === b) {                               // identity: two objects
         return 1;
     }
-    return 0;
+    if (a == b) {                                // content, through `equals`
+        return 0;
+    }
+    return 2;
 }
 ```
 
-`==` on class types compares pointer identity. For value equality, add an
-`equals(other : Point) : bool` method, or derive `Eq`.
+`==` on class types compares content through `equals`, which `@derive(Eq)` (or a
+hand-written `equals(other : Point) : bool`) provides; a class without one has no
+`==` (**E0761**). `===` and `!==` ask whether two names hold the same object.
 
 ## Limits / Uncabled
 

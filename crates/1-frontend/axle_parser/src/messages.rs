@@ -239,6 +239,10 @@ pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
 pub const ERR_DERIVE_ON_GENERIC_CLASS: &str = "@derive is not supported on a generic class yet";
 pub const ERR_DERIVE_ON_EXCEPTION: &str =
     "@derive synthesises a trait's methods, and an exception implements no trait";
+pub const ERR_DERIVE_ON_GENERIC_VALUE: &str =
+    "@derive is not supported on a generic struct or enum yet";
+pub const ERR_DERIVE_VALUE_TRAIT: &str =
+    "a struct or an enum derives `Eq` and `Hashable`; other traits are derivable on a class only";
 pub const ERR_DERIVE_EQ_COLLISION: &str = "cannot derive `Eq`: `equals` is already defined";
 pub const ERR_DERIVE_ORD_COLLISION: &str = "cannot derive `Ord`: `compareTo` is already defined";
 pub const ERR_DERIVE_HASHABLE_COLLISION: &str =

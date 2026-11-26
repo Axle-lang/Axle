@@ -12,6 +12,11 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
 
+/// The trait `@derive(Eq)` implements.
+pub(super) const TRAIT: &str = "Eq";
+/// The method it synthesises.
+pub(super) const METHOD: &str = "equals";
+
 impl Parser {
     /// Inject the derived `equals` method into `class`. Errors when the
     /// class already defines `equals` by hand (a derived/manual collision).
@@ -20,27 +25,20 @@ impl Parser {
         class: &mut ClassDecl,
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
-        if has_method(class, "equals") {
+        if has_method(class, METHOD) {
             return Err(self.error_at(messages::ERR_DERIVE_EQ_COLLISION, span));
         }
         let fields = field_names(class);
         let body = self.eq_body(&fields, span);
         let other_ty = class_self_type(class);
-        self.synth_method_returning(
-            class,
-            "equals",
-            Some(other_ty),
-            AxleType::Boolean,
-            body,
-            span,
-        );
-        implement_trait(class, "Eq");
+        self.synth_method_returning(class, METHOD, Some(other_ty), AxleType::Boolean, body, span);
+        implement_trait(class, TRAIT);
         Ok(())
     }
 
     /// `self.f1 == other.f1 && self.f2 == other.f2 && …`, or `true` when the
     /// field list is empty.
-    fn eq_body(&mut self, fields: &[String], span: axle_ast::Span) -> Expression {
+    pub(super) fn eq_body(&mut self, fields: &[String], span: axle_ast::Span) -> Expression {
         let mut acc: Option<Expression> = None;
         for f in fields {
             let (self_f, other_f) = self.synth_self_other_fields(f, span);

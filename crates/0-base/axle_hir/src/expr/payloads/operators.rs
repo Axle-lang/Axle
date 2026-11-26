@@ -102,6 +102,22 @@ pub struct HirCmpBinary {
     pub signedness: signedness::ScalarSignedness,
 }
 
+impl HirCmpBinary {
+    /// The common type an identity comparison (`===`, `!==`) is stamped with:
+    /// a raw address, so codegen compares the two operands as pointers, as it
+    /// does for any two handles.
+    pub fn identity_type() -> HirType {
+        HirType::Ptr(None)
+    }
+
+    /// Whether the operands are compared as addresses, whatever their types:
+    /// the stamp [`Self::identity_type`] leaves, and the one thing telling
+    /// `===` from `==` on two objects.
+    pub fn compares_addresses(&self) -> bool {
+        matches!(self.unified_ty, HirType::Ptr(_))
+    }
+}
+
 /// Short-circuit logical binary operator payload (`&&` / `||`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirLogicBinary {

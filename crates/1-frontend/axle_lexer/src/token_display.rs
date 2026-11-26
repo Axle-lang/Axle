@@ -118,6 +118,7 @@ impl Display for Token {
             // Multi-char operators
             Token::EqEq => "==",
             Token::StrictEqEq => "===",
+            Token::StrictNotEq => "!==",
             Token::NotIs => "!is",
             Token::NotEq => "!=",
             Token::LessEq => "<=",
@@ -271,6 +272,7 @@ mod tests {
         // Multi-char operators
         (Token::EqEq, "`==`"),
         (Token::StrictEqEq, "`===`"),
+        (Token::StrictNotEq, "`!==`"),
         (Token::NotIs, "`!is`"),
         (Token::NotEq, "`!=`"),
         (Token::LessEq, "`<=`"),

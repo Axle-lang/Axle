@@ -14,6 +14,15 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
 
+/// The trait `@derive(Hashable)` implements.
+pub(super) const TRAIT: &str = "Hashable";
+/// The method it synthesises.
+pub(super) const METHOD: &str = "hashCode";
+/// The value the fold starts from, and a field-less declaration's hash.
+const SEED: i64 = 17;
+/// The multiplier folded between two terms.
+pub(super) const FACTOR: i64 = 31;
+
 impl Parser {
     /// Inject the derived `hashCode` method. Errors on a collision with a
     /// hand-written `hashCode`.
@@ -22,22 +31,22 @@ impl Parser {
         class: &mut ClassDecl,
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
-        if has_method(class, "hashCode") {
+        if has_method(class, METHOD) {
             return Err(self.error_at(messages::ERR_DERIVE_HASHABLE_COLLISION, span));
         }
         let fields = field_names(class);
         let body = self.hash_body(&fields, span);
-        self.synth_method_returning(class, "hashCode", None, AxleType::I64, body, span);
-        implement_trait(class, "Hashable");
+        self.synth_method_returning(class, METHOD, None, AxleType::I64, body, span);
+        implement_trait(class, TRAIT);
         Ok(())
     }
 
     /// `((17 * 31 + (self.f1 as i64)) * 31 + (self.f2 as i64)) …`, all in
     /// `i64`. The seed alone when the class is field-less.
-    fn hash_body(&mut self, fields: &[String], span: axle_ast::Span) -> Expression {
-        let mut acc = self.i64_lit(17, span);
+    pub(super) fn hash_body(&mut self, fields: &[String], span: axle_ast::Span) -> Expression {
+        let mut acc = self.i64_lit(SEED, span);
         for f in fields {
-            let times = self.i64_lit(31, span);
+            let times = self.i64_lit(FACTOR, span);
             let prod = self.synth_binary(acc, BinaryOp::Mul, times, span);
             let self_obj = self.synth_self(span);
             let field = self.synth_field(self_obj, f, span);
@@ -49,7 +58,7 @@ impl Parser {
 
     /// An `i64`-typed integer literal (`<v> as i64`) — integer literals
     /// default to `i32`, so the cast keeps the fold in one width.
-    fn i64_lit(&mut self, v: i64, span: axle_ast::Span) -> Expression {
+    pub(super) fn i64_lit(&mut self, v: i64, span: axle_ast::Span) -> Expression {
         let lit = self.synth_int(i128::from(v), span);
         self.synth_cast(lit, AxleType::I64, span)
     }

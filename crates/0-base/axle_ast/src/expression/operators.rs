@@ -12,9 +12,10 @@ pub enum BinaryOp {
     // Comparison
     Eq,
     NotEq,
-    /// `===` — equality of two operands of the same type, with nothing
-    /// converted to bring them together (see `cmp::strict_equality`).
+    /// `===` — reference identity (see `cmp::identity`).
     StrictEq,
+    /// `!==` — the negation of `===`.
+    StrictNotEq,
     Less,
     LessEq,
     Greater,
@@ -65,6 +66,7 @@ impl BinaryOp {
             BinaryOp::Eq
             | BinaryOp::NotEq
             | BinaryOp::StrictEq
+            | BinaryOp::StrictNotEq
             | BinaryOp::Less
             | BinaryOp::LessEq
             | BinaryOp::Greater
@@ -88,6 +90,7 @@ impl BinaryOp {
             BinaryOp::Eq => "==",
             BinaryOp::NotEq => "!=",
             BinaryOp::StrictEq => "===",
+            BinaryOp::StrictNotEq => "!==",
             BinaryOp::Less => "<",
             BinaryOp::LessEq => "<=",
             BinaryOp::Greater => ">",

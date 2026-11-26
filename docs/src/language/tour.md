@@ -555,7 +555,7 @@ since its receiver would be evaluated twice.
 | Compound | `+= -= *= /= %=` `&= \|= ^= <<= >>= >>>=` | Every binary operator has one |
 | Short-circuit compound | `&&=` `\|\|=` `??=` | Right side runs only when it can change the target |
 | Comparison | `== != < <= > >=` | `==` converts operands (widening, nullable payloads) |
-| Strict equality | `===` | Needs both sides of one type (see below) |
+| Identity | `===` `!==` | Same object, array or handle; refused on values (see below) |
 | Logical | `&& \|\| !` | Boolean operands |
 | Bitwise | `& \| ^ ~ << >> >>>` | Integer operands; `>>>` is the logical right shift (zeros shifted in) |
 | Null | `??` `?.` | Null-coalesce and safe navigation |
@@ -568,18 +568,26 @@ since its receiver would be evaluated twice.
 choose a value inside one: an `if` is a statement, so there is no
 `let x = if …` form to reach for instead.
 
-`===` is equality with nothing converted: both sides must be the **same
-type**. A pair that would meet only after a widening (`i32` against `i64`) is
-refused with **E0772** rather than answered. Two `string`s compare by
-**content**, as they do under `==`; an object compares by its address. The
-literal is the exception that makes it usable — `n === 0` on an `i64` is
-one type, because `0` has no type of its own.
+`===` and `!==` are **identity**: do two names hold the same object? They apply
+to objects, `T[]` arrays, `Shared<T>`, `Weak<T>`, trait objects and their
+nullable forms. On a value — a number, a `bool`, a `char`, a `string`, an enum,
+a struct, a tuple, a `T[N]` — they are refused with **E0772**; write `==` or
+`!=`, which compare what the values hold.
 
-> **Note** — `==` on an **aggregate** is refused with **E0761**. A
-> `struct`, a tuple, a fixed-size array, a SIMD vector, or a `T | null` over
-> one of them cannot be compared with `==`, because there is no structural
-> comparison to fall back on. Compare the parts that matter, or give a class
-> `@derive(Eq)` and call `equals`.
+```axle
+let a = new Tag(1);
+let b = new Tag(1);
+a === b    // false: two objects
+a === a    // true
+```
+
+> **Note** — `==` compares **content**. A `struct`, an enum with a payload and
+> a class are compared through their `equals`: write `@derive(Eq)` on the type
+> (field by field; tag then payload for an enum) or define `equals`. Without
+> one, `==` is refused with **E0761** — an enum with a payload is never
+> compared by tag alone, and two objects are never compared by address (use
+> `===`). A tuple, a fixed-size array, a SIMD vector or a `T | null` over one
+> of them is refused too: compare the parts.
 
 `match` is the third way to choose a value, and it is worth reaching for
 when the choice is a table rather than a test:
@@ -1666,11 +1674,12 @@ states is enforced at compile time unless marked otherwise.
 | `Name { field: … }` pattern on a value-type `struct` | Refused (**E0776**) | Read the fields directly (`if (p.x == 0)`). The class form is supported; see [Pattern matching](./pattern-matching.md#limits--uncabled) |
 | `@derive` on a generic class | Unsupported | Write the members by hand |
 | `@derive` on an `exception` | Refused | An exception implements no trait |
-| `@derive` on a `struct` or `enum` | Refused (**E0012**) | Write the members by hand, or implement a trait that declares them |
+| `@derive(Ord, ToString, Clone)` on a `struct` or `enum` | Refused | `@derive(Eq, Hashable)` are the traits a struct or enum derives |
 | A `struct` default that is not a constant | Refused (**E0760**) | Use a literal, operators over literals, or a `::` path |
 | A class field of a reference type left unassigned on a completing path | Refused (**E0740**) | Assign it in every branch of the constructor. `T \| null`, numbers and booleans are exempt |
 | Implicit float → integer conversion | Refused | Name the rounding: `as` (toward zero, saturating), `round()`, `floorToInt()`, `ceilToInt()` |
-| `==` on an aggregate (struct, tuple, array, SIMD vector) | Refused (**E0761**) | Compare the fields, or `@derive(Eq)` on a class and call `equals` |
+| `==` on a struct, an enum with a payload or a class without `equals` | Refused (**E0761**) | `@derive(Eq)` on the type, or `===` for identity |
+| `==` on a tuple, `T[N]`, SIMD vector or function value | Refused (**E0761**) | Compare the parts |
 | `async { … }` block at expression position | Not implemented (**E0701**) | Write an `async fn` and call it instead |
 | `async (params) => body` | Parse error | An `async` lambda does not exist; write an `async fn` |
 | Lambda that captures `self`, or a lambda nested in a capturing lambda | Not implemented (**E0700**) | Pass the value as a parameter |

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0772
+// A `string` is a value compared by content with `==`; `===` asks whether two
+// names hold the same instance, which a value has no answer to.
+
+fn main() : i32 {
+    let a : string = "cr" + "eeper";
+    let b : string = "creeper";
+    if (a === b) { return 101; }
+    return 0;
+}

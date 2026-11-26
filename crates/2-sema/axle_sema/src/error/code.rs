@@ -351,7 +351,7 @@ pub enum ErrorCode {
     E0755,
     /// `use std::a::b::name;` where nothing under `std/a/b` exports `name`.
     E0756,
-    /// `===` on a pair that is not two `string`s.
+    /// `===` / `!==` on an operand that is a value, not a reference.
     E0772,
     /// A `T[N](expr)` initialiser into an inline `T[N]` place, where `expr` is not a constant.
     E0773,
