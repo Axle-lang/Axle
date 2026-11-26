@@ -27,6 +27,7 @@
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§5.11` | Trait / generics surface — residual edges | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§5.12` | Overload resolution — no ambiguity detection | 🟢 | Surface du langage — types, syntaxe, ergonomie |
+| `§859` | Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§73` | Aucune assertion à la compilation | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§21.8` | `T \| null` sur un type valeur **possédant une ressource** | 🟢 | Surface du langage — types, syntaxe, ergonomie |
@@ -90,6 +91,7 @@
 | `§5.10` | Field reclaim still flow-insensitive | 🟢 | Mémoire et propriété |
 | `§127` | L'entrée du programme : la conception est arrêtée, rien n'est construit | 🟠 | Projet, CLI, modules et point d'entrée |
 | `§254` | Aucune découverte automatique des modules | 🟢 | Projet, CLI, modules et point d'entrée |
+| `§861` | Deux modules d'un même crate ne peuvent pas déclarer le même nom de type | 🟢 | Projet, CLI, modules et point d'entrée |
 | `§19` | Multi-crate / workspaces — follow-ups | — | Projet, CLI, modules et point d'entrée |
 | `§24` | Aucune orthographe CLI pour éteindre une feature | — | Projet, CLI, modules et point d'entrée |
 | `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | — | Projet, CLI, modules et point d'entrée |
@@ -102,6 +104,44 @@
 ## Surface du langage — types, syntaxe, ergonomie
 
 Ce que le langage ne sait pas encore exprimer, ou exprime mal : des constructions absentes, des règles à deux sens, des défauts surprenants. Chaque entrée dit ce que le parseur ou sema refuse aujourd'hui, avec quel diagnostic.
+
+### §859 — Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration 🟡
+
+```axle
+// crate `geo`
+pub trait Shape {
+    fn v(self) : i32;
+    impl i32 : Shape { v => 1, }
+}
+
+// crate `app`, qui dépend de `geo`
+trait Shape {
+    fn v(self) : i32;
+    impl i32 : Shape { v => 10, }
+}
+```
+
+**Repro** : `axle build` dans `app` → E0785 « `i32::v` is supplied by both `Shape` and `Shape` », sur la
+déclaration, alors qu'aucun appel `5.v()` n'existe. Avec des méthodes de noms différents, le même projet
+compile et chaque trait appelle son propre corps.
+
+**Pourquoi c'est un défaut** : deux bibliothèques indépendantes qui équipent un primitif d'un trait au nom
+courant (`Serializable.save`) ne peuvent plus être utilisées ensemble, et celui qui les assemble ne peut
+rien corriger. La seule écriture ambiguë est l'appel nu ; un emplacement typé par le trait ou une borne
+désigne déjà le trait.
+
+**Cible** : accepter les méthodes homonymes de traits distincts, refuser l'appel nu ambigu à l'endroit de
+l'appel, avec le trait qualifié par son crate dans le message et l'indication d'appeler à travers un
+emplacement typé par le trait.
+**Où** : `crates/2-sema/axle_sema/src/hir_checks/impl_method_ambiguity.rs` (le refus à la déclaration),
+`crates/2-sema/axle_sema/src/error/msg/oop.rs` (`impl_method_ambiguous`).
+**Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
+**Garde** : un `compile_pass` deux crates / deux traits / même méthode sur `i32`, et un `compile_fail` sur
+l'appel nu `5.v()`.
+**Taille** : S–M.
+**Sévérité** : 🟡.
+**Dépendances** : le passage des blocs `impl` hors du trait (`impl Trait for Type`) rencontre la même
+règle ; §860 pour le nom qualifié dans le message.
 
 ### §77. Pas de surcharge d'opérateurs 🔴
 
@@ -3369,6 +3409,33 @@ ne sont pas compilés.
 **Taille** : M.
 **Sévérité** : faible (un fichier non importé n'est pas compilé ; le signal manque).
 **Dépendances** : §19 (multi-crate), §79 (visibilité de répertoire et de port).
+
+### §861 — Deux modules d'un même crate ne peuvent pas déclarer le même nom de type 🟢
+
+Les noms de premier niveau d'un crate forment un seul espace, quel que soit le module : le chemin
+`crate::a::shape` ne sépare rien.
+
+```
+src/a/shape.axle   pub trait Shape { fn v(self) : i32; }
+src/b/shape.axle   pub trait Shape { fn v(self) : i32; }
+src/main.axle      use crate::a::shape::…;  use crate::b::shape::…;
+```
+
+**Repro** : `axle build` sur ce projet → `E0003 Duplicate declaration: Shape` sur `src/b/shape.axle:1`.
+Entre deux **crates**, le même nom est accepté et les deux traits restent distincts (un objet du `Shape`
+de l'un est refusé là où celui de l'autre est attendu).
+
+**Ce qui est à trancher** : un espace de noms par module (le chemin `use` qualifie déjà le symbole), ou
+un espace par crate assumé — et dans ce cas écrit dans `docs/src/language/` et dans le message de
+E0003, qui ne dit pas que l'autre déclaration vit dans un autre module.
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs` (`types_by_name` par crate,
+`lookup_type`), `crates/2-sema/axle_sema/src/error/msg/name.rs` (`duplicate_declaration`).
+**Docs** : `docs/src/getting-started/projects.md`.
+**Garde** : un `compile_pass` multi-module avec deux types homonymes si l'espace devient par module ; un
+`compile_fail` E0003 nommant les deux modules sinon.
+**Taille** : M (par module) / S (assumé).
+**Sévérité** : 🟢.
+**Dépendances** : §254 (découverte des modules).
 
 ### 19. Multi-crate / workspaces — follow-ups
 

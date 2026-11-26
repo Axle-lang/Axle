@@ -52,6 +52,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§853` | Un paramètre de type `void` est accepté | 🟢 | sema · paramètres |
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | 🟢 | sema · accès aux champs |
 | `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | 🟢 | sema · codes de diagnostic |
+| `§860` | Un diagnostic ne dit pas de quel crate vient un trait homonyme | 🟢 | sema · rendu des types |
 
 ## Fuites et libérations de mémoire
 
@@ -1491,6 +1492,28 @@ de `own_param_binding` et demande d'en vérifier les conditions.
 (3 libérations attendues, 1 aujourd'hui).
 
 **Sévérité** : 🟢 (fuite, jamais une double libération).
+
+### §860 — Un diagnostic ne dit pas de quel crate vient un trait homonyme 🟢
+
+Avec deux traits `Shape` (un dans la dépendance `geo`, un dans `app`), les messages nomment `Shape` sans
+le crate :
+
+| Écriture | Message aujourd'hui |
+|---|---|
+| un objet du `Shape` d'`app` passé à `fn useGeo(s : Shape)` de `geo` | `Argument type mismatch: expected Shape, found Ci*` |
+| les deux traits fournissent `v` à `i32` | ``i32::v` is supplied by both `Shape` and `Shape`` |
+
+**Repro** : deux projets, `geo` (lib) et `app` qui en dépend, chacun déclarant `trait Shape` ; l'un des
+deux appels ci-dessus.
+
+**Cause** : le rendu d'un type (`pretty_type`, `pretty_type_id`) écrit le nom nu. Quand deux types visibles
+portent le même nom, le lecteur ne peut pas savoir lequel est attendu.
+**Piste** : qualifier par le crate (`geo::Shape`) quand le nom est ambigu dans le programme, et seulement
+alors, pour ne pas alourdir tous les messages.
+**Où** : `crates/2-sema/axle_sema/src/pretty/mod.rs`, `crates/2-sema/axle_sema/src/error/msg/types.rs`
+(`Argument type mismatch`), `crates/2-sema/axle_sema/src/error/msg/oop.rs` (`impl_method_ambiguous`).
+**Garde** : un test de diagnostic à deux crates qui exige `geo::Shape` dans le texte.
+**Sévérité** : 🟢 (message trompeur, jamais un mauvais binaire).
 
 ### §843 — L'environnement d'une fermeture passée directement en argument n'est jamais libéré en `-O 0` 🟢
 
