@@ -1,6 +1,6 @@
 //! The bindings whose buffer arrives by a store instead of a declaration.
 //!
-//! `let mut all : ProcInfo[];` followed by `all = list();` is how a value that
+//! `var all : ProcInfo[];` followed by `all = list();` is how a value that
 //! can only be produced under a `try` is written. The declaration says nothing
 //! about ownership; the store does, and the element proof has to read it there —
 //! otherwise every such binding keeps the slots of the buffer it was given and
@@ -59,7 +59,7 @@ struct Stores<'a> {
 impl HirVisit for Stores<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            // A value-less owning buffer: `let mut all : ProcInfo[];` — the
+            // A value-less owning buffer: `var all : ProcInfo[];` — the
             // rewrite gives it a `null` initialiser, but the analysis runs on
             // the source shape, where there is none.
             let unset = decl.init.as_ref().is_none_or(|init| {

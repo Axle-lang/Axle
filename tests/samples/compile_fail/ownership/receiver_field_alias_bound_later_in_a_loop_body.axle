@@ -20,9 +20,9 @@ class Owner {
     }
 
     pub fn spend(self) : i32 {
-        let mut s : Store = new Store();
-        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+        var s : Store = new Store();
+        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 2) {
             total = total + keep(s);
             s = self.store;

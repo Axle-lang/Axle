@@ -144,7 +144,7 @@ fn test_the_handover_is_emitted_only_where_a_task_and_the_arena_meet() {
 /// tally holds.
 const AWAITED_ARENA_TASK: &str = r#"
 fn work(n : i64) : i32 {
-    let mut buf : i8[] = new i8[n];
+    var buf : i8[] = new i8[n];
     buf[0] = 7 as i8;
     return buf[0] as i32;
 }

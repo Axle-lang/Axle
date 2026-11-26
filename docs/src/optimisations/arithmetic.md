@@ -101,8 +101,8 @@ turn.
 
 ```axle
 fn digit_sum(n : i64, base : i64) : i64 {
-    let mut sum : i64 = 0;
-    let mut x : i64 = n;
+    var sum : i64 = 0;
+    var x : i64 = n;
     while (x > 0) {
         sum = sum + (x % base);   // `base` never changes in the loop …
         x = x / base;             // … so its magic prep is hoisted out

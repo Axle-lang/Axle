@@ -101,7 +101,7 @@ fn main() : i32 { return 0; }
 fn test_enum_view_outliving_a_replaced_holder_disqualifies_the_field() {
     assert!(!field_is_released(
         "fn replaced() : i32 {
-    let mut h : Holder = make(1);
+    var h : Holder = make(1);
     let s : Slot = h.slot;
     h = make(2);
     return valueOf(s);

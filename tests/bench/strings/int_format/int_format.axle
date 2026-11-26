@@ -18,8 +18,8 @@ fn main() : i32 {
     let n : i64 = 500000;
     let sb : StringBuilder = new StringBuilder();
 
-    let mut seed : i64 = 12345;
-    let mut i : i64 = 0;
+    var seed : i64 = 12345;
+    var i : i64 = 0;
     while (i < n) {
         seed = (seed * 48271) % 2147483647;
         sb.appendI64(seed % 100000);

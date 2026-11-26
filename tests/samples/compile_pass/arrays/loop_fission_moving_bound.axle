@@ -4,10 +4,10 @@
 // changes how far the source loop ran, so the peel must decline: the loop copies
 // four elements, not eight.
 fn main() : i32 {
-    let mut src : i32[8] = i32[8](7);
-    let mut dst : i32[8] = i32[8](0);
-    let mut n : i32 = 8;
-    for (let mut i : i32 = 0; i < n; i = i + 1) {
+    var src : i32[8] = i32[8](7);
+    var dst : i32[8] = i32[8](0);
+    var n : i32 = 8;
+    for (var i : i32 = 0; i < n; i = i + 1) {
         dst[i] = src[i];
         n = n - 1;
     }

@@ -15,7 +15,7 @@ fn main() : i32 {
     let chunk : string = "abcdefghijklmnop"; // 16 ASCII bytes
 
     let sb : StringBuilder = new StringBuilder();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         sb.append(chunk);
         i = i + 1;

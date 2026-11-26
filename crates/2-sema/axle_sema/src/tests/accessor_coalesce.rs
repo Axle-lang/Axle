@@ -150,8 +150,8 @@ fn scan_program(index: &str) -> HirProgram {
 use std::collections::ArrayList;
 
 fn scan(h : ArrayList<i64>, n : i64) : i64 {{
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {{
         total = total + (h.get({index}) ?? 1);
         i = i + 1;
@@ -215,8 +215,8 @@ fn test_coalesce_a_discharged_get_is_left_to_the_retarget() {
 use std::collections::ArrayList;
 
 fn total(h : ArrayList<i64>) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < h.size()) {
         s = s + (h.get(i) ?? 0);
         i = i + 1;
@@ -252,8 +252,8 @@ fn test_coalesce_a_narrow_counter_against_a_wider_size_keeps_the_lower_guard() {
 use std::collections::ArrayList;
 
 fn total(h : ArrayList<i64>) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i32 = 0;
+    var s : i64 = 0;
+    var i : i32 = 0;
     while (i < h.size()) {
         s = s + (h.get(i) ?? 0);
         i = i + 1;

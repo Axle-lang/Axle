@@ -991,7 +991,7 @@ class Box {
 }
 fn main() : void {
     let b : Box = new Box(42);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         drop b;
         i = i + 1;
@@ -1135,7 +1135,7 @@ class Box {
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
-    let mut b : Box = new Box(1);
+    var b : Box = new Box(1);
     drop_it(b);
     b = new Box(2);
     println(b.value);
@@ -1362,7 +1362,7 @@ class Box {
     constructor(v : i32) { self.value = v; }
 }
 fn main() : void {
-    let mut b : Box = new Box(1);
+    var b : Box = new Box(1);
     drop b;
     b = new Box(2);
     println(b.value);
@@ -1404,7 +1404,7 @@ class Box {
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
     let b : Box = new Box(1);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         drop_it(b);
         i = i + 1;
@@ -1419,7 +1419,7 @@ class Box {
 }
 fn drop_it(own b : Box) : void { drop b; }
 fn main() : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         let b : Box = new Box(i);
         drop_it(b);
@@ -1553,7 +1553,7 @@ class Wrapper {
     }
 }
 fn main() : i32 {
-    let mut p : Pair = new Pair(8);
+    var p : Pair = new Pair(8);
     let w : Wrapper = new Wrapper(p.l.buf);
     let sibling : i8 = p.r.buf[0];
     return w.w[0] as i32;
@@ -1574,7 +1574,7 @@ class Wrapper {
     }
 }
 fn main() : i32 {
-    let mut h : Holder = new Holder(8);
+    var h : Holder = new Holder(8);
     let w : Wrapper = new Wrapper(h.buf);
     h.buf = new i8[8];
     return w.w[0] as i32;

@@ -33,7 +33,7 @@ class Lock {
 }
 
 fn worker(g : Lock, fail : bool) : i32 ! Boom {
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     synchronized (g) {
         defer {
             g.hits = g.hits + 1;
@@ -52,7 +52,7 @@ fn main() : i32 {
     let ok : Future<i32> = spawn worker(g, false);
     if (await ok != 42) { return 1; }
 
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     try {
         let bad : Future<i32> = spawn worker(g, true);
         let r : i32 = await bad;

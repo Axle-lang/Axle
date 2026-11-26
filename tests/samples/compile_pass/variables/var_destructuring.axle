@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// One `mut` covers every name a destructuring binding introduces — the syntax
+// One `var` covers every name a destructuring binding introduces — the syntax
 // has no per-name marker, and the initialiser is taken apart once.
 //
 // exit codes:
@@ -11,7 +11,7 @@ fn pair() : (i32, i32) {
 }
 
 fn main() : i32 {
-    let mut (a, b) = pair();
+    var (a, b) = pair();
     let t : i32 = a;
     a = b;
     b = t;

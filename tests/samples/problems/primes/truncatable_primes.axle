@@ -12,7 +12,7 @@ fn is_prime(n : i32) : bool {
     if (n % 2 == 0) {
         return false;
     }
-    let mut i : i32 = 3;
+    var i : i32 = 3;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -23,7 +23,7 @@ fn is_prime(n : i32) : bool {
 }
 
 fn pow10(k : i32) : i32 {
-    let mut p : i32 = 1;
+    var p : i32 = 1;
     for (i of 0..k) {
         p = p * 10;
     }
@@ -31,7 +31,8 @@ fn pow10(k : i32) : i32 {
 }
 
 fn digit_count(n : i32) : i32 {
-    let mut c : i32 = 0;
+    var n = n;
+    var c : i32 = 0;
     while (n > 0) {
         c = c + 1;
         n = n / 10;
@@ -44,7 +45,7 @@ fn truncatable(n : i32) : bool {
         return false;
     }
     // right-truncate
-    let mut r : i32 = n;
+    var r : i32 = n;
     while (r > 0) {
         if (!is_prime(r)) {
             return false;
@@ -52,8 +53,8 @@ fn truncatable(n : i32) : bool {
         r = r / 10;
     }
     // left-truncate
-    let mut l : i32 = n;
-    let mut digits : i32 = digit_count(n);
+    var l : i32 = n;
+    var digits : i32 = digit_count(n);
     while (digits > 0) {
         if (!is_prime(l)) {
             return false;
@@ -65,9 +66,9 @@ fn truncatable(n : i32) : bool {
 }
 
 fn main() : void {
-    let mut total : i32 = 0;
-    let mut found : i32 = 0;
-    let mut n : i32 = 11;
+    var total : i32 = 0;
+    var found : i32 = 0;
+    var n : i32 = 11;
     while (found < 11) {
         if (truncatable(n)) {
             total = total + n;

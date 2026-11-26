@@ -23,8 +23,8 @@
 class Sink {
     total : i64;
     pub fn fold(mut self, s : i64, ks : i64) : i64 {
-        let mut a : i64 = 0;
-        let mut i : i64 = 0;
+        var a : i64 = 0;
+        var i : i64 = 0;
         while (i < 3) {
             a = a + (s + i) % ks;
             i = i + 1;
@@ -35,8 +35,8 @@ class Sink {
 }
 
 fn feed(mut sink : Sink, s : i64, ks : i64) : i64 {
-    let mut a : i64 = 0;
-    let mut i : i64 = 0;
+    var a : i64 = 0;
+    var i : i64 = 0;
     while (i < 3) {
         a = a + sink.fold(s + i, ks);
         i = i + 1;

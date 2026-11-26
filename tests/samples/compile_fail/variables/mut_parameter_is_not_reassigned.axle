@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0004
+// `mut` says the callee writes the caller's struct; it does not make the
+// parameter reassignable. The caller's value is written field by field.
+
+struct P { x : i32; y : i32; }
+
+fn reset(mut p : P) : void {
+    p = P { x : 9, y : 8 };
+}
+
+fn main() : i32 {
+    var a = P { x : 5, y : 5 };
+    reset(a);
+    return a.x;
+}

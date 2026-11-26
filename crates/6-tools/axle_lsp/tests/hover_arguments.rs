@@ -58,7 +58,7 @@ fn test_hover_literal_argument_shows_expected_parameter() {
 fn test_hover_variable_argument_shows_value_and_expected_parameter() {
     let src = "/** @param a the count */\n\
                fn f(a : i32) : void {}\n\
-               fn main() : void { let mut n : i32 = 5; f(n); }";
+               fn main() : void { var n : i32 = 5; f(n); }";
     let doc = doc_with(src);
     // Cursor on the `n` argument of `f(n)`.
     let text = hover_text(&doc, pos_of(src, "f(n)", 2));

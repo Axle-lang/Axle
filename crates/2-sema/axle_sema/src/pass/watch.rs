@@ -133,7 +133,7 @@ mod tests {
                            self.b = new Wrap(v + 1); self.tag = 1 as i8; \
                            self.wide = v; } }\n\
                            fn build(v : i64) : Pair { return new Pair(v); }\n\
-                           fn main() : i32 { let mut p : Pair = build(10); \
+                           fn main() : i32 { var p : Pair = build(10); \
                            return (p.a.value + p.wide) as i32; }";
 
     fn analysed(src: &str) -> HirProgram {

@@ -19,7 +19,7 @@ fn heap_push(mut h : ArrayList<i64>, size : i64, value : i64) : void ! IndexOutO
     } else {
         h.add(value);
     }
-    let mut i : i64 = size;
+    var i : i64 = size;
     while (i > 0) {
         let parent : i64 = (i - 1) / 2;
         let pv : i64 = h.get(parent as i32) ?? 0;
@@ -39,13 +39,13 @@ fn heap_pop(mut h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsExceptio
     let last : i64 = h.get(n as i32) ?? 0;
     if (n > 0) {
         h.set(0, last);
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (true) {
             let l : i64 = 2 * i + 1;
             if (l >= n) {
                 break;
             }
-            let mut smallest : i64 = l;
+            var smallest : i64 = l;
             let r : i64 = l + 1;
             if (r < n && (h.get(r as i32) ?? 0) < (h.get(l as i32) ?? 0)) {
                 smallest = r;
@@ -65,16 +65,16 @@ fn heap_pop(mut h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsExceptio
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let heap : ArrayList<i64> = new ArrayList<i64>();
-    let mut size : i64 = 0;
-    let mut seed : i64 = 12345;
-    let mut k : i64 = 0;
+    var size : i64 = 0;
+    var seed : i64 = 12345;
+    var k : i64 = 0;
     while (k < 64) {
         seed = (seed * 48271) % 2147483647;
         heap_push(heap, size, seed % 1000);
         size = size + 1;
         k = k + 1;
     }
-    let mut previous : i64 = -1;
+    var previous : i64 = -1;
     while (size > 0) {
         let top : i64 = heap_pop(heap, size);
         size = size - 1;

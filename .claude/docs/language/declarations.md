@@ -49,8 +49,8 @@ The rule, its module key and its exemptions are in
 | `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: open, as visible as the type itself), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
 | `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
-| `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |
-| `mut` | After a `let`: the binding is writable (`let mut x = 0;`). In a parameter list: the ownership prefix declaring a mutable borrow. One word on two channels — see [Variable declarations](#variable-declarations). |
+| `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (never reassigned) or `var` (reassigned). See [Variable declarations](#variable-declarations). |
+| `mut` | On a parameter or a receiver only: the ownership prefix saying the callee writes what the caller passed. It is not a binding marker — `let mut` is a parse error that names `var`. See [Variable declarations](#variable-declarations). |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md)) |
 | `async` | `async fn` only — the body is rewritten into a coroutine state machine; calling it mints `Future<T>`. See [`async fn`](#async-fn) below. |
 
@@ -61,11 +61,11 @@ These modifiers span **three orthogonal channels** — keep them distinct:
    argument*, only at a parameter position.
 2. **Sharing of a heap value** — the `Shared<T>` *type* (refcounted,
    cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
-3. **Writability of a binding/field** — `let` without `mut` (binding) and
-   `readonly` (field) reject post-init writes (E0004). They govern *mutation*,
-   not ownership or sharing — which is why the `mut` of channel 1 and the
-   `mut` of channel 3 can sit on the same parameter without contradicting
-   each other.
+3. **Assignability of a binding, writability of a field** — `let` (binding)
+   refuses a new value for the name, `readonly` (field) refuses a write after
+   the constructor (both E0004). Neither governs ownership or sharing, and a
+   `let` does not govern what the binding holds: a field, an element or a
+   `mut self` call through a `let` is allowed.
 
 ### `async fn`
 
@@ -122,57 +122,62 @@ a `for (init; cond; step)` header separates clauses, not statements.
 
 ## Variable declarations
 
-A binding is written with `let`, and it is **immutable** unless it says
-`mut`. The type annotation is optional; it is inferred from the
-initialiser when absent.
+A binding is written with `let` when the name is never given a new value,
+and with `var` when it is. The type annotation is optional; it is inferred
+from the initialiser when absent.
 
 ```axle
-let x : i32 = 0;          // immutable; every write through it is E0004
+let x : i32 = 0;          // never reassigned; `x = 1;` is E0004
 let y = "hello";          // type inferred → string
-let mut n : i32 = 0;      // writable
-n = n + 1;                // the marker is what allows this
+var n : i32 = 0;          // reassigned
+n = n + 1;                // the keyword is what allows this
 ```
 
-**One marker, one meaning.** `mut` after `let` says the *binding* is
-written; `mut` in a parameter list says the callee may write through the
-argument (`fn f(mut p : Point)` with a struct or a class; on a scalar or an enum the
-value is copied and `mut` changes nothing) — a different channel, and a declaration
-may carry both.
+**Two axes, two words.** `let` / `var` answer whether the *name* is
+re-bound. `mut` answers whether a *callee* writes what its caller passed,
+and appears on a parameter or a receiver only. A local has no caller, so
+`mut` has no role on one: `let mut x` is refused by the parser
+(`ERR_LET_MUT_IS_VAR`) with a hint naming `var`.
 
-A destructuring binding takes the same marker, and it covers every name it
+A destructuring binding takes the same keyword, and it covers every name it
 introduces — the syntax has no per-name form:
 
 ```axle
 let (q, r) = divmod(17, 5);
-let mut (a, b) = pair();   // both names writable
+var (a, b) = pair();   // both names reassignable
 ```
 
-### Immutable-by-default semantics
+### `let` semantics
 
-- **Immutable root.** Sema rejects every write that bottoms out on an
-  immutable binding — direct (`x = 7`), through a field (`x.field = 7`),
-  through an index (`x[0] = 7`), or through a deref (`*x = 7`). The
-  direct, field, index and deref forms all surface as **E0004 "Cannot
-  assign to immutable variable"**. The refusal is on the *binding*, so a
-  writable binding reaches a container it holds: `let mut a = …; a[0] = 1;`
-  is legal and `let a = …; a[0] = 1;` is not. A method declared `mut self`
-  is not such a write: its signature carries the permission, so
-  `let c = new C(); c.bump();` is valid.
-- **Range tracking.** For an immutable binding the value cannot change
-  after its initialiser, so sema carries the inferred `[lo, hi]` range
-  across the whole scope and uses it for bounds analysis on later reads.
-  A `let mut` binding is tracked too, but every write invalidates what was
-  proven about it (see [`../sema/analyses/value-range/range.md`](../sema/analyses/value-range/range.md)).
+- **The name, not the value.** Sema rejects re-binding a `let` — `x = 7`,
+  `x += 7`, `x++` — with **E0004 "Cannot assign to immutable variable"**
+  (`hir_builder/expr/access_grp/lvalue.rs`). A write that changes what the
+  binding holds without re-binding it is accepted: a field (`p.x = 7`), an
+  element (`a[0] = 7`), a deref (`*q = 7`), a `mut self` call, or the binding
+  lent to a `mut` parameter. Freezing the contents would not hold anyway: an
+  object or an array is reached through any alias of it, so a frozen `let`
+  would be written through the next `var` that names the same object.
+- **Range tracking.** A scalar has nothing to write but itself, so a scalar
+  `let` keeps its initial value for the whole scope, and sema carries the
+  inferred `[lo, hi]` range to every later read for bounds analysis. A `var`
+  binding is tracked too, but every write invalidates what was proven about
+  it (see [`../sema/analyses/value-range/range.md`](../sema/analyses/value-range/range.md)).
+  The same scalar argument is what lets `const_fold` substitute a `let`
+  integer's literal.
 - **Compile-time `const`.** When the initialiser is a constant
   integer expression, the value participates in `T[N]` array sizes
   and other compile-time slots — see
   [`../sema/lowering/int-eval.md`](../sema/lowering/int-eval.md).
-- **Function parameters.** A parameter is a binding of its own and is
-  always assignable — `lower_param` stamps `Mutability::Mutable` on every
-  one, with or without `mut`. `mut` on a parameter says something else:
-  it is the *ownership* prefix, and it governs whether the callee may
-  write through the caller's storage. Reassigning a parameter rebinds the
-  callee's own slot and E0004 does not fire.
+- **Function parameters.** A parameter is never re-bound: `p = …` is
+  **E0004** (`parameter_reassignment`), whatever its prefix, and the hint
+  says to copy it into a `var`. The scope still binds every parameter
+  `Mutability::Mutable` (`lower_param::bind_param`), so an analysis reading
+  the binding stays conservative about it; the refusal is the assignment
+  door's, keyed on the symbol being a parameter. What a callee writes
+  *through* a parameter is its `OwnershipKind`: plain is read only (E0283),
+  `mut` writes the caller's value, and `mut` on a number, a `bool`, a
+  `char` or a `string` is **E0797** — nothing reaches the caller through
+  one.
 
 ```axle
 fn main() : void {
@@ -211,7 +216,7 @@ below** — a forward read folds the other constant on demand and registration
 reuses the value. Three refusals, all **E0720**: a missing or non-constant
 initialiser (a call: nothing runs while pass 1 registers ids), a name that is
 not a constant (the message names the constant that read it; a file-scope
-`let mut` is a variable and is one too), and a cycle (`A` defined from `B`
+`var` is a variable and is one too), and a cycle (`A` defined from `B`
 defined from `A`).
 
 Folding keeps the language's typing, the one a local binding has, and asks the
@@ -316,10 +321,14 @@ one, which is the failure the feature exists to prevent.
 
 | Form | Diagnostic | Sample (under `tests/samples/`) |
 |---|---|---|
-| assignment to an immutable `let` binding | E0004 | `compile_fail/functions/const_reassignment.axle` |
+| `let mut name` | parse error (`ERR_LET_MUT_IS_VAR`) | `compile_fail/variables/let_mut_is_refused.axle` |
+| assignment to an immutable `let` binding | E0004 | `compile_fail/functions/const_reassignment.axle`, `compile_fail/variables/let_is_not_reassigned.axle` |
+| reassigning a parameter, whatever its prefix | E0004 | `compile_fail/variables/parameter_is_not_reassigned.axle`, `compile_fail/variables/mut_parameter_is_not_reassigned.axle` |
+| `mut` on a number, `bool`, `char` or `string` parameter | E0797 | `compile_fail/ownership/mut_parameter_of_a_number.axle`, `compile_fail/ownership/mut_parameter_of_a_string.axle` |
+| a field, an element or a `mut self` call through a `let` | accepted | `compile_pass/variables/let_contents_are_writable.axle` |
 | the try-with-resources binding is written | E0004 | `compile_fail/exceptions/try_resource_binding_is_immutable.axle` |
 | a top-level initialiser that is not a constant | E0720 | `compile_fail/globals/non_const_initializer.axle` |
-| a top-level constant that reads a file-scope `let mut` or forms a cycle | E0720 | `compile_fail/globals/const_mutable_global.axle`, `compile_fail/globals/const_cycle.axle` |
+| a top-level constant that reads a file-scope `var` or forms a cycle | E0720 | `compile_fail/globals/const_mutable_global.axle`, `compile_fail/globals/const_cycle.axle` |
 | an integer constant divided by zero | E0019 | `compile_fail/globals/const_division_by_zero.axle` |
 | a non-`pub` global read from another crate | E0028 | none; held by the unit test `test_workspace_cross_crate_private_global_import_is_rejected` in `crates/2-sema/axle_sema/src/tests/workspace.rs` |
 | a `const` written inside a body | parse error `ERR_CONST_LOCAL_IS_LET` | none |

@@ -8,8 +8,8 @@
 // `i < n <= a.length` at the body and `a[i]` drops its check. Without the
 // modelled loop the function bails and every guard survives. Returns 15.
 fn sum(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     if (i < n && n <= a.length) {
         do {
             s = s + (a[i] as i64);

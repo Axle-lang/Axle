@@ -20,7 +20,7 @@ fn relay(own items : Item[]) : i32 {
 }
 
 fn main() : i32 {
-    let mut items : Item[] = new Item[2];
+    var items : Item[] = new Item[2];
     items[0] = new Item(3);
     items[1] = new Item(4);
     return relay(items) - 7;

@@ -9,7 +9,7 @@
 // the loop, and elides every in-body guard (verified: zero per-iteration
 // `icmp uge`). The result must stay correct: 10+20+30+40 = 100.
 fn sum_n(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[i];
     }

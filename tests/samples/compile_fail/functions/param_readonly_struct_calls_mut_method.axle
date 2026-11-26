@@ -12,7 +12,7 @@ fn tick(c : Counter) : void {
 }
 
 fn main() : i32 {
-    let mut c = Counter { n: 0 };
+    var c = Counter { n: 0 };
     tick(c);
     return 0;
 }

@@ -9,7 +9,7 @@ class Grid {
 
     constructor() {
         self.data = new i64[8];
-        let mut k : i64 = 0;
+        var k : i64 = 0;
         while (k < 8) {
             self.data[k] = k + 1;
             k = k + 1;
@@ -18,7 +18,7 @@ class Grid {
 
     pub fn regrowKeepingFromTwo(mut self) : void {
         let old = self.data;
-        let mut i : i64 = 2;
+        var i : i64 = 2;
         self.data = new i64[16];
         while (i < 8) {
             self.data[i] = old[i];

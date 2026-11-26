@@ -39,7 +39,7 @@ mod tests {
 
         use crate::Parser;
 
-        let source = "for (let mut i : i32 = 0; i < 10; i++) { }";
+        let source = "for (var i : i32 = 0; i < 10; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -73,12 +73,11 @@ mod tests {
 
         use crate::Parser;
 
-        // `let mut x` is the writable spelling; `mut` here is the binding's own
-        // marker, not the parameter-ownership prefix.
-        let source = "let mut x : i32 = 0;";
+        // `var x` is the reassignable spelling; `mut` is no binding marker.
+        let source = "var x : i32 = 0;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
-        let stmt = parser.parse_statement().expect("`let mut` must parse");
+        let stmt = parser.parse_statement().expect("`var` must parse");
         let StatementKind::VariableDecl(decl) = stmt.kind else {
             panic!("expected a variable declaration, got {:?}", stmt.kind);
         };
@@ -93,7 +92,7 @@ mod tests {
 
         use crate::Parser;
 
-        // `let x` is immutable: writing it afterwards is E0004 at sema.
+        // `let x` is never re-bound: reassigning it is E0004 at sema.
         let source = "let x : i32 = 0;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -135,12 +134,12 @@ mod tests {
 
         use crate::Parser;
 
-        // One `mut` covers every name: `let mut (a, b) = t;` binds two writable
-        // locals, which is what the old bare `let (a, b)` meant.
-        let source = "let mut (a, b) = t;";
+        // One keyword covers every name: `var (a, b) = t;` binds two
+        // reassignable locals.
+        let source = "var (a, b) = t;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
-        let stmt = parser.parse_statement().expect("`let mut (` must parse");
+        let stmt = parser.parse_statement().expect("`var (` must parse");
         let StatementKind::Destructure(decl) = stmt.kind else {
             panic!("expected a destructuring declaration, got {:?}", stmt.kind);
         };
@@ -582,9 +581,9 @@ mod tests {
         use crate::Parser;
 
         let source = "
-            let mut a : atomic<i32> = 1;
-            let mut b : atomic<i64> = 100;
-            let mut c : atomic<bool> = false;
+            var a : atomic<i32> = 1;
+            var b : atomic<i64> = 100;
+            var c : atomic<bool> = false;
         ";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -694,7 +693,7 @@ mod tests {
 
         use crate::Parser;
 
-        let source = "@vectorize(disable) for (let mut i : i32 = 0; i < 4; i++) { }";
+        let source = "@vectorize(disable) for (var i : i32 = 0; i < 4; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
         let stmt = parser.parse_statement().expect("parse @vectorize(disable)");

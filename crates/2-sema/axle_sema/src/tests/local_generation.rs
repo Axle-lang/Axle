@@ -27,8 +27,8 @@ fn local_named(f: &HirFunction, name: &str) -> LocalId {
 fn grow_program(body: &str) -> HirProgram {
     analyze_code_uninlined(&format!(
         "fn grow(total : i32) : i32 {{
-            let mut buf : i8[] = new i8[64];
-            let mut used : i32 = 0;
+            var buf : i8[] = new i8[64];
+            var used : i32 = 0;
             {body}
             return buf.length as i32;
         }}
@@ -43,7 +43,7 @@ fn grow_program(body: &str) -> HirProgram {
 fn test_replaced_buffer_loop_releases_the_displaced_buffer_and_the_last() {
     let program = grow_program(
         "while (used < total) {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             bigger[0] = buf[0];
             buf = bigger;
             used = used + 64;
@@ -59,7 +59,7 @@ fn test_replaced_buffer_loop_releases_the_displaced_buffer_and_the_last() {
 fn test_replaced_buffer_loop_never_releases_the_block_local_it_moved_out() {
     let program = grow_program(
         "while (used < total) {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             for (i of 0..used) { bigger[i] = buf[i]; }
             buf = bigger;
             used = used + 64;
@@ -80,7 +80,7 @@ fn test_replaced_buffer_under_an_if_releases_the_displaced_buffer_and_the_last()
     let program = grow_program(
         "while (used < total) {
             if (used + 64 > buf.length) {
-                let mut bigger : i8[] = new i8[(used + 8192) as i64];
+                var bigger : i8[] = new i8[(used + 8192) as i64];
                 bigger[0] = buf[0];
                 buf = bigger;
             }
@@ -104,7 +104,7 @@ const RELEASES_OF_A_BUFFER_REPLACED_ON_TWO_PATHS: usize = 3;
 fn test_replaced_buffer_with_a_store_before_a_break_releases_every_generation() {
     let program = grow_program(
         "while (used < total) {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             bigger[0] = buf[0];
             if (used > 500) {
                 buf = bigger;
@@ -128,13 +128,13 @@ fn test_replaced_buffer_with_a_store_before_a_break_releases_every_generation() 
 fn test_buffer_replaced_through_a_call_releases_the_displaced_buffer_after_the_store() {
     let program = analyze_code_uninlined(
         "fn growTo(buf : i8[], used : i32, room : i32) : i8[] {
-            let mut n : i8[] = new i8[room as i64];
+            var n : i8[] = new i8[room as i64];
             for (i of 0..used) { n[i] = buf[i]; }
             return n;
         }
         fn grow(total : i32) : i32 {
-            let mut buf : i8[] = new i8[64];
-            let mut used : i32 = 0;
+            var buf : i8[] = new i8[64];
+            var used : i32 = 0;
             while (used < total) {
                 buf = growTo(buf, used, used + 128);
                 used = used + 64;
@@ -154,7 +154,7 @@ fn test_buffer_replaced_through_a_call_releases_the_displaced_buffer_after_the_s
 fn test_store_from_a_local_read_afterwards_moves_the_release_without_reclaiming() {
     let program = grow_program(
         "while (used < total) {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             buf = bigger;
             bigger[0] = 1;
             used = used + 64;
@@ -189,7 +189,7 @@ fn test_object_reassigned_from_another_local_drains_both_objects_at_the_rewind()
     let program = analyze_code_uninlined(&format!(
         "{TAG_PRELUDE}
         fn scenario(log : Shared<Log>) : void {{
-            let mut prev : Tag = new Tag(1, log);
+            var prev : Tag = new Tag(1, log);
             let cur : Tag = new Tag(2, log);
             prev = cur;
         }}

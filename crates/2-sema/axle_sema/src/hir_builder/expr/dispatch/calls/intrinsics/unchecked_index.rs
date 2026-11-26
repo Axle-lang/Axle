@@ -244,7 +244,7 @@ fn main() : i32 { return 0; }";
         let src = "\
 fn main() : i32 {
     let arr : i64[] = new i64[4];
-    let mut v : i64 = 0;
+    var v : i64 = 0;
     unsafe {
         setUnchecked(arr, 1, 7);
         v = getUnchecked(arr, 1);

@@ -6,7 +6,7 @@
 // Now `f &= g` raises the same E0001 as `f & g`, so codegen never sees
 // a float operand on the compound-bit lowering.
 fn main() : void {
-    let mut f : f64 = 6.0;
+    var f : f64 = 6.0;
     let g : f64 = 3.0;
     f &= g;
 }

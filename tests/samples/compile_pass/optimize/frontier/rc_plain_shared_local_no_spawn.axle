@@ -21,8 +21,8 @@ class Cell {
 
 fn main() : i32 {
     let head : Shared<Cell> = share new Cell(1);
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 1000) {
         let t : Shared<Cell> = head;
         sum = sum + t.v;

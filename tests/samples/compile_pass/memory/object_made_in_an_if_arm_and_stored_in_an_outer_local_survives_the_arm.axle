@@ -21,7 +21,7 @@ class Node {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let mut outer : Node = new Node(0, log);
+    var outer : Node = new Node(0, log);
     if (log.n == 0) {
         let inner : Node = new Node(9, log);
         outer = inner;

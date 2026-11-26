@@ -29,7 +29,7 @@ use std::text::bytesToString;
 fn drainRequest(peer : Socket, inp : SocketInputStream) : void ! IOException {
     peer.setTimeoutMillis(200);
     let buf : i8[] = new i8[4096];
-    let mut more : bool = true;
+    var more : bool = true;
     while (more) {
         try {
             let got : i64 = inp.readBytes(buf, 0, 4096);
@@ -45,13 +45,13 @@ fn drainRequest(peer : Socket, inp : SocketInputStream) : void ! IOException {
 fn readRequestLine(peer : Socket, inp : SocketInputStream) : string ! IOException {
     peer.setTimeoutMillis(1000);
     let buf : i8[] = new i8[1024];
-    let mut used : i64 = 0;
-    let mut end : i64 = -1;
+    var used : i64 = 0;
+    var end : i64 = -1;
     while (end < 0 && used < 1000) {
         let got : i64 = inp.readBytes(buf, used, 1000 - used);
         if (got <= 0) { break; }
         used = used + got;
-        let mut j : i64 = 0;
+        var j : i64 = 0;
         while (j + 1 < used) {
             if (buf[j] == 13 && buf[j + 1] == 10) { end = j; break; }
             j = j + 1;

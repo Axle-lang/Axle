@@ -25,8 +25,8 @@ fn main() : i32 {
 
     let s : HashSet<i64> = new HashSet<i64>();
 
-    let mut seed : i64 = 12345;
-    let mut i : i64 = 0;
+    var seed : i64 = 12345;
+    var i : i64 = 0;
     while (i < inserts) {
         seed = (seed * 48271) % 2147483647;
         s.add(seed % keyspace);
@@ -34,8 +34,8 @@ fn main() : i32 {
     }
     println(s.size());
 
-    let mut checksum : i64 = 0;
-    let mut j : i64 = 0;
+    var checksum : i64 = 0;
+    var j : i64 = 0;
     while (j < probes) {
         let probe : i64 = (j * 31) % probespace;
         if (s.contains(probe)) {
@@ -47,16 +47,16 @@ fn main() : i32 {
     }
     println(checksum);
 
-    let mut seed_rm : i64 = 99999;
-    let mut r : i64 = 0;
+    var seed_rm : i64 = 99999;
+    var r : i64 = 0;
     while (r < cycles) {
         seed_rm = (seed_rm * 48271) % 2147483647;
         s.remove(seed_rm % keyspace);
         r = r + 1;
     }
 
-    let mut seed_add : i64 = 77777;
-    let mut p : i64 = 0;
+    var seed_add : i64 = 77777;
+    var p : i64 = 0;
     while (p < cycles) {
         seed_add = (seed_add * 48271) % 2147483647;
         s.add(seed_add % keyspace);

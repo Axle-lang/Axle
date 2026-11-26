@@ -22,7 +22,7 @@ class Pair {
 
 fn main() : i32 {
     let p = new Pair(3);
-    let mut q = p;
+    var q = p;
     q.a = new Wrap(9);
     return p.a.v + p.b.v - 13;
 }

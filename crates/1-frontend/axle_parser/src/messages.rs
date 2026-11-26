@@ -324,15 +324,22 @@ pub const ERR_UNKNOWN_VISIBILITY_SCOPE: &str =
 /// *something*, so the refusal has to name the keyword rather than let a stray
 /// parse error point at the wrong token.
 pub const ERR_DECLARATION_NEEDS_KEYWORD: &str =
-    "a declaration begins with `let` — write `let name : T = value`, or `let mut` if it is \
-     written afterwards";
+    "a declaration begins with `let` — write `let name : T = value`, or `var` if it is \
+     reassigned afterwards";
+
+/// `var name`. A binding the body reassigns is a `var`; `mut` says only
+/// that a callee writes through a parameter.
+pub const ERR_LET_MUT_IS_VAR: &str = "`let mut` is not a binding form";
+pub const HINT_LET_MUT_IS_VAR: &str =
+    "write `var name` for a binding the body reassigns; `mut` marks a parameter a callee writes \
+     through";
 
 /// A `const` written inside a function body. `const` declares a file-scope
 /// constant; a binding is a `let`, and being immutable is what a `let` already
 /// is.
 pub const ERR_CONST_LOCAL_IS_LET: &str = "`const` is not a local-binding keyword";
 pub const HINT_CONST_LOCAL_IS_LET: &str =
-    "use `let` for an immutable binding, or `let mut` for a mutable one";
+    "use `let` for a binding never reassigned, or `var` for one that is";
 
 // === Constructs of another language ===========================================
 //

@@ -222,7 +222,7 @@ fn make(v : i32, log : Shared<Log>) : Tag {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Tag = make(0, log);
+    var a : Tag = make(0, log);
     for (i of 1..4) { a = make(i, log); }
 }
 "#;
@@ -252,7 +252,7 @@ fn make(v : i32, log : Shared<Log>) : Tag {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut m : Maybe = new Maybe();
+    var m : Maybe = new Maybe();
     m.cur = make(1, log);
     m.cur = make(2, log);
     m.cur = null;

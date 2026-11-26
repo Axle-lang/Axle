@@ -2,7 +2,6 @@
 
 use std::fmt::Write;
 
-use axle_common::Mutability;
 use axle_hir::{
     ArrayElementCleanup, HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall,
     HirTryCatchStmt, HirVariableDecl,
@@ -49,10 +48,7 @@ impl StatementWriter<'_> {
 
     fn variable_decl(&mut self, v: &HirVariableDecl, indent: usize) {
         write_indent(self.out, indent);
-        let kw = match v.mutability {
-            Mutability::Mutable => "let mut",
-            Mutability::Immutable => "let",
-        };
+        let kw = v.mutability.binding_keyword();
         let _ = write!(
             self.out,
             "{} {} : {}",

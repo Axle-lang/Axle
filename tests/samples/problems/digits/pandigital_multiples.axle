@@ -3,8 +3,8 @@
 // integer with (1, 2, ..., n) for some n > 1.
 
 fn ndigits(x : i32) : i32 {
-    let mut d : i32 = 0;
-    let mut y : i32 = x;
+    var d : i32 = 0;
+    var y : i32 = x;
     while (y > 0) {
         d = d + 1;
         y = y / 10;
@@ -13,8 +13,8 @@ fn ndigits(x : i32) : i32 {
 }
 
 fn pow10(n : i32) : i64 {
-    let mut r : i64 = 1;
-    let mut i : i32 = 0;
+    var r : i64 = 1;
+    var i : i32 = 0;
     while (i < n) {
         r = r * 10;
         i = i + 1;
@@ -24,9 +24,9 @@ fn pow10(n : i32) : i64 {
 
 // True iff the i64 `x` uses each of the digits 1..9 exactly once.
 fn is_pandigital9(x : i64) : bool {
-    let mut seen : i32[10] = i32[10];
-    let mut count : i32 = 0;
-    let mut y : i64 = x;
+    var seen : i32[10] = i32[10];
+    var count : i32 = 0;
+    var y : i64 = x;
     while (y > 0) {
         let d : i32 = (y % 10) as i32;
         if (d == 0 || seen[d] == 1) {
@@ -40,12 +40,12 @@ fn is_pandigital9(x : i64) : bool {
 }
 
 fn main() : void {
-    let mut best : i64 = 0;
-    let mut i : i32 = 1;
+    var best : i64 = 0;
+    var i : i32 = 1;
     while (i < 10000) {
-        let mut concat : i64 = 0;
-        let mut len : i32 = 0;
-        let mut k : i32 = 1;
+        var concat : i64 = 0;
+        var len : i32 = 0;
+        var k : i32 = 1;
         while (len < 9) {
             let term : i32 = i * k;
             let td : i32 = ndigits(term);

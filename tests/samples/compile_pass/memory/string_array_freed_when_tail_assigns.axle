@@ -26,12 +26,12 @@
 
 fn main() : i32 {
     let rounds : i64 = 200000;
-    let mut r : i64 = 0;
-    let mut witness : i64 = 0;
+    var r : i64 = 0;
+    var witness : i64 = 0;
 
     while (r < rounds) {
         {
-            let mut pool : string[] = new string[64];
+            var pool : string[] = new string[64];
             // The tail expression is this assignment; its value is the
             // block's value.
             pool[0] = "stable";

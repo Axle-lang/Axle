@@ -8,9 +8,9 @@ use std::ffi::libc::mem::libc_free;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(256);
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     unsafe {
-        let mut buf : ptr<i32> = raw as ptr<i32>;
+        var buf : ptr<i32> = raw as ptr<i32>;
         for (i of 0..64) {
             buf[i] = i;
         }

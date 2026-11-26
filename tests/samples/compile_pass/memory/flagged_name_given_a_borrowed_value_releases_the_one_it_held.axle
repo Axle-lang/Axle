@@ -13,7 +13,7 @@ fn sink(own xs : i64[]) : i64 {
 }
 
 fn caller(n : i64, other : i64[]) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     if (n > 0) {
         sink(a);
     }
@@ -22,7 +22,7 @@ fn caller(n : i64, other : i64[]) : i64 {
 }
 
 fn main() : i32 {
-    let mut keep : i64[] = new i64[2];
+    var keep : i64[] = new i64[2];
     keep[0] = 3;
     let moved : i64 = caller(1, keep);
     let kept : i64 = caller(0, keep);

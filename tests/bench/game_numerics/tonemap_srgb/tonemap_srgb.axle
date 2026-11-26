@@ -26,7 +26,7 @@ const PASSES : i32 = 60;
 const INV24 : f32 = 5.9604644775390625e-8;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -61,15 +61,15 @@ fn toByte(v : f32) : u8 {
 }
 
 fn main() : void {
-    let mut hdr = new f32[3145728];
-    let mut out = new u8[3145728];
+    var hdr = new f32[3145728];
+    var out = new u8[3145728];
     for (i of 0..3145728) {
         let u : f32 = unit(hash32((i as u32) + 0x3c000000));
         hdr[i] = u * u * (16.0 as f32);
     }
 
-    let mut total : i64 = 0;
-    let mut saturated : i64 = 0;
+    var total : i64 = 0;
+    var saturated : i64 = 0;
     for (pass of 0..PASSES) {
         let exposure : f32 = (0.25 as f32) + (pass as f32) * (0.125 as f32);
         for (i of 0..3145728) {

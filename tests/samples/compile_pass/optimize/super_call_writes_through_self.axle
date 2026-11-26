@@ -54,7 +54,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 4 * i) {
             return 1;

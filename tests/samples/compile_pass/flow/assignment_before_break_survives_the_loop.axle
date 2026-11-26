@@ -6,8 +6,8 @@
 // after the loop.
 
 fn first_positive(xs : i64[]) : i64 {
-    let mut found : i64;
-    let mut i : i64 = 0;
+    var found : i64;
+    var i : i64 = 0;
     while (true) {
         if (xs[i] > 0) {
             found = xs[i];
@@ -19,8 +19,8 @@ fn first_positive(xs : i64[]) : i64 {
 }
 
 fn last_before_three(n : i64) : i64 {
-    let mut last : i64;
-    let mut i : i64 = 0;
+    var last : i64;
+    var i : i64 = 0;
     do {
         last = i;
         if (i == 3) {

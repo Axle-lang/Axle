@@ -6,7 +6,7 @@ fn fill(xs : i32[], v : i32) : void {
 }
 
 fn main() : i32 {
-    let mut xs : i32[] = new i32[4];
+    var xs : i32[] = new i32[4];
     fill(xs, 7);
     return xs[0];
 }

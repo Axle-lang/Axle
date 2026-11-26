@@ -26,7 +26,7 @@ struct Pair {
 
 fn putPair(addr : i64, lo : u32, hi : u32) : void {
     unsafe {
-        let mut p : ptr<Pair> = addr as ptr<Pair>;
+        var p : ptr<Pair> = addr as ptr<Pair>;
         (*p).lo = lo;
         (*p).hi = hi;
     }
@@ -37,7 +37,7 @@ fn byteAt(buf : i8[], i : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut buf : i8[] = new i8[16];
+    var buf : i8[] = new i8[16];
     for (i of 0..16) { buf[i] = 0 as i8; }
     let base : i64 = bufferAddr(buf);
 

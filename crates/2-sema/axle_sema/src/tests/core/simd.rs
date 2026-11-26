@@ -30,9 +30,9 @@ fn simd_splat_f64x4_typechecks() {
 #[test]
 fn simd_fma_f64x4_typechecks() {
     let src = "fn main() : void { \
-                   let mut a : f64x4 = f64x4.splat(1.0); \
-                   let mut b : f64x4 = f64x4.splat(2.0); \
-                   let mut c : f64x4 = f64x4.splat(3.0); \
+                   var a : f64x4 = f64x4.splat(1.0); \
+                   var b : f64x4 = f64x4.splat(2.0); \
+                   var c : f64x4 = f64x4.splat(3.0); \
                    let r : f64x4 = a.fma(b, c); \
                }";
     assert!(analyze_code(src).is_ok(), "a.fma(b, c) should typecheck");
@@ -42,7 +42,7 @@ fn simd_fma_f64x4_typechecks() {
 fn simd_sum_f64x4_returns_scalar_f64() {
     let src = "fn main() : void { \
                    let v : f64x4 = f64x4.splat(1.5); \
-                   let mut s : f64 = v.sum(); \
+                   var s : f64 = v.sum(); \
                }";
     assert!(analyze_code(src).is_ok(), "v.sum() should reduce to f64");
 }
@@ -83,7 +83,7 @@ fn simd_unknown_method_is_e0714() {
 fn simd_static_instance_op_form_is_e0714() {
     let src = "fn main() : void { \
                    let v : f64x4 = f64x4.splat(1.0); \
-                   let mut s : f64 = f64x4.sum(v); \
+                   var s : f64 = f64x4.sum(v); \
                }";
     assert!(
         analyze_code(src).is_err(),
@@ -94,8 +94,8 @@ fn simd_static_instance_op_form_is_e0714() {
 #[test]
 fn simd_fma_arity_is_e0715() {
     let src = "fn main() : void { \
-                   let mut a : f64x4 = f64x4.splat(1.0); \
-                   let mut b : f64x4 = f64x4.splat(2.0); \
+                   var a : f64x4 = f64x4.splat(1.0); \
+                   var b : f64x4 = f64x4.splat(2.0); \
                    let r : f64x4 = a.fma(b); \
                }";
     assert!(
@@ -118,9 +118,9 @@ fn simd_literal_lane_mismatch_is_e0717() {
 #[test]
 fn simd_fma_on_integer_vector_is_e0718() {
     let src = "fn main() : void { \
-                   let mut a : i32x4 = i32x4.splat(1); \
-                   let mut b : i32x4 = i32x4.splat(2); \
-                   let mut c : i32x4 = i32x4.splat(3); \
+                   var a : i32x4 = i32x4.splat(1); \
+                   var b : i32x4 = i32x4.splat(2); \
+                   var c : i32x4 = i32x4.splat(3); \
                    let r : i32x4 = a.fma(b, c); \
                }";
     assert!(
@@ -193,8 +193,8 @@ fn simd_store_typechecks() {
 #[test]
 fn simd_vec_arith_typechecks() {
     let src = "fn main() : void { \
-                   let mut a : f64x4 = f64x4.splat(1.0); \
-                   let mut b : f64x4 = f64x4.splat(2.0); \
+                   var a : f64x4 = f64x4.splat(1.0); \
+                   var b : f64x4 = f64x4.splat(2.0); \
                    let sum : f64x4 = a + b; \
                    let prod : f64x4 = a * b; \
                }";
@@ -207,8 +207,8 @@ fn simd_vec_arith_typechecks() {
 #[test]
 fn simd_vec_arith_mismatched_lanes_rejected() {
     let src = "fn main() : void { \
-                   let mut a : f64x4 = f64x4.splat(1.0); \
-                   let mut b : f64x2 = f64x2.splat(2.0); \
+                   var a : f64x4 = f64x4.splat(1.0); \
+                   var b : f64x2 = f64x2.splat(2.0); \
                    let sum : f64x4 = a + b; \
                }";
     assert!(
@@ -220,14 +220,14 @@ fn simd_vec_arith_mismatched_lanes_rejected() {
 #[test]
 fn simd_vec_bitwise_and_shifts_typecheck() {
     let src = "fn main() : void { \
-                   let mut a : i32x8 = i32x8.splat(-1); \
-                   let mut b : i32x8 = i32x8.splat(3); \
-                   let mut c : i32x8 = (a & b) | (a ^ b); \
+                   var a : i32x8 = i32x8.splat(-1); \
+                   var b : i32x8 = i32x8.splat(3); \
+                   var c : i32x8 = (a & b) | (a ^ b); \
                    let d : i32x8 = a >> 31; \
                    let e : i32x8 = a >>> b; \
-                   let mut u : u32x16 = u32x16.splat(7); \
-                   let mut f : u32x16 = u << 4; \
-                   let mut n : i16x16 = ~i16x16.splat(1); \
+                   var u : u32x16 = u32x16.splat(7); \
+                   var f : u32x16 = u << 4; \
+                   var n : i16x16 = ~i16x16.splat(1); \
                }";
     let result = analyze_code(src);
     assert!(
@@ -239,12 +239,12 @@ fn simd_vec_bitwise_and_shifts_typecheck() {
 #[test]
 fn simd_vec_compound_bitwise_typechecks() {
     let src = "fn main() : void { \
-                   let mut a : i32x8 = i32x8.splat(-1); \
-                   let mut b : i32x8 = i32x8.splat(3); \
+                   var a : i32x8 = i32x8.splat(-1); \
+                   var b : i32x8 = i32x8.splat(3); \
                    a &= b; \
                    a >>= b; \
                    a <<= 2; \
-                   let mut u : u32x16 = u32x16.splat(7); \
+                   var u : u32x16 = u32x16.splat(7); \
                    u >>= 1; \
                }";
     let result = analyze_code(src);
@@ -257,8 +257,8 @@ fn simd_vec_compound_bitwise_typechecks() {
 #[test]
 fn simd_vec_compound_bitwise_shape_mismatch_rejected() {
     let src = "fn main() : void { \
-                   let mut a : i32x8 = i32x8.splat(-1); \
-                   let mut b : u32x8 = u32x8.splat(3); \
+                   var a : i32x8 = i32x8.splat(-1); \
+                   var b : u32x8 = u32x8.splat(3); \
                    a &= b; \
                }";
     assert!(
@@ -270,9 +270,9 @@ fn simd_vec_compound_bitwise_shape_mismatch_rejected() {
 #[test]
 fn simd_vec_shift_count_of_another_scalar_type_rejected() {
     let src = "fn main() : void { \
-                   let mut u : u32x16 = u32x16.splat(7); \
-                   let mut n : i32 = 1; \
-                   let mut f : u32x16 = u >> n; \
+                   var u : u32x16 = u32x16.splat(7); \
+                   var n : i32 = 1; \
+                   var f : u32x16 = u >> n; \
                }";
     assert!(
         analyze_code(src).is_err(),
@@ -283,8 +283,8 @@ fn simd_vec_shift_count_of_another_scalar_type_rejected() {
 #[test]
 fn simd_vec_bitwise_float_lanes_rejected() {
     let src = "fn main() : void { \
-                   let mut a : f64x4 = f64x4.splat(1.0); \
-                   let mut b : f64x4 = a >> 1; \
+                   var a : f64x4 = f64x4.splat(1.0); \
+                   var b : f64x4 = a >> 1; \
                }";
     assert!(
         analyze_code(src).is_err(),
@@ -302,13 +302,13 @@ fn error_codes(src: &str) -> Vec<crate::error::ErrorCode> {
 #[test]
 fn simd_vec_ordered_compare_typechecks_into_the_integer_mask() {
     let src = "fn main() : void { \
-                   let mut a : i32x8 = i32x8.splat(-1); \
-                   let mut b : i32x8 = i32x8.splat(3); \
+                   var a : i32x8 = i32x8.splat(-1); \
+                   var b : i32x8 = i32x8.splat(3); \
                    let lt : i32x8 = a.lt(b); \
                    let gt : i32x8 = a.gt(b); \
-                   let mut u : u32x8 = u32x8.splat(7); \
+                   var u : u32x8 = u32x8.splat(7); \
                    let ult : i32x8 = u.lt(u); \
-                   let mut f : f64x4 = f64x4.splat(1.0); \
+                   var f : f64x4 = f64x4.splat(1.0); \
                    let flt : i64x4 = f.lt(f); \
                    let fgt : i64x4 = f.gt(f); \
                    let bits : i32 = a.lt(b).movemask(); \
@@ -324,7 +324,7 @@ fn simd_vec_ordered_compare_typechecks_into_the_integer_mask() {
 #[test]
 fn simd_vec_lt_static_form_is_e0714() {
     let src = "fn main() : void { \
-                   let mut a : i32x4 = i32x4.splat(1); \
+                   var a : i32x4 = i32x4.splat(1); \
                    let m : i32x4 = i32x4.lt(a, a); \
                }";
     assert!(
@@ -337,8 +337,8 @@ fn simd_vec_lt_static_form_is_e0714() {
 #[test]
 fn simd_vec_gt_shape_mismatch_is_e0716() {
     let src = "fn main() : void { \
-                   let mut a : i32x8 = i32x8.splat(1); \
-                   let mut b : u32x8 = u32x8.splat(1); \
+                   var a : i32x8 = i32x8.splat(1); \
+                   var b : u32x8 = u32x8.splat(1); \
                    let m : i32x8 = a.gt(b); \
                }";
     assert!(
@@ -351,7 +351,7 @@ fn simd_vec_gt_shape_mismatch_is_e0716() {
 #[test]
 fn simd_vec_lt_arity_is_e0715() {
     let src = "fn main() : void { \
-                   let mut a : f64x4 = f64x4.splat(1.0); \
+                   var a : f64x4 = f64x4.splat(1.0); \
                    let m : i64x4 = a.lt(); \
                }";
     assert!(
@@ -443,8 +443,8 @@ fn simd_max_static_form_rejected() {
 fn simd_select_wrong_mask_type_rejected() {
     let src = "fn main() : void { \
                    let mask : f64x4 = f64x4.splat(1.0); \
-                   let mut a : f64x4 = f64x4.splat(2.0); \
-                   let mut b : f64x4 = f64x4.splat(3.0); \
+                   var a : f64x4 = f64x4.splat(2.0); \
+                   var b : f64x4 = f64x4.splat(3.0); \
                    let r : f64x4 = f64x4.select(mask, a, b); \
                }";
     assert!(
@@ -600,8 +600,8 @@ fn simd_eq_returns_integer_mask() {
     // `a.eq(b)` on `i32x4` yields the integer-mask shape (`i32x4`) so
     // codegen's `sext`-of-`icmp` lands in the right destination type.
     let src = "fn main() : void { \
-                   let mut a : i32x4 = i32x4.splat(1); \
-                   let mut b : i32x4 = i32x4.splat(2); \
+                   var a : i32x4 = i32x4.splat(1); \
+                   var b : i32x4 = i32x4.splat(2); \
                    let m : i32x4 = a.eq(b); \
                }";
     assert!(
@@ -615,8 +615,8 @@ fn simd_eq_wrong_shape_operand_is_e0716() {
     // `a.eq(b)` where `b` is a different shape must be rejected (E0716):
     // the operand shape must match the receiver's.
     let src = "fn main() : void { \
-                   let mut a : i32x4 = i32x4.splat(1); \
-                   let mut b : i32x8 = i32x8.splat(2); \
+                   var a : i32x4 = i32x4.splat(1); \
+                   var b : i32x8 = i32x8.splat(2); \
                    let m : i32x4 = a.eq(b); \
                }";
     let errs = analyze_code(src).err().unwrap_or_default();

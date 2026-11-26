@@ -255,7 +255,7 @@ impl Parser {
 
     /// Check if current token can start a variable declaration.
     ///
-    /// `let` and `const` are the two that *do*; the rest — a type token before
+    /// `let`, `var` and `const` are the three that *do*; the rest — a type token before
     /// an identifier, an identifier before an
     /// identifier or a `<` — are the retired spellings, recognised here so the
     /// declaration parser can refuse each by name. Leaving them out would send
@@ -263,7 +263,7 @@ impl Parser {
     /// the diagnostic names a token the author never wrote by mistake.
     pub fn is_variable_decl_start(&self) -> bool {
         match self.peek() {
-            Token::Let | Token::Const => true,
+            Token::Let | Token::Var | Token::Const => true,
             ref t if Self::is_type_token(t) => matches!(self.peek_ahead(1), Token::Identifier(_)),
             // An ownership verb or `not` followed by a name is an expression
             // statement (`unshare s;`), and so is a word operator between two names.

@@ -19,8 +19,8 @@ use super::arena_matrix_support::{assert_balanced_run, assert_heap_array, assert
 const RETURNED: &str = r#"
 @inline(never)
 fn returned(n : i64) : i64[] {
-    let mut xs : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var xs : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         xs[i] = i + 1;
         i = i + 1;
@@ -30,7 +30,7 @@ fn returned(n : i64) : i64[] {
 
 fn main() : i32 {
     let first : i64[] = returned(9);
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 50) {
         let n : i64 = 5 + s % 7;
         let xs : i64[] = returned(n);
@@ -62,8 +62,8 @@ class Holder {
 
     pub fn total(self) : i64 {
         let len : i64 = self.xs.length;
-        let mut sum : i64 = 0;
-        let mut i : i64 = 0;
+        var sum : i64 = 0;
+        var i : i64 = 0;
         while (i < len) {
             sum = sum + self.xs[i];
             i = i + 1;
@@ -75,7 +75,7 @@ class Holder {
 @inline(never)
 fn attach(mut h : Holder, n : i64) : void {
     h.xs = new i64[n];
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         h.xs[i] = i + 1;
         i = i + 1;
@@ -83,10 +83,10 @@ fn attach(mut h : Holder, n : i64) : void {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 50) {
         let n : i64 = 4 + s % 6;
-        let mut h : Holder = new Holder(3);
+        var h : Holder = new Holder(3);
         attach(h, n);
         if (h.total() != n * (n + 1) / 2) { return 1; }
         s = s + 1;
@@ -108,8 +108,8 @@ const OWN_PARAMETER: &str = r#"
 @inline(never)
 fn consume(own xs : i64[]) : i64 {
     let len : i64 = xs.length;
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         sum = sum + xs[i];
         i = i + 1;
@@ -119,8 +119,8 @@ fn consume(own xs : i64[]) : i64 {
 
 @inline(never)
 fn give_away(n : i64) : i64 {
-    let mut xs : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var xs : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         xs[i] = i;
         i = i + 1;
@@ -129,7 +129,7 @@ fn give_away(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 50) {
         let n : i64 = 3 + s % 9;
         if (give_away(n) != n * (n - 1) / 2) { return 1; }
@@ -159,13 +159,13 @@ class Item {
 
 @inline(never)
 fn item_sum(n : i64) : i64 {
-    let mut xs : Item[] = new Item[n];
-    let mut i : i64 = 0;
+    var xs : Item[] = new Item[n];
+    var i : i64 = 0;
     while (i < n) {
         xs[i] = new Item(i * 3);
         i = i + 1;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < n) {
         sum = sum + xs[i].v;
@@ -175,7 +175,7 @@ fn item_sum(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 50) {
         let n : i64 = 2 + s % 8;
         if (item_sum(n) != 3 * (n * (n - 1) / 2)) { return 1; }
@@ -196,7 +196,7 @@ fn test_arena_control_array_of_objects_stays_on_the_allocator_and_balances() {
 const STRING_ELEMENTS: &str = r#"
 @inline(never)
 fn name_count(n : i64) : i64 {
-    let mut names : string[] = new string[n];
+    var names : string[] = new string[n];
     names[0] = "alpha";
     names[1] = "beta";
     let len : i64 = names.length;
@@ -204,7 +204,7 @@ fn name_count(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 30) {
         let n : i64 = 2 + s % 5;
         if (name_count(n) != n) { return 1; }
@@ -225,8 +225,8 @@ fn test_arena_control_array_of_strings_stays_on_the_allocator_and_balances() {
 const SPAWNED: &str = r#"
 fn sum_task(a : i64[]) : i64 {
     let len : i64 = a.length;
-    let mut t : i64 = 0;
-    let mut i : i64 = 0;
+    var t : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         t = t + a[i];
         i = i + 1;
@@ -236,8 +236,8 @@ fn sum_task(a : i64[]) : i64 {
 
 @inline(never)
 fn launch_sum(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var a : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         a[i] = i + 1;
         i = i + 1;
@@ -268,14 +268,14 @@ fn test_arena_control_array_in_an_async_fn_computes_its_sum() {
 use std::concurrent::Async;
 
 async fn async_total(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = i;
         i = i + 1;
     }
     await Async::sleep(1);
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < n) {
         sum = sum + buf[i];

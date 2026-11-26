@@ -1,6 +1,8 @@
 // Greatest common divisor via the Euclidean algorithm.
 
 fn gcd(a : i32, b : i32) : i32 {
+    var a = a;
+    var b = b;
     while (b != 0) {
         let t : i32 = b;
         b = a % b;

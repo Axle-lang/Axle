@@ -16,11 +16,11 @@ fn test_array_of_objects_filled_by_slot_reads_back_and_drops_each_once() {
         Expect { drops: 3, value: 6 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Node[] = new Node[3];
+    var xs : Node[] = new Node[3];
     xs[0] = new Node(1, log);
     xs[1] = new Node(2, log);
     xs[2] = new Node(3, log);
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..3) { s = s + xs[i].v; }
     return s;
 }
@@ -38,7 +38,7 @@ fn test_array_slot_overwritten_drops_the_displaced_object_and_keeps_the_rest() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Node[] = new Node[3];
+    var xs : Node[] = new Node[3];
     xs[0] = new Node(1, log);
     xs[1] = new Node(2, log);
     xs[2] = new Node(3, log);
@@ -56,7 +56,7 @@ fn test_array_slot_overwritten_in_a_loop_drops_every_displaced_object() {
         Expect { drops: 6, value: 4 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Node[] = new Node[2];
+    var xs : Node[] = new Node[2];
     xs[0] = new Node(0, log);
     xs[1] = new Node(0, log);
     for (i of 0..4) { xs[i % 2] = new Node(i + 1, log); }
@@ -91,11 +91,11 @@ class Rc : Shape {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Shape[] = new Shape[3];
+    var xs : Shape[] = new Shape[3];
     xs[0] = new Sq(3, log);
     xs[1] = new Rc(4, log);
     xs[2] = new Sq(2, log);
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..3) { s = s + xs[i].area(); }
     return s;
 }
@@ -128,7 +128,7 @@ class Rc : Shape {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut s : Shape = new Sq(1, log);
+    var s : Shape = new Sq(1, log);
     s = new Rc(5, log);
     return s.area();
 }
@@ -168,7 +168,7 @@ fn test_array_element_read_into_a_local_does_not_release_the_slot() {
         Expect { drops: 2, value: 3 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Node[] = new Node[2];
+    var xs : Node[] = new Node[2];
     xs[0] = new Node(1, log);
     xs[1] = new Node(2, log);
     let m : Node = xs[0];
@@ -188,7 +188,7 @@ fn test_array_of_tags_overwritten_spells_the_destruction_order() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Tag[] = new Tag[3];
+    var xs : Tag[] = new Tag[3];
     xs[0] = new Tag(1, log);
     xs[1] = new Tag(2, log);
     xs[2] = new Tag(3, log);
@@ -209,9 +209,9 @@ fn test_array_of_strings_built_from_concatenations_balances() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : string[] = new string[3];
+    var xs : string[] = new string[3];
     for (i of 0..3) { xs[i] = "ab" + "c" + i.toString(); }
-    let mut n : i32 = 0;
+    var n : i32 = 0;
     for (i of 0..3) { n = n + xs[i].length as i32; }
     return n;
 }
@@ -229,8 +229,8 @@ fn test_string_built_by_repeated_concatenation_keeps_every_character() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut s : string = "";
-    let mut i : i32 = 0;
+    var s : string = "";
+    var i : i32 = 0;
     while (i < 100) { s = s + "x"; i = i + 1; }
     return s.length as i32;
 }
@@ -259,8 +259,8 @@ fn test_array_rebound_to_a_fresh_buffer_each_round_balances() {
         Expect { drops: 0, value: 4 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut a : i64[] = new i64[4];
-    let mut i : i32 = 0;
+    var a : i64[] = new i64[4];
+    var i : i32 = 0;
     while (i < 5) {
         a = new i64[4];
         a[0] = i as i64;
@@ -282,10 +282,10 @@ fn test_array_declared_in_a_loop_body_balances_every_iteration() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < 5) {
-        let mut a : i64[] = new i64[8];
+        var a : i64[] = new i64[8];
         a[0] = i as i64;
         total = total + a[0] as i32;
         i = i + 1;
@@ -311,13 +311,13 @@ class Tree {
     constructor(b : i64[], n : i64) { self.bounds = b; self.n = n; }
 }
 fn make(n : i64) : Tree {
-    let mut bounds : i64[] = new i64[8];
+    var bounds : i64[] = new i64[8];
     bounds[0] = n;
     return new Tree(bounds, n);
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < 10) {
         let t : Tree = make(i);
         total = total + t.bounds[0];
@@ -344,7 +344,7 @@ class Holder {
     pub fn take(self) : i32[] { return self.buf; }
 }
 fn make(n : i64) : Holder {
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     a[0] = 4;
     return new Holder(a);
 }
@@ -354,7 +354,7 @@ fn grab() : i32 {
     return g[0];
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (i of 0..10) { t = t + grab(); }
     return t;
 }

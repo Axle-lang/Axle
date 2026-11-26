@@ -4,20 +4,20 @@
 
 // The 1-indexed `pos`-th fractional digit of Champernowne's constant.
 fn champ_digit(pos : i32) : i32 {
-    let mut p : i32 = pos;
-    let mut len : i32 = 1;       // current block: numbers with `len` digits
-    let mut count : i32 = 9;     // how many numbers in this block
-    let mut start : i32 = 1;     // first number in this block
+    var p : i32 = pos;
+    var len : i32 = 1;       // current block: numbers with `len` digits
+    var count : i32 = 9;     // how many numbers in this block
+    var start : i32 = 1;     // first number in this block
     while (p > len * count) {
         p = p - len * count;
         len = len + 1;
         count = count * 10;
         start = start * 10;
     }
-    let mut number : i32 = start + (p - 1) / len;
+    var number : i32 = start + (p - 1) / len;
     let from_left : i32 = (p - 1) % len;
     let shift : i32 = len - 1 - from_left;
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < shift) {
         number = number / 10;
         i = i + 1;
@@ -26,8 +26,8 @@ fn champ_digit(pos : i32) : i32 {
 }
 
 fn main() : void {
-    let mut product : i32 = 1;
-    let mut pos : i32 = 1;
+    var product : i32 = 1;
+    var pos : i32 = 1;
     while (pos <= 1000000) {
         product = product * champ_digit(pos);
         pos = pos * 10;

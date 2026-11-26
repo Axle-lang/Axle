@@ -26,7 +26,7 @@ fn sink(own ys : i64[]) : i64 {
 
 /// Freed through the alias.
 fn by_hand(k : i64) : i64 {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = k;
     let b = a;
     let v = b[0];
@@ -36,7 +36,7 @@ fn by_hand(k : i64) : i64 {
 
 /// Two hops before the free: the collapse has to be transitive.
 fn by_hand_twice(k : i64) : i64 {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = k;
     let b = a;
     let c = b;
@@ -47,7 +47,7 @@ fn by_hand_twice(k : i64) : i64 {
 
 /// Moved into a callee through the alias — the callee owes the release.
 fn forwarded(k : i64) : i64 {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = k;
     let b = a;
     return sink(b);
@@ -55,7 +55,7 @@ fn forwarded(k : i64) : i64 {
 
 /// The control: one name, and this scope owes its release.
 fn kept(k : i64) : i64 {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = k;
     return a[0];
 }
@@ -65,7 +65,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 4 * i) {
             return 1;

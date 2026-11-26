@@ -8,7 +8,7 @@ enum Shade {
 }
 
 fn weight(s : Shade) : i32 {
-    let mut x : i32;
+    var x : i32;
     match s {
         Shade::Light => { x = 1; }
         Shade::Dark => { x = 2; }
@@ -17,7 +17,7 @@ fn weight(s : Shade) : i32 {
 }
 
 fn sign(n : i32) : i32 {
-    let mut y : i32;
+    var y : i32;
     let ignored : i32 = match n {
         v if v > 0 => (y = 10),
         _ => (y = 20),

@@ -42,7 +42,7 @@ fn eat(own n : Node) : i32 {
 }
 
 fn grown_or_eaten(eat_it : bool) : i32 {
-    let mut b : Node = new Node(1);
+    var b : Node = new Node(1);
     if (eat_it) {
         return eat(b);
     }
@@ -51,7 +51,7 @@ fn grown_or_eaten(eat_it : bool) : i32 {
 }
 
 fn eaten_or_grown(eat_it : bool) : i32 {
-    let mut b : Node = new Node(1);
+    var b : Node = new Node(1);
     if (eat_it) {
         eat(b);
     } else {
@@ -61,7 +61,7 @@ fn eaten_or_grown(eat_it : bool) : i32 {
 }
 
 fn grown_under_a_condition(grow_it : bool) : i32 {
-    let mut b : Node = new Node(1);
+    var b : Node = new Node(1);
     if (grow_it) {
         b = grow(b);
     }
@@ -69,8 +69,8 @@ fn grown_under_a_condition(grow_it : bool) : i32 {
 }
 
 fn grown_in_a_loop(turns : i32) : i32 {
-    let mut b : Node = new Node(1);
-    let mut i : i32 = 0;
+    var b : Node = new Node(1);
+    var i : i32 = 0;
     while (i < turns) {
         b = grow(b);
         i += 1;
@@ -79,7 +79,7 @@ fn grown_in_a_loop(turns : i32) : i32 {
 }
 
 fn handed_back_unchanged(keep : bool) : i32 {
-    let mut b : Node = new Node(4);
+    var b : Node = new Node(4);
     if (keep) {
         eat(new Node(0));
     }
@@ -88,7 +88,7 @@ fn handed_back_unchanged(keep : bool) : i32 {
 }
 
 fn grown_until_it_raises(limit : i32) : i32 {
-    let mut b : Node = new Node(1);
+    var b : Node = new Node(1);
     try {
         b = grow_or_raise(b, limit);
         b = grow_or_raise(b, limit);

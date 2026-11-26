@@ -19,7 +19,7 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut a = new Buf(4, 1);
+    var a = new Buf(4, 1);
     let b = a;
     let c = new Buf(4, 2);
     a = c;

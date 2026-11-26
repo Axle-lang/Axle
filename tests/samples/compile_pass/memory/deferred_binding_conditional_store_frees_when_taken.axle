@@ -24,7 +24,7 @@ fn wanted(n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut items : Item[];
+    var items : Item[];
     if (wanted(1) > 0) {
         items = build();
     }

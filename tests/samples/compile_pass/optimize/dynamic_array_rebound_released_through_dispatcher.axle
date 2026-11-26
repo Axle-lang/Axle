@@ -10,8 +10,8 @@
 // which the IR guards beside this sample count.
 
 fn main() : i32 {
-    let mut a : i64[] = new i64[8];
-    let mut i : i64 = 0;
+    var a : i64[] = new i64[8];
+    var i : i64 = 0;
     while (i < 8) {
         a[i] = i;
         i = i + 1;

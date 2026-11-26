@@ -26,7 +26,7 @@ class Ring {
     }
 }
 fn main() : i32 {
-    let mut r : Ring = new Ring(8);
+    var r : Ring = new Ring(8);
     return r.peek() as i32;
 }
 "#;
@@ -47,7 +47,7 @@ class Ring {
     }
 }
 fn main() : i32 {
-    let mut r : Ring = new Ring(8);
+    var r : Ring = new Ring(8);
     return r.bump() as i32;
 }
 "#;
@@ -97,7 +97,7 @@ class MiniVec {
         let old : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = old[i];
             i = i + 1;
@@ -152,7 +152,7 @@ class Bag {
     }
 }
 fn main() : i32 {
-    let mut b : Bag = new Bag();
+    var b : Bag = new Bag();
     b.add(1);
     return 0;
 }
@@ -187,7 +187,7 @@ class MiniVec {
         let oldData : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = oldData[i];
             i = i + 1;
@@ -232,7 +232,7 @@ class MiniVec {
         let oldData : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = oldData[i];
             i = i + 1;
@@ -291,7 +291,7 @@ class MiniVec {
         let oldData : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
     }
     pub fn reserve(mut self, capacity : i64) : void {
@@ -345,12 +345,12 @@ class Table {
         return self.keys[slot];
     }
     pub fn evil(mut self) {
-        let mut r : Table = self;
+        var r : Table = self;
         r.mask = 268435455;
     }
 }
 fn main() : i32 {
-    let mut t : Table = new Table();
+    var t : Table = new Table();
     t.evil();
     return t.probe(1) as i32;
 }
@@ -392,7 +392,7 @@ fn corrupt(mut t : Table) : void {
     t.mask = 268435455;
 }
 fn main() : i32 {
-    let mut t : Table = new Table();
+    var t : Table = new Table();
     corrupt(t);
     return t.probe(1) as i32;
 }
@@ -439,7 +439,7 @@ class Table {
     }
 }
 fn main() : i32 {
-    let mut t : Table = new Table();
+    var t : Table = new Table();
     return t.probe(1) as i32;
 }
 "#;
@@ -474,9 +474,9 @@ class Table {
         return self.keys[slot];
     }
 }
-fn alias_mask(t : Table) : void { let mut p = &t.mask; }
+fn alias_mask(t : Table) : void { var p = &t.mask; }
 fn main() : i32 {
-    let mut t : Table = new Table();
+    var t : Table = new Table();
     alias_mask(t);
     return t.probe(1) as i32;
 }
@@ -514,7 +514,7 @@ class Vec {
         let old : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) { self.data[i] = old[i]; i = i + 1; }
     }
     pub fn size(self) : i64 { return self.len; }

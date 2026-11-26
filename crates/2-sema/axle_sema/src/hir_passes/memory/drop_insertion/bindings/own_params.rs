@@ -681,8 +681,8 @@ fn relay(own s : Slot) : i32 {{
     fn test_own_array_param_read_as_numbers_is_released_when_a_pointer_leaves() {
         let program = tests::analyze_code_uninlined(
             "fn growCopy(own b : i8[], n : i64) : i8[] {
-    let mut m : i8[] = new i8[n];
-    let mut i : i64 = 0;
+    var m : i8[] = new i8[n];
+    var i : i64 = 0;
     while (i < b.length) {
         m[i] = b[i];
         i = i + 1;
@@ -703,7 +703,7 @@ fn relay(own s : Slot) : i32 {{
     return b;
 }
 fn firstOf(own b : i64[]) : i64[] {
-    let mut m : i64[] = new i64[2];
+    var m : i64[] = new i64[2];
     m[0] = b[0];
     return identity(m, b[1]);
 }
@@ -768,7 +768,7 @@ fn identity(own xs : i64[], skipped : i64) : i64[] {
     fn test_own_array_param_read_as_a_length_is_released_when_a_fresh_buffer_leaves() {
         let program = tests::analyze_code_uninlined(
             "fn lengths(own words : string[], n : i64) : i64[] {
-    let mut out : i64[] = new i64[n];
+    var out : i64[] = new i64[n];
     out[0] = words[0].length as i64;
     return out;
 }

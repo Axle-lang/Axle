@@ -30,7 +30,7 @@ class Buffer {
         self.data = new i64[newCap];
         self.cap = newCap;
 
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = oldData[i];
             i = i + 1;
@@ -64,7 +64,7 @@ fn main() : i32 {
     let b : Buffer = new Buffer();
 
     // 2 → 4 → 8 → 16 → 32: four grows, so four buffers are superseded.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 20) {
         b.push(i * i);
         i = i + 1;
@@ -74,8 +74,8 @@ fn main() : i32 {
     if (b.capacityInWords() < 20) { return 2; }
 
     // Every element, including the ones written past each pre-grow length.
-    let mut sum : i64 = 0;
-    let mut j : i64 = 0;
+    var sum : i64 = 0;
+    var j : i64 = 0;
     while (j < b.count()) {
         sum = sum + b.at(j);
         j = j + 1;

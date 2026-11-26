@@ -4,7 +4,7 @@
 // object received before the loop, so no statement of the loop names `n`.
 //
 // exit codes: 1..2 — the case that disagreed
-//   1 — `let mut n`: read again at each test, the end stops the loop after one turn
+//   1 — `var n`: read again at each test, the end stops the loop after one turn
 //   2 — `let n`: the same loop over an immutable binding
 
 class Shrinker {
@@ -16,18 +16,18 @@ class Shrinker {
 
     pub fn shrink(self) : void {
         unsafe {
-            let mut p : ptr<i32> = self.target as ptr<i32>;
+            var p : ptr<i32> = self.target as ptr<i32>;
             *p = 1;
         }
     }
 }
 
 fn turnsOverMutable() : i32 {
-    let mut n : i32 = 5;
-    let mut address : i64 = 0;
+    var n : i32 = 5;
+    var address : i64 = 0;
     unsafe { address = (&n) as i64; }
     let shrinker = new Shrinker(address);
-    let mut turns : i32 = 0;
+    var turns : i32 = 0;
     for (i of 0..n) {
         shrinker.shrink();
         turns = turns + 1;
@@ -37,10 +37,10 @@ fn turnsOverMutable() : i32 {
 
 fn turnsOverImmutable() : i32 {
     let n : i32 = 5;
-    let mut address : i64 = 0;
+    var address : i64 = 0;
     unsafe { address = (&n) as i64; }
     let shrinker = new Shrinker(address);
-    let mut turns : i32 = 0;
+    var turns : i32 = 0;
     for (i of 0..n) {
         shrinker.shrink();
         turns = turns + 1;

@@ -24,7 +24,7 @@ class Cell {
 
 fn main() : i32 {
     let c = share new Cell(7);
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..200) {
         let w = downgrade c; // axle_shared_downgrade
         let r = upgrade w;     // axle_weak_upgrade

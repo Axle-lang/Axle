@@ -7,8 +7,8 @@
 // guard that must trap here. Two widths, so no single wrap describes the
 // index, and the guard stays.
 fn gather(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut c : i16 = 32766 as i16;
+    var total : i32 = 0;
+    var c : i16 = 32766 as i16;
     for (i of 0..n) {
         total = total + a[(c + (1 as i16)) as i32 - 32767 + i];
         c = c + (1 as i16);
@@ -17,7 +17,7 @@ fn gather(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[64];
+    var a : i32[] = new i32[64];
     for (k of 0..64) {
         a[k] = 0;
     }

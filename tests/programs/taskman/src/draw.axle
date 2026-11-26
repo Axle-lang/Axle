@@ -117,7 +117,7 @@ class Font {
 
     constructor(face : i32) {
         self.map = new i32[128];
-        let mut c : i32 = 0;
+        var c : i32 = 0;
         while (c < 128) {
             self.map[c] = -1;
             c = c + 1;
@@ -194,10 +194,10 @@ fn fillRect(f : Frame, x : i32, y : i32, w : i32, h : i32, color : i32) : void {
     let y0 : i32 = maxI(y, f.cy0);
     let x1 : i32 = minI(x + w, f.cx1);
     let y1 : i32 = minI(y + h, f.cy1);
-    let mut yy : i32 = y0;
+    var yy : i32 = y0;
     while (yy < y1) {
-        let mut at : i64 = (yy as i64) * (f.w as i64) + (x0 as i64);
-        let mut xx : i32 = x0;
+        var at : i64 = (yy as i64) * (f.w as i64) + (x0 as i64);
+        var xx : i32 = x0;
         while (xx < x1) {
             f.px[at] = color;
             at = at + 1;
@@ -220,7 +220,7 @@ fn fillRound(f : Frame, x : i32, y : i32, w : i32, h : i32, r : i32, color : i32
         return;
     }
     fillRect(f, x, y + rr, w, h - 2 * rr, color);
-    let mut dy : i32 = 0;
+    var dy : i32 = 0;
     while (dy < rr) {
         let d : f64 = (rr as f64) - 0.5 - (dy as f64);
         let span : f64 = ((rr as f64) * (rr as f64) - d * d).sqrt();
@@ -263,10 +263,10 @@ fn shade(f : Frame, x : i32, y : i32, w : i32, h : i32, color : i32, n : i32, d 
     let y0 : i32 = maxI(y, f.cy0);
     let x1 : i32 = minI(x + w, f.cx1);
     let y1 : i32 = minI(y + h, f.cy1);
-    let mut yy : i32 = y0;
+    var yy : i32 = y0;
     while (yy < y1) {
-        let mut at : i64 = (yy as i64) * (f.w as i64) + (x0 as i64);
-        let mut xx : i32 = x0;
+        var at : i64 = (yy as i64) * (f.w as i64) + (x0 as i64);
+        var xx : i32 = x0;
         while (xx < x1) {
             f.px[at] = lerp(f.px[at], color, n, d);
             at = at + 1;
@@ -303,15 +303,15 @@ fn glyph(f : Frame, fo : Font, x : i32, base : i32, code : i32, color : i32) : i
     if (g < 0) {
         return 0;
     }
-    let mut row : i32 = 0;
+    var row : i32 = 0;
     while (row < fo.h) {
         let y : i32 = base + fo.top + row;
         if (y >= f.cy0 && y < f.cy1) {
             let word : i32 = (g * fo.h + row) * 2;
-            let mut half : i32 = 0;
+            var half : i32 = 0;
             while (half < 2) {
-                let mut rest : i32 = fo.glyphs[word + half];
-                let mut col : i32 = half * WORD_PIXELS;
+                var rest : i32 = fo.glyphs[word + half];
+                var col : i32 = half * WORD_PIXELS;
                 while (rest != 0) {
                     let a : i32 = rest & 3;
                     if (a != 0) {
@@ -330,8 +330,8 @@ fn glyph(f : Frame, fo : Font, x : i32, base : i32, code : i32, color : i32) : i
 
 /** Draw `s` with its baseline at `base`; returns the pen after the last glyph. */
 fn text(f : Frame, fo : Font, x : i32, base : i32, s : string, color : i32) : i32 {
-    let mut pen : i32 = x;
-    let mut i : i32 = 0;
+    var pen : i32 = x;
+    var i : i32 = 0;
     let n : i32 = s.length;
     while (i < n) {
         pen = pen + glyph(f, fo, pen, base, s.byteAt(i as i64), color);
@@ -342,8 +342,8 @@ fn text(f : Frame, fo : Font, x : i32, base : i32, s : string, color : i32) : i3
 
 /** Width `text` would occupy, without drawing. */
 fn textWidth(fo : Font, s : string) : i32 {
-    let mut w : i32 = 0;
-    let mut i : i32 = 0;
+    var w : i32 = 0;
+    var i : i32 = 0;
     let n : i32 = s.length;
     while (i < n) {
         w = w + advance(fo, s.byteAt(i as i64));
@@ -372,8 +372,8 @@ fn bytes(
     len : i32,
     color : i32
 ) : i32 {
-    let mut pen : i32 = x;
-    let mut i : i32 = 0;
+    var pen : i32 = x;
+    var i : i32 = 0;
     while (i < len) {
         pen = pen + glyph(f, fo, pen, baseline, readU8Byte(buf, off + (i as i64)), color);
         i = i + 1;
@@ -383,8 +383,8 @@ fn bytes(
 
 /** Width `bytes` would occupy, without drawing. */
 fn bytesWidth(fo : Font, buf : i64, off : i64, len : i32) : i32 {
-    let mut w : i32 = 0;
-    let mut i : i32 = 0;
+    var w : i32 = 0;
+    var i : i32 = 0;
     while (i < len) {
         w = w + advance(fo, readU8Byte(buf, off + (i as i64)));
         i = i + 1;
@@ -427,8 +427,8 @@ fn bytesElided(
         return;
     }
     let dots : i32 = advance(fo, 46) * 3;
-    let mut pen : i32 = x;
-    let mut i : i32 = 0;
+    var pen : i32 = x;
+    var i : i32 = 0;
     while (i < len) {
         let c : i32 = readU8Byte(buf, off + (i as i64));
         if (pen + advance(fo, c) + dots > x + limit) {

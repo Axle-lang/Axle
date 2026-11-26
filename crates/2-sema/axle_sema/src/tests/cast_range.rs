@@ -15,7 +15,7 @@ use super::method_return_summary::index_guards;
 /// A mask read back as a signed index into a table the mask fits.
 const MASKED_REINTERPRET: &str = r#"
 fn probe(x : u32) : i32 {
-    let mut table : i32[16] = i32[16];
+    var table : i32[16] = i32[16];
     let slot : i32 = (x & 15) as i32;
     return table[slot];
 }
@@ -40,7 +40,7 @@ fn test_cast_same_width_reinterpret_of_a_mask_drops_the_guard() {
 /// 0.
 const NEGATIVE_WIDENED_TO_UNSIGNED: &str = r#"
 fn probe(x : u32) : i32 {
-    let mut table : i32[4] = i32[4];
+    var table : i32[4] = i32[4];
     let negative : i32 = ((x & 7) as i32) - 8;
     let slot : u64 = (negative as u64) / 4000000000000000000;
     return table[slot as i32];

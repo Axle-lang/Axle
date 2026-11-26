@@ -31,7 +31,7 @@ fn leavesInPlace(log : Shared<Log>) : Pair {
 }
 fn main() : i32 {
     let log : Shared<Log> = share new Log();
-    let mut s : i32 = inFrame(log) + viaName(log);
+    var s : i32 = inFrame(log) + viaName(log);
     let p1 : Pair = leaves(log);
     let p2 : Pair = leavesInPlace(log);
     s = s + p1.a.v + p2.a.v;

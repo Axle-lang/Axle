@@ -277,12 +277,12 @@ fn test_const_unsigned_shift_right_of_negative_folds() {
     assert_eq!(int_of(&program, "LOGICAL"), i128::from(i32::MAX));
 }
 
-/// **A file-scope `let mut` is not a constant**: reading it is one E0720, from
+/// **A file-scope `var` is not a constant**: reading it is one E0720, from
 /// either side of the reader.
 #[test]
 fn test_const_reading_a_mutable_global_is_one_diagnostic() {
     only_error(
-        "let mut COUNTER : i32 = 1;\nconst NEXT : i32 = COUNTER + 1;\n",
+        "var COUNTER : i32 = 1;\nconst NEXT : i32 = COUNTER + 1;\n",
         ErrorCode::E0720,
     );
     only_error(

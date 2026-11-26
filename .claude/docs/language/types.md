@@ -191,7 +191,7 @@ pattern (`0xFF as i8`) loses nothing and is accepted, as is any operand
 whose range sema cannot bound: `as` truncates there, which is what it is
 for. The proof comes from the same range inference bounds-check elision
 reads ([`../sema/typing/bounds-analysis.md`](../sema/typing/bounds-analysis.md)),
-so it follows an immutable `let` and stops at a `let mut` (whose range
+so it follows an immutable `let` and stops at a `var` (whose range
 would need invalidating on every write).
 
 `narrowChecked<T>(x)` is the other narrowing: it **asserts** rather than
@@ -249,7 +249,7 @@ confined".
   - The buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`).
   - A constant-count buffer checks against its compile-time size.
 - `(T, U)` — tuples. Read by position (`t.0` / `t.1`), bound several names at
-  once with `let (a, b) = t;` — `let mut (a, b) = t;` makes every name
+  once with `let (a, b) = t;` — `var (a, b) = t;` makes every name
   writable, the syntax having no per-name marker — and, when the *type* named
   its positions, read by name.
   - `fn clientSize() : (w: i32, h: i32)` makes `size.w` legal beside `size.0`.

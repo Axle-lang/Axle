@@ -18,7 +18,7 @@ class Vec {
         let old : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) { self.data[i] = old[i]; i = i + 1; }
     }
     pub fn add(mut self, v : i64) : void {

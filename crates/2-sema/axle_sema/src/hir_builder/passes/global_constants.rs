@@ -15,7 +15,7 @@
 //!    than folding (and diagnosing) it a second time.
 //!
 //! A name found on the stack of constants being folded is a cycle, reported
-//! once at the reader. A file-scope `let mut` is a variable, not a constant,
+//! once at the reader. A file-scope `var` is a variable, not a constant,
 //! and no read of it folds, whichever side of the reader it sits on.
 //!
 //! A read that fails answers [`FoldedConst::poison`] after reporting once, so

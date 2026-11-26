@@ -4,7 +4,7 @@
 // one two-sided precheck (`0 <= base + start`, `base + n <= a.length`). The
 // non-zero offset keeps the displaced path the one exercised. 20+30+40 = 90.
 fn sum_from(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[base + i];
     }

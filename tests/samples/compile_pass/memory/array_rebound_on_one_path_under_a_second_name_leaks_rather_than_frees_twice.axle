@@ -13,7 +13,7 @@ class Node {
 
 @inline(never)
 fn mk(base : i32) : Node[] {
-    let mut x : Node[] = new Node[2];
+    var x : Node[] = new Node[2];
     x[0] = new Node(base);
     x[1] = new Node(base + 1);
     return x;
@@ -21,7 +21,7 @@ fn mk(base : i32) : Node[] {
 
 @inline(never)
 fn branch(flip : bool) : i32 {
-    let mut a : Node[] = mk(5);
+    var a : Node[] = mk(5);
     let b : Node[] = a;
     if (flip) {
         a = mk(7);
@@ -31,9 +31,9 @@ fn branch(flip : bool) : i32 {
 
 @inline(never)
 fn looped(rounds : i32) : i32 {
-    let mut a : Node[] = mk(1);
+    var a : Node[] = mk(1);
     let b : Node[] = a;
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < rounds) {
         a = mk(i);
         i = i + 1;

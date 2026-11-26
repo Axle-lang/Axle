@@ -31,7 +31,7 @@ class Holder {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     h.swap();
 }
 "#;
@@ -64,8 +64,8 @@ class Holder {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
-    let mut refused : i32 = 0;
+    var h : Holder = new Holder(log);
+    var refused : i32 = 0;
     try {
         h.swap(true);
     } catch e : IllegalArgumentException {
@@ -103,8 +103,8 @@ class Holder {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
-    let mut refused : i32 = 0;
+    var h : Holder = new Holder(log);
+    var refused : i32 = 0;
     try {
         h.swap(true);
     } catch e : IllegalArgumentException {
@@ -142,7 +142,7 @@ fn make(v : i32, log : Shared<Log>) : Tag {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut m : Maybe = new Maybe();
+    var m : Maybe = new Maybe();
     for (i of 0..3) {
         m.cur = make(i + 1, log);
     }
@@ -172,7 +172,7 @@ class Holder {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     h.swap();
     h.clear();
 }

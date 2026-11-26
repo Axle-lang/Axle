@@ -48,7 +48,7 @@ fn members_of(source: &str) -> Vec<HirExpr> {
 
 /// `fn main() { let a : <slot> = <literal>; }`.
 fn decl(slot: &str, literal: &str) -> String {
-    format!("fn main() : i32 {{ let mut a : {slot} = {literal}; return 0; }}")
+    format!("fn main() : i32 {{ var a : {slot} = {literal}; return 0; }}")
 }
 
 /// The declared widths, with the literal a bare member of each takes.
@@ -158,7 +158,7 @@ fn test_negative_members_reach_a_signed_lane() {
 /// only rule.
 #[test]
 fn test_an_unannotated_literal_still_infers_from_its_first_member() {
-    for m in members_of("fn main() : i32 { let mut a = [1, 2, 3]; return 0; }") {
+    for m in members_of("fn main() : i32 { var a = [1, 2, 3]; return 0; }") {
         assert_eq!(m.ty, HirType::I32);
     }
 }
@@ -185,7 +185,7 @@ fn test_a_member_out_of_the_declared_range_is_refused() {
             .join("\n");
         assert!(
             rendered.contains(offender) && rendered.contains("out of range"),
-            "`let mut a : {slot} = {literal}` must be refused at the declared width, got: {rendered}"
+            "`var a : {slot} = {literal}` must be refused at the declared width, got: {rendered}"
         );
     }
 }
@@ -234,7 +234,7 @@ fn test_an_array_literal_argument_is_built_against_the_parameter() {
     for (name, ty, literal) in widths() {
         let source = format!(
             "fn take(v : {name}[]) : i32 {{ return 0; }}\n\
-             fn main() : i32 {{ let mut a = take({literal}); return a; }}"
+             fn main() : i32 {{ var a = take({literal}); return a; }}"
         );
         let hir = analyze_code_uninlined(&source);
         let arg = sole_call_argument(&hir);
@@ -254,7 +254,7 @@ fn test_an_array_literal_argument_is_built_against_the_parameter() {
 fn test_a_fixed_size_parameter_keeps_the_inline_array() {
     let hir = analyze_code(
         "fn take(v : u64[3]) : i32 { return 0; }\n\
-         fn main() : i32 { let mut a = take([1, 2, 3]); return a; }",
+         fn main() : i32 { var a = take([1, 2, 3]); return a; }",
     )
     .expect("fixture must analyse");
     let arg = sole_call_argument(&hir);
@@ -293,7 +293,7 @@ fn test_a_lambda_argument_still_infers_its_parameter_types() {
 fn test_an_array_repeat_argument_is_built_against_the_parameter() {
     let hir = analyze_code_uninlined(
         "fn take(v : u64[]) : i32 { return 0; }
-         fn main() : i32 { let mut a = take(u64[4](7)); return a; }",
+         fn main() : i32 { var a = take(u64[4](7)); return a; }",
     );
     assert_eq!(
         sole_call_argument(&hir).ty,

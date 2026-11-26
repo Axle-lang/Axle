@@ -36,22 +36,22 @@ fn fill(mut a : Acc) : void { a.add(5); }
 
 fn main() : i32 {
     let adder = new Adder(10);
-    let mut a = P { x : 1 };
+    var a = P { x : 1 };
     adder.shift(a);
     if (a.x != 11) { return 1; }
 
     let through : Shifter = adder;
-    let mut b = P { x : 2 };
+    var b = P { x : 2 };
     through.shift(b);
     if (b.x != 12) { return 2; }
 
-    let mut acc = Acc { total : 0 };
-    let mut c = P { x : 4 };
+    var acc = Acc { total : 0 };
+    var c = P { x : 4 };
     acc.feed(c);
     if (c.x != 0) { return 3; }
     if (acc.total != 4) { return 4; }
 
-    let mut other = Acc { total : 1 };
+    var other = Acc { total : 1 };
     fill(other);
     if (other.total != 6) { return 5; }
     return 0;

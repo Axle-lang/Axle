@@ -131,7 +131,7 @@ gives the field back to a value the struct does not own. The store may run on on
 drop flag:
 
 ```
-let mut two : Two = Two { a: new Node(1), b: named };
+var two : Two = Two { a: new Node(1), b: named };
 let __moved$two = true;                  // b holds a value it does not own
 if (c) {
     two.b = new Node(3);
@@ -243,7 +243,7 @@ the body, so an indirect call and a trait call agree.
 
 ```axle
 fn shift(mut p : Point) { p.x = p.x + 10; }
-shift(a);            // a `let` or `let mut` variable: accepted, the signature carries the permission
+shift(a);            // a `let` or `var` variable: accepted, the signature carries the permission
 shift(h.pos);        // a field: the field's address
 shift(a[i]);         // an element: the element's address, bounds checked at the call
 shift(make());       // a temporary: a hidden copy, the write is lost, no error

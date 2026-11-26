@@ -9,7 +9,7 @@ struct Pair {
 }
 
 fn main() : i32 {
-    let mut p : Pair = Pair { a: 7, b: 13 };
+    var p : Pair = Pair { a: 7, b: 13 };
 
     let tmp : i32 = p.a;
     p.a = p.b;

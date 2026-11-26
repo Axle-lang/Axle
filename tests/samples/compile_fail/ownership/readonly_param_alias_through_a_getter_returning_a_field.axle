@@ -16,7 +16,7 @@ class Wrap {
 }
 
 fn reset(o : Wrap) : i32 {
-    let mut d = o.get();
+    var d = o.get();
     d.n = 0;               // E0283: `d` is `o.inner`
     return 0;
 }

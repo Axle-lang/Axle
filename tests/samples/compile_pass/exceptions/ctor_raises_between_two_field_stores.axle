@@ -40,7 +40,7 @@ class Replaced {
 }
 
 fn main() : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     try {
         let a : Pair = new Pair(1);
     } catch e : Boom {

@@ -235,7 +235,7 @@ fn __stringConcat(a : string, b : string) : string {
     let bufferStore : i8[] = new i8[total];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut out : i64 = putStr(buffer, 0, a);
+    var out : i64 = putStr(buffer, 0, a);
     out = putStr(buffer, out, b);
 
     return bytesToString(bufferStore, total);
@@ -391,7 +391,7 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let mut buffer : i8[] = new i8[len];
+    var buffer : i8[] = new i8[len];
 
     for (i of (0 as i64)..len) {
         buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
@@ -424,7 +424,7 @@ fn __charCountPrefix(s : string, byteEnd : i64) : i32 {
  * @param charIdx   character index to locate, `0`-based
  */
 fn __charByteIndex(s : string, srcLen : i64, charIdx : i32) : i64 {
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     for (pos of (0 as i64)..srcLen) {
         if ((s.byteAt(pos) & 0xC0) != 0x80) {
             // character start
@@ -484,7 +484,7 @@ fn __decodeCodepoint(s : string, byteOffset : i64) : i32 {
  * @param codepoint   Unicode scalar to encode
  */
 fn __txtPutUtf8(buffer : ptr<i8>, offset : i64, codepoint : i32) : i64 {
-    let mut cp : i32 = codepoint;
+    var cp : i32 = codepoint;
     if (cp < 0 || cp > 1114111 || (cp >= 55296 && cp <= 57343)) {
         cp = 65533;
     }
@@ -668,7 +668,7 @@ fn __stringLastIndexOf(s : string, sub : string) : i32 {
         return __charCountPrefix(s, sourceLen); // rfind("") = end
     }
     if (subLen > sourceLen) { return -1; }
-    let mut i : i64 = sourceLen - subLen;
+    var i : i64 = sourceLen - subLen;
     while (i >= 0) {
         if (bytesMatchAt(s, sub, subLen, i)) {
             return __charCountPrefix(s, i);
@@ -699,14 +699,14 @@ fn __stringReplace(s : string, from : string, to : string) : string {
         let charCount : i64 = __charCountPrefix(s, sourceLen) as i64;
         let cap : i64 = sourceLen + toLen * (charCount + 1) + 1;
 
-        let mut bufferStore : i8[] = new i8[cap];
+        var bufferStore : i8[] = new i8[cap];
         let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-        let mut out : i64 = putStr(buffer, 0, to); // leading `to`
+        var out : i64 = putStr(buffer, 0, to); // leading `to`
 
-        let mut pos : i64 = 0;
+        var pos : i64 = 0;
         while (pos < sourceLen) {
-            let mut width : i64 = __charWidth(s.byteAt(pos) & 0xFF);
+            var width : i64 = __charWidth(s.byteAt(pos) & 0xFF);
             if (width > sourceLen - pos) {
                 width = sourceLen - pos;
             }
@@ -725,8 +725,8 @@ fn __stringReplace(s : string, from : string, to : string) : string {
     }
 
     // Count occurrences to size the output buffer exactly.
-    let mut occurrences : i64 = 0;
-    let mut scan : i64 = 0;
+    var occurrences : i64 = 0;
+    var scan : i64 = 0;
     while (scan + fromLen <= sourceLen) {
         if (bytesMatchAt(s, from, fromLen, scan)) {
             occurrences = occurrences + 1;
@@ -737,13 +737,13 @@ fn __stringReplace(s : string, from : string, to : string) : string {
     }
     if (occurrences == 0) { return s; }
 
-    let mut cap : i64 = sourceLen + occurrences * (toLen - fromLen);
+    var cap : i64 = sourceLen + occurrences * (toLen - fromLen);
     if (cap <= 0) { cap = 1; }
-    let mut bufferStore : i8[] = new i8[cap];
+    var bufferStore : i8[] = new i8[cap];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut out : i64 = 0;
-    let mut pos : i64 = 0;
+    var out : i64 = 0;
+    var pos : i64 = 0;
     while (pos < sourceLen) {
         if (pos + fromLen <= sourceLen && bytesMatchAt(s, from, fromLen, pos)) {
             out = putStr(buffer, out, to);
@@ -768,17 +768,17 @@ fn __stringReverse(s : string) : string {
     let sourceLen : i64 = s.byteLength;
     if (sourceLen <= 1) { return s; }
 
-    let mut buffer : i8[] = new i8[sourceLen];
+    var buffer : i8[] = new i8[sourceLen];
 
-    let mut src : i64 = 0;
-    let mut dst : i64 = sourceLen;
+    var src : i64 = 0;
+    var dst : i64 = sourceLen;
     while (src < sourceLen) {
-        let mut width : i64 = __charWidth(s.byteAt(src) & 0xFF);
+        var width : i64 = __charWidth(s.byteAt(src) & 0xFF);
         if (width > sourceLen - src) {
             width = sourceLen - src;
         }
         dst = dst - width;
-        let mut w : i64 = 0;
+        var w : i64 = 0;
         while (w < width) {
             buffer[dst + w] = (s.byteAt(src + w) & 0xFF) as i8;
             w = w + 1;
@@ -823,7 +823,7 @@ fn __stringPadStart(s : string, len : i32, c : i32) : string {
     let bufferStore : i8[] = new i8[(padCount as i64) * 4 + srcLen];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut out : i64 = 0;
+    var out : i64 = 0;
     for (k of 0..padCount) {
         out = __txtPutUtf8(buffer, out, c);
     }
@@ -850,7 +850,7 @@ fn __stringPadEnd(s : string, len : i32, c : i32) : string {
     let bufferStore : i8[] = new i8[srcLen + (padCount as i64) * 4];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut out : i64 = putStr(buffer, 0, s);
+    var out : i64 = putStr(buffer, 0, s);
     for (k of 0..padCount) {
         out = __txtPutUtf8(buffer, out, c);
     }
@@ -869,9 +869,9 @@ fn __stringPadEnd(s : string, len : i32, c : i32) : string {
  * @param s    string to hash
  */
 fn __stringHashCode(s : string) : i32 {
-    let mut h : i32 = 0;
+    var h : i32 = 0;
     let srcLen : i64 = s.byteLength;
-    let mut pos : i64 = 0;
+    var pos : i64 = 0;
     while (pos < srcLen) {
         let lead : i32 = s.byteAt(pos) & 0xFF;
         let cp : i32 = __decodeCodepoint(s, pos);
@@ -923,7 +923,7 @@ fn __stringEquals(a : string, b : string) : bool {
 
     // Whole words. `i + 8 <= len` is `__string_word_at`'s obligation, stated as
     // the loop condition itself.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i + 8 <= len) {
         if (__string_word_at(a, i) != __string_word_at(b, i)) {
             return false;
@@ -979,7 +979,7 @@ fn __stringEqualsIgnoreCase(a : string, b : string) : bool {
 fn __stringCompare(a : string, b : string) : i32 {
     let lenA : i64 = a.byteLength;
     let lenB : i64 = b.byteLength;
-    let mut minLen : i64 = lenA;
+    var minLen : i64 = lenA;
     if (lenB < minLen) { minLen = lenB; }
     for (i of (0 as i64)..minLen) {
         let ca : i32 = a.byteAt(i) & 0xFF;
@@ -1094,16 +1094,16 @@ fn __u64ToString(v : u64) : string {
     let ZERO_CHAR : i64 = 48; // '0'
 
     // Digit count first: the fill below writes backwards from the end.
-    let mut digits : i64 = 1;
-    let mut scale : u64 = v;
+    var digits : i64 = 1;
+    var scale : u64 = v;
     while (scale >= 10) {
         scale = scale / 10;
         digits = digits + 1;
     }
 
-    let mut buffer : i8[] = new i8[digits];
-    let mut n : u64 = v;
-    let mut pos : i64 = digits;
+    var buffer : i8[] = new i8[digits];
+    var n : u64 = v;
+    var pos : i64 = digits;
     while (pos > 0) {
         pos = pos - 1;
         let digit : i64 = (n % 10) as i64;
@@ -1161,12 +1161,12 @@ class StringBuilder {
     pub fn _reserve(mut self, extra : i64) : void {
         let need : i64 = self.len + extra;
         if (need <= self.cap) { return; }
-        let mut newcap : i64 = self.cap;
+        var newcap : i64 = self.cap;
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) {
             newcap = newcap * 2;
         }
-        let mut bigger : i8[] = new i8[newcap];
+        var bigger : i8[] = new i8[newcap];
         // A counted `for` over a buffer nothing else holds yet, so `array_idioms`
         // turns it into one `memcpy`; see the note on `_reserve`.
         for (i of (0 as i64)..self.len) {
@@ -1219,7 +1219,7 @@ class StringBuilder {
      * @param c    Unicode codepoint to append
      */
     pub fn appendChar(mut self, c : i32) : StringBuilder {
-        let mut codepoint : i32 = c;
+        var codepoint : i32 = c;
         // Out-of-range or a surrogate value → U+FFFD replacement char.
         if (codepoint < 0 || codepoint > 1114111 || (codepoint >= 55296 && codepoint <= 57343)) {
             codepoint = 65533;
@@ -1250,8 +1250,8 @@ class StringBuilder {
      * @param hi    exclusive end byte offset of the range to reverse
      */
     pub fn _reverseRange(mut self, lo : i64, hi : i64) : void {
-        let mut i : i64 = lo;
-        let mut j : i64 = hi - 1;
+        var i : i64 = lo;
+        var j : i64 = hi - 1;
         while (i < j) {
             let tmp : i8 = self.data[i];
             self.data[i] = self.data[j];
@@ -1284,10 +1284,10 @@ class StringBuilder {
         }
 
         let start : i64 = self.len;
-        let mut pos : i64 = self.len;
-        let mut remaining : i64 = v;
+        var pos : i64 = self.len;
+        var remaining : i64 = v;
         while (remaining != 0) {
-            let mut digit : i64 = remaining % 10;
+            var digit : i64 = remaining % 10;
             if (digit < 0) { digit = -digit; }
             self.data[pos] = (ZERO_DIGIT + digit) as i8;
             pos = pos + 1;
@@ -1349,7 +1349,7 @@ class StringBuilder {
      * continuation byte (`0b10xxxxxx`) starts a new codepoint.
      */
     pub fn length(self) : i32 {
-        let mut count : i32 = 0;
+        var count : i32 = 0;
         for (i of (0 as i64)..self.len) {
             let byte : i32 = self.data[i] as i32;
             if ((byte & 0xC0) != 0x80) { count = count + 1; }
@@ -1399,13 +1399,13 @@ class StringBuilder {
     pub fn reverse(mut self) : StringBuilder {
         if (self.len <= 1) { return self; }
 
-        let mut scratch : i8[] = new i8[self.len];
+        var scratch : i8[] = new i8[self.len];
 
-        let mut src : i64 = 0;
-        let mut dst : i64 = self.len;
+        var src : i64 = 0;
+        var dst : i64 = self.len;
         while (src < self.len) {
             let lead : i32 = (self.data[src] as i32) & 0xFF;
-            let mut width : i64 = 1;
+            var width : i64 = 1;
             if (lead >= 0xF0) {
                 width = 4;
             } else if (lead >= 0xE0) {
@@ -1422,7 +1422,7 @@ class StringBuilder {
                 width = self.len - src;
             }
             dst = dst - width;
-            let mut w : i64 = 0;
+            var w : i64 = 0;
             while (w < width) {
                 scratch[dst + w] = self.data[src + w];
                 w = w + 1;

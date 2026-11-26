@@ -3,7 +3,7 @@
 // hoisted into its own temp and freed — it used to leak (materialize_temps
 // never descended into StringConcat parts).
 fn main() : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..1000) {
         let s : string = "n=" + (i as i64);
         acc = acc + (s.byteAt(0) as i32); // 'n' = 110

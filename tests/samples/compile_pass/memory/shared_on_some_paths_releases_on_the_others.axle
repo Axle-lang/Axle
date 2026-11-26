@@ -16,7 +16,7 @@ class Node {
 
 fn once(log : Shared<Log>, take : bool) : i32 {
     let a : Node = new Node(4, log);
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     if (take) {
         let s : Shared<Node> = share a;
         r = s.v;

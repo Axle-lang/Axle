@@ -6,8 +6,8 @@
 // the wrapped index runs with no guard. A `while` is counted only when it
 // compares in its induction's own type.
 fn walk(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut i : i8 = 0 as i8;
+    var total : i32 = 0;
+    var i : i8 = 0 as i8;
     while (i < n) {
         total = total + a[i];
         i = i + (1 as i8);
@@ -16,7 +16,7 @@ fn walk(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[300];
+    var a : i32[] = new i32[300];
     for (k of 0..300) {
         a[k] = 0;
     }

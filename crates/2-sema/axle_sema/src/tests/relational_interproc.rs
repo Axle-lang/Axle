@@ -19,8 +19,8 @@ const EVERY_SITE_PROVES: &str = r#"
 use std::collections::ArrayList;
 
 fn readAll(v : ArrayList<i64>, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         i = i + 1;
@@ -29,9 +29,9 @@ fn readAll(v : ArrayList<i64>, n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut a : ArrayList<i64> = new ArrayList<i64>();
+    var a : ArrayList<i64> = new ArrayList<i64>();
     a.add(1);
-    let mut b : ArrayList<i64> = new ArrayList<i64>();
+    var b : ArrayList<i64> = new ArrayList<i64>();
     b.add(2);
     b.add(3);
     return (readAll(a, a.size()) + readAll(b, b.size())) as i32;
@@ -44,8 +44,8 @@ const ONE_SITE_PASSES_A_LITERAL: &str = r#"
 use std::collections::ArrayList;
 
 fn readAll(v : ArrayList<i64>, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         i = i + 1;
@@ -54,7 +54,7 @@ fn readAll(v : ArrayList<i64>, n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut a : ArrayList<i64> = new ArrayList<i64>();
+    var a : ArrayList<i64> = new ArrayList<i64>();
     a.add(1);
     return (readAll(a, a.size()) + readAll(a, 1000)) as i32;
 }
@@ -68,8 +68,8 @@ use std::collections::ArrayList;
 
 fn readAll(v : ArrayList<i64>, n : i64) : i64 {
     n = 1000;
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         i = i + 1;
@@ -78,7 +78,7 @@ fn readAll(v : ArrayList<i64>, n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut a : ArrayList<i64> = new ArrayList<i64>();
+    var a : ArrayList<i64> = new ArrayList<i64>();
     a.add(1);
     return readAll(a, a.size()) as i32;
 }
@@ -90,8 +90,8 @@ const BODY_SHRINKS_THE_CONTAINER: &str = r#"
 use std::collections::ArrayList;
 
 fn readAll(mut v : ArrayList<i64>, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         v.clear();
@@ -101,7 +101,7 @@ fn readAll(mut v : ArrayList<i64>, n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut a : ArrayList<i64> = new ArrayList<i64>();
+    var a : ArrayList<i64> = new ArrayList<i64>();
     a.add(1);
     return readAll(a, a.size()) as i32;
 }
@@ -117,8 +117,8 @@ const SITE_FOLLOWS_AN_ADD: &str = r#"
 use std::collections::ArrayList;
 
 fn headSum(h : ArrayList<i64>, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let g : i64 | null = h.get(0);
         total = total + (g ?? 0);
@@ -141,8 +141,8 @@ const SITE_ON_AN_EMPTY_CONTAINER: &str = r#"
 use std::collections::ArrayList;
 
 fn headSum(h : ArrayList<i64>, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let g : i64 | null = h.get(0);
         total = total + (g ?? 0);

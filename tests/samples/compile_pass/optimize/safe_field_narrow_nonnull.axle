@@ -24,7 +24,7 @@ class Node {
 }
 
 fn main() : i32 {
-    let mut node : Node = new Node(new Leaf());
+    var node : Node = new Node(new Leaf());
     node.leaf.n = 42;
 
     // `node?.leaf` narrows to `node.leaf`; the receiver is provably

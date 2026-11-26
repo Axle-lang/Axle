@@ -120,7 +120,7 @@ fn main() : i32 {
 
         // Six connections, six cases: normal, exactly-bound, two racing,
         // silent-then-close, and a peer that hangs up before its echo.
-        let mut clients : Future<i32>[6];
+        var clients : Future<i32>[6];
         clients[0] = oneConversation(port, "alpha", "echo:alpha");
         clients[1] = oneConversation(port, "abcdefgh", "echo:abcdefgh");
         clients[2] = oneConversation(port, "L", "echo:L");
@@ -129,7 +129,7 @@ fn main() : i32 {
         clients[5] = sendAndHangUp(port);
         let served : Future<i32> = acceptLoop(srv, echoedCount, eofs, 6);
 
-        let mut ok : i32 = 0;
+        var ok : i32 = 0;
         for (i of 0..6) {
             ok = ok + clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
         }

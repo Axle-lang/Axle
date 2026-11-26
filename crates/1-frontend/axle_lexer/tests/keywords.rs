@@ -26,6 +26,12 @@ fn test_let_keyword() {
 }
 
 #[test]
+fn test_var_keyword() {
+    let tokens = tokenize("var").unwrap();
+    assert_eq!(tokens[0].token, Token::Var);
+}
+
+#[test]
 fn test_class_keyword() {
     let tokens = tokenize("class").unwrap();
     assert_eq!(tokens[0].token, Token::Class);

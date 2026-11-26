@@ -17,9 +17,9 @@ fn main() : i32 {
     if (coalesced != 7) { return 2; }
 
     // `??=` on a *pointer-shaped* nullable. The tagged form —
-    // `let mut n : i32 | null = null; n ??= 5;` — stores the coalesce result
+    // `var n : i32 | null = null; n ??= 5;` — stores the coalesce result
     // without its nullable envelope, so it is not pinned here as if it worked.
-    let mut slot : Box | null = null;
+    var slot : Box | null = null;
     slot ??= new Box(5);
     if ((slot?.v ?? -1) != 5) { return 3; }
     slot ??= new Box(9);

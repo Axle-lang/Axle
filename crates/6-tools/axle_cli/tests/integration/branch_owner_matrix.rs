@@ -33,7 +33,7 @@ fn test_ternary_in_a_loop_releases_each_turn() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut i = 0;
+    var i = 0;
     while (i < 3) {
         let n : Node = i % 2 == 0 ? new Node(i, log) : new Node(i + 5, log);
         i = i + 1;
@@ -79,7 +79,7 @@ fn test_match_in_a_loop_releases_each_turn() {
         4,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut i = 0;
+    var i = 0;
     while (i < 4) {
         let n : Node = match i { 0 => new Node(0, log), _ => new Node(i, log) };
         i = i + 1;

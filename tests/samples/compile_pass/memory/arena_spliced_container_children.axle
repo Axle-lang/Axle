@@ -32,8 +32,8 @@ class Pair {
 }
 
 fn gather(rounds : i32) : i32 {
-    let mut kept = new Pair(0);
-    let mut acc = 0;
+    var kept = new Pair(0);
+    var acc = 0;
     for (i of 1..rounds) {
         let p = new Pair(i);
         acc = acc + p.left.v + p.right.v + p.tag;

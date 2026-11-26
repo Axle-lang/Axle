@@ -31,7 +31,7 @@ fn test_param_nullability_fresh_argument_at_every_site_is_non_null() {
     let src = format!(
         "{CELL}fn read(c : Shared<Cell>) : i32 {{ return c.n; }}\n\
          fn main() : i32 {{\n\
-             let mut a : Shared<Cell> = share new Cell(3);\n\
+             var a : Shared<Cell> = share new Cell(3);\n\
              return read(a) + read(share new Cell(4));\n\
          }}\n"
     );
@@ -47,7 +47,7 @@ fn test_param_nullability_element_argument_at_one_site_is_maybe_null() {
         "{CELL}fn read(c : Shared<Cell>) : i32 {{ return c.n; }}\n\
          fn main() : i32 {{\n\
              let cells : Shared<Cell>[] = [share new Cell(1)];\n\
-             let mut a : Shared<Cell> = share new Cell(3);\n\
+             var a : Shared<Cell> = share new Cell(3);\n\
              return read(a) + read(cells[0]);\n\
          }}\n"
     );

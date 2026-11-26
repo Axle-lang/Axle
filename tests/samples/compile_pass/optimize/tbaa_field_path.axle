@@ -52,13 +52,13 @@ fn main() : i32 {
     let n : i32 = 40 + seed; // opaque loop bound
 
     // --- value-struct field disjointness (read x, write y in a loop) ---
-    let mut v : Vec2 = Vec2 { x: seed, y: 0 };
+    var v : Vec2 = Vec2 { x: seed, y: 0 };
     for (i of 0..n) {
         v.x = v.x + i;   // read+write x
         v.y = v.y + v.x; // read x, read+write y
     }
-    let mut vx_ref : i32 = seed;
-    let mut vy_ref : i32 = 0;
+    var vx_ref : i32 = seed;
+    var vy_ref : i32 = 0;
     for (j of 0..n) {
         vx_ref = vx_ref + j;
         vy_ref = vy_ref + vx_ref;
@@ -67,13 +67,13 @@ fn main() : i32 {
     if (v.y != vy_ref) { exit(12); }
 
     // --- heap-class field disjointness (RTTI-header layout) ---
-    let mut bx : Box = new Box(seed, 0);
+    var bx : Box = new Box(seed, 0);
     for (k of 0..n) {
         bx.a = bx.a + k;
         bx.b = bx.b + bx.a;
     }
-    let mut ba_ref : i32 = seed;
-    let mut bb_ref : i32 = 0;
+    var ba_ref : i32 = seed;
+    var bb_ref : i32 = 0;
     for (m of 0..n) {
         ba_ref = ba_ref + m;
         bb_ref = bb_ref + ba_ref;
@@ -82,7 +82,7 @@ fn main() : i32 {
     if (bx.b != bb_ref) { exit(22); }
 
     // --- containment: whole-aggregate write then field read ---
-    let mut o : Outer = Outer { id: seed, inner: Inner { x: 0, y: 0 } };
+    var o : Outer = Outer { id: seed, inner: Inner { x: 0, y: 0 } };
     o.inner = Inner { x: seed * 3, y: seed * 7 }; // whole-field write of the sub-struct
     if (o.inner.x != seed * 3) { exit(31); }      // must observe the write, not a stale value
     if (o.inner.y != seed * 7) { exit(32); }

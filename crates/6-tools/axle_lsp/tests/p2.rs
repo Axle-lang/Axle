@@ -71,8 +71,7 @@ fn inlay_hints_only_for_inferred_lets() {
     // A declaration that already spells its type gets NO hint (the `: T`
     // would just duplicate the annotation already on screen); only the
     // inferred `let b` / `let d` are hinted.
-    let src =
-        "fn main() : void { let mut a : i64 = 1; let mut b = 2; let mut c : f64 = 3.0; let d = 4.0; }";
+    let src = "fn main() : void { var a : i64 = 1; var b = 2; var c : f64 = 3.0; let d = 4.0; }";
     let doc = doc_with(src);
     let range = Range {
         start: Position::new(0, 0),

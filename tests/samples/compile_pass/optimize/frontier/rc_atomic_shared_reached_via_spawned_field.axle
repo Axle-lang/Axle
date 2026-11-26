@@ -27,8 +27,8 @@ class Box {
 }
 
 fn churn(b : Box, out : AtomicI32) : void {
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 200000) {
         let t : Shared<Cell> = b.cell;
         sum = sum + t.v;

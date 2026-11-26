@@ -22,7 +22,7 @@ class Guard {
 }
 
 fn main() : i32 {
-    let mut buf : Guard[] = new Guard[4];
+    var buf : Guard[] = new Guard[4];
     buf[0] = new Guard(7);
     return buf[0].x - 7; // 0
 }

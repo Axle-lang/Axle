@@ -11,8 +11,8 @@
 // trial-division method (NO sieve), same i64 sum, same printed line.
 
 fn proper_divisor_sum(n : i64) : i64 {
-    let mut sum : i64 = 1;
-    let mut d : i64 = 2;
+    var sum : i64 = 1;
+    var d : i64 = 2;
     while (d * d <= n) {
         if (n % d == 0) {
             sum = sum + d;
@@ -29,8 +29,8 @@ fn proper_divisor_sum(n : i64) : i64 {
 fn main() : i32 {
     let N : i64 = 150000;
 
-    let mut total : i64 = 0;
-    let mut n : i64 = 2;
+    var total : i64 = 0;
+    var n : i64 = 2;
     while (n < N) {
         let m : i64 = proper_divisor_sum(n);
         if (m != n) {

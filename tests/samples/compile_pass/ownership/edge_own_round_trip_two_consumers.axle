@@ -28,7 +28,7 @@ fn main() : i32 {
     let second : Box = new Box(11);
     consume(second);
 
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
         let b : Box = new Box(i);
         consume(b);

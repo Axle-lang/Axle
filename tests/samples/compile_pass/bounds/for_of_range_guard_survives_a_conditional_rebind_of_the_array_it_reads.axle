@@ -5,10 +5,10 @@
 // loop still counts to five over a one-element `xs`, and `xs[1]` on the second
 // turn must trap.
 fn main() : i32 {
-    let mut xs : i32[] = [1, 2, 3, 4, 5];
+    var xs : i32[] = [1, 2, 3, 4, 5];
     let ys : i32[] = [9];
-    let mut s : i32 = 0;
-    let mut k : i32 = 0;
+    var s : i32 = 0;
+    var k : i32 = 0;
     for (i of 0..xs.length) {
         s = s + xs[i];
         if (k == 0) {

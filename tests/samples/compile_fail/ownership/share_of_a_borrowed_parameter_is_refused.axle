@@ -23,7 +23,7 @@ fn lend(n : Node, mut r : Registry) : void {
 }
 
 fn main() : i32 {
-    let mut r : Registry = new Registry(share new Node(0));
+    var r : Registry = new Registry(share new Node(0));
     let o : Out = new Out(new Node(3));
     lend(o.child, r);
     return o.child.v - 3;

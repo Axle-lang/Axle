@@ -52,9 +52,9 @@ const ITERS : i64 = 20000000;
 // count is dynamic is a pointer, and handing it across a call would say
 // nothing this loop does not already say.
 fn measure(len : i64, seed : i64) : i64 {
-    let mut table : i64[] = new i64[len];
+    var table : i64[] = new i64[len];
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         table[i] = i * 2654435761 + 1;
         i = i + 1;
@@ -63,10 +63,10 @@ fn measure(len : i64, seed : i64) : i64 {
     // `len` is a power of two, so the index wraps with an `and` rather than a
     // division — the loop measures the memory system, not the modulo.
     let mask : i64 = len - 1;
-    let mut acc : i64 = 0;
-    let mut state : i64 = seed;
+    var acc : i64 = 0;
+    var state : i64 = seed;
     let start : i64 = nanoTime();
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < ITERS) {
         // `>>>`: the xorshift is specified over an unsigned word.
         state = state ^ (state << 13);
@@ -90,7 +90,7 @@ fn main() : i32 {
     // `argc()` is opaque to the optimiser, so the seed is not a constant and
     // the sweep cannot be evaluated at compile time.
     let seed : i64 = 88172645463325252 + (argc() as i64);
-    let mut sink : i64 = 0;
+    var sink : i64 = 0;
 
     // Ascending working-set order: the curve reads top to bottom.
     sink = sink + measure(SIZE_L1, seed);

@@ -17,21 +17,21 @@ use std::text::bufferAddr;
 
 fn putWord(addr : i64, value : u32) : void {
     unsafe {
-        let mut slot : ptr<u32> = addr as ptr<u32>;
+        var slot : ptr<u32> = addr as ptr<u32>;
         *slot = value;
     }
 }
 
 fn bumpWord(addr : i64) : void {
     unsafe {
-        let mut slot : ptr<u32> = addr as ptr<u32>;
+        var slot : ptr<u32> = addr as ptr<u32>;
         *slot += 1;
     }
 }
 
 fn putLong(addr : i64, value : u64) : void {
     unsafe {
-        let mut slot : ptr<u64> = addr as ptr<u64>;
+        var slot : ptr<u64> = addr as ptr<u64>;
         *slot = value;
     }
 }
@@ -41,7 +41,7 @@ fn byteAt(buf : i8[], i : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut buf : i8[] = new i8[32];
+    var buf : i8[] = new i8[32];
     for (i of 0..32) { buf[i] = 0 as i8; }
     let base : i64 = bufferAddr(buf);
 
@@ -57,7 +57,7 @@ fn main() : i32 {
 
     // The same write as `*p = v`, spelled as an element of the pointer.
     unsafe {
-        let mut q : ptr<u32> = (base + 8) as ptr<u32>;
+        var q : ptr<u32> = (base + 8) as ptr<u32>;
         q[1] = 0xAABBCCDD;
     }
     if (byteAt(buf, 12) != 0xDD || byteAt(buf, 15) != 0xAA) { return 5; }

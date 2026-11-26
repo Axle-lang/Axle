@@ -1,12 +1,12 @@
 // EXPECT_ERROR: E0504
 // A `mut` parameter is borrowed, not owned: the caller keeps ownership.
-// Re-binding it (`p = new Box(...)`) mutates through the borrow but does
+// Writing through it (`p.value = 1`) mutates the caller's object but does
 // NOT grant ownership, so a later `own`-transfer of `p` is still rejected
 // with E0504. The write must not resurrect the borrow to a movable owned
 // binding.
 
 class Box {
-    value: i32,
+    pub value: i32,
     constructor(v: i32) {
         self.value = v;
     }
@@ -17,7 +17,7 @@ fn drop_it(own b : Box) : void {
 }
 
 fn rebind_then_move(mut p : Box) : void {
-    p = new Box(1);      // mutate through the borrow (satisfies `mut`)
+    p.value = 1;         // mutate through the borrow (satisfies `mut`)
     drop_it(p);          // still a borrowed binding → E0504
 }
 

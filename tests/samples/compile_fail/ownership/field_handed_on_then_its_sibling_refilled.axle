@@ -29,7 +29,7 @@ class Pair {
 }
 
 fn main() : i32 {
-    let mut p : Pair = new Pair(8);
+    var p : Pair = new Pair(8);
     let w : Wrapper = new Wrapper(p.l.buf);
     p.r.buf = new i8[8];
     return w.w[0] as i32;

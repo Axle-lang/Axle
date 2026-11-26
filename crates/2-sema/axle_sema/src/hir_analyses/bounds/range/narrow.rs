@@ -568,9 +568,9 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f(flag : bool) : i32 {
                    let arr : i32[8] = i32[8](0);
-                   let mut i : i32 = 0;
-                   let mut n : i32 = 100;
-                   let mut out : i32 = 0;
+                   var i : i32 = 0;
+                   var n : i32 = 100;
+                   var out : i32 = 0;
                    if (flag) { i = 50; }
                    while (i < n && (n = 2) > 0) {
                        out = out + arr[i];
@@ -592,9 +592,9 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f(flag : bool) : i32 {
                    let arr : i32[8] = i32[8](0);
-                   let mut i : i32 = 0;
+                   var i : i32 = 0;
                    let n : i32 = 2;
-                   let mut out : i32 = 0;
+                   var out : i32 = 0;
                    while (i < n) {
                        out = out + arr[i];
                        if (flag) { i = i + 0; }

@@ -459,7 +459,7 @@ mod tests {
         let program = tests::analyze_code_uninlined(
             "fn sink(own xs : i64[]) : void {}
 fn caller(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     if (n > 0) { sink(b); }
@@ -512,7 +512,7 @@ fn caller(n : i64) : i64 {
         let program = tests::analyze_code_uninlined(
             "fn sink(own xs : i64[]) : void {}
 fn caller(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     if (n > 1) { a = new i64[2]; a[0] = 2; }

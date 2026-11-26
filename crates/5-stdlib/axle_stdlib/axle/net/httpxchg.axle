@@ -61,7 +61,7 @@ fn exchange(
     if (!urlIsFramingSafe(url)) {
         throw IOException("URL carries a byte that would split the HTTP request: " + url);
     }
-    let mut port : i32 = urlPort(url);
+    var port : i32 = urlPort(url);
     if (port < 0) { port = defaultPort(scheme); }
 
     if (secure) {
@@ -160,9 +160,9 @@ fn speak(
  * leftover instead.
  */
 fn listen(wire : Wire, method : string) : HttpResponse ! IOException {
-    let mut spill : i8[] = noSpill();
-    let mut have : i64 = 0;
-    let mut interim : i32 = 0;
+    var spill : i8[] = noSpill();
+    var have : i64 = 0;
+    var interim : i32 = 0;
 
     while (interim < maxInterim()) {
         let head : HttpHead = readHead(wire, spill, have);

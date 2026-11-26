@@ -46,7 +46,7 @@ fn work(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for i of 0..100 {
         total = total + work(3);
     }

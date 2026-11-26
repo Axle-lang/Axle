@@ -20,8 +20,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < 100) {
         let a : Cell = new Cell(i);
         let b : Cell = new Cell(i * 10);

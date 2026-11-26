@@ -159,7 +159,7 @@ fn main() : i32 { let g = new Gauge(1); return g.level; }
     const RESULT_NAMES_THE_RECEIVER: &str = "\
 class Node {
     pub tag : i32;
-    constructor() { self.tag = 1; let mut me = self.me(); me.tag = 2; }
+    constructor() { self.tag = 1; var me = self.me(); me.tag = 2; }
     fn me(self) : Node { return self; }
 }
 fn main() : i32 { let n = new Node(); return n.tag - 2; }

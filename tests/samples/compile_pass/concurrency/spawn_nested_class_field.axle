@@ -29,7 +29,7 @@ class Job {
 }
 
 fn worker(ds : DayState, released : AtomicI32) : i32 {
-    let mut open : i32 = released.get();
+    var open : i32 = released.get();
     while (open == 0) {
         open = released.get();
     }
@@ -38,7 +38,7 @@ fn worker(ds : DayState, released : AtomicI32) : i32 {
 
 fn main() : i32 {
     let released : AtomicI32 = new AtomicI32(0);
-    let mut f : Future<i32>;
+    var f : Future<i32>;
     {
         let job : Job = new Job(new DayState(42));
         f = spawn worker(job.dayState, released);

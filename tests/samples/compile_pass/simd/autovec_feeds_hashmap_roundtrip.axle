@@ -23,8 +23,8 @@
 use std::collections::HashMap;
 
 fn main() : i32 {
-    let mut src : i32[] = new i32[12];
-    let mut dst : i32[] = new i32[12];
+    var src : i32[] = new i32[12];
+    var dst : i32[] = new i32[12];
 
     for (i of 0..12) {
         src[i] = i + 1; // scalar (`i` used as a value)
@@ -42,7 +42,7 @@ fn main() : i32 {
     }
     if (m.size() != 12) { return 1; }
 
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..12) {
         total = total + m.getOrDefault(i, 0);
     }

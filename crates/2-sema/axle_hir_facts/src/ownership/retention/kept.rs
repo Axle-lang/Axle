@@ -484,7 +484,7 @@ fn main() : i32 { return 0; }
     const STRING_RESULTS: &str = "use std::text::bytesToString;
 class Holder { pub name : string; constructor(name : string) { self.name = name; } }
 fn name_of(h : Holder) : string { return h.name; }
-fn scratch(n : i64) : string { let mut raw : i8[] = new i8[n]; return bytesToString(raw, n); }
+fn scratch(n : i64) : string { var raw : i8[] = new i8[n]; return bytesToString(raw, n); }
 fn main() : i32 {
     let h : Holder = new Holder(\"a\");
     let s : string = scratch(3);

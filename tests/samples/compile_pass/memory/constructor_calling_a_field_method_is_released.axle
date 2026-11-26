@@ -39,8 +39,8 @@ fn useIt() : i32 {
 }
 
 fn main() : i32 {
-    let mut s : i32 = 0;
-    for (let mut k : i32 = 0; k < 100; k = k + 1) {
+    var s : i32 = 0;
+    for (var k : i32 = 0; k < 100; k = k + 1) {
         s = s + useIt();
     }
     return s - 700;

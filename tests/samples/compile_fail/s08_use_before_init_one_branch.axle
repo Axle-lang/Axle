@@ -5,7 +5,7 @@
 // constant-fold the branch away. Contrast with the compile_pass case
 // where every surviving branch assigns before the read.
 fn pick(flag : bool) : i32 {
-    let mut x : i32;
+    var x : i32;
     if (flag) {
         x = 7;
     }

@@ -514,7 +514,7 @@ read or written through (`grid[i][j]`, `grid[i].length`), it releases every
 inner buffer with itself:
 
 ```axle
-let mut grid : f64[][] = new f64[][rows];
+var grid : f64[][] = new f64[][rows];
 for (i of 0..rows) {
     grid[i] = new f64[cols];   // released with `grid`, no `drop` needed
 }
@@ -555,7 +555,7 @@ scope exit. `drop x;` is for the ones you want earlier — a buffer you are done
 with, an object a loop replaces each turn.
 
 ```axle
-let mut buf : i32[] = new i32[1024];
+var buf : i32[] = new i32[1024];
 // ... use buf ...
 drop buf;                    // released here, not at the end of the scope
 ```
@@ -578,7 +578,7 @@ exit.
 same storage:
 
 ```axle
-let mut a = h.buf;
+var a = h.buf;
 drop a;
 let x = h.buf[0];            // E0506: h.buf was released through `a`
 ```
@@ -622,7 +622,7 @@ type is a proof at each use: `buf[i]`, `buf.length` and a method call on a `T | 
 refused until `if (buf != null)`, `?.` or `??` has narrowed it.
 
 ```axle
-let mut buf : i32[] | null = new i32[1024];
+var buf : i32[] | null = new i32[1024];
 if (done) { buf = null; }    // released here on this path only
 // scope exit: releases buf if it still holds a buffer
 ```

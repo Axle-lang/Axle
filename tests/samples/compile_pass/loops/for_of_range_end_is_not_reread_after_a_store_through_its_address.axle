@@ -4,9 +4,9 @@
 // read again at each test, the end would stop the loop after the first turn.
 
 fn main() : i32 {
-    let mut n : i32 = 5;
-    let mut p = &n;
-    let mut turns = 0;
+    var n : i32 = 5;
+    var p = &n;
+    var turns = 0;
     for (i of 0..n) {
         unsafe { *p = 1; }
         turns = turns + 1;

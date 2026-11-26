@@ -3,7 +3,7 @@
 // matching `src[i]` load → idiom must NOT fire and the loop must
 // scalarise.
 fn main() : i32 {
-    let mut arr : i32[16] = i32[16];
+    var arr : i32[16] = i32[16];
     for (i of 0..16) {
         arr[i] = i;
     }

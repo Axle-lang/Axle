@@ -15,13 +15,13 @@
 use std::collections::ArrayList;
 
 fn sift_down(mut h : ArrayList<i64>, size : i64, from : i64, arity : i64) : void ! IndexOutOfBoundsException {
-    let mut i : i64 = from;
+    var i : i64 = from;
     while (true) {
         let l : i64 = arity * i + 1;
         if (l >= size) {
             break;
         }
-        let mut smallest : i64 = l;
+        var smallest : i64 = l;
         let r : i64 = l + 1;
         if (r < size && (h.get(r) ?? 0) < (h.get(l) ?? 0)) {
             smallest = r;
@@ -39,9 +39,9 @@ fn sift_down(mut h : ArrayList<i64>, size : i64, from : i64, arity : i64) : void
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let h : ArrayList<i64> = new ArrayList<i64>();
-    let mut seed : i64 = 12345;
+    var seed : i64 = 12345;
     let n : i64 = 64;
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
         seed = (seed * 48271) % 2147483647;
         h.add(seed % 1000);
@@ -51,13 +51,13 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // Read the arity out of the list itself so nothing can fold it to a literal.
     let arity : i64 = 2 + ((h.get(0) ?? 0) * 0);
 
-    let mut start : i64 = n / 2 - 1;
+    var start : i64 = n / 2 - 1;
     while (start >= 0) {
         sift_down(h, n, start, arity);
         start = start - 1;
     }
 
-    let mut size : i64 = n;
+    var size : i64 = n;
     while (size > 1) {
         let top : i64 = h.get(0) ?? 0;
         let last : i64 = h.get(size - 1) ?? 0;
@@ -67,9 +67,9 @@ fn main() : i32 ! IndexOutOfBoundsException {
         sift_down(h, size, 0, arity);
     }
 
-    let mut prev : i64 = h.get(0) ?? -1;
-    let mut total : i64 = prev;
-    let mut j : i64 = 1;
+    var prev : i64 = h.get(0) ?? -1;
+    var total : i64 = prev;
+    var j : i64 = 1;
     while (j < n) {
         let cur : i64 = h.get(j) ?? -1;
         if (cur > prev) { return 1; }

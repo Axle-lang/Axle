@@ -62,7 +62,7 @@ fn test_function_rename_edits_cover_only_the_identifier() {
 
 #[test]
 fn test_method_rename_and_references() {
-    let src = "class C {\n    fn inc(n : i32) : i32 { return n + 1; }\n}\nfn main() : i32 {\n    let mut c : C = new C();\n    return c.inc(1);\n}\n";
+    let src = "class C {\n    fn inc(n : i32) : i32 { return n + 1; }\n}\nfn main() : i32 {\n    var c : C = new C();\n    return c.inc(1);\n}\n";
     let doc = doc_with(src);
     let call_line = 5u32;
     let call_col = src.lines().nth(5).unwrap().find("inc(").unwrap() as u32;

@@ -32,7 +32,7 @@ async fn index(n : i32) : i32 {
 
     if (m.size() != n) { return 0; }
 
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..n) {
         acc = acc + m.getOrDefault(i64ToString(i as i64), 0);
     }

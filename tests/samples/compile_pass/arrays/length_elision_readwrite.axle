@@ -14,7 +14,7 @@ fn fill_double_sum(mut a : i32[]) : i32 {
     for (i of 0..a.length) {
         a[i] = a[i] * 2;
     }
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..a.length) {
         total = total + a[i];
     }

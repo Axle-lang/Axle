@@ -5,7 +5,7 @@
 // compiling machine, so a cross-compiling `--target` does not lift it.
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
 
     @vectorize(width: 999)
     for (i of 0..4) {

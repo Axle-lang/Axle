@@ -3,7 +3,7 @@
 // `(y * 4 + x) * 2 + lane` across two counted loops: a product over a sum,
 // prechecked once on the outer loop with strides 8 and 2.
 fn gather(samples : i32[], lane : i32, rows : i32, cols : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (y of 0..rows) {
         for (x of 0..cols) {
             total = total + samples[(y * 4 + x) * 2 + lane];
@@ -13,7 +13,7 @@ fn gather(samples : i32[], lane : i32, rows : i32, cols : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut samples : i32[] = new i32[32];
+    var samples : i32[] = new i32[32];
     for (k of 0..32) {
         samples[k] = k;
     }

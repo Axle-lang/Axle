@@ -28,7 +28,7 @@ class Maybe {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut m : Maybe = new Maybe();
+    var m : Maybe = new Maybe();
     m.cur = new Node(1, log);
     m.cur = null;
     m.cur = null;

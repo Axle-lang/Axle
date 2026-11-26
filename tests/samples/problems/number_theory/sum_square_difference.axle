@@ -2,8 +2,8 @@
 // Difference between the square of the sum of 1..100 and the sum of the squares.
 
 fn main() : void {
-    let mut sum : i64 = 0;
-    let mut sum_sq : i64 = 0;
+    var sum : i64 = 0;
+    var sum_sq : i64 = 0;
     for (n of 1..101) {
         sum = sum + n;
         sum_sq = sum_sq + n * n;

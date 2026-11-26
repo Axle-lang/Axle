@@ -48,7 +48,7 @@ fn main() : i32 {
     b.add(1);
     b.add(2);
 
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     total = total + probe64(a, 0);
     total = total + probe64(a, 2);
     total = total + probe64(a, 3);

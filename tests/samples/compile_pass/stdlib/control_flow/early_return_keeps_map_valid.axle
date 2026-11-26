@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 fn first_over(m : HashMap<i64, i64>, threshold : i64) : i64 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 100) {
         if (m.containsKey(i)) {
             if (m.get(i) > threshold) {

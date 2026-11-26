@@ -24,7 +24,7 @@ fn test_duplicate_variable_same_scope() {
 
 #[test]
 fn test_mutable_variable_modification() {
-    assert!(analyze_code("fn main() : void { let mut x = 42; x = 100; }").is_ok());
+    assert!(analyze_code("fn main() : void { var x = 42; x = 100; }").is_ok());
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn test_undefined_type_in_function_return() {
 #[test]
 fn test_user_defined_struct_type_is_valid() {
     let result = analyze_code(
-        "struct Point { x : i32, y : i32 } fn main() : void { let mut p : Point = new Point(); }",
+        "struct Point { x : i32, y : i32 } fn main() : void { var p : Point = new Point(); }",
     );
     assert!(result.is_ok());
 }
@@ -96,7 +96,7 @@ fn test_variable_shadowing() {
 fn test_mutable_variable_assignment() {
     assert!(analyze_code(
         "fn main() : void { \
-               let mut x : i32 = 5; \
+               var x : i32 = 5; \
                x = 10; \
                Console::println(x); \
              }"
@@ -106,7 +106,7 @@ fn test_mutable_variable_assignment() {
 
 #[test]
 fn test_immutable_variable_cannot_reassign() {
-    // A `let` binding is immutable; `let mut` is the spelling a body writes.
+    // A `let` binding is never re-bound; `var` is the spelling a body reassigns.
     let result = analyze_code("fn main() : void { let x : i32 = 5; x = 10; }");
     assert!(result.is_err());
 }

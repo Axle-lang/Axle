@@ -5,8 +5,8 @@
 // both effects (the memset and the 8 counter increments) must still be
 // observed, exactly as if the idiom had never fired.
 fn main() : i32 {
-    let mut arr : i32[8] = i32[8];
-    let mut touched : i32 = 0;
+    var arr : i32[8] = i32[8];
+    var touched : i32 = 0;
     for (i of 0..8) {
         arr[i] = 0;
         touched = touched + 1; // proves loop body ran 8 times

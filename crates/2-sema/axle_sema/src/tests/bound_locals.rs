@@ -40,7 +40,7 @@ fn risky(n : i64) : i64 ! Boom {
     return n;
 }
 fn walk(xs : i64[], s : Shape) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (x of xs) { total = total + x; }
     let r : i64 = match s {
         Shape::Circle(radius) => radius,

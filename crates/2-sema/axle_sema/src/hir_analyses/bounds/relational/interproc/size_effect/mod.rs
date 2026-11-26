@@ -336,7 +336,7 @@ class MiniVec {
         let oldData : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
     }
     pub fn size(self) : i64 { return self.len; }
@@ -535,11 +535,11 @@ class Bag {
     pub fn bump(mut self) : void { self.len++; }
     pub fn emptyOther(mut self, mut other : Bag) : void { other.len = 0; }
     pub fn emptyThroughAlias(mut self) : void {
-        let mut o : Bag = self;
+        var o : Bag = self;
         o.len = 0;
     }
     pub fn emptyThroughPointer(mut self) : void {
-        let mut p = &self.len;
+        var p = &self.len;
         *p = 0;
     }
     pub fn clearOther(mut self, mut other : Bag) : void { emptied(other); }

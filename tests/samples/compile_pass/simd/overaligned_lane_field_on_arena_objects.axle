@@ -14,9 +14,9 @@ class Cell {
 }
 
 fn run(n : i64) : f64 {
-    let mut prev : Cell = new Cell(0.0);
-    let mut acc : f64 = 0.0;
-    let mut i : i64 = 1;
+    var prev : Cell = new Cell(0.0);
+    var acc : f64 = 0.0;
+    var i : i64 = 1;
     while (i <= n) {
         let cur : Cell = new Cell(i as f64);
         let s : f64x4 = prev.v + cur.v;

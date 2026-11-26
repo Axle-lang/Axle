@@ -9,7 +9,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut p : Box = new Box();
+    var p : Box = new Box();
     p.value = 42;
     let q : Box | null = p;
     if (q != null) {

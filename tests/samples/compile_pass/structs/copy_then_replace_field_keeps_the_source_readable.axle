@@ -48,7 +48,7 @@ fn small(first : i32, second : i32) : Buf {
 
 fn main() : i32 {
     let a = small(11, 12);
-    let mut b = copy a;
+    var b = copy a;
     b.buf[0] = 7;
     if (a.buf[0] != 11) { return 1; }
 
@@ -56,12 +56,12 @@ fn main() : i32 {
     if (a.buf[0] != 11 || b.buf[0] != 8) { return 2; }
 
     let o = Outer { inner: small(21, 22), n: 0 };
-    let mut p = copy o;
+    var p = copy o;
     p.inner.buf = [5, 6];
     if (o.inner.buf[0] != 21) { return 3; }
 
     let q = Outer { inner: small(31, 32), n: 0 };
-    let mut e = copy q.inner;
+    var e = copy q.inner;
     e.buf = [7, 7];
     if (q.inner.buf[0] != 31) { return 4; }
 

@@ -139,7 +139,7 @@ fn getEnv(key : string) : string {
     // secret or a certificate handed over in a variable is the shape that
     // outruns the default, and substituting the empty string for it is a wrong
     // answer acted on, not an error reported.
-    let mut size : i64 = ENV_VALUE_BYTES;
+    var size : i64 = ENV_VALUE_BYTES;
     while (size <= ENV_VALUE_MAX_BYTES) {
         let buf : i8[] = new i8[size];
         let n : i64 = envGet(key, addrAsPtr(bufferAddr(buf)), size);

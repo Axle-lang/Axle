@@ -31,10 +31,10 @@
 use std::sys::process::argc;
 
 fn gather(n : i64) : i64 {
-    let mut table : i64[] = new i64[n];
-    let mut index : i64[] = new i64[n];
+    var table : i64[] = new i64[n];
+    var index : i64[] = new i64[n];
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         table[i] = i;
         // Every index is in range, and none of them is affine in `i`: the
@@ -43,7 +43,7 @@ fn gather(n : i64) : i64 {
         i = i + 1;
     }
 
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (j of 0..n) {
         total = total + table[index[j]];
     }
@@ -74,18 +74,18 @@ fn main() : i32 {
 // induction variable, so nothing here is classified and no hint is minted. Two
 // different sums would mean the hint changed an answer.
 fn reference(n : i64) : i64 {
-    let mut table : i64[] = new i64[n];
-    let mut index : i64[] = new i64[n];
+    var table : i64[] = new i64[n];
+    var index : i64[] = new i64[n];
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         table[i] = i;
         index[i] = (i * 2654435761) % n;
         i = i + 1;
     }
 
-    let mut total : i64 = 0;
-    let mut k : i64 = 0;
+    var total : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
         total = total + table[index[k]];
         k = k + 1;

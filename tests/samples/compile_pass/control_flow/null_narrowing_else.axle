@@ -9,7 +9,7 @@ class Counter {
 }
 
 fn main() : i32 {
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     c.value = 7;
     let maybe : Counter | null = c;
     if (maybe == null) {

@@ -112,25 +112,25 @@ class Node {
 }
 fn direct(n : i64) : i64[] { return new i64[n]; }
 fn filled(n : i64) : i64[] {
-    let mut out = new i64[n];
+    var out = new i64[n];
     for (i of 0..n) { out[i] = i; }
     return out;
 }
 fn either(n : i64) : i64[] {
     if (n > 4) { return new i64[1]; }
-    let mut out = new i64[n];
+    var out = new i64[n];
     out[0] = n;
     return out;
 }
 fn aliased(n : i64) : i64[] {
-    let mut first = new i64[n];
-    let mut second : i64[] = first;
+    var first = new i64[n];
+    var second : i64[] = first;
     second[0] = n;
     return first;
 }
 fn passedOn(b : Box) : i64[] { return b.data; }
 fn objects(n : i64) : Node[] {
-    let mut out = new Node[n];
+    var out = new Node[n];
     return out;
 }
 fn main() : i32 { return 0; }

@@ -85,7 +85,7 @@ fn main() : i32 {
     let launchedTally : Shared<Tally> = share new Tally();
     let localTally : Shared<Tally> = share new Tally();
     let launched : Work = new Work(table, launchedTally);
-    let mut local : Work = new Work(table, localTally);
+    var local : Work = new Work(table, localTally);
     let pool : Pool = new Pool(launched);
     local.spin();
     pool.wait();

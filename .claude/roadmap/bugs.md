@@ -259,7 +259,7 @@ juste), donc la mémoire seule est perdue. Le même objet passé à un `spawn` e
 
 ```axle
 fn inc(mut v : i32) : void { v = v + 1; }
-let mut k = 1;
+var k = 1;
 inc(k);              // k vaut toujours 1 : la valeur est un mot, copiée
 ```
 
@@ -354,7 +354,7 @@ fige le comportement.
 ### §527 — Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite
 
 ```axle
-for q of points { q.x = 5; }   // E0004, et aucun `let mut` à écrire sur q
+for q of points { q.x = 5; }   // E0004, et aucun `var` à écrire sur q
 ```
 
 La variable de boucle est immuable parce qu'une écriture dans le nœud phi serait perdue
@@ -1322,7 +1322,7 @@ fn main() : i32 {
 
 ```axle
 async fn stored_after(c : i32, naps : i64) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     a = new Node(2);                  // la valeur propre de `a`, sous son propre drapeau
     await Async::sleep(naps);         // annulée ici : `Node(2)` fuit
@@ -1367,13 +1367,13 @@ struct Two {
 fn keep(n : i32) : Node { return new Node(n); }
 fn twice(n : i32) : i32 {
     let named : Node = keep(n);
-    let mut two : Two = Two { a: new Node(n), b: named };
+    var two : Two = Two { a: new Node(n), b: named };
     two.b = new Node(3);
     two.b = new Node(4);
     return two.a.n + named.n;
 }
 fn main() : i32 {
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (r of 0..100) { t = t + twice(2); }
     return t - 400;
 }
@@ -1550,7 +1550,7 @@ colonne tranche ; une sonde verte devient un échantillon.
 | la règle d'échappement de `StructInit` est dite par deux portes aux prédicats différents | `hir_passes/memory/escape/collector/` | un littéral de struct qui capture une allocation rendue |
 | une fonction native qui rend son receveur reçoit `NoInput` | `hir_passes/memory/result_alias.rs` | une méthode native de la bibliothèque standard qui rend `self` |
 | le refus `Borrows` n'existe que sur la porte de décrément | `hir_codegen/alloc/refcount/dec.rs`, `inc.rs` | un incrément sur un paramètre emprunté |
-| la garde `if/while (i < xs.length)` posée à la construction reste valide quand `xs`, dont l'adresse est prise, est réécrit par pointeur avant l'accès | `hir_builder/bounds/**` (`invalidate_place` ne voit que `&xs` et une écriture par nom) | `let mut p = &xs; if (i < xs.length) { unsafe { *p = ys; } s = xs[i]; }` avec `ys` plus court : arrêt « out of bounds » attendu |
+| la garde `if/while (i < xs.length)` posée à la construction reste valide quand `xs`, dont l'adresse est prise, est réécrit par pointeur avant l'accès | `hir_builder/bounds/**` (`invalidate_place` ne voit que `&xs` et une écriture par nom) | `var p = &xs; if (i < xs.length) { unsafe { *p = ys; } s = xs[i]; }` avec `ys` plus court : arrêt « out of bounds » attendu |
 
 Les chemins sont sous `crates/2-sema/axle_sema/src/` sauf `hir_codegen` (`crates/3-codegen/axle_codegen/src/`).
 

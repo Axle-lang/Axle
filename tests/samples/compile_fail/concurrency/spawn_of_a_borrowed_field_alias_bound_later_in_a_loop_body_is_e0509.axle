@@ -22,9 +22,9 @@ class Holder {
     }
 
     pub fn go(self) : i64 {
-        let mut n : Node = new Node(7);
-        let mut total : i64 = 0;
-        let mut turn : i32 = 0;
+        var n : Node = new Node(7);
+        var total : i64 = 0;
+        var turn : i32 = 0;
         while (turn < 2) {
             let f : Future<i64> = spawn read(n);
             total = total + await f;

@@ -1156,7 +1156,7 @@ grammaire. La constante nommée est la même cause que §20 (constantes nommées
 
 ### 293. `mut` sur un paramètre porte deux sens
 
-`mut` gouverne deux canaux distincts : la mutabilité du **binding** (`let mut n = 0;`)
+`mut` gouverne deux canaux distincts : la mutabilité du **binding** (`var n = 0;`)
 et la réassignabilité d'un **paramètre** (`fn f(mut x : Point)` / `fn m(mut self)`). Le
 cas piégeux est documenté comme tel : `lower_param` stampe `Mutable` sur **tous** les
 paramètres, donc `fn f(x : i32) { x = 7; }` compile alors que `let x = 0; x = 7;` est
@@ -1631,7 +1631,7 @@ or is refused ») et figé par `test_unescape_string_unknown_escape_is_kept_as_w
 ### §852 — Affecter une valeur non nulle ne rend pas la variable non nulle 🟢
 
 ```axle
-let mut n : i32 | null = null;
+var n : i32 | null = null;
 n = 7;
 let s = n.toString();   // E0001 « the binding is not proven non-null in this scope »
 n ??= 7;
@@ -2956,7 +2956,7 @@ possession de la valeur à `place`, avec le contrat du paramètre `own`.
   (`.claude/docs/memory/ownership/aggregates.md`). Reste la même règle pour un tableau et un
   objet de classe, `own` sur un champ, et `share` d'une valeur.
 
-**Repro** : `let a = S { buf: new i32[2], n: 1 }; let mut b = a; b.buf[0] = 7; return a.buf[0];` →
+**Repro** : `let a = S { buf: new i32[2], n: 1 }; var b = a; b.buf[0] = 7; return a.buf[0];` →
 7 ; un `i32[]` stocké dans un champ puis relu → `E0501` ; un `string` stocké puis relu → compile.
 Un struct de scalaires
 ou de `string` n'est pas touché.

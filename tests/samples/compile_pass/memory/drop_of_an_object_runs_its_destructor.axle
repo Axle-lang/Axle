@@ -31,11 +31,11 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut s : Store = new Store();
+    var s : Store = new Store();
     let a : i32 = s.data[0];
     drop s;
 
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     let b : i32 = h.inner.data[0];
     drop h.inner;
     drop h;

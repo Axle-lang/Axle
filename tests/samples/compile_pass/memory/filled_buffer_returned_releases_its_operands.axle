@@ -17,7 +17,7 @@
 class Seeds {
     pub static fn halves(text : string) : i64[] {
         let n : i32 = text.byteLength as i32;
-        let mut bytes : u8[] = new u8[n as i64];
+        var bytes : u8[] = new u8[n as i64];
         for (i of 0..n) {
             bytes[i] = text.byteAt(i) as u8;
         }
@@ -25,11 +25,11 @@ class Seeds {
     }
 
     pub static fn halvesOf(bytes : u8[], n : i32) : i64[] {
-        let mut acc : i64 = 0;
+        var acc : i64 = 0;
         for (i of 0..n) {
             acc = acc + (bytes[i] as i64);
         }
-        let mut out : i64[] = new i64[2];
+        var out : i64[] = new i64[2];
         out[0] = acc;
         out[1] = acc * 2;
         return out;
@@ -49,7 +49,7 @@ class Factory {
 
 fn main() : i32 {
     let f : Factory = new Factory(1);
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     for (i of 0..20) {
         let halves : i64[] = Seeds::halves("ab");
         got = got + halves[0];

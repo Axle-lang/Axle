@@ -19,9 +19,9 @@ fn consume(own xs : i8[]) : i64 {
 }
 
 fn moved_when(x : i64) : i64 {
-    let mut b : i8[] = new i8[100];
+    var b : i8[] = new i8[100];
     b[0] = 3 as i8;
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     if (x > 0) {
         total = consume(b);
     }
@@ -29,7 +29,7 @@ fn moved_when(x : i64) : i64 {
 }
 
 fn rebound_after(x : i64) : i64 {
-    let mut b : i8[] = new i8[64];
+    var b : i8[] = new i8[64];
     b[0] = 5 as i8;
     if (x > 0) {
         consume(b);
@@ -40,10 +40,10 @@ fn rebound_after(x : i64) : i64 {
 }
 
 fn moved_in_a_loop(n : i64) : i64 {
-    let mut b : i8[] = new i8[16];
+    var b : i8[] = new i8[16];
     b[0] = 2 as i8;
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         if (i == 2) {
             total = consume(b);
@@ -57,10 +57,10 @@ fn moved_in_a_loop(n : i64) : i64 {
 }
 
 fn moved_through_a_copy(x : i64) : i64 {
-    let mut b : i8[] = new i8[48];
+    var b : i8[] = new i8[48];
     b[0] = 4 as i8;
     let alias : i8[] = b;
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     if (x > 0) {
         total = consume(alias);
     }
@@ -68,7 +68,7 @@ fn moved_through_a_copy(x : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut round : i64 = 0;
+    var round : i64 = 0;
     while (round < 50) {
         if (moved_when(0) != 0) {
             return 1;

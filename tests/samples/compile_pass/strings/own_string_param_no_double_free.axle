@@ -19,7 +19,7 @@ fn consume(own s : string) : i32 {
 }
 
 fn main() : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..1000) {
         let s : string = make(i); // owned here
         acc = acc + consume(s);   // moved into `own s` — caller must not free

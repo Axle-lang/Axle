@@ -377,7 +377,7 @@ impl HirVisit for Candidates<'_, '_, '_> {
                         && self.element.awaited.join_slots_owned(init)
                 })
             } else {
-                // A value-less binding (`let mut all : ProcInfo[];`) has no
+                // A value-less binding (`var all : ProcInfo[];`) has no
                 // initialiser to read: the store that fills it is the evidence,
                 // and `deferred` already holds the bindings every such store
                 // clears.

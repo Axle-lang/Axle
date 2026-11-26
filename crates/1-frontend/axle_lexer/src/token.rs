@@ -19,6 +19,9 @@ pub enum Token {
     Const,
     #[token("let")]
     Let,
+    /// `var name = value;` — a binding the body may reassign.
+    #[token("var")]
+    Var,
     #[token("class")]
     Class,
     #[token("struct")]
@@ -405,6 +408,7 @@ pub mod primitive_ty {
 /// module.
 pub mod kw {
     pub const LET: &str = "let";
+    pub const VAR: &str = "var";
     pub const MUT: &str = "mut";
     pub const CONST: &str = "const";
     pub const USE: &str = "use";
@@ -457,6 +461,7 @@ mod tests {
     #[test]
     fn kw_consts_lex_to_their_token() {
         assert_eq!(single(kw::LET), Token::Let);
+        assert_eq!(single(kw::VAR), Token::Var);
         assert_eq!(single(kw::MUT), Token::Mut);
         assert_eq!(single(kw::VOID), Token::Void);
         assert_eq!(single(kw::CONST), Token::Const);

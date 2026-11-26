@@ -26,10 +26,10 @@ fn successes() : i32 ! Nope {
 }
 
 fn main() : i32 {
-    let mut ok : i32 = 9;
+    var ok : i32 = 9;
     try { ok = successes(); } catch e : Nope { return 5; }
     if (ok != 0) { return ok; }
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     try { let a : i64 = wide(false); } catch e : Nope { seen = seen + 1; }
     try { let b : f64 = real(false); } catch e : Nope { seen = seen + 1; }
     try { let c : bool = flag(false); } catch e : Nope { seen = seen + 1; }

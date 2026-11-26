@@ -404,7 +404,7 @@ const COUNTER_START: i128 = 0;
 /// A starting index that leaves leading slots outside the copy.
 const COUNTER_ABOVE_ZERO: i128 = 2;
 
-/// `let mut i : i64 = <start>;` — the declaration a `while` copy reads its
+/// `var i : i64 = <start>;` — the declaration a `while` copy reads its
 /// first index from.
 fn counter_at(start: i128) -> HirStmt {
     HirStmt::new(

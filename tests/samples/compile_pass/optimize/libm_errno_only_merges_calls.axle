@@ -34,9 +34,9 @@ fn powTwoBases(x : f64, y : f64) : f64 {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
-    let mut merged : f64 = 0.0;
-    let mut separate : f64 = 0.0;
+    var i : i32 = 0;
+    var merged : f64 = 0.0;
+    var separate : f64 = 0.0;
     while (i < 8) {
         let v : f64 = (i + 1) as f64;
         merged = merged + sinTwice(v) + powTwice(v);

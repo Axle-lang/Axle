@@ -41,7 +41,7 @@ class Level {
         let w : i32 = levelWidth;
         let h : i32 = levelHeight;
         self.grid = new i32[w * h];
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < w * h) {
             self.grid[i] = Tile::Empty as i32;
             i = i + 1;
@@ -69,7 +69,7 @@ class Level {
 
     /** Any solid tile in column `col` over rows `rTop..rBot`? */
     pub fn solidRow(self, col : i32, rTop : i32, rBot : i32) : bool {
-        let mut r : i32 = rTop;
+        var r : i32 = rTop;
         while (r <= rBot) {
             if (isSolid(self.at(col, r))) { return true; }
             r = r + 1;
@@ -79,7 +79,7 @@ class Level {
 
     /** Any solid tile in row `row` over cols `cLeft..cRight`? */
     pub fn solidCol(self, row : i32, cLeft : i32, cRight : i32) : bool {
-        let mut c : i32 = cLeft;
+        var c : i32 = cLeft;
         while (c <= cRight) {
             if (isSolid(self.at(c, row))) { return true; }
             c = c + 1;
@@ -89,9 +89,9 @@ class Level {
 
     /** Fill a rectangle of cells with tile `t` (inclusive bounds). */
     fn fill(mut self, x0 : i32, y0 : i32, x1 : i32, y1 : i32, t : Tile) : void {
-        let mut y : i32 = y0;
+        var y : i32 = y0;
         while (y <= y1) {
-            let mut x : i32 = x0;
+            var x : i32 = x0;
             while (x <= x1) {
                 self.setTile(x, y, t);
                 x = x + 1;
@@ -104,7 +104,7 @@ class Level {
     fn buildGround(mut self) : void {
         let w : i32 = levelWidth;
         let h : i32 = levelHeight;
-        let mut x : i32 = 0;
+        var x : i32 = 0;
         while (x < w) {
             let pit : bool = (x >= 30 && x <= 33) || (x >= 66 && x <= 69) || (x >= 108 && x <= 111);
             if (!pit) {

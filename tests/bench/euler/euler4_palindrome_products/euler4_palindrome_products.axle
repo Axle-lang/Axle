@@ -17,8 +17,8 @@
 // lines.
 
 fn reverse_digits(n : i64) : i64 {
-    let mut r : i64 = 0;
-    let mut x : i64 = n;
+    var r : i64 = 0;
+    var x : i64 = n;
     while (x > 0) {
         r = r * 10 + x % 10;
         x = x / 10;
@@ -30,13 +30,13 @@ fn main() : i32 {
     let LOW : i64 = 1000;
     let HIGH : i64 = 9999;
 
-    let mut best : i64 = 0;
-    let mut count : i64 = 0;
-    let mut total : i64 = 0;
+    var best : i64 = 0;
+    var count : i64 = 0;
+    var total : i64 = 0;
 
-    let mut a : i64 = LOW;
+    var a : i64 = LOW;
     while (a <= HIGH) {
-        let mut b : i64 = a;
+        var b : i64 = a;
         while (b <= HIGH) {
             let p : i64 = a * b;
             if (p == reverse_digits(p)) {

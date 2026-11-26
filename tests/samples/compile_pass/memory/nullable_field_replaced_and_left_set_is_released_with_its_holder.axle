@@ -28,7 +28,7 @@ class Hold {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Hold = new Hold();
+    var h : Hold = new Hold();
     h.cur = new Node(1, log);
     h.cur = new Node(2, log);
 }

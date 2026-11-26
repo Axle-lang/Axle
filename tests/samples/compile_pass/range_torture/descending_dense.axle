@@ -6,15 +6,15 @@
 // wrong elision on the descending index, or a miscompiled countdown, breaks the
 // closed-form equality.
 fn main() : i32 {
-    let mut a : i64[1000] = i64[1000];
-    let mut i : i64 = 999;
+    var a : i64[1000] = i64[1000];
+    var i : i64 = 999;
     while (i >= 0) {
         a[i] = i * i;
         i = i - 1;
     }
 
-    let mut sum : i64 = 0;
-    let mut j : i64 = 0;
+    var sum : i64 = 0;
+    var j : i64 = 0;
     while (j < 1000) {
         sum = sum + a[j];
         j = j + 1;

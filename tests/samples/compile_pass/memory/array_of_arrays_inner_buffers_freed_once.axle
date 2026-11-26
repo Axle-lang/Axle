@@ -18,14 +18,14 @@
 // crash rather than a coincidence.
 
 fn round(turn : i64) : i64 {
-    let mut outer : i64[][] = new i64[][4];
+    var outer : i64[][] = new i64[][4];
     // Slot 3 is never allocated: it stays null from `zero_data`.
     for (i of 0..3) {
         outer[i] = new i64[4];
         outer[i][0] = turn + i;
         outer[i][3] = turn - i;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..3) {
         sum = sum + outer[i][0] + outer[i][3];
     }
@@ -38,7 +38,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 6 * i) {
             return 1;

@@ -705,9 +705,9 @@ fn test_async_check_future_handed_to_a_launch_emits_e0729() {
          }\n\
          fn reads(h : Shared<Holder>) : i32 { return h.ready; }\n\
          fn main() : i32 {\n\
-             let mut f : Future<i32> = spawn id(1);\n\
+             var f : Future<i32> = spawn id(1);\n\
              let g : Future<i32> = spawn waiter(f);\n\
-             let mut h : Shared<Holder> = share new Holder();\n\
+             var h : Shared<Holder> = share new Holder();\n\
              h.f = spawn id(2);\n\
              let r : Future<i32> = spawn reads(h);\n\
              return await g + await r;\n\
@@ -840,7 +840,7 @@ fn test_async_check_spawning_a_class_whose_ctor_awaits_emits_nothing() {
              }\n\
          }\n\
          async fn outer() : i32 {\n\
-             let mut f = spawn new Worker();\n\
+             var f = spawn new Worker();\n\
              await Async::sleep(1);\n\
              return 0;\n\
          }\n",
@@ -1058,7 +1058,7 @@ fn main() : i32 { return 0; }
     const AWAIT_INSIDE_A_LOOP: &str = r#"
 use std::concurrent::Async;
 async fn f() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         await Async::sleep(1);
         i = i + 1;

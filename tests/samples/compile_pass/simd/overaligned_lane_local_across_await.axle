@@ -14,7 +14,7 @@ async fn lanes(x : f64) : f64 {
 }
 
 fn main() : i32 {
-    let mut t : f64 = 0.0;
+    var t : f64 = 0.0;
     for (i of 0..20) {
         t = t + await lanes(i as f64);
     }

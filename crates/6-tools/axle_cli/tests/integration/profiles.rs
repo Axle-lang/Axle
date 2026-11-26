@@ -257,7 +257,7 @@ fn test_release_build_of_a_single_file_uses_the_release_level() {
 /// A loop asking for sixteen lanes: more than the baseline x86-64 machine
 /// executes, within what AVX-512F does.
 const WIDE_LOOP: &str = "fn main() : i32 {
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     @vectorize(width: 16)
     for (i of 0..64) {
         sum = sum + i;

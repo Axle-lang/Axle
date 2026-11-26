@@ -27,10 +27,10 @@ fn throwBuilt(i : i64) : void ! Mine {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5000) {
         let expected : string = "bad " + i.toString();
-        let mut got : string = "";
+        var got : string = "";
         try {
             throwBuilt(i);
         } catch e : Mine {

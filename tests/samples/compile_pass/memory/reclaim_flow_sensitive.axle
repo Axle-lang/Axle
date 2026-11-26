@@ -12,7 +12,7 @@
 // the reclaim never freed a live-aliased value.
 
 fn main() : i32 {
-    let mut s : i8[] = new i8[8];
+    var s : i8[] = new i8[8];
     s[0] = 7 as i8;
     let a : i8[] = s;
     s = new i8[16];

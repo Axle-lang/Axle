@@ -16,12 +16,12 @@ fn fill(mut data : u64[], cells : i32, flat : u16[]) : void {
 fn main() : i32 {
     // With argc() == 1, n == 64: a runtime count keeps both buffers in the arena.
     let n : i32 = 63 + argc();
-    let mut flat : u16[] = new u16[n as i64];
+    var flat : u16[] = new u16[n as i64];
     for (round of 1..3) {
         for (i of 0..64) {
             flat[i] = (i + round) as u16;
         }
-        let mut out : u64[] = new u64[n as i64];
+        var out : u64[] = new u64[n as i64];
         fill(out, 64, flat);
         if (out[1] != (1 + round) as u64) {
             return round;

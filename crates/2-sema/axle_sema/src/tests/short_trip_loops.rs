@@ -18,8 +18,8 @@ fn source(modulus: u32, loop_prefix: &str, extra_call: &str) -> String {
     format!(
         r#"
 fn factorial(n : i32) : i32 {{
-    let mut f : i32 = 1;
-    let mut i : i32 = 2;
+    var f : i32 = 1;
+    var i : i32 = 2;
     {loop_prefix}
     while (i <= n) {{
         f = f * i;
@@ -29,8 +29,8 @@ fn factorial(n : i32) : i32 {{
 }}
 
 fn digit_factorial_sum(n : i32) : i32 {{
-    let mut total : i32 = 0;
-    let mut x : i32 = n;
+    var total : i32 = 0;
+    var x : i32 = n;
     while (x > 0) {{
         total = total + factorial(x % {modulus});
         x = x / 10;

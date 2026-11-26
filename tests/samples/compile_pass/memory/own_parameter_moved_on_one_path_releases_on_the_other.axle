@@ -44,7 +44,7 @@ fn eaten_in_a_return(own a : Node, c : i32) : i32 {
 }
 
 fn consumed_in_a_branch(own xs : i64[], c : i32) : i64 {
-    let mut r : i64 = 0;
+    var r : i64 = 0;
     if (c > 5) {
         r = consume(xs);
     }
@@ -63,9 +63,9 @@ fn main() : i32 {
     if (eaten_in_a_return(new Node(9), 9) + eaten_in_a_return(new Node(1), 1) != 9) {
         return 1;
     }
-    let mut first : i64[] = new i64[2];
+    var first : i64[] = new i64[2];
     first[0] = 4;
-    let mut second : i64[] = new i64[2];
+    var second : i64[] = new i64[2];
     second[0] = 5;
     if (consumed_in_a_branch(first, 9) + consumed_in_a_branch(second, 1) != 4) {
         return 2;

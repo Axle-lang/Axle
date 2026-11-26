@@ -7,7 +7,8 @@ fn fifth_power(d : i32) : i32 {
 }
 
 fn digit_power_sum(n : i32) : i32 {
-    let mut total : i32 = 0;
+    var n = n;
+    var total : i32 = 0;
     while (n > 0) {
         total = total + fifth_power(n % 10);
         n = n / 10;
@@ -16,7 +17,7 @@ fn digit_power_sum(n : i32) : i32 {
 }
 
 fn main() : void {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (n of 2..354295) {
         if (digit_power_sum(n) == n) {
             total = total + n;

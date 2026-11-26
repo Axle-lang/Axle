@@ -16,7 +16,7 @@
 use std::collections::ArrayList;
 
 fn main() : i32 {
-    let mut xs : ArrayList<i32> = new ArrayList<i32>();
+    var xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(10);
     xs.add(20);
     xs.add(30);
@@ -37,11 +37,11 @@ fn main() : i32 {
     if (!xs.isEmpty()) { exit(104); }
 
     // And one that was never filled reads the same way.
-    let mut empty : ArrayList<i32> = new ArrayList<i32>();
+    var empty : ArrayList<i32> = new ArrayList<i32>();
     if (empty.pop() != null) { exit(105); }
 
     // What is left keeps its order and its indices.
-    let mut kept : ArrayList<i32> = new ArrayList<i32>();
+    var kept : ArrayList<i32> = new ArrayList<i32>();
     kept.add(1);
     kept.add(2);
     kept.add(3);

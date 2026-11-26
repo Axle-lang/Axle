@@ -2,8 +2,8 @@
 // Largest prime factor of 600851475143.
 
 fn main() : void {
-    let mut n : i64 = 600851475143;
-    let mut factor : i64 = 2;
+    var n : i64 = 600851475143;
+    var factor : i64 = 2;
     while (factor * factor <= n) {
         if (n % factor == 0) {
             n = n / factor;

@@ -14,17 +14,17 @@ use std::sys::process::argc;
 
 fn main() : i32 {
     let n : i64 = 512 + (argc() as i64) - 1;
-    let mut table : i64[] = new i64[n];
-    let mut index : i64[] = new i64[n];
+    var table : i64[] = new i64[n];
+    var index : i64[] = new i64[n];
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         table[i] = i;
         index[i] = (i * 2654435761) % n;
         i = i + 1;
     }
 
-    let mut total : i64 = 0;
+    var total : i64 = 0;
 
     // Affine: the address walks in step, so the hardware prefetcher already has
     // the line and the hint would cost without buying anything back.

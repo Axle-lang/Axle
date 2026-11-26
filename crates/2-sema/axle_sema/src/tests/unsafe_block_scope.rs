@@ -33,7 +33,7 @@ const MAIN: &str = "fn main() : i32 { return assign(1) - 1; }\n";
 #[test]
 fn test_unsafe_block_without_a_binding_joins_the_enclosing_statements() {
     let source = format!(
-        "fn assign(n : i32) : i32 {{ let mut x : i32 = 0; unsafe {{ x = n; }} return x; }}\n{MAIN}"
+        "fn assign(n : i32) : i32 {{ var x : i32 = 0; unsafe {{ x = n; }} return x; }}\n{MAIN}"
     );
     assert_eq!(nested_blocks_in(&source), 0);
 }
@@ -41,7 +41,7 @@ fn test_unsafe_block_without_a_binding_joins_the_enclosing_statements() {
 #[test]
 fn test_unsafe_block_that_declares_a_binding_stays_a_block() {
     let source = format!(
-        "fn assign(n : i32) : i32 {{ let mut x : i32 = 0; unsafe {{ let y : i32 = n; x = y; }} return x; }}\n{MAIN}"
+        "fn assign(n : i32) : i32 {{ var x : i32 = 0; unsafe {{ let y : i32 = n; x = y; }} return x; }}\n{MAIN}"
     );
     assert_eq!(nested_blocks_in(&source), 1);
 }

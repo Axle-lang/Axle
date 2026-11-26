@@ -4,7 +4,7 @@
 // word's whole span, `max + 4 <= length`, after which every read runs through
 // its unchecked builtin.
 fn sum(buf : u8[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + (getU32LE(buf, i * 4) as i32);
     }

@@ -10,7 +10,7 @@ fn main() : i32 {
     let s : HashSet<i64> = new HashSet<i64>();
     let window : i64 = 1000;
     let stream : i64 = 200000;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < stream) {
         s.add(i);
         if (i >= window) {
@@ -20,7 +20,7 @@ fn main() : i32 {
     }
     if (s.size() != window) { return 2; }
 
-    let mut k : i64 = stream - window;
+    var k : i64 = stream - window;
     while (k < stream) {
         if (!s.contains(k)) { return 3; }
         k = k + 1;
@@ -29,8 +29,8 @@ fn main() : i32 {
     // A table sized for the live window: 1000 elements fit a 4096-slot table
     // at the 7/8 load factor, and twice that bound leaves room for any step.
     let table_bound : i64 = 8192;
-    let mut last_slot : i64 = -1;
-    let mut slot : i64 = s.nextSlot(0);
+    var last_slot : i64 = -1;
+    var slot : i64 = s.nextSlot(0);
     while (slot >= 0) {
         last_slot = slot;
         slot = s.nextSlot(slot + 1);

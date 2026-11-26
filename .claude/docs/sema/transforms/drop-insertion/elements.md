@@ -56,7 +56,7 @@ and it is asked wherever the binding receives its value:
   whose every element is a fresh allocation or a clean temp the literal alone
   takes over (`ElementFacts::clean_temps`);
 - a binding that **declares no value** and is filled by a store —
-  `let mut all : ProcInfo[]; all = list();`. `elements/deferred_buffer.rs`
+  `var all : ProcInfo[]; all = list();`. `elements/deferred_buffer.rs`
   reads the stores, accepts the binding only when every one of them clears the
   same test, and `elem_disqualifier` treats that store as the acquisition
   rather than as a rebinding of storage it never examined. Without it, every

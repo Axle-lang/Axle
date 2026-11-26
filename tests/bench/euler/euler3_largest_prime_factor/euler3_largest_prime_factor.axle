@@ -10,9 +10,9 @@
 // printed line.
 
 fn largest_prime_factor(n : i64) : i64 {
-    let mut m : i64 = n;
-    let mut f : i64 = 1;
-    let mut d : i64 = 2;
+    var m : i64 = n;
+    var f : i64 = 1;
+    var d : i64 = 2;
     while (d * d <= m) {
         while (m % d == 0) {
             f = d;
@@ -29,8 +29,8 @@ fn largest_prime_factor(n : i64) : i64 {
 fn main() : i32 {
     let N : i64 = 500000;
 
-    let mut sum : i64 = 0;
-    let mut n : i64 = 2;
+    var sum : i64 = 0;
+    var n : i64 = 2;
     while (n < N) {
         sum = sum + largest_prime_factor(n);
         n = n + 1;

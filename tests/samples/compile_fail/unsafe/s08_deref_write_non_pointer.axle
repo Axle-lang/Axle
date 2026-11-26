@@ -5,7 +5,7 @@
 // `Deref` that `into_pointer_value()` would panic on. Mirror of the
 // rvalue `deref_non_pointer` gate on the write path.
 fn main() : i32 {
-    let mut x : i32 = 42;
+    var x : i32 = 42;
     *x = 7;
     return 0;
 }

@@ -29,7 +29,7 @@ class Guard {
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -48,22 +48,22 @@ fn peek(b : Bag) : i32 {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut init : ptr<i32> = cell as ptr<i32>;
+        var init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 
     {
-        let mut arr : Shared<Guard>[] = new Shared<Guard>[1];
+        var arr : Shared<Guard>[] = new Shared<Guard>[1];
         arr[0] = share new Guard(cell); // fresh element, count 1
         let b : Bag = Bag::Items(arr);   // array moved into the enum
         let tag : i32 = peek(b);
         if (tag != 1) { return 3; }
     }
 
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     unsafe {
         let r : ptr<i32> = cell as ptr<i32>;
         seen = *r;

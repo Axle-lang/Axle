@@ -14,8 +14,8 @@ use std::io::FileOpenMode;
 
 // Polymorphism at the trait boundary: counts bytes from any source.
 fn countBytes(s : InputStream) : i64 ! IOException {
-    let mut n : i64 = 0;
-    let mut b : i32 = s.read();
+    var n : i64 = 0;
+    var b : i32 = s.read();
     while (b >= 0) {
         n = n + 1;
         b = s.read();

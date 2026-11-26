@@ -28,7 +28,7 @@ fn folding_ranges_cover_function_body() {
 fn selection_range_nests_outward() {
     // `a + b` over locals doesn't constant-fold, so the `a` read nests
     // inside the binary expression.
-    let src = "fn main() : i32 { let mut a = 1; let mut b = 2; return a + b; }";
+    let src = "fn main() : i32 { var a = 1; var b = 2; return a + b; }";
     let doc = doc_with(src);
     let col = src.rfind("a + b").unwrap() as u32;
     let ranges = selection::selection_ranges(&doc, &[Position::new(0, col)]);

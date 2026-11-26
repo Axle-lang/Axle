@@ -13,7 +13,7 @@
 // harness holds the whole run to as many releases as allocations.
 
 fn make(n : i64) : i8[] {
-    let mut xs : i8[] = new i8[100];
+    var xs : i8[] = new i8[100];
     xs[0] = n as i8;
     return xs;
 }
@@ -24,7 +24,7 @@ fn consume(own xs : i8[]) : i64 {
 
 fn moved_when(x : i64) : i64 {
     let b : i8[] = make(3);
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     if (x > 0) {
         total = consume(b);
     }
@@ -32,7 +32,7 @@ fn moved_when(x : i64) : i64 {
 }
 
 fn rebound_after(x : i64) : i64 {
-    let mut b : i8[] = make(5);
+    var b : i8[] = make(5);
     if (x > 0) {
         consume(b);
     }
@@ -41,9 +41,9 @@ fn rebound_after(x : i64) : i64 {
 }
 
 fn moved_in_a_loop(n : i64) : i64 {
-    let mut b : i8[] = make(2);
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var b : i8[] = make(2);
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         if (i == 2) {
             total = consume(b);
@@ -56,7 +56,7 @@ fn moved_in_a_loop(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut round : i64 = 0;
+    var round : i64 = 0;
     while (round < 50) {
         if (moved_when(0) != 0) {
             return 1;

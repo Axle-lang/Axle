@@ -11,7 +11,7 @@ fn work() : i32 {
 
 fn main() : void {
     let f : Future<i32> = spawn work();
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (let i : i32 = 0; i < 2; acc = acc + await f) {
         acc = acc + 1;
     }

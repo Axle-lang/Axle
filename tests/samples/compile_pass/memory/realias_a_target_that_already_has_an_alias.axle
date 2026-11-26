@@ -12,7 +12,7 @@ fn keep(own n : Node) : Node { return n; }
 
 fn straight() : i32 {
     let a : Node = keep(new Node(1));
-    let mut b : Node = keep(new Node(2));
+    var b : Node = keep(new Node(2));
     let c : Node = b;
     b = a;
     return c.n * 10 + b.n;
@@ -20,7 +20,7 @@ fn straight() : i32 {
 
 fn branched(flag : i32) : i32 {
     let a : Node = keep(new Node(1));
-    let mut b : Node = keep(new Node(2));
+    var b : Node = keep(new Node(2));
     let c : Node = b;
     if (flag > 0) {
         b = a;
@@ -30,9 +30,9 @@ fn branched(flag : i32) : i32 {
 
 fn looped(times : i32) : i32 {
     let a : Node = keep(new Node(1));
-    let mut b : Node = keep(new Node(2));
+    var b : Node = keep(new Node(2));
     let c : Node = b;
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < times) {
         b = a;
         i = i + 1;
@@ -41,7 +41,7 @@ fn looped(times : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     if (straight() != 21) { bad = bad + 1; }
     if (branched(1) != 21) { bad = bad + 1; }
     if (branched(0) != 22) { bad = bad + 1; }

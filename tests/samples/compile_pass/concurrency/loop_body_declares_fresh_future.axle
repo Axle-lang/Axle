@@ -12,7 +12,7 @@ fn work(n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..3) {
         let t : Future<i32> = spawn work(i);
         let v : i32 = await t;

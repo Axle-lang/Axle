@@ -39,7 +39,7 @@ fn test_generic_eq_f64_instantiation_lowers_to_bitcode() {
             pub fn differs(self, other : T) : bool { return self.value != other; }
         }
         fn main() : i32 {
-            let mut b : Box<f64> = new Box<f64>(1.5);
+            var b : Box<f64> = new Box<f64>(1.5);
             if (b.matches(1.5) && !b.differs(1.5)) { return 0; }
             return 1;
         }
@@ -60,7 +60,7 @@ fn test_generic_eq_i64_instantiation_still_lowers() {
             pub fn matches(self, other : T) : bool { return self.value == other; }
         }
         fn main() : i32 {
-            let mut b : Box<i64> = new Box<i64>(7);
+            var b : Box<i64> = new Box<i64>(7);
             if (b.matches(7)) { return 0; }
             return 1;
         }

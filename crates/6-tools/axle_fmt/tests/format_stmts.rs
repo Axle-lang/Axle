@@ -20,8 +20,8 @@ fn assert_formats(src: &str, expected: &str) {
 #[test]
 fn test_classic_for_loop_normalises_clause_spacing() {
     assert_formats(
-        "fn f() : void { for(let mut i=0;i<10;i+=1){Console::println(i);} }\n",
-        "fn f() : void {\n    for (let mut i = 0; i < 10; i += 1) {\n        Console::println(i);\n    }\n}\n",
+        "fn f() : void { for(var i=0;i<10;i+=1){Console::println(i);} }\n",
+        "fn f() : void {\n    for (var i = 0; i < 10; i += 1) {\n        Console::println(i);\n    }\n}\n",
     );
 }
 

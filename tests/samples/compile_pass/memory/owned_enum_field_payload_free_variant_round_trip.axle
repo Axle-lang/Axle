@@ -14,8 +14,8 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h : Holder = new Holder();
-    let mut i : i32 = 0;
+    var h : Holder = new Holder();
+    var i : i32 = 0;
     while (i < 4) {
         h.slot = Slot::Full(new Node(i));
         h.slot = Slot::Empty;

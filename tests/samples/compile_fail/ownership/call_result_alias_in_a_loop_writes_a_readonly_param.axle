@@ -19,7 +19,7 @@ class Cell {
 
 fn reset(h : Cell) : void {
     for (i of 0..3) {
-        let mut d = h.same();
+        var d = h.same();
         d.n = i;
     }
 }

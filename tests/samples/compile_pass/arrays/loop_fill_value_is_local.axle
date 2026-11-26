@@ -2,7 +2,7 @@
 // Value is a non-induction local: not byte-replicable, not a
 // matching `src[i]` load → idiom must NOT fire.
 fn main() : i32 {
-    let mut arr : i32[8] = i32[8];
+    var arr : i32[8] = i32[8];
     let v : i32 = 42;
     for (i of 0..8) {
         arr[i] = v;

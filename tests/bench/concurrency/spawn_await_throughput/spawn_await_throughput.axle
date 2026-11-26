@@ -20,8 +20,8 @@ fn work(x : i64) : i64 {
 
 fn main() : i32 {
     let rounds : i64 = 50000;
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < rounds) {
         let f : Future<i64> = spawn work(i);
         acc = acc + await f;

@@ -8,7 +8,7 @@
 exception Boom {}
 
 fn attempt() : i32 {
-    let mut x : i32;
+    var x : i32;
     try {
         x = 1;
     } catch e : Boom {

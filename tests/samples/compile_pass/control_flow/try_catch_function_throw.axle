@@ -18,7 +18,7 @@ fn throwIt() : void ! MyError {
 }
 
 fn main() : i32 {
-    let mut result : i32 = 0;
+    var result : i32 = 0;
     try {
         throwIt();
     } catch e : MyError {

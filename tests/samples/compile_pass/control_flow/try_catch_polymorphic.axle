@@ -28,7 +28,7 @@ fn mayThrow() : i32 ! BadInput {
 }
 
 fn main() : i32 {
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     try {
         r = mayThrow();
     } catch e : AppError {

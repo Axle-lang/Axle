@@ -14,7 +14,7 @@ use std::lang::IllegalStateException;
 
 fn park(started : AtomicI32, release : AtomicI32) : void {
     started.incrementAndGet();
-    let mut open : i32 = release.get();
+    var open : i32 = release.get();
     while (open == 0) {
         open = release.get();
     }
@@ -25,7 +25,7 @@ fn main() : i32 ! IllegalStateException {
     let release : AtomicI32 = new AtomicI32(0);
     let t : Thread = Thread::run(park, started, release);
 
-    let mut began : i32 = started.get();
+    var began : i32 = started.get();
     while (began == 0) {
         began = started.get();
     }

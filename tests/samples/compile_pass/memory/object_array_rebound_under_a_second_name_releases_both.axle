@@ -11,14 +11,14 @@ class Node {
 
 @inline(never)
 fn mk(base : i32) : Node[] {
-    let mut x : Node[] = new Node[2];
+    var x : Node[] = new Node[2];
     x[0] = new Node(base);
     x[1] = new Node(base + 1);
     return x;
 }
 
 fn main() : i32 {
-    let mut a : Node[] = mk(5);
+    var a : Node[] = mk(5);
     let b : Node[] = a;
     a = mk(7);
     return a[0].n + b[1].n - 13;

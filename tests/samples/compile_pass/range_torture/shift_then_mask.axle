@@ -5,16 +5,16 @@
 // closed-form check as well as a histogram: the fill writes a known pattern and
 // the read-back sum must match the closed form, independent of the shift path.
 fn main() : i32 {
-    let mut a : i32[1024] = i32[1024];
-    let mut i : i32 = 0;
+    var a : i32[1024] = i32[1024];
+    var i : i32 = 0;
     while (i < 1024) {
         a[i] = i;
         i = i + 1;
     }
 
-    let mut x : i32 = 1;
-    let mut sum : i32 = 0;
-    let mut k : i32 = 0;
+    var x : i32 = 1;
+    var sum : i32 = 0;
+    var k : i32 = 0;
     while (k < 100000) {
         x = x * 1103515245 + 12345;   // wraps
         let idx : i32 = (x << 3) & 1023; // [0, 1023]

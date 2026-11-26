@@ -7,11 +7,11 @@
 // the allocation-balance sweep that holds every sample.
 
 fn grow(total : i32) : i32 {
-    let mut buf : i8[] = new i8[64];
+    var buf : i8[] = new i8[64];
     buf[0] = 7;
-    let mut used : i32 = 1;
+    var used : i32 = 1;
     while (used < total) {
-        let mut bigger : i8[] = new i8[(used + 128) as i64];
+        var bigger : i8[] = new i8[(used + 128) as i64];
         for (i of 0..used) { bigger[i] = buf[i]; }
         buf = bigger;
         used = used + 64;
@@ -21,7 +21,7 @@ fn grow(total : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (k of 0..10) { bad = bad + grow(1000); }
     return bad;
 }

@@ -71,7 +71,7 @@ fn main() : i32 {
     if (d.repeated[3] != 7) { return 2; }
 
     // A copy has a buffer of its own: two values, two releases.
-    let mut duplicate : Written = copy w;
+    var duplicate : Written = copy w;
     if (duplicate.a[1] != 5) { return 3; }
     duplicate.a[1] = 50;
     if (w.a[1] != 5) { return 3; }
@@ -90,7 +90,7 @@ fn main() : i32 {
 
     // Many, so a missing release accumulates and a double release has
     // repeated chances to land.
-    let mut k : i32 = 0;
+    var k : i32 = 0;
     while (k < 500) {
         let each : Written = Written { a: [k, k + 1], n: k };
         let alias : Written = own each;

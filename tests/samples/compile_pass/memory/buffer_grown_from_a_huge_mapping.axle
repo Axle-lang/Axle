@@ -21,7 +21,7 @@ class Buf {
     pub fn grow(mut self, n : i64) : void {
         let old : i64[] = self.data;
         self.data = new i64[n];
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = old[i];
             i = i + 1;

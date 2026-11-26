@@ -11,7 +11,7 @@ class Guard {
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }

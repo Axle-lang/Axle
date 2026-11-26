@@ -11,7 +11,7 @@
 // constant" gets wrong, because it never consults the length at all.
 fn main() : i32 {
     let a : i32[] = new i32[0];
-    let mut src : i64[] = new i64[1];
+    var src : i64[] = new i64[1];
     src[0] = 0;
     let i : i64 = src[0];
     if (i >= 0 && i < 1) {

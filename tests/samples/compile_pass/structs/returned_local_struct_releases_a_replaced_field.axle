@@ -19,7 +19,7 @@ fn make(first : i32) : Buf {
 }
 
 fn main() : i32 {
-    let mut a = make(11);
+    var a = make(11);
     if (a.buf[1] != 12) { return 1; }
     a.buf = [8, 9];
     if (a.buf[0] != 8) { return 2; }

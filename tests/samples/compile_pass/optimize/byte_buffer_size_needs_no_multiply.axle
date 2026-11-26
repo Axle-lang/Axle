@@ -17,15 +17,15 @@
 // product is real, and its multiply must stay.
 
 fn main() : i32 {
-    let mut n : i64 = 0;
+    var n : i64 = 0;
     for (i of 0..48) {
         n = n + 1;
     }
 
-    let mut bytes : i8[] = new i8[n];
+    var bytes : i8[] = new i8[n];
     bytes[7] = 3 as i8;
 
-    let mut words : i64[] = new i64[n];
+    var words : i64[] = new i64[n];
     words[7] = 9;
 
     let total : i64 = (bytes[7] as i64) + words[7];

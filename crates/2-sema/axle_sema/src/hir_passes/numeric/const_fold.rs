@@ -304,8 +304,9 @@ fn record_const_local_binding(
     // editor path passes `None` and substitutes no local at all, because a name
     // replaced by its literal is a name its span index no longer holds.
     let substituting = never_written.is_some();
-    // An immutable binding qualifies outright — sema rejects every write
-    // through it (E0004), so nothing has to be proved. A `let mut` qualifies
+    // A `let` integer qualifies outright — sema rejects re-binding it (E0004)
+    // and an integer has nothing else to write, so nothing has to be proved.
+    // A `var` qualifies
     // only when the body is shown never to write it, the same guarantee
     // arrived at by proof instead of by declaration.
     let declared_immutable = substituting && matches!(d.mutability, Mutability::Immutable);

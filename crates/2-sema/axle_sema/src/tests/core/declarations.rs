@@ -126,7 +126,7 @@ fn test_function_no_params() {
 fn test_function_multiple_params() {
     assert!(analyze_code(
         "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } \
-             fn main() : void { let mut n = add(1, 2, 3); }"
+             fn main() : void { var n = add(1, 2, 3); }"
     )
     .is_ok());
 }
@@ -155,7 +155,7 @@ fn test_function_recursion() {
                if n <= 1 { return 1; } \
                return n * factorial(n - 1); \
              } \
-             fn main() : void { let mut n = factorial(5); }"
+             fn main() : void { var n = factorial(5); }"
     )
     .is_ok());
 }
@@ -373,7 +373,7 @@ fn test_static_call_on_generic_template_is_refused() {
             pub fn get(self) : T { return self.v; } \
             pub static fn kindName() : string { return \"box\"; } \
         } \
-        fn main() : void { let mut n : i64 = Box::kindName().byteLength; }";
+        fn main() : void { var n : i64 = Box::kindName().byteLength; }";
     let errs = analyze_code(src).expect_err("a template's static has no body to call");
     assert!(
         errs.iter().any(|e| e.code == ErrorCode::E0759),
@@ -393,7 +393,7 @@ fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
             constructor(v : T) { self.v = v; } \
             pub static fn kindName() : string { return \"box\"; } \
         } \
-        fn main() : void { let mut b : bool = Box::kindName().equals(\"box\"); }";
+        fn main() : void { var b : bool = Box::kindName().equals(\"box\"); }";
     let errs = analyze_code(src).expect_err("the template call is still refused");
     assert!(
         !errs.iter().any(|e| e.code == ErrorCode::E0015),

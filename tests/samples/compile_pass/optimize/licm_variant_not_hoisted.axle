@@ -8,8 +8,8 @@
 // sum = sum over i in 0..5 of i*i = 0+1+4+9+16 = 30.
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 5) {
         let sq : i32 = i * i;
         sum = sum + sq;

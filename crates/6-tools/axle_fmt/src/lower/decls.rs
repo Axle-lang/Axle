@@ -14,7 +14,7 @@ mod members;
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, Declaration, DeclarationKind, DestructureDecl, ExternLink,
-    FunctionDecl, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, DERIVE,
+    FunctionDecl, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, DERIVE,
     SELF_RECEIVER_NAME,
 };
 
@@ -188,16 +188,11 @@ pub fn throws_doc(throws: &[axle_ast::AxleType]) -> Doc {
     text(format!(" ! {}", list.join(", ")))
 }
 
-/// A binding — `let name [: T] [= v];`, or `let mut` when it is written.
+/// A binding — `let name [: T] [= v];`, or `var` when it is reassigned.
 /// [`DeclEnd::Open`] in a `for`-header, where the loop's own clause separators
 /// terminate it.
 pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, end: DeclEnd) -> Doc {
-    let keyword = if v.mutability == Mutability::Mutable {
-        "let mut"
-    } else {
-        "let"
-    };
-    var_decl_with(cx, v, keyword, end)
+    var_decl_with(cx, v, v.mutability.binding_keyword(), end)
 }
 
 /// A file-scope constant — `const NAME [: T] [= v];`.
@@ -231,18 +226,14 @@ fn var_decl_with(cx: &mut LowerCtx, v: &VariableDecl, keyword: &str, end: DeclEn
     concat(parts)
 }
 
-/// A destructuring binding — `let (a, b) = init;`, or `let mut` when any name
-/// is written. [`DeclEnd::Open`] in a `for`-header, like [`var_decl_doc`].
+/// A destructuring binding — `let (a, b) = init;`, or `var` when any name
+/// is reassigned. [`DeclEnd::Open`] in a `for`-header, like [`var_decl_doc`].
 ///
 /// The name list is never broken across lines: it is a fixed, short list of
 /// bare identifiers, and a wrap would put the `=` on a line whose left side
 /// reads as a call.
 pub fn destructure_doc(cx: &mut LowerCtx, d: &DestructureDecl, end: DeclEnd) -> Doc {
-    let keyword = if d.mutability == Mutability::Mutable {
-        "let mut"
-    } else {
-        "let"
-    };
+    let keyword = d.mutability.binding_keyword();
     let names: Vec<&str> = d.bindings.iter().map(|b| b.name.as_str()).collect();
     let mut parts = vec![
         text(format!("{} ({}) = ", keyword, names.join(", "))),

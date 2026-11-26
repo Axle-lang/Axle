@@ -33,7 +33,7 @@ class Swapped {
 
     @upsert("probe")
     fn find(self, key : i64) : i64 {
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.used) {
             if (self.keys[i] == key) {
                 return i;
@@ -62,7 +62,7 @@ class Swapped {
 
     @upsert("lookup")
     pub fn read(self, key : i64, fallback : i64) : i64 {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 return self.vals[slot];
@@ -74,7 +74,7 @@ class Swapped {
 
     @upsert("insert")
     pub fn write(mut self, key : i64, value : i64) : void {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 self.vals[slot] = value;
@@ -106,7 +106,7 @@ class Narrow {
 
     @upsert("probe")
     fn find(self, key : i64) : i64 {
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.used) {
             if (self.keys[i] == key) {
                 return i;
@@ -135,7 +135,7 @@ class Narrow {
 
     @upsert("lookup")
     pub fn read(self, key : i64, fallback : i64) : i64 {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 return self.vals[slot];
@@ -147,7 +147,7 @@ class Narrow {
 
     @upsert("insert")
     pub fn write(mut self, key : i64, value : i64) : void {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 self.vals[slot] = value;
@@ -170,7 +170,7 @@ fn main() : i32 {
     // Three increments on one key. Fused or not, the answer is 3 — the fused
     // form with the arguments crossed writes elsewhere and leaves 1.
     let sw : Swapped = new Swapped();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 3) {
         let key : i64 = ks[i];
         let seen : i64 = sw.read(key, 0);
@@ -184,7 +184,7 @@ fn main() : i32 {
     // Same, on the container whose `slot_write` takes one argument too few.
     // Reaching this line at all is half the assertion.
     let nw : Narrow = new Narrow();
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < 3) {
         let key : i64 = ks[j];
         let seen : i64 = nw.read(key, 0);

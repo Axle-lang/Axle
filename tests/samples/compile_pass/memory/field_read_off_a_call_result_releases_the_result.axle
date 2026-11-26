@@ -63,8 +63,8 @@ fn relayed(seed : i64) : i64 {
 
 fn main() : i32 {
     let source : Source = new Source(5);
-    let mut got : i64 = 0;
-    let mut want : i64 = 0;
+    var got : i64 = 0;
+    var want : i64 = 0;
     for (i of 0..100) {
         let seed : i64 = i as i64;
         let surface : Surface = makeGraph(seed).surface;

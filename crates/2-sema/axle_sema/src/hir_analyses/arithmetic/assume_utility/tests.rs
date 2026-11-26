@@ -379,8 +379,8 @@ fn test_assume_utility_param_seeding_a_reassigned_local_is_inert() {
     assert_eq!(
         first_param_use(
             "fn steps(start : i64) : i64 {\n\
-             let mut n : i64 = start;\n\
-             let mut count : i64 = 0;\n\
+             var n : i64 = start;\n\
+             var count : i64 = 0;\n\
              while (n > 1) { n = n / 2; count = count + 1; }\n\
              return count;\n\
              }\n\
@@ -397,7 +397,7 @@ fn test_assume_utility_local_overwritten_before_the_division_is_not_an_alias() {
     assert_eq!(
         first_param_use(
             "fn overwritten(start : i64) : i64 {\n\
-             let mut n : i64 = start;\n\
+             var n : i64 = start;\n\
              n = 5;\n\
              return 100 / n;\n\
              }\n\

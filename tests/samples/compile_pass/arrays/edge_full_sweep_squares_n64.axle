@@ -5,7 +5,7 @@
 // least one slot and trip a unique exit code. 63*63 = 3969 fits i32,
 // so no overflow.
 fn main() : i32 {
-    let mut arr : i32[64] = i32[64];
+    var arr : i32[64] = i32[64];
     for (i of 0..64) {
         arr[i] = i * i;
     }

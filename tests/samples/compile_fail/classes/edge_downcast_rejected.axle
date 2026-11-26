@@ -14,7 +14,7 @@ class Eagle : Bird {
 }
 
 fn main() : i32 {
-    let mut b : Bird = new Bird();
+    var b : Bird = new Bird();
     b.wings = 2;
     let e : Eagle = b as Eagle;
     return e.talons;

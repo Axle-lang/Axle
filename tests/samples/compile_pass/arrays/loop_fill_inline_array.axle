@@ -2,7 +2,7 @@
 // Inline array literal — receiver type is `Array<i32, N>`, not
 // pointer-like → idiom skips and scalar loop runs.
 fn main() : i32 {
-    let mut arr = [10, 20, 30, 40, 50];
+    var arr = [10, 20, 30, 40, 50];
     for (i of 0..5) {
         arr[i] = 0;
     }

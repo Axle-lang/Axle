@@ -15,7 +15,7 @@ use std::concurrent::CountDownLatch;
 use std::lang::InterruptedException;
 
 fn waiter(gate : AtomicI32, g : CountDownLatch, done : CountDownLatch) : i32 ! InterruptedException {
-    let mut spins : i64 = 0;
+    var spins : i64 = 0;
     while (gate.get() == 0) {
         spins = spins + 1;
     }

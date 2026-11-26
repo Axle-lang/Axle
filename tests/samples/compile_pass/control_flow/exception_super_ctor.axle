@@ -23,7 +23,7 @@ exception ConfigError : AppError {
 }
 
 fn main() : i32 {
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     try {
         throw ConfigError(3, "bad config");
     } catch e : AppError {

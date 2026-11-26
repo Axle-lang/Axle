@@ -218,7 +218,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     h.s = Slot::Full(new Node(2));   // Node(1) is released here
     return 0;                        // Node(2) is released with `h`
 }

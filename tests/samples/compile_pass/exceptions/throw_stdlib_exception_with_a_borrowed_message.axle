@@ -20,7 +20,7 @@ fn refuse(reason : string) : void ! IllegalStateException {
 
 fn main() : i32 {
     let keep : string = "reason-" + "kept";
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5000) {
         try {
             refuse(keep);

@@ -66,7 +66,7 @@ fn test_stack_object_built_in_a_loop_reuses_one_slot_and_keeps_its_values() {
     const BODY: &str = r#"
 @inline(never)
 fn churn(rounds : i32) : i64 {
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..rounds) {
         let c : Cell = new Cell(i as i64);
         c.bump();
@@ -128,9 +128,9 @@ fn test_stack_small_constant_array_is_a_frame_buffer_that_reads_zero() {
     let source = r#"
 @inline(never)
 fn zeroed_then_written() : i64 {
-    let mut buf = new i64[8];
-    let mut total : i64 = 0;
-    let mut j : i64 = 0;
+    var buf = new i64[8];
+    var total : i64 = 0;
+    var j : i64 = 0;
     while (j < 8) { total = total + buf[j]; j = j + 1; }
     buf[3] = 5;
     return total + buf[3];
@@ -163,7 +163,7 @@ fn test_stack_array_past_the_cap_takes_the_heap_and_under_it_the_frame() {
     let source = r#"
 @inline(never)
 fn under_cap() : i64 {
-    let mut buf = new i64[4000];
+    var buf = new i64[4000];
     buf[0] = 1;
     buf[3999] = 2;
     return buf[0] + buf[3999] + buf[2000];
@@ -171,7 +171,7 @@ fn under_cap() : i64 {
 
 @inline(never)
 fn over_cap() : i64[] {
-    let mut buf = new i64[4200];
+    var buf = new i64[4200];
     buf[0] = 1;
     buf[4199] = 2;
     return buf;
@@ -208,9 +208,9 @@ fn test_stack_array_declared_in_a_loop_is_cleared_every_iteration() {
     let source = r#"
 @inline(never)
 fn rezeroed(rounds : i32) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (i of 0..rounds) {
-        let mut buf = new i64[8];
+        var buf = new i64[8];
         buf[0] = buf[0] + (i as i64);
         total = total + buf[0];
     }
@@ -295,7 +295,7 @@ fn test_stack_object_drops_each_iteration_including_the_breaking_one() {
     const SCENARIO: &str = r#"
 @inline(never)
 fn scenario(log : Shared<Log>) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (true) {
         let a : Tag = new Tag(i + 1, log);
         if (i == 2) { break; }

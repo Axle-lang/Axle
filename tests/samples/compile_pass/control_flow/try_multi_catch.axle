@@ -7,7 +7,7 @@ exception ErrA {}
 exception ErrB {}
 
 fn main() : i32 {
-    let mut x : i32 = 0;
+    var x : i32 = 0;
     try {
         throw ErrB("ErrB");
     } catch e : ErrA | ErrB {

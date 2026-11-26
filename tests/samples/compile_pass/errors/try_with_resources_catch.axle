@@ -59,7 +59,7 @@ fn boom() : void ! Boom {
 
 fn main() : i32 {
     // The throw path: close, then catch, then finally.
-    let mut log : Shared<Log> = share new Log();
+    var log : Shared<Log> = share new Log();
     try (r : Res = new Res(log)) {
         boom();
     } catch e : Boom {
@@ -76,7 +76,7 @@ fn main() : i32 {
     if (log.finallyAt == -1) { return 5; }
 
     // The clean path: the catch is present and must not run.
-    let mut log2 : Shared<Log> = share new Log();
+    var log2 : Shared<Log> = share new Log();
     try (s : Res = new Res(log2)) {
         println("clean");
     } catch e : Boom {

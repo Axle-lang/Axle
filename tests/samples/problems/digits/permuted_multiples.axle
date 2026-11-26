@@ -2,13 +2,14 @@
 // Smallest x such that x, 2x, 3x, 4x, 5x, 6x are all digit permutations.
 
 fn digit_signature(n : i32) : i32 {
+    var n = n;
     // Encode the multiset of digits as sum of 11^digit. Two numbers
     // share a signature iff they share digit multisets (within int range
     // for our search bounds).
-    let mut sig : i32 = 0;
+    var sig : i32 = 0;
     while (n > 0) {
         let d : i32 = n % 10;
-        let mut pow : i32 = 1;
+        var pow : i32 = 1;
         for (i of 0..d) {
             pow = pow * 11;
         }
@@ -19,7 +20,7 @@ fn digit_signature(n : i32) : i32 {
 }
 
 fn main() : void {
-    let mut x : i32 = 1;
+    var x : i32 = 1;
     while (true) {
         let s : i32 = digit_signature(x);
         if (digit_signature(2 * x) == s

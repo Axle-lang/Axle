@@ -30,11 +30,11 @@ fn meet(started : AtomicI32) : i32 {
 
 fn main() : i32 {
     let started : AtomicI32 = new AtomicI32(0);
-    let mut tasks : Future<i32>[4];
+    var tasks : Future<i32>[4];
     for (i of 0..BURST) {
         tasks[i] = spawn meet(started);
     }
-    let mut together : i32 = 0;
+    var together : i32 = 0;
     for (i of 0..BURST) {
         together = together + await tasks[i];
     }

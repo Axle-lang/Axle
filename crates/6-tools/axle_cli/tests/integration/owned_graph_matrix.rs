@@ -64,7 +64,7 @@ fn test_owned_graph_field_replaced_by_a_method_balances() {
 fn test_owned_graph_field_replaced_through_an_alias_balances() {
     let source = scenario(
         "    let p = new Pair(3);
-    let mut q = p;
+    var q = p;
     q.a = new Wrap(9);
     log.n = log.n + p.a.v + p.b.v;",
     );

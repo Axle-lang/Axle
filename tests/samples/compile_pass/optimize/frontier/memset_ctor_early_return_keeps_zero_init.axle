@@ -24,7 +24,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut flag : i32[] = new i32[1];
+    var flag : i32[] = new i32[1];
     flag[0] = 1;
     let bx : Box = new Box(flag[0] != 0);
     if (bx.a != 1) { return 1; }

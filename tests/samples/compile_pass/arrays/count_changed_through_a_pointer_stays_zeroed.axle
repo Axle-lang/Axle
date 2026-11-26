@@ -3,9 +3,9 @@
 // the allocation, so the loop covers fewer slots than the buffer holds. The
 // buffer therefore keeps its zero-fill: a slot the loop never reached reads 0.
 fn grownThroughPointer() : i32 {
-    let mut n : i64 = 100000;
-    let mut p = &n;
-    let mut a : i32[] = new i32[n];
+    var n : i64 = 100000;
+    var p = &n;
+    var a : i32[] = new i32[n];
     unsafe { *p = 10; }
     for (i of 0..n) { a[i] = 7; }
     let r = a[50];

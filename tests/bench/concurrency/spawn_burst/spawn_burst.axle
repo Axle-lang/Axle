@@ -63,7 +63,7 @@ class Round {
 fn job(mut r : Round, k : i32) : i32 {
     r.start[k] = monotonicNanos();
     r.tid[k] = osThread();
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..SHARE_STEPS) {
         acc = acc + ((i as i64) * 7) % 13;
     }
@@ -83,13 +83,13 @@ struct Burst {
 
 fn measure(jobs : i32, gapUs : i32) : Burst {
     let r : Round = new Round();
-    let mut fs : Future<i32>[8];
-    let mut total : i64 = 0;
-    let mut share : i64 = 0;
-    let mut first : i64 = 0;
-    let mut last : i64 = 0;
-    let mut late : i32 = 0;
-    let mut lateQueued : i32 = 0;
+    var fs : Future<i32>[8];
+    var total : i64 = 0;
+    var share : i64 = 0;
+    var first : i64 = 0;
+    var last : i64 = 0;
+    var late : i32 = 0;
+    var lateQueued : i32 = 0;
     for (round of 0..(WARMUP + ROUNDS)) {
         let s : i64 = monotonicNanos();
         for (k of 0..jobs) {
@@ -108,8 +108,8 @@ fn measure(jobs : i32, gapUs : i32) : Burst {
         if (round < WARMUP) {
             continue;
         }
-        let mut lo : i64 = r.start[1];
-        let mut hi : i64 = r.start[1];
+        var lo : i64 = r.start[1];
+        var hi : i64 = r.start[1];
         for (k of 1..(jobs + 1)) {
             if (r.start[k] < lo) {
                 lo = r.start[k];
@@ -154,7 +154,7 @@ fn report(b : Burst, gapUs : i32) : void {
 fn check() : i32 {
     let b : Burst = measure(5, 0);
     report(b, 0);
-    let mut fails : i32 = 0;
+    var fails : i32 = 0;
     if (b.late > 0) {
         println("FAIL ${b.late} jobs started after the caller's own share, limit 0");
         fails = fails + 1;

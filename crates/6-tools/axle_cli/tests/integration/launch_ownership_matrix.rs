@@ -104,7 +104,7 @@ fn work(xs : i64[]) : void { let v : i64 = xs[0]; }
 fn launch(own xs : i64[]) : Thread ! IllegalStateException { return Thread::run(work, xs); }
 fn scenario(log : Shared<Log>) : void {
     try {
-        let mut xs : i64[] = new i64[8];
+        var xs : i64[] = new i64[8];
         xs[0] = 3;
         let t : Thread = launch(xs);
         t.join();
@@ -278,11 +278,11 @@ class Holder {
 
 fn scenario(log : Shared<Log>) : void {
     for (round of 0..ROUNDS) {
-        let mut h : Holder = new Holder(log);
+        var h : Holder = new Holder(log);
         for (i of 0..30) { h.resume(log); }
     }
     for (spin of 0..4000) {
-        let mut seen : i32 = 0;
+        var seen : i32 = 0;
         synchronized (log) { seen = log.n; }
         if (seen >= ROUNDS * GATES_PER_ROUND) { break; }
         sleep(1);

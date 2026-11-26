@@ -14,10 +14,10 @@
 // the wrong way; any other exit means the elision outlived its proof.
 fn main() : i32 {
     let a : i32[] = [10, 20, 30, 40];
-    let mut src : i64[] = new i64[2];
+    var src : i64[] = new i64[2];
     src[0] = 2;
     src[1] = 40;
-    let mut i : i64 = src[0];
+    var i : i64 = src[0];
     if (i >= 0 && i < a.length) {
         // The proof holds for `i` at this point …
         i = src[1];

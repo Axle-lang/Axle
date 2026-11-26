@@ -105,7 +105,7 @@ fn in_main(statements: &str) -> String {
 
 #[test]
 fn test_parse_loop_statement_is_refused_at_loop_without_a_cascade() {
-    let source = in_main("let mut i : i32 = 0; loop { i = i + 1; break; }");
+    let source = in_main("var i : i32 = 0; loop { i = i + 1; break; }");
     let error = refusal_at(&source, "loop");
     assert!(error.message.contains("`loop`"), "{}", error.message);
     assert!(hint_of(&error).contains("while (true)"));
@@ -208,7 +208,7 @@ fn test_parse_macro_call_is_refused_and_names_the_call_without_the_bang() {
 #[test]
 fn test_parse_names_that_look_like_foreign_keywords_still_work() {
     let source = "fn switch(x : i32) : i32 { return x; } \
-                  fn main() : i32 { switch(1); let mut loop : i32 = 1; loop = 2; \
+                  fn main() : i32 { switch(1); var loop : i32 = 1; loop = 2; \
                   let unless : i32 = loop; let def : i32 = unless; return def; }";
     assert!(errors_of(source).is_empty(), "{:#?}", errors_of(source));
 }

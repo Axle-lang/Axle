@@ -21,8 +21,8 @@ fn pick(k : i32) : Box {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
-    let mut acc : i32 = 0;
+    var i : i32 = 0;
+    var acc : i32 = 0;
     while (i < 200) {
         let b = pick(i % 2);
         acc = acc + b.n;

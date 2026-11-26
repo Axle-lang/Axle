@@ -16,8 +16,8 @@ use crate::tests::analyze_code;
 
 /// A callee with a loop (so it is not inlined away) reached through one wrapper.
 const WRAPPED_CALL: &str = "fn scale(n : i64) : i64 {\n\
-     let mut t : i64 = 0;\n\
-     let mut i : i64 = 0;\n\
+     var t : i64 = 0;\n\
+     var i : i64 = 0;\n\
      while (i < n) { t = t + 2; i = i + 1; }\n\
      return t;\n\
      }\n\

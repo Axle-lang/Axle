@@ -35,8 +35,8 @@ class Node {
 }
 
 fn main() : i32 {
-    let mut src : Node[] = new Node[1];
-    let mut dst : Node[] = new Node[1];
+    var src : Node[] = new Node[1];
+    var dst : Node[] = new Node[1];
     src[0] = new Node(4);
     dst[0] = src[0];
     if (src[0].n + dst[0].n != 8) { return 1; }

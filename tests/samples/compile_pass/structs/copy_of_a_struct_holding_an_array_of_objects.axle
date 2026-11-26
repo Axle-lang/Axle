@@ -19,7 +19,7 @@ struct Team {
 
 fn main() : i32 {
     let t = Team { ps: [new P(1), new P(2)], n: 2 };
-    let mut u = copy t;
+    var u = copy t;
     u.ps[0].v = 50;
     if (t.ps[0].v != 1) { return 1; }
     if (u.ps[1].v != 2) { return 2; }

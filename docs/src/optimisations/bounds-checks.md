@@ -30,7 +30,7 @@ counter ranges below the length.
 ```axle
 fn main() : i32 {
     let a : i32[5] = [10, 20, 30, 40, 50];
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..a.length) {
         total = total + a[i];   // i < a.length by construction — no check
     }
@@ -48,7 +48,7 @@ The interesting case is when the bound is not a constant but
 
 ```axle
 fn first_n(a : i32[5], n : i64) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {                 // i is not tied to a.length here
         if (i < a.length) {           // fact: i < a.length
             total = total + a[i];     // guarded — the access needs no check
@@ -79,7 +79,7 @@ clamped:
 
 ```axle
 fn clamped_sum(px : i32[], w : i32, k : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     if (w <= px.length) {
         for (x of 0..w) {
             let a : i32 = (x + k).min(w - 1).max(0);   // 0 <= a <= w - 1
@@ -112,8 +112,8 @@ the proof:
 use std::collections::arraylist::ArrayList;
 
 fn sum_first(h : ArrayList<i64>, n : i32) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    var total : i64 = 0;
+    var i : i32 = 0;
     while (i < n) {
         total = total + (h.get(i) ?? 0);  // bound comes from the caller
         i = i + 1;
@@ -172,8 +172,8 @@ use std::collections::arraylist::ArrayList;
 
 fn build_sum(n : i32) : i64 ! IndexOutOfBoundsException {
     let buf : ArrayList<i64> = new ArrayList<i64>();
-    let mut size : i32 = 0;
-    let mut acc : i64 = 0;
+    var size : i32 = 0;
+    var acc : i64 = 0;
     while (size < n) {
         if (size < buf.size()) {
             buf.set(size, 7);                 // in range: size < buf.size()
@@ -237,7 +237,7 @@ class Buffer {
     }
 
     pub fn fill(mut self, v : i32) : void {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.len) {
             self.data[i] = v;    // no guard — len == data.length, a constant
             i = i + 1;

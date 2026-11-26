@@ -69,14 +69,14 @@ fn assert_node_ids_unique(what: &str, src: &str) {
 /// lowering-time collision, not a cloning one.
 const STRAIGHT_LINE: &str = r#"
     fn shift(x : i64, by : i64) : i64 {
-        let mut acc : i64 = x;
+        var acc : i64 = x;
         acc = acc + by;
         return acc;
     }
 
     fn main() : i32 {
-        let mut a : i64 = 7;
-        let mut b : i64 = shift(a, 3) * 2;
+        var a : i64 = 7;
+        var b : i64 = shift(a, 3) * 2;
         return (b - b) as i32;
     }
 "#;
@@ -91,8 +91,8 @@ const TRIVIAL_INLINING: &str = r#"
     }
 
     fn main() : i32 {
-        let mut a : i64 = 3;
-        let mut b : i64 = twice(a) + twice(a + 1);
+        var a : i64 = 3;
+        var b : i64 = twice(a) + twice(a + 1);
         return (b - b) as i32;
     }
 "#;

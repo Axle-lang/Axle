@@ -3,7 +3,7 @@
 // Without this guard we'd memset starting at arr+0 for the wrong
 // byte count, corrupting memory.
 fn main() : i32 {
-    let mut arr : i32[8] = i32[8];
+    var arr : i32[8] = i32[8];
     for (i of 0..7) {
         arr[i + 1] = 99; // arr[1..7] = 99
     }

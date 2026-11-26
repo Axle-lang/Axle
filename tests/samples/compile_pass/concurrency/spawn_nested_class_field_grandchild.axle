@@ -36,7 +36,7 @@ class Outer {
 }
 
 fn worker(j : Job) : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 10000000) {
         i = i + 1;
     }
@@ -44,7 +44,7 @@ fn worker(j : Job) : i32 {
 }
 
 fn main() : i32 {
-    let mut f : Future<i32>;
+    var f : Future<i32>;
     {
         let o : Outer = new Outer(new Job(new DayState(42)));
         f = spawn worker(o.job);

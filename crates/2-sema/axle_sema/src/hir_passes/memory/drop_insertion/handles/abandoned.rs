@@ -455,9 +455,9 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_scan_store_in_a_deeper_loop_leaves_the_handle_alone() {
         let program = analysed(
             "fn each(n : i32) : Box {
-    let mut b : Box = new Box();
+    var b : Box = new Box();
     let g : Future<i32> = spawn work();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < n) { b.f = g; i = i + 1; }
     return b;
 }",
@@ -477,8 +477,8 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_scan_store_in_the_declaring_loop_clears_the_handle() {
         let program = analysed(
             "fn each(n : i32) : Box {
-    let mut b : Box = new Box();
-    let mut i : i32 = 0;
+    var b : Box = new Box();
+    var i : i32 = 0;
     while (i < n) {
         let g : Future<i32> = spawn work();
         b.f = g;
@@ -500,7 +500,7 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_scan_store_in_a_defer_leaves_the_handle_alone() {
         let program = analysed(
             "fn later() : Box {
-    let mut b : Box = new Box();
+    var b : Box = new Box();
     let g : Future<i32> = spawn work();
     defer { b.f = g; }
     return b;
@@ -807,7 +807,7 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_straight_line_hand_over_is_cleared() {
         let program = analysed(
             "fn give() : Box {
-    let mut b : Box = new Box();
+    var b : Box = new Box();
     let g : Future<i32> = spawn work();
     b.f = g;
     return b;
@@ -826,7 +826,7 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_two_stores_leave_the_handle_uncleared() {
         let program = analysed(
             "fn twice() : Box {
-    let mut b : Box = new Box();
+    var b : Box = new Box();
     let g : Future<i32> = spawn work();
     b.f = g;
     b.f = g;
@@ -845,7 +845,7 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_copy_then_park_is_not_cleared() {
         let program = analysed(
             "fn copyThenPark() : Box {
-    let mut b : Box = new Box();
+    var b : Box = new Box();
     let g : Future<i32> = spawn work();
     let h : Future<i32> = g;
     b.f = h;

@@ -232,8 +232,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut h : Cell = new Cell();
-    let mut a : i32[] = h.buf;
+    var h : Cell = new Cell();
+    var a : i32[] = h.buf;
     drop h.buf;
     return a[0];
 }
@@ -251,9 +251,9 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut h : Cell = new Cell();
-    let mut a : i32[] = h.buf;
-    let mut b : i32[] = a;
+    var h : Cell = new Cell();
+    var a : i32[] = h.buf;
+    var b : i32[] = a;
     drop b;
     return h.buf[0];
 }
@@ -273,7 +273,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut h : Cell = new Cell();
+    var h : Cell = new Cell();
     let a : i32[] = h.buf;
     drop h.other;
     return a[0];
@@ -293,8 +293,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut h : Cell = new Cell();
-    let mut old : i32[] = h.buf;
+    var h : Cell = new Cell();
+    var old : i32[] = h.buf;
     h.buf = new i32[2];
     drop old;
     return h.buf[0];
@@ -314,8 +314,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut h : Cell = new Cell();
-    let mut a : i32[] = h.buf;
+    var h : Cell = new Cell();
+    var a : i32[] = h.buf;
     a = new i32[2];
     let b : i32[] = a;
     drop b;
@@ -366,7 +366,7 @@ fn takeNode(own n : Node) : i32 {
     /// A source whose `main` runs `body` over a fresh `Holder`.
     fn holder_program(body: &str) -> String {
         format!(
-            "{HOLDER_AND_CONSUMERS}\nfn main() : i32 {{\n    let mut h : Holder = new Holder();\n{body}\n    return 0;\n}}\n"
+            "{HOLDER_AND_CONSUMERS}\nfn main() : i32 {{\n    var h : Holder = new Holder();\n{body}\n    return 0;\n}}\n"
         )
     }
 
@@ -398,7 +398,7 @@ fn takeNode(own n : Node) : i32 {
     fn test_field_alias_of_an_object_stored_into_an_owning_field_is_e0502() {
         assert_refused_only_with(
             &holder_program(
-                "    let c : Node = h.n;\n    let mut w : Wrap = new Wrap(new Node(3));\n    w.w = c;",
+                "    let c : Node = h.n;\n    var w : Wrap = new Wrap(new Node(3));\n    w.w = c;",
             ),
             ErrorCode::E0502,
         );

@@ -144,7 +144,7 @@ fn hostname() : string {
     if (__gethostname(addrAsPtr(bufferAddr(buf)), cap) != 0) {
         return "";
     }
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < cap) {
         if (buf[i] == 0) { return bytesToString(buf, i); }
         i = i + 1;

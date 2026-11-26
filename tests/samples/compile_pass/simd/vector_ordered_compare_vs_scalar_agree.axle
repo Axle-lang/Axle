@@ -54,12 +54,12 @@ fn signedLanes() : i32 {
     let a : i32x8 = i32x8.load(xs, 0);
     let b : i32x8 = i32x8.load(ys, 0);
     let got : i32[8] = i32[8];
-    let mut want : i32[8] = i32[8];
+    var want : i32[8] = i32[8];
 
     let lt : i32x8 = a.lt(b);
     lt.store(got, 0);
     for (k of 0..8) { want[k] = maskOf(xs[k] < ys[k]); }
-    let mut bad : i32 = firstMismatch(got, want, 10);
+    var bad : i32 = firstMismatch(got, want, 10);
     if (bad != 0) { return bad; }
 
     let gt : i32x8 = a.gt(b);
@@ -77,7 +77,7 @@ fn signedLanes() : i32 {
     if (bad != 0) { return bad; }
 
     let bits : i32 = a.lt(b).movemask();
-    let mut wantBits : i32 = 0;
+    var wantBits : i32 = 0;
     for (k of 0..8) {
         if (xs[k] < ys[k]) { wantBits = wantBits | (1 << k); }
     }
@@ -95,12 +95,12 @@ fn unsignedLanes() : i32 {
     a.store(xs, 0);
     b.store(ys, 0);
     let got : i32[8] = i32[8];
-    let mut want : i32[8] = i32[8];
+    var want : i32[8] = i32[8];
 
     let lt : i32x8 = a.lt(b);
     lt.store(got, 0);
     for (k of 0..8) { want[k] = maskOf(xs[k] < ys[k]); }
-    let mut bad : i32 = firstMismatch(got, want, 30);
+    var bad : i32 = firstMismatch(got, want, 30);
     if (bad != 0) { return bad; }
     if (got[1] != 0) { return 200; }
 
@@ -112,7 +112,7 @@ fn unsignedLanes() : i32 {
 
     let hi : u32x8 = u32x8.select(a.gt(b), a, b);
     let gotU : u32[8] = u32[8];
-    let mut wantU : u32[8] = u32[8];
+    var wantU : u32[8] = u32[8];
     hi.store(gotU, 0);
     for (k of 0..8) {
         if (xs[k] > ys[k]) { wantU[k] = xs[k]; } else { wantU[k] = ys[k]; }
@@ -121,7 +121,7 @@ fn unsignedLanes() : i32 {
     if (bad != 0) { return bad; }
 
     let bits : i32 = a.gt(b).movemask();
-    let mut wantBits : i32 = 0;
+    var wantBits : i32 = 0;
     for (k of 0..8) {
         if (xs[k] > ys[k]) { wantBits = wantBits | (1 << k); }
     }
@@ -139,12 +139,12 @@ fn floatLanes() : i32 {
     a.store(xs, 0);
     b.store(ys, 0);
     let got : i64[4] = i64[4];
-    let mut want : i64[4] = i64[4];
+    var want : i64[4] = i64[4];
 
     let lt : i64x4 = a.lt(b);
     lt.store(got, 0);
     for (k of 0..4) { want[k] = maskOf64(xs[k] < ys[k]); }
-    let mut bad : i32 = firstMismatch64(got, want, 50);
+    var bad : i32 = firstMismatch64(got, want, 50);
     if (bad != 0) { return bad; }
     if (got[0] != 0) { return 201; }
 
@@ -159,14 +159,14 @@ fn floatLanes() : i32 {
     let gotF : f64[4] = f64[4];
     picked.store(gotF, 0);
     for (k of 0..4) {
-        let mut expected : f64 = ys[k];
+        var expected : f64 = ys[k];
         if (xs[k] < ys[k]) { expected = xs[k]; }
         let same : bool = gotF[k] == expected || (gotF[k] != gotF[k] && expected != expected);
         if (!same) { return 90 + k; }
     }
 
     let bits : i32 = a.lt(b).movemask();
-    let mut wantBits : i32 = 0;
+    var wantBits : i32 = 0;
     for (k of 0..4) {
         if (xs[k] < ys[k]) { wantBits = wantBits | (1 << k); }
     }
@@ -175,7 +175,7 @@ fn floatLanes() : i32 {
 }
 
 fn main() : i32 {
-    let mut bad : i32 = signedLanes();
+    var bad : i32 = signedLanes();
     if (bad != 0) { return bad; }
     bad = unsignedLanes();
     if (bad != 0) { return bad; }

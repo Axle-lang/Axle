@@ -82,7 +82,7 @@ fn main() : i32 {
     // A rename loop: 500 superseded buffers, none of which the destructor
     // will ever see.
     let s : Slot = new Slot(0);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 500) {
         s.set(i);
         i = i + 1;
@@ -92,7 +92,7 @@ fn main() : i32 {
 
     // The literal half: rebinding must free nothing.
     let m : Mixed = new Mixed();
-    let mut j : i32 = 0;
+    var j : i32 = 0;
     while (j < 100) {
         m.set(j);
         j = j + 1;
@@ -101,7 +101,7 @@ fn main() : i32 {
 
     // A value built out of the value it replaces.
     let g : SelfRead = new SelfRead(0);
-    let mut k : i32 = 0;
+    var k : i32 = 0;
     while (k < 50) {
         g.grow();
         k = k + 1;

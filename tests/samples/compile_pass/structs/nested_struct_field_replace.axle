@@ -14,7 +14,7 @@ struct Outer {
 }
 
 fn main() : i32 {
-    let mut o : Outer = Outer { id: 1, inner: Inner { x: 10, y: 20 } };
+    var o : Outer = Outer { id: 1, inner: Inner { x: 10, y: 20 } };
     if (o.inner.x != 10) { return 1; } // nested read of the initial value
 
     o.inner = Inner { x: 30, y: 40 };  // replace the whole inner field

@@ -33,14 +33,14 @@ fn test_unwind_releases_a_stack_object_and_a_frame_buffer_on_both_exits() {
 @inline(never)
 fn risky(log : Shared<Log>, k : i64) : i64 ! Boom {
     let a : Node = new Node(1, log);
-    let mut buf = new i64[8];
+    var buf = new i64[8];
     buf[0] = k;
     if (buf[0] > 2) { throw Boom("big"); }
     return buf[0];
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (k of 0..5) {
         try { total = total + risky(log, k as i64); } catch e : Boom { total = total + 100; }
     }
@@ -82,7 +82,7 @@ fn risky(log : Shared<Log>, k : i32) : i32 ! Boom {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     for (k of 0..6) {
         try { let r = risky(log, k); } catch e : Boom { seen = seen + 1; }
     }
@@ -117,13 +117,13 @@ fn consume(own big : i64[], k : i64) : i64 ! Boom {
 
 @inline(never)
 fn risky(k : i64) : i64 ! Boom {
-    let mut big : i64[] = new i64[300000];
+    var big : i64[] = new i64[300000];
     big[299999] = k;
     return consume(big, k);
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (k of 0..4) {
         try { total = total + risky(k as i64); } catch e : Boom { total = total + 10; }
     }
@@ -187,7 +187,7 @@ fn test_unwind_walks_only_the_filled_slots_of_an_object_array() {
     const SCENARIO: &str = r#"
 @inline(never)
 fn fill(log : Shared<Log>, stop : i32) : void ! Boom {
-    let mut xs : Node[] = new Node[6];
+    var xs : Node[] = new Node[6];
     for (i of 0..6) {
         xs[i as i64] = new Node(i, log);
         if (i == stop) { throw Boom("x"); }

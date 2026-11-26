@@ -733,7 +733,7 @@ mod tests {
         assert!(eligible(f).is_empty());
     }
 
-    /// `let mut c : Cell = new Big(1); c = new Big(2);` — a `dyn Trait` local
+    /// `var c : Cell = new Big(1); c = new Big(2);` — a `dyn Trait` local
     /// owes the displaced value a release.
     #[test]
     fn test_eligible_locals_trait_reassigned_is_reclaimed() {
@@ -1077,7 +1077,7 @@ mod tests {
     /// that store is about to replace.
     const RESIZE_FROM_ITS_OWN_ELEMENT: &str = "
 fn resize(n : i64) : i64 {
-    let mut s : i64[] = new i64[n];
+    var s : i64[] = new i64[n];
     s = new i64[n + 1];
     s = new i64[s[0] + 1];
     return s[0];

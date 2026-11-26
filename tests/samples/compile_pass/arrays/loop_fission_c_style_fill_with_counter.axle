@@ -4,9 +4,9 @@
 // fissions out of the counter here too. Both effects (the memset and
 // the 8 counter increments) must be observed.
 fn main() : i32 {
-    let mut arr : i32[8] = i32[8];
-    let mut touched : i32 = 0;
-    for (let mut i : i32 = 0; i < 8; i = i + 1) {
+    var arr : i32[8] = i32[8];
+    var touched : i32 = 0;
+    for (var i : i32 = 0; i < 8; i = i + 1) {
         arr[i] = 0;
         touched = touched + 1; // proves the residual loop ran 8 times
     }

@@ -151,7 +151,7 @@ fn test_qualifier_inside_literal_and_comment_renders() {
                 "use crate::config;\n\
                  // config::WIDTH in a comment\n\
                  fn main() : i32 {\n\
-                 \x20   let mut s : string = \"config::WIDTH\";\n\
+                 \x20   var s : string = \"config::WIDTH\";\n\
                  \x20   return config::WIDTH;\n\
                  }\n",
             ),

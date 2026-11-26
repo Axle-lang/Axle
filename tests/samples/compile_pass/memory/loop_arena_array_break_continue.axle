@@ -13,13 +13,13 @@ use std::sys::process::argc;
 
 @inline(never)
 fn skipping(n : i64, limit : i64) : i64 {
-    let mut kept : i64[] = new i64[n];
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var kept : i64[] = new i64[n];
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
-        let mut scratch : i64[] = new i64[8 + r % 5];
+        var scratch : i64[] = new i64[8 + r % 5];
         let len : i64 = scratch.length;
-        let mut j : i64 = 0;
+        var j : i64 = 0;
         while (j < len) {
             scratch[j] = r + j;
             j = j + 1;
@@ -36,8 +36,8 @@ fn skipping(n : i64, limit : i64) : i64 {
             break;
         }
     }
-    let mut check : i64 = 0;
-    let mut i : i64 = 0;
+    var check : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         check = check + kept[i];
         i = i + 1;
@@ -49,8 +49,8 @@ fn skipping(n : i64, limit : i64) : i64 {
 fn main() : i32 {
     let n : i64 = 499 + (argc() as i64);
     let limit : i64 = 60000;
-    let mut want : i64 = 0;
-    let mut r : i64 = 0;
+    var want : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
         let len : i64 = 8 + r % 5;
         let s : i64 = r;

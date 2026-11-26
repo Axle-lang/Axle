@@ -9,9 +9,9 @@ use std::ffi::libc::mem::libc_free;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(1);
-    let mut out : i32 = 0;
+    var out : i32 = 0;
     unsafe {
-        let mut p : ptr<i8> = raw as ptr<i8>;
+        var p : ptr<i8> = raw as ptr<i8>;
         unsafe {
             *p = 3 as i8;
         }

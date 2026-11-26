@@ -19,7 +19,7 @@ class Rows {
     }
 
     pub fn sum(self, n : i32) : i32 {
-        let mut total : i32 = 0;
+        var total : i32 = 0;
         for (i of 0..n) {
             total = total + self.luma.samples[i];
             // A loop-carried dependence, so `auto_vectorize` leaves the loop

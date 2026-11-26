@@ -17,7 +17,7 @@ class Cell {
 
 fn main() : i32 {
     let name : string = process::programName(); // runtime string, not foldable
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..100) {
         acc = acc + name.length;           // axle_string_byte_len
         let c = share new Cell(i as i32); // dropped -> axle_shared_free

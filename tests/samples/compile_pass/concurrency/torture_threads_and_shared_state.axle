@@ -55,7 +55,7 @@ class Slice {
     constructor(n : i64) {
         self.len = n;
         self.data = new i64[n];
-        let mut z : i64 = 0;
+        var z : i64 = 0;
         while (z < n) { self.data[z] = z; z = z + 1; }   // every slot written
     }
 
@@ -63,8 +63,8 @@ class Slice {
 
     // Sum of [lo, hi), clamped to the real extent on both ends.
     pub fn sumRange(self, lo : i64, hi : i64) : i64 {
-        let mut t : i64 = 0;
-        let mut i : i64 = lo;
+        var t : i64 = 0;
+        var i : i64 = lo;
         if (i < 0) { i = 0; }
         while (i < hi && i < self.len) { t = t + self.data[i]; i = i + 1; }
         return t;
@@ -77,19 +77,19 @@ fn square(n : i64, out : AtomicI64) : void {
 
 // A worker with a loop whose bound crossed the thread boundary.
 fn triangle(n : i64, out : AtomicI64) : void {
-    let mut t : i64 = 0;
-    let mut i : i64 = 0;
+    var t : i64 = 0;
+    var i : i64 = 0;
     while (i <= n) { t = t + i; i = i + 1; }
     out.set(t);
 }
 
 fn bumpAtomic(ai : AtomicI32, times : i32) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < times) { ai.incrementAndGet(); i = i + 1; }
 }
 
 fn lockedBump(lock : ReentrantLock, ai : AtomicI32, times : i32) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < times) {
         lock.lock();
         ai.incrementAndGet();
@@ -240,12 +240,12 @@ fn main() : i32 ! IllegalStateException {
     // 60s — worker threads crossed with a container built on the main thread
     // ======================================================================
     let buf : ArrayList<i64> = new ArrayList<i64>();
-    let mut bi : i64 = 0;
+    var bi : i64 = 0;
     while (bi < 16) { buf.add(bi * 3); bi = bi + 1; }
     if (buf.size() != 16) { return 60; }
     // sum of 3k for k in [0,16) = 3 * 120 = 360
-    let mut bsum : i64 = 0;
-    let mut bk : i32 = 0;
+    var bsum : i64 = 0;
+    var bk : i32 = 0;
     while (bk < 16) { bsum = bsum + (buf.get(bk) ?? -1); bk = bk + 1; }
     if (bsum != 360) { return 61; }
 
@@ -260,8 +260,8 @@ fn main() : i32 ! IllegalStateException {
     if (p0o.get() != 120) { return 62; }             // 15*16/2
     if (p1o.get() != 81) { return 63; }
     if (buf.size() != 16) { return 64; }
-    let mut bsum2 : i64 = 0;
-    let mut bk2 : i32 = 0;
+    var bsum2 : i64 = 0;
+    var bk2 : i32 = 0;
     while (bk2 < 16) { bsum2 = bsum2 + (buf.get(bk2) ?? -1); bk2 = bk2 + 1; }
     if (bsum2 != 360) { return 65; }
 

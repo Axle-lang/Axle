@@ -2,7 +2,7 @@
 // `i32[N] = 0x12345678` has bytes that differ → NOT byte-replicable,
 // the idiom must fall back to the scalar loop. Correctness only.
 fn main() : i32 {
-    let mut arr : i32[32] = i32[32];
+    var arr : i32[32] = i32[32];
     for (i of 0..32) {
         arr[i] = 305419896; // 0x12345678
     }

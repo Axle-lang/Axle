@@ -44,7 +44,7 @@ fn main() : i32 {
     // before `ctr.hits` is read — destruction at end of `main` would race the
     // return-value read and observe 0.
     {
-        let mut src : Shared<Node>[] = new Shared<Node>[1];
+        var src : Shared<Node>[] = new Shared<Node>[1];
         src[0] = share new Node(5, ctr); // Node(5): held by src[0] and copied into all[1]
         let all : Shared<Node>[] = [
             share new Node(1, ctr),

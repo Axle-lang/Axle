@@ -7,7 +7,7 @@
 // to the loop preheader. An empty/negative `n` accesses nothing and must
 // NOT trap (covered by the signed compare); this locks the failing side.
 fn sum_n(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[i];
     }

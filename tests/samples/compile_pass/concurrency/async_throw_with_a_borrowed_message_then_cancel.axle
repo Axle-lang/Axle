@@ -32,7 +32,7 @@ async fn throwsLater(tag : string, naps : i64) : i32 ! Boom {
 
 fn main() : i32 {
     let keep : string = "tag-" + "kept";
-    let mut cancelled : i32 = 0;
+    var cancelled : i32 = 0;
     for (i of 0..64) {
         let thrown : Future<i32> = throwsLater(keep, 1);
         try {

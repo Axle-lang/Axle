@@ -15,8 +15,8 @@ fn step(h : i32, v : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut state : i32 = 12345;
-    let mut h : i32 = 1000003;
+    var state : i32 = 12345;
+    var h : i32 = 1000003;
     for (i of 0..32) {
         state = lcg(state);
         h = step(h, state);

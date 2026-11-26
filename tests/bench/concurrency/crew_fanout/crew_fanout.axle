@@ -131,7 +131,7 @@ fn takePermit(s : Semaphore, spins : i32) : void {
             return;
         }
     }
-    let mut got : bool = false;
+    var got : bool = false;
     while (!got) {
         try {
             s.acquire();
@@ -144,7 +144,7 @@ fn takePermit(s : Semaphore, spins : i32) : void {
 
 fn runShare(mut c : Crew, share : i32) : void {
     c.t0[share] = monotonicNanos();
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..c.work.get()) {
         acc = acc + ((i as i64) * 7) % 13;
     }
@@ -178,9 +178,9 @@ fn pass(mut c : Crew, work : i32) : void {
 }
 
 fn distinctHomes(c : Crew) : i32 {
-    let mut n : i32 = 0;
+    var n : i32 = 0;
     for (k of 0..(SHARES - 1)) {
-        let mut seen : bool = false;
+        var seen : bool = false;
         for (j of 0..k) {
             if (c.home[j] == c.home[k]) {
                 seen = true;
@@ -195,8 +195,8 @@ fn distinctHomes(c : Crew) : i32 {
 
 fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
     let c : Crew = new Crew(spins);
-    let mut threads : Thread[11];
-    let mut tasks : Future<i32>[11];
+    var threads : Thread[11];
+    var tasks : Future<i32>[11];
     for (i of 0..(SHARES - 1)) {
         if (kind == "thread") {
             threads[i] = Thread::run(crewLoop, c, i);
@@ -209,7 +209,7 @@ fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
     }
 
     let e0 : i64 = monotonicNanos();
-    let mut worst : i64 = 0;
+    var worst : i64 = 0;
     for (r of 0..EMPTY_PASSES) {
         let s : i64 = monotonicNanos();
         pass(c, 0);
@@ -221,14 +221,14 @@ fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
     let emptyUs : i64 = (monotonicNanos() - e0) / (EMPTY_PASSES as i64) / 1000;
 
     let b0 : i64 = monotonicNanos();
-    let mut parSum : i64 = 0;
-    let mut lagSum : i64 = 0;
+    var parSum : i64 = 0;
+    var lagSum : i64 = 0;
     for (r of 0..BUSY_PASSES) {
         pass(c, SHARE_STEPS);
         let seen : i64 = monotonicNanos();
-        let mut first : i64 = c.t0[0];
-        let mut last : i64 = c.t1[0];
-        let mut busy : i64 = 0;
+        var first : i64 = c.t0[0];
+        var last : i64 = c.t1[0];
+        var busy : i64 = 0;
         for (k of 0..SHARES) {
             busy = busy + (c.t1[k] - c.t0[k]);
             if (c.t0[k] < first) {
@@ -266,6 +266,7 @@ fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
 }
 
 fn show(kind : string, spins : i32, r : Report) : void {
+    var spins = spins;
     println("${kind} spins=${spins}: empty ${r.emptyUs} us (worst ${r.worstUs})"
         + " | loaded ${r.busyUs} us, x${r.par / 100}.${r.par % 100} at once,"
         + " caller sees the end +${r.lateUs} us"
@@ -281,7 +282,7 @@ fn below(what : string, got : i64, limit : i64) : i32 {
 }
 
 fn threadsWanted() : i32 {
-    let mut wanted : i32 = cpuCount() - 1;
+    var wanted : i32 = cpuCount() - 1;
     if (wanted > SHARES - 1) {
         wanted = SHARES - 1;
     }
@@ -292,7 +293,7 @@ fn threadsWanted() : i32 {
 }
 
 fn check() : i32 ! IllegalStateException {
-    let mut failed : i32 = 0;
+    var failed : i32 = 0;
     let t : Report = measure("thread", 0);
     show("thread", 0, t);
     failed = failed + below("thread empty fan-out", t.emptyUs, EMPTY_LIMIT_US);

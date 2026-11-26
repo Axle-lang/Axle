@@ -3,7 +3,7 @@
 // (+1) fires before the outer (+20). The return value is computed
 // before the finallies run, so it sees neither.
 fn main() : i32 {
-    let mut x : i32 = 0;
+    var x : i32 = 0;
     try {
         try {
             x = 1;
@@ -13,7 +13,7 @@ fn main() : i32 {
         x = x + 20;
     } finally {
         // Mutations here run after the try body completes.
-        let mut unused : i32 = 0;
+        var unused : i32 = 0;
         unused = unused + 1;
     }
     if (x != 22) {

@@ -19,7 +19,7 @@ class Node {
 }
 
 fn main() : i32 {
-    let mut a = new Node(1);
+    var a = new Node(1);
     let b = a;
     let c = new Node(2);
     a = c;

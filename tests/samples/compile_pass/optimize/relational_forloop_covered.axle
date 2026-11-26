@@ -7,9 +7,9 @@
 // guard is a proof of every iteration's access. Without the modelled loop the
 // function bails and every guard survives. Returns 0+1+…+5 = 15.
 fn sum(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (n <= a.length) {
-        for (let mut i : i64 = 0; i < n; i = i + 1) {
+        for (var i : i64 = 0; i < n; i = i + 1) {
             s = s + (a[i] as i64);
         }
     }

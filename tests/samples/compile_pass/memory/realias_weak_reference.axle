@@ -18,7 +18,7 @@ class Cell {
 fn main() : i32 {
     let s1 : Shared<Cell> = share new Cell(1);
     let s2 : Shared<Cell> = share new Cell(2);
-    let mut a = downgrade s1;
+    var a = downgrade s1;
     let b = a;
     let c = downgrade s2;
     a = c;

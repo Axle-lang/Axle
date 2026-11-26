@@ -365,7 +365,7 @@ mod tests {
     }
 }
 fn make(n : i32) : Tree {
-    let mut bounds : i64[] = new i64[n as i64];
+    var bounds : i64[] = new i64[n as i64];
     return new Tree(bounds, n);
 }
 ";
@@ -375,7 +375,7 @@ fn make(n : i32) : Tree {
     constructor(bounds : i64[]) { self.lo = bounds; }
 }
 fn make(n : i32) : Tree {
-    let mut bounds : i64[] = new i64[n as i64];
+    var bounds : i64[] = new i64[n as i64];
     return new Tree(bounds);
 }
 ";
@@ -385,7 +385,7 @@ fn make(n : i32) : Tree {
     constructor(own bounds : i64[]) { self.n = bounds.length; }
 }
 fn make(n : i32) : Tree {
-    let mut bounds : i64[] = new i64[n as i64];
+    var bounds : i64[] = new i64[n as i64];
     return new Tree(bounds);
 }
 ";
@@ -399,12 +399,12 @@ class Holder {
     constructor(nodes : Node[]) { self.first = nodes[0]; }
 }
 fn build() : Node[] {
-    let mut made : Node[] = new Node[2];
+    var made : Node[] = new Node[2];
     made[0] = new Node(5);
     return made;
 }
 fn make() : Holder {
-    let mut nodes : Node[] = build();
+    var nodes : Node[] = build();
     return new Holder(nodes);
 }
 ";

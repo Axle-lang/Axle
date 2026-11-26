@@ -46,7 +46,7 @@ fn main() : i32 {
     // The struct-literal field position — and the neighbouring field is
     // read back, because a fat value stored into a one-word slot would
     // overwrite it.
-    let mut h = Handlers { onEvent: twice, tag: 7 };
+    var h = Handlers { onEvent: twice, tag: 7 };
     if (h.onEvent(21) != 42) { return 2; }
     if (h.tag != 7) { return 3; }
 

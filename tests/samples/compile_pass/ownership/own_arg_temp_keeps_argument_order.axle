@@ -36,7 +36,7 @@ fn two(a : i64, b : Box) : i64 {
 }
 
 fn main() : i32 {
-    let mut log : i64[] = new i64[4];
+    var log : i64[] = new i64[4];
     log[0] = 0;
     log[1] = 0;
     log[2] = 0;

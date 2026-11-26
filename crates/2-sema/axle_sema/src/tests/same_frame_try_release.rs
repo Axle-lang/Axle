@@ -34,7 +34,7 @@ fn buffer_releases(program: &HirProgram, function: &str) -> usize {
 fn test_drop_insertion_throw_caught_in_same_frame_does_not_release_outer_locals() {
     let program = analyze_code(
         "fn keep() : i32 {\n\
-             let mut outer : i64[] = new i64[5000];\n\
+             var outer : i64[] = new i64[5000];\n\
              outer[0] = 7;\n\
              let pinned : i64[] = outer;\n\
              try {\n\
@@ -61,7 +61,7 @@ fn test_drop_insertion_throw_caught_in_same_frame_releases_try_body_locals() {
     let program = analyze_code(
         "fn drop_inner() : i32 {\n\
              try {\n\
-                 let mut inner : i64[] = new i64[5000];\n\
+                 var inner : i64[] = new i64[5000];\n\
                  inner[0] = 1;\n\
                  let pinned : i64[] = inner;\n\
                  throw RuntimeException(\"x\");\n\
@@ -96,7 +96,7 @@ fn throws_owing_a_withheld_release(program: &HirProgram, function: &str) -> usiz
 fn test_drop_insertion_throw_past_a_finally_carries_the_locals_before_the_try() {
     let program = analyze_code(
         "fn leave() : i32 ! RuntimeException {\n\
-             let mut outer : i64[] = new i64[5000];\n\
+             var outer : i64[] = new i64[5000];\n\
              outer[0] = 7;\n\
              let pinned : i64[] = outer;\n\
              try {\n\
@@ -122,7 +122,7 @@ fn test_drop_insertion_throw_past_a_finally_carries_the_locals_before_the_try() 
 fn test_drop_insertion_throw_outside_any_try_withholds_nothing() {
     let program = analyze_code(
         "fn leave() : i32 ! RuntimeException {\n\
-             let mut outer : i64[] = new i64[5000];\n\
+             var outer : i64[] = new i64[5000];\n\
              outer[0] = 7;\n\
              let pinned : i64[] = outer;\n\
              throw RuntimeException(\"x\");\n\

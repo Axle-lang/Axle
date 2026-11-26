@@ -30,7 +30,7 @@ fn slot_walks(program: &HirProgram, name: &str) -> usize {
 fn test_unique_array_params_sole_owner_caller_stamps_and_walks_the_slots() {
     let program = tests::analyze_code_uninlined(&format!(
         "{ITEM}{TOTAL}fn main() : i32 {{
-    let mut items : Item[] = new Item[1];
+    var items : Item[] = new Item[1];
     items[0] = new Item(3);
     return total(items) - 3;
 }}
@@ -47,7 +47,7 @@ fn test_unique_array_params_sole_owner_caller_stamps_and_walks_the_slots() {
 fn test_unique_array_params_caller_keeping_an_element_name_refuses_the_slot() {
     let program = tests::analyze_code_uninlined(&format!(
         "{ITEM}{TOTAL}fn main() : i32 {{
-    let mut items : Item[] = new Item[1];
+    var items : Item[] = new Item[1];
     items[0] = new Item(3);
     let kept : Item = items[0];
     return total(items) - kept.v;
@@ -63,12 +63,12 @@ fn test_unique_array_params_one_unproven_caller_refuses_every_caller() {
     let program = tests::analyze_code_uninlined(&format!(
         "{ITEM}{TOTAL}@inline(never)
 fn fresh() : i32 {{
-    let mut items : Item[] = new Item[1];
+    var items : Item[] = new Item[1];
     items[0] = new Item(1);
     return total(items);
 }}
 fn main() : i32 {{
-    let mut items : Item[] = new Item[1];
+    var items : Item[] = new Item[1];
     items[0] = new Item(3);
     let kept : Item = items[0];
     return total(items) + fresh() - kept.v - 1;
@@ -86,7 +86,7 @@ fn relay(own items : Item[]) : i32 {{
     return total(items);
 }}
 fn main() : i32 {{
-    let mut items : Item[] = new Item[1];
+    var items : Item[] = new Item[1];
     items[0] = new Item(3);
     return relay(items) - 3;
 }}

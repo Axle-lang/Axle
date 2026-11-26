@@ -39,7 +39,7 @@ const SHAFT_FLOOR : f32 = 0.35;
 const SHAFT_GLARE : f32 = 0.5;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -107,7 +107,7 @@ fn skyShare(sids : i32[], sky : i32, w : i32, h : i32, step : i32, mut out : f32
         for (gx of 0..gw) {
             let x0 : i32 = gx * step;
             let x1 : i32 = upTo(x0 + step, w);
-            let mut n : i32 = 0;
+            var n : i32 = 0;
             for (y of y0..y1) {
                 let row : i64 = (y as i64) * (w as i64);
                 for (x of x0..x1) {
@@ -140,12 +140,12 @@ fn marchShare(p : ShaftPlane, share : f32[], step : i32, gx : i32, gy : i32) : f
     let stepX : f32 = dx * scale / (SHAFT_STEPS as f32);
     let stepY : f32 = dy * scale / (SHAFT_STEPS as f32);
 
-    let mut sky : f32 = 0.0;
-    let mut seen : f32 = 0.0;
-    let mut total : f32 = 0.0;
-    let mut weight : f32 = 1.0;
-    let mut sx : f32 = px + stepX * (0.5 as f32);
-    let mut sy : f32 = py + stepY * (0.5 as f32);
+    var sky : f32 = 0.0;
+    var seen : f32 = 0.0;
+    var total : f32 = 0.0;
+    var weight : f32 = 1.0;
+    var sx : f32 = px + stepX * (0.5 as f32);
+    var sy : f32 = py + stepY * (0.5 as f32);
     for (k of 0..SHAFT_STEPS) {
         total = total + weight;
         let win : f32 = window(p, sx, sy, margin);
@@ -174,11 +174,11 @@ fn marchShare(p : ShaftPlane, share : f32[], step : i32, gx : i32, gy : i32) : f
 }
 
 fn main() : void {
-    let mut sids = new i32[921600];
+    var sids = new i32[921600];
     for (y of 0..H) {
         for (x of 0..W) {
             let cell : u32 = ((y >> 4) as u32) * 104729 + ((x >> 4) as u32) * 7919 + 0x1111;
-            let mut id : i32 = 0;
+            var id : i32 = 0;
             if (hash32(cell) % 100 >= 55) {
                 id = 1 + ((hash32(cell + 1) & 7) as i32);
             }
@@ -190,15 +190,15 @@ fn main() : void {
         }
     }
 
-    let mut share = new f32[14400];
+    var share = new f32[14400];
     skyShare(sids, 0, W, H, STEP, share, 0, GH);
-    let mut shareSum : i64 = 0;
+    var shareSum : i64 = 0;
     for (i of 0..14400) {
         shareSum = shareSum + ((share[i] * (1048576.0 as f32)) as i64);
     }
 
-    let mut marchSum : i64 = 0;
-    let mut s : u32 = 0;
+    var marchSum : i64 = 0;
+    var s : u32 = 0;
     while (s < SUNS) {
         let sunX : f32 = unit(hash32(s * 2 + 1)) * (1600.0 as f32) - (160.0 as f32);
         let sunY : f32 = unit(hash32(s * 2 + 2)) * (900.0 as f32) - (90.0 as f32);

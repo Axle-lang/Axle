@@ -21,7 +21,7 @@ class Outer {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
         let o = new Outer(i); // destroyed at scope exit → Outer::__dtor frees inner
         i = o.inner.n + 1;

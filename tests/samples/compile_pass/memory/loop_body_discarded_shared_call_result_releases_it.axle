@@ -24,12 +24,12 @@ fn make(v : i32, log : Shared<Log>) : Shared<Item> {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 2) {
         i = i + 1;
         make(i, log);
     }
-    let mut j : i32 = 0;
+    var j : i32 = 0;
     do {
         j = j + 1;
         make(j, log);

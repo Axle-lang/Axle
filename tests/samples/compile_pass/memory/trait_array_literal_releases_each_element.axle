@@ -46,7 +46,7 @@ fn scenario(log : Shared<Log>) : i32 {
     let b : Tri = new Tri(log);
     let c : Sq = new Sq(log);
     let all : dyn Shape[] = [a, b, c];
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (x of all) {
         s = s + x.area();
     }

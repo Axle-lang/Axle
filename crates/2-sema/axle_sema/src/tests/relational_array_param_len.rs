@@ -105,7 +105,7 @@ fn last(mut a : i64[], b : i64[]) : i64 {
 /// Sums the first `n` cells of `a`.
 const SUM_FIRST: &str = r#"
 fn sumFirst(a : i64[], n : i32) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (i of 0..n) {
         total = total + a[i];
     }

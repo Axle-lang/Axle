@@ -48,7 +48,7 @@ fn main() : i32 {
     if (m.middle != 4) { return 4; }
     if (!m.third) { return 5; }
 
-    let mut b : Boxed = new Boxed(11 as i8, 12, true, 13, 14);
+    var b : Boxed = new Boxed(11 as i8, 12, true, 13, 14);
     if (b.tag != 11 as i8) { return 6; }
     if (b.left != 12) { return 7; }
     if (!b.flag) { return 8; }

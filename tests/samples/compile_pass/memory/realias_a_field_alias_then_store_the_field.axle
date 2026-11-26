@@ -16,9 +16,9 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h = new Holder();
-    let mut parked = h.data;
-    let mut other = new i32[4];
+    var h = new Holder();
+    var parked = h.data;
+    var other = new i32[4];
     other[0] = 3;
 
     h.data = new i32[4];

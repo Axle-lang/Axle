@@ -42,7 +42,7 @@ fn test_nullable_array_local_is_released_at_scope_exit() {
 fn test_null_assignment_to_a_nullable_array_local_releases_the_old_buffer() {
     let releases = buffer_releases(
         "fn go(cond : bool) : i32 {\n\
-             let mut b : i32[] | null = new i32[20000];\n\
+             var b : i32[] | null = new i32[20000];\n\
              if (cond) { b = null; }\n\
              return 0;\n\
          }\n",

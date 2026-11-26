@@ -16,7 +16,7 @@ exception BadInput : AppError {
 }
 
 fn main() : i32 {
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     try {
         throw BadInput("Bad input", 9);
     } catch e : AppError {

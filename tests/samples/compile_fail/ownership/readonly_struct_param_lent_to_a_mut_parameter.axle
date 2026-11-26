@@ -9,7 +9,7 @@ fn set(mut p : P) : void { p.x = 99; }
 fn relay(p : P) : void { set(p); }
 
 fn main() : i32 {
-    let mut a = P { x : 1 };
+    var a = P { x : 1 };
     relay(a);
     return a.x;
 }

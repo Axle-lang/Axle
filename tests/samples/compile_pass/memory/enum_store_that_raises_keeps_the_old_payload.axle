@@ -20,7 +20,7 @@ fn make(n : i32) : Slot ! IllegalArgumentException {
 }
 
 fn main() : i32 {
-    let mut s : Slot = Slot::Full(new Node(1));
+    var s : Slot = Slot::Full(new Node(1));
     try {
         s = make(9);
     } catch e : IllegalArgumentException {

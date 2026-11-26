@@ -17,7 +17,7 @@ class Counter {
 fn main() : i32 {
     let a = share new Counter(10);
 
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 8) {
         // Alias `a` (RefcountInc, provably non-null) into a nested scope,
         // read through it, then drop it at scope exit (RefcountDec,

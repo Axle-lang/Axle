@@ -28,7 +28,7 @@ class Ring {
     }
 }
 fn main() : i32 {
-    let mut r : Ring = new Ring(8);
+    var r : Ring = new Ring(8);
     return r.peek() as i32;
 }
 "#;
@@ -54,7 +54,7 @@ class Ring {
     }
 }
 fn main() : i32 {
-    let mut r : Ring = new Ring(8);
+    var r : Ring = new Ring(8);
     r.reset(16);
     return r.bump() as i32;
 }

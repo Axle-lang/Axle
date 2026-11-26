@@ -7,7 +7,7 @@
 exception NotFound {}
 
 fn main() : i32 {
-    let mut result : i32 = 0;
+    var result : i32 = 0;
     try {
         throw NotFound("NotFound");
     } catch e : NotFound {

@@ -9,7 +9,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut p : Box = new Box();
+    var p : Box = new Box();
     p.value = 1;
     return match p {
         null => 99,

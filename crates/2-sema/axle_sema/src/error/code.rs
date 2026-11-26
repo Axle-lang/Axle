@@ -423,6 +423,10 @@ pub enum ErrorCode {
     /// A `copy` of a struct holding a field nothing duplicates: an object whose class
     /// declares no `clone()`, a function value, a `Weak<T>`.
     E0796,
+    /// A `mut` parameter of a number, a `bool`, a `char` or a `string`: nothing reaches the
+    /// caller through it, so the marker promises a write that cannot happen.
+    /// Raised by `hir_builder::function::lower_param`.
+    E0797,
 }
 
 #[cfg(test)]

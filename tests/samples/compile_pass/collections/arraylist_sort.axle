@@ -14,7 +14,7 @@ fn sortedAscendingI64(l : ArrayList<i64>) : bool {
 }
 
 fn sumI64(l : ArrayList<i64>) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     for (i of 0..l.size()) { s = s + (l.get(i) ?? 0); }
     return s;
 }
@@ -22,8 +22,8 @@ fn sumI64(l : ArrayList<i64>) : i64 {
 fn main() : i32 {
     // Large pseudo-random run — exercises the recursive partition.
     let l : ArrayList<i64> = new ArrayList<i64>();
-    let mut seed : i64 = 99999;
-    let mut before : i64 = 0;
+    var seed : i64 = 99999;
+    var before : i64 = 0;
     for (k of 0..20000) {
         seed = (seed * 48271) % 2147483647;
         let v : i64 = seed % 500;

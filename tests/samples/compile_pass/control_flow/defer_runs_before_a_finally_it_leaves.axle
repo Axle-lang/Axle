@@ -56,7 +56,7 @@ fn leavesBoth(mut t : Shared<Trace>) : i32 {
 
 /// A `defer` inside a loop body registers per iteration.
 fn perIteration(mut t : Shared<Trace>) : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         defer countIter(t);
         i = i + 1;

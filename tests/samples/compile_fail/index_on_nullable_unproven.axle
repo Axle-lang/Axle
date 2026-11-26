@@ -7,7 +7,7 @@
 //   - `(a ?? fallback)[i]` (coalesce a non-null fallback).
 
 fn main() : i32 {
-    let mut a : i64[] | null = new i64[4];
+    var a : i64[] | null = new i64[4];
     a = null;
     // `a` is `i64[] | null` here: no narrowing has happened, so the indexed
     // load is statically unsafe.

@@ -31,12 +31,12 @@ fn main() : i32 {
     u.store(xs, 0);
     c.store(counts, 0);
     let got : u32[8] = u32[8];
-    let mut want : u32[8] = u32[8];
+    var want : u32[8] = u32[8];
 
     let sr : u32x8 = u >> 7;
     sr.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] >> 7; }
-    let mut bad : i32 = firstMismatch(got, want, 10);
+    var bad : i32 = firstMismatch(got, want, 10);
     if (bad != 0) { return bad; }
 
     let srl : u32x8 = u >>> 7;
@@ -77,14 +77,14 @@ fn main() : i32 {
     bad = firstMismatch(got, want, 70);
     if (bad != 0) { return bad; }
 
-    let mut w : u32x8 = u;
+    var w : u32x8 = u;
     w >>= c;
     w.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] >> counts[k]; }
     bad = firstMismatch(got, want, 80);
     if (bad != 0) { return bad; }
 
-    let mut one : u32x8 = u;
+    var one : u32x8 = u;
     one >>= 1;
     one.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] >> 1; }

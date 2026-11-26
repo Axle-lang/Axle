@@ -510,7 +510,7 @@ fn copyFile(src : string, dst : string)
     let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let mut b : i32 = input.read();
+    var b : i32 = input.read();
     while (b >= 0) {
         output.write(b);
         b = input.read();
@@ -535,7 +535,7 @@ iteration, so each handle is released before the next one is taken:
 use std::io::FileInputStream;
 
 fn total(paths : string[]) : i64 ! IOException, FileNotFoundException {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (p of paths) {
         let f : FileInputStream = new FileInputStream(p);
         defer f.close();                        // fires at the end of this iteration
@@ -788,7 +788,7 @@ mutable binding seeded with a default and a block `try`:
 
 ```axle
 fn parsedConfig(path : string) : Config {
-    let mut result : Config = Config::defaults();
+    var result : Config = Config::defaults();
     try {
         result = parseConfig(readFile(path));
     } catch e : IOException {

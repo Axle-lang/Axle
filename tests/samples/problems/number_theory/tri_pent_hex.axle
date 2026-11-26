@@ -7,8 +7,8 @@ fn isqrt(n : i64) : i64 {
     if (n < 2) {
         return n;
     }
-    let mut x : i64 = n;
-    let mut y : i64 = (x + 1) / 2;
+    var x : i64 = n;
+    var y : i64 = (x + 1) / 2;
     while (y < x) {
         x = y;
         y = (x + n / x) / 2;
@@ -30,7 +30,7 @@ fn is_pentagonal(x : i64) : bool {
 
 fn main() : void {
     // H(143) = 40755; start the search at the next hexagonal.
-    let mut n : i64 = 144;
+    var n : i64 = 144;
     while (true) {
         let h : i64 = n * (2 * n - 1);
         if (is_pentagonal(h)) {

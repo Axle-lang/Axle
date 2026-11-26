@@ -28,7 +28,7 @@ class Map {
     constructor(c : i64) {
         // `cap >= 1` — without this the doubling below cannot grow (`0 * 2`),
         // and the first `put` writes past a zero-length buffer.
-        let mut n : i64 = c;
+        var n : i64 = c;
         if (n < 1) { n = 1; }
         self.cap = n;
         self.len = 0;
@@ -45,7 +45,7 @@ class Map {
         self.cap = newCap;
         self.keys = new i64[newCap];
 
-        let mut s : i64 = 0;
+        var s : i64 = 0;
         while (s < oldCap) {
             self.keys[s] = oldKeys[s];
             s = s + 1;
@@ -67,13 +67,13 @@ class Map {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = new i64[1];
+    var seed : i64[] = new i64[1];
     seed[0] = 4;
     let m : Map = new Map(seed[0]);
 
     // Five puts over a capacity of 4 forces one rehash, so the copy loop really
     // runs and every carried slot is read back below.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5) {
         m.put(i * 10);
         i = i + 1;
@@ -81,8 +81,8 @@ fn main() : i32 {
 
     // Read every entry back out of the rehashed buffer: a wrongly-elided index
     // is a wrong exit code here, not a missing line of IR.
-    let mut total : i64 = 0;
-    let mut j : i64 = 0;
+    var total : i64 = 0;
+    var j : i64 = 0;
     while (j < 5) {
         total = total + m.at(j) / 10;
         j = j + 1;

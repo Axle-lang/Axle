@@ -10,7 +10,7 @@ struct Cell {
 }
 
 fn main() : i32 {
-    let mut cells : Cell[4] = [
+    var cells : Cell[4] = [
         Cell { v: 0, tag: 100 },
         Cell { v: 0, tag: 101 },
         Cell { v: 0, tag: 102 },

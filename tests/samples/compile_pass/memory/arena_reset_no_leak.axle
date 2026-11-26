@@ -17,7 +17,7 @@ class Box {
 }
 
 fn iter(n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         let b : Box = new Box(i);
         total = total + b.n;

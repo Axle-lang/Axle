@@ -78,14 +78,14 @@ class LineRead {
  */
 fn readLine(inp : Wire, spill : i8[], have : i64) : LineRead ! IOException {
     let cap : i64 = maxStartLine() + readChunk();
-    let mut buf : i8[] = new i8[have + readChunk()];
-    let mut used : i64 = 0;
+    var buf : i8[] = new i8[have + readChunk()];
+    var used : i64 = 0;
     while (used < have) {
         buf[used] = spill[used];
         used = used + 1;
     }
-    let mut end : i64 = findCrLf(buf, used, 0);
-    let mut scanned : i64 = used;
+    var end : i64 = findCrLf(buf, used, 0);
+    var scanned : i64 = used;
 
     while (end < 0) {
         if (used > maxStartLine()) {

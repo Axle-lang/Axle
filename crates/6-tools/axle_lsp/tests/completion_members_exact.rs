@@ -52,8 +52,8 @@ fn test_member_completion_plain_class_fields_and_instance_method_exact() {
                  static fn origin() : Point { return new Point(); }\n\
                }\n\
                fn main() : void {\n  \
-                 let mut p = new Point();\n  \
-                 let mut q = p.x;\n\
+                 var p = new Point();\n  \
+                 var q = p.x;\n\
                }\n";
     let doc = doc_with(src);
     let items = completion::items(&doc, pos_after(src, "p."), false);
@@ -94,7 +94,7 @@ fn test_member_completion_inherits_instance_method_from_base_class() {
                class Dog : Animal { bark : bool }\n\
                fn main() : void {\n  \
                  let d = new Dog();\n  \
-                 let mut q = d.bark;\n\
+                 var q = d.bark;\n\
                }\n";
     let doc = doc_with(src);
     let items = completion::items(&doc, pos_after(src, "d."), false);
@@ -127,7 +127,7 @@ fn test_member_completion_trait_default_method_exact() {
                class Dog : Greet { bark : bool }\n\
                fn main() : void {\n  \
                  let d = new Dog();\n  \
-                 let mut q = d.bark;\n\
+                 var q = d.bark;\n\
                }\n";
     let doc = doc_with(src);
     let items = completion::items(&doc, pos_after(src, "d."), false);

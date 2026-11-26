@@ -16,9 +16,9 @@ fn main() : i32 {
     let xs : i32[] = [1073741824, 100];
     let step : i32 = xs[0];
     let n : i32 = xs[1];
-    let mut d : i32 = 0;
-    let mut acc : i32 = 0;
-    let mut i : i32 = 0;
+    var d : i32 = 0;
+    var acc : i32 = 0;
+    var i : i32 = 0;
     while (i < 4) {
         // d walks 2^30, INT_MIN, -2^30, 0.
         d = d + step;

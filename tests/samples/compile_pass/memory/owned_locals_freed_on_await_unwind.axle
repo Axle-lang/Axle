@@ -25,7 +25,7 @@ async fn risky(n : i32) : i32 ! ArithmeticException {
 }
 
 fn main() : i32 {
-    let mut iters : i32 = 0;
+    var iters : i32 = 0;
     while (iters < 200) {
         try {
             let r = new Res(iters); // owned local, live across the await

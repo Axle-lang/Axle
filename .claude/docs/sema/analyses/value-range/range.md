@@ -144,7 +144,7 @@ announced", and the verdict keeps one representation, positional on the call, wi
 | `mod.rs` | the pass entry |
 
 **A local is a copy of a parameter only while nothing writes it.** `let m = n; if (m < 5)`
-consumes `n`; `let mut n = start; while (n > 1) { n = n / 2; }` does not consume `start`. A local
+consumes `n`; `var n = start; while (n > 1) { n = n / 2; }` does not consume `start`. A local
 assigned, updated in place or address-taken anywhere in the body is no alias at all (the relation
 is flow-insensitive), which errs towards withholding for a copy read before its first write.
 
@@ -620,13 +620,15 @@ The containment condition matters: a mixer `(s * a) % M` is `[0, M-1]` for a non
 loop carries across its back edge.
 
 **A parameter the body writes is not seeded.** A seed describes the parameter on entry, a `Param`
-read answers it for the whole body, and the interpreter tracks writes of locals only. So
-`v = v - 4; return v % 8;` read `v` at the caller's `[4, 7]` and published `[0, 7]`, a bound the
-body breaks. `collect_rewritten_params` drops every parameter the body assigns, updates or takes
-the address of — in `interpret_function`, so the premise probe, the interprocedural seed and the
+read answers it for the whole body, and the interpreter tracks writes of locals only. Source
+code never re-binds a parameter (E0004): a body evolving one copies it, `var v = v;`, and the copy
+is a local the interpreter tracks through every write. A pass may still write a parameter in the
+HIR, so `collect_rewritten_params` drops every parameter the body assigns, updates or takes the
+address of — in `interpret_function`, so the premise probe, the interprocedural seed and the
 intraprocedural pass share it.
 
-Guard: `optimize/param_rewritten_return_keeps_trap.axle` against
+Guard: `optimize/param_copy_rewritten_return_keeps_trap.axle` (a copy stepped past the range the
+caller proved) against
 `param_read_only_return_needs_no_trap.axle`, and `remainder_method_index_needs_no_trap.axle`
 against `remainder_method_unbounded_index_keeps_trap.axle`, through
 `crates/6-tools/axle_cli/tests/integration/return_summary_ir.rs`.

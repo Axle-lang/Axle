@@ -22,7 +22,7 @@ fn tag_from_two() : string {
 
 fn tag_from_three() : string {
     let parts : string[] = ["axle", "-codegen", "-unit", "-marker"];
-    let mut joined : string = "";
+    var joined : string = "";
     for (p of parts) {
         joined = joined + p;
     }

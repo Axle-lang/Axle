@@ -43,7 +43,7 @@ fn __pathIsAlpha(b : i32) : bool {
 fn __pathSlice(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
-    let mut buf : i8[] = new i8[len];
+    var buf : i8[] = new i8[len];
     for (i of (0 as i64)..len) {
         buf[i] = (s.byteAt(start + i) & 0xFF) as i8;
     }
@@ -72,7 +72,7 @@ fn __pathRootLen(s : string) : i64 {
 /** Drop trailing separators, never shrinking below the root prefix. */
 fn __pathTrimEnd(s : string) : string {
     let rl : i64 = __pathRootLen(s);
-    let mut e : i64 = s.byteLength;
+    var e : i64 = s.byteLength;
     while (e > rl && __pathIsSep(s.byteAt(e - 1))) {
         e = e - 1;
     }
@@ -82,7 +82,7 @@ fn __pathTrimEnd(s : string) : string {
 
 /** Index of the last separator byte in `s`, or -1. */
 fn __pathLastSep(s : string) : i64 {
-    let mut i : i64 = s.byteLength - 1;
+    var i : i64 = s.byteLength - 1;
     while (i >= 0) {
         if (__pathIsSep(s.byteAt(i))) { return i; }
         i = i - 1;
@@ -96,7 +96,7 @@ fn __pathFileName(s : string) : string {
     let l : i64 = t.byteLength;
     let rl : i64 = __pathRootLen(t);
     if (l <= rl) { return ""; }
-    let mut start : i64 = __pathLastSep(t) + 1;
+    var start : i64 = __pathLastSep(t) + 1;
     if (start < rl) { start = rl; }
     return __pathSlice(t, start, l);
 }
@@ -108,7 +108,7 @@ fn __pathFileName(s : string) : string {
  */
 fn __pathExtDot(name : string) : i64 {
     let DOT : i32 = 46; // '.'
-    let mut i : i64 = name.byteLength - 1;
+    var i : i64 = name.byteLength - 1;
     while (i >= 1) {
         if (name.byteAt(i) == DOT) { return i; }
         i = i - 1;
@@ -140,9 +140,9 @@ fn __pathNormalize(s : string) : string {
     // Windows drive + separator
     // relative path, no root
 
-    let mut out : string = "";
+    var out : string = "";
     let l : i64 = s.byteLength;
-    let mut i : i64 = rl;
+    var i : i64 = rl;
     while (i <= l) {
         // Segment boundary: end of string or a separator byte.
         let atEnd : bool = i == l;
@@ -211,7 +211,7 @@ fn __pathStreamId(s : ptr) : i64 {
 fn __pathOsQuery(wantExe : bool) : string {
     let PATH_BUF_CAP : i64 = 4096;
     let buf : i8[] = new i8[PATH_BUF_CAP];
-    let mut n : i64 = 0;
+    var n : i64 = 0;
     if (wantExe) {
         n = getExePath(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
     } else {
@@ -246,8 +246,8 @@ fn __pathOsQuery(wantExe : bool) : string {
 fn __pathWriteAll(out : FileOutputStream, content : string) : void ! IOException {
     let n : i64 = content.byteLength;
     if (n <= 0) { return; }
-    let mut buf : i8[] = new i8[n];
-    let mut i : i64 = 0;
+    var buf : i8[] = new i8[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = content.byteAt(i) as i8;
         i = i + 1;
@@ -288,21 +288,21 @@ class Path {
      * @param s  path text, relative to the process working dir
      */
     pub static fn from(s : string) : Path {
-        let mut p : Path = new Path();
+        var p : Path = new Path();
         p.repr = s;
         return p;
     }
 
     /** Current working directory ("" if the OS query fails). */
     pub static fn cwd() : Path {
-        let mut p : Path = new Path();
+        var p : Path = new Path();
         p.repr = __pathOsQuery(false);
         return p;
     }
 
     /** Path of the running executable ("" if the OS refuses). */
     pub static fn exe() : Path {
-        let mut p : Path = new Path();
+        var p : Path = new Path();
         p.repr = __pathOsQuery(true);
         return p;
     }
@@ -314,13 +314,13 @@ class Path {
      * removed; "" when there is no parent (bare name or pure root).
      */
     pub fn parent(self) : Path {
-        let mut p : Path = new Path();
+        var p : Path = new Path();
         let t : string = __pathTrimEnd(self.repr);
         let rl : i64 = __pathRootLen(t);
         if (t.byteLength <= rl) {
             return p; // pure root / empty
         }
-        let mut cut : i64 = __pathLastSep(t);
+        var cut : i64 = __pathLastSep(t);
         if (cut < 0) {
             return p; // bare name
         }
@@ -335,7 +335,7 @@ class Path {
      * @param part  one path component to append; not multi-segment
      */
     pub fn join(self, part : string) : Path {
-        let mut p : Path = new Path();
+        var p : Path = new Path();
         if (__pathRootLen(part) > 0 || self.repr.isEmpty()) {
             p.repr = part;
             return p;
@@ -373,7 +373,7 @@ class Path {
      * removed; unchanged when there is no extension.
      */
     pub fn stripExtension(self) : Path {
-        let mut p : Path = new Path();
+        var p : Path = new Path();
         let t : string = __pathTrimEnd(self.repr);
         let name : string = __pathFileName(t);
         let d : i64 = __pathExtDot(name);
@@ -392,7 +392,7 @@ class Path {
      * resolved. Emits `/` separators.
      */
     pub fn normalize(self) : Path {
-        let mut p : Path = new Path();
+        var p : Path = new Path();
         p.repr = __pathNormalize(self.repr);
         return p;
     }
@@ -468,7 +468,7 @@ class Path {
         let src : FileInputStream = new FileInputStream(self.repr);
         let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
         let chunk : i8[] = new i8[CHUNK];
-        let mut n : i64 = src.readBytes(chunk, 0, CHUNK);
+        var n : i64 = src.readBytes(chunk, 0, CHUNK);
         while (n > 0) {
             acc.writeBytes(chunk, 0, n);
             n = src.readBytes(chunk, 0, CHUNK);

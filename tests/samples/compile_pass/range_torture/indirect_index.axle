@@ -5,20 +5,20 @@
 // both checks are elidable — but a wrong elision anywhere corrupts the
 // histogram. Self-verifying: the bins must sum to K.
 fn main() : i32 {
-    let mut b : i32[256] = i32[256];
-    let mut count : i32[16] = i32[16];
-    let mut i : i32 = 0;
+    var b : i32[256] = i32[256];
+    var count : i32[16] = i32[16];
+    var i : i32 = 0;
     while (i < 256) {
         b[i] = i * 1103515245 + 7; // arbitrary, wraps in i32
         i = i + 1;
     }
-    let mut z : i32 = 0;
+    var z : i32 = 0;
     while (z < 16) {
         count[z] = 0;
         z = z + 1;
     }
 
-    let mut k : i32 = 0;
+    var k : i32 = 0;
     while (k < 256000) {
         let outer : i32 = k & 255;         // [0, 255]
         let idx : i32 = b[outer] & 15;      // [0, 15]
@@ -26,8 +26,8 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    let mut total : i32 = 0;
-    let mut t : i32 = 0;
+    var total : i32 = 0;
+    var t : i32 = 0;
     while (t < 16) {
         total = total + count[t];
         t = t + 1;

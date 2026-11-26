@@ -42,7 +42,7 @@ class Crew {
 }
 
 fn take(s : Semaphore) : void {
-    let mut got : bool = false;
+    var got : bool = false;
     while (!got) {
         try {
             s.acquire();
@@ -71,7 +71,7 @@ fn crewLoop(mut c : Crew) : i32 {
 fn sortInPlace(mut a : i64[], n : i32) : void {
     for (i of 1..n) {
         let v : i64 = a[i];
-        let mut j : i32 = i - 1;
+        var j : i32 = i - 1;
         while (j >= 0 && a[j] > v) {
             a[j + 1] = a[j];
             j = j - 1;
@@ -82,8 +82,8 @@ fn sortInPlace(mut a : i64[], n : i32) : void {
 
 fn measure(kind : string) : void ! IllegalStateException {
     let c : Crew = new Crew();
-    let mut threads : Thread[11];
-    let mut tasks : Future<i32>[11];
+    var threads : Thread[11];
+    var tasks : Future<i32>[11];
     for (i of 0..WORKERS) {
         if (kind == "thread") {
             threads[i] = Thread::run(crewLoop, c);
@@ -92,13 +92,13 @@ fn measure(kind : string) : void ! IllegalStateException {
         }
     }
 
-    let mut released : i64 = 0;
-    let mut first : i64 = 0;
-    let mut median : i64 = 0;
-    let mut last : i64 = 0;
-    let mut lastDone : i64 = 0;
-    let mut back : i64 = 0;
-    let mut order : i64[] = new i64[WORKERS];
+    var released : i64 = 0;
+    var first : i64 = 0;
+    var median : i64 = 0;
+    var last : i64 = 0;
+    var lastDone : i64 = 0;
+    var back : i64 = 0;
+    var order : i64[] = new i64[WORKERS];
     for (p of 0..(WARMUP + PASSES)) {
         c.ticket.set(0);
         let s : i64 = monotonicNanos();
@@ -111,7 +111,7 @@ fn measure(kind : string) : void ! IllegalStateException {
         }
         let e : i64 = monotonicNanos();
         if (p >= WARMUP) {
-            let mut latestDone : i64 = c.done[0];
+            var latestDone : i64 = c.done[0];
             for (k of 0..WORKERS) {
                 order[k] = c.woke[k] - s;
                 if (c.done[k] > latestDone) {

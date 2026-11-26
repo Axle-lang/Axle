@@ -7,10 +7,10 @@
 // regardless of whether the guard is present. A miscompiled remainder sign or a
 // broken magic-multiply breaks the identity and trips the counter.
 fn main() : i32 {
-    let mut bad : i32 = 0;
-    let mut d : i32 = 1;
+    var bad : i32 = 0;
+    var d : i32 = 1;
     while (d < 200) {
-        let mut n : i32 = -100000;
+        var n : i32 = -100000;
         while (n < 100000) {
             let q : i32 = n / d;
             let r : i32 = n % d;

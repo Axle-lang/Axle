@@ -17,7 +17,7 @@ fn eat(own n : Node) : i32 {
 }
 
 fn moved_through_the_target(c : i32) : i32 {
-    let mut b = new Node(0);
+    var b = new Node(0);
     let a = new Node(c);
     b = a;
     if (c > 5) {
@@ -27,7 +27,7 @@ fn moved_through_the_target(c : i32) : i32 {
 }
 
 fn moved_after_a_read_of_the_displaced_value(c : i32) : i32 {
-    let mut b = new Node(1);
+    var b = new Node(1);
     let a = new Node(c);
     let before = b.n;
     b = a;

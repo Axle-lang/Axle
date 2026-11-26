@@ -27,12 +27,12 @@ fn main() : i32 {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
 
     // Enough to grow the table several times over.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5000) { m.put(i, i * 3); i = i + 1; }
     if (m.size() != 5000) { return 1; }
 
     // Every value, read back after the rehashes that moved it.
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < 5000) {
         let v : i64 = m.getOrDefault(i, -1);

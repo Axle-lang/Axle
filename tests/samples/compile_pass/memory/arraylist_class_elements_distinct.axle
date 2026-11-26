@@ -25,7 +25,7 @@ class Box {
 
 fn main() : i32 {
     let l : ArrayList<Box> = new ArrayList<Box>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5) {
         let b : Box = new Box(i * 10);
         l.add(b);
@@ -33,7 +33,7 @@ fn main() : i32 {
     }
 
     // Every stored element must read back its own distinct value.
-    let mut j : i32 = 0;
+    var j : i32 = 0;
     while (j < 5) {
         let got : Box | null = l.get(j);
         if (got != null) {

@@ -29,8 +29,8 @@ fn main() : void {
     // These are Knuth's MMIX constants — widely-used full-period LCG.
     let mul : i64 = 6364136223846793005;
     let add : i64 = 1442695040888963407;
-    let mut state : i64 = 12345;
-    let mut acc : i64 = 0;
+    var state : i64 = 12345;
+    var acc : i64 = 0;
     for (i of 0..N) {
         state = state * mul + add;
         let x : i64 = state;

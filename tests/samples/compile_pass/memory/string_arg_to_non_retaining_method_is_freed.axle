@@ -34,7 +34,7 @@ fn main() : i32 {
     let c : Counter = new Counter();
 
     // 100 strings of 7 bytes each ("1000000".."1000099").
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 100) {
         let s : string = (i + 1000000).toString();
         c.feed(s);
@@ -46,7 +46,7 @@ fn main() : i32 {
     // loop back-edge, each iteration frees the previous string, so a
     // release placed one iteration too early would corrupt this count.
     let d : Counter = new Counter();
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < 50) {
         let t : string = (j + 10).toString();
         d.feed(t);

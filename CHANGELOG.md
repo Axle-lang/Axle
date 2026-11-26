@@ -13,6 +13,30 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`var` replaces `let mut`.** A binding the body reassigns is declared `var n = 0;`, and
+  `var (a, b) = pair();` for a destructuring. `let mut` is a parse error whose hint names `var`.
+  `mut` now has one meaning: on a parameter or a receiver, the callee writes what the caller passed.
+
+  Migration: replace `let mut` with `var` (a file-scope `let mut` included). `axle fmt` prints the
+  new keyword, and the editor offers *Make it a `let`* on a `var` nothing reassigns.
+
+- **A `let` only refuses being reassigned.** `p.x = 5`, `xs[0] = 1`, `*q = v` and a `mut self` call
+  through a `let` are accepted; `p = other` stays **E0004**. A `let` never guaranteed more: an alias
+  could already write the object or the array it held.
+
+- **A parameter is never reassigned (`E0004`).** `fn f(n : i32) { n = n - 1; }` is refused, with
+  every prefix, `mut` and `own` included. A `mut` struct parameter is written field by field; a
+  whole-value store `p = P { … }` is refused.
+
+  Migration: copy the parameter into a local at the top of the body, `var n = n;`.
+
+- **`mut` on a number, a `bool`, a `char` or a `string` parameter is refused (`E0797`).** Nothing
+  the callee did reached the caller through it.
+
+  Migration: remove the `mut`.
+
 ## [0.23.0] - 2026-11-22
 
 ### Breaking

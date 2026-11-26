@@ -47,7 +47,7 @@ class Outer {
 
 fn main() : i32 {
     // The direct case: written through a method, read through another.
-    let mut b : Box = new Box();
+    var b : Box = new Box();
     b.push(7);
     b.push(9);
     b.push(11);
@@ -75,7 +75,7 @@ fn main() : i32 {
     }
 
     // One level down: the receiver of the index is itself a field.
-    let mut o : Outer = new Outer(42);
+    var o : Outer = new Outer(42);
     o.inner.push(21);
     o.inner.slots[1] = 23;
     if (o.inner.get(0) != 21) {
@@ -93,7 +93,7 @@ fn main() : i32 {
     // A local inline array, written and read directly. This is the case that
     // already worked; it is here so a regression that broke it would be told
     // apart from one that broke only the field cases.
-    let mut flat : i64[4] = [0 as i64, 0 as i64, 0 as i64, 0 as i64];
+    var flat : i64[4] = [0 as i64, 0 as i64, 0 as i64, 0 as i64];
     flat[2] = 31;
     if (flat[2] != 31) {
         return 10;
@@ -101,8 +101,8 @@ fn main() : i32 {
 
     // An array of objects, each holding an inline array: the element is
     // addressed by index, and its field by another. Two place resolutions.
-    let mut boxes : Box[] = new Box[2];
-    let mut k : i64 = 0;
+    var boxes : Box[] = new Box[2];
+    var k : i64 = 0;
     while (k < 2) {
         boxes[k] = new Box();
         boxes[k].push(50 + k);

@@ -14,13 +14,13 @@ class Item {
 
 @inline(never)
 fn item_sum(n : i64) : i64 {
-    let mut xs : Item[] = new Item[n];
-    let mut i : i64 = 0;
+    var xs : Item[] = new Item[n];
+    var i : i64 = 0;
     while (i < n) {
         xs[i] = new Item(i * 3);
         i = i + 1;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < n) {
         sum = sum + xs[i].v;
@@ -30,7 +30,7 @@ fn item_sum(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 1000) {
         let n : i64 = 2 + s % 8;
         // 3 * (0 + ... + (n - 1))

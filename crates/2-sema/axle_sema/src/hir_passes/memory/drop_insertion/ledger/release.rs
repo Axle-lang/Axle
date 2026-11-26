@@ -603,7 +603,7 @@ fn view(xs : i8[]) : i32 {
         let source = r#"
 fn dropped() : i32 {
     let a : i8[] = new i8[4];
-    let mut b : i8[] = a;
+    var b : i8[] = a;
     drop b;
     return 0;
 }
@@ -625,7 +625,7 @@ fn dropped() : i32 {
     fn test_release_an_alias_of_a_call_result_releases_it_once() {
         let source = r#"
 fn make() : i64[] {
-    let mut buf : i64[] = new i64[4];
+    var buf : i64[] = new i64[4];
     buf[0] = 9;
     return buf;
 }
@@ -656,9 +656,9 @@ fn main() : i32 {
     fn test_release_a_buffer_declared_in_a_loop_is_released_in_the_loop_body() {
         let source = r#"
 fn loopy(n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
-        let mut a : i8[] = new i8[n + 4];
+        var a : i8[] = new i8[n + 4];
         a[0] = i as i8;
         let pinned : i8[] = a;
         total = total + (a[0] as i32);
@@ -684,7 +684,7 @@ fn loopy(n : i32) : i32 {
     fn test_release_an_early_return_releases_the_buffer_on_its_own_path() {
         let source = r#"
 fn early(n : i32) : i32 {
-    let mut a : i8[] = new i8[n + 4];
+    var a : i8[] = new i8[n + 4];
     a[0] = 1 as i8;
     let pinned : i8[] = a;
     if (n > 0) {
@@ -712,7 +712,7 @@ fn early(n : i32) : i32 {
 fn brk(n : i32) : i32 {
     let i : i32 = 0;
     while (i < n) {
-        let mut a : i8[] = new i8[n + 4];
+        var a : i8[] = new i8[n + 4];
         a[0] = 1 as i8;
         let pinned : i8[] = a;
         break;

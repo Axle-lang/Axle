@@ -7,13 +7,13 @@
 use std::sys::process::argc;
 
 fn depth(d : i64, n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = d + i;
         i = i + 1;
     }
-    let mut below : i64 = 0;
+    var below : i64 = 0;
     if (d > 0) {
         below = depth(d - 1, n);
     }
@@ -24,7 +24,7 @@ fn main() : i32 {
     let n : i64 = 63 + (argc() as i64);
     // Each level adds buf[0] + buf[n - 1] = 2d + n - 1, for d in [0, 200].
     let want : i64 = 200 * 201 + 201 * (n - 1);
-    let mut rep : i64 = 0;
+    var rep : i64 = 0;
     while (rep < 30) {
         if (depth(200, n) != want) { return 1; }
         rep = rep + 1;

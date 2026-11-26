@@ -11,11 +11,11 @@ class Node {
 fn keep(own n : Node) : Node { return n; }
 
 fn leaves_the_outer_loop() : i32 {
-    let mut total : i32 = 0;
-    let mut k : i32 = 0;
+    var total : i32 = 0;
+    var k : i32 = 0;
     while (k < 3) {
         let held : Node = keep(new Node(k));
-        for (let mut i : i32 = 0; i < 2; match i { 1 => { break; } _ => { i = i + 1; } }) {
+        for (var i : i32 = 0; i < 2; match i { 1 => { break; } _ => { i = i + 1; } }) {
             let inner : Node = keep(new Node(i));
             total = total + inner.n;
         }
@@ -26,12 +26,12 @@ fn leaves_the_outer_loop() : i32 {
 }
 
 fn continues_the_outer_loop() : i32 {
-    let mut total : i32 = 0;
-    let mut k : i32 = 0;
+    var total : i32 = 0;
+    var k : i32 = 0;
     while (k < 3) {
         k = k + 1;
         let held : Node = keep(new Node(k));
-        for (let mut i : i32 = 0; i < 2; match i { 1 => { continue; } _ => { i = i + 1; } }) {
+        for (var i : i32 = 0; i < 2; match i { 1 => { continue; } _ => { i = i + 1; } }) {
             let inner : Node = keep(new Node(i));
             total = total + inner.n;
         }
@@ -41,7 +41,7 @@ fn continues_the_outer_loop() : i32 {
 }
 
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     if (leaves_the_outer_loop() != 1) { bad = bad + 1; }
     if (continues_the_outer_loop() != 3) { bad = bad + 1; }
     return bad;

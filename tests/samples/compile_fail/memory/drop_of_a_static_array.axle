@@ -4,7 +4,7 @@
 // codegen discover an aggregate where it expected an address.
 
 fn main() : i32 {
-    let mut a : i32[4] = [0, 0, 0, 0];
+    var a : i32[4] = [0, 0, 0, 0];
     drop a;
     return 0;
 }

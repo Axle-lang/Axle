@@ -329,7 +329,7 @@ fn eat(own n : Node) : i32 { return n.v; }
     #[test]
     fn test_departure_hoist_a_value_its_member_parts_from_after_the_wait_stays_on_the_descriptor() {
         let source = "async fn stored_after(c : i32, naps : i64) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(naps);
     a = new Node(2);
@@ -348,7 +348,7 @@ fn eat(own n : Node) : i32 { return n.v; }
     #[test]
     fn test_departure_hoist_a_value_its_member_parts_from_in_a_branch_stays_on_the_descriptor() {
         let source = "async fn stored_on_branch(c : i32, naps : i64) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(naps);
     if (c > 0) {

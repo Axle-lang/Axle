@@ -14,9 +14,9 @@
 fn main() : i32 {
     let xs : i32[] = [1073741824];
     let step : i32 = xs[0];
-    let mut c : i32 = 0;
-    let mut neg : i32 = 0;
-    let mut i : i32 = 0;
+    var c : i32 = 0;
+    var neg : i32 = 0;
+    var i : i32 = 0;
     while (i < 4) {
         c = c + step;
         if (c < 0) {

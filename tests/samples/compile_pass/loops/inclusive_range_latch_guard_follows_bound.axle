@@ -5,7 +5,7 @@
 // a sum, so no reduction rewrite replaces the loop under test.
 
 fn literalBound() : i32 {
-    let mut acc = 1;
+    var acc = 1;
     for (i of 0..=1000) {
         acc = acc * 3 + i;
     }
@@ -13,7 +13,7 @@ fn literalBound() : i32 {
 }
 
 fn runtimeBound(n : i32) : i32 {
-    let mut acc = 1;
+    var acc = 1;
     for (i of 0..=n) {
         acc = acc * 3 + i;
     }

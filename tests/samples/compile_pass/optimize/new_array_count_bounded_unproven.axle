@@ -22,7 +22,7 @@
 // its twin and exits 0. The difference is in what can be *proven*.
 fn main() : i32 {
     let n : i64 = "@".byteAt(0);
-    let mut a : i64[] = new i64[n + 1];
+    var a : i64[] = new i64[n + 1];
     a[0] = 10;
     a[1] = 20;
     // The reads keep the buffer live, and the sample exits 0 like the corpus

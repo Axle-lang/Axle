@@ -16,7 +16,7 @@ async fn triple(x : i32) : i32 {
 }
 
 async fn pick(flag : bool, x : i32) : i32 {
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     if (flag) {
         r = await double(x);
     } else {

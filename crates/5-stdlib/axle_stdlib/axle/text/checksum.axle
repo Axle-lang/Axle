@@ -28,7 +28,7 @@ fn crc32Update(seed : i64, data : string) : i64 {
     let CRC32_POLYNOMIAL : i64 = 0xEDB88320; // reflected form (zlib / gzip)
     let CRC32_MASK : i64 = 0xFFFFFFFF;       // emulate u32 wrapping on i64
 
-    let mut crc : i64 = (seed ^ CRC32_MASK) & CRC32_MASK; // !seed in u32
+    var crc : i64 = (seed ^ CRC32_MASK) & CRC32_MASK; // !seed in u32
     let length : i32 = data.length;
 
     for (i of 0..length) {
@@ -68,8 +68,8 @@ fn adler32Update(seed : i64, data : string) : i64 {
     let ADLER_MODULO : i64 = 65521;     // largest prime below 2^16 (RFC 1950)
     let ADLER_HALF_MASK : i64 = 0xFFFF; // splits a packed seed into a / b halves
 
-    let mut a : i64 = 0;
-    let mut b : i64 = 0;
+    var a : i64 = 0;
+    var b : i64 = 0;
     if (seed == 0) {
         a = 1;
         b = 0;

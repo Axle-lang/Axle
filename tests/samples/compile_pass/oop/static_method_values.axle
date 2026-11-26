@@ -36,6 +36,7 @@ class Scalars {
 
     /** An owned `string` the caller receives and releases. */
     pub static fn label(n : i64) : string {
+        var n = n;
         return "n=" + n.toString();
     }
 

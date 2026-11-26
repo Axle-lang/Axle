@@ -16,8 +16,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut a : Shared<Cell> = share new Cell(1);
-    let mut b = a;
+    var a : Shared<Cell> = share new Cell(1);
+    var b = a;
     let c : Shared<Cell> = share new Cell(2);
     a = c;
 

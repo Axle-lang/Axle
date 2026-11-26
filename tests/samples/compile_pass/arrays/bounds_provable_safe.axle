@@ -4,7 +4,7 @@
 // trip the bounds checker.
 
 fn main() : i32 {
-    let mut arr : i32[10] = i32[10];
+    var arr : i32[10] = i32[10];
 
     // Cas 1 — literal index in range.
     arr[0] = 1;

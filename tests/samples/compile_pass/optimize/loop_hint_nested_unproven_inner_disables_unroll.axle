@@ -10,9 +10,9 @@
 // 186, 223, 260 — whose set-bit counts are 1, 3, 4, 3, 4, 5, 7, 2: total 29.
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (mask of 0..8) {
-        let mut rest : i32 = mask * 37 + 1;
+        var rest : i32 = mask * 37 + 1;
         while (rest != 0) {
             total = total + (rest & 1);
             rest = rest >> 1;

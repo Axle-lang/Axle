@@ -14,9 +14,9 @@ class Frame {
 
 fn main() : i32 {
     let f = new Frame();
-    let mut turn : i32 = 0;
+    var turn : i32 = 0;
     while (turn < 200) {
-        let mut p : i32[] = f.pixels();
+        var p : i32[] = f.pixels();
         p[turn % 8] = turn;
         turn = turn + 1;
     }

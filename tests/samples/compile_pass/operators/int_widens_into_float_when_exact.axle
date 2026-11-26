@@ -37,11 +37,11 @@ fn main() : i32 {
     let big : f64 = wide;
     if (big != 2000000000.0) { return 102; }
 
-    let mut acc : f64 = 0.5;
+    var acc : f64 = 0.5;
     acc += n;
     if (acc != 3.5) { return 103; }
 
-    let mut s : Scale = new Scale();
+    var s : Scale = new Scale();
     s.factor = n;
     if (s.factor != 3.0) { return 104; }
 

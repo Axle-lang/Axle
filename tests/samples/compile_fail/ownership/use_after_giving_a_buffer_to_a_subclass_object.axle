@@ -28,7 +28,7 @@ class Wrapper : Base {
 }
 
 fn main() : i32 {
-    let mut mine : i8[] = new i8[32];
+    var mine : i8[] = new i8[32];
     mine[0] = 7;
     {
         let w : Wrapper = new Wrapper(mine);

@@ -4,7 +4,7 @@
 // array must abort. A ceiling stopping at the last index would read `9 > 9` and
 // elide the guard, reading one slot past the end.
 fn gather(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[base + i * 4];
     }

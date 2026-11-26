@@ -28,7 +28,7 @@ fn main() : i32 {
     let tail64 : f64 = 2.5;
 
     // 64 * 4 = 256 bytes — the stack-alloca tier (zero is byte-replicable).
-    let mut a : f32[64] = f32[64];
+    var a : f32[64] = f32[64];
     if (a[63] != zero32) { return 101; }
     a[0] = head32;
     a[63] = tail32;
@@ -36,14 +36,14 @@ fn main() : i32 {
     if (a[0] != head32) { return 103; }
 
     // 64 * 8 = 512 bytes — same tier, twice the element width.
-    let mut b : f64[64] = f64[64];
+    var b : f64[64] = f64[64];
     if (b[63] != zero64) { return 104; }
     b[63] = tail64;
     if (b[63] != tail64) { return 105; }
 
     // 8192 * 8 = 65536 bytes — past the stack threshold, so the request
     // goes to the heap zeroing tier as `count * sizeof(elem)`.
-    let mut c : f64[8192] = f64[8192];
+    var c : f64[8192] = f64[8192];
     if (c[8191] != zero64) { return 106; }
     c[8191] = tail64;
     if (c[8191] != tail64) { return 107; }

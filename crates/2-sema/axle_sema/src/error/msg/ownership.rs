@@ -263,6 +263,14 @@ impl SemanticError {
     );
 
     def_error!(
+        mut_parameter_has_nothing_to_write(parameter: &str, ty: &str) = E0797,
+        "the parameter `{parameter}` is declared `mut`, and a `{ty}` has nothing a callee \
+         can write through",
+        hint = "`mut` says the callee writes the caller's struct, object or array. Remove \
+                it: the callee reads the `{ty}`, and copies it into a `var` to change it."
+    );
+
+    def_error!(
         value_has_no_copy(field: &str, held: &str) = E0796,
         "this struct cannot be copied: its field `{field}` is a `{held}`, which has no \
          duplicate",

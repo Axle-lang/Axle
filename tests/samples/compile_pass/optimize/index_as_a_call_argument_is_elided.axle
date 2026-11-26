@@ -29,13 +29,13 @@ class Table {
     }
 
     pub fn fill(mut self) : void {
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.cap) { self.keys[i] = i; self.vals[i] = i + 1; i = i + 1; }
     }
 
     /// The shape under test: both reads are bare call arguments.
     pub fn sweepViaArgs(mut self) : void {
-        let mut r : i64 = 0;
+        var r : i64 = 0;
         while (r < self.cap) {
             self.absorb(self.keys[r], self.vals[r]);
             r = r + 1;
@@ -44,7 +44,7 @@ class Table {
 
     /// The control the engine already handled: the same reads through locals.
     pub fn sweepViaLocals(mut self) : void {
-        let mut r : i64 = 0;
+        var r : i64 = 0;
         while (r < self.cap) {
             let k : i64 = self.keys[r];
             let v : i64 = self.vals[r];

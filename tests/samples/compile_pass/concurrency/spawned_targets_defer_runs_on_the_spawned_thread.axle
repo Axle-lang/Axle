@@ -29,7 +29,7 @@ class Ledger {
 }
 
 fn worker(mut ledger : Shared<Ledger>, tag : i32) : i32 {
-    let mut s : string = "worker-" + i64ToString(tag as i64);
+    var s : string = "worker-" + i64ToString(tag as i64);
     defer {
         s = "";
         ledger.defers = ledger.defers + 1;

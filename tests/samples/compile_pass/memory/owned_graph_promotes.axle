@@ -38,8 +38,8 @@ fn step(seed : i64) : i64 {
 
 fn main() : i32 {
     let n : i64 = 1000 + (argc() as i64);
-    let mut i : i64 = 0;
-    let mut acc : i64 = 0;
+    var i : i64 = 0;
+    var acc : i64 = 0;
     while (i < n) {
         acc = acc + step(i);
         i = i + 1;

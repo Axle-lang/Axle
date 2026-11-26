@@ -265,7 +265,7 @@ class Counter {
 }
 
 fn bump(mut c : Counter, by : i32) : i32 {
-    let mut k = 0;
+    var k = 0;
     while (k < by) {
         c.n = c.n + 1;
         k = k + 1;
@@ -275,7 +275,7 @@ fn bump(mut c : Counter, by : i32) : i32 {
 
 fn total(mut c : Counter, n : i32) : i32 {
     let arr = new i32[n];
-    let mut s = 0;
+    var s = 0;
     for (i of 0..arr.length) {
         s = s + arr[i];
         s = s + bump(c, i);
@@ -316,7 +316,7 @@ fn main() : i32 {
 fn test_baseline_rotation_lowers_to_rol_not_shld() {
     const SOURCE: &str = r#"
 fn main() : i32 {
-    let mut acc : u64 = (argc() as u64) + 6;
+    var acc : u64 = (argc() as u64) + 6;
     let n : i64 = ((argc() as i64) % 8) + 1;
     for (i of 0..n) {
         acc = (acc << 7) | (acc >> 57);
@@ -351,8 +351,8 @@ fn main() : i32 {
 fn test_f32_sine_calls_the_single_precision_routine() {
     const SOURCE: &str = r#"
 fn main() : i32 {
-    let mut a : f32[] = new f32[4096];
-    let mut b : f32[] = new f32[4096];
+    var a : f32[] = new f32[4096];
+    var b : f32[] = new f32[4096];
     for (i of 0..4096) { a[i] = (i as f32) * (0.37 as f32); }
     for (i of 0..4096) { b[i] = a[i].sin(); }
     return (b[argc() as i64] as i32) & 127;
@@ -413,8 +413,8 @@ fn waves(mut b : f32[], a : f32[]) : void {{
 }}
 
 fn main() : i32 {{
-    let mut a : f32[] = new f32[4096];
-    let mut b : f32[] = new f32[4096];
+    var a : f32[] = new f32[4096];
+    var b : f32[] = new f32[4096];
     for (i of 0..4096) {{ a[i] = (i as f32) * (0.37 as f32); }}
     waves(b, a);
     return (b[argc() as i64] as i32) & 127;

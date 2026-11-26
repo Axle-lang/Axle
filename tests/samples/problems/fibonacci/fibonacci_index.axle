@@ -3,9 +3,9 @@
 // F(1)=1, F(2)=1, F(3)=2, ...
 
 fn main() : void {
-    let mut a : i64 = 1;
-    let mut b : i64 = 1;
-    let mut index : i32 = 2;
+    var a : i64 = 1;
+    var b : i64 = 1;
+    var index : i32 = 2;
     while (b < 1000000000) {
         let next : i64 = a + b;
         a = b;

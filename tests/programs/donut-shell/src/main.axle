@@ -26,9 +26,9 @@ fn main() : void {
     hideCursor();
 
     let f : Frame = new Frame();
-    let mut a : f64 = 0.0;
-    let mut b : f64 = 0.0;
-    let mut running : bool = true;
+    var a : f64 = 0.0;
+    var b : f64 = 0.0;
+    var running : bool = true;
 
     while (running) {
         f.clear();

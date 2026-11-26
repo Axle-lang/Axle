@@ -13,8 +13,8 @@
 //   (26 + 1036) % 256 = 38
 
 fn triangle_short(n : i32) : i32 {
-    let mut total : i32 = 1;
-    let mut i : i32 = 2;
+    var total : i32 = 1;
+    var i : i32 = 2;
     while (i <= n) {
         total = total + i;
         i = i + 1;
@@ -23,8 +23,8 @@ fn triangle_short(n : i32) : i32 {
 }
 
 fn triangle_long(n : i32) : i32 {
-    let mut total : i32 = 1;
-    let mut i : i32 = 2;
+    var total : i32 = 1;
+    var i : i32 = 2;
     while (i <= n) {
         total = total + i;
         i = i + 1;
@@ -33,8 +33,8 @@ fn triangle_long(n : i32) : i32 {
 }
 
 fn sum_short(n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut x : i32 = n;
+    var total : i32 = 0;
+    var x : i32 = n;
     while (x > 0) {
         total = total + triangle_short(x % 10);
         x = x / 10;
@@ -43,8 +43,8 @@ fn sum_short(n : i32) : i32 {
 }
 
 fn sum_long(n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut x : i32 = n;
+    var total : i32 = 0;
+    var x : i32 = n;
     while (x > 0) {
         total = total + triangle_long(x % 100);
         x = x / 100;

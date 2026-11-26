@@ -28,8 +28,8 @@ fn make(n : i32) : Holder {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         let h : Holder = make(i);
         let a : i32 = match h.slot { Slot::Full(n) => n.v, Slot::Empty => 100 };

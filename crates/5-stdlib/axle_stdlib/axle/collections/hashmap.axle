@@ -84,7 +84,7 @@ class HashMap<K, V> {
         }
 
         let metaLen : i64 = initialCap + metaMirror;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < metaLen) {
             self.meta[i] = ctrlEmpty;
             i = i + 1;
@@ -115,7 +115,7 @@ class HashMap<K, V> {
      *               slot after the one it just read
      */
     pub fn nextSlot(self, start : i64) : i64 {
-        let mut slot : i64 = start;
+        var slot : i64 = start;
         while (slot < self.cap) {
             let metaByte : i8 = self.meta[slot];
             if ((metaByte as i32) >= 0) {
@@ -162,7 +162,7 @@ class HashMap<K, V> {
         let ctrlEmpty : i8 = -128 as i8;
 
         let metaLen : i64 = self.cap + metaMirror;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < metaLen) {
             self.meta[i] = ctrlEmpty;
             i = i + 1;
@@ -218,7 +218,7 @@ class HashMap<K, V> {
             // not more room, and growing it on every trigger is what makes a
             // steady put/remove stream balloon without bound.
             let FAST_GROWTH_LIMIT : i64 = 65536;
-            let mut factor : i64 = 2;
+            var factor : i64 = 2;
             if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
             if (self.len * 2 <= self.cap) { factor = 1; }
             self.__rehashInto(self.cap * factor);
@@ -228,7 +228,7 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let mut pos : i64 = h1 & self.mask;
+        var pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
@@ -236,15 +236,15 @@ class HashMap<K, V> {
         // has been picked, so its value never leaves `[0, mask]`. With `-1`
         // standing for "unclaimed" the interval was `[-1, mask]`, which proves
         // neither half of a bounds obligation.
-        let mut claimed : bool = false;
-        let mut claimedSlot : i64 = 0;
+        var claimed : bool = false;
+        var claimedSlot : i64 = 0;
 
         while (true) {
             let group : i8x16 = i8x16.load(self.meta, pos);
 
             // Existing-key path: any lane matching h2 is a candidate;
             // walk them all, the real K equality settles ties.
-            let mut matchMask : i32 = group.eq(needle).movemask();
+            var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -325,7 +325,7 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let mut pos : i64 = h1 & self.mask;
+        var pos : i64 = h1 & self.mask;
 
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         while (true) {
@@ -380,7 +380,7 @@ class HashMap<K, V> {
         }
 
         let metaLen : i64 = newCap + metaMirror;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < metaLen) {
             self.meta[i] = ctrlEmpty;
             i = i + 1;
@@ -418,15 +418,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let mut pos : i64 = h1 & self.mask;
+        var pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let mut probed : i64 = 0;
+        var probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let mut matchMask : i32 = group.eq(needle).movemask();
+            var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -461,15 +461,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let mut pos : i64 = h1 & self.mask;
+        var pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let mut probed : i64 = 0;
+        var probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let mut matchMask : i32 = group.eq(needle).movemask();
+            var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -524,15 +524,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let mut pos : i64 = h1 & self.mask;
+        var pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let mut probed : i64 = 0;
+        var probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let mut matchMask : i32 = group.eq(needle).movemask();
+            var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -575,15 +575,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let mut pos : i64 = h1 & self.mask;
+        var pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let mut probed : i64 = 0;
+        var probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let mut matchMask : i32 = group.eq(needle).movemask();
+            var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -703,20 +703,20 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let mut pos : i64 = h1 & self.mask;
+        var pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let mut probed : i64 = 0;
+        var probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let mut matchMask : i32 = group.eq(needle).movemask();
+            var matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
                 if (self.keys[slot] == key) {
-                    let mut retired : i8 = ctrlEmpty;
+                    var retired : i8 = ctrlEmpty;
                     if (self.__probeRunsThrough(slot)) {
                         retired = ctrlTombstone;
                         self.tombstones = self.tombstones + 1;

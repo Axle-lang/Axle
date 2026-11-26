@@ -4,7 +4,7 @@
 // is computed independently. Runtime values must still be correct.
 fn main() : i32 {
     let n : i32 = 7;
-    let mut result : i32 = 0;
+    var result : i32 = 0;
     if (n > 0) {
         result = n * 11 + 5;
     } else {

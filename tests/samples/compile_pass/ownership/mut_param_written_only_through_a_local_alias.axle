@@ -10,12 +10,12 @@ class Counter {
 }
 
 fn set(mut c : Counter) : void {
-    let mut alias = c;
+    var alias = c;
     alias.n = 7;
 }
 
 fn main() : i32 {
-    let mut counter = new Counter(0);
+    var counter = new Counter(0);
     set(counter);
     return counter.n;
 }

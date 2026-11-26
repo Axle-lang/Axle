@@ -15,7 +15,7 @@ struct Pair {
 }
 
 fn lowOf(addr : i64, i : i32) : u32 {
-    let mut out : u32 = 0;
+    var out : u32 = 0;
     unsafe {
         let p : ptr<Pair> = addr as ptr<Pair>;
         out = p[i].lo;
@@ -24,7 +24,7 @@ fn lowOf(addr : i64, i : i32) : u32 {
 }
 
 fn highOf(addr : i64, i : i32) : u32 {
-    let mut out : u32 = 0;
+    var out : u32 = 0;
     unsafe {
         let p : ptr<Pair> = addr as ptr<Pair>;
         out = p[i].hi;
@@ -33,7 +33,7 @@ fn highOf(addr : i64, i : i32) : u32 {
 }
 
 fn main() : i32 {
-    let mut buf : i8[] = new i8[32];
+    var buf : i8[] = new i8[32];
     for (i of 0..32) { buf[i] = 0 as i8; }
     let base : i64 = bufferAddr(buf);
 

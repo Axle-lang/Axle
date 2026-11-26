@@ -23,7 +23,7 @@ class Node {
 // Allocates `n` shared nodes, folding each one's value into the shared atomic
 // and dropping the block at the end of the turn.
 fn worker(ai : AtomicI64, base : i64, n : i64) : void {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let node : Shared<Node> = share new Node(base + i);
         ai.addAndGet(node.v);

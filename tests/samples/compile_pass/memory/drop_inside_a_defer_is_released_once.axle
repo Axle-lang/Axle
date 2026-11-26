@@ -3,7 +3,7 @@
 // A `drop` written in a `defer` runs at every exit of its frame, so the scope
 // exit leaves the buffer to it and the buffer is released exactly once.
 fn go(early : bool) : i32 {
-    let mut a : i32[] = new i32[20000];
+    var a : i32[] = new i32[20000];
     a[0] = 1;
     defer { drop a; }
     if (early) {

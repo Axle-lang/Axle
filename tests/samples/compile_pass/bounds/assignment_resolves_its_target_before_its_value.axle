@@ -29,9 +29,9 @@ fn bump(mut cell : i32[]) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[4];
-    let mut cell : i32[] = new i32[1];
-    let mut code : i32 = 0;
+    var a : i32[] = new i32[4];
+    var cell : i32[] = new i32[1];
+    var code : i32 = 0;
 
     // ── A plain store ───────────────────────────────────────────────
     a[0] = 0;

@@ -17,7 +17,7 @@
 use std::collections::ArrayList;
 
 fn total(xs : ArrayList<i32>) : i32 {
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (x of xs) {
         t = t + x;
     }
@@ -44,21 +44,21 @@ fn main() : i32 {
     if (total(xs) != 190) { return 3; }
     if (firstEven(xs) != 0) { return 4; }
 
-    let mut upTo : i32 = 0;
+    var upTo : i32 = 0;
     for (x of xs) {
         if (x == 5) { break; }
         upTo = upTo + x;
     }
     if (upTo != 10) { return 5; }
 
-    let mut evens : i32 = 0;
+    var evens : i32 = 0;
     for (x of xs) {
         if (x % 2 == 1) { continue; }
         evens = evens + 1;
     }
     if (evens != 10) { return 6; }
 
-    let mut pairs : i32 = 0;
+    var pairs : i32 = 0;
     for (a of xs) {
         for (b of xs) {
             pairs = pairs + 1 + (a - a) + (b - b);

@@ -4,7 +4,7 @@
 // than reaching codegen as a malformed range loop.
 fn main() : i32 {
     let range = 0..5;
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of range) {
         total = total + i;
     }

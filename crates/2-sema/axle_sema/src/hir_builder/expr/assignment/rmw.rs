@@ -478,7 +478,7 @@ mod source_fixtures {
         // value does not fit the slot is refused rather than rebuilt into a compound
         // that would hide the mismatch.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] + 2.5; \
                       }";
@@ -494,7 +494,7 @@ mod source_fixtures {
         // `a[i] = a[i] + 1` spells one place twice over pure reads, so the fold
         // leaves a single compound and no plain assignment.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] + 1; \
                       }";
@@ -507,7 +507,7 @@ mod source_fixtures {
         // The compound keeps only the right operand of the binary; a fold that kept
         // the whole `a[i] + 1` would re-read the element it was meant to drop.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] + 1; \
                       }";
@@ -520,7 +520,7 @@ mod source_fixtures {
         // drop one of the two observable calls.
         let source = "fn f() : i32 { return 1; } \
                       fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           a[f()] = a[f()] + 1; \
                       }";
         assert_eq!(count_in_main(source, is_assign), 1);
@@ -532,7 +532,7 @@ mod source_fixtures {
         // `a[i] = a[j] + 1` reads a different element than it writes, so it is not
         // the read-modify-write idiom.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           let j : i32 = 2; \
                           a[i] = a[j] + 1; \
@@ -546,7 +546,7 @@ mod source_fixtures {
         // Division is excluded from the fold: its compound form would hardcode the
         // signed witness and the divisor guard.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] / 2; \
                       }";
@@ -559,7 +559,7 @@ mod source_fixtures {
         // `a[i] = 1 + a[i]` re-reads the place after another operand; folding it
         // would move the load ahead of that operand.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = 1 + a[i]; \
                       }";
@@ -571,7 +571,7 @@ mod source_fixtures {
     fn test_rmw_local_binding_stays_a_plain_assign() {
         // A bare binding is its own slot and recomputes no address, so `x = x + 1`
         // keeps the `Assign` shape the binding-oriented passes read.
-        let source = "fn main() : void { let mut x : i32 = 1; x = x + 1; }";
+        let source = "fn main() : void { var x : i32 = 1; x = x + 1; }";
         assert_eq!(count_in_main(source, is_assign), 1);
         assert_eq!(count_in_main(source, is_compound), 0);
     }
@@ -581,7 +581,7 @@ mod source_fixtures {
         // `a[i] = a[i] & 3` has the same single-evaluation shape as the arithmetic
         // family and must fold into the bitwise compound with the same operator.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] & 3; \
                       }";

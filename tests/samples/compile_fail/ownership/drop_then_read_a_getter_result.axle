@@ -20,10 +20,10 @@ class Holder {
 fn pick(h : Holder) : Node { return h.n; }
 
 fn main() : i32 {
-    let mut a : Node = new Node(1);
+    var a : Node = new Node(1);
     let seen = a.me();
     drop a;
-    let mut h : Holder = new Holder(new Node(2));
+    var h : Holder = new Holder(new Node(2));
     let field = h.get();
     let again = pick(h);
     drop h;

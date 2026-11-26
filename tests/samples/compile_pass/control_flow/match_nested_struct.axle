@@ -19,7 +19,7 @@ class Outer {
 }
 
 fn main() : i32 {
-    let mut inner : Inner = new Inner();
+    var inner : Inner = new Inner();
     inner.value = 42;
     let outer : Outer = new Outer(inner);
     return match outer {

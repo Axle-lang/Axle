@@ -92,7 +92,7 @@ fn test_enumerated_calls_function_used_as_a_value_is_refused() {
     let (hir, calls) = oracle(
         "fn scale(n : i64) : i64 { return n * 2; }\n\
          fn main() : i32 {\n\
-         let mut f : (i64) => i64 = scale;\n\
+         var f : (i64) => i64 = scale;\n\
          return f(3) as i32;\n\
          }",
     );

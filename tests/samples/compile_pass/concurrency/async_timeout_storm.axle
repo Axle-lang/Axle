@@ -45,11 +45,11 @@ async fn nested(base : i32) : i32 {
 
 fn main() : i32 {
     // 40 fast machines — every one must resolve within a generous deadline.
-    let mut fasts : Future<i32>[40];
+    var fasts : Future<i32>[40];
     for (i of 0..40) {
         fasts[i] = fast(i);
     }
-    let mut fastSum : i32 = 0;
+    var fastSum : i32 = 0;
     for (i of 0..40) {
         try {
             let r : i32 = fasts[i].timeout(5000);
@@ -60,11 +60,11 @@ fn main() : i32 {
     }
 
     // 25 slow machines — every one must miss its deadline and throw.
-    let mut slows : Future<i32>[25];
+    var slows : Future<i32>[25];
     for (i of 0..25) {
         slows[i] = slow(i);
     }
-    let mut fellBack : i32 = 0;
+    var fellBack : i32 = 0;
     for (i of 0..25) {
         try {
             let r : i32 = slows[i].timeout(20);
@@ -76,11 +76,11 @@ fn main() : i32 {
     if (fellBack != 25) { return 2; }
 
     // 10 chained-timer machines resolve well inside the deadline.
-    let mut chains : Future<i32>[10];
+    var chains : Future<i32>[10];
     for (i of 0..10) {
         chains[i] = chained(i);
     }
-    let mut chainSum : i32 = 0;
+    var chainSum : i32 = 0;
     for (i of 0..10) {
         try {
             let r : i32 = chains[i].timeout(5000);

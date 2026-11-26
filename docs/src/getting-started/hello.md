@@ -78,7 +78,7 @@ fn main() : i32 {
         squares.add(i * i);                  // 0, 1, 4, 9, ..., 81
     }
 
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (s of squares) {
         sum = sum + s;
     }

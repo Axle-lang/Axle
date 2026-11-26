@@ -1,5 +1,6 @@
 // EXPECTED_EXIT: 0
-// A `Shared<T>` parameter stored into on some paths only: a branch the call
+// A `Shared<T>` parameter, copied into a `var`, stored into on some paths
+// only: a branch the call
 // skips, a loop that runs several times. Whichever path ran, the callee
 // releases what it stored and leaves the caller's value alone — the caller's
 // node is read after every call and released once, by the caller.
@@ -27,6 +28,7 @@ class Node {
 }
 
 fn maybeReplace(s : Shared<Node>, log : Shared<Log>, replace : bool) : i32 {
+    var s = s;
     if (replace) {
         s = share new Node(9, log);
     }
@@ -34,7 +36,8 @@ fn maybeReplace(s : Shared<Node>, log : Shared<Log>, replace : bool) : i32 {
 }
 
 fn replaceInLoop(s : Shared<Node>, log : Shared<Log>, times : i32) : i32 {
-    let mut i : i32 = 0;
+    var s = s;
+    var i : i32 = 0;
     while (i < times) {
         s = share new Node(10 + i, log);
         i = i + 1;

@@ -17,7 +17,7 @@ use std::text::parseI32;
 fn interior_nul_buffer() : ptr {
     unsafe {
         let buf : ptr = libc_malloc(8);
-        let mut word : ptr<i32> = buf as ptr<i32>;
+        var word : ptr<i32> = buf as ptr<i32>;
         *word = 0x00420041;
         return buf;
     }
@@ -26,7 +26,7 @@ fn interior_nul_buffer() : ptr {
 fn main() : i32 {
     let buf : ptr = interior_nul_buffer();
 
-    let mut caught_at_the_call : bool = false;
+    var caught_at_the_call : bool = false;
     try {
         let s : string = stringFromBytes(buf, 3);
         // No raise: the declared contract did not hold, so the poll is missing.
@@ -46,7 +46,7 @@ fn main() : i32 {
     // The repro's next poll: a stale slot would fire here and be caught by the
     // broad clause below, so returning 4 means the exception was attributed to
     // the wrong site.
-    let mut n : i32 = 0;
+    var n : i32 = 0;
     try {
         n = parseI32("42");
     } catch e : Exception {

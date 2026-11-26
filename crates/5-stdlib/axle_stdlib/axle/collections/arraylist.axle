@@ -40,8 +40,8 @@ enum Sort {
  * budget, past which a range falls to heapsort.
  */
 fn __floorLog2(n : i64) : i64 {
-    let mut r : i64 = 0;
-    let mut v : i64 = n;
+    var r : i64 = 0;
+    var v : i64 = n;
     while (v > 1) {
         v = v / 2;
         r = r + 1;
@@ -339,7 +339,7 @@ class ArrayList<T> {
         unsafe {
             self.data = new unzeroed T[self.cap];
         }
-        let mut w : i64 = 0;
+        var w : i64 = 0;
         for (rd of 0..self.len) {
             if (rd != index) {
                 self.data[w] = oldData[rd];
@@ -479,8 +479,8 @@ class ArrayList<T> {
 
     /** Reverse the elements in `[lo, hi]` in place. */
     fn __reverseRange(mut self, lo : i64, hi : i64) : void {
-        let mut l : i64 = lo;
-        let mut h : i64 = hi;
+        var l : i64 = lo;
+        var h : i64 = hi;
         while (l < h) {
             self.__swap(l, h);
             l = l + 1;
@@ -491,9 +491,9 @@ class ArrayList<T> {
     /** Introsort driver over `[lo, hi]`. Recurses the smaller partition and
      *  loops the larger, bounding the stack to `O(log n)`. */
     fn __introsort(mut self, lo : i64, hi : i64, depth : i64) : void {
-        let mut l : i64 = lo;
-        let mut h : i64 = hi;
-        let mut d : i64 = depth;
+        var l : i64 = lo;
+        var h : i64 = hi;
+        var d : i64 = depth;
         while (h - l > 16) {
             if (d == 0) {
                 self.__heapSort(l, h);
@@ -527,8 +527,8 @@ class ArrayList<T> {
             self.__swap(hi, mid);
         }
         let pivot : T = self.data[mid];
-        let mut i : i64 = lo - 1;
-        let mut j : i64 = hi + 1;
+        var i : i64 = lo - 1;
+        var j : i64 = hi + 1;
         while (true) {
             i = i + 1;
             while (compare(self.data[i], pivot) < 0) {
@@ -547,10 +547,10 @@ class ArrayList<T> {
      *  reading `data[j]` (an Index load) into the slot above, so an owned
      *  `string` element moves rather than being reclaimed. */
     fn __insertionSort(mut self, lo : i64, hi : i64) : void {
-        let mut i : i64 = lo + 1;
+        var i : i64 = lo + 1;
         while (i <= hi) {
             let key : T = self.data[i];
-            let mut j : i64 = i - 1;
+            var j : i64 = i - 1;
             while (j >= lo && compare(self.data[j], key) > 0) {
                 self.data[j + 1] = self.data[j];
                 j = j - 1;
@@ -564,12 +564,12 @@ class ArrayList<T> {
      *  the `O(n log n)` worst case. */
     fn __heapSort(mut self, lo : i64, hi : i64) : void {
         let n : i64 = hi - lo + 1;
-        let mut start : i64 = n / 2 - 1;
+        var start : i64 = n / 2 - 1;
         while (start >= 0) {
             self.__siftDown(lo, n, start);
             start = start - 1;
         }
-        let mut end : i64 = n - 1;
+        var end : i64 = n - 1;
         while (end > 0) {
             self.__swap(lo, lo + end);
             self.__siftDown(lo, end, 0);
@@ -580,9 +580,9 @@ class ArrayList<T> {
     /** Sift the element at heap index `root` down through the `count`-element
      *  max-heap based at slot `lo`. */
     fn __siftDown(mut self, lo : i64, count : i64, root : i64) : void {
-        let mut r : i64 = root;
+        var r : i64 = root;
         while (true) {
-            let mut child : i64 = 2 * r + 1;
+            var child : i64 = 2 * r + 1;
             if (child >= count) { return; }
             if (child + 1 < count && compare(
                 self.data[lo + child],
@@ -625,8 +625,8 @@ class ArrayList<T> {
         // non-zero but constant — e.g. `sortKey`'s sign flip sets bit 63 on
         // every non-negative value, so byte 7 is a constant `0x80`. This
         // read-only keying loop auto-vectorises to a SIMD OR/AND reduction.
-        let mut orAll : i64 = 0;
-        let mut andAll : i64 = -1;
+        var orAll : i64 = 0;
+        var andAll : i64 = -1;
         unsafe {
             for (i of 0..n) {
                 let k : i64 = sortKey(getUnchecked(self.data, i)) ^ keyMask;
@@ -652,11 +652,11 @@ class ArrayList<T> {
         // then whichever buffer the previous pass scattered into. Each pass
         // scatters source → destination and swaps them (ping-pong), so no
         // per-pass copy-back is needed — at most one final copy at the end.
-        let mut fromData : bool = true;
+        var fromData : bool = true;
         for (byteIdx of 0..8) {
             let varying : i64 = (diff >> (byteIdx * 8)) & 255;
             if (varying != 0) {
-                let mut count : i64[256] = i64[256];
+                var count : i64[256] = i64[256];
                 let shift : i64 = byteIdx * 8;
 
                 // Histogram this byte. `count[b]` (with `b < 256`) is
@@ -681,7 +681,7 @@ class ArrayList<T> {
                 }
 
                 // Prefix-sum the histogram into starting offsets, in place.
-                let mut offset : i64 = 0;
+                var offset : i64 = 0;
                 for (d of 0..256) {
                     let c : i64 = count[d];
                     count[d] = offset;

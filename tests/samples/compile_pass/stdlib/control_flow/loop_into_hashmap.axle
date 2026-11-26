@@ -8,7 +8,7 @@ fn main() : i32 ! NoSuchElementException {
         m.put(k, k * k);
     }
     if (m.size() != 40) { return 1; }
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 40) {
         if (m.get(i) != i * i) { return 2; }
         i = i + 1;

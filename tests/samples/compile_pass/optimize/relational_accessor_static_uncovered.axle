@@ -34,8 +34,8 @@ class MiniVec {
 }
 
 fn sum_first(h : MiniVec, n : i32) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    var total : i64 = 0;
+    var i : i32 = 0;
     while (i < n) {
         total = total + (h.get(i) ?? 0);
         i = i + 1;

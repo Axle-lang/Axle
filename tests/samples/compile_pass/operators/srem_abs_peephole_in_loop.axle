@@ -3,11 +3,11 @@
 // `complexe_axle.axle`'s matmul section. Verifies the peephole fires
 // inside loop bodies and produces correct values.
 fn main() : i32 {
-    let mut state : i32 = 12345;
-    let mut bucket_count : i32 = 0;
+    var state : i32 = 12345;
+    var bucket_count : i32 = 0;
     for (i of 0..1000) {
         state = state * 1664525 + 1013904223;
-        let mut r : i32 = state % 7;  // can be -6..6
+        var r : i32 = state % 7;  // can be -6..6
         if (r < 0) { r = -r; } // → 0..6
         if (r >= 0 && r < 7) {
             bucket_count = bucket_count + 1;

@@ -310,9 +310,9 @@ mod ctor_arg_tests {
     }
 }
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 7;
-    let mut h = new Holder(a, 3);
+    var h = new Holder(a, 3);
     return h.data[0] as i32 - 7;
 }
 ";
@@ -431,9 +431,9 @@ fn main() : i32 {
     }
 }
 fn main() : i32 {
-    let mut a : i64[] = new i64[2];
-    let mut b : i64[] = new i64[2];
-    let mut h = new Holder(a, 1);
+    var a : i64[] = new i64[2];
+    var b : i64[] = new i64[2];
+    var h = new Holder(a, 1);
     h = new Holder(b, 1);
     return h.data[0] as i32;
 }
@@ -504,7 +504,7 @@ fn probe(own xs : i64[]) : i64 {
     fn test_collect_moved_out_a_statement_call_move_is_rebindable() {
         let source = format!(
             "{OWN_SINK}fn caller() : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 5;
     sink(a);
     a = new i64[4];
@@ -521,7 +521,7 @@ fn probe(own xs : i64[]) : i64 {
     fn test_collect_moved_out_a_call_in_a_condition_is_not_rebindable() {
         let source = format!(
             "{OWN_SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 5;
     if (n > 0 && probe(a) > 0) {{
         return 1;
@@ -544,7 +544,7 @@ fn probe(own xs : i64[]) : i64 {
     constructor() {{}}
 }}
 fn park(mut s : Keeper) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 6;
     sink(a);
     a = new i64[4];
@@ -580,7 +580,7 @@ fn park(mut s : Keeper) : i64 {{
 ";
         let parked = format!(
             "{keeper}fn park(mut s : Keeper, n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 6;
     if (n > 0) {{ s.data = a; }}
     return 0;
@@ -590,7 +590,7 @@ fn park(mut s : Keeper) : i64 {{
         assert_eq!(flagged_names_in(&parked, "park"), vec!["a".to_string()]);
         let deferred = format!(
             "{OWN_SINK}fn park(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 6;
     defer {{ sink(a); }}
     return 0;
@@ -609,7 +609,7 @@ fn park(mut s : Keeper) : i64 {{
     return xs[0];
 }
 fn caller() : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 5;
     return sink(a);
 }
@@ -628,7 +628,7 @@ fn caller() : i64 {
     return xs[0];
 }
 fn caller() : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 5;
     return peek(a);
 }
@@ -647,8 +647,8 @@ fn caller() : i64 {
     return xs[0] + ys[0];
 }
 fn caller() : i64 {
-    let mut a : i64[] = new i64[4];
-    let mut b : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
+    var b : i64[] = new i64[4];
     a[0] = 1;
     b[0] = 2;
     return pick(a, b);
@@ -665,7 +665,7 @@ fn caller() : i64 {
     fn test_collect_moved_out_leaves_a_returned_local_alone() {
         let names = moved_out_names(
             "fn make(n : i64) : i64[] {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 3;
     return a;
 }
@@ -685,7 +685,7 @@ fn caller() : i64 {
     constructor() {}
 }
 fn park(mut s : Keeper) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 6;
     s.data = a;
     return 0;
@@ -702,7 +702,7 @@ fn park(mut s : Keeper) : i64 {
     fn test_collect_moved_out_leaves_a_declaration_alias_alone() {
         let names = moved_out_names(
             "fn alias() : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 7;
     let b : i64[] = a;
     return b[0];
@@ -726,7 +726,7 @@ fn park(mut s : Keeper) : i64 {
     }
 }
 fn readPeeker() : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 9;
     let r : Peeker = new Peeker(a);
     return r.n;

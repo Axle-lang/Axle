@@ -55,7 +55,7 @@ fn acceptRound() : i32 ! IOException {
     let a : Future<i32> = spawn acceptor(srv);
     let c : Future<i32> = spawn closeServer(srv);
     await c;
-    let mut got : i32 = 3;
+    var got : i32 = 3;
     try {
         got = a.timeout(5000);
     } catch t : TimeoutException {
@@ -73,7 +73,7 @@ fn readRound() : i32 ! IOException {
     let r : Future<i32> = spawn reader(client);
     let c : Future<i32> = spawn closeSocket(client);
     await c;
-    let mut got : i32 = 5;
+    var got : i32 = 5;
     try {
         got = r.timeout(5000);
     } catch t : TimeoutException {

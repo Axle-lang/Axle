@@ -27,9 +27,9 @@ fn mix(v : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut bad : i64 = 0;
-    let mut sink : i64 = 0;
-    let mut i : i64 = 0;
+    var bad : i64 = 0;
+    var sink : i64 = 0;
+    var i : i64 = 0;
     while (i < 100) {
         if (pos(i * 2) != i) {
             bad = bad + 1;

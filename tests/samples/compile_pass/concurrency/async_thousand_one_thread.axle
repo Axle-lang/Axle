@@ -18,12 +18,12 @@ async fn tick(i : i32) : i32 {
 fn main() : i32 {
     let started : i64 = now();
 
-    let mut futures : Future<i32>[1000];
+    var futures : Future<i32>[1000];
     for (i of 0..1000) {
         futures[i] = tick(i);
     }
 
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (j of 0..1000) {
         sum = sum + (await futures[j]);
     }

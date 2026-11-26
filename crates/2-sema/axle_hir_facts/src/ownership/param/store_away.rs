@@ -682,7 +682,7 @@ fn keep(mut bx : Box, xs : i64[]) : void {
     }
 }
 fn main() : void {
-    let mut buf : i64[] = new i64[2];
+    var buf : i64[] = new i64[2];
     let h = new Holder(buf);
 }
 ";
@@ -727,7 +727,7 @@ fn main() : void {
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[]) : void {
-    let mut t : i64[] = xs;
+    var t : i64[] = xs;
     bx.data = t;
 }
 ";
@@ -748,8 +748,8 @@ fn keep(mut bx : Box, xs : i64[]) : void {
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[]) : void {
-    let mut a : i64[] = xs;
-    let mut b : i64[] = a;
+    var a : i64[] = xs;
+    var b : i64[] = a;
     bx.data = b;
 }
 ";
@@ -853,7 +853,7 @@ fn make(xs : i64[]) : Holder {
     return new Holder(xs, 3);
 }
 fn main() : void {
-    let mut a : i64[] = new i64[2];
+    var a : i64[] = new i64[2];
     let h = make(a);
 }
 ";
@@ -1096,8 +1096,8 @@ fn mid(mut s : Sink, xs : i64[]) {
     s.take(xs);
 }
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
-    let mut b : Box = new Box();
+    var a : i64[] = new i64[4];
+    var b : Box = new Box();
     mid(b, a);
     return 0;
 }
@@ -1251,7 +1251,7 @@ fn peek(line : string) : i64 {
     constructor() { self.data = new i64[1]; }
 }
 fn keep(xs : i64[]) : void {
-    let mut bx : Box = new Box();
+    var bx : Box = new Box();
     bx.data = xs;
 }
 ";
@@ -1269,7 +1269,7 @@ fn keep(xs : i64[]) : void {
     #[test]
     fn test_build_a_named_callee_that_only_reads_retains_nothing() {
         let program = analyze_code(
-            "fn peek(xs : i64[]) : i64 {\n    return xs[0];\n}\nfn mid(xs : i64[]) : i64 {\n    return peek(xs);\n}\nfn main() : i32 {\n    let mut a : i64[] = new i64[4];\n    return mid(a) as i32;\n}\n",
+            "fn peek(xs : i64[]) : i64 {\n    return xs[0];\n}\nfn mid(xs : i64[]) : i64 {\n    return peek(xs);\n}\nfn main() : i32 {\n    var a : i64[] = new i64[4];\n    return mid(a) as i32;\n}\n",
         )
         .expect("the guard program analyses");
         assert_eq!(stored_params(&program, "mid"), vec![false]);

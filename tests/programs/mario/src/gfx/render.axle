@@ -35,9 +35,9 @@ fn render(world : Game) : void {
     sb.appendI32(world.lives);
     sb.append("\n");
 
-    let mut sy : i32 = 0;
+    var sy : i32 = 0;
     while (sy < vh) {
-        let mut sx : i32 = 0;
+        var sx : i32 = 0;
         while (sx < vw) {
             let wx : i32 = cam + sx;
             let wy : i32 = sy;

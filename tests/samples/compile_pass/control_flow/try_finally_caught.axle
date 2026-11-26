@@ -4,7 +4,7 @@
 exception Boom {}
 
 fn main() : i32 {
-    let mut x : i32 = 0;
+    var x : i32 = 0;
     try {
         throw Boom("Boom");
     } catch e : Boom {

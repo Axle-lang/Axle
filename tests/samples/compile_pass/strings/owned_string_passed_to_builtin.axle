@@ -18,7 +18,7 @@ use std::text::i64ToString;
 
 fn main() : i32 {
     let sb : StringBuilder = new StringBuilder();
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..100) {
         sb.clear();
         sb.append("row-");

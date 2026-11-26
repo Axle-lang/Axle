@@ -101,7 +101,7 @@ fn non_generic_class_with_args_rejected() {
     // with type args must surface the "not generic" diagnostic.
     let src = r#"
         fn main() : void {
-            let mut c : Console<i32> = new Console<i32>();
+            var c : Console<i32> = new Console<i32>();
         }
     "#;
     let errs = analyze(src).expect_err("Console<i32> must be rejected");

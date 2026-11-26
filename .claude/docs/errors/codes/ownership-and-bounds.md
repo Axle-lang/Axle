@@ -105,6 +105,21 @@ copy and the caller's value would stay as it was, with nothing said.
 **Fix:** take the struct by value and return the new one, or move the write
 into a function called on the caller's own value.
 
+## A `mut` parameter with nothing to write through (E0797)
+
+| Code | Meaning | Emitted by | Held by sample |
+|---|---|---|---|
+| E0797 | `mut` on a parameter of a number, a `bool`, a `char` or a `string` | `hir_builder/function/lower_param.rs`, `error/msg/ownership.rs` (`mut_parameter_has_nothing_to_write`) | `compile_fail/ownership/mut_parameter_of_a_number.axle`, `compile_fail/ownership/mut_parameter_of_a_string.axle` |
+
+`mut` says the callee writes what the caller passed. A scalar is passed by
+value and a `string` is an immutable value, so no write of the callee's reaches
+the caller, and a parameter is never re-bound either (E0004): the marker would
+promise a write that cannot happen. Raised where the parameter is lowered, once
+its type is resolved.
+
+**Fix:** remove `mut`. A body that needs a changing copy declares
+`var n = n;`.
+
 ## A struct copied or handed over in writing (E0794-E0796)
 
 | Code | Meaning | Emitted by | Held by sample |

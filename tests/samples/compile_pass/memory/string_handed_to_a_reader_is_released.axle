@@ -17,16 +17,16 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 500) {
         m.put(i.toString(), i);
         i = i + 1;
     }
 
-    let mut total : i64 = 0;
-    let mut outer : i64 = 0;
+    var total : i64 = 0;
+    var outer : i64 = 0;
     while (outer < 2000) {
-        let mut j : i64 = 0;
+        var j : i64 = 0;
         while (j < 500) {
             let k : string = j.toString();
             total = total + m.getOrDefault(k, -1);

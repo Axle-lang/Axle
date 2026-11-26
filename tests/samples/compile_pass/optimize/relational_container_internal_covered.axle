@@ -11,15 +11,15 @@ use std::collections::ArrayList;
 
 fn main() : i32 {
     let v : ArrayList<i64> = new ArrayList<i64>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     // Past the 8-slot initial capacity, so `__growTo`'s copy loop runs several
     // times and every element survives the reallocation.
     while (i < 200) {
         v.add(i as i64);
         i = i + 1;
     }
-    let mut total : i64 = 0;
-    let mut j : i32 = 0;
+    var total : i64 = 0;
+    var j : i32 = 0;
     while (j < v.size()) {
         total = total + (v.get(j) ?? 0);
         j = j + 1;

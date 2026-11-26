@@ -12,7 +12,7 @@ fn divisible_by_all(n : i64) : bool {
 
 fn main() : void {
     // Must be a multiple of 20; step accordingly.
-    let mut n : i64 = 20;
+    var n : i64 = 20;
     while (!divisible_by_all(n)) {
         n = n + 20;
     }

@@ -51,7 +51,7 @@ fn test_departing_straight_return_releases_nothing() {
     let source = format!(
         "{LEAF}
 fn make(x : i32) : Leaf {{
-    let mut t = new Leaf(x);
+    var t = new Leaf(x);
     t.v = t.v + 1;
     return t;
 }}

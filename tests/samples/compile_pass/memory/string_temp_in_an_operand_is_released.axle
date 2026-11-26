@@ -15,10 +15,10 @@
 // right pointer. 2000 × sum over j of len("0".."499") — 500 values, of which 10
 // are 1 byte, 90 are 2 and 400 are 3 → 1390 bytes per pass.
 fn main() : i32 {
-    let mut acc : i64 = 0;
-    let mut outer : i64 = 0;
+    var acc : i64 = 0;
+    var outer : i64 = 0;
     while (outer < 2000) {
-        let mut j : i64 = 0;
+        var j : i64 = 0;
         while (j < 500) {
             acc = acc + j.toString().length;
             j = j + 1;

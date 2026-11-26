@@ -13,7 +13,7 @@ class Plane {
 }
 
 fn main() : i32 {
-    let mut f : Fish = new Fish();
+    var f : Fish = new Fish();
     f.fins = 2;
     let p : Plane = f as Plane;
     return p.wings;

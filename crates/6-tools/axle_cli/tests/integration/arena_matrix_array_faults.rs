@@ -43,7 +43,7 @@ fn test_arena_array_negative_runtime_count_aborts_with_the_count_message() {
     const SOURCE: &str = r#"
 @inline(never)
 fn refused(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     buf[0] = 1;
     return buf[0];
 }
@@ -65,7 +65,7 @@ fn test_arena_array_negative_byte_count_aborts_with_the_count_message() {
     const SOURCE: &str = r#"
 @inline(never)
 fn refused_bytes(n : i64) : i64 {
-    let mut buf : u8[] = new u8[n];
+    var buf : u8[] = new u8[n];
     buf[0] = 1;
     return buf[0] as i64;
 }
@@ -102,14 +102,14 @@ fn check(v : i64) : i64 ! Boom {
 
 @inline(never)
 fn tolerant_total(n : i64, rounds : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut j : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var j : i64 = 0;
     while (j < n) {
         buf[j] = j + 1;
         j = j + 1;
     }
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
         try {
             let c : i64 = check(r);
@@ -147,8 +147,8 @@ exception Boom : RuntimeException {
 
 @inline(never)
 fn risky_scratch(n : i64, fail : i64) : i64 ! Boom {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = i;
         i = i + 1;
@@ -158,8 +158,8 @@ fn risky_scratch(n : i64, fail : i64) : i64 ! Boom {
 }
 
 fn main() : i32 {
-    let mut acc : i64 = 0;
-    let mut r : i64 = 0;
+    var acc : i64 = 0;
+    var r : i64 = 0;
     while (r < 6) {
         try {
             acc = acc + risky_scratch(8, r % 2);
@@ -197,9 +197,9 @@ class Cell {
 
 @inline(never)
 fn make_reader(n : i64) : () => i64 {
-    let mut scratch : i64[] = new i64[n];
-    let mut i : i64 = 0;
-    let mut acc : i64 = 0;
+    var scratch : i64[] = new i64[n];
+    var i : i64 = 0;
+    var acc : i64 = 0;
     while (i < n) {
         scratch[i] = i + 1;
         acc = acc + scratch[i];
@@ -212,7 +212,7 @@ fn make_reader(n : i64) : () => i64 {
 
 @inline(never)
 fn make_adder(n : i64) : (i64) => i64 {
-    let mut scratch : i64[] = new i64[n];
+    var scratch : i64[] = new i64[n];
     scratch[0] = 1;
     scratch[n - 1] = n;
     let first : i64 = scratch[0];
@@ -224,8 +224,8 @@ fn make_adder(n : i64) : (i64) => i64 {
 
 @inline(never)
 fn churn(n : i64) : i64 {
-    let mut junk : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var junk : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         junk[i] = -1;
         i = i + 1;

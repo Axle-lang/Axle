@@ -15,7 +15,7 @@ struct Outer {
 }
 
 fn main() : i32 {
-    let mut o : Outer = Outer { id: 5, inner: Inner { x: 1, y: 2 } };
+    var o : Outer = Outer { id: 5, inner: Inner { x: 1, y: 2 } };
     if (o.inner.x != 1) { exit(101); }
     if (o.inner.y != 2) { exit(102); }
 

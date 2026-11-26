@@ -30,7 +30,7 @@ fn build(mut log : Shared<Log>) : i32[] {
 }
 
 fn sumParam(xs : i32[]) : i32 {
-    let mut s = 0;
+    var s = 0;
     for (v of xs) {
         s = s + v;
     }
@@ -45,7 +45,7 @@ fn main() : i32 {
     if (log.calls != 1) { return 2; }
 
     // Call result — evaluated once, then iterated.
-    let mut fromCall = 0;
+    var fromCall = 0;
     for (v of build(log)) {
         fromCall = fromCall + v;
     }
@@ -54,7 +54,7 @@ fn main() : i32 {
 
     // Local holding a literal.
     let local : i32[] = [1, 2, 3, 4];
-    let mut fromLocal = 0;
+    var fromLocal = 0;
     for (v of local) {
         fromLocal = fromLocal + v;
     }

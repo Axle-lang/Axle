@@ -3,7 +3,7 @@
 // must lower to llvm.memset(0x00) AND keep the observable behaviour:
 // every cell reads back as false.
 fn main() : i32 {
-    let mut arr : bool[256] = bool[256](true); // pre-fill 0x01
+    var arr : bool[256] = bool[256](true); // pre-fill 0x01
     for (i of 0..256) {
         arr[i] = false; // memset 0x00
     }

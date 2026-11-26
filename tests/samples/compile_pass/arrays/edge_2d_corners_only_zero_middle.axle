@@ -4,7 +4,7 @@
 // still zero. A wrong row stride would land a corner write in an
 // interior slot; calloc zero-init must hold everywhere else.
 fn main() : i32 {
-    let mut g : i32[16] = i32[16]; // 4x4, all zero
+    var g : i32[16] = i32[16]; // 4x4, all zero
     g[0 * 4 + 0] = 1;          // (0,0) -> idx 0
     g[0 * 4 + 3] = 2;          // (0,3) -> idx 3
     g[3 * 4 + 0] = 3;          // (3,0) -> idx 12
@@ -16,7 +16,7 @@ fn main() : i32 {
     if (g[15] != 4) { exit(104); }
 
     // Every other cell must remain zero.
-    let mut nonzero : i32 = 0;
+    var nonzero : i32 = 0;
     for (r of 0..4) {
         for (c of 0..4) {
             let idx : i32 = r * 4 + c;

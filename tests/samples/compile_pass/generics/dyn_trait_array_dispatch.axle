@@ -50,7 +50,7 @@ fn main() : i32 {
 
     let items : dyn Draw[] = [a, b, c];
 
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..3) {
         sum = sum + items[i].f();
     }

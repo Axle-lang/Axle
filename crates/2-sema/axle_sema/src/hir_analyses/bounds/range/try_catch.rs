@@ -121,7 +121,7 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f() : i32 {
                    let arr : i32[8] = i32[8](0);
-                   let mut i : i32 = 0;
+                   var i : i32 = 0;
                    try {
                        i = 100;
                        throw RuntimeException("x");
@@ -145,7 +145,7 @@ mod tests {
             r#"fn f() : i32 {
                    let arr : i32[8] = i32[8](0);
                    let i : i32 = 3;
-                   let mut out : i32 = 0;
+                   var out : i32 = 0;
                    try {
                        out = 1;
                        throw RuntimeException("x");
@@ -167,8 +167,8 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f() : i32 {
                    let arr : i32[8] = i32[8](0);
-                   let mut k : i32 = 0;
-                   let mut out : i32 = 0;
+                   var k : i32 = 0;
+                   var out : i32 = 0;
                    try {
                        throw RuntimeException("x");
                    } catch e : RuntimeException {
@@ -190,8 +190,8 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f(flag : bool) : i32 ! RuntimeException {
                    let arr : i32[8] = i32[8](0);
-                   let mut i : i32 = 0;
-                   let mut out : i32 = 0;
+                   var i : i32 = 0;
+                   var out : i32 = 0;
                    try {
                        i = 9;
                        if (flag) { throw RuntimeException("x"); }
@@ -215,7 +215,7 @@ mod tests {
             r#"fn f() : i32 ! RuntimeException {
                    let arr : i32[8] = i32[8](0);
                    let k : i32 = 2;
-                   let mut out : i32 = 0;
+                   var out : i32 = 0;
                    try {
                        out = 1;
                        throw RuntimeException("x");
@@ -237,8 +237,8 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f() : i32 {
                    let arr : i32[8] = i32[8](0);
-                   let mut i : i32 = 0;
-                   let mut out : i32 = 0;
+                   var i : i32 = 0;
+                   var out : i32 = 0;
                    try {
                        while (i < 9) { i = i + 1; }
                        throw RuntimeException("x");
@@ -259,8 +259,8 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f() : i32 {
                    let arr : i32[8] = i32[8](0);
-                   let mut i : i32 = 0;
-                   let mut out : i32 = 0;
+                   var i : i32 = 0;
+                   var out : i32 = 0;
                    try {
                        try {
                            i = 9;
@@ -287,8 +287,8 @@ mod tests {
         let checks = index_read_checks(
             r#"fn f(flag : bool) : i32 {
                    let arr : i32[8] = i32[8](0);
-                   let mut i : i32 = 0;
-                   let mut out : i32 = 0;
+                   var i : i32 = 0;
+                   var out : i32 = 0;
                    try {
                        i = 9;
                        if (flag) { throw RuntimeException("x"); }

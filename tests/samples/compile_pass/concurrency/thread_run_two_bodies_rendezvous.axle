@@ -8,7 +8,7 @@ use std::lang::IllegalStateException;
 
 fn rendezvous(counter : AtomicI32, target : i32) : void {
     counter.incrementAndGet();
-    let mut seen : i32 = counter.get();
+    var seen : i32 = counter.get();
     while (seen < target) {
         seen = counter.get();
     }

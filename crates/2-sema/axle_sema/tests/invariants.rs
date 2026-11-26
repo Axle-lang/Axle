@@ -61,8 +61,8 @@ fn errors_returned_in_source_order() {
     // `undefined_var` fires first by source position, `1 / 0` second.
     let src = r#"
         fn main() : void {
-            let mut a : i32 = undefined_var;
-            let mut b : i32 = 1 / 0;
+            var a : i32 = undefined_var;
+            var b : i32 = 1 / 0;
         }
     "#;
     let errs = analyze(src).expect_err("expected diagnostics");
@@ -147,7 +147,7 @@ fn exception_message_must_be_the_first_field() {
 fn const_fold_runs_before_range_check() {
     let src = r#"
         fn main() : void {
-            let mut arr : i32[5] = [0, 0, 0, 0, 0];
+            var arr : i32[5] = [0, 0, 0, 0, 0];
             let v : i32 = arr[2 + 3];
         }
     "#;
@@ -184,7 +184,7 @@ fn escape_runs_before_slot_class() {
         }
 
         fn local_only() : i32 {
-            let mut b : Box = new Box(42);
+            var b : Box = new Box(42);
             return b.value;
         }
 
@@ -245,9 +245,9 @@ fn container_move_arg_not_stack_promoted() {
         }
         fn main() : i32 {
             let l : ArrayList<Box> = new ArrayList<Box>();
-            let mut i : i64 = 0;
+            var i : i64 = 0;
             while (i < 3) {
-                let mut b : Box = new Box(i * 10);
+                var b : Box = new Box(i * 10);
                 l.add(b);
                 i = i + 1;
             }
@@ -318,10 +318,10 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         }
 
         fn holder() : void ! RuntimeException {
-            let mut buf : i32[] = new i32[10000];
+            var buf : i32[] = new i32[10000];
             buf[0] = 7;
             let pinned : i32[] = buf;
-            let mut b : Bomb = new Bomb(buf[0]);
+            var b : Bomb = new Bomb(buf[0]);
             b.n = 0;
         }
 
@@ -403,13 +403,13 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
 
         async fn holder(n : i32) : i32 {
             let r : Res = new Res(n);
-            let mut t : Future<i32> = spawn worker(n);
+            var t : Future<i32> = spawn worker(n);
             let v : i32 = await t;
             return v + r.tag;
         }
 
         fn main() : i32 {
-            let mut f : Future<i32> = holder(7);
+            var f : Future<i32> = holder(7);
             return (await f) - 14;
         }
     "#;
@@ -477,7 +477,7 @@ fn nullable_shared_alias_emits_balancing_inc() {
             constructor(v: i32) { self.n = v; }
         }
         fn main() : i32 {
-            let mut s : Shared<Cell> = share new Cell(42);
+            var s : Shared<Cell> = share new Cell(42);
             let s2 = s;
             let w = downgrade s;
             let r = upgrade w;
@@ -573,7 +573,7 @@ fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() 
             // exactly like a literal or an unnamed one.
             let key : string = "k_" + "x";
             m.put(key, 1);
-            let mut n : i32 = key.length;
+            var n : i32 = key.length;
             let l : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
             let g : Shared<Guard> = share new Guard(1);
             l.add(g);
@@ -779,8 +779,8 @@ fn collect_array_concats(
 fn array_spread_lowers_to_dynamic_array_concat() {
     let src = r#"
         fn main() : i32 {
-            let mut a : i32[] = [1, 2];
-            let mut b : i32[] = [3];
+            var a : i32[] = [1, 2];
+            var b : i32[] = [3];
             let all : i32[] = [ ...a, 9, ...b ];
             return all[0];
         }
@@ -816,7 +816,7 @@ fn array_concat_copy_inc_iff_shared_element() {
     let scalar = analyze_hir(
         r#"
         fn main() : i32 {
-            let mut a : i32[] = [1, 2];
+            var a : i32[] = [1, 2];
             let all : i32[] = [ ...a, 3 ];
             return all[0];
         }
@@ -837,8 +837,8 @@ fn array_concat_copy_inc_iff_shared_element() {
             constructor(v : i32) { self.n = v; }
         }
         fn main() : i32 {
-            let mut a : Shared<Node> = share new Node(1);
-            let mut src : Shared<Node>[] = new Shared<Node>[1];
+            var a : Shared<Node> = share new Node(1);
+            var src : Shared<Node>[] = new Shared<Node>[1];
             src[0] = a;
             let all : Shared<Node>[] = [ ...src, a ];
             return all[0].n;
@@ -876,7 +876,7 @@ fn stack_array_fill_nodes_have_unique_ids() {
     let hir = analyze_hir(
         r#"
         fn main() : i32 {
-            let mut arr : i32[64] = i32[64](42);
+            var arr : i32[64] = i32[64](42);
             for (i of 0..64) {
                 arr[i] = 0;
             }
@@ -932,13 +932,13 @@ fn loop_bounds_hoist_prechecks_have_unique_ids() {
     let hir = analyze_hir(
         r#"
         fn main() : i32 {
-            let mut a : i32[] = [1, 2];
-            let mut b : i32[] = [3, 4];
+            var a : i32[] = [1, 2];
+            var b : i32[] = [3, 4];
             let viaPlus : i32[] = a + b;
             let viaMethod : i32[] = a.concat(b);
             if (viaPlus.length as i32 != 4) { return 1; }
             if (viaMethod.length as i32 != 4) { return 2; }
-            let mut diff : i32 = 0;
+            var diff : i32 = 0;
             for (i of 0..4) {
                 diff = diff + (viaPlus[i] - viaMethod[i]);
             }
@@ -989,11 +989,11 @@ fn loop_bounds_hoist_survives_a_call_to_a_const_reading_callee() {
         }
 
         fn main() : i32 {
-            let mut a : i32[] = [1, 2];
-            let mut b : i32[] = [3, 4];
+            var a : i32[] = [1, 2];
+            var b : i32[] = [3, 4];
             let data : i32[] = a + b;
-            let mut n : i32 = data.length as i32;
-            let mut sum : i32 = 0;
+            var n : i32 = data.length as i32;
+            var sum : i32 = 0;
             for (i of 0..n) {
                 sum = sum + scaled(data[i]);
             }
@@ -1046,7 +1046,7 @@ fn loop_bounds_hoist_reaches_a_nested_field_array() {
             constructor(own p : Plane) { self.luma = p; }
 
             pub fn sum(self, n : i32) : i32 {
-                let mut total : i32 = 0;
+                var total : i32 = 0;
                 for (i of 0..n) {
                     total = total + self.luma.samples[i];
                     if (total > 1000000) { total = 0; }
@@ -1057,7 +1057,7 @@ fn loop_bounds_hoist_reaches_a_nested_field_array() {
 
         fn main() : i32 {
             let samples : i32[] = [10, 20, 30, 40];
-            let mut p : Plane = new Plane(samples);
+            var p : Plane = new Plane(samples);
             let r : Rows = new Rows(p);
             return r.sum(4);
         }
@@ -1133,9 +1133,9 @@ fn every_class_agrees_on_whether_its_teardown_does_anything() {
             constructor(v : i64) { self.child = new Pod(v); }
         }
         fn main() : i32 {
-            let mut a : Pod = new Pod(1);
-            let mut b : Closes = new Closes(2);
-            let mut c : OwnsAField = new OwnsAField(3);
+            var a : Pod = new Pod(1);
+            var b : Closes = new Closes(2);
+            var c : OwnsAField = new OwnsAField(3);
             if (a.n + b.n + c.child.n != 6) { return 1; }
             return 0;
         }
@@ -1202,7 +1202,7 @@ class Buffer {
 }
 
 fn main() : i32 {
-    let mut b = new Buffer(8);
+    var b = new Buffer(8);
     defer b.close();
     return 0;
 }
@@ -1448,15 +1448,15 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
         }
 
         fn run(take : bool) : Box {
-            let mut b : Box = new Box();
+            var b : Box = new Box();
             let g : Future<i32> = spawn work();
             if (take) { b.f = g; }
             return b;
         }
 
         fn stored_twice() : i32 {
-            let mut a : Box = new Box();
-            let mut b : Box = new Box();
+            var a : Box = new Box();
+            var b : Box = new Box();
             let g : Future<i32> = spawn work();
             a.f = g;
             b.f = g;
@@ -1482,7 +1482,7 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
         }
 
         fn loop_scoped(n : i32) : i32 {
-            let mut i : i32 = 0;
+            var i : i32 = 0;
             while (i < n) {
                 let each : Future<i32> = spawn work();
                 i = i + 1;
@@ -1648,7 +1648,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         }
 
         fn escapes() : i32 ! IllegalStateException {
-            let mut buf : i8[] = new i8[40000];
+            var buf : i8[] = new i8[40000];
             buf[0] = 3 as i8;
             let pinned : i8[] = buf;
             try {
@@ -1660,7 +1660,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         }
 
         fn handled() : i32 ! IllegalStateException {
-            let mut buf : i8[] = new i8[40000];
+            var buf : i8[] = new i8[40000];
             buf[0] = 3 as i8;
             let pinned : i8[] = buf;
             try {

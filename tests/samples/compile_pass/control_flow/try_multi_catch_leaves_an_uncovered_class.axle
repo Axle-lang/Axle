@@ -15,7 +15,7 @@ fn pick(n : i32) : void ! ErrC {
 }
 
 fn main() : i32 {
-    let mut x : i32 = 0;
+    var x : i32 = 0;
     try {
         try {
             pick(0);

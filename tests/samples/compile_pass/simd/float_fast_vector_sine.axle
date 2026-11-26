@@ -15,7 +15,7 @@ fn waves(mut b : f32[], a : f32[]) : void {
 }
 
 fn worstGap(b : f32[], a : f32[]) : f32 {
-    let mut worst : f32 = 0.0;
+    var worst : f32 = 0.0;
     for (i of 0..4096) {
         let exact : f32 = a[i].sin() + a[i].cos();
         let gap : f32 = (b[i] - exact).abs();
@@ -25,8 +25,8 @@ fn worstGap(b : f32[], a : f32[]) : f32 {
 }
 
 fn main() : i32 {
-    let mut a : f32[] = new f32[4096];
-    let mut b : f32[] = new f32[4096];
+    var a : f32[] = new f32[4096];
+    var b : f32[] = new f32[4096];
 
     for (i of 0..4096) { a[i] = (i as f32) * (0.37 as f32) - (700.0 as f32); }
     waves(b, a);

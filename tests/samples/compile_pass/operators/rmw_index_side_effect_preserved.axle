@@ -24,7 +24,7 @@ class Probe {
 }
 
 fn main() : i32 {
-    let mut a : i32[4] = i32[4];
+    var a : i32[4] = i32[4];
 
     // Long-hand: two evaluations of the index, both landing on slot 1.
     let p : Probe = new Probe(1);

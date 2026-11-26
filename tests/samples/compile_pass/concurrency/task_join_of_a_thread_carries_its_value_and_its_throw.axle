@@ -24,7 +24,7 @@ const STEPS : i32 = 3000000;
 
 /** `join` hands no value back, so the first body publishes into `out`. */
 fn grind(out : AtomicI32) : void {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..STEPS) {
         acc = acc + (i % 7);
     }
@@ -32,7 +32,7 @@ fn grind(out : AtomicI32) : void {
 }
 
 fn grindThenThrow() : void ! Bloom {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..STEPS) {
         acc = acc + (i % 7);
     }

@@ -25,8 +25,8 @@ const CLASSES: &str = "class Wrap {
 
 /// The object made in the loop is carried out of its iteration by `kept`.
 const ONCE: &str = "fn once(k : i64) : i64 {
-    let mut kept : Wrap = new Wrap(0);
-    let mut i : i64 = 0;
+    var kept : Wrap = new Wrap(0);
+    var i : i64 = 0;
     while (i < k) {
         let a : Wrap = new Wrap(i);
         kept = a;
@@ -39,11 +39,11 @@ const ONCE: &str = "fn once(k : i64) : i64 {
 /// The carrier is a local of the outer body, so the object made by the inner
 /// loop dies with the outer turn.
 const ROUNDS: &str = "fn rounds(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut cur : Wrap = new Wrap(0);
-        let mut j : i64 = 0;
+        var cur : Wrap = new Wrap(0);
+        var j : i64 = 0;
         while (j < n) {
             let w : Wrap = new Wrap(j);
             cur = w;
@@ -58,11 +58,11 @@ const ROUNDS: &str = "fn rounds(n : i64) : i64 {
 
 const LENDING_ROUNDS: &str = "fn peek(w : Wrap) : i64 { return w.value; }
 fn rounds(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut cur : Wrap = new Wrap(0);
-        let mut j : i64 = 0;
+        var cur : Wrap = new Wrap(0);
+        var j : i64 = 0;
         while (j < n) {
             let w : Wrap = new Wrap(j);
             cur = w;
@@ -76,8 +76,8 @@ fn rounds(n : i64) : i64 {
 ";
 
 const SCALAR_CAPTURE: &str = "fn make(k : i64) : () => i64 {
-    let mut out : Wrap = new Wrap(0);
-    let mut i : i64 = 0;
+    var out : Wrap = new Wrap(0);
+    var i : i64 = 0;
     while (i < k) {
         let a : Wrap = new Wrap(i);
         out = a;
@@ -213,8 +213,8 @@ const SPLICED_CONTAINER_SOURCE: &str =
     "class W { pub v : i32; constructor(v : i32) { self.v = v; } }
 class P { pub a : W; pub n : i32; constructor(n : i32) { self.a = new W(n); self.n = n; } }
 fn pick(k : i32) : i32 {
-    let mut out = new P(1);
-    let mut acc = 0;
+    var out = new P(1);
+    var acc = 0;
     for (i of 0..k) { let p = new P(i); acc = acc + p.a.v; out = p; }
     return acc + out.n + out.a.v;
 }

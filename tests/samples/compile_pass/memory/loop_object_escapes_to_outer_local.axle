@@ -18,8 +18,8 @@ class Wrap {
 }
 
 fn main() : i32 {
-    let mut prev : Wrap = new Wrap(0);
-    let mut acc : i32 = 0;
+    var prev : Wrap = new Wrap(0);
+    var acc : i32 = 0;
     for (i of 0..5) {
         // Read the PREVIOUS iteration's object before overwriting the alias.
         acc = acc + prev.value;

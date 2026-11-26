@@ -49,7 +49,7 @@ const SHIFT: &str = "\
 struct P { x : i32; }
 fn bump(mut p : P) : void { p.x = p.x + 1; }
 fn main() : i32 {
-    let mut a = P { x : 1 };
+    var a = P { x : 1 };
     bump(a);
     return a.x;
 }
@@ -112,7 +112,7 @@ class Holder {
 }
 fn task(mut p : P) : i32 { p.x = p.x + 1; return p.x; }
 fn main() : i32 {
-    let mut a = P { x : 1 };
+    var a = P { x : 1 };
     let t = spawn task(a);
     let h = new Holder(a);
     return await t;

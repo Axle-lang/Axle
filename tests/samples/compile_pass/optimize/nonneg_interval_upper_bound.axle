@@ -15,7 +15,7 @@ fn bounded(idx : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..1024) {
         let b : i32 = bounded((i as i32));
         if (b < 0) {

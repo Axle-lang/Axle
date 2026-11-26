@@ -34,7 +34,7 @@ struct Buf {
 fn main() : i32 {
     let a = Buf { data: [1, 2, 3], len: 3 };
 
-    let mut b = copy a;      // an independent value: `b.data` is its own array
+    var b = copy a;      // an independent value: `b.data` is its own array
     b.data[0] = 99;          // … so `a.data[0]` is still 1
 
     let c = own a;           // the value itself under a new name: `a` is dead
@@ -100,7 +100,7 @@ struct Holder {
 
 fn main() : i32 {
     let h = Holder { cell: new Cell(11), buf: [1, 2] };
-    let mut g = copy h;      // g.cell is h.cell.clone()
+    var g = copy h;      // g.cell is h.cell.clone()
     g.cell.v = 12;           // … so h.cell.v is still 11
     return h.cell.v - 11;
 }
@@ -145,7 +145,7 @@ struct Buf {
 }
 
 fn total(b : Buf) : i32 {            // reads it
-    let mut t = 0;
+    var t = 0;
     for (x of b.data) { t = t + x; }
     return t;
 }
@@ -206,7 +206,7 @@ fn make(n : i32) : Buf {
 fn main() : i32 {
     let pair = [make(1), make(2)];           // two structs laid out in the frame
 
-    let mut pool = new Buf[4];               // four empty slots on the heap
+    var pool = new Buf[4];               // four empty slots on the heap
     pool[0] = make(3);
     pool[0] = make(4);                       // releases what slot 0 held
     pool[1] = Buf { data: [5], len: 1 };

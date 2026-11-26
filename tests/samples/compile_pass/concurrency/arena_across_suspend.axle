@@ -50,9 +50,9 @@ fn child(n : i64) : i64 {
 }
 
 fn worker(tag : i64, ctr : Shared<Counter>) : i64 {
-    let mut prev : Tracker = new Tracker(tag, ctr);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 1;
+    var prev : Tracker = new Tracker(tag, ctr);
+    var acc : i64 = 0;
+    var i : i64 = 1;
     while (i <= 3) {
         acc = acc + prev.id;
         prev = new Tracker(tag + i, ctr);

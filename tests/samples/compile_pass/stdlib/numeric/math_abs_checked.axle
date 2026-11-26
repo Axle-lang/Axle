@@ -17,7 +17,7 @@ fn main() : i32 ! ArithmeticException {
     if ((-9).absChecked() != 9) { return 5; }
 
     // i32::MIN overflow path throws ArithmeticException.
-    let mut caught32 : i32 = 0;
+    var caught32 : i32 = 0;
     try {
         let v : i32 = (-2147483648).absChecked();
     } catch e : ArithmeticException {
@@ -26,7 +26,7 @@ fn main() : i32 ! ArithmeticException {
     if (caught32 != 1) { return 6; }
 
     // i64::MIN overflow path throws ArithmeticException.
-    let mut caught64 : i32 = 0;
+    var caught64 : i32 = 0;
     try {
         let w : i64 = (-9223372036854775807 - 1).absChecked();
     } catch e : ArithmeticException {

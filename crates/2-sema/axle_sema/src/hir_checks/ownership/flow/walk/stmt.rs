@@ -366,7 +366,7 @@ fn release(own xs : i32[][]) : void {
 }
 
 fn main() : i32 {
-    let mut a : i32[][] = new i32[][1];
+    var a : i32[][] = new i32[][1];
     a[0] = new i32[2];
     release(a);
     return 0;
@@ -381,7 +381,7 @@ fn release(xs : i32[][]) : void {
 }
 
 fn main() : i32 {
-    let mut a : i32[][] = new i32[][1];
+    var a : i32[][] = new i32[][1];
     a[0] = new i32[2];
     release(a);
     return 0;

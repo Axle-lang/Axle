@@ -19,7 +19,7 @@ fn eat(own n : Node) : i32 {
 }
 
 fn moved_or_replaced(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     if (c > 5) {
         return eat(b);
@@ -29,7 +29,7 @@ fn moved_or_replaced(c : i32) : i32 {
 }
 
 fn replaced_then_moved(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     if (c > 5) {
         return eat(b);
@@ -42,7 +42,7 @@ fn replaced_then_moved(c : i32) : i32 {
 }
 
 fn alias_moved_after_the_store(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     a = new Node(4);
     if (c > 5) {
@@ -53,7 +53,7 @@ fn alias_moved_after_the_store(c : i32) : i32 {
 
 fn alias_replaced(c : i32) : i32 {
     let a = new Node(c);
-    let mut b = a;
+    var b = a;
     if (c > 5) {
         return eat(a);
     }

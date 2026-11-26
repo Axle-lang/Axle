@@ -748,7 +748,7 @@ mod tests {
 
     #[test]
     fn test_field_plan_whole_struct_copy_disqualifies_its_owned_fields() {
-        // `let mut b = a;` copies the handle `a.data` holds, so the store
+        // `var b = a;` copies the handle `a.data` holds, so the store
         // `b.data = <fresh>` would free a buffer `a` still names. The copy reads
         // the struct, not a `Field`, so the field-read test alone misses it.
         let mut p = HirProgram::new();

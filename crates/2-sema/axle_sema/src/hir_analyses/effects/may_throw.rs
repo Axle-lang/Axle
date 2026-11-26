@@ -935,7 +935,7 @@ fn mismatched() : i32 ! Boom {
         let src = "class Base {
     n : i32;
     constructor(x : i32) {
-        let mut f = () => { };
+        var f = () => { };
         f();
         self.n = x;
     }

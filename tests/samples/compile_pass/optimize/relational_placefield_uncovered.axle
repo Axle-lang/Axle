@@ -22,8 +22,8 @@ class Ring {
 }
 
 fn sumOf(arr : Ring) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < arr.count) {
         s = s + arr.data[i];
         i = i + 1;

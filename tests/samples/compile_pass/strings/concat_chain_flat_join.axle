@@ -11,7 +11,7 @@ fn main() : i32 {
     let p : string = joinWavPath("kick", 7);
     if (!p.equals("a/7/kick.wav")) { return 1; }
 
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..200) {
         let q : string = joinWavPath("snare", i);
         total = total + (q.byteAt(0) as i32);

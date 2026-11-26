@@ -145,7 +145,7 @@ fn columnAt(mx : i32) : i32 {
 /** Scroll so that view row `row` is inside the viewport. */
 fn revealRow(row : i32, scroll : i32, view : i32) : i32 {
     let top : i32 = row * ROW_H;
-    let mut s : i32 = scroll;
+    var s : i32 = scroll;
     if (top < s) {
         s = top;
     }
@@ -203,12 +203,12 @@ fn label(
     right : bool
 ) : void {
     let active : bool = a.key == key;
-    let mut ink : i32 = C_DIM;
+    var ink : i32 = C_DIM;
     if (active) {
         ink = C_ACCENT;
     }
     let w : i32 = draw::textWidth(uif, title);
-    let mut left : i32 = x;
+    var left : i32 = x;
     if (right) {
         left = x - w;
     }
@@ -221,7 +221,7 @@ fn label(
 /** What the table says when the filter matches nothing. */
 fn empty(f : Frame, uif : Font, a : App) : void {
     let base : i32 = ROWS_Y + 60;
-    let mut msg : string = "No process is running";
+    var msg : string = "No process is running";
     if (a.filterLen > 0) {
         msg = "No process matches";
         let w : i32 = draw::textWidth(uif, msg);
@@ -235,11 +235,11 @@ fn empty(f : Frame, uif : Font, a : App) : void {
 /** Every row the viewport can currently see. */
 fn body(f : Frame, uif : Font, t : Table, a : App) : void {
     let first : i32 = a.scroll / ROW_H;
-    let mut last : i32 = (a.scroll + ROWS_H) / ROW_H;
+    var last : i32 = (a.scroll + ROWS_H) / ROW_H;
     if (last >= t.view) {
         last = t.view - 1;
     }
-    let mut i : i32 = first;
+    var i : i32 = first;
     while (i <= last) {
         row(f, uif, t, a, i, ROWS_Y + i * ROW_H - a.scroll);
         i = i + 1;
@@ -268,7 +268,7 @@ fn row(f : Frame, uif : Font, t : Table, a : App, view : i32, y : i32) : void {
     if (n > 0) {
         draw::shade(f, S_CPU, y + 1, R_CPU - S_CPU + 8, ROW_H - 2, ui::heat(cpu), n, 12);
     }
-    let mut memShade : i64 = (t.mem[s] * 6) / MEM_FULL;
+    var memShade : i64 = (t.mem[s] * 6) / MEM_FULL;
     if (memShade > 0) {
         if (memShade > 6) {
             memShade = 6;
@@ -277,17 +277,17 @@ fn row(f : Frame, uif : Font, t : Table, a : App, view : i32, y : i32) : void {
     }
 
     let base : i32 = y + 18;
-    let mut ink : i32 = C_TEXT;
+    var ink : i32 = C_TEXT;
     if (!selected && cpu == 0 && t.mem[s] < 16777216) {
         ink = C_DIM;
     }
     draw::bytesElided(f, uif, NAME_X, base, t.pool, t.nameOff[s], t.nameLen[s], NAME_W, ink);
 
-    let mut len : i32 = fmt::decimal(a.scratch, 0, t.pid[s]);
+    var len : i32 = fmt::decimal(a.scratch, 0, t.pid[s]);
     draw::bytesRight(f, uif, R_PID, base, a.scratch, 0, len, C_DIM);
 
     len = fmt::percent(a.scratch, 0, cpu);
-    let mut pct : i32 = C_FAINT;
+    var pct : i32 = C_FAINT;
     if (cpu > 0) {
         pct = ui::heat(cpu);
     }
@@ -311,7 +311,7 @@ fn scrollbar(f : Frame, view : i32, scroll : i32) : void {
         return;
     }
     let content : i32 = view * ROW_H;
-    let mut thumb : i32 = (ROWS_H * ROWS_H) / content;
+    var thumb : i32 = (ROWS_H * ROWS_H) / content;
     if (thumb < THUMB_MIN) {
         thumb = THUMB_MIN;
     }

@@ -7,8 +7,8 @@
 use std::collections::arraylist::ArrayList;
 
 fn siftSum(h : ArrayList<i64>, n : i64) : i64 ! IndexOutOfBoundsException {
-    let mut acc : i64 = 0;
-    let mut i : i64 = n;
+    var acc : i64 = 0;
+    var i : i64 = n;
     while (i > 0 && i < h.size()) {
         let parent : i64 = (i - 1) / 2;
         acc = acc + (h.get(parent as i16) ?? 0);

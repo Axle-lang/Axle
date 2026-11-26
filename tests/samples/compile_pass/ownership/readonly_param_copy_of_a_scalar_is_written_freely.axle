@@ -9,9 +9,9 @@ class Counter {
 }
 
 fn next(c : Counter) : i32 {
-    let mut n = c.n;
+    var n = c.n;
     n = n + 1;
-    let mut fresh = new Counter(n);
+    var fresh = new Counter(n);
     fresh.n = fresh.n + 1;
     return fresh.n;
 }

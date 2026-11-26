@@ -32,7 +32,7 @@ class Node {
 
 fn main() : i32 {
     let l : ArrayList<Shared<Node>> = new ArrayList<Shared<Node>>();
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
 
     for (i of 0..200) {
         let n : Shared<Node> = share new Node(i);

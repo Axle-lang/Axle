@@ -11,8 +11,8 @@
 // accumulation, same two printed lines (max divisor count, checksum).
 
 fn divisor_count(t : i64) : i64 {
-    let mut count : i64 = 0;
-    let mut d : i64 = 1;
+    var count : i64 = 0;
+    var d : i64 = 1;
     while (d * d <= t) {
         if (t % d == 0) {
             if (d * d == t) {
@@ -29,9 +29,9 @@ fn divisor_count(t : i64) : i64 {
 fn main() : i32 {
     let M : i64 = 13000;
 
-    let mut max_count : i64 = 0;
-    let mut checksum : i64 = 0;
-    let mut k : i64 = 1;
+    var max_count : i64 = 0;
+    var checksum : i64 = 0;
+    var k : i64 = 1;
     while (k <= M) {
         let t : i64 = k * (k + 1) / 2;
         let c : i64 = divisor_count(t);

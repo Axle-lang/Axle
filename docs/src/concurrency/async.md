@@ -84,12 +84,12 @@ async fn tick(id : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut futures : Future<i32>[1000];
+    var futures : Future<i32>[1000];
     for (i of 0..1000) {
         futures[i] = tick(i);
     }
 
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (j of 0..1000) {
         sum = sum + (await futures[j]);
     }
@@ -156,10 +156,10 @@ fn main() : i32 {
         "https://api.service-d.com/health",
     ];
 
-    let mut checks : Future<bool>[4];
+    var checks : Future<bool>[4];
     for (i of 0..4) { checks[i] = check(endpoints[i]); }
 
-    let mut healthy : i32 = 0;
+    var healthy : i32 = 0;
     for (j of 0..4) {
         if (await checks[j]) { healthy = healthy + 1; }
     }
@@ -205,7 +205,7 @@ use std::io::FileInputStream;
 fn lineCount(path : string) : i32 ! IOException, FileNotFoundException {
     let reader : BufferedReader = new BufferedReader(new FileInputStream(path));
     defer reader.close();
-    let mut n : i32 = 0;
+    var n : i32 = 0;
     while (reader.hasMoreLines()) {
         reader.readLine();
         n = n + 1;
@@ -217,10 +217,10 @@ fn lineCount(path : string) : i32 ! IOException, FileNotFoundException {
 // so `main` re-declares `! IOException, FileNotFoundException`.
 fn main() : i32 ! IOException, FileNotFoundException {
     let files : string[4] = ["a.txt", "b.txt", "c.txt", "d.txt"];
-    let mut jobs : Future<i32>[4];
+    var jobs : Future<i32>[4];
     for (i of 0..4) { jobs[i] = spawn lineCount(files[i]); }
 
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (j of 0..4) { total = total + await jobs[j]; }
     return total;
 }
@@ -274,7 +274,7 @@ stops waiting, the task runs to its end, and its value is dropped.
 
 ```axle
 fn slowSum(n : i32) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) { acc = acc + i; }
     return acc;
 }
@@ -415,11 +415,11 @@ async fn crunch(n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut jobs : Future<i32>[4];
+    var jobs : Future<i32>[4];
     for (i of 0..4) {
         jobs[i] = spawn crunch(i);   // 4 tasks, 4 independent loops
     }
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (j of 0..4) {
         total = total + await jobs[j];
     }

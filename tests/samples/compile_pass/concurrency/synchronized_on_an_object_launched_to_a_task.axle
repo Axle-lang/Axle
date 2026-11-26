@@ -19,7 +19,7 @@ class Counter {
 }
 
 fn bump(mut c : Counter) : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 1000) {
         synchronized (c) {
             c.n = c.n + 1;
@@ -30,9 +30,9 @@ fn bump(mut c : Counter) : i32 {
 }
 
 fn main() : i32 {
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     let f : Future<i32> = spawn bump(c);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 1000) {
         synchronized (c) {
             c.n = c.n + 1;

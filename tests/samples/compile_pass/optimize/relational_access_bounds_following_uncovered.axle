@@ -9,10 +9,10 @@
 // only thing between the loop and an out-of-bounds read: it must abort at
 // `i == 1000`.
 fn main() : i32 {
-    let mut seen : i64[1000] = i64[1000];
-    let mut stored : i64 = 0;
-    let mut nseen : i64 = 0;
-    let mut t : i64 = 0;
+    var seen : i64[1000] = i64[1000];
+    var stored : i64 = 0;
+    var nseen : i64 = 0;
+    var t : i64 = 0;
     while (t < 5000) {
         if (t % 3 == 0) {
             nseen = nseen + 1;
@@ -23,8 +23,8 @@ fn main() : i32 {
         }
         t = t + 1;
     }
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < nseen) {
         sum = sum + seen[i];
         i = i + 1;

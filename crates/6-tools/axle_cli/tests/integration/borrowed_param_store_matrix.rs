@@ -54,12 +54,13 @@ fn test_borrowed_array_param_reassigned_once_releases_the_new_array() {
     assert_balanced_and_correct(
         "borrowed_array_once",
         "fn f(a : i32[]) : i32 {
-    let mut b = a;
+    var a = a;
+    var b = a;
     a = new i32[1];
     return b[0] + a.length;
 }
 fn main() : i32 {
-    let mut x : i32[] = new i32[4];
+    var x : i32[] = new i32[4];
     x[0] = 7;
     return f(x) - 8;
 }
@@ -72,12 +73,13 @@ fn test_borrowed_array_param_reassigned_twice_releases_each_new_array_once() {
     assert_balanced_and_correct(
         "borrowed_array_twice",
         "fn f(a : i32[]) : i32 {
+    var a = a;
     a = new i32[2];
     a = new i32[3];
     return a.length;
 }
 fn main() : i32 {
-    let mut x : i32[] = new i32[4];
+    var x : i32[] = new i32[4];
     x[0] = 7;
     return f(x) - 3;
 }
@@ -90,11 +92,12 @@ fn test_borrowed_array_param_reassigned_and_returned_is_released_at_most_once() 
     assert_released_at_most_once(
         "borrowed_array_returned",
         "fn f(a : i32[]) : i32[] {
+    var a = a;
     a = new i32[2];
     return a;
 }
 fn main() : i32 {
-    let mut x : i32[] = new i32[4];
+    var x : i32[] = new i32[4];
     x[0] = 7;
     let r : i32[] = f(x);
     return r.length - 2;
@@ -108,11 +111,12 @@ fn test_borrowed_array_param_reassigned_under_a_branch_never_releases_the_caller
     assert_released_at_most_once(
         "borrowed_array_branch",
         "fn f(a : i32[], c : bool) : i32 {
+    var a = a;
     if (c) { a = new i32[1]; }
     return a.length;
 }
 fn main() : i32 {
-    let mut x : i32[] = new i32[4];
+    var x : i32[] = new i32[4];
     x[0] = 7;
     if (f(x, false) != 4) { return 1; }
     if (f(x, true) != 1) { return 2; }
@@ -128,7 +132,7 @@ fn test_borrowed_object_param_reassigned_once_destroys_the_new_object() {
         "borrowed_object_once",
         2,
         r#"
-fn replace(n : Node, log : Shared<Log>) : void { n = new Node(2, log); }
+fn replace(n : Node, log : Shared<Log>) : void { var n = n; n = new Node(2, log); }
 fn scenario(log : Shared<Log>) : void {
     let c : Node = new Node(1, log);
     replace(c, log);
@@ -144,6 +148,7 @@ fn test_borrowed_object_param_reassigned_twice_destroys_each_new_object_once() {
         3,
         r#"
 fn replace(n : Node, log : Shared<Log>) : void {
+    var n = n;
     n = new Node(2, log);
     n = new Node(3, log);
 }

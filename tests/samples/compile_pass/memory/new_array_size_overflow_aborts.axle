@@ -15,7 +15,7 @@
 // `new_array_count_bounded_covered.axle` pins from the other side.
 
 fn sized(n : i64) : i32 {
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     a[0] = 7;
     let v : i32 = a[0];
     drop a;

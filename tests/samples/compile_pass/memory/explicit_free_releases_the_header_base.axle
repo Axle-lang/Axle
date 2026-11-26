@@ -21,21 +21,21 @@
 // address the free aims at, not the size it computes.
 
 fn main() : i32 {
-    let mut small_count : i64 = 0;
+    var small_count : i64 = 0;
     for (i of 0..48) {
         small_count = small_count + 1;
     }
-    let mut bytes : i8[] = new i8[small_count];
+    var bytes : i8[] = new i8[small_count];
     bytes[0] = 3 as i8;
     bytes[47] = 4 as i8;
     let small_total : i64 = (bytes[0] as i64) + (bytes[47] as i64);
     drop bytes;
 
-    let mut huge_count : i64 = 0;
+    var huge_count : i64 = 0;
     for (j of 0..1048576) {
         huge_count = huge_count + 1;
     }
-    let mut words : i64[] = new i64[huge_count]; // 8 MiB → mmap tier
+    var words : i64[] = new i64[huge_count]; // 8 MiB → mmap tier
     words[0] = 5;
     words[1048575] = 6;
     let huge_total : i64 = words[0] + words[1048575];

@@ -192,12 +192,12 @@ fn parseIso8601(s : string) : i64 ! ParseException {
         throw ParseException(__dtParseFailure(s));
     }
 
-    let mut millis : i64 = 0;
-    let mut idx : i64 = 19;
+    var millis : i64 = 0;
+    var idx : i64 = 19;
     if (idx < len && s.byteAt(idx) == DOT) {
         idx = idx + 1;
-        let mut digits : i64 = 0;
-        let mut scale : i64 = 100;
+        var digits : i64 = 0;
+        var scale : i64 = 100;
         while (idx < len && __dtIsDigit(s.byteAt(idx))) {
             millis = millis + ((s.byteAt(idx) - __dtZero()) as i64) * scale;
             scale = scale / 10;
@@ -391,7 +391,7 @@ fn __dtPad(v : i64, width : i32) : string {
     }
     let text : string = v.toString();
     let missing : i64 = (width as i64) - text.byteLength;
-    let mut zeros : string = "";
+    var zeros : string = "";
     for (i of (0 as i64)..missing) {
         zeros = zeros + "0";
     }
@@ -433,7 +433,7 @@ fn __dtIsDigit(b : i32) : bool {
 
 /** The `count` ASCII digits of `s` from `start` as a number, or -1 on any non-digit. */
 fn __dtDigits(s : string, start : i64, count : i64) : i64 {
-    let mut value : i64 = 0;
+    var value : i64 = 0;
     for (i of start..(start + count)) {
         let b : i32 = s.byteAt(i);
         if (!__dtIsDigit(b)) { return -1; }
@@ -522,11 +522,11 @@ fn __dtYearOfDays(days : i64) : i64 {
 }
 
 fn __dtDaysFromCivil(year : i64, month : i64, day : i64) : i64 {
-    let mut y : i64 = year;
+    var y : i64 = year;
     if (month <= 2) { y = year - 1; }
     let era : i64 = __dtFloorDiv(y, 400);
     let yoe : i64 = y - era * 400;
-    let mut mp : i64 = month + 9;
+    var mp : i64 = month + 9;
     if (month > 2) { mp = month - 3; }
     let doy : i64 = (153 * mp + 2) / 5 + day - 1;
     let doe : i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;

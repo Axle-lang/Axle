@@ -22,7 +22,7 @@ class Buf {
     }
 
     pub fn total(self) : i32 {
-        let mut s : i32 = 0;
+        var s : i32 = 0;
         for (i of (0 as i64)..self.len) {
             s = s + self.data[i];
         }

@@ -34,7 +34,7 @@ async fn wrapper(n : i32) : i32 ! ArithmeticException {
 }
 
 fn main() : i32 ! ArithmeticException {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
 
     // 1. Clean resolve, no throw.
     try {

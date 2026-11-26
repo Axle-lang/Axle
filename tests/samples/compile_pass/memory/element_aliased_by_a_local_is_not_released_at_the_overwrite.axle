@@ -24,14 +24,14 @@ class Big {
 
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
 }
 
 fn round(cell : i64) : i32 {
-    let mut k : Big[] = new Big[2];
+    var k : Big[] = new Big[2];
     k[0] = new Big(cell);
     let old : Big = k[0]; // a second name for the object in slot 0
     k[0] = new Big(cell); // must not release what `old` names
@@ -42,10 +42,10 @@ fn round(cell : i64) : i32 {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut p : ptr<i32> = cell as ptr<i32>;
+        var p : ptr<i32> = cell as ptr<i32>;
         *p = 0;
     }
     let r : i32 = round(cell);
@@ -53,7 +53,7 @@ fn main() : i32 {
         unsafe { libc_free(cell as ptr); }
         return r;
     }
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     unsafe {
         let p : ptr<i32> = cell as ptr<i32>;
         count = *p;

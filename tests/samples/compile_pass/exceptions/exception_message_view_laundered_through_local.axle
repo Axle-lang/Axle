@@ -40,7 +40,7 @@ fn returnedThroughLocal(i : i64) : string {
 }
 
 fn storedThroughLocal(i : i64) : string {
-    let mut got : string = "";
+    var got : string = "";
     try {
         throwBuilt(i);
     } catch e : Mine {
@@ -62,7 +62,7 @@ fn chosenInBranch(i : i64) : string {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5000) {
         let expected : string = "bad " + i.toString();
         let first : string = returnedThroughLocal(i);

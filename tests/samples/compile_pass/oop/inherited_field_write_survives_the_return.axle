@@ -67,7 +67,7 @@ class Walker : Body {
      */
     pub fn frame(mut self) : i32 {
         self.step();
-        let mut landed : i32 = 0;
+        var landed : i32 = 0;
         if (self.pos.y == 54.5) {
             landed = 2;
         }

@@ -4,7 +4,7 @@
 // at sema so the "a GEP index is an integer" invariant is stamped on
 // both surfaces, never left for codegen to discover.
 fn main() : i32 {
-    let mut arr : i32[3] = [1, 2, 3];
+    var arr : i32[3] = [1, 2, 3];
     arr[true] = 9;
     return 0;
 }

@@ -13,8 +13,8 @@
 // exit 0  — the check was elided and the read went below the array.
 
 fn read(steps : i32, a : i32[]) : i32 {
-    let mut i : i64 = 9223372036854775000;
-    let mut k : i32 = 0;
+    var i : i64 = 9223372036854775000;
+    var k : i32 = 0;
     while (k < steps) {
         i = i + 1001;
         k = k + 1;

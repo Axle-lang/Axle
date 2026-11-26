@@ -19,9 +19,9 @@ class Holds {
 }
 
 fn main() : i32 {
-    let mut h : Holds = new Holds();
-    let mut a : i32[] = h.buf;
-    let mut b : i32[] = a;
+    var h : Holds = new Holds();
+    var a : i32[] = h.buf;
+    var b : i32[] = a;
     drop b;
     return 0;
 }

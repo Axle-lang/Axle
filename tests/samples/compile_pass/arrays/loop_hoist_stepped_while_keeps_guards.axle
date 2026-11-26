@@ -3,8 +3,8 @@
 // `n <= a.length` holds only for a unit step, so the loop must keep its guards
 // rather than abort a program they let run.
 fn gather(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         total = total + a[i];
         i = i + 3;

@@ -19,7 +19,7 @@ fn total(own items : Item[]) : i32 {
 
 @inline(never)
 fn fresh_pair() : i32 {
-    let mut items : Item[] = new Item[2];
+    var items : Item[] = new Item[2];
     items[0] = new Item(1);
     items[1] = new Item(2);
     return total(items);
@@ -27,7 +27,7 @@ fn fresh_pair() : i32 {
 
 fn main() : i32 {
     if (fresh_pair() != 3) { return 1; }
-    let mut items : Item[] = new Item[2];
+    var items : Item[] = new Item[2];
     items[0] = new Item(3);
     items[1] = new Item(4);
     let kept : Item = items[0];

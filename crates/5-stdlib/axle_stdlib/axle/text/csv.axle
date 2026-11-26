@@ -50,10 +50,10 @@ fn csvFieldCount(line : string) : i32 {
     let QUOTE_CHAR : i32 = 34; // '"'
 
     let srcLen : i64 = line.byteLength;
-    let mut count : i32 = 1;
-    let mut inQuotes : bool = false;
-    let mut curEmpty : bool = true;
-    let mut pos : i64 = 0;
+    var count : i32 = 1;
+    var inQuotes : bool = false;
+    var curEmpty : bool = true;
+    var pos : i64 = 0;
 
     // Advances by 1 or 2 bytes (a doubled `""` is one step), so this
     // stays a `while` rather than a counted `for`.
@@ -114,11 +114,11 @@ fn csvField(line : string, index : i32) : string ! IndexOutOfBoundsException {
     let bufferStore : i8[] = new i8[srcLen * 2 + 1];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
-    let mut fieldIdx : i32 = 0;
-    let mut inQuotes : bool = false;
-    let mut curEmpty : bool = true;
-    let mut pos : i64 = 0;
+    var outLen : i64 = 0;
+    var fieldIdx : i32 = 0;
+    var inQuotes : bool = false;
+    var curEmpty : bool = true;
+    var pos : i64 = 0;
 
     // Variable per-byte advance (and an early `break` on the target
     // field boundary), so this stays a `while`.
@@ -188,7 +188,7 @@ fn csvEncode(field : string) : string {
     let srcLen : i64 = field.byteLength;
     if (srcLen == 0) { return ""; }
 
-    let mut needsQuoting : bool = false;
+    var needsQuoting : bool = false;
     for (scan of (0 as i64)..srcLen) {
         let byte : i32 = field.byteAt(scan) & 0xFF;
         if (byte == COMMA_CHAR || byte == QUOTE_CHAR || byte == NEWLINE_CHAR) {
@@ -199,9 +199,9 @@ fn csvEncode(field : string) : string {
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
-    let mut buffer : i8[] = new i8[srcLen * 2 + 2];
+    var buffer : i8[] = new i8[srcLen * 2 + 2];
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     buffer[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1; // opening "
     for (pos of (0 as i64)..srcLen) {
@@ -235,10 +235,10 @@ fn csvJoin2(a : string, b : string) : string {
     let lenA : i64 = a.byteLength;
     let lenB : i64 = b.byteLength;
 
-    let mut bufferStore : i8[] = new i8[lenA + lenB + 1];
+    var bufferStore : i8[] = new i8[lenA + lenB + 1];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = putStr(buffer, 0, a);
+    var outLen : i64 = putStr(buffer, 0, a);
     bufferStore[outLen] = COMMA_CHAR as i8;
     outLen = outLen + 1;
     outLen = putStr(buffer, outLen, b);

@@ -14,7 +14,7 @@ class Board {
     constructor() {
         let n : i32 = boardWidth * boardHeight;
         self.cells = new i32[n];
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < n) {
             self.cells[i] = 0;
             i = i + 1;
@@ -43,11 +43,11 @@ class Board {
     pub fn clearLines(mut self) : i32 {
         let w : i32 = boardWidth;
         let h : i32 = boardHeight;
-        let mut cleared : i32 = 0;
-        let mut y : i32 = h - 1;
+        var cleared : i32 = 0;
+        var y : i32 = h - 1;
         while (y >= 0) {
-            let mut full : bool = true;
-            let mut x : i32 = 0;
+            var full : bool = true;
+            var x : i32 = 0;
             while (x < w) {
                 if (self.at(x, y) == 0) {
                     full = false;
@@ -56,16 +56,16 @@ class Board {
             }
             if (full) {
                 // Shift every row above `y` down by one, then blank row 0.
-                let mut ry : i32 = y;
+                var ry : i32 = y;
                 while (ry > 0) {
-                    let mut cx : i32 = 0;
+                    var cx : i32 = 0;
                     while (cx < w) {
                         self.setCell(cx, ry, self.at(cx, ry - 1));
                         cx = cx + 1;
                     }
                     ry = ry - 1;
                 }
-                let mut tx : i32 = 0;
+                var tx : i32 = 0;
                 while (tx < w) {
                     self.setCell(tx, 0, 0);
                     tx = tx + 1;

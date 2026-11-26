@@ -23,7 +23,7 @@
 // 200 turns, because a double free is a crash only once the allocator notices.
 
 fn fill(mut a : i64[]) : void {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 4) {
         a[i] = i;
         i = i + 1;
@@ -33,7 +33,7 @@ fn fill(mut a : i64[]) : void {
 /// One hop: the parameter's storage gets a second name.
 fn sum_borrowed(xs : i64[]) : i64 {
     let b = xs;
-    let mut t : i64 = 0;
+    var t : i64 = 0;
     for (i of 0..4) {
         t = t + b[i];
     }
@@ -45,7 +45,7 @@ fn sum_borrowed(xs : i64[]) : i64 {
 fn sum_borrowed_twice(xs : i64[]) : i64 {
     let b = xs;
     let c = b;
-    let mut t : i64 = 0;
+    var t : i64 = 0;
     for (i of 0..4) {
         t = t + c[i];
     }
@@ -55,7 +55,7 @@ fn sum_borrowed_twice(xs : i64[]) : i64 {
 /// The control: `own` transfers, so this scope owes the one release.
 fn sum_owned(own xs : i64[]) : i64 {
     let b = xs;
-    let mut t : i64 = 0;
+    var t : i64 = 0;
     for (i of 0..4) {
         t = t + b[i];
     }
@@ -75,7 +75,7 @@ fn round() : i64 {
 }
 
 fn main() : i32 {
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 200) {
         if (round() != 18) {
             return 1;

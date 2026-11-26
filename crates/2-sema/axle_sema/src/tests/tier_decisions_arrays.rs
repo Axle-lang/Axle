@@ -25,7 +25,7 @@ const SMALL_COUNT: u64 = 16;
 
 /// A buffer of a literal count that is only indexed.
 const CONSTANT_BUFFER: &str = "fn f() : i64 {
-    let mut b : i64[] = new i64[COUNT];
+    var b : i64[] = new i64[COUNT];
     b[0] = 1;
     return b[0];
 }
@@ -33,53 +33,53 @@ const CONSTANT_BUFFER: &str = "fn f() : i64 {
 
 /// The same buffer, handed to the caller.
 const RETURNED_CONSTANT_BUFFER: &str = "fn f() : i64[] {
-    let mut b : i64[] = new i64[COUNT];
+    var b : i64[] = new i64[COUNT];
     b[0] = 1;
     return b;
 }
 ";
 
 const DYNAMIC_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     return b[0];
 }
 ";
 
 const RETURNED_DYNAMIC_BUFFER: &str = "fn f(n : i64) : i64[] {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     return b;
 }
 ";
 
 const FLOAT_BUFFER: &str = "fn f(n : i64) : f64 {
-    let mut b : f64[] = new f64[n];
+    var b : f64[] = new f64[n];
     b[0] = 1.5;
     return b[0];
 }
 ";
 
 const STRING_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut b : string[] = new string[n];
+    var b : string[] = new string[n];
     return b.length;
 }
 ";
 
 const OBJECT_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut b : Wrap[] = new Wrap[n];
+    var b : Wrap[] = new Wrap[n];
     return b.length;
 }
 ";
 
 const SHARED_ELEMENT_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut b : Shared<Wrap>[] = new Shared<Wrap>[n];
+    var b : Shared<Wrap>[] = new Shared<Wrap>[n];
     return b.length;
 }
 ";
 
 const REBOUND_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 1;
     b = new i64[n + 1];
     return b[0];
@@ -87,7 +87,7 @@ const REBOUND_BUFFER: &str = "fn f(n : i64) : i64 {
 ";
 
 const ALIASED_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 1;
     let c : i64[] = b;
     return c[0];
@@ -95,7 +95,7 @@ const ALIASED_BUFFER: &str = "fn f(n : i64) : i64 {
 ";
 
 const HAND_FREED_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 1;
     let v : i64 = b[0];
     drop b;
@@ -104,10 +104,10 @@ const HAND_FREED_BUFFER: &str = "fn f(n : i64) : i64 {
 ";
 
 const LOOP_DYNAMIC_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut k : i64 = 0;
+    var s : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
-        let mut b : i64[] = new i64[n];
+        var b : i64[] = new i64[n];
         b[0] = k;
         s = s + b[0];
         k = k + 1;
@@ -118,11 +118,11 @@ const LOOP_DYNAMIC_BUFFER: &str = "fn f(n : i64) : i64 {
 
 /// The same buffer, beside an object stored where the next iteration reads it.
 const LOOP_BUFFER_BESIDE_A_KEPT_OBJECT: &str = "fn f(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut k : i64 = 0;
-    let mut last = new Wrap(0);
+    var s : i64 = 0;
+    var k : i64 = 0;
+    var last = new Wrap(0);
     while (k < n) {
-        let mut b : i64[] = new i64[n];
+        var b : i64[] = new i64[n];
         b[0] = k;
         last = new Wrap(b[0]);
         s = s + last.value;
@@ -133,10 +133,10 @@ const LOOP_BUFFER_BESIDE_A_KEPT_OBJECT: &str = "fn f(n : i64) : i64 {
 ";
 
 const LOOP_CONSTANT_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut k : i64 = 0;
+    var s : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
-        let mut b : i64[] = new i64[COUNT];
+        var b : i64[] = new i64[COUNT];
         b[0] = k;
         s = s + b[0];
         k = k + 1;
@@ -147,8 +147,8 @@ const LOOP_CONSTANT_BUFFER: &str = "fn f(n : i64) : i64 {
 
 /// The callee `total` only reads its buffer; `keep` takes it over.
 const CALLEES: &str = "fn total(xs : i64[]) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < xs.length) {
         s = s + xs[i];
         i = i + 1;
@@ -163,28 +163,28 @@ class Holder {
 ";
 
 const LENT_DYNAMIC: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 7;
     return total(b);
 }
 ";
 
 const LENT_SMALL: &str = "fn f() : i64 {
-    let mut b : i64[] = new i64[16];
+    var b : i64[] = new i64[16];
     b[0] = 7;
     return total(b);
 }
 ";
 
 const GIVEN_TO_AN_OWNING_CALLEE: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 7;
     return keep(b);
 }
 ";
 
 const KEPT_BY_A_CONSTRUCTOR: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 7;
     let h : Holder = new Holder(b);
     return 0;
@@ -192,7 +192,7 @@ const KEPT_BY_A_CONSTRUCTOR: &str = "fn f(n : i64) : i64 {
 ";
 
 const SPAWNED: &str = "fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 3;
     let t : Future<i64> = spawn keep(b);
     return await t;
@@ -207,9 +207,9 @@ const SHARED_HANDLE: &str = "fn f(n : i64) : i64 {
 
 /// One buffer only the frame reaches and one it hands out, side by side.
 const NEIGHBOURS: &str = "fn f(n : i64) : i64[] {
-    let mut tmp : i64[] = new i64[n];
+    var tmp : i64[] = new i64[n];
     tmp[0] = 1;
-    let mut out : i64[] = new i64[n];
+    var out : i64[] = new i64[n];
     out[0] = tmp[0];
     return out;
 }

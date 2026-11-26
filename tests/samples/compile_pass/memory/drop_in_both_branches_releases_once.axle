@@ -2,7 +2,7 @@
 // ALLOC_BALANCED
 // Both arms drop the same buffer, so nothing is left for the scope exit.
 fn go(c : bool) : i32 {
-    let mut a : i32[] = new i32[20000];
+    var a : i32[] = new i32[20000];
     a[0] = 1;
     if (c) {
         drop a;

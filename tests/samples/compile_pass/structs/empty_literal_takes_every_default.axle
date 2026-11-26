@@ -55,8 +55,8 @@ fn main() : i32 {
     // A head still reads its identifier as an identifier, and its block as a
     // block — the reading a literal would have stolen. All three constructs,
     // written without parentheses.
-    let mut flag : bool = true;
-    let mut seen : i32 = 0;
+    var flag : bool = true;
+    var seen : i32 = 0;
     if flag { seen = seen + 1; }
     while flag { flag = false; }
     let items : i32[] = [1, 2];
@@ -84,7 +84,7 @@ fn main() : i32 {
 
     // And an empty literal is an ordinary value: writing a field afterwards
     // reaches the slot the default filled.
-    let mut mutable : Opts = Opts { };
+    var mutable : Opts = Opts { };
     mutable.retries = 9;
     if (mutable.retries != 9) { return 5; }
     if (mutable.timeoutMillis != 0) { return 5; }

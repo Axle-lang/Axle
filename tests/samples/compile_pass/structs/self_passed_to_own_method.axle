@@ -46,7 +46,7 @@ struct Q {
 }
 
 fn main() : i32 {
-    let mut q : Q = Q { x: 3, y: 4 };
+    var q : Q = Q { x: 3, y: 4 };
     if (q.norm2() != 25) { return 1; }
     if (q.norm2_through_a_local() != 25) { return 2; }
     let c : Q = q.copied();

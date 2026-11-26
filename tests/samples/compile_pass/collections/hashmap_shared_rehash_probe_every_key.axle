@@ -43,7 +43,7 @@ fn main() : i32 {
     if (m.size() != 128) { return 1; }
 
     // Every key must survive every rehash — not just the first and the last.
-    let mut hits : i32 = 0;
+    var hits : i32 = 0;
     for (i of 0..128) {
         if (m.containsKey(i as i64)) { hits = hits + 1; }
     }

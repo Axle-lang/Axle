@@ -16,10 +16,10 @@ fn main() : i32 {
     let chunk : string = "xyz";
 
     let sb : StringBuilder = new StringBuilder();
-    let mut acc : i64 = 0;
-    let mut o : i64 = 0;
+    var acc : i64 = 0;
+    var o : i64 = 0;
     while (o < outer) {
-        let mut k : i64 = 0;
+        var k : i64 = 0;
         while (k < inner) {
             sb.append(chunk);
             k = k + 1;

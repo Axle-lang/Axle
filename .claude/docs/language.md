@@ -30,7 +30,7 @@ This page is the index. Each area below is its own page under
 
 | Page | Covers |
 |---|---|
-| [`language/declarations.md`](language/declarations.md) | Canonical declaration order, the `pub` visibility keyword and the modifier table, statement termination, `let` / `let mut` and the file-scope `const`, function declarations |
+| [`language/declarations.md`](language/declarations.md) | Canonical declaration order, the `pub` visibility keyword and the modifier table, statement termination, `let` / `var` and the file-scope `const`, function declarations |
 | [`language/types.md`](language/types.md) | Primitives, strings and conversions, composite and generic types, SIMD vector types, type aliases, nullability |
 | [`language/classes-and-structs.md`](language/classes-and-structs.md) | `class` (reference type, single inheritance, methods, overriding, runtime type tests) and `struct` (value type) |
 | [`language/traits-and-generics.md`](language/traits-and-generics.md) | `trait` contracts, `<T: Bound>`, `when` blocks, `dyn`, `match type`, `@derive(...)` |

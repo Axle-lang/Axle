@@ -271,7 +271,7 @@ fn copyFile(src : string, dst : string)
     let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let mut b : i32 = input.read();
+    var b : i32 = input.read();
     while (b >= 0) {
         output.write(b);
         b = input.read();
@@ -484,7 +484,7 @@ process exit code:
 ```axle
 // Checks compound assignment on locals.
 fn main() : i32 {
-    let mut x : i32 = 40;
+    var x : i32 = 40;
     x += 2;
     if (x == 42) { return 0; }       // 0 = pass
     return 1;                        // non-zero = which check failed

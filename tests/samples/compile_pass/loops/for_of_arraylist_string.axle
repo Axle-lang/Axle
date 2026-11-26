@@ -27,7 +27,7 @@ fn main() : i32 {
     names.add(build("beta"));
     names.add(build("gamma"));
 
-    let mut chars : i32 = 0;
+    var chars : i32 = 0;
     for (round of 0..4) {
         for (n of names) {
             chars = chars + n.length;

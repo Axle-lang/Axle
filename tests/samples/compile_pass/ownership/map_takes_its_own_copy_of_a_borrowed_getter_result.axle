@@ -29,8 +29,8 @@ fn boom(i : i64) : void ! IllegalStateException {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < 2000) {
         let m : HashMap<string, i64> = new HashMap<string, i64>();
         try {

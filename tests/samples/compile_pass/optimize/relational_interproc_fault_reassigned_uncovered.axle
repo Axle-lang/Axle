@@ -1,18 +1,19 @@
 // EXPECTED_EXIT: 60
 // The reassignment soundness tripwire for the interprocedural fault tier. The
 // call site passes `v.size()` for `n`, so the entry-fact `n <= h.size()` holds
-// *at entry* — but `sum_first` then reassigns `n = 100`, so the value the loop
-// guard `i < n` tests is no longer the entry value. Consuming the entry-fact
+// *at entry* — but `sum_first` copies `n` into a `var` and reassigns it to 100,
+// so the value the loop guard `i < n` tests is no longer the entry value. Consuming the entry-fact
 // here would retarget `h.get(i)` to a raw read for `i` up to 99, past the
 // 3-element container — an out-of-bounds read. The pass must drop the bound for
-// any reassigned parameter, keeping the `?? 0` fault (past the end `get`
+// a parameter's reassigned copy, keeping the `?? 0` fault (past the end `get`
 // returns null, folding to 0), so the sum stays `10 + 20 + 30 = 60`.
 use std::collections::ArrayList;
 
 fn sum_first(h : ArrayList<i64>, n : i64) : i64 {
+    var n = n;
     n = 100;
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         total = total + (h.get(i) ?? 0);
         i = i + 1;

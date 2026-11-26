@@ -23,13 +23,13 @@ fn boom() : void ! IOException {
 
 fn holder() : void ! IOException {
     let s : Shared<Cell> = share new Cell(1);
-    let mut buf : i32[] = new i32[4];
+    var buf : i32[] = new i32[4];
     buf[0] = s.n;
     boom();
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 200) {
         try {
             holder();

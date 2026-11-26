@@ -17,7 +17,7 @@ class StrMap {
         self.keys = new string[16];
         self.values = new i32[16];
         self.states = new i32[16];
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < 16) {
             self.states[i] = 0;
             i = i + 1;
@@ -39,12 +39,12 @@ class StrMap {
         self.keys = new string[new_cap];
         self.values = new i32[new_cap];
         self.states = new i32[new_cap];
-        let mut j : i32 = 0;
+        var j : i32 = 0;
         while (j < new_cap) {
             self.states[j] = 0;
             j = j + 1;
         }
-        let mut r : i32 = 0;
+        var r : i32 = 0;
         while (r < old_cap) {
             if (old_states[r] == 1) {
                 self.put(old_keys[r], old_values[r]);
@@ -58,13 +58,13 @@ class StrMap {
         }
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = self.cap - 1;
-        let mut i : i32 = (h as i32) & mask;
-        let mut tomb : i32 = -1;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & mask;
+        var tomb : i32 = -1;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) {
-                let mut insert_at : i32 = i;
+                var insert_at : i32 = i;
                 if (tomb >= 0) { insert_at = tomb; }
                 self.keys[insert_at] = key;
                 self.values[insert_at] = value;
@@ -88,8 +88,8 @@ class StrMap {
     pub fn get(self, key : string) : i32 {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = self.cap - 1;
-        let mut i : i32 = (h as i32) & mask;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & mask;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) { return -1; }
@@ -106,8 +106,8 @@ class StrMap {
     pub fn containsKey(self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = self.cap - 1;
-        let mut i : i32 = (h as i32) & mask;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & mask;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) { return false; }
@@ -122,8 +122,8 @@ class StrMap {
     pub fn removeKey(mut self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = self.cap - 1;
-        let mut i : i32 = (h as i32) & mask;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & mask;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) { return false; }
@@ -167,7 +167,7 @@ fn main() : i32 {
     if (m.get("beta") != 222) { return 13; }
 
     // Force resize: 20 fresh string keys.
-    let mut ks : string[20] = string[20];
+    var ks : string[20] = string[20];
     ks[0] = "k00";
     ks[1] = "k01";
     ks[2] = "k02";
@@ -188,7 +188,7 @@ fn main() : i32 {
     ks[17] = "k17";
     ks[18] = "k18";
     ks[19] = "k19";
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 20) {
         m.put(ks[i], i * 11);
         i = i + 1;

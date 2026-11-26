@@ -67,7 +67,7 @@ variant gets an explicit arm.
 - References to a binding or a field: locals, params, a file-scope `const NAME`
 - Function calls, `new T(...)`
 
-The `const_fold` pass substitutes a `const` local, a never-written `let mut`,
+The `const_fold` pass substitutes a `const` local, a never-written `var`,
 and an integer global with its literal *before* it calls `try_eval`, so by then
 the reference is a literal and the enclosing tree folds. `try_eval` itself never
 reads a binding.

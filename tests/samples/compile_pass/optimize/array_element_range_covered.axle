@@ -18,29 +18,29 @@ fn lcg(state : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut state : i32 = 12345;
-    let mut table : i32[1000] = i32[1000];
+    var state : i32 = 12345;
+    var table : i32[1000] = i32[1000];
     for (i of 0..1000) {
         state = lcg(state);
         table[i] = (state >> 30) & 3;
     }
 
-    let mut counts : i32[4] = i32[4];
+    var counts : i32[4] = i32[4];
     for (i of 0..1000) {
         counts[table[i]] = counts[table[i]] + 1;
     }
 
-    let mut pairs : i32[16] = i32[16];
+    var pairs : i32[16] = i32[16];
     for (i of 0..999) {
         let k : i32 = table[i] * 4 + table[i + 1];
         pairs[k] = pairs[k] + 1;
     }
 
-    let mut one_mers : i32 = 0;
+    var one_mers : i32 = 0;
     for (b of 0..4) {
         one_mers = one_mers + counts[b];
     }
-    let mut two_mers : i32 = 0;
+    var two_mers : i32 = 0;
     for (b of 0..16) {
         two_mers = two_mers + pairs[b];
     }

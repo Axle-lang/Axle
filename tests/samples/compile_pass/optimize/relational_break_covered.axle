@@ -5,8 +5,8 @@
 // it proves `i < a.length`, so `a[i]` elides its bounds check — the loop shape
 // the heap's sift routines use.
 fn sum(a : i32[], n : i64) : i64 {
-    let mut i : i64 = 0;
-    let mut s : i64 = 0;
+    var i : i64 = 0;
+    var s : i64 = 0;
     if (n <= a.length) {
         while (true) {
             if (i >= n) {

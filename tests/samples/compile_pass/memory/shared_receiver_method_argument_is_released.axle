@@ -36,7 +36,7 @@ class Guard {
 fn main() : i32 {
     let ctr : Shared<Counter> = share new Counter();
     {
-        let mut inner : Shared<ArrayList<Shared<Guard>>> = share new ArrayList<Shared<Guard>>();
+        var inner : Shared<ArrayList<Shared<Guard>>> = share new ArrayList<Shared<Guard>>();
         // The receiver is `inner as ArrayList<…>`; the argument behind it is a
         // fresh co-owner the list raises a count on.
         inner.add(share new Guard(ctr));

@@ -5,7 +5,7 @@
 // abort a program that never formed the index, so it keeps its own guard and
 // the window stays the unconditional one.
 fn pairs(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[i] + a[i + 1];
         if (total > 1000) {
@@ -16,7 +16,7 @@ fn pairs(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[5];
+    var a : i32[] = new i32[5];
     for (k of 0..5) {
         a[k] = k;
     }

@@ -35,7 +35,7 @@ const INV24 : f32 = 5.9604644775390625e-8;
 const EPS : f32 = 1.0e-4;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -127,9 +127,9 @@ class Frame {
     // Fills every pixel that is not a sample from the samples around it.
     pub fn fill(mut self, eye : V3) : void {
         let invS : f32 = (1.0 as f32) / (S as f32);
-        let mut c0 : i64 = 0;
-        let mut c1 : i64 = 0;
-        let mut c2 : i64 = 0;
+        var c0 : i64 = 0;
+        var c1 : i64 = 0;
+        var c2 : i64 = 0;
         for (y of 0..H) {
             let gy0 : i32 = y / S;
             let gy1 : i32 = clampIdx(gy0 + 1, 0, GH - 1);
@@ -179,10 +179,10 @@ class Frame {
     // their bilinear blend over those on the same plane, else the heaviest of
     // those facing the same way at about the same distance, else nothing.
     fn sharedLight(self, k : Corners, sid : i32, pos : V3, eye : V3) : Lit {
-        let mut sx : f32 = 0.0;
-        let mut sy : f32 = 0.0;
-        let mut sz : f32 = 0.0;
-        let mut weight : f32 = 0.0;
+        var sx : f32 = 0.0;
+        var sy : f32 = 0.0;
+        var sz : f32 = 0.0;
+        var weight : f32 = 0.0;
         if (self.sid[k.a] == sid) {
             sx = sx + self.light[k.ga * 3] * k.wa;
             sy = sy + self.light[k.ga * 3 + 1] * k.wa;
@@ -212,8 +212,8 @@ class Frame {
             return Lit { x: sx * inv, y: sy * inv, z: sz * inv, path: 0 };
         }
         let face : i32 = sid & 7;
-        let mut best : f32 = 0.0;
-        let mut from : i64 = -1;
+        var best : f32 = 0.0;
+        var from : i64 = -1;
         if (k.wa > best && self.kin(k.a, face, pos, eye)) {
             best = k.wa;
             from = k.ga;
@@ -245,12 +245,12 @@ class Frame {
 }
 
 fn main() : void {
-    let mut sid = new i32[524288];
-    let mut pos = new f32[1572864];
+    var sid = new i32[524288];
+    var pos = new f32[1572864];
     for (y of 0..H) {
         for (x of 0..W) {
             let rh : u32 = hash32(((x >> 7) as u32) * 7919 + ((y >> 7) as u32) * 104729 + 0x77);
-            let mut id : i32 = ((((rh >> 4) & 63) * 8) + (rh & 7)) as i32;
+            var id : i32 = ((((rh >> 4) & 63) * 8) + (rh & 7)) as i32;
             let ch : u32 = hash32(((x >> 3) as u32) * 31337 + ((y >> 3) as u32) * 2713 + 0x99);
             if ((ch & 7) < 3) {
                 let ox : i32 = ((ch >> 3) % 6) as i32;
@@ -259,7 +259,7 @@ fn main() : void {
                 let ly : i32 = y & 7;
                 if (lx >= ox && lx < ox + 3 && ly >= oy && ly < oy + 3) {
                     let ih : u32 = hash32(ch + 0x1234);
-                    let mut low : i32 = ((ih >> 9) & 7) as i32;
+                    var low : i32 = ((ih >> 9) & 7) as i32;
                     if (((ih >> 20) & 1) == 0) {
                         low = id & 7;
                     }
@@ -273,14 +273,14 @@ fn main() : void {
             pos[i * 3 + 2] = (4.0 as f32) + ((((id >> 3) & 63)) as f32) * (0.5 as f32);
         }
     }
-    let mut light = new f32[98304];
+    var light = new f32[98304];
     for (i of 0..98304) {
         light[i] = unit(hash32((i as u32) + 0x6d000000)) * (4.0 as f32);
     }
     let out = new f32[1572864];
 
     let fr : Frame = new Frame(sid, pos, light, out);
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (pass of 0..PASSES) {
         let p : f32 = pass as f32;
         let eye : V3 = V3 {

@@ -4,8 +4,8 @@
 // point is 1).
 
 fn square_digit_sum(n : i32) : i32 {
-    let mut s : i32 = 0;
-    let mut y : i32 = n;
+    var s : i32 = 0;
+    var y : i32 = n;
     while (y > 0) {
         let d : i32 = y % 10;
         s = s + d * d;
@@ -15,7 +15,7 @@ fn square_digit_sum(n : i32) : i32 {
 }
 
 fn ends_at_89(n : i32) : bool {
-    let mut x : i32 = n;
+    var x : i32 = n;
     while (x != 1 && x != 89) {
         x = square_digit_sum(x);
     }
@@ -25,15 +25,15 @@ fn ends_at_89(n : i32) : bool {
 fn main() : void {
     // Any number below 10^7 collapses after one step to at most
     // 9^2 * 7 = 567, so memoise the terminal for every such value.
-    let mut reaches89 : bool[568] = bool[568];
-    let mut s : i32 = 1;
+    var reaches89 : bool[568] = bool[568];
+    var s : i32 = 1;
     while (s < 568) {
         reaches89[s] = ends_at_89(s);
         s = s + 1;
     }
 
-    let mut count : i32 = 0;
-    let mut n : i32 = 1;
+    var count : i32 = 0;
+    var n : i32 = 1;
     while (n < 10000000) {
         if (reaches89[square_digit_sum(n)]) {
             count = count + 1;

@@ -7,17 +7,17 @@
 // asserts no `axle_sdiv_magic` reaches the -O2 build of this file.
 
 fn c_for_counter(n : i64, x : i64) : i64 {
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     // divisor `i` is the induction variable — mutated by the update clause,
     // which lives outside the loop body.
-    for (let mut i : i64 = 1; i <= n; i = i + 1) {
+    for (var i : i64 = 1; i <= n; i = i + 1) {
         sum = sum + (x / i) + (x % i);
     }
     return sum;
 }
 
 fn for_of_var(n : i64, x : i64) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     // divisor `d` is the for-of binding — rebound each iteration.
     for (d of 2..n) {
         total = total + (x / d);
@@ -26,8 +26,8 @@ fn for_of_var(n : i64, x : i64) : i64 {
 }
 
 fn in_loop_let(n : i64, arr : i64[16], x : i64) : i64 {
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         // divisor `d` is a fresh binding each iteration.
         let d : i64 = (arr[i & 15]) | 1;
@@ -40,7 +40,7 @@ fn in_loop_let(n : i64, arr : i64[16], x : i64) : i64 {
 fn main() : i32 {
     if (c_for_counter(4000, 999) < 0) { return 1; }
     if (for_of_var(4000, 999) < 0) { return 2; }
-    let mut a : i64[16] = i64[16];
+    var a : i64[16] = i64[16];
     a[0] = 7;
     if (in_loop_let(4000, a, 50) < 0) { return 3; }
     return 0;

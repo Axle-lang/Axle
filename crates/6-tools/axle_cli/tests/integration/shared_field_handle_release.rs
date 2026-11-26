@@ -42,8 +42,8 @@ fn program(step: &str) -> String {
 
 fn main() : i32 {{
     let t : Shared<Table> = share new Table();
-    let mut seen : i32 = 0;
-    let mut i : i32 = 0;
+    var seen : i32 = 0;
+    var i : i32 = 0;
     while (i < {ROUNDS}) {{
         seen = seen + step(t);
         i = i + 1;

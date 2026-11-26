@@ -2,7 +2,7 @@
 // A name list in `for … of` binds the tuple an iterator returns. A range yields
 // one integer per pass, so there is nothing to take apart.
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for ([a, b] of 0..4) {
         total = total + a;
     }

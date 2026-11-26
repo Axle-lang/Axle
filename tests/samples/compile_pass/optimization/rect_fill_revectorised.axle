@@ -16,7 +16,7 @@ struct Rect {
 
 fn putWord(base : i64, index : i64, v : i32) : void {
     unsafe {
-        let mut slot : ptr<i32> = (base + index * 4) as ptr<i32>;
+        var slot : ptr<i32> = (base + index * 4) as ptr<i32>;
         *slot = v;
     }
 }
@@ -50,7 +50,7 @@ fn main() : i32 {
     let width : i32 = 64;
     let height : i32 = 48;
     let count : i32 = width * height;
-    let mut plane : i64 = 0;
+    var plane : i64 = 0;
     unsafe {
         plane = libc_malloc((count as i64) * 4) as i64;
     }
@@ -59,7 +59,7 @@ fn main() : i32 {
     }
     fillRect(plane, width, width, height, Rect { x: -4, y: 2, w: 20, h: 5 }, 3);
     fillRect(plane, width, width, height, Rect { x: 10, y: 3, w: 100, h: 2 }, 7);
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..count) {
         sum = sum + (getWord(plane, i as i64) as i64);
     }

@@ -12,9 +12,9 @@ class Cell {
 
 fn main() : i32 {
     let a : Shared<Cell> = share new Cell(3);
-    let mut cells : Shared<Cell>[] = new Shared<Cell>[4];
+    var cells : Shared<Cell>[] = new Shared<Cell>[4];
     cells[0] = a;
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     for (i of 0..4) {
         let x : Shared<Cell> = cells[i];
         seen = seen + 1;

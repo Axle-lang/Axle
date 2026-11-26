@@ -16,7 +16,7 @@ fn main() : i32 {
     }
 
     let m : Matcher = p.matcher("foo7 bar99 baz");
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     while (m.find()) {
         count = count + 1;
     }

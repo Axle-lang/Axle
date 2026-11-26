@@ -180,7 +180,7 @@ fn test_returning_a_local_struct_owes_no_gesture() {
 #[test]
 fn test_for_of_over_structs_holding_a_buffer_owes_no_gesture() {
     let source = format!(
-        "{BUF}fn sum(xs : Buf[]) : i32 {{ let mut t = 0; for (b of xs) {{ t = t + b.n; }} return t; }}"
+        "{BUF}fn sum(xs : Buf[]) : i32 {{ var t = 0; for (b of xs) {{ t = t + b.n; }} return t; }}"
     );
     assert_eq!(codes_of(&source), Vec::new());
 }

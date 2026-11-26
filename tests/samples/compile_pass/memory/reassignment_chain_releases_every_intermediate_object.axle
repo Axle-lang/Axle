@@ -20,7 +20,7 @@ class Node {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     a = new Node(2, log);
     a = new Node(3, log);
 }

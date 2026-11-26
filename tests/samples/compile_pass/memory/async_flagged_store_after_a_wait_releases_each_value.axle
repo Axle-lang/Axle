@@ -17,7 +17,7 @@ fn eat(own n : Node) : i32 {
 
 // The store splits the value `b` still names; `b` leaves on one path only.
 async fn split_then_moved_on_one_path(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(1);
     a = new Node(2);
@@ -30,7 +30,7 @@ async fn split_then_moved_on_one_path(c : i32) : i32 {
 
 // A lone name moved on one path, then stored into twice.
 async fn moved_on_one_path_then_stored_twice(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     if (c > 7) {
         eat(a);
     }
@@ -41,7 +41,7 @@ async fn moved_on_one_path_then_stored_twice(c : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut round : i32 = 0;
+    var round : i32 = 0;
     while (round < 20) {
         if ((await split_then_moved_on_one_path(9)) != 11) {
             return 1;

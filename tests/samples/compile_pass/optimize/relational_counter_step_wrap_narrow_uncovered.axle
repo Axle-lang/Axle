@@ -6,8 +6,8 @@
 // after the step. A 200-slot buffer would hold 128, which is exactly why a
 // relation that ignores the wrap would remove the guard on a read at -128.
 fn pick() : i32 {
-    let mut big : i32[200] = i32[200];
-    let mut i : i8 = 127;
+    var big : i32[200] = i32[200];
+    var i : i8 = 127;
     i++;
     return big[i];
 }

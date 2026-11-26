@@ -33,7 +33,7 @@ struct V3 {
 }
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -65,8 +65,8 @@ fn unitVector(base : u32) : V3 {
 }
 
 fn main() : void {
-    let mut vecs = new f32[36864];
-    let mut rough = new f32[16];
+    var vecs = new f32[36864];
+    var rough = new f32[16];
     for (i of 0..SETS) {
         for (m of 0..3) {
             let v : V3 = unitVector(((i * 3 + m) as u32) * 64);
@@ -79,9 +79,9 @@ fn main() : void {
         rough[j] = (0.04 as f32) + (j as f32) * (0.06 as f32);
     }
 
-    let mut facing : i64 = 0;
-    let mut sum : i64 = 0;
-    let mut i : u32 = 0;
+    var facing : i64 = 0;
+    var sum : i64 = 0;
+    var i : u32 = 0;
     while (i < N_EVAL) {
         let s : i32 = (i & ((SETS as u32) - 1)) as i32;
         let r : f32 = rough[((i >> 12) & 15) as i32];
@@ -101,9 +101,9 @@ fn main() : void {
         if (ndl <= (0.0 as f32) || ndv <= (0.0 as f32)) {
             continue;
         }
-        let mut hx : f32 = vx + lx;
-        let mut hy : f32 = vy + ly;
-        let mut hz : f32 = vz + lz;
+        var hx : f32 = vx + lx;
+        var hy : f32 = vy + ly;
+        var hz : f32 = vz + lz;
         let h2 : f32 = hx * hx + hy * hy + hz * hz;
         if (h2 < (1.0e-12 as f32)) {
             continue;

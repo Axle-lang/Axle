@@ -2,7 +2,7 @@
 // A statement after an unconditional `continue` is unreachable.
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         i = i + 1;
         continue;

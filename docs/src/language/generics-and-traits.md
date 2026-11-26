@@ -557,7 +557,7 @@ class Counter : Iterator<i32> {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (x of new Counter(0, 4)) {
         total = total + x;
     }
@@ -581,7 +581,7 @@ returns:
 
 ```axle
 // doc-check: skip — an excerpt continuing the `Counter` block above, which compiles the same loop
-let mut c : Counter = new Counter(0, 4);
+var c : Counter = new Counter(0, 4);
 for (x of c) { println(x.toString()); }      // 0 1 2 3
 ```
 

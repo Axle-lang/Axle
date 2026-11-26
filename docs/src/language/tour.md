@@ -251,24 +251,27 @@ Three declaration forms:
 
 | Form | Meaning | Note |
 |---|---|---|
-| `let x : T = v;` | Immutable local binding | **The default** |
-| `let mut x : T = v;` | Writable local binding | Allows reassigning it and writing its fields directly |
+| `let x : T = v;` | Local binding, never reassigned | **The default** |
+| `var x : T = v;` | Local binding the body reassigns | `x = …`, `x += …`, `x++` |
 | `const NAME : T = v;` | File-scope constant | Not a local-binding keyword |
 
-Reassignment of an immutable binding is rejected at compile time with
-**E0004** "Cannot assign to immutable variable", whether the write is
-direct (`x = …`), through a field (`x.f = …`), an index (`x[0] = …`), or a
-deref (`*x = …`). The diagnostic is the one a write through a `readonly`
-class field raises too.
+`let` and `var` answer one question: may the name be given a new value?
+Reassigning a `let` is rejected at compile time with **E0004** "Cannot assign
+to immutable variable", and the hint says to declare it `var`.
 
-`let mut` is not the only way an object changes. A method declared `mut self`
-states in its signature that it mutates its receiver, so it is called on a plain
-`let`: the signature, not the binding, carries that permission.
+What the binding holds is a separate question. Writing a field, an element or
+through a `mut self` method changes the value without reassigning the name, so
+it is allowed through a `let` as through a `var`:
 
 ```axle
 let b = new Box(1);
-b.bump();        // ✓ `bump` is declared `mut self`
-b.x = 99;        // ✗ E0004 — an ad-hoc write needs `let mut`
+b.bump();                    // ✓ `bump` is declared `mut self`
+b.x = 99;                    // ✓ the object changes, `b` still names it
+b = new Box(2);              // ✗ E0004 — `b` is a `let`
+
+let p = Point { x: 1, y: 2 };
+p.x = 5;                     // ✓
+p = Point { x: 0, y: 0 };    // ✗ E0004
 ```
 
 ```axle
@@ -276,10 +279,10 @@ const MAX_LINES : i32 = 1000;        // a constant, module scope
 const pi  = 3.14159;                 // type inferred → f64
 
 fn main() : i32 {
-    let count : i32 = 0;             // immutable
+    let count : i32 = 0;             // never reassigned
     // count = 1;                    // ✗ E0004
 
-    let mut n : i32 = 0;             // writable
+    var n : i32 = 0;                 // reassigned below
     n = n + 1;                       // ✓ allowed
 
     let name = "Alice";              // type inferred → string
@@ -288,12 +291,18 @@ fn main() : i32 {
 }
 ```
 
-One marker, one meaning: `mut` after `let` says the *binding* is written.
-The ownership keywords described below (`own` / `mut` on parameters) are a
-different channel — `mut` in a parameter list says the callee may write
-through the argument — and a declaration may carry both.
+A number, a `bool`, a `char` or a `string` has nothing to change but itself, so
+a `let` of one keeps its value for the whole scope — the compiler relies on that
+to carry what it proved about the value, a range for instance, to every later
+use.
 
-Reach for `let mut` only when the binding is actually written. A file-scope
+A parameter is never reassigned either: it keeps the value the caller passed,
+and `p = …` is **E0004**. A body that needs to evolve the value copies it into a
+local — `var n = n;` is the usual spelling. What a callee may write *through* a
+parameter is the parameter's own marker, `mut`, described with the ownership
+keywords below: `mut` says nothing about the binding.
+
+Reach for `var` only when the binding is actually reassigned. A file-scope
 `const` is folded at compile time: its initialiser is a literal, an operator
 over constants (`2 * 8`, `1 << 4`, `A < B && C`) or the name of another
 constant, declared above or below. It is typed as a local binding is: a named
@@ -307,7 +316,7 @@ the rule `let` applies, and an `f32` constant holds single precision. A result o
 shift wraps like the instruction (`1 << 31` over an `i32` is its sign bit) and
 only a count outside the type's width is refused. A result of the wrong type
 (`const X : i32 = 1 < 2;`) is an error, and each mistake is reported once. A call
-is not a constant, a `let mut` is not one, and a constant defined in terms of
+is not a constant, a `var` is not one, and a constant defined in terms of
 itself has no value: all three are **E0720**.
 
 ```axle
@@ -387,7 +396,7 @@ For the null-handling operators (`??`, `??=`), see
 ```axle
 fn main() : i32 {
     let x : i32 = 1;
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     let n : i32 = 4;
     let xs : i32[] = [1, 2, 3];
     let cond : bool = false;
@@ -493,16 +502,16 @@ fn check() : bool { return true; }
 fn retry() : bool { return false; }
 
 fn main() : i32 {
-    let mut x : i32 = 12;
+    var x : i32 = 12;
     x += 5;            // every binary op has a compound form:
     x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>= >>>=
     x++;               // increment / decrement (prefix or postfix)
 
-    let mut s : Box | null = lookup();
+    var s : Box | null = lookup();
     let v = s ?? fallback();   // null-coalesce: `s` when non-null, else `fallback()`
     s ??= fallback();          // assign only when `s` is null
 
-    let mut ok : bool = true;
+    var ok : bool = true;
     ok &&= check();            // assign only when `ok` is true
     ok ||= retry();            // assign only when `ok` is false
     return x;
@@ -622,8 +631,9 @@ fn main() : i32 {
 ### Taking one apart
 
 `let (a, b) = …` binds every element at once, and evaluates its right-hand
-side exactly once. The binding is immutable like any other `let`; `let mut
-(a, b)` is the writable form, and its single marker covers every name:
+side exactly once. Like any other `let`, none of the names is reassigned;
+`var (a, b)` is the form whose names are, and its single keyword covers every
+name:
 
 ```axle
 fn divmod(a : i32, b : i32) : (i32, i32) { return (a / b, a % b); }
@@ -631,7 +641,7 @@ fn bounds() : (i32, i32) { return (0, 100); }
 
 fn main() : i32 {
     let (quotient, remainder) = divmod(17, 5);
-    let mut (lo, hi) = bounds();         // one `mut` covers every name
+    var (lo, hi) = bounds();         // one `mut` covers every name
     lo = lo + 1;
     return quotient + remainder + lo + hi;
 }
@@ -703,7 +713,7 @@ struct Point {
 
 fn main() : i32 {
     let a = Point { x: 1, y: 2 };    // literal initialisation
-    let mut b = a;                   // a full copy
+    var b = a;                   // a full copy
     b.x = 99;                        // … so `a.x` is still 1
     return a.x;
 }
@@ -722,7 +732,7 @@ struct Buf {
 fn main() : i32 {
     let a = Buf { data: [1, 2, 3], len: 3 };
 
-    let mut b = copy a;      // an independent value: `b.data` is its own array
+    var b = copy a;      // an independent value: `b.data` is its own array
     b.data[0] = 99;          // … so `a.data[0]` is still 1
 
     let c = own a;           // the value itself under a new name: `a` is dead
@@ -769,7 +779,7 @@ fn bump(mut p : Point) : void {
 }
 
 fn main() : i32 {
-    let mut a = Point { x: 1, y: 2 };
+    var a = Point { x: 1, y: 2 };
     bump(a);
     return a.x;                      // 2
 }
@@ -1002,8 +1012,8 @@ variant refuse `static`: a struct is a value with no class behind it, and a
 variant is not storage.
 
 A write to a `readonly` field outside the owning class's constructor
-is rejected at compile time (**E0004** — the same error as a write
-through a `const` binding). `static fn` members are called on the
+is rejected at compile time (**E0004** — the same error as reassigning
+a `let`). `static fn` members are called on the
 class itself through `::`: `Account::open("alice")`. Reaching a
 static member with a `.` (`Account.open(…)`) is an error (**E0027**) —
 use `::`.
@@ -1038,11 +1048,12 @@ fn main() : i32 { return 0; }
 `mut` and `own` are prefix qualifiers. For a class, an exception or a trait they
 don't change the runtime representation, only the contract. A `struct` is lent by
 address under `mut` (the callee writes the caller's value) and passed by value under
-any other prefix; a scalar or an enum is always passed by value, so `mut` on one
-changes nothing the caller can see. The read-only contract of a plain parameter is
-enforced (**E0283**) for `self` and for a struct parameter, whose write would land
-in a private copy: declare it `mut p` to write the caller's value. A class or an
-array parameter is an address and its writes reach the caller.
+any other prefix. A number, a `bool`, a `char` or a `string` has nothing a callee
+can write through, so `mut` on one is refused (**E0797**). The read-only contract of
+a plain parameter is enforced (**E0283**): a write through `self`, a struct, an
+object, an array or a `Shared<T>` handle — or through a local alias of one — needs
+`mut` on the parameter. Whatever the prefix, the parameter itself is never
+reassigned (**E0004**).
 `Shared<T>` is a real type wrapper (refcounted, 16-byte header) — written in the
 type position, not as a prefix.
 
@@ -1532,11 +1543,11 @@ fn main() : i32 {
     let count : i32 = 64;
     let a : i32[] = new i32[n];
     let b : i32[] = new i32[n];
-    let mut out : i32[] = new i32[n];
+    var out : i32[] = new i32[n];
     let xs : i32[] = new i32[count];
     let table : i32[] = new i32[n];
-    let mut state : i32 = 0;
-    let mut accum : i32 = 0;
+    var state : i32 = 0;
+    var accum : i32 = 0;
 
     @vectorize
     for (i of 0..n) { out[i] = a[i] + b[i]; }
@@ -1589,7 +1600,7 @@ states is enforced at compile time unless marked otherwise.
 | `async (params) => body` | Parse error | An `async` lambda does not exist; write an `async fn` |
 | Lambda that captures `self`, or a lambda nested in a capturing lambda | Not implemented (**E0700**) | Pass the value as a parameter |
 | Nested `class` / `struct` / `trait` inside a function body | Not implemented (**E0705**) | Declare the type at file scope; only a nested `fn` is lifted |
-| A static field or a `const` whose initialiser is not a constant expression (a call, a `let mut`, a cycle) | Refused (**E0720**) | Use literals, operators and other constants |
+| A static field or a `const` whose initialiser is not a constant expression (a call, a `var`, a cycle) | Refused (**E0720**) | Use literals, operators and other constants |
 | `feature = …` inside `@target` | Refused (**E0757**) | Gate a whole file through a `[port]` in `axle.toml`; see [Projects and dependencies](../getting-started/projects.md) |
 | `use std::a::b::name` where nothing under the path exports `name` | Refused (**E0756**) | Check the path; the whole path is resolved |
 | `Thread` without an import | Refused (undefined type) | `use std::concurrent::Thread;` — it is not a prelude word |

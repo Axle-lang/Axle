@@ -678,7 +678,7 @@ fn test_two_ports_implementing_a_seam_differently_are_refused() {
         "use crate::platform::sys_clock::SysClock;\n\
          \n\
          fn main() : i32 {\n\
-         \x20   let mut c : SysClock = new SysClock();\n\
+         \x20   var c : SysClock = new SysClock();\n\
          \x20   return c.frequency() as i32;\n\
          }\n",
     );
@@ -748,7 +748,7 @@ fn test_two_ports_agreeing_on_a_seams_surface_are_accepted() {
         "use crate::platform::sys_clock::SysClock;\n\
          \n\
          fn main() : i32 {\n\
-         \x20   let mut c : SysClock = new SysClock();\n\
+         \x20   var c : SysClock = new SysClock();\n\
          \x20   return c.frequency() as i32;\n\
          }\n",
     );

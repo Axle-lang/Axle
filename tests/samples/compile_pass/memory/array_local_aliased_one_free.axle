@@ -6,7 +6,7 @@
 // `DropArray`. Freeing both would double-free; exit 9 proves a single
 // release.
 fn main() : i32 {
-    let mut a : i8[] = new i8[4];
+    var a : i8[] = new i8[4];
     a[0] = 9 as i8;
     let b : i8[] = a; // aliases the same buffer
     return b[0] as i32;

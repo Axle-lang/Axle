@@ -12,11 +12,11 @@
 use std::concurrent::AtomicI32;
 
 fn hold(n : i32, release : AtomicI32) : i32 {
-    let mut open : i32 = release.get();
+    var open : i32 = release.get();
     while (open == 0) {
         open = release.get();
     }
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) {
         acc = acc + i;
     }

@@ -20,7 +20,7 @@ class Wrapper {
 }
 
 fn main() : i32 {
-    let mut h : Holder = new Holder(8);
+    var h : Holder = new Holder(8);
     h.buf[0] = 7;
     {
         let w : Wrapper = new Wrapper(h.buf);

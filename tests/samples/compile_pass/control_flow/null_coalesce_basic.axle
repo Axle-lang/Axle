@@ -12,7 +12,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut p : Box = new Box();
+    var p : Box = new Box();
     p.value = 42;
     // `Box | null` is the explicit nullable form. Without `| null`
     // the binding is non-null and assigning `null` would be a

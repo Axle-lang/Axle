@@ -4,7 +4,7 @@
 // pre-store cache. Also exercises the Pascal pattern
 // `arr[i] = arr[i] + arr[i-1]; if (arr[i] > N) ...`.
 fn main() : i32 {
-    let mut arr : i32[4] = i32[4](100);
+    var arr : i32[4] = i32[4](100);
     arr[0] = 555;
     let v : i32 = arr[0]; // forwarded as 555
     if (v != 555) { return 1; }

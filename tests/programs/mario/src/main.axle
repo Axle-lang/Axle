@@ -32,14 +32,14 @@ fn main() : void {
     hideCursor();
 
     let world : Game = new Game();
-    let mut running : bool = true;
+    var running : bool = true;
 
     while (running) {
         render(world);
         sleepMillis(frameMillis);
 
         // Drain every keystroke buffered this frame.
-        let mut act : Action = pollAction();
+        var act : Action = pollAction();
         while (act != Action::None) {
             match act {
                 Action::Quit => { running = false; }

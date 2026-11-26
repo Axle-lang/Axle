@@ -6,9 +6,9 @@
 // turn `xs[1]` reads past the end of `ys`: the access must keep its guard and
 // trap, not read whatever follows the shorter buffer.
 fn main() : i32 {
-    let mut xs : i32[] = [1, 2, 3, 4, 5];
+    var xs : i32[] = [1, 2, 3, 4, 5];
     let ys : i32[] = [9];
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..xs.length) {
         s = s + xs[i];
         xs = ys;

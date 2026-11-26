@@ -8,9 +8,10 @@
 //!     fold corrected with a field of the receiver, which the analysis reads as
 //!     unbounded (`remainder_method_unbounded_index_keeps_trap.axle`);
 //!   * a function that only reads its parameter
-//!     (`param_read_only_return_needs_no_trap.axle`) against one that overwrites it
-//!     before returning (`param_rewritten_return_keeps_trap.axle`), whose result
-//!     the entry interval of the parameter does not bound.
+//!     (`param_read_only_return_needs_no_trap.axle`) against one that copies it
+//!     into a `var` and steps the copy before returning it
+//!     (`param_copy_rewritten_return_keeps_trap.axle`), whose result the entry
+//!     interval of the parameter does not bound.
 //!
 //! Read at O1 by the bounds trap's call: it is either emitted or proven away. Each
 //! control keeps its trap, which stops its acceptance from passing on a build that
@@ -27,7 +28,7 @@ const METHOD_FIELD_CORRECTED: &str =
 const PARAM_READ_ONLY: &str =
     "tests/samples/compile_pass/optimize/param_read_only_return_needs_no_trap.axle";
 const PARAM_REWRITTEN: &str =
-    "tests/samples/compile_pass/optimize/param_rewritten_return_keeps_trap.axle";
+    "tests/samples/compile_pass/optimize/param_copy_rewritten_return_keeps_trap.axle";
 
 #[test]
 fn test_method_result_in_a_proven_range_needs_no_bounds_trap() {
@@ -59,11 +60,11 @@ fn test_read_only_parameter_result_needs_no_bounds_trap() {
 }
 
 #[test]
-fn test_rewritten_parameter_result_keeps_its_bounds_trap() {
+fn test_rewritten_parameter_copy_result_keeps_its_bounds_trap() {
     let traps = bounds_traps_at(PARAM_REWRITTEN, OptLevel::O1);
     assert!(
         traps > 0,
-        "the body returns the remainder of `v - 4`, not of the `v` the caller proved, so the \
-         access must keep its trap"
+        "the body returns its copy stepped to `v + 1`, up to 8 for the `v` the caller proved, \
+         so the access must keep its trap"
     );
 }

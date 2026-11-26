@@ -53,7 +53,7 @@ class Snake {
 
     /** Whether any segment occupies `(x, y)`. */
     pub fn occupies(self, x : i32, y : i32) : bool {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.len) {
             if (self.xs[i] == x && self.ys[i] == y) {
                 return true;
@@ -74,11 +74,11 @@ class Snake {
      * it is excluded from the test.
      */
     pub fn willHitSelf(self, nx : i32, ny : i32, grow : bool) : bool {
-        let mut start : i32 = 1;
+        var start : i32 = 1;
         if (grow) {
             start = 0;
         }
-        let mut i : i32 = start;
+        var i : i32 = start;
         while (i < self.len) {
             if (self.xs[i] == nx && self.ys[i] == ny) {
                 return true;
@@ -97,7 +97,7 @@ class Snake {
             self.ys[self.len] = ny;
             self.len = self.len + 1;
         } else {
-            let mut i : i32 = 0;
+            var i : i32 = 0;
             while (i < self.len - 1) {
                 self.xs[i] = self.xs[i + 1];
                 self.ys[i] = self.ys[i + 1];

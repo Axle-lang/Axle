@@ -51,10 +51,10 @@ fn program(clause_class: &str) -> String {
          }}\n\
          \n\
          fn escapes() : i32 ! Bang {{\n\
-         \x20   let mut seen : i32 = 0;\n\
-         \x20   let mut round : i32 = 0;\n\
+         \x20   var seen : i32 = 0;\n\
+         \x20   var round : i32 = 0;\n\
          \x20   while (round < 1) {{\n\
-         \x20       let mut buf : i8[] = new i8[40000];\n\
+         \x20       var buf : i8[] = new i8[40000];\n\
          \x20       buf[0] = 3 as i8;\n\
          \x20       let pinned : i8[] = buf;\n\
          \x20       try {{\n\
@@ -141,10 +141,10 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
          }
          
          fn escapes() : i32 ! Derived {
-             let mut seen : i32 = 0;
-             let mut round : i32 = 0;
+             var seen : i32 = 0;
+             var round : i32 = 0;
              while (round < 1) {
-                 let mut buf : i8[] = new i8[40000];
+                 var buf : i8[] = new i8[40000];
                  buf[0] = 7 as i8;
                  let pinned : i8[] = buf;
                  try {
@@ -198,10 +198,10 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
          }
          
          fn escapes() : i32 ! Base {
-             let mut seen : i32 = 0;
-             let mut round : i32 = 0;
+             var seen : i32 = 0;
+             var round : i32 = 0;
              while (round < 1) {
-                 let mut buf : i8[] = new i8[40000];
+                 var buf : i8[] = new i8[40000];
                  buf[0] = 7 as i8;
                  let pinned : i8[] = buf;
                  try {
@@ -266,10 +266,10 @@ fn test_a_finally_releases_what_the_try_was_entered_with_after_the_finally() {
          }}\n\
          \n\
          fn escapes() : i32 ! Bang {{\n\
-         \x20   let mut seen : i32 = 0;\n\
-         \x20   let mut round : i32 = 0;\n\
+         \x20   var seen : i32 = 0;\n\
+         \x20   var round : i32 = 0;\n\
          \x20   while (round < 1) {{\n\
-         \x20       let mut buf : i8[] = new i8[{huge}];\n\
+         \x20       var buf : i8[] = new i8[{huge}];\n\
          \x20       buf[0] = 5 as i8;\n\
          \x20       let pinned : i8[] = buf;\n\
          \x20       try {{\n\

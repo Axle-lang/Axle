@@ -6,8 +6,8 @@
 // discriminating signal is the relative `@axle_panic_oob` trap count, which must
 // be strictly higher here than in the covered sample.
 fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
-    let mut acc : i32 = 0;
-    let mut i : i64 = size;
+    var acc : i32 = 0;
+    var i : i64 = size;
     while (i > 0) {
         let parent : i64 = (i - 1) / 2;
         acc = acc + a[parent];

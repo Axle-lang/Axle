@@ -27,11 +27,11 @@ class Bytes {
 }
 
 fn grow(n : i32) : Bytes {
-    let mut buf : i8[] = new i8[4];
-    let mut used : i32 = 0;
+    var buf : i8[] = new i8[4];
+    var used : i32 = 0;
     for (k of 0..n) {
         if (used + 1 > buf.length as i32) {
-            let mut bigger : i8[] = new i8[((used + 1) * 2) as i64];
+            var bigger : i8[] = new i8[((used + 1) * 2) as i64];
             for (i of 0..used) {
                 bigger[i] = buf[i];
             }
@@ -44,8 +44,8 @@ fn grow(n : i32) : Bytes {
 }
 
 fn refill(n : i32) : i32 {
-    let mut buf : i8[] = new i8[4];
-    let mut total : i32 = 0;
+    var buf : i8[] = new i8[4];
+    var total : i32 = 0;
     for (k of 0..n) {
         let held : Bytes = new Bytes(buf, k);
         total = total + held.size;
@@ -56,7 +56,7 @@ fn refill(n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (round of 0..10) {
         let bytes : Bytes = grow(40);
         total = total + bytes.size + refill(4);

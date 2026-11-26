@@ -5,7 +5,7 @@
 fn id(i : i32) : i32 { return i; }
 
 fn main() : i32 {
-    let mut fs : Future<i32>[2];
+    var fs : Future<i32>[2];
     fs[0] = spawn id(1);
     fs[1] = spawn id(2);
     let a : i32 = await fs[0];

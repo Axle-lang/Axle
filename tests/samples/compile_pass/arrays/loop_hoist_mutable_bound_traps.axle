@@ -10,9 +10,9 @@
 // `for (i of 0..n)` reads `n` once, when it is entered, and stops at 4, so the
 // lock needs the `while`.
 fn f(a : i32[]) : i32 {
-    let mut n : i32 = 4;
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var n : i32 = 4;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         sum = sum + a[i];
         if (i == 2) { n = 1000; }

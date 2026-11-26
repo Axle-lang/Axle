@@ -7,7 +7,7 @@
 // loop, not LLVM, elided the covered guard. `n = 6 = a.length`, so the kept
 // check never fires. Returns 0+1+…+5 = 15.
 fn sum(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     for (i of 0..n) {
         s = s + (a[i] as i64);
     }

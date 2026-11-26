@@ -52,7 +52,7 @@ fn check() : i32 ! IOException {
 }
 
 fn main() : i32 {
-    let mut code : i32 = 8;
+    var code : i32 = 8;
     try {
         code = check();
     } catch e : IOException {

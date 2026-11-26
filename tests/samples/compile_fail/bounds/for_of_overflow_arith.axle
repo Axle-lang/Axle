@@ -2,7 +2,7 @@
 // for-of over [0, 5[ with `arr[i * 3]` produces indices in [0, 13[
 // which overflows the 10-element array.
 fn main() : void {
-    let mut arr : i32[10] = i32[10];
+    var arr : i32[10] = i32[10];
     for (i of 0..5) {
         arr[i * 3] = i;
     }

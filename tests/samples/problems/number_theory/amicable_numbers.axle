@@ -4,8 +4,8 @@
 // a != b, d(a) = b and d(b) = a.
 
 fn d(n : i32) : i32 {
-    let mut total : i32 = 1;
-    let mut i : i32 = 2;
+    var total : i32 = 1;
+    var i : i32 = 2;
     while (i * i <= n) {
         if (n % i == 0) {
             total = total + i;
@@ -20,7 +20,7 @@ fn d(n : i32) : i32 {
 }
 
 fn main() : void {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (a of 2..10000) {
         let b : i32 = d(a);
         if (b > a && b < 10000 && d(b) == a) {

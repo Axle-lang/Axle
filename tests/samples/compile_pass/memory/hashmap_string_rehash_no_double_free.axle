@@ -19,13 +19,13 @@ use std::collections::HashMap;
 fn main() : i32 ! NoSuchElementException {
     let n : i64 = 4000;
     let m : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         m.put("payload_" + i.toString(), i * 3);
         i = i + 1;
     }
     if (m.size() != n) { return 1; }
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < n) {
         if (m.get("payload_" + j.toString()) != j * 3) { return 2; }
         j = j + 1;

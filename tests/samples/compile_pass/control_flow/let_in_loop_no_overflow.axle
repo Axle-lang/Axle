@@ -10,7 +10,7 @@
 // stack.
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 100000) {
         let tmp : i32 = i * 2;
         i = i + 1;

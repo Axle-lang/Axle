@@ -15,7 +15,7 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 
 fn fill(buf : ptr<i8>, n : i64) : void {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     unsafe {
         while (i < n) {
             buf[i] = 20 as i8;
@@ -27,7 +27,7 @@ fn fill(buf : ptr<i8>, n : i64) : void {
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(2);
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     unsafe {
         let buf : ptr<i8> = raw as ptr<i8>;
         fill(buf, 2);

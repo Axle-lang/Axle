@@ -7,7 +7,7 @@
 // UB; munmap with the exact original size is correct. Exit 0 proves the
 // huge buffer is reclaimed cleanly.
 fn main() : i32 {
-    let mut big : i32[600000] = i32[600000](0); // 2.4 MiB → huge mmap
+    var big : i32[600000] = i32[600000](0); // 2.4 MiB → huge mmap
     big[0] = 7;
     big[599999] = 11;
     if (big[0] + big[599999] != 18) { return 1; }

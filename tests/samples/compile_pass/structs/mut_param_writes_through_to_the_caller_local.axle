@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
 // A `mut` parameter of a struct type is the caller's own value, not a copy: the
 // callee's write is what the caller reads back. The argument may be a `let` or
-// a `let mut` binding, since the signature carries the permission, and a
+// a `var` binding, since the signature carries the permission, and a
 // temporary has no place to write to, so it is lent a copy.
 //
 // exit codes:
-//   1 — a write through the parameter did not reach a `let mut` local
+//   1 — a write through the parameter did not reach a `var` local
 //   2 — the same through an immutable local
 //   3 — a write through a temporary reached something it should not
 //   4 — a second call did not see the first one's write
@@ -17,7 +17,7 @@ fn bump(mut c : Counter) : void { c.n = c.n + 1; }
 fn make() : Counter { return Counter { n : 40 }; }
 
 fn main() : i32 {
-    let mut a = Counter { n : 1 };
+    var a = Counter { n : 1 };
     bump(a);
     if (a.n != 2) { return 1; }
 

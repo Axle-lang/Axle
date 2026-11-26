@@ -211,7 +211,7 @@ class Box {\n\
     constructor(cb : (i32, i32) => i32) { self.f = cb; }\n\
 }\n\
 fn use_it() : i32 {\n\
-    let mut b : Box = new Box((x, y) => x - y);\n\
+    var b : Box = new Box((x, y) => x - y);\n\
     return 0;\n\
 }\n\
 ";

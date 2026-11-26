@@ -4,8 +4,8 @@
 // loop counts by one. A preheader precheck would prove `0 + 3 <= 4` and elide the
 // guard; kept, it aborts at `a[4]` on the third iteration.
 fn drift(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut at : i32 = base;
+    var total : i32 = 0;
+    var at : i32 = base;
     for (i of 0..n) {
         total = total + a[at + i];
         at = at + 1;

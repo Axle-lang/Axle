@@ -20,17 +20,17 @@ fn main() : i32 {
 
     // sieve[k] == 0 means "k is still a prime candidate"; 1 means
     // "composite". Calloc-zeroed, so every entry starts as a candidate.
-    let mut sieve : i32[27000000] = i32[27000000];
+    var sieve : i32[27000000] = i32[27000000];
 
     // Mark composites. 0 and 1 are not primes — flag them so the final
     // sweep skips them.
     sieve[0] = 1;
     sieve[1] = 1;
 
-    let mut i : i32 = 2;
+    var i : i32 = 2;
     while (i * i < N) {
         if (sieve[i] == 0) {
-            let mut j : i32 = i * i;
+            var j : i32 = i * i;
             while (j < N) {
                 sieve[j] = 1;
                 j = j + i;
@@ -41,8 +41,8 @@ fn main() : i32 {
 
     // Sum every index still flagged as prime. The accumulator is i64
     // because the total overflows i32.
-    let mut sum : i64 = 0;
-    let mut k : i32 = 2;
+    var sum : i64 = 0;
+    var k : i32 = 2;
     while (k < N) {
         if (sieve[k] == 0) {
             sum = sum + (k as i64);

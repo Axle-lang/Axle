@@ -38,7 +38,7 @@ fn make(xs : i64[]) : Holder {
 }
 
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 7;
     let h = make(a);
     return h.data[0] as i32 - 7;

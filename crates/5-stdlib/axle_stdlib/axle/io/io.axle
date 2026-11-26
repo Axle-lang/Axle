@@ -530,8 +530,8 @@ class ByteArrayInputStream : InputStream {
      */
     pub static fn fromString(s : string) : ByteArrayInputStream {
         let n : i64 = s.byteLength;
-        let mut buf : i8[] = new i8[n];
-        let mut i : i64 = 0;
+        var buf : i8[] = new i8[n];
+        var i : i64 = 0;
         while (i < n) {
             buf[i] = s.byteAt(i) as i8;
             i = i + 1;
@@ -569,9 +569,9 @@ class ByteArrayInputStream : InputStream {
             return fs::EOF() as i64;
         }
         let avail : i64 = self.len - self.cursor;
-        let mut count : i64 = avail;
+        var count : i64 = avail;
         if (len < count) { count = len; }
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < count) {
             buf[offset + i] = self.data[self.cursor + i];
             i = i + 1;
@@ -589,7 +589,7 @@ class ByteArrayInputStream : InputStream {
     pub fn skip(mut self, n : i64) : i64 ! IOException {
         if (n <= 0) { return 0; }
         let avail : i64 = self.len - self.cursor;
-        let mut count : i64 = avail;
+        var count : i64 = avail;
         if (n < count) { count = n; }
         self.cursor = self.cursor + count;
         return count;
@@ -648,12 +648,12 @@ class ByteArrayOutputStream : OutputStream {
 
         let need : i64 = self.len + extra;
         if (need <= self.cap) { return; }
-        let mut newCap : i64 = self.cap;
+        var newCap : i64 = self.cap;
         while (newCap < need) {
             newCap = newCap * GROWTH_FACTOR;
         }
-        let mut bigger : i8[] = new i8[newCap];
-        let mut i : i64 = 0;
+        var bigger : i8[] = new i8[newCap];
+        var i : i64 = 0;
         while (i < self.len) {
             bigger[i] = self.buf[i];
             i = i + 1;
@@ -688,7 +688,7 @@ class ByteArrayOutputStream : OutputStream {
             throw IOException("ByteArrayOutputStream.writeBytes: window is outside the buffer");
         }
         self.__grow(len);
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < len) {
             self.buf[self.len + i] = buf[offset + i];
             i = i + 1;
@@ -707,8 +707,8 @@ class ByteArrayOutputStream : OutputStream {
      * @return a new array containing bytes `0 .. len-1`
      */
     pub fn toByteArray(self) : i8[] {
-        let mut out : i8[] = new i8[self.len];
-        let mut i : i64 = 0;
+        var out : i8[] = new i8[self.len];
+        var i : i64 = 0;
         while (i < self.len) {
             out[i] = self.buf[i];
             i = i + 1;
@@ -855,7 +855,7 @@ class BufferedReader : Closeable {
 
         if (self.handle == 0) { return ""; }
         let line : ByteArrayOutputStream = new ByteArrayOutputStream();
-        let mut started : bool = false;
+        var started : bool = false;
         while (self.__hasByte()) {
             let byte : i32 = self.buf[self.pos] as i32;
             self.pos = self.pos + 1;
@@ -1101,7 +1101,7 @@ class Scanner : Closeable {
         if (self.handle == 0) {
             throw IOException("Scanner.nextLine: scanner closed");
         }
-        let mut byte : i32 = self.__nextByte();
+        var byte : i32 = self.__nextByte();
         if (byte < 0) { return ""; }
         let line : ByteArrayOutputStream = new ByteArrayOutputStream();
         while (byte >= 0 && byte != NEWLINE_CHAR) {
@@ -1195,8 +1195,8 @@ fn copy(src : InputStream, dst : OutputStream) : i64 ! IOException {
     let CHUNK_SIZE : i64 = 8192;
 
     let buf : i8[] = new i8[CHUNK_SIZE];
-    let mut total : i64 = 0;
-    let mut got : i64 = src.readBytes(buf, 0, CHUNK_SIZE);
+    var total : i64 = 0;
+    var got : i64 = src.readBytes(buf, 0, CHUNK_SIZE);
     while (got > 0) {
         dst.writeBytes(buf, 0, got);
         total = total + got;

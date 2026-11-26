@@ -67,7 +67,7 @@ fn flagged_caller_names(source: &str) -> Vec<String> {
 fn test_flag_candidates_accepts_a_move_in_one_branch() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     if (n > 0) {{ sink(a); }}
     return 0;
@@ -82,7 +82,7 @@ fn test_flag_candidates_accepts_a_move_in_one_branch() {
 fn test_flag_candidates_refuses_a_move_in_the_declaring_block() {
     let source = format!(
         "{SINK}fn caller() : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     sink(a);
     return 0;
@@ -99,7 +99,7 @@ fn test_flag_candidates_refuses_a_move_in_a_let_initialiser_of_the_declaring_blo
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
 fn caller() : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let r : i64 = keep(a);
     return r;
@@ -116,7 +116,7 @@ fn test_flag_candidates_refuses_a_move_in_a_return_of_the_declaring_block() {
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
 fn caller() : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     return keep(a);
 }}
@@ -132,7 +132,7 @@ fn test_flag_candidates_refuses_a_move_under_an_arithmetic_operand() {
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
 fn caller() : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     return keep(a) + 1;
 }}
@@ -147,7 +147,7 @@ fn test_flag_candidates_accepts_a_move_behind_a_short_circuit() {
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : bool {{ return xs[0] > 0; }}
 fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     if (n > 0 && keep(a)) {{ return 1; }}
     return 0;
@@ -163,7 +163,7 @@ fn caller(n : i64) : i64 {{
 fn test_flag_candidates_accepts_a_fresh_call_result_moved_in_one_branch() {
     let source = format!(
         "{SINK}fn make() : i64[] {{
-    let mut xs : i64[] = new i64[4];
+    var xs : i64[] = new i64[4];
     xs[0] = 1;
     return xs;
 }}
@@ -185,7 +185,7 @@ fn test_flag_candidates_joins_a_call_result_naming_its_argument_to_that_set() {
     let source = format!(
         "{SINK}fn same(xs : i64[]) : i64[] {{ return xs; }}
 fn caller(n : i64) : i64 {{
-    let mut base : i64[] = new i64[4];
+    var base : i64[] = new i64[4];
     base[0] = 1;
     let a : i64[] = same(base);
     if (n > 0) {{ sink(a); }}
@@ -209,8 +209,8 @@ fn test_flag_candidates_refuses_a_call_result_naming_one_of_two_arguments() {
     return ys;
 }}
 fn caller(n : i64) : i64 {{
-    let mut base : i64[] = new i64[4];
-    let mut other : i64[] = new i64[4];
+    var base : i64[] = new i64[4];
+    var other : i64[] = new i64[4];
     base[0] = 1;
     let a : i64[] = either(base, other, n > 1);
     if (n > 0) {{ sink(a); }}
@@ -227,7 +227,7 @@ fn caller(n : i64) : i64 {{
 fn test_flag_candidates_accepts_an_alias_moved_in_one_branch() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     if (n > 0) {{ sink(b); }}
@@ -264,7 +264,7 @@ fn caller() : i64 {
 fn test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_in_the_declaring_block() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     if (n > 0) {{ sink(b); }}
@@ -285,7 +285,7 @@ fn test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_in_the_decla
 fn test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_twice() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     if (n > 0) {{ sink(b); }}
@@ -307,7 +307,7 @@ fn test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_twice() {
 fn test_flag_candidates_accepts_an_alias_set_stored_into_and_moved_on_every_path() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     a = new i64[2];
@@ -329,7 +329,7 @@ fn test_flag_candidates_accepts_an_alias_set_stored_into_and_moved_on_every_path
 fn test_flag_candidates_accepts_a_for_header_binding_moved_in_one_branch() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-    let mut t : i64 = 0;
+    var t : i64 = 0;
     for (let a : i64[] = new i64[4]; t < 1; t = t + 1) {{
         if (n > 0) {{ sink(a); return 1; }}
     }}

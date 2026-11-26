@@ -158,13 +158,13 @@ fn test_buffer_counts_refuse_a_rebound_count_through_the_front_end() {
 
     const STABLE: &str = r#"
 fn main() : i32 {
-    let mut a : i32[] = new i32[64];
+    var a : i32[] = new i32[64];
     return a[0];
 }
 "#;
     const REBOUND: &str = r#"
 fn main() : i32 {
-    let mut a : i32[] = new i32[64];
+    var a : i32[] = new i32[64];
     a = new i32[4];
     return a[0];
 }

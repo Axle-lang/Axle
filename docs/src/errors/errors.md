@@ -170,6 +170,7 @@ The catalogue is organised by concern, not by phase:
 | `E0794`         | A struct that holds an array, an object or a `Shared<T>` assigned, stored, returned out of a field or passed to an `own` parameter without `copy` or `own` — the line must say whether the value is duplicated or handed over |
 | `E0795`         | `copy` or `own` where it means nothing: on a value that is not a struct, `own` on a field or an element, or either one written for a parameter that only reads the struct |
 | `E0796`         | `copy` of a struct holding a field that has no duplicate (an object whose class declares no `clone()`, a function value, a `Weak<T>`). Declare `clone()` on the class, hand the value over with `own`, or hold the field as a `Shared<T>` |
+| `E0797`         | `mut` on a parameter of a number, a `bool`, a `char` or a `string` — nothing a callee does reaches the caller through one. Remove `mut`, and copy the value into a `var` to change it |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -196,7 +197,7 @@ reaches the read:
 
 ```axle
 fn pick(flag : bool) : i32 {
-    let mut x : i32;    // declared, not yet assigned
+    var x : i32;    // declared, not yet assigned
     if (flag) {
         x = 7;          // only the `flag == true` path assigns it
     }
@@ -804,6 +805,27 @@ fn main() : i32 {
 
 **Fix:** give the class a `pub fn clone(self) : Cell` (or `@derive(Clone)`), and `copy` calls it. A function
 value, a `Weak<T>` and a nullable struct have no copy; hand such a struct over with `own`. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md).
+
+### E0797 — `mut` on a number or a string
+
+`mut` says the callee writes what the caller passed: its struct, its object,
+its array. A number, a `bool`, a `char` or a `string` is handed over as a
+value, so nothing the callee does reaches the caller.
+
+```axle
+fn grow(mut n : i32) : void {   // ✗ E0797
+    n = n + 1;
+}
+```
+
+```
+✗ E0797 — the parameter `n` is declared `mut`, and a `i32` has nothing a callee can write through
+  Help: `mut` says the callee writes the caller's struct, object or array. Remove it: the callee reads the `i32`, and copies it into a `var` to change it.
+```
+
+**Fix:** remove `mut`. To work on a changing copy, write `var n = n;` at the
+top of the body — a parameter itself is never reassigned (E0004). To hand a
+new value back, return it.
 
 ### A construct from another language
 

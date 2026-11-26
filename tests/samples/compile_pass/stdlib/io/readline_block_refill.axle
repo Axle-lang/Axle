@@ -18,7 +18,7 @@ fn main() : i32 ! IOException, FileNotFoundException {
 
     let chunk : string = "0123456789";
     let sb : StringBuilder = new StringBuilder();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < ROUNDS) {
         sb.append(chunk);
         i = i + 1;

@@ -39,7 +39,7 @@ fn main() : i32 ! Boom {
     if (a.length != 10) { return 1; }
     if (!a.equals("5-tag5-tag")) { return 2; }
 
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     try {
         let b : string = await tagged(6, true);
         return 3; // unreachable

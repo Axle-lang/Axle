@@ -9,15 +9,15 @@
 
 fn main() : i32 {
     let N : i64 = 100000;
-    let mut a : i64[100000] = i64[100000];
+    var a : i64[100000] = i64[100000];
 
     // Unit-stride marking, guarded by `j < N`.
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < N) {
         a[j] = j;
         j = j + 1;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..100000) {
         sum = sum + a[i];
     }
@@ -29,8 +29,8 @@ fn main() : i32 {
     // and grows by `step`, guarded by `j < N`. j stays in [base, N-1].
     let step : i64 = 7;
     let base : i64 = step * step;          // non-constant lower bound
-    let mut k : i64 = base;
-    let mut hits : i64 = 0;
+    var k : i64 = base;
+    var hits : i64 = 0;
     while (k < N) {
         a[k] = a[k] + 1;
         hits = hits + 1;

@@ -25,7 +25,7 @@ class Point {
     }
     drop() {
         unsafe {
-            let mut q : ptr<i32> = self.cell as ptr<i32>;
+            var q : ptr<i32> = self.cell as ptr<i32>;
             *q = *q + 1;
         }
     }
@@ -40,10 +40,10 @@ fn alias_then_read(c : Shared<Point>) : i32 {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut i : ptr<i32> = cell as ptr<i32>;
+        var i : ptr<i32> = cell as ptr<i32>;
         *i = 0;
     }
 
@@ -53,7 +53,7 @@ fn main() : i32 {
         if (got != 5) { return 99; }
     } // p drops → dec → 0 → Point::drop once
 
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     unsafe {
         let r : ptr<i32> = cell as ptr<i32>;
         seen = *r;

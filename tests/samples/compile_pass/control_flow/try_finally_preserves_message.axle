@@ -10,7 +10,7 @@ fn touch() : i32 {
 }
 
 fn main() : i32 {
-    let mut probe : i32 = 0;
+    var probe : i32 = 0;
     try {
         try {
             throw Original("first-cause");

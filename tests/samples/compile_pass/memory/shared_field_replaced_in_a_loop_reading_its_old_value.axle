@@ -28,7 +28,7 @@ class Holder {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     for (i of 0..3) {
         h.cur = share new Node(h.cur.v + 1, log);
     }

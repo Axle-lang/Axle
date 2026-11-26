@@ -3,12 +3,12 @@
 // which the number of solutions {a, b, c} is maximised.
 
 fn main() : void {
-    let mut best_p : i32 = 0;
-    let mut best_count : i32 = 0;
-    let mut p : i32 = 12;
+    var best_p : i32 = 0;
+    var best_count : i32 = 0;
+    var p : i32 = 12;
     while (p <= 1000) {
-        let mut count : i32 = 0;
-        let mut a : i32 = 1;
+        var count : i32 = 0;
+        var a : i32 = 1;
         // With a + b + c = p and a^2 + b^2 = c^2, the leg b is fixed:
         // b = p(p - 2a) / (2(p - a)). Count each integral a <= b once.
         while (2 * a < p) {

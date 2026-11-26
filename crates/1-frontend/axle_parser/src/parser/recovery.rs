@@ -57,6 +57,7 @@ impl Parser {
                 Token::Fn
                     | Token::Const
                     | Token::Let
+                    | Token::Var
                     | Token::Class
                     | Token::Struct
                     | Token::Trait

@@ -17,7 +17,7 @@ fn make(v : i64) : Node {
 fn main() : i32 {
     // An assignment, not a `let` initialiser: `factory_inline` only splices the
     // latter, so this call survives and carries the return attributes.
-    let mut h : Node = new Node(0);
+    var h : Node = new Node(0);
     h = make(3);
     if (h.next != 3) { return 1; }
     return 0;

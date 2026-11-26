@@ -9,7 +9,7 @@ use std::collections::ArrayList;
 fn main() : i32 {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(1);
-    let mut total : i32 = 0;
+    var total : i32 = 0;
 
     @vectorize
     for (x of xs) {

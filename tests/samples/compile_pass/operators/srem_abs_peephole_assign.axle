@@ -3,8 +3,8 @@
 // declared local). Same semantics as the decl form, exercises the
 // `is_decl: false` lowering branch.
 fn main() : i32 {
-    let mut v : i32 = 0;
-    let mut e : i32 = -7;
+    var v : i32 = 0;
+    var e : i32 = -7;
     v = e % 3;
     if (v < 0) { v = -v; }
     if (v != 1) { return 1; } // -7 % 3 = -1, abs = 1

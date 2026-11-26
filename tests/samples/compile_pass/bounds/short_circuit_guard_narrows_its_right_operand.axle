@@ -28,8 +28,9 @@
 //   3 — a repeated digit was accepted
 
 fn uses_each_of_1_to_7(n : i32) : bool {
-    let mut seen : i32[8] = i32[8];
-    let mut count : i32 = 0;
+    var n = n;
+    var seen : i32[8] = i32[8];
+    var count : i32 = 0;
     while (n > 0) {
         let d : i32 = n % 10;
         if (d == 0 || d > 7 || seen[d] == 1) {

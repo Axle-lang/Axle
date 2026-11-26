@@ -17,7 +17,7 @@ struct Rect {
 }
 
 fn main() : i32 {
-    let mut s : Shared<Rect> = share new Rect();
+    var s : Shared<Rect> = share new Rect();
     s.w = 2;
     s.h = 3;
     let t : Shared<Rect> = s;

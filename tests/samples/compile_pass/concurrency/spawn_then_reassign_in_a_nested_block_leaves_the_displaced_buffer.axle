@@ -7,7 +7,7 @@
 use std::concurrent::AtomicI32;
 
 fn reader(buf : i32[], gate : AtomicI32) : i32 {
-    let mut spins : i64 = 0;
+    var spins : i64 = 0;
     while (gate.get() == 0) {
         spins = spins + 1;
     }
@@ -17,7 +17,7 @@ fn reader(buf : i32[], gate : AtomicI32) : i32 {
 fn main() : i32 {
     let gate : AtomicI32 = new AtomicI32(0);
 
-    let mut s : i32[] = [7, 7, 7, 7];
+    var s : i32[] = [7, 7, 7, 7];
 
     let t : Future<i32> = spawn reader(s, gate);
 

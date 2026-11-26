@@ -10,8 +10,8 @@
 //   collatz(6171) -> 261
 
 fn collatz(start : i32) : i32 {
-    let mut n : i64 = start;
-    let mut steps : i32 = 0;
+    var n : i64 = start;
+    var steps : i32 = 0;
     let one : i64 = 1;
     let two : i64 = 2;
     let three : i64 = 3;

@@ -336,9 +336,9 @@ class Owner {
         self.spare = new Store();
     }
     pub fn spend(self) : i32 {
-        let mut s : Store = self.store;
-        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+        var s : Store = self.store;
+        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 2) {
             total = total + keep(s);
             s = self.spare;
@@ -358,7 +358,7 @@ fn main() : i32 {
     /// the turn after the last link is bound.
     fn field_alias_copied_down_a_chain(links: usize) -> String {
         let declarations: String = (1..=links)
-            .map(|link| format!("        let mut chain{link} : Store = new Store();\n"))
+            .map(|link| format!("        var chain{link} : Store = new Store();\n"))
             .collect();
         let shifts: String = (2..=links)
             .rev()
@@ -381,8 +381,8 @@ class Owner {{
         self.store = new Store();
     }}
     pub fn spend(self) : i32 {{
-{declarations}        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+{declarations}        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 20) {{
             total = total + keep(chain{links});
 {shifts}            chain1 = self.store;
@@ -422,10 +422,10 @@ class Owner {{
         self.right = new Store();
     }}
     pub fn spend(self) : i32 {{
-        let mut first : Store = self.left;
-        let mut second : Store = {second_init};
-        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+        var first : Store = self.left;
+        var second : Store = {second_init};
+        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 4) {{
             {in_loop}
             let spare : Store = first;

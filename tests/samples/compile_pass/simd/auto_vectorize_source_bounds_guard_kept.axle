@@ -7,8 +7,8 @@
 // instead stay scalar (keeping its axle_panic_oob trap) — locked by the
 // `test_source_buffer_smaller_than_bound_is_unsafe` unit test.
 fn main() : i32 {
-    let mut d : i32[] = new i32[16];
-    let mut s : i32[] = new i32[8];
+    var d : i32[] = new i32[16];
+    var s : i32[] = new i32[8];
 
     for (i of 0..8) {
         s[i] = i + 1; // s = [1, 2, …, 8]   (scalar; i used as value)
@@ -19,7 +19,7 @@ fn main() : i32 {
         d[i] = s[i] + s[i];
     }
 
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..8) {
         sum = sum + d[i]; // Σ 2*(i+1), i=0..7 = 2*36 = 72
     }

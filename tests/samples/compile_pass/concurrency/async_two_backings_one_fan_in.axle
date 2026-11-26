@@ -38,7 +38,7 @@ fn main() : i32 {
     let fromTask : Future<i32> = spawn slowSquare(7);
     let fromPlain : Future<i32> = spawn plainInc(7);
 
-    let mut waited : i32 = 0;
+    var waited : i32 = 0;
     while ((fromTask.isAlive() || fromPlain.isAlive()) && waited < SETTLE_CEILING_MS) {
         await Async::sleep(10);
         waited = waited + 10;

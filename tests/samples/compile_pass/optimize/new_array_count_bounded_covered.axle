@@ -14,7 +14,7 @@ fn seed(x : i64) : i64 { return x * 7; }
 fn main() : i32 {
     // `& 1023` is what proves the count non-negative: the call itself is opaque.
     let n : i64 = seed(3) & 1023;
-    let mut a : i64[] = new i64[n + 1];
+    var a : i64[] = new i64[n + 1];
     a[0] = 10;
     a[1] = 20;
     // The reads keep the buffer live, and the sample exits 0 like the corpus

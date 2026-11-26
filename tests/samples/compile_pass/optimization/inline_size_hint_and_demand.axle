@@ -10,7 +10,7 @@
 // `inline_attr_ir`, which is the point of the sample: what it computes is the
 // same at every level.
 fn small(a : i32, b : i32) : i32 {
-    let mut s : i32 = a;
+    var s : i32 = a;
     if (b > 0) {
         s = s + b;
     }
@@ -22,7 +22,7 @@ fn small(a : i32, b : i32) : i32 {
 
 @inline(always)
 fn forced(a : i32, b : i32) : i32 {
-    let mut s : i32 = a;
+    var s : i32 = a;
     if (b > 0) {
         s = s + b;
     }
@@ -34,7 +34,7 @@ fn forced(a : i32, b : i32) : i32 {
 
 @inline(never)
 fn kept(a : i32, b : i32) : i32 {
-    let mut s : i32 = a;
+    var s : i32 = a;
     if (b > 0) {
         s = s + b;
     }
@@ -45,8 +45,8 @@ fn kept(a : i32, b : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < 20) {
         total = total + small(i, i * 2) + forced(i, i + 1) + kept(i, 3);
         total = total + small(i, 1) + forced(i, 12) + kept(i, i);

@@ -4,9 +4,9 @@
 
 // True iff the digits of a, b and c together are exactly {1..9}.
 fn pandigital_triple(a : i32, b : i32, c : i32) : bool {
-    let mut seen : i32[10] = i32[10];
-    let mut total : i32 = 0;
-    let mut x : i32 = a;
+    var seen : i32[10] = i32[10];
+    var total : i32 = 0;
+    var x : i32 = a;
     while (x > 0) {
         let d : i32 = x % 10;
         if (d == 0 || seen[d] == 1) {
@@ -40,13 +40,13 @@ fn pandigital_triple(a : i32, b : i32, c : i32) : bool {
 }
 
 fn main() : void {
-    let mut seen : bool[10000] = bool[10000];
-    let mut total : i64 = 0;
+    var seen : bool[10000] = bool[10000];
+    var total : i64 = 0;
 
     // 1-digit x 4-digit = 4-digit
-    let mut a : i32 = 1;
+    var a : i32 = 1;
     while (a <= 9) {
-        let mut b : i32 = 1234;
+        var b : i32 = 1234;
         while (b < 10000) {
             let c : i32 = a * b;
             if (c < 10000 && pandigital_triple(a, b, c) && !seen[c]) {
@@ -61,7 +61,7 @@ fn main() : void {
     // 2-digit x 3-digit = 4-digit
     a = 12;
     while (a < 100) {
-        let mut b : i32 = 123;
+        var b : i32 = 123;
         while (b < 1000) {
             let c : i32 = a * b;
             if (c < 10000 && pandigital_triple(a, b, c) && !seen[c]) {

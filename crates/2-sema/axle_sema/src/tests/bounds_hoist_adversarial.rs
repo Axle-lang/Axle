@@ -114,7 +114,7 @@ fn with_cursor(body: &str) -> String {
 fn test_loop_hoist_break_before_the_access_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    if (total > 9) { break; }
                    total = total + a[i];
@@ -133,7 +133,7 @@ fn test_loop_hoist_break_before_the_access_keeps_the_guard() {
 fn test_loop_hoist_break_after_the_access_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    total = total + a[i];
                    if (total > 9) { break; }
@@ -152,7 +152,7 @@ fn test_loop_hoist_break_after_the_access_keeps_the_guard() {
 fn test_loop_hoist_continue_before_the_access_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    if (i == 2) { continue; }
                    total = total + a[i];
@@ -171,7 +171,7 @@ fn test_loop_hoist_continue_before_the_access_keeps_the_guard() {
 fn test_loop_hoist_top_level_return_in_the_body_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    total = total + a[i];
                    return total;
@@ -189,7 +189,7 @@ fn test_loop_hoist_top_level_return_in_the_body_keeps_the_guard() {
 fn test_loop_hoist_access_only_under_a_branch_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    if (n > 2) { total = total + a[i]; }
                }
@@ -207,7 +207,7 @@ fn test_loop_hoist_access_only_under_a_branch_keeps_the_guard() {
 fn test_loop_hoist_unconditional_access_beside_a_branch_elides_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    total = total + a[i];
                    if (n > 2) { total = total + 1; }
@@ -226,7 +226,7 @@ fn test_loop_hoist_unconditional_access_beside_a_branch_elides_the_guard() {
 fn test_loop_hoist_access_in_both_arms_of_an_if_keeps_both_guards() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    if (total > 3) { total = total + a[i]; } else { total = total - a[i]; }
                }
@@ -244,8 +244,8 @@ fn test_loop_hoist_access_in_both_arms_of_an_if_keeps_both_guards() {
 fn test_loop_hoist_while_break_before_the_access_keeps_the_guard() {
     let h = hoist(
         r#"fn g(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i < n) {
                    if (total > 9) { break; }
                    total = total + a[i];
@@ -265,8 +265,8 @@ fn test_loop_hoist_while_break_before_the_access_keeps_the_guard() {
 fn test_loop_hoist_while_bound_reassigned_in_the_body_keeps_the_guard() {
     let h = hoist(
         r#"fn g(a : i32[], mut n : i32) : i32 {
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i < n) {
                    total = total + a[i];
                    n = n - 1;
@@ -285,8 +285,8 @@ fn test_loop_hoist_while_bound_reassigned_in_the_body_keeps_the_guard() {
 fn test_loop_hoist_while_bound_never_written_elides_the_guard() {
     let h = hoist(
         r#"fn g(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i < n) {
                    total = total + a[i];
                    i = i + 1;
@@ -305,8 +305,8 @@ fn test_loop_hoist_while_bound_never_written_elides_the_guard() {
 fn test_loop_hoist_while_bound_read_from_an_element_the_body_writes_hoists_nothing() {
     let h = hoist(
         r#"fn g(a : i32[], mut sizes : i32[]) : i32 {
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i < sizes[0]) {
                    total = total + a[i];
                    sizes[0] = sizes[0] - 1;
@@ -329,8 +329,8 @@ fn test_loop_hoist_bound_copied_before_the_loop_survives_a_field_store_by_a_call
     let h = hoist(
         &with_cursor(
             r#"fn sum(a : i32[], mut c : Cursor) : i32 {
-                   let mut total : i32 = 0;
-                   let mut i : i32 = 0;
+                   var total : i32 = 0;
+                   var i : i32 = 0;
                    let bound : i32 = c.limit;
                    while (i < bound) {
                        total = total + a[i];
@@ -353,8 +353,8 @@ fn test_loop_hoist_bound_field_stored_directly_in_the_body_keeps_the_guard() {
     let h = hoist(
         &with_cursor(
             r#"fn sum(a : i32[], mut c : Cursor) : i32 {
-                   let mut total : i32 = 0;
-                   let mut i : i32 = 0;
+                   var total : i32 = 0;
+                   var i : i32 = 0;
                    while (i < c.limit) {
                        total = total + a[i];
                        c.limit = c.limit - 1;
@@ -376,7 +376,7 @@ fn test_loop_hoist_index_field_stored_by_a_callee_keeps_the_guard() {
     let h = hoist(
         &with_cursor(
             r#"fn walk(a : i32[], mut c : Cursor, n : i32) : i32 {
-                   let mut total : i32 = 0;
+                   var total : i32 = 0;
                    for (i of 0..n) {
                        total = total + a[c.start + i];
                        c.advance();
@@ -397,7 +397,7 @@ fn test_loop_hoist_index_field_untouched_by_a_callee_elides_the_guard() {
     let h = hoist(
         &with_cursor(
             r#"fn walk(a : i32[], mut c : Cursor, n : i32) : i32 {
-                   let mut total : i32 = 0;
+                   var total : i32 = 0;
                    for (i of 0..n) {
                        total = total + a[c.start + i];
                        c.touch();
@@ -418,8 +418,8 @@ fn test_loop_hoist_bound_field_stored_through_another_receiver_keeps_the_guard()
     let h = hoist(
         &with_cursor(
             r#"fn sum(a : i32[], c : Cursor, mut d : Cursor) : i32 {
-                   let mut total : i32 = 0;
-                   let mut i : i32 = 0;
+                   var total : i32 = 0;
+                   var i : i32 = 0;
                    while (i < c.limit) {
                        total = total + a[i];
                        d.shrink();
@@ -441,7 +441,7 @@ fn test_loop_hoist_bound_field_stored_through_another_receiver_keeps_the_guard()
 fn test_loop_hoist_array_declared_inside_the_body_keeps_the_guard() {
     let h = hoist(
         r#"fn f(n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    let t : i32[4] = i32[4](1);
                    total = total + t[i];
@@ -461,7 +461,7 @@ fn test_loop_hoist_array_declared_inside_the_body_keeps_the_guard() {
 fn test_loop_hoist_index_read_from_an_array_keeps_the_outer_guard_only() {
     let h = hoist(
         r#"fn f(a : i32[], b : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    total = total + a[b[i]];
                }
@@ -483,7 +483,7 @@ fn test_loop_hoist_call_to_a_throwing_callee_keeps_the_guard() {
                return x;
            }
            fn walk(a : i32[], n : i32) : i32 ! ArithmeticException {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    total = total + a[i];
                    total = total + boom(i);
@@ -504,7 +504,7 @@ fn test_loop_hoist_call_to_a_non_throwing_callee_elides_the_guard() {
                return x;
            }
            fn walk(a : i32[], n : i32) : i32 ! ArithmeticException {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    total = total + a[i];
                    total = total + safe(i);
@@ -523,8 +523,8 @@ fn test_loop_hoist_call_to_a_non_throwing_callee_elides_the_guard() {
 fn test_loop_hoist_while_bound_at_i32_max_with_a_wide_step_keeps_the_guard() {
     let source = format!(
         r#"fn f(a : i32[]) : i32 {{
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i < {I32_MAX_LITERAL}) {{
                    total = total + a[i];
                    i = i + {PAIRED_STEP};
@@ -543,8 +543,8 @@ fn test_loop_hoist_while_bound_at_i32_max_with_a_wide_step_keeps_the_guard() {
 fn test_loop_hoist_while_bound_with_room_under_the_maximum_elides_at_its_step() {
     let source = format!(
         r#"fn f(a : i32[]) : i32 {{
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i < {ROOM_UNDER_THE_MAXIMUM}) {{
                    total = total + a[i];
                    i = i + {PAIRED_STEP};
@@ -564,8 +564,8 @@ fn test_loop_hoist_while_bound_with_room_under_the_maximum_elides_at_its_step() 
 fn test_loop_hoist_induction_stepped_on_some_iterations_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i < n) {
                    total = total + a[i];
                    if (total > 3) { i = i + 2; }
@@ -586,7 +586,7 @@ fn test_loop_hoist_induction_stepped_on_some_iterations_keeps_the_guard() {
 fn test_loop_hoist_triangular_inner_loop_elides_against_the_outer_induction() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    for (j of 0..i) {
                        total = total + a[j];
@@ -606,8 +606,8 @@ fn test_loop_hoist_triangular_inner_loop_elides_against_the_outer_induction() {
 fn test_loop_hoist_index_derived_from_an_element_keeps_its_own_guard() {
     let h = hoist(
         r#"fn f(a : i32[], b : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
-               let mut k : i32 = 0;
+               var total : i32 = 0;
+               var k : i32 = 0;
                for (i of 0..n) {
                    k = a[i];
                    total = total + b[k];
@@ -626,7 +626,7 @@ fn test_loop_hoist_index_derived_from_an_element_keeps_its_own_guard() {
 fn test_loop_hoist_access_in_the_right_operand_of_and_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    if (total >= 0 && a[i] > 0) { total = total + 1; }
                }
@@ -643,7 +643,7 @@ fn test_loop_hoist_access_in_the_right_operand_of_and_keeps_the_guard() {
 fn test_loop_hoist_access_in_a_ternary_arm_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
+               var total : i32 = 0;
                for (i of 0..n) {
                    let v : i32 = a[i] > 0 ? 1 : 0;
                    total = total + v;
@@ -687,8 +687,8 @@ fn test_loop_hoist_element_store_into_a_field_array_elides_the_guard() {
 fn test_loop_hoist_inclusive_while_bound_is_not_counted_and_keeps_the_guard() {
     let h = hoist(
         r#"fn f(a : i32[], n : i32) : i32 {
-               let mut total : i32 = 0;
-               let mut i : i32 = 0;
+               var total : i32 = 0;
+               var i : i32 = 0;
                while (i <= n) {
                    total = total + a[i];
                    i = i + 1;

@@ -4,12 +4,12 @@
 
 fn main() : void {
     let limit : i32 = 28123;
-    let mut divisor_sum : i32[28124] = i32[28124];
+    var divisor_sum : i32[28124] = i32[28124];
 
     // Each i is a proper divisor of its multiples 2i, 3i, ...
-    let mut i : i32 = 1;
+    var i : i32 = 1;
     while (i <= limit / 2) {
-        let mut j : i32 = 2 * i;
+        var j : i32 = 2 * i;
         while (j <= limit) {
             divisor_sum[j] = divisor_sum[j] + i;
             j = j + i;
@@ -18,9 +18,9 @@ fn main() : void {
     }
 
     // Collect abundant numbers (proper-divisor sum exceeds the number).
-    let mut abundant : i32[7000] = i32[7000];
-    let mut na : i32 = 0;
-    let mut k : i32 = 12;
+    var abundant : i32[7000] = i32[7000];
+    var na : i32 = 0;
+    var k : i32 = 12;
     while (k <= limit) {
         if (divisor_sum[k] > k) {
             abundant[na] = k;
@@ -30,10 +30,10 @@ fn main() : void {
     }
 
     // Mark every reachable sum of two abundants.
-    let mut reachable : bool[28124] = bool[28124];
-    let mut a : i32 = 0;
+    var reachable : bool[28124] = bool[28124];
+    var a : i32 = 0;
     while (a < na) {
-        let mut b : i32 = a;
+        var b : i32 = a;
         while (b < na) {
             let sum : i32 = abundant[a] + abundant[b];
             if (sum > limit) {
@@ -45,8 +45,8 @@ fn main() : void {
         a = a + 1;
     }
 
-    let mut total : i64 = 0;
-    let mut m : i32 = 1;
+    var total : i64 = 0;
+    var m : i32 = 1;
     while (m <= limit) {
         if (!reachable[m]) {
             total = total + m;

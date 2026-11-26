@@ -117,7 +117,15 @@ impl SemanticError {
     );
     def_error!(
         immutable_assignment(name: &str) = E0004,
-        "Cannot assign to immutable variable '{name}'"
+        "Cannot assign to immutable variable '{name}'",
+        hint = "`{name}` is a `let`, which is never reassigned. Declare it `var {name}` if \
+                the body gives it a new value."
+    );
+    def_error!(
+        parameter_reassignment(name: &str) = E0004,
+        "Cannot reassign the parameter '{name}'",
+        hint = "A parameter keeps the value the caller passed. Copy it into a local the \
+                body reassigns: `var x = {name};`."
     );
     def_error!(
         readonly_field_write(field: &str, class: &str) = E0004,

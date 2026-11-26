@@ -15,7 +15,7 @@ class Pipe : Closeable {
 
 fn leakyLoop(rounds : i32) : void ! IOException {
     let p : Pipe = new Pipe(3);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < rounds) {
         p.close();
         i = i + 1;

@@ -9,11 +9,11 @@
 use std::collections::ArrayList;
 
 fn probe(mut v : ArrayList<i64>) : i64 {
-    let mut total : i64 = 0;
-    let mut j : i32 = 0;
+    var total : i64 = 0;
+    var j : i32 = 0;
     while (j < 2) {
         if (j < v.size()) {
-            let mut k : i32 = 0;
+            var k : i32 = 0;
             while (k < 3) {
                 total = total + (v.get(j) ?? 100);
                 v.clear();

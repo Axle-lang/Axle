@@ -21,7 +21,7 @@ const INV24 : f32 = 5.9604644775390625e-8;
 const STEP : f32 = 0.015625;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -65,9 +65,9 @@ fn noise(x : f32, y : f32, oct : u32) : f32 {
 }
 
 fn fbm(x : f32, y : f32) : f32 {
-    let mut sum : f32 = 0.0;
-    let mut amp : f32 = 0.5;
-    let mut freq : f32 = 1.0;
+    var sum : f32 = 0.0;
+    var amp : f32 = 0.5;
+    var freq : f32 = 1.0;
     for (o of 0..OCTAVES) {
         sum = sum + amp * noise(x * freq, y * freq, o);
         freq = freq * (2.0 as f32);
@@ -77,8 +77,8 @@ fn fbm(x : f32, y : f32) : f32 {
 }
 
 fn main() : void {
-    let mut total : i64 = 0;
-    let mut best : i64 = 0;
+    var total : i64 = 0;
+    var best : i64 = 0;
     for (pass of 0..PASSES) {
         let off : f32 = (pass * 7) as f32;
         for (py of 0..SIZE) {

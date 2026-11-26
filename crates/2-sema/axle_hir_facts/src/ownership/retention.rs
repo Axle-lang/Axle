@@ -563,7 +563,7 @@ fn main() : i32 { return 0; }
     }
 }
 fn main() : void {
-    let mut buf : i64[] = new i64[2];
+    var buf : i64[] = new i64[2];
     let h = new Holder(buf);
 }
 ";
@@ -589,7 +589,7 @@ fn main() : void {
     }
 }
 fn main() : void {
-    let mut c = new Counter(3);
+    var c = new Counter(3);
 }
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
@@ -687,7 +687,7 @@ class Counter {
     }
 }
 fn main() : void {
-    let mut buf : i64[] = new i64[2];
+    var buf : i64[] = new i64[2];
     let a = new Holder(buf);
     let b = new Holder(7);
 }
@@ -716,7 +716,7 @@ fn main() : void {
     #[test]
     fn test_keep_of_reads_a_declared_own_as_sole_and_a_read_as_nothing() {
         let src = "fn take(own xs : i64[]) : void {
-    let mut n : i64 = xs.length;
+    var n : i64 = xs.length;
 }
 fn peek(xs : i64[]) : i64 {
     return xs.length;

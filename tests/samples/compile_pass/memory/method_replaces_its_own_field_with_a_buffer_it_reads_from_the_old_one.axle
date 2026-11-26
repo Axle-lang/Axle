@@ -13,7 +13,7 @@ class Buf {
     }
 
     fn copyBigger(self) : i32[] {
-        let mut bigger : i32[] = new i32[(self.data.length + 4) as i64];
+        var bigger : i32[] = new i32[(self.data.length + 4) as i64];
         for (i of 0..self.data.length) {
             bigger[i] = self.data[i];
         }
@@ -26,11 +26,11 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut b : Buf = new Buf();
+    var b : Buf = new Buf();
     for (k of 0..20) {
         b.grow();
     }
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..b.data.length) {
         s = s + b.data[i];
     }

@@ -5,7 +5,7 @@
 // "missing a return" diagnostic. The function reaches `exit(7)`
 // before the next loop turn would dereference anything.
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (true) {
         i = i + 1;
         if (i == 3) { exit(7); }

@@ -391,7 +391,7 @@ mod tests {
         let aliases = self_alias_locals(&body, Some(ParamId::new(0)));
         assert!(
             aliases.contains(&8),
-            "`let mut s = r` inherits `r`'s self-alias"
+            "`var s = r` inherits `r`'s self-alias"
         );
         assert!(contains_field_barrier(
             &self_alias_call(local(8)),

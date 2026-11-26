@@ -21,8 +21,8 @@ fn dot(a : Point, b : Point) : i32 {
 }
 
 fn taxi(p : Point) : i32 {
-    let mut ax : i32 = p.x;
-    let mut ay : i32 = p.y;
+    var ax : i32 = p.x;
+    var ay : i32 = p.y;
     if (ax < 0) { ax = -ax; }
     if (ay < 0) { ay = -ay; }
     return ax + ay;

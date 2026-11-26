@@ -164,7 +164,7 @@ still read, and leaving its release with the stored name would free the new valu
 that moved the old one:
 
 ```
-let mut a = new T();   let __moved$a = false;
+var a = new T();   let __moved$a = false;
 let b = a;
 let old = a;           let __moved$a2 = false;   // ahead of the store
 a = new T();
@@ -190,7 +190,7 @@ A member stored into under a branch or in a loop **parts from the value**
 so the shared value's release cannot stay with it, nor go to a snapshot taken at the store:
 
 ```
-let mut a = new T();  let __moved$a = false;
+var a = new T();  let __moved$a = false;
 let held = a;                                    // the shared value's release, from here
 let __moved$a2 = true;                           // a's own flag: no value of its own yet
 let b = a;

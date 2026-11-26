@@ -13,8 +13,8 @@ fn classify(rl : i64) : string {
         _ => "",
     };
 
-    let mut count : i64 = 0;
-    let mut i : i64 = 0;
+    var count : i64 = 0;
+    var i : i64 = 0;
     while (i < rl) {
         let step : i64 = i + 1; // `:` at brace depth 1 — the trap
         count = count + step;

@@ -17,7 +17,7 @@ class Table {
 
     constructor(c : i64) {
         self.cap = c;
-        let mut mirror : i64 = 16;
+        var mirror : i64 = 16;
         // Never taken — `c` is 32 — so the program behaves exactly as the
         // covered sample does. But the binding is *written*, so it may not be
         // propagated, and without the literal there is no
@@ -43,7 +43,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = new i64[1];
+    var seed : i64[] = new i64[1];
     seed[0] = 32;
     let t : Table = new Table(seed[0]);
 

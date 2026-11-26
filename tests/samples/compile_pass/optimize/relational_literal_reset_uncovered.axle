@@ -24,8 +24,8 @@ class Stack {
     }
 
     pub fn sumBelow(self) : i32 {
-        let mut sum : i32 = 0;
-        let mut i : i32 = 0;
+        var sum : i32 = 0;
+        var i : i32 = 0;
         while (i < self.n) {
             sum += self.items[i];
             i++;
@@ -35,7 +35,7 @@ class Stack {
 
     pub fn reset(mut self, rounds : i32, base : i32) : void {
         try {
-            let mut r : i32 = 0;
+            var r : i32 = 0;
             do {
                 r++;
                 self.n = base;
@@ -46,7 +46,7 @@ class Stack {
 }
 
 fn main() : i32 {
-    let mut s : Stack = new Stack();
+    var s : Stack = new Stack();
     for (v of 1..6) {
         s.push(v);
     }

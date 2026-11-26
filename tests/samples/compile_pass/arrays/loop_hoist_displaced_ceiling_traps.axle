@@ -4,7 +4,7 @@
 // array, so `base + n <= a.length` must fail at the preheader. The floor
 // (`base + start = 2`) is in range.
 fn sum_from(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[base + i];
     }

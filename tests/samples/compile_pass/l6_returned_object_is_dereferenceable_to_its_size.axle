@@ -49,8 +49,8 @@ fn make(seed : i32) : Point {
 }
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 10) {
         let p = make(i);
         if (i % 2 == 0) {
@@ -70,7 +70,7 @@ fn main() : i32 {
     // An assignment rather than a binding, so the call is not spliced: this
     // is the site whose return slot must carry `dereferenceable(8)`, and
     // whose allocation must ask for a literal 8 bytes.
-    let mut kept : Point[] = new Point[1];
+    var kept : Point[] = new Point[1];
     kept[0] = make(9);
     if (kept[0].x != 9 || kept[0].y != 10) {
         return 3;

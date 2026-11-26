@@ -7,8 +7,8 @@
 // RSS held flat under iteration scaling) that no store leaks its old value.
 
 fn main() : i32 {
-    let mut s : i8[] = new i8[8];
-    let mut i : i32 = 0;
+    var s : i8[] = new i8[8];
+    var i : i32 = 0;
     while (i < 3) {
         s = new i8[16];
         if (i == 1) {

@@ -29,9 +29,9 @@ fn main() : i32 {
     let ALPHA : i64 = 4096;
     let K : i64 = 1000;
 
-    let mut data : i32[5000000] = i32[5000000];
-    let mut seed : i64 = 31415927;
-    let mut i : i64 = 0;
+    var data : i32[5000000] = i32[5000000];
+    var seed : i64 = 31415927;
+    var i : i64 = 0;
     while (i < T) {
         seed = (seed * 48271) % 2147483647;
         data[i] = (seed % ALPHA) as i32;
@@ -39,14 +39,14 @@ fn main() : i32 {
     }
 
     let counts : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut distinct : i64 = 0;
-    let mut removals : i64 = 0;
+    var distinct : i64 = 0;
+    var removals : i64 = 0;
 
-    let mut best_len : i64 = 0;
-    let mut best_start : i64 = 0;
-    let mut left : i64 = 0;
+    var best_len : i64 = 0;
+    var best_start : i64 = 0;
+    var left : i64 = 0;
 
-    let mut right : i64 = 0;
+    var right : i64 = 0;
     while (right < T) {
         let s : i64 = data[right] as i64;
         let c : i64 = counts.getOrDefault(s, 0);

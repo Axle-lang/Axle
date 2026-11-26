@@ -26,8 +26,8 @@ class P {
 }
 
 fn pick(k : i32) : i32 {
-    let mut out = new P(1);
-    let mut acc = 0;
+    var out = new P(1);
+    var acc = 0;
     for (i of 0..k) {
         let p = new P(i);
         acc = acc + p.a.v;

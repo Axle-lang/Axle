@@ -9,8 +9,8 @@
 // the magic path routes to the guarded hardware `idiv`.
 
 fn reference(n : i64, d : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = -50;
+    var acc : i64 = 0;
+    var i : i64 = -50;
     while (i < n) {
         acc = acc + (i / d) + (i % d);
         i = i + 1;
@@ -20,8 +20,8 @@ fn reference(n : i64, d : i64) : i64 {
 
 fn hot(n : i64, d0 : i64) : i64 {
     let d : i64 = d0;
-    let mut acc : i64 = 0;
-    let mut i : i64 = -50;
+    var acc : i64 = 0;
+    var i : i64 = -50;
     while (i < n) {
         acc = acc + (i / d) + (i % d);
         i = i + 1;

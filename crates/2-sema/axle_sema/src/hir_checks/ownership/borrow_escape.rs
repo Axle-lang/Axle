@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn test_borrow_escape_alias_overwritten_with_an_owned_value_is_clean() {
         let source = format!(
-            "{BOX_CLASS}fn pick(b : Box) : Box {{\n    let mut r = b;\n    r = new Box(2);\n    return r;\n}}\nfn main() : i32 {{ return 0; }}\n"
+            "{BOX_CLASS}fn pick(b : Box) : Box {{\n    var r = b;\n    r = new Box(2);\n    return r;\n}}\nfn main() : i32 {{ return 0; }}\n"
         );
         assert!(source_escapes(&source).is_empty());
     }

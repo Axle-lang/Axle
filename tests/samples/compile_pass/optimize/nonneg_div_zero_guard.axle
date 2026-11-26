@@ -9,7 +9,7 @@
 // Reaching the `return 0` means the guard was dropped and the division
 // produced garbage.
 fn main() : i32 {
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (d of 0..3) {
         sum = sum + 100 / d;
     }

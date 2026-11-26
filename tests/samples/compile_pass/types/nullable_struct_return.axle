@@ -58,11 +58,11 @@ fn main() : i32 {
     q.push(Entry { id: 2, weight: 20 });
     q.push(Entry { id: 3, weight: 30 });
 
-    let mut drained : i32 = 0;
-    let mut weight : i32 = 0;
+    var drained : i32 = 0;
+    var weight : i32 = 0;
 
     // The drain loop: narrowing makes `e` an `Entry` inside the body.
-    let mut e : Entry | null = q.next();
+    var e : Entry | null = q.next();
     while (e != null) {
         drained = drained + 1;
         weight = weight + e.weight;

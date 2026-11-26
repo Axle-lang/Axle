@@ -6,15 +6,15 @@
 // A digit-multiset signature: base-5 packing of each digit's count
 // (counts never exceed 4 for a 4-digit number).
 fn digit_key(n : i32) : i32 {
-    let mut cnt : i32[10] = i32[10];
-    let mut y : i32 = n;
+    var cnt : i32[10] = i32[10];
+    var y : i32 = n;
     while (y > 0) {
         let d : i32 = y % 10;
         cnt[d] = cnt[d] + 1;
         y = y / 10;
     }
-    let mut key : i32 = 0;
-    let mut d : i32 = 0;
+    var key : i32 = 0;
+    var d : i32 = 0;
     while (d < 10) {
         key = key * 5 + cnt[d];
         d = d + 1;
@@ -23,11 +23,11 @@ fn digit_key(n : i32) : i32 {
 }
 
 fn main() : void {
-    let mut composite : bool[10000] = bool[10000];
-    let mut i : i32 = 2;
+    var composite : bool[10000] = bool[10000];
+    var i : i32 = 2;
     while (i * i < 10000) {
         if (!composite[i]) {
-            let mut j : i32 = i * i;
+            var j : i32 = i * i;
             while (j < 10000) {
                 composite[j] = true;
                 j = j + i;
@@ -36,10 +36,10 @@ fn main() : void {
         i = i + 1;
     }
 
-    let mut a : i32 = 1000;
+    var a : i32 = 1000;
     while (a < 10000) {
         if (!composite[a]) {
-            let mut b : i32 = a + 1;
+            var b : i32 = a + 1;
             while (b < 10000) {
                 if (!composite[b]) {
                     let c : i32 = 2 * b - a;
@@ -47,7 +47,7 @@ fn main() : void {
                         && digit_key(a) == digit_key(b)
                         && digit_key(a) == digit_key(c)
                         && a != 1487) {
-                        let mut concat : i64 = a;
+                        var concat : i64 = a;
                         concat = concat * 100000000 + b * 10000 + c;
                         println(concat);
                         return;

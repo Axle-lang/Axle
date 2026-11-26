@@ -9,7 +9,7 @@ fn boom() : i32 ! RuntimeException {
 
 fn main() : i32 {
     try {
-        let mut b : i64[] = new i64[4];
+        var b : i64[] = new i64[4];
         b[0] = 1;
         let r : i32 = boom();
         b[1] = r as i64;

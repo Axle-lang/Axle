@@ -109,8 +109,8 @@ class Ring {
         self.buf = new i64[newCap];
     }
     pub fn guardedProbe(self, h : i64) : i64 {
-        let mut probed : i64 = 0;
-        let mut pos : i64 = h & self.mask;
+        var probed : i64 = 0;
+        var pos : i64 = h & self.mask;
         while (probed < self.cap) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -120,7 +120,7 @@ class Ring {
         return -1;
     }
     pub fn unguardedProbe(self, h : i64) : i64 {
-        let mut pos : i64 = h & self.mask;
+        var pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -185,7 +185,7 @@ class WriteGood {
     }
     pub fn insert(mut self, h : i64) : i64 {
         if (self.cap < 4) { self.__regrow(self.cap * 2); }
-        let mut pos : i64 = h & self.mask;
+        var pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -219,7 +219,7 @@ class WriteBad {
         self.__regrow(capacity);
     }
     pub fn insert(mut self, h : i64) : i64 {
-        let mut pos : i64 = h & self.mask;
+        var pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -287,8 +287,8 @@ class Probe {
         self.__regrow(capacity);
     }
     fn weight(self, k : i64) : i64 {
-        let mut w : i64 = 0;
-        let mut i : i64 = 0;
+        var w : i64 = 0;
+        var i : i64 = 0;
         while (i < k) {
             w = w + i;
             i = i + 1;
@@ -300,8 +300,8 @@ class Probe {
         return self.hits;
     }
     pub fn weighedProbe(self, h : i64) : i64 {
-        let mut probed : i64 = 0;
-        let mut pos : i64 = h & self.mask;
+        var probed : i64 = 0;
+        var pos : i64 = h & self.mask;
         while (probed < self.cap) {
             let w : i64 = self.weight(3);
             let slot : i64 = pos & self.mask;
@@ -312,8 +312,8 @@ class Probe {
         return -1;
     }
     pub fn countedProbe(mut self, h : i64) : i64 {
-        let mut probed : i64 = 0;
-        let mut pos : i64 = h & self.mask;
+        var probed : i64 = 0;
+        var pos : i64 = h & self.mask;
         while (probed < self.cap) {
             let w : i64 = self.tally(1);
             let slot : i64 = pos & self.mask;

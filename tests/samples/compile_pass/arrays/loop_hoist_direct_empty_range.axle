@@ -3,7 +3,7 @@
 // The precheck must sit behind the header's own `n > 2` test, or it aborts a
 // correct program.
 fn at(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 2..n) {
         total = total + a[i];
     }

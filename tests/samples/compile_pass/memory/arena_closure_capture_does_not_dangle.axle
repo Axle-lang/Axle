@@ -19,9 +19,9 @@ class Cell {
 
 @inline(never)
 fn make_reader(n : i64) : () => i64 {
-    let mut scratch : i64[] = new i64[n];
-    let mut i : i64 = 0;
-    let mut acc : i64 = 0;
+    var scratch : i64[] = new i64[n];
+    var i : i64 = 0;
+    var acc : i64 = 0;
     while (i < n) {
         scratch[i] = i + 1;
         acc = acc + scratch[i];
@@ -34,7 +34,7 @@ fn make_reader(n : i64) : () => i64 {
 
 @inline(never)
 fn make_adder(n : i64) : (i64) => i64 {
-    let mut scratch : i64[] = new i64[n];
+    var scratch : i64[] = new i64[n];
     scratch[0] = 1;
     scratch[n - 1] = n;
     let first : i64 = scratch[0];
@@ -46,8 +46,8 @@ fn make_adder(n : i64) : (i64) => i64 {
 
 @inline(never)
 fn churn(n : i64) : i64 {
-    let mut junk : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var junk : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         junk[i] = -1;
         i = i + 1;

@@ -12,7 +12,7 @@ fn is_prime(n : i32) : bool {
     if (n % 2 == 0) {
         return false;
     }
-    let mut i : i32 = 3;
+    var i : i32 = 3;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -23,7 +23,8 @@ fn is_prime(n : i32) : bool {
 }
 
 fn digit_count(n : i32) : i32 {
-    let mut c : i32 = 0;
+    var n = n;
+    var c : i32 = 0;
     while (n > 0) {
         c = c + 1;
         n = n / 10;
@@ -32,7 +33,7 @@ fn digit_count(n : i32) : i32 {
 }
 
 fn pow10(k : i32) : i32 {
-    let mut p : i32 = 1;
+    var p : i32 = 1;
     for (i of 0..k) {
         p = p * 10;
     }
@@ -46,7 +47,7 @@ fn rotate(n : i32, digits : i32) : i32 {
 
 fn is_circular(n : i32) : bool {
     let digits : i32 = digit_count(n);
-    let mut r : i32 = n;
+    var r : i32 = n;
     for (i of 0..digits) {
         if (!is_prime(r)) {
             return false;
@@ -57,7 +58,7 @@ fn is_circular(n : i32) : bool {
 }
 
 fn main() : void {
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     for (n of 2..1000000) {
         if (is_circular(n)) {
             count = count + 1;

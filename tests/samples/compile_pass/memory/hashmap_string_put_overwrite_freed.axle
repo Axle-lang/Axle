@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     let m : HashMap<i32, string> = new HashMap<i32, string>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 100000) {
         m.put(0, "v_" + i.toString());
         i = i + 1;

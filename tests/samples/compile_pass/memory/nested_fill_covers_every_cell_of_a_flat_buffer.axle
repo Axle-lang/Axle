@@ -15,14 +15,14 @@ const ROWS : i32 = 200;
 const COLUMNS : i32 = 100;
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[20000];
+    var a : i32[] = new i32[20000];
     for (y of 0..ROWS) {
         for (x of 0..COLUMNS) {
             a[y * COLUMNS + x] = y * 3 + x;
         }
     }
 
-    let mut b : i32[] = new i32[20000];
+    var b : i32[] = new i32[20000];
     for (y of 0..ROWS) {
         for (x of 0..COLUMNS) {
             let cell : i32 = y * COLUMNS + x;
@@ -30,7 +30,7 @@ fn main() : i32 {
         }
     }
 
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (i of 0..20000) {
         total = total + (a[i] as i64) + (b[i] as i64);
     }

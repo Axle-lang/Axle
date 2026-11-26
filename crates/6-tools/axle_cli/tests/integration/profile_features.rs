@@ -60,7 +60,7 @@ fn project(tag: &str, called: &str) -> PathBuf {
             format!(
                 "class Backend {{\n\
                  \x20   pub static fn work(k : i32) : i64 {{\n\
-                 \x20       let mut t : i64 = 0;\n\
+                 \x20       var t : i64 = 0;\n\
                  \x20       for (i of 0..k) {{ t = t + ((i * 3) as i64) % 7; }}\n\
                  \x20       return t;\n\
                  \x20   }}\n\
@@ -75,7 +75,7 @@ fn project(tag: &str, called: &str) -> PathBuf {
         format!(
             "use crate::platform::backend::Backend;\n\
              fn main() : i32 {{\n\
-             \x20   let mut n : i64 = 0;\n\
+             \x20   var n : i64 = 0;\n\
              \x20   for (r of 0..40) {{ n = n + Backend::{function}(120000); }}\n\
              \x20   return (n % 3) as i32;\n\
              }}\n",

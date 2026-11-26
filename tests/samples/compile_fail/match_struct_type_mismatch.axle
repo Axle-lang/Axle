@@ -13,7 +13,7 @@ class Other {
 }
 
 fn main() : i32 {
-    let mut p : Point = new Point();
+    var p : Point = new Point();
     p.x = 0;
     return match p {
         Other { z: 0 } => 1,

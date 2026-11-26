@@ -62,8 +62,8 @@ fn colorOf(code : i32) : Color {
 
 /** 2 raised to `b` (0 ≤ b ≤ 15). */
 fn pow2(b : i32) : i32 {
-    let mut v : i32 = 1;
-    let mut i : i32 = 0;
+    var v : i32 = 1;
+    var i : i32 = 0;
     while (i < b) {
         v = v * 2;
         i = i + 1;
@@ -130,8 +130,8 @@ fn pieceColor(kind : PieceKind) : Color {
 /** Column (0..3) of the `idx`-th filled cell of `(kind, rot)`. */
 fn pieceCellCol(kind : PieceKind, rot : i32, idx : i32) : i32 {
     let mask : i32 = pieceMask(kind, rot);
-    let mut count : i32 = 0;
-    let mut b : i32 = 0;
+    var count : i32 = 0;
+    var b : i32 = 0;
     while (b < 16) {
         if ((mask / pow2(b)) % 2 == 1) {
             if (count == idx) {
@@ -147,8 +147,8 @@ fn pieceCellCol(kind : PieceKind, rot : i32, idx : i32) : i32 {
 /** Row (0..3) of the `idx`-th filled cell of `(kind, rot)`. */
 fn pieceCellRow(kind : PieceKind, rot : i32, idx : i32) : i32 {
     let mask : i32 = pieceMask(kind, rot);
-    let mut count : i32 = 0;
-    let mut b : i32 = 0;
+    var count : i32 = 0;
+    var b : i32 = 0;
     while (b < 16) {
         if ((mask / pow2(b)) % 2 == 1) {
             if (count == idx) {

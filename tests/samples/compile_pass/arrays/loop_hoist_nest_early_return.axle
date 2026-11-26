@@ -6,7 +6,7 @@
 // level, and the inner loop is prechecked on its own, row by row.
 fn find(samples : i32[], rows : i32, cols : i32) : i32 {
     for (y of 0..rows) {
-        let mut total : i32 = 0;
+        var total : i32 = 0;
         for (x of 0..cols) {
             total = total + samples[y * 4 + x];
         }
@@ -18,7 +18,7 @@ fn find(samples : i32[], rows : i32, cols : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut samples : i32[] = new i32[8];
+    var samples : i32[] = new i32[8];
     for (k of 0..8) {
         samples[k] = k;
     }

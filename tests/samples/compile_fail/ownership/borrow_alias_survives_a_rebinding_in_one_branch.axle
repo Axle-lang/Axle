@@ -8,7 +8,7 @@ class Box {
 }
 
 fn pick(b : Box, fresh : bool) : Box {
-    let mut r : Box = b;
+    var r : Box = b;
     if (fresh) {
         r = new Box(1);
     }

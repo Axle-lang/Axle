@@ -47,7 +47,7 @@ fn test_semantic_tokens_columns_are_utf16_not_bytes() {
     // The multi-byte `é` (2 UTF-8 bytes, 1 UTF-16 unit) sits before the
     // `s` read on the same line. A byte-based column would shift the
     // token one unit right; the UTF-16 conversion keeps it on `s`.
-    let src = "fn main() : void { let mut s = \"café\"; let y = s; }";
+    let src = "fn main() : void { var s = \"café\"; let y = s; }";
     let doc = doc_with(src);
     let decoded = decode(&semantic_tokens::tokens(&doc));
 
@@ -63,7 +63,7 @@ fn test_semantic_tokens_columns_are_utf16_not_bytes() {
 
 #[test]
 fn test_semantic_tokens_range_keeps_only_window_lines() {
-    let src = "fn main() : void {\n  let mut a = 1;\n  let mut b = 2;\n  let mut c = 3;\n}\n";
+    let src = "fn main() : void {\n  var a = 1;\n  var b = 2;\n  var c = 3;\n}\n";
     let doc = doc_with(src);
     let range = Range::new(Position::new(2, 0), Position::new(2, 100));
     let decoded = decode(&semantic_tokens::tokens_in_range(&doc, range));
@@ -205,7 +205,7 @@ fn test_hover_on_line_doc_comment_shows_description() {
 
 #[test]
 fn test_inlay_hint_anchors_with_equals_in_string_rhs() {
-    let src = "fn main() : void { let mut s = \"a=b\"; }";
+    let src = "fn main() : void { var s = \"a=b\"; }";
     let doc = doc_with(src);
     let hints =
         inlay_hints::hints_in_range(&doc, Range::new(Position::new(0, 0), Position::new(0, 100)));

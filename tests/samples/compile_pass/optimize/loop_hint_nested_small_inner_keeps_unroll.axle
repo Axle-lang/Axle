@@ -10,7 +10,7 @@
 // so the nest counts 3 * 4 = 12.
 
 fn main() : i32 {
-    let mut changed : i32 = 0;
+    var changed : i32 = 0;
     for (mask of 0..8) {
         for (bit of 0..3) {
             let other : i32 = mask | (1 << bit);

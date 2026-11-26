@@ -12,7 +12,7 @@ fn mayThrow() : i32 ! BadInput {
 }
 
 fn main() : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     try {
         let _ : i32 = mayThrow();
     } catch e : AppError {

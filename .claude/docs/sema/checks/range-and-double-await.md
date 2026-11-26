@@ -88,7 +88,7 @@ Iterator   hasNext() : bool, next() : T
            while (it.hasNext()) { let x = it.next(); … }
 
 Iterable   nextSlot(start : i64) : i64, elementAt(slot : i64) : T
-           let mut $for_cursor : i64 = 0;
+           var $for_cursor : i64 = 0;
            while (true) {
                let $for_slot : i64 = it.nextSlot($for_cursor);
                if ($for_slot < 0) { break; }

@@ -43,7 +43,7 @@ async fn copied(c : i32, naps : i64) : i32 {
 }
 
 async fn stored_after(c : i32, naps : i64) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(naps);
     a = new Node(2);
@@ -54,7 +54,7 @@ async fn stored_after(c : i32, naps : i64) : i32 {
 }
 
 async fn stored_on_branch(c : i32, naps : i64) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(naps);
     if (c > 1) {
@@ -103,7 +103,7 @@ fn main() : i32 {
     if (done != 0) { return done; }
     for (i of 0..64) {
         let c = (i % 2) * 8 + 1;
-        let mut wrong = cancel(plain(c, 60000));
+        var wrong = cancel(plain(c, 60000));
         wrong = wrong + cancel(pure_copy(c, 60000));
         wrong = wrong + cancel(copied(c, 60000));
         wrong = wrong + cancel(stored_after(c, 60000));

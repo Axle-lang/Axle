@@ -3,8 +3,8 @@
 // fresh buffer from: nothing the exit hands out names the array, so the callee
 // releases it.
 fn lengths(own words : string[], n : i64) : i64[] {
-    let mut out : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var out : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         out[i] = words[i].length as i64;
         i = i + 1;
@@ -13,10 +13,10 @@ fn lengths(own words : string[], n : i64) : i64[] {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
-    let mut k : i64 = 0;
+    var total : i64 = 0;
+    var k : i64 = 0;
     while (k < 10) {
-        let mut words : string[] = new string[2];
+        var words : string[] = new string[2];
         words[0] = "ab" + k.toString();
         words[1] = "cde" + k.toString();
         let sizes : i64[] = lengths(words, 2);

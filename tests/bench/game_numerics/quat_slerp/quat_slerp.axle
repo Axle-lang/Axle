@@ -74,8 +74,8 @@ struct Quat {
     }
 
     pub fn slerp(self, b : Quat, t : f32) : Quat {
-        let mut d : f32 = self.dot(b);
-        let mut bb : Quat = b;
+        var d : f32 = self.dot(b);
+        var bb : Quat = b;
         if (d < (0.0 as f32)) {
             bb = b.scale(-1.0);
             d = -d;
@@ -98,7 +98,7 @@ struct Quat {
 }
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -118,8 +118,8 @@ fn sinTaylor(x : f32) : f32 {
 
 fn atanPoly(x : f32) : f32 {
     let neg : bool = x < (0.0 as f32);
-    let mut a : f32 = neg ? -x : x;
-    let mut base : f32 = 0.0;
+    var a : f32 = neg ? -x : x;
+    var base : f32 = 0.0;
     if (a > TAN_3PI_8) {
         base = PIO2;
         a = -((1.0 as f32) / a);
@@ -148,13 +148,13 @@ fn atan2Poly(y : f32, x : f32) : f32 {
 }
 
 fn main() : void {
-    let mut qs : Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-    let mut qn : Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-    let mut sx : i64 = 0;
-    let mut sy : i64 = 0;
-    let mut sz : i64 = 0;
-    let mut nx : i64 = 0;
-    let mut i : u32 = 0;
+    var qs : Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    var qn : Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    var sx : i64 = 0;
+    var sy : i64 = 0;
+    var sz : i64 = 0;
+    var nx : i64 = 0;
+    var i : u32 = 0;
     while (i < N_ITER) {
         let b : u32 = i * 8;
         let r : Quat = Quat {

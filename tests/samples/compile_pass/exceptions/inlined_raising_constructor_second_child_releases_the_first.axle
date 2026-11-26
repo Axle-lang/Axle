@@ -47,7 +47,7 @@ fn build(x : i32, y : i32) : i32 ! Boom {
 
 @inline(never)
 fn rebound(x : i32, y : i32, z : i32) : i32 ! Boom {
-    let mut p : Pair = new Pair(x, y);
+    var p : Pair = new Pair(x, y);
     p = new Pair(z, z);
     return p.a.v + p.b.v;
 }

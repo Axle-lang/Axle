@@ -68,8 +68,8 @@ fn awaited_is_owned(body: &str, consumer: &str) -> bool {
 fn test_awaited_values_fresh_launch_through_a_local_is_owned() {
     assert!(awaited_is_owned(
         "fn consume() : i32 {
-    let mut f : Future<Node> = spawn fresh(3);
-    let mut n : Node = await f;
+    var f : Future<Node> = spawn fresh(3);
+    var n : Node = await f;
     return n.v;
 }
 fn main() : i32 { return consume() - 3; }
@@ -86,8 +86,8 @@ fn test_awaited_values_alias_launch_is_not_owned() {
     assert!(!awaited_is_owned(
         "fn consume() : i32 {
     let h : Holder = makeHolder();
-    let mut f : Future<Node> = spawn alias(h);
-    let mut n : Node = await f;
+    var f : Future<Node> = spawn alias(h);
+    var n : Node = await f;
     return n.v + h.n.v;
 }
 fn main() : i32 { return consume() - 6; }
@@ -102,7 +102,7 @@ fn main() : i32 { return consume() - 6; }
 fn test_awaited_values_handle_from_a_parameter_is_not_owned() {
     assert!(!awaited_is_owned(
         "fn consume(f : Future<Node>) : i32 {
-    let mut n : Node = await f;
+    var n : Node = await f;
     return n.v;
 }
 fn main() : i32 { return consume(spawn fresh(3)) - 3; }
@@ -117,9 +117,9 @@ fn main() : i32 { return consume(spawn fresh(3)) - 3; }
 fn test_awaited_values_local_rewritten_from_a_parameter_is_not_owned() {
     assert!(!awaited_is_owned(
         "fn consume(g : Future<Node>, pick : bool) : i32 {
-    let mut f : Future<Node> = spawn fresh(3);
+    var f : Future<Node> = spawn fresh(3);
     if (pick) { f = g; }
-    let mut n : Node = await f;
+    var n : Node = await f;
     return n.v;
 }
 fn main() : i32 { return consume(spawn fresh(3), false) - 3; }

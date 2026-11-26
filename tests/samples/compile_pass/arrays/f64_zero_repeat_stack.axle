@@ -5,7 +5,7 @@
 use std::numeric::math;
 
 fn main() : i32 {
-    let mut buf : f64[16] = f64[16];
+    var buf : f64[16] = f64[16];
     buf[3] = 1.5;
     // `as` float→int is rejected; convert explicitly then narrow the
     // i64 result to the i32 return slot (int→int narrowing is allowed).

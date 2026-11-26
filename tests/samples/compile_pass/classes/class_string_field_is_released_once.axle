@@ -59,7 +59,7 @@ class TwoPaths {
 
 fn main() : i32 {
     // Written from a producer: the object owns the buffer and releases it.
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 200) {
         let p : Produced = new Produced(i);
         if (p.t.length < 6) { return 1; }

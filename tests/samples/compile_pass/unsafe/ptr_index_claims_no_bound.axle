@@ -18,7 +18,7 @@ fn readByte(buf : ptr<i8>, i : i64) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i8[] = i8[4](0);
+    var a : i8[] = i8[4](0);
     a[0] = 1 as i8;
     a[1] = 2 as i8;
     a[2] = 3 as i8;

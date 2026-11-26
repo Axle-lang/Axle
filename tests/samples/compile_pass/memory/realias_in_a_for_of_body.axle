@@ -12,12 +12,12 @@
 // is the guard.
 
 fn main() : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..40) {
-        let mut a = new i32[4];
+        var a = new i32[4];
         a[0] = i;
         let b = a;
-        let mut c = new i32[4];
+        var c = new i32[4];
         c[0] = i + 1;
         a = c;
         acc = acc + b[0] + a[0];

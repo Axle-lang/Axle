@@ -23,7 +23,7 @@ class Holder {
         }
     }
     pub fn snapshot(self) : i8[] {
-        let mut sum : i64 = 0;
+        var sum : i64 = 0;
         for (i of 0..64) {
             sum = sum + (self.buf[i] as i64);
         }
@@ -37,7 +37,7 @@ fn viaFresh() : i8[] {
 }
 
 fn main() : i32 {
-    let mut a : i8[] = viaFresh();
+    var a : i8[] = viaFresh();
     a[0] = 5;
     if (a[0] != 5) {
         return 1;

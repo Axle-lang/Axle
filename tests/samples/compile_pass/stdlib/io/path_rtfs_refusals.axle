@@ -9,7 +9,7 @@ use std::io::path::Path;
 fn main() : i32 ! IOException {
     let absent : Path = Path::from("axle_sample_rtfs_absent");
 
-    let mut deleted_absent : bool = false;
+    var deleted_absent : bool = false;
     try {
         absent.delete();
         deleted_absent = true;
@@ -17,7 +17,7 @@ fn main() : i32 ! IOException {
     }
     if (deleted_absent) { return 1; }
 
-    let mut stat_absent : bool = false;
+    var stat_absent : bool = false;
     try {
         absent.lastModified();
         stat_absent = true;
@@ -29,7 +29,7 @@ fn main() : i32 ! IOException {
     dir.mkdir();
     if (!dir.isDirectory()) { return 3; }
 
-    let mut remade : bool = false;
+    var remade : bool = false;
     try {
         dir.mkdir();
         remade = true;
@@ -40,7 +40,7 @@ fn main() : i32 ! IOException {
     // A missing parent is a failure for the single-level create, and not for
     // the recursive one.
     let orphan : Path = Path::from("axle_sample_rtfs_refusals/x/y");
-    let mut made_orphan : bool = false;
+    var made_orphan : bool = false;
     try {
         orphan.mkdir();
         made_orphan = true;

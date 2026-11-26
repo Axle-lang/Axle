@@ -17,13 +17,12 @@ use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
 
 /// The source spelling a **top-level** variable declaration is written with —
-/// `const` for an immutable item, `let mut` for a writable one, `None` for
+/// `const` for an immutable item, `var` for a writable one, `None` for
 /// anything else. Every node this runs on comes from `Program::declarations`,
 /// so it is always at file scope; a local binding is never reported here.
 ///
-/// `const` is the file-scope spelling (a top-level `let` means the same, and
-/// is the older way to write it) and `let mut` is accepted there and then
-/// dropped: a global has no writable lvalue. Sema checks the write (E0004) and
+/// `const` is the file-scope spelling (a top-level `let` means the same) and
+/// `var` is accepted there and then dropped: a global has no writable lvalue. Sema checks the write (E0004) and
 /// discards the marker at lowering, which is why the HIR summary reports
 /// effective immutability (`slot_class`) instead.
 fn mutability_tag(kind: &DeclarationKind) -> Option<&'static str> {
@@ -32,7 +31,7 @@ fn mutability_tag(kind: &DeclarationKind) -> Option<&'static str> {
     };
     Some(match v.mutability {
         Mutability::Immutable => "const",
-        Mutability::Mutable => "let mut",
+        Mutability::Mutable => "var",
     })
 }
 

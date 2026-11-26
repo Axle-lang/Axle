@@ -14,7 +14,7 @@ struct Names {
 
 fn main() : i32 {
     let a = Names { names: ["ada", "bob"], n: 2 };
-    let mut b = copy a;
+    var b = copy a;
     if (b.names[1] != "bob") { return 1; }
     b.names[0] = "cy";
     if (a.names[0] != "ada") { return 2; }

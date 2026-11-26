@@ -16,7 +16,7 @@ fn no(doc : string, code : i32) : i32 ! ParseException {
 }
 
 fn main() : i32 ! ParseException {
-    let mut r : i32 = 0;
+    var r : i32 = 0;
 
     // ── Nothing, and trailing content ───────────────────────────────
     r = no("", 1);                if (r != 0) { return r; }

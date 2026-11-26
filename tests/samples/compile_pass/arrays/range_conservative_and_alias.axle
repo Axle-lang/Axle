@@ -6,7 +6,7 @@
 // miscompiled index would break the closed-form equality. Self-verifying.
 
 fn main() : i32 {
-    let mut big : i64[256] = i64[256];
+    var big : i64[256] = i64[256];
 
     // Nested for-of loops, both indices into the 256-array.
     for (r of 0..16) {
@@ -15,7 +15,7 @@ fn main() : i32 {
         }
     }
     // Flat read-back; check against sum_{i=0}^{255} 7i = 7 * (255*256/2).
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..256) {
         sum = sum + big[i];
     }
@@ -26,9 +26,9 @@ fn main() : i32 {
     // Masked index over a non-negative LCG stream: `seed & 15` lands in
     // [0, 15], provably inside big[256].
     let mask : i64 = 15;
-    let mut seed : i64 = 99991;
-    let mut acc : i64 = 0;
-    let mut j : i64 = 0;
+    var seed : i64 = 99991;
+    var acc : i64 = 0;
+    var j : i64 = 0;
     while (j < 50000) {
         seed = (seed * 48271) % 2147483647;
         let idx : i64 = seed & mask;

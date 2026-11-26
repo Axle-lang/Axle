@@ -13,13 +13,13 @@ fn shift(mut dst : i32[], src : i32[], n : i32) : i32 {
 
 fn main() : i32 {
     let n : i32 = 37;
-    let mut src : i32[] = new i32[37];
+    var src : i32[] = new i32[37];
     let dst : i32[] = new i32[37];
     for (i of 0..n) {
         src[i] = i * 3;
     }
     shift(dst, src, n);
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (i of 0..n) {
         if (dst[i] != i * 3 + 7) {
             bad = bad + 1;

@@ -27,7 +27,7 @@
 // which it cannot.
 fn main() : i32 {
     let n : i64 = 100;
-    let mut d : i64 = -5;
+    var d : i64 = -5;
     for (i of 0..2) {
         defer {
             d = 0;

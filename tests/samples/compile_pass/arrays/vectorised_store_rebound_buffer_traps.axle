@@ -7,7 +7,7 @@
 // still owes, and the lanes write past the four elements `dst` now has. The
 // precheck must be restated, and it traps before the first lane.
 fn main() : i32 {
-    let mut dst : i32[] = new i32[8];
+    var dst : i32[] = new i32[8];
     let src : i32[] = new i32[8];
     dst = new i32[4];
     for (i of 0..8) {

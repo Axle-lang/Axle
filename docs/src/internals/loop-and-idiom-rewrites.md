@@ -47,7 +47,7 @@ use std::sys::process::argc;
 fn main() : i32 {
     let n : i32 = argc() + 1;
     let a : i32[] = new i32[n + 1];
-    let mut b : i32[] = new i32[n + 1];
+    var b : i32[] = new i32[n + 1];
     for (i of 0..n) { b[i] = a[i]; }
     return b[0];
 }
@@ -132,7 +132,7 @@ the two per-iteration guards it replaced.
 
 ```axle
 fn anyMatch(items : i32[], n : i32) : bool {
-    let mut found = false;
+    var found = false;
     for i of 0..n {
         if (!found) {
             if (items[i] > 0) {
@@ -151,7 +151,7 @@ shuffles:
 
 ```axle
 fn anyMatch(items : i32[], n : i32) : bool {
-    let mut found = false;
+    var found = false;
     for i of 0..n {
         if (found) { break; }               // compiler-inserted
         if (items[i] > 0) { found = true; }
@@ -263,7 +263,7 @@ cannot; see [Bounds-check elimination](../optimisations/bounds-checks.md).
 
 ```axle
 fn slot(e : i32) : i32 {
-    let mut v = e % 16;   // a positive literal divisor ; srem may still go negative
+    var v = e % 16;   // a positive literal divisor ; srem may still go negative
     if (v < 0) { v = -v; }
     return v;
 }

@@ -24,7 +24,7 @@ class Table {
         if (fail) {
             throw IllegalArgumentException("refused");
         }
-        let mut bigger = new i64[size];
+        var bigger = new i64[size];
         bigger[0] = self.slots[0] + 1;
         return bigger;
     }
@@ -35,7 +35,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut table : Table = new Table(4);
+    var table : Table = new Table(4);
     try {
         table.grow(8, true);
     } catch e : IllegalArgumentException {

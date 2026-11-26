@@ -15,7 +15,7 @@ struct Outer {
 }
 
 fn main() : i32 {
-    let mut o : Outer = Outer { id: 7, inner: Inner { x: 1, y: 2 } };
+    var o : Outer = Outer { id: 7, inner: Inner { x: 1, y: 2 } };
 
     o.inner.x = 42;                     // nested sub-field write
     if (o.inner.x != 42) { exit(101); } // write persisted

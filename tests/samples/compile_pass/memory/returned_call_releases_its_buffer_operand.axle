@@ -32,7 +32,7 @@ class Buf {
 }
 
 fn parse(b : Buf, n : i64) : Res[] {
-    let mut out : Res[] = new Res[n];
+    var out : Res[] = new Res[n];
     for (i of 0..n) {
         out[i] = new Res(8);
     }

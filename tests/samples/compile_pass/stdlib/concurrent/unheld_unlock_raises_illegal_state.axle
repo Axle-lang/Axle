@@ -15,7 +15,7 @@ use std::concurrent::ReentrantLock;
 
 fn main() : i32 {
     let lock : ReentrantLock = new ReentrantLock();
-    let mut refused : i32 = 1;
+    var refused : i32 = 1;
     try {
         lock.unlock();
     } catch e : IllegalStateException {
@@ -24,7 +24,7 @@ fn main() : i32 {
     if (refused != 0) { return 1; }
 
     let rw : ReadWriteLock = new ReadWriteLock();
-    let mut readRefused : i32 = 2;
+    var readRefused : i32 = 2;
     try {
         rw.readUnlock();
     } catch e : IllegalStateException {
@@ -32,7 +32,7 @@ fn main() : i32 {
     }
     if (readRefused != 0) { return 2; }
 
-    let mut writeRefused : i32 = 3;
+    var writeRefused : i32 = 3;
     try {
         rw.writeUnlock();
     } catch e : IllegalStateException {
@@ -40,7 +40,7 @@ fn main() : i32 {
     }
     if (writeRefused != 0) { return 3; }
 
-    let mut balanced : i32 = 0;
+    var balanced : i32 = 0;
     try {
         lock.lock();
         lock.unlock();

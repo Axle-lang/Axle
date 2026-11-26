@@ -7,7 +7,7 @@
 // The second `??=` is the operator's own semantics: the slot is present by
 // then, so it assigns nothing and the sum is `5 + 5`.
 fn main() : i32 {
-    let mut slot : i32 | null = null;
+    var slot : i32 | null = null;
     slot ??= 5;
     let first : i32 = slot ?? -1;
     slot ??= 9;

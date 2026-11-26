@@ -17,7 +17,7 @@ fn main() : void {
 
     // Iteration count per pixel — written linearly, read three
     // times by the reduction passes below.
-    let mut iters : i32[12960000] = i32[12960000];
+    var iters : i32[12960000] = i32[12960000];
 
     // ── Render: per-pixel z² + c escape iteration. ──
     // Coordinates picked so the visible square covers
@@ -26,10 +26,10 @@ fn main() : void {
         let cy : f64 = -2.0 + 4.0 * (y as f64) / 3600.0;
         for (x of 0..3600) {
             let cx : f64 = -2.0 + 4.0 * (x as f64) / 3600.0;
-            let mut zx : f64 = 0.0;
-            let mut zy : f64 = 0.0;
-            let mut n : i32 = 0;
-            let mut escaped : bool = false;
+            var zx : f64 = 0.0;
+            var zy : f64 = 0.0;
+            var n : i32 = 0;
+            var escaped : bool = false;
             for (iter of 0..50) {
                 if (!escaped) {
                     let zx2 : f64 = zx * zx;
@@ -50,7 +50,7 @@ fn main() : void {
     }
 
     // ── Reduction 1: total iteration count across the image. ──
-    let mut totalSink : i32 = 0;
+    var totalSink : i32 = 0;
     for (idx of 0..12960000) {
         totalSink = totalSink + iters[idx];
         if (totalSink > 1000000000) {
@@ -60,7 +60,7 @@ fn main() : void {
     println(totalSink);
 
     // ── Reduction 2: count of in-set pixels (n reached MAX_ITER). ──
-    let mut inSetCount : i32 = 0;
+    var inSetCount : i32 = 0;
     for (idx of 0..12960000) {
         if (iters[idx] == 50) {
             inSetCount = inSetCount + 1;
@@ -69,11 +69,11 @@ fn main() : void {
     println(inSetCount);
 
     // ── Reduction 3: histogram of iteration counts (51 bins). ──
-    let mut hist : i32[51] = i32[51];
+    var hist : i32[51] = i32[51];
     for (idx of 0..12960000) {
         hist[iters[idx]] = hist[iters[idx]] + 1;
     }
-    let mut histSink : i32 = 0;
+    var histSink : i32 = 0;
     for (i of 0..51) {
         histSink = histSink + hist[i] * i;
         if (histSink > 1000000000) {

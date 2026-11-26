@@ -12,7 +12,7 @@ class Node {
     pub n : i64;
     constructor(n : i64) { self.n = n; }
     pub fn me(self) : Node {
-        let mut k : i64 = 0;
+        var k : i64 = 0;
         while (k < self.n) { k = k + 1; }
         return self;
     }
@@ -20,7 +20,7 @@ class Node {
 fn eat(own n : Node) : i64 { return n.n; }
 fn run(go : bool) : i64 {
     let a = new Node(1);
-    let mut b : Node = new Node(0);
+    var b : Node = new Node(0);
     b = a.me();
     if (go) {
         return eat(b);

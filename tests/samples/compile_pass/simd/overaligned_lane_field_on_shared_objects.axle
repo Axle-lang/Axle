@@ -15,9 +15,9 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut total : f64 = 0.0;
-    let mut prev : Shared<Cell> = share new Cell(0.0);
-    let mut i : i32 = 1;
+    var total : f64 = 0.0;
+    var prev : Shared<Cell> = share new Cell(0.0);
+    var i : i32 = 1;
     while (i <= 100) {
         let c : Shared<Cell> = share new Cell(i as f64);
         let s : f64x4 = prev.v + c.v;

@@ -13,7 +13,7 @@ fn main() : i32 ! IOException {
     let ch : UnboundedChannel = new UnboundedChannel();
     ch.close();
 
-    let mut received : i32 = 1;
+    var received : i32 = 1;
     try {
         ch.receive();
     } catch e : InterruptedException {
@@ -21,7 +21,7 @@ fn main() : i32 ! IOException {
     }
     if (received != 0) { return 1; }
 
-    let mut sent : i32 = 2;
+    var sent : i32 = 2;
     try {
         ch.send(4);
     } catch e : InterruptedException {

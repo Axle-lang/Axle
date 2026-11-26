@@ -25,7 +25,7 @@ fn main() : i32 {
     unsafe {
         if ((wf as i64) == 0) { return 1; }
     }
-    let mut wrote : i64 = 0;
+    var wrote : i64 = 0;
     unsafe {
         wrote = fwrite(src, 1, 4, wf);
     }
@@ -37,14 +37,14 @@ fn main() : i32 {
     unsafe {
         if ((rf as i64) == 0) { return 3; }
     }
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     unsafe {
         got = fread(dst, 1, 4, rf);
     }
     fclose(rf);
     if (got != 4) { return 4; }
 
-    let mut diff : i32 = 0;
+    var diff : i32 = 0;
     unsafe {
         diff = libc_memcmp(src, dst, 4);
     }

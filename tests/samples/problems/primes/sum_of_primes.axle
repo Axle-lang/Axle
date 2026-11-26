@@ -4,12 +4,12 @@
 
 fn main() : void {
     let limit : i32 = 2000000;
-    let mut composite : bool[2000000] = bool[2000000];
+    var composite : bool[2000000] = bool[2000000];
 
-    let mut i : i32 = 2;
+    var i : i32 = 2;
     while (i * i < limit) {
         if (!composite[i]) {
-            let mut j : i32 = i * i;
+            var j : i32 = i * i;
             while (j < limit) {
                 composite[j] = true;
                 j = j + i;
@@ -18,7 +18,7 @@ fn main() : void {
         i = i + 1;
     }
 
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (k of 2..limit) {
         if (!composite[k]) {
             total = total + k;

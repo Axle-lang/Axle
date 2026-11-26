@@ -8,18 +8,18 @@
 // out of bounds. Self-verifying histogram: bins sum to K only if every index
 // stayed in [0, 64).
 fn main() : i32 {
-    let mut count : i32[64] = i32[64];
-    let mut i : i32 = 0;
+    var count : i32[64] = i32[64];
+    var i : i32 = 0;
     while (i < 64) {
         count[i] = 0;
         i = i + 1;
     }
 
-    let mut h : i32 = -12345; // start negative on purpose
-    let mut k : i32 = 0;
+    var h : i32 = -12345; // start negative on purpose
+    var k : i32 = 0;
     while (k < 150000) {
         h = h * 214013 + 2531011; // signed hash, wraps through negatives
-        let mut m : i32 = h % 64;      // signed remainder: [-63, 63]
+        var m : i32 = h % 64;      // signed remainder: [-63, 63]
         if (m < 0) {
             m = m + 64;            // fold into [0, 63]
         }
@@ -27,8 +27,8 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    let mut total : i32 = 0;
-    let mut j : i32 = 0;
+    var total : i32 = 0;
+    var j : i32 = 0;
     while (j < 64) {
         total = total + count[j];
         j = j + 1;

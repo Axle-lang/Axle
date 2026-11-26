@@ -17,7 +17,7 @@ fn main() : i32 {
     let xs : i32[4] = [10, 20, 30, 40];
 
     // Count and value: 10 + 20 + 30 + 40.
-    let mut total = 0;
+    var total = 0;
     for (v of xs) {
         total = total + v;
     }
@@ -25,8 +25,8 @@ fn main() : i32 {
 
     // Order: weight each element by the position it is seen at, so a
     // reversed or repeated visit gives a different number.
-    let mut weighted = 0;
-    let mut seen = 0;
+    var weighted = 0;
+    var seen = 0;
     for (v of xs) {
         weighted = weighted + v * seen;
         seen = seen + 1;

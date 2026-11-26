@@ -19,7 +19,7 @@ fn main() : i32 {
         // `IllegalArgumentException` (an interior NUL is unrepresentable), so a
         // site that feeds it arbitrary bytes witnesses the class it does not
         // expect to see.
-        let mut s : string = "";
+        var s : string = "";
         try {
             s = stringFromBytes(buf, 3);
         } catch e : IllegalArgumentException {

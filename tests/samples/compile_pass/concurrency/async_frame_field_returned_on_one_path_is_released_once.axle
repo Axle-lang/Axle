@@ -28,7 +28,7 @@ async fn pick(flag : bool, v : i64) : Shared<Payload> {
 
 fn main() : i32 {
     try {
-        let mut total : i64 = 0;
+        var total : i64 = 0;
         for (i of 0..64) {
             let f : Future<Shared<Payload>> = pick(i % 2 == 0, 7);
             let got : Shared<Payload> = f.timeout(5000);

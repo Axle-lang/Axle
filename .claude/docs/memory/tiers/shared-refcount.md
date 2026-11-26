@@ -137,7 +137,7 @@ So `rebound_shared_params` (the row of that name, after `ownership` and before `
 
 ```axle
 fn readNew(s : Shared<Node>, log : Shared<Log>) : i32 {
-    // let mut s = s;            ← synthesised; refcount_balance raises the caller's object once
+    // var s = s;            ← synthesised; refcount_balance raises the caller's object once
     s = share new Node(9, log);  // drop_insertion releases the share this store displaces
     return s.v;                  // and the stored node at the exit
 }

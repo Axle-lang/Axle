@@ -8,8 +8,8 @@ struct Window {
 }
 
 fn filled(n : i32) : i32 {
-    let mut sum : i32 = 0;
-    let mut scratch : i32[] = new i32[1];
+    var sum : i32 = 0;
+    var scratch : i32[] = new i32[1];
     unsafe {
         scratch = new unzeroed i32[n];
     }
@@ -23,7 +23,7 @@ fn filled(n : i32) : i32 {
 }
 
 fn owning_slots_read_null() : i32 {
-    let mut names : string[] = new string[1];
+    var names : string[] = new string[1];
     unsafe {
         names = new unzeroed string[3];
     }

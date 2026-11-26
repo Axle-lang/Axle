@@ -65,7 +65,7 @@ class Guarded {
 }
 
 fn main() : i32 {
-    let mut caught : bool = false;
+    var caught : bool = false;
     try {
         Guarded::twicePositive(-1);
     } catch e : IllegalArgumentException {

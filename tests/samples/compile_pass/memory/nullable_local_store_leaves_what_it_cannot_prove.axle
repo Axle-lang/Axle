@@ -11,7 +11,7 @@ class Node {
 
 fn coalesced() : i32 {
     let filler : Node = new Node(5);
-    let mut s : Node | null = null;
+    var s : Node | null = null;
     s ??= filler;
     if (s == null) { return 100; }
     return s.n;
@@ -19,7 +19,7 @@ fn coalesced() : i32 {
 
 fn rebound() : i32 {
     let p = new Node(7);
-    let mut q : Node | null = null;
+    var q : Node | null = null;
     q = p;
     if (q == null) { return 100; }
     return q.n + p.n;

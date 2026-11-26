@@ -39,7 +39,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let n : i32 = process::argc();
     let prog : string = process::programName();
 
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         let a : string = process::argAt(i);
         // … inspect a …
@@ -495,7 +495,7 @@ fn main() : i32 ! IOException, IndexOutOfBoundsException {
         return 0;
     }
 
-    let mut level : LogLevel = LogLevel::INFO;
+    var level : LogLevel = LogLevel::INFO;
     if (cli::argParseFlag("verbose")) { level = LogLevel::DEBUG; }
     if (cli::argParseFlag("quiet"))   { level = LogLevel::WARN; }
     log::setLevel(level);

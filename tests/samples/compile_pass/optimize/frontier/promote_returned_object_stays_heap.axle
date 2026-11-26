@@ -25,8 +25,8 @@ fn make(i : i64) : Cell {
 
 fn main() : i32 {
     let n : i64 = 200 + (argc() as i64);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let c : Cell = make(i);
         acc = acc + c.v;

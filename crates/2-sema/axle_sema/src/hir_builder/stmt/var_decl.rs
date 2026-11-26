@@ -103,10 +103,11 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     });
 
     // A range stated here is read at every later use, so only a binding whose
-    // value cannot change may carry it: one declared immutable, or a `let mut`
+    // value cannot change may carry it: a `let` (a range describes an integer,
+    // and an integer `let` has nothing to write but itself), or a `var`
     // no write in this body reaches ([`Rebind::Never`]) — a loop's back edge
     // would otherwise carry a range the second iteration no longer honours.
-    // The second arm is not redundant: a `let mut` the body happens not to
+    // The second arm is not redundant: a `var` the body happens not to
     // write is `Mutable`, and only `Rebind::Never` proves its range.
     let carries_range = matches!(decl.mutability, Mutability::Immutable) || rebind == Rebind::Never;
     if carries_range {
@@ -362,8 +363,7 @@ mod tests {
     /// unknown name: its placeholder type is no second, mismatch, diagnostic.
     #[test]
     fn test_var_decl_unknown_callee_initializer_reports_only_the_unknown_name() {
-        let src =
-            "fn main() : i32 {\n    let mut s : string = nowhereDefined(1);\n    return 0;\n}\n";
+        let src = "fn main() : i32 {\n    var s : string = nowhereDefined(1);\n    return 0;\n}\n";
         let errs = crate::tests::analyze_code(src).expect_err("an unknown callee is refused");
         assert!(
             errs.iter()

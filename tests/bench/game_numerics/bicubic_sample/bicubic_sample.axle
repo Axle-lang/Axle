@@ -22,7 +22,7 @@ const N_SAMPLES : u32 = 60000000;
 const INV24 : f32 = 5.9604644775390625e-8;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -97,15 +97,15 @@ fn bicubic(img : f32[], u : f32, v : f32) : f32 {
 }
 
 fn main() : void {
-    let mut img = new f32[262144];
+    var img = new f32[262144];
     for (i of 0..262144) {
         img[i] = unit(hash32(i as u32));
     }
 
-    let mut cubicSum : i64 = 0;
-    let mut linearSum : i64 = 0;
-    let mut overshoot : i64 = 0;
-    let mut i : u32 = 0;
+    var cubicSum : i64 = 0;
+    var linearSum : i64 = 0;
+    var overshoot : i64 = 0;
+    var i : u32 = 0;
     while (i < N_SAMPLES) {
         let u : f32 = unit(hash32(i * 2 + 0x51000000)) * (520.0 as f32) - (4.0 as f32);
         let v : f32 = unit(hash32(i * 2 + 0x51000001)) * (520.0 as f32) - (4.0 as f32);

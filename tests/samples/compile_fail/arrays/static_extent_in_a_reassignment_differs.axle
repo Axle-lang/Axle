@@ -4,7 +4,7 @@
 // four elements is the same mismatch as initialising it with one, and one
 // diagnostic answers for both.
 fn main() : i32 {
-    let mut a : i32[8] = i32[8](42);
+    var a : i32[8] = i32[8](42);
     a = i32[4](7);
     return 0;
 }

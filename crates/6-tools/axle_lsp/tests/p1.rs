@@ -57,7 +57,7 @@ class Box {
     fn second(b: i64) : i64 { return b; }
 }
 fn main() : i32 {
-    let mut b = new Box(0);
+    var b = new Box(0);
     return b.second(7) as i32;
 }
 ";

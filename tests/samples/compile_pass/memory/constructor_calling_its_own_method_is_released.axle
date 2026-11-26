@@ -34,8 +34,8 @@ fn useIt(n : i32) : i32 ! IOException {
 }
 
 fn main() : i32 {
-    let mut s : i32 = 0;
-    for (let mut k : i32 = 0; k < 100; k = k + 1) {
+    var s : i32 = 0;
+    for (var k : i32 = 0; k < 100; k = k + 1) {
         try {
             s = s + useIt(4);
         } catch e : IOException {

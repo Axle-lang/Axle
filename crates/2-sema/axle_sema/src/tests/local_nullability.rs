@@ -132,9 +132,9 @@ fn capture_nullabilities(f: &HirFunction) -> Vec<PointerNullability> {
 fn test_local_nullability_element_bound_local_keeps_its_guard() {
     let f = function(
         "fn walk(cells : Shared<Cell>[]) : i32 {\n\
-             let mut seen : i32 = 0;\n\
+             var seen : i32 = 0;\n\
              for (i of 0..4) {\n\
-                 let mut x : Shared<Cell> = cells[i];\n\
+                 var x : Shared<Cell> = cells[i];\n\
                  seen = seen + 1;\n\
              }\n\
              return seen;\n\
@@ -152,7 +152,7 @@ fn test_local_nullability_element_bound_local_keeps_its_guard() {
 fn test_local_nullability_element_bound_local_inc_guards_equal_dec_guards() {
     let f = function(
         "fn copy(cells : Shared<Cell>[]) : i32 {\n\
-             let mut x : Shared<Cell> = cells[0];\n\
+             var x : Shared<Cell> = cells[0];\n\
              let y : Shared<Cell> = x;\n\
              return 0;\n\
          }\n",
@@ -171,7 +171,7 @@ fn test_local_nullability_element_bound_local_inc_guards_equal_dec_guards() {
 fn test_local_nullability_fresh_allocation_is_non_null() {
     let f = function(
         "fn fresh() : i32 {\n\
-             let mut a : Shared<Cell> = share new Cell(3);\n\
+             var a : Shared<Cell> = share new Cell(3);\n\
              return 0;\n\
          }\n",
         "fresh",
@@ -187,7 +187,7 @@ fn test_local_nullability_fresh_allocation_is_non_null() {
 fn test_local_nullability_copy_of_element_bound_local_is_maybe_null() {
     let f = function(
         "fn copy(cells : Shared<Cell>[]) : i32 {\n\
-             let mut x : Shared<Cell> = cells[0];\n\
+             var x : Shared<Cell> = cells[0];\n\
              let y : Shared<Cell> = x;\n\
              return 0;\n\
          }\n",
@@ -202,7 +202,7 @@ fn test_local_nullability_copy_of_element_bound_local_is_maybe_null() {
 fn test_local_nullability_reassignment_from_a_slot_demotes_the_local() {
     let f = function(
         "fn rebind(cells : Shared<Cell>[]) : i32 {\n\
-             let mut z : Shared<Cell> = share new Cell(1);\n\
+             var z : Shared<Cell> = share new Cell(1);\n\
              z = cells[0];\n\
              return 0;\n\
          }\n",
@@ -219,7 +219,7 @@ fn test_local_nullability_call_result_is_maybe_null() {
              return cells[i];\n\
          }\n\
          fn call_result(cells : Shared<Cell>[]) : i32 {\n\
-             let mut x : Shared<Cell> = at(cells, 1);\n\
+             var x : Shared<Cell> = at(cells, 1);\n\
              return 0;\n\
          }\n",
         "call_result",
@@ -254,8 +254,8 @@ fn test_local_nullability_param_copy_is_maybe_null() {
 fn test_local_nullability_ternary_with_one_element_arm_is_maybe_null() {
     let f = function(
         "fn ternary_arm(cells : Shared<Cell>[], flag : bool) : i32 {\n\
-             let mut a : Shared<Cell> = share new Cell(1);\n\
-             let mut t : Shared<Cell> = flag ? a : cells[0];\n\
+             var a : Shared<Cell> = share new Cell(1);\n\
+             var t : Shared<Cell> = flag ? a : cells[0];\n\
              return 0;\n\
          }\n",
         "ternary_arm",
@@ -278,7 +278,7 @@ fn test_local_nullability_cast_of_element_bound_local_is_maybe_null() {
          }\n\
          fn cast_case(dogs : Shared<Dog>[]) : i32 {\n\
              let d : Shared<Dog> = dogs[0];\n\
-             let mut a : Shared<Animal> = d as Shared<Animal>;\n\
+             var a : Shared<Animal> = d as Shared<Animal>;\n\
              return 0;\n\
          }\n",
         "cast_case",
@@ -291,8 +291,8 @@ fn test_local_nullability_cast_of_element_bound_local_is_maybe_null() {
 fn test_local_nullability_address_taken_local_is_maybe_null() {
     let f = function(
         "fn addr() : i32 {\n\
-             let mut x : Shared<Cell> = share new Cell(1);\n\
-             let mut p = &x;\n\
+             var x : Shared<Cell> = share new Cell(1);\n\
+             var p = &x;\n\
              return 0;\n\
          }\n",
         "addr",
@@ -308,7 +308,7 @@ fn test_local_nullability_address_taken_local_is_maybe_null() {
 fn test_local_nullability_uninitialised_let_is_maybe_null() {
     let f = function(
         "fn no_init(seed : i32) : i32 {\n\
-             let mut x : i32;\n\
+             var x : i32;\n\
              x = seed;\n\
              return x;\n\
          }\n",
@@ -322,7 +322,7 @@ fn test_local_nullability_uninitialised_let_is_maybe_null() {
 fn test_local_nullability_compound_write_is_maybe_null() {
     let f = function(
         "fn compound() : i32 {\n\
-             let mut n : i32 = 0;\n\
+             var n : i32 = 0;\n\
              n += 1;\n\
              return n;\n\
          }\n",
@@ -336,7 +336,7 @@ fn test_local_nullability_compound_write_is_maybe_null() {
 fn test_local_nullability_for_of_element_binding_is_maybe_null() {
     let f = function(
         "fn for_of_element(cells : Shared<Cell>[]) : i32 {\n\
-             let mut seen : i32 = 0;\n\
+             var seen : i32 = 0;\n\
              for (c of cells) {\n\
                  seen = seen + 1;\n\
              }\n\
@@ -353,8 +353,8 @@ fn test_local_nullability_for_of_element_binding_is_maybe_null() {
 fn test_local_nullability_mutual_reassignment_of_fresh_allocations_stays_non_null() {
     let f = function(
         "fn cycle() : i32 {\n\
-             let mut a : Shared<Cell> = share new Cell(1);\n\
-             let mut b : Shared<Cell> = share new Cell(2);\n\
+             var a : Shared<Cell> = share new Cell(1);\n\
+             var b : Shared<Cell> = share new Cell(2);\n\
              a = b;\n\
              b = a;\n\
              return 0;\n\
@@ -371,7 +371,7 @@ fn test_local_nullability_mutual_reassignment_of_fresh_allocations_stays_non_nul
 fn test_local_nullability_closure_capture_of_element_bound_local_is_maybe_null() {
     let f = function(
         "fn make(cells : Shared<Cell>[]) : () => i32 {\n\
-             let mut x : Shared<Cell> = cells[0];\n\
+             var x : Shared<Cell> = cells[0];\n\
              return () => x.v;\n\
          }\n",
         "make",
@@ -388,7 +388,7 @@ fn test_local_nullability_closure_capture_of_element_bound_local_is_maybe_null()
 fn test_local_nullability_closure_capture_of_fresh_allocation_is_non_null() {
     let f = function(
         "fn make() : () => i32 {\n\
-             let mut x : Shared<Cell> = share new Cell(9);\n\
+             var x : Shared<Cell> = share new Cell(9);\n\
              return () => x.v;\n\
          }\n",
         "make",

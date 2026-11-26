@@ -75,8 +75,8 @@ class Maker {
 }
 
 fn sum(m : Maker, n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let a : Node = m.make(i);
         let b : Node = Maker::fresh(i);
@@ -89,14 +89,14 @@ fn sum(m : Maker, n : i64) : i64 {
 }
 
 fn keep(m : Maker) : i64 {
-    let mut slots : Node[] = new Node[3];
-    let mut i : i64 = 0;
+    var slots : Node[] = new Node[3];
+    var i : i64 = 0;
     while (i < 3) {
         let k : Node = m.make(i * 10);
         slots[i] = k;
         i = i + 1;
     }
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     i = 0;
     while (i < 3) {
         total = total + slots[i].v;

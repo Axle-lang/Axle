@@ -10,7 +10,7 @@ fn main() : i32 {
     let list : ArrayList<i32> = new ArrayList<i32>();
     let set : HashSet<i32> = new HashSet<i32>();
     let map : HashMap<i32, i32> = new HashMap<i32, i32>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 40) {
         list.add(i);
         set.add(i);
@@ -19,7 +19,7 @@ fn main() : i32 {
     }
     set.remove(3);
     map.remove(3);
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for x of list {
         total = total + x;
     }

@@ -9,12 +9,12 @@
 // Table values are 0..=255, so none equals -1 and `hits` stays 0.
 
 fn main() : i32 {
-    let mut table : i32[256] = i32[256];
+    var table : i32[256] = i32[256];
     for (i of 0..256) {
         table[i] = (i * 5) & 255;
     }
 
-    let mut hits : i32 = 0;
+    var hits : i32 = 0;
     for (idx of 0..64) {
         let k : i32 = table[idx];
         if (table[(k + 1) & 255] == -1) { hits = hits + 1; }

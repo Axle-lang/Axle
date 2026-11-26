@@ -30,7 +30,7 @@ fn boom(n : Node) : void ! Boom {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     for (i of 0..5) {
         let n : Node = new Node(i, log);
         try {

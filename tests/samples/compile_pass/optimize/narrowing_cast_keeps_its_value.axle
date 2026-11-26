@@ -29,8 +29,8 @@ fn opaque(seed : i64) : i64 {
 }
 
 fn fits(rounds : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut n : i64 = 0;
+    var total : i64 = 0;
+    var n : i64 = 0;
     for (i of 0..rounds) {
         n = n + 1;
         let masked : i64 = n & 1023;
@@ -40,7 +40,7 @@ fn fits(rounds : i64) : i64 {
 }
 
 fn unproven(rounds : i64) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (i of 0..rounds) {
         let wild : i64 = opaque(i as i64);
         total = total + widen(wild as i32);

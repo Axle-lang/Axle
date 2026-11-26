@@ -6,8 +6,8 @@
 
 @inline(never)
 fn returned(n : i64) : i64[] {
-    let mut xs : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var xs : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         xs[i] = i + 1;
         i = i + 1;
@@ -16,7 +16,7 @@ fn returned(n : i64) : i64[] {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 2000) {
         let n : i64 = 5 + s % 7;
         let xs : i64[] = returned(n);

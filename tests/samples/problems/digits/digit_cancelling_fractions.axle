@@ -4,8 +4,8 @@
 // product, in lowest terms.
 
 fn gcd(a : i32, b : i32) : i32 {
-    let mut x : i32 = a;
-    let mut y : i32 = b;
+    var x : i32 = a;
+    var y : i32 = b;
     while (y != 0) {
         let t : i32 = y;
         y = x % y;
@@ -15,11 +15,11 @@ fn gcd(a : i32, b : i32) : i32 {
 }
 
 fn main() : void {
-    let mut num_product : i32 = 1;
-    let mut den_product : i32 = 1;
-    let mut n : i32 = 10;
+    var num_product : i32 = 1;
+    var den_product : i32 = 1;
+    var n : i32 = 10;
     while (n < 100) {
-        let mut d : i32 = n + 1;
+        var d : i32 = n + 1;
         while (d < 100) {
             let n_tens : i32 = n / 10;
             let n_units : i32 = n % 10;

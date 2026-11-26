@@ -59,8 +59,8 @@ fn main() : i32 {
     if (n != 2) { return 4; }
 
     // Paren-less `while` and `if`: the bodies carry `;`.
-    let mut flag = true;
-    let mut k = 0;
+    var flag = true;
+    var k = 0;
     while flag {
         k = k + 1;
         if k > 2 { flag = false; }

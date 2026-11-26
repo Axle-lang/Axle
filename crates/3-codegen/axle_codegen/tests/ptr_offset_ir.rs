@@ -30,10 +30,10 @@ use std::ffi::libc::mem::libc_malloc;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(2);
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     unsafe {
         let p : ptr<i8> = raw as ptr<i8>;
-        let mut q : ptr<i8> = (p as i64 + 1) as ptr<i8>;
+        var q : ptr<i8> = (p as i64 + 1) as ptr<i8>;
         *q = 5 as i8;
         sum = (*q) as i32;
     }
@@ -50,9 +50,9 @@ use std::text::bufferAddr;
 fn main() : i32 {
     let buf : i8[] = new i8[8];
     let addr : i64 = bufferAddr(buf);
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     unsafe {
-        let mut q : ptr<i8> = addr as ptr<i8>;
+        var q : ptr<i8> = addr as ptr<i8>;
         *q = 5 as i8;
         sum = (*q) as i32;
     }

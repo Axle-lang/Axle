@@ -14,8 +14,8 @@ use std::sys::process::argc;
 @inline(never)
 fn total(xs : i64[]) : i64 {
     let len : i64 = xs.length;
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         sum = sum + xs[i];
         i = i + 1;
@@ -31,12 +31,12 @@ fn ends(xs : i64[]) : i64 {
 
 @inline(never)
 fn lend_rounds(rounds : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut r : i64 = 0;
+    var acc : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
         let k : i64 = 8 + r % 8;
-        let mut buf : i64[] = new i64[k];
-        let mut j : i64 = 0;
+        var buf : i64[] = new i64[k];
+        var j : i64 = 0;
         while (j < k) {
             buf[j] = r + j;
             j = j + 1;
@@ -49,8 +49,8 @@ fn lend_rounds(rounds : i64) : i64 {
 
 @inline(never)
 fn lend_constant(seed : i64) : i64 {
-    let mut buf : i64[] = new i64[16];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[16];
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
         i = i + 1;
@@ -60,8 +60,8 @@ fn lend_constant(seed : i64) : i64 {
 
 fn main() : i32 {
     let rounds : i64 = 3999 + (argc() as i64);
-    let mut want : i64 = 0;
-    let mut r : i64 = 0;
+    var want : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
         let k : i64 = 8 + r % 8;
         // total: k terms r + j; ends: first and last element.

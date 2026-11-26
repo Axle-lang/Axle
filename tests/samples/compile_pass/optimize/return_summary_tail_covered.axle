@@ -25,8 +25,8 @@
 // pair separates what can be proven, never what is computed: both exit 0.
 
 fn pick(x : i64) : i64 {
-    let mut s : i64 = x;
-    let mut n : i64 = 0;
+    var s : i64 = x;
+    var n : i64 = 0;
     while (n < 3) {
         s = (s * 7) % 4;
         n = n + 1;
@@ -35,8 +35,8 @@ fn pick(x : i64) : i64 {
 }
 fn main() : i32 {
     let slots : i64[4] = [10 as i64, 20 as i64, 30 as i64, 40 as i64];
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < 3) {
         acc = acc + slots[pick(i)];
         i = i + 1;

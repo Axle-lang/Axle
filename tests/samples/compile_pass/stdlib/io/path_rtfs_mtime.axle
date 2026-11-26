@@ -16,8 +16,8 @@ fn main() : i32 ! IOException {
 
     // Filesystem timestamp granularity is coarser than this loop, so the
     // rewrite is retried until the clock moves rather than slept on.
-    let mut moved : bool = false;
-    let mut tries : i64 = 0;
+    var moved : bool = false;
+    var tries : i64 = 0;
     while (tries < 2000) {
         p.writeText("two");
         if (p.lastModified() > first) {

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     let m : HashMap<i32, i8> = new HashMap<i32, i8>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 20) {
         m.put(i, (i * 2) as i8);
         i = i + 1;

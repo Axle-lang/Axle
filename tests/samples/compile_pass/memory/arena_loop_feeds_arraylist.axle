@@ -49,7 +49,7 @@ class Pair {
 
 fn main() : i32 {
     let l : ArrayList<i64> = new ArrayList<i64>();
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     let n : i64 = 16;
 
     for (i of 0 as i64..n) {
@@ -65,7 +65,7 @@ fn main() : i32 {
     // p.n = 2 · 3i = 6i. Σ over i = 0..15: 6 · 120 = 720.
     if (acc != 720) { return 2; }
 
-    let mut readBack : i64 = 0;
+    var readBack : i64 = 0;
     for (i of 0..16) {
         readBack = readBack + (l.get(i) ?? 0);
     }

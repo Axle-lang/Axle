@@ -17,7 +17,7 @@ fn consume(s : string) : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..12) {
         total = total + consume("${i}");
     }

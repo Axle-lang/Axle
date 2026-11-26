@@ -21,13 +21,13 @@ fn main() : i32 {
     let MOD : i64 = 1000000007;
 
     let coins : i32[8] = [1, 2, 5, 10, 20, 50, 100, 200];
-    let mut ways : i64[5000001] = i64[5000001];
+    var ways : i64[5000001] = i64[5000001];
     ways[0] = 1;
 
-    let mut c : i32 = 0;
+    var c : i32 = 0;
     while (c < 8) {
         let coin : i32 = coins[c];
-        let mut amount : i32 = coin;
+        var amount : i32 = coin;
         while (amount <= target) {
             ways[amount] = (ways[amount] + ways[amount - coin]) % MOD;
             amount = amount + 1;

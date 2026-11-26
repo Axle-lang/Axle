@@ -26,7 +26,7 @@ use common::{ir_of_at_level, merged_stdlib_metadata};
 const SOURCE: &str = r#"
 @inline(always)
 fn clamp(x : i32, lo : i32, hi : i32) : i32 {
-    let mut v : i32 = x;
+    var v : i32 = x;
     if (v < lo) { v = lo; }
     if (v > hi) { v = hi; }
     return v;

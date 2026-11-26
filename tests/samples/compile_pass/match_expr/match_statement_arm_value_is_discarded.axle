@@ -21,7 +21,7 @@ enum Signal : i8 {
 
 fn main() : i32 {
     let s : Signal = Signal::Stop;
-    let mut running : bool = true;
+    var running : bool = true;
 
     match s {
         Signal::Stop => {

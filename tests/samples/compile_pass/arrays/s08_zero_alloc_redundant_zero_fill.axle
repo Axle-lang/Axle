@@ -8,7 +8,7 @@
 // must observe zero — exit 0 proves the elimination preserved the zeroed
 // contents.
 fn main() : i32 {
-    let mut a : i32[64] = i32[64];
+    var a : i32[64] = i32[64];
     for (i of 0..64) {
         a[i] = 0;
     }

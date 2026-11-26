@@ -35,8 +35,8 @@ class Holder {
 
     pub fn go(mut self) : i32 {
         let c : Card = self.kid[0];
-        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 2) {
             total = total + c.cost();
             self.sync(7);

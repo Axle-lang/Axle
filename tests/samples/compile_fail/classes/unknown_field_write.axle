@@ -8,6 +8,6 @@ class Counter {
 }
 
 fn main() : void {
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     c.missingField = 1;
 }

@@ -9,7 +9,7 @@
 use std::dns::dnsResolveAsync;
 
 fn main() : i32 {
-    let mut futures : Future<string>[12];
+    var futures : Future<string>[12];
     try {
         for (i of 0..12) {
             futures[i] = dnsResolveAsync("localhost");
@@ -18,7 +18,7 @@ fn main() : i32 {
         return 1;
     }
 
-    let mut resolved : i32 = 0;
+    var resolved : i32 = 0;
     for (i of 0..12) {
         try {
             let ip : string = await futures[i];

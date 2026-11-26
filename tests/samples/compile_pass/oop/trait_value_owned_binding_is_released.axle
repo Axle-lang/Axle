@@ -37,7 +37,7 @@ fn dispose(own c : Cell) : i32 {
 
 fn main() : i32 {
     let m : Maker = new Maker();
-    let mut total : i32 = 0;
+    var total : i32 = 0;
 
     // A returned trait value: the caller owns it and releases it at exit.
     let a : Cell = m.make(4);
@@ -52,7 +52,7 @@ fn main() : i32 {
 
     // A local `dyn Trait[]`: every slot is written with a fresh object and read
     // only through a borrowed receiver, so the per-slot walk owns each one.
-    let mut cells : Cell[] = new Cell[2];
+    var cells : Cell[] = new Cell[2];
     cells[0] = new Big(4);
     cells[1] = new Big(4);
     total = total + cells[0].size() + cells[1].size();

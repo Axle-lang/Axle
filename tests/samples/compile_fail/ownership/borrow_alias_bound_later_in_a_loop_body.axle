@@ -8,8 +8,8 @@ class Box {
 }
 
 fn pick(b : Box, turns : i32) : Box {
-    let mut r : Box = new Box(1);
-    let mut turn : i32 = 0;
+    var r : Box = new Box(1);
+    var turn : i32 = 0;
     while (turn < turns) {
         if (turn == 1) {
             return r;

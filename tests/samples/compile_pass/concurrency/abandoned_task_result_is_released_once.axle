@@ -63,7 +63,7 @@ fn main() : i32 ! InterruptedException {
     if (abandon(ch, done, ctr) != 0) { return 1; }
     ch.send(7);
     if (done.receive() != 7) { return 2; }
-    let mut waited : i32 = 0;
+    var waited : i32 = 0;
     while (ctr.hits == 0 && waited < 5000) {
         await Async::sleep(1);
         waited = waited + 1;

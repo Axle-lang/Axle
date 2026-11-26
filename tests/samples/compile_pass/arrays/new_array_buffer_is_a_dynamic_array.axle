@@ -23,7 +23,7 @@
 //  5 — a computed count is not the same shape as a literal one
 
 fn total(xs : i64[]) : i64 {
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (v of xs) {
         sum = sum + v;
     }
@@ -35,7 +35,7 @@ fn count(xs : i64[]) : i64 {
 }
 
 fn fill(mut xs : i64[]) {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < xs.length) {
         xs[i] = i + 1;
         i = i + 1;
@@ -49,7 +49,7 @@ fn main() : i32 {
     if (total(m) != 10) { return 2; }
     if (count(m) != 4) { return 3; }
 
-    let mut seen : i64 = 0;
+    var seen : i64 = 0;
     for (v of m) {
         seen = seen + v;
     }

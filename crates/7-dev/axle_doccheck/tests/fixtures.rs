@@ -182,7 +182,7 @@ fn test_dead_link_ignores_an_expression_inside_a_fenced_block() {
 #[test]
 fn test_dead_link_ignores_an_expression_inside_an_indented_fenced_block() {
     let f = Fixture::with_page(
-        "1. Example:\n\n   ```axle\n   let mut buf : i32[16] = i32[16](0);\n   ```\n",
+        "1. Example:\n\n   ```axle\n   var buf : i32[16] = i32[16](0);\n   ```\n",
     );
     assert!(
         !f.rejects(Rule::DeadLink),

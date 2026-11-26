@@ -15,8 +15,8 @@
 
 fn main() : i32 {
     // 1. allocate, use, free by hand
-    let mut a : i32[] = new i32[8];
-    let mut sum1 : i64 = 0;
+    var a : i32[] = new i32[8];
+    var sum1 : i64 = 0;
         for (i of 0..8) {
             a[i as i64] = i * 2;
             sum1 = sum1 + (a[i as i64] as i64);
@@ -27,8 +27,8 @@ fn main() : i32 {
     drop a;
 
     // 2. allocate and leave it to the scope's own teardown
-    let mut b : i32[] = new i32[8];
-    let mut sum2 : i64 = 0;
+    var b : i32[] = new i32[8];
+    var sum2 : i64 = 0;
         for (i of 0..8) {
             b[i as i64] = i * 2;
             sum2 = sum2 + (b[i as i64] as i64);
@@ -39,7 +39,7 @@ fn main() : i32 {
 
     // 4. one allocation per iteration, released inside the loop
     for (i of 0..8) {
-        let mut per : i32[] = new i32[4];
+        var per : i32[] = new i32[4];
         per[0] = i;
         if (per[0] != i) {
             return 4;
@@ -49,7 +49,7 @@ fn main() : i32 {
 
     // 5. one allocation per iteration, left to the loop scope
     for (i of 0..8) {
-        let mut kept : i32[] = new i32[4];
+        var kept : i32[] = new i32[4];
         kept[0] = i;
         if (kept[0] != i) {
             return 5;
@@ -58,8 +58,8 @@ fn main() : i32 {
 
     // 6. allocated and released inside a nested scope, many times
     for (i of 0..8) {
-        let mut tmp : i32[] = new i32[8];
-        let mut sum6 : i64 = 0;
+        var tmp : i32[] = new i32[8];
+        var sum6 : i64 = 0;
             for (i of 0..8) {
                 tmp[i as i64] = i * 2;
                 sum6 = sum6 + (tmp[i as i64] as i64);

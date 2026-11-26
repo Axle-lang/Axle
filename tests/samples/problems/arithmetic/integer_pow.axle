@@ -1,8 +1,9 @@
 // Fast integer exponentiation by squaring.
 
 fn pow(base : i64, exp : i32) : i64 {
-    let mut result : i64 = 1;
-    let mut b : i64 = base;
+    var exp = exp;
+    var result : i64 = 1;
+    var b : i64 = base;
     while (exp > 0) {
         if (exp % 2 == 1) {
             result = result * b;

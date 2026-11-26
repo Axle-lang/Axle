@@ -20,7 +20,7 @@ class Big : Cell {
 }
 
 fn main() : i32 {
-    let mut c : Cell = new Big(1);
+    var c : Cell = new Big(1);
     c = new Big(2);
     return c.value() - 2;
 }

@@ -26,8 +26,8 @@ class Ring {
     // becomes a class invariant the barrier's kill could be re-injected across.
     pub fn grow(mut self, nc : i64) : void { self.regrow(nc); }
     pub fn probe(self, h : i64, mut other : Probe) : i64 {
-        let mut probed : i64 = 0;
-        let mut pos : i64 = h & self.mask;
+        var probed : i64 = 0;
+        var pos : i64 = h & self.mask;
         while (probed < self.cap) {
             observe(other);
             let slot : i64 = pos & self.mask;

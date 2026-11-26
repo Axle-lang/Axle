@@ -28,7 +28,7 @@ use std::net::dns::{isIpv4Literal, isIpv6Literal, isLoopback};
 const ROUNDS : i64 = 1000;
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < ROUNDS) {
         // ── The refusing exits ───────────────────────────────────────
         // Two elisions leave the arity undecidable.

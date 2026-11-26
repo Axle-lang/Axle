@@ -29,8 +29,8 @@ class Pair {
 
 fn main() : i32 {
     let n : i64 = 500 + (argc() as i64);
-    let mut i : i64 = 0;
-    let mut acc : i64 = 0;
+    var i : i64 = 0;
+    var acc : i64 = 0;
     while (i < n) {
         let p : Pair = new Pair(i, i * 2);
         acc = acc + p.a.value + p.b.value;

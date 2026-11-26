@@ -15,9 +15,9 @@ fn drain(srv : ServerSocket, want : i64) : i32 ! IOException {
     let peer : Socket = srv.accept();
     let inp : SocketInputStream = peer.getInputStream();
     let buf : i8[] = new i8[65536];
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     while (total < want) {
-        let mut ask : i64 = want - total;
+        var ask : i64 = want - total;
         if (ask > 65536) { ask = 65536; }
         let got : i64 = inp.readBytes(buf, 0, ask);
         if (got <= 0) { break; }
@@ -44,7 +44,7 @@ fn main() : i32 {
         let client : Socket = new Socket("127.0.0.1", port);
         client.connect();
         let out : SocketOutputStream = client.getOutputStream();
-        let mut payload : i8[] = new i8[bytes];
+        var payload : i8[] = new i8[bytes];
         for (i of 0..bytes) {
             payload[i] = 7 as i8;
         }

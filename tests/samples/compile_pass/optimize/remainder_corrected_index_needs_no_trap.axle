@@ -11,22 +11,22 @@
 // bound or a wrong rewrite exits non-zero.
 fn main() : i32 {
     let seed : i32 = "@".byteAt(0);
-    let mut ring : i32[289] = i32[289];
+    var ring : i32[289] = i32[289];
     for (k of 0..16) {
         let z : i32 = (k - 8) * seed;
         let x : i32 = (3 - k) * seed;
-        let mut mz : i32 = z - (z / 17) * 17;
+        var mz : i32 = z - (z / 17) * 17;
         if (mz < 0) {
             mz += 17;
         }
-        let mut mx : i32 = x - (x / 17) * 17;
+        var mx : i32 = x - (x / 17) * 17;
         if (mx < 0) {
             mx += 17;
         }
         let slot : i32 = mz * 17 + mx;
         ring[slot] = ring[slot] + 1;
     }
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (c of 0..289) {
         total = total + ring[c];
     }

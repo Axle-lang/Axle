@@ -3,10 +3,10 @@
 // replaces must be released at each store.
 
 fn grow(total : i32) : i32 {
-    let mut buf : i8[] = new i8[64];
-    let mut used : i32 = 0;
+    var buf : i8[] = new i8[64];
+    var used : i32 = 0;
     while (used < total) {
-        let mut bigger : i8[] = new i8[(used + 128) as i64];
+        var bigger : i8[] = new i8[(used + 128) as i64];
         for (i of 0..used) {
             bigger[i] = buf[i];
         }
@@ -17,8 +17,8 @@ fn grow(total : i32) : i32 {
 }
 
 fn expectLen(total : i32) : i32 {
-    let mut len : i32 = 64;
-    let mut used : i32 = 0;
+    var len : i32 = 64;
+    var used : i32 = 0;
     while (used < total) {
         len = used + 128;
         used = used + 64;
@@ -27,7 +27,7 @@ fn expectLen(total : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (k of 0..10) {
         if (grow(1000) != expectLen(1000)) {
             bad = bad + 1;

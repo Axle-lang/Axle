@@ -46,7 +46,7 @@ fn main() : i32 {
     }
 
     // 3. a store into a field
-    let mut m = Narrow { tiny: 0, small: 0, wide: 0, ratio: 0.0, flag: false };
+    var m = Narrow { tiny: 0, small: 0, wide: 0, ratio: 0.0, flag: false };
     m.tiny = -85;
     m.wide = 600851475143;
     m.ratio = 1.5;
@@ -55,11 +55,11 @@ fn main() : i32 {
     }
 
     // 4. a store into an array element
-    let mut tinies : i8[] = new i8[4];
+    var tinies : i8[] = new i8[4];
     tinies[0] = -85;
-    let mut wides : i64[] = new i64[4];
+    var wides : i64[] = new i64[4];
     wides[0] = 600851475143;
-    let mut ratios : f32[] = new f32[4];
+    var ratios : f32[] = new f32[4];
     ratios[0] = 1.5;
     if (tinies[0] as i32 != -85 || wides[0] != 600851475143 || ratios[0] as f64 != 1.5) {
         return 5;

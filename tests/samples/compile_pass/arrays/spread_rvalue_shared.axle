@@ -23,7 +23,7 @@ class Node {
 fn makeSharedArray(base : i32) : Shared<Node>[] {
     let a : Shared<Node> = share new Node(base);
     let b : Shared<Node> = share new Node(base + 1);
-    let mut src : Shared<Node>[] = new Shared<Node>[2];
+    var src : Shared<Node>[] = new Shared<Node>[2];
     src[0] = a;
     src[1] = b;
     // Fresh dynamic `Shared<Node>[]` — the spread co-owns each handle (one
@@ -33,7 +33,7 @@ fn makeSharedArray(base : i32) : Shared<Node>[] {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..100) {
         // Both spread sources are fresh call rvalues, freed once each after
         // the copy; `combined` co-owns each referent for the iteration.

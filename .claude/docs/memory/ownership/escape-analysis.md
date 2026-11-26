@@ -211,7 +211,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   promotion the declaration could have had.
 - **A class with a destructor stored into a reassigned local.** The same two
   tiers meet outside any loop: a frame slot is torn down once, over whatever it
-  holds last, so `let mut g = new Guard(); g = new Guard();` would run one
+  holds last, so `var g = new Guard(); g = new Guard();` would run one
   destructor of two. A value whose class runs a destructor
   (`HirProgram::destructor_classes`, synthesised field releases included) stored
   into a local keeps both the stored object and the declaration off the stack
@@ -798,7 +798,7 @@ is not a transfer. A rename joins both names, so parking either parks both.
 
 ### A rewritten local is fresh only if every write is
 
-`let mut a = new Node(1); a = new Node(2); return a;` returns the second
+`var a = new Node(1); a = new Node(2); return a;` returns the second
 allocation, which only `a` holds. `returns_fresh` keeps a rewritten local proven
 when each write is a plain `a = <value>` whose value is proven on its own
 (an allocation or a handing-over call) and does not read `a`; the verdict is the

@@ -24,7 +24,7 @@ class ByteBuf {
         self.used = self.used + 1;
     }
     fn grow(mut self, n : i32) : void {
-        let mut bigger : i8[] = new i8[n as i64];
+        var bigger : i8[] = new i8[n as i64];
         for (i of 0..self.used) { bigger[i] = self.data[i]; }
         self.data = bigger;
         self.room = n;
@@ -33,13 +33,13 @@ class ByteBuf {
 
 fn checksum(b : ByteBuf) : i32 {
     let raw : i8[] = b.raw();
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..b.used) { s = s + (raw[i] as i32); }
     return s;
 }
 
 fn main() : i32 {
-    let mut b = new ByteBuf();
+    var b = new ByteBuf();
     for (i of 0..1000) { b.push(1); }
     return checksum(b) - 1000;
 }

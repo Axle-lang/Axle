@@ -30,7 +30,7 @@ class Guard {
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -49,10 +49,10 @@ fn peek(h : Held) : i32 {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut init : ptr<i32> = cell as ptr<i32>;
+        var init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 
@@ -62,7 +62,7 @@ fn main() : i32 {
         let tag : i32 = peek(h);
         if (tag != 1) { return 3; }
     }
-    let mut after_a : i32 = 0;
+    var after_a : i32 = 0;
     unsafe {
         let r : ptr<i32> = cell as ptr<i32>;
         after_a = *r;
@@ -77,7 +77,7 @@ fn main() : i32 {
         let tag : i32 = peek(h);
         if (tag != 1) { return 4; }
     }
-    let mut after_b : i32 = 0;
+    var after_b : i32 = 0;
     unsafe {
         let r : ptr<i32> = cell as ptr<i32>;
         after_b = *r;

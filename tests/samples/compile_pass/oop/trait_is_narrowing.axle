@@ -45,7 +45,7 @@ fn main() : i32 {
 
     let mobs : dyn Mob[] = [bird, goblin, bat];
 
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..3) {
         let m : dyn Mob = mobs[i];
         total = total + m.power();

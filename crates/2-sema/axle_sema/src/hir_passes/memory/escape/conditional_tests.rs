@@ -167,7 +167,7 @@ fn test_escape_conditional_nested_returned_escapes_every_leaf() {
 fn test_escape_conditional_reassigned_then_returned_escapes_every_arm() {
     let tiers = tiers_of(
         "fn f(c : bool) : A {
-    let mut n : A = new A(0);
+    var n : A = new A(0);
     n = c ? new A(1) : new A(2);
     return n;
 }",

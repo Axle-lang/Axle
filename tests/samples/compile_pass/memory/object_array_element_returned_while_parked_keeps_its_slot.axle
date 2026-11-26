@@ -24,7 +24,7 @@ fn park(mut h : Holder, own items : Item[]) : Item {
 
 @inline(never)
 fn shifted(n : i32) : Item {
-    let mut all : Item[] = new Item[3];
+    var all : Item[] = new Item[3];
     all[0] = new Item(1);
     all[1] = new Item(2);
     all[2] = new Item(3);
@@ -33,7 +33,7 @@ fn shifted(n : i32) : Item {
 
 fn main() : i32 {
     let h : Holder = new Holder(new Item(0));
-    let mut items : Item[] = new Item[2];
+    var items : Item[] = new Item[2];
     items[0] = new Item(6);
     items[1] = new Item(7);
     let a : Item = park(h, items);

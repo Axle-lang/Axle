@@ -5,35 +5,35 @@
 // num/den held as little-endian decimal big-integers.
 
 fn main() : void {
-    let mut num : i32[500] = i32[500];
-    let mut den : i32[500] = i32[500];
-    let mut new_den : i32[500] = i32[500];
-    let mut new_num : i32[500] = i32[500];
+    var num : i32[500] = i32[500];
+    var den : i32[500] = i32[500];
+    var new_den : i32[500] = i32[500];
+    var new_num : i32[500] = i32[500];
     num[0] = 3;
-    let mut lnum : i32 = 1;
+    var lnum : i32 = 1;
     den[0] = 2;
-    let mut lden : i32 = 1;
+    var lden : i32 = 1;
 
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     if (lnum > lden) {
         count = count + 1;
     }
 
-    let mut it : i32 = 1;
+    var it : i32 = 1;
     while (it < 1000) {
         // new_den = num + den
-        let mut lc : i32 = lnum;
+        var lc : i32 = lnum;
         if (lden > lc) {
             lc = lden;
         }
-        let mut carry : i32 = 0;
-        let mut j : i32 = 0;
+        var carry : i32 = 0;
+        var j : i32 = 0;
         while (j < lc) {
-            let mut av : i32 = 0;
+            var av : i32 = 0;
             if (j < lnum) {
                 av = num[j];
             }
-            let mut bv : i32 = 0;
+            var bv : i32 = 0;
             if (j < lden) {
                 bv = den[j];
             }
@@ -42,25 +42,25 @@ fn main() : void {
             carry = v / 10;
             j = j + 1;
         }
-        let mut lnd : i32 = lc;
+        var lnd : i32 = lc;
         if (carry > 0) {
             new_den[lnd] = carry;
             lnd = lnd + 1;
         }
 
         // new_num = new_den + den  (= num + 2*den)
-        let mut lc2 : i32 = lnd;
+        var lc2 : i32 = lnd;
         if (lden > lc2) {
             lc2 = lden;
         }
         carry = 0;
         j = 0;
         while (j < lc2) {
-            let mut av : i32 = 0;
+            var av : i32 = 0;
             if (j < lnd) {
                 av = new_den[j];
             }
-            let mut bv : i32 = 0;
+            var bv : i32 = 0;
             if (j < lden) {
                 bv = den[j];
             }
@@ -69,14 +69,14 @@ fn main() : void {
             carry = v / 10;
             j = j + 1;
         }
-        let mut lnn : i32 = lc2;
+        var lnn : i32 = lc2;
         if (carry > 0) {
             new_num[lnn] = carry;
             lnn = lnn + 1;
         }
 
         // num = new_num, den = new_den
-        let mut t : i32 = 0;
+        var t : i32 = 0;
         while (t < lnn) {
             num[t] = new_num[t];
             t = t + 1;

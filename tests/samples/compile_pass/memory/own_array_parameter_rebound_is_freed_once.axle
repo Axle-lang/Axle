@@ -91,7 +91,7 @@ fn kept(own xs : i64[]) : i64 {
 }
 
 fn fresh(v : i64) : i64[] {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = v;
     return a;
 }
@@ -109,7 +109,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 7 * i) {
             return 1;

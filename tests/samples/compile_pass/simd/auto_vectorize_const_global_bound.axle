@@ -6,8 +6,8 @@
 const N : i32 = 64;
 
 fn main() : i32 {
-    let mut s : i32[] = new i32[N as i64];
-    let mut d : i32[] = new i32[N as i64];
+    var s : i32[] = new i32[N as i64];
+    var d : i32[] = new i32[N as i64];
 
     for (i of 0..N) {
         s[i] = i; // scalar seed: s = [0, 1, …, 63]

@@ -158,7 +158,7 @@ impl HirVisit for BindingFlows {
     }
 
     /// A local an arena value is assigned to holds arena storage from then on:
-    /// `let mut q : T | null = null; q = p; sink(q);` passes `p` as surely as
+    /// `var q : T | null = null; q = p; sink(q);` passes `p` as surely as
     /// `sink(p)` does.
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Assign(assign) = &expr.kind {

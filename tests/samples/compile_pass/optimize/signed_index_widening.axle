@@ -23,7 +23,7 @@
 // blind, which is the right way round. At runtime every index is in range.
 fn signedProbe(a : i32[], i : i32, lo : i32, hi : i32) : i32 {
     let k : i32 = i % 32;
-    let mut sum : i32 = a[k];
+    var sum : i32 = a[k];
     for (j of lo..hi) {
         sum = sum + a[j];
     }
@@ -31,7 +31,7 @@ fn signedProbe(a : i32[], i : i32, lo : i32, hi : i32) : i32 {
 }
 
 fn nonnegProbe(a : i32[], n : i32) : i32 {
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..n) {
         sum = sum + a[i];
     }
@@ -42,8 +42,8 @@ fn nonnegProbe(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[32];
-    let mut j : i32 = 0;
+    var a : i32[] = new i32[32];
+    var j : i32 = 0;
     while (j < 32) {
         a[j] = j;
         j = j + 1;

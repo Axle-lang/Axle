@@ -11,7 +11,7 @@
 // exit proves it sound — a wrong elision on an out-of-bounds index would
 // fault.
 fn main() : i32 {
-    let mut a : i32[] = [1, 1, 0, 0, 0, 0, 0, 0];
+    var a : i32[] = [1, 1, 0, 0, 0, 0, 0, 0];
     for (i of 0..6) {
         a[i + 2] = a[i] + a[i + 1];
     }

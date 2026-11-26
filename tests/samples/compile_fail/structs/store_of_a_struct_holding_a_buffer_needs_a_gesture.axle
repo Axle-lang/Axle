@@ -14,7 +14,7 @@ struct Outer {
 
 fn main() : i32 {
     let a = Buf { buf: [11, 12], n: 1 };
-    let mut o = Outer { inner: Buf { buf: [1], n: 0 }, k: 2 };
+    var o = Outer { inner: Buf { buf: [1], n: 0 }, k: 2 };
     o.inner = a;
     return o.inner.n - a.n;
 }

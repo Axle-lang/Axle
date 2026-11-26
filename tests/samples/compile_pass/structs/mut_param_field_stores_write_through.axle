@@ -1,20 +1,25 @@
 // EXPECTED_EXIT: 0
-// Replacing the whole parameter, `p = P { … }`, writes the caller's value too,
-// and a `mut` parameter handed on to another `mut` parameter passes the same
-// storage down, not a copy of it.
+// Writing every field of a `mut` parameter writes the caller's value — the
+// parameter itself is never re-bound (`p = P { … }` is E0004) — and a `mut`
+// parameter handed on to another `mut` parameter passes the same storage
+// down, not a copy of it.
 //
 // exit codes:
-//   1 — a whole-value store did not reach the caller
-//   2 — a write after a whole-value store was lost
+//   1 — a field-by-field reset did not reach the caller
+//   2 — a write after a reset was lost
 //   3 — a parameter handed on did not carry the callee's write back
 //   4 — two hand-overs did not compose
 
 struct P { x : i32; y : i32; }
 
-fn reset(mut p : P) : void { p = P { x : 9, y : 8 }; }
+fn reset(mut p : P) : void {
+    p.x = 9;
+    p.y = 8;
+}
 
 fn reset_then_bump(mut p : P) : void {
-    p = P { x : 1, y : 1 };
+    p.x = 1;
+    p.y = 1;
     p.x = p.x + 10;
 }
 
@@ -31,19 +36,19 @@ fn bump_twice(mut p : P) : void {
 }
 
 fn main() : i32 {
-    let mut a = P { x : 5, y : 5 };
+    var a = P { x : 5, y : 5 };
     reset(a);
     if (a.x != 9 || a.y != 8) { return 1; }
 
-    let mut b = P { x : 0, y : 0 };
+    var b = P { x : 0, y : 0 };
     reset_then_bump(b);
     if (b.x != 11 || b.y != 1) { return 2; }
 
-    let mut c = P { x : 3, y : 0 };
+    var c = P { x : 3, y : 0 };
     double_then_bump(c);
     if (c.x != 7) { return 3; }
 
-    let mut d = P { x : 0, y : 0 };
+    var d = P { x : 0, y : 0 };
     bump_twice(d);
     if (d.x != 2) { return 4; }
     return 0;

@@ -16,7 +16,7 @@ section covers it.
 | Keyword / construct | Documented in |
 |---|---|
 | `let` (immutable binding) | [Language tour → Variables](./tour.md#variables) |
-| `let mut` (writable binding) | [Language tour → Variables](./tour.md#variables) |
+| `var` (writable binding) | [Language tour → Variables](./tour.md#variables) |
 | `const` (file-scope constant) | [Language tour → Variables](./tour.md#variables) |
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `class` / `trait` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |

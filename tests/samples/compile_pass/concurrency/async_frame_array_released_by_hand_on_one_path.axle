@@ -18,7 +18,7 @@
 //  3 — a cancel resolved instead of expiring
 //  4 — an unexpected exception escaped
 async fn holds(v : i64, early : bool, naps : i64) : i64 {
-    let mut buf : i64[] = new i64[8];
+    var buf : i64[] = new i64[8];
     buf[0] = v;
     await Async::sleep(naps);
     if (early) {
@@ -41,7 +41,7 @@ fn main() : i32 {
             return 2;
         }
 
-        let mut cancelled : i32 = 0;
+        var cancelled : i32 = 0;
         for (i of 0..32) {
             try {
                 let slow : Future<i64> = holds(i as i64, i % 2 == 0, 10000);

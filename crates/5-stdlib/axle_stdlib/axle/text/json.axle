@@ -127,7 +127,7 @@ fn __jsonIsDigit(byte : i32) : bool {
 
 /** Position of the first non-whitespace byte at or after `pos`. */
 fn __jsonSkipWs(src : string, pos : i64, len : i64) : i64 {
-    let mut cursor : i64 = pos;
+    var cursor : i64 = pos;
     while (cursor < len) {
         if (!__jsonIsWs(src.byteAt(cursor) & 0xFF)) {
             return cursor;
@@ -195,7 +195,7 @@ fn __jsonParseValue(src : string, pos : i64, len : i64, depth : i32) : i64 ! Par
 fn __jsonParseObject(src : string, pos : i64, len : i64, depth : i32) : i64 ! ParseException {
     __jsonCheckDepth(depth);
 
-    let mut cursor : i64 = __jsonEat(src, pos, len, OPEN_BRACE_CHAR);
+    var cursor : i64 = __jsonEat(src, pos, len, OPEN_BRACE_CHAR);
     if (cursor < 0) { return -1; }
 
     cursor = __jsonSkipWs(src, cursor, len);
@@ -228,7 +228,7 @@ fn __jsonParseObject(src : string, pos : i64, len : i64, depth : i32) : i64 ! Pa
 fn __jsonParseArray(src : string, pos : i64, len : i64, depth : i32) : i64 ! ParseException {
     __jsonCheckDepth(depth);
 
-    let mut cursor : i64 = __jsonEat(src, pos, len, OPEN_BRACKET_CHAR);
+    var cursor : i64 = __jsonEat(src, pos, len, OPEN_BRACKET_CHAR);
     if (cursor < 0) { return -1; }
 
     cursor = __jsonSkipWs(src, cursor, len);
@@ -256,7 +256,7 @@ fn __jsonParseArray(src : string, pos : i64, len : i64, depth : i32) : i64 ! Par
  * invalid, and raw control bytes (`< 0x20`) are rejected unescaped.
  */
 fn __jsonParseString(src : string, pos : i64, len : i64) : i64 {
-    let mut cursor : i64 = __jsonEat(src, pos, len, QUOTE_CHAR);
+    var cursor : i64 = __jsonEat(src, pos, len, QUOTE_CHAR);
     if (cursor < 0) { return -1; }
 
     while (cursor < len) {
@@ -295,7 +295,7 @@ fn __jsonParseString(src : string, pos : i64, len : i64) : i64 {
 /** A JSON number: optional `-`, integer part, optional fraction, optional exponent. */
 fn __jsonParseNumber(src : string, pos : i64, len : i64) : i64 {
     let start : i64 = pos;
-    let mut cursor : i64 = pos;
+    var cursor : i64 = pos;
 
     let afterMinus : i64 = __jsonEat(src, cursor, len, MINUS_CHAR);
     if (afterMinus >= 0) { cursor = afterMinus; }
@@ -368,7 +368,7 @@ fn jsonValidate(text : string) : bool ! ParseException {
     // the validator and the reader it gates must measure the same document.
     let len : i64 = text.byteLength;
 
-    let mut cursor : i64 = __jsonParseValue(text, 0, len, 0);
+    var cursor : i64 = __jsonParseValue(text, 0, len, 0);
     if (cursor < 0) { return false; }
 
     cursor = __jsonSkipWs(text, cursor, len);
@@ -389,7 +389,7 @@ fn jsonValidate(text : string) : bool ! ParseException {
  */
 fn __escapeInto(buffer : ptr<i8>, offset : i64, src : string) : i64 {
     let srcLen : i64 = src.byteLength;
-    let mut outLen : i64 = offset;
+    var outLen : i64 = offset;
 
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = src.byteAt(pos) & 0xFF;
@@ -452,10 +452,10 @@ fn jsonQuoteString(s : string) : string {
     let srcLen : i64 = s.byteLength;
 
     // Two quote bytes plus the worst-case 6× escape expansion.
-    let mut bufferStore : i8[] = new i8[srcLen * 6 + 2];
+    var bufferStore : i8[] = new i8[srcLen * 6 + 2];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     bufferStore[outLen] = QUOTE_CHAR as i8; // opening "
     outLen = outLen + 1;
 
@@ -482,13 +482,13 @@ fn jsonI64ToString(v : i64) : string {
     // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
     // byte-addressed through `putByte`); fits any i64 decimal + sign.
     let scratch : i32[6] = i32[6];
-    let mut buffer : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
+    var buffer : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
     // Emit digits least-significant-first.
-    let mut pos : i64 = 0;
-    let mut remaining : i64 = v;
+    var pos : i64 = 0;
+    var remaining : i64 = v;
     while (remaining != 0) {
-        let mut digit : i64 = remaining % 10;
+        var digit : i64 = remaining % 10;
         if (digit < 0) { digit = -digit; }
         putByte(buffer, pos, (ZERO_CHAR as i64 + digit) as i32);
         pos = pos + 1;
@@ -500,8 +500,8 @@ fn jsonI64ToString(v : i64) : string {
     }
 
     // Reverse the digit run in place (two-pointer swap — not a counted loop).
-    let mut lo : i64 = 0;
-    let mut hi : i64 = pos - 1;
+    var lo : i64 = 0;
+    var hi : i64 = pos - 1;
     while (lo < hi) {
         unsafe {
             let tmp : i8 = buffer[lo];
@@ -566,7 +566,7 @@ fn jsonNull() : string {
 fn __jsonKeyEquals(src : string, start : i64, end : i64, key : string) : bool {
     let inner : i64 = start + 1;
     let stop : i64 = end - 1;
-    let mut escaped : bool = false;
+    var escaped : bool = false;
     for (i of inner..stop) {
         if ((src.byteAt(i) & 0xFF) == BACKSLASH_CHAR) {
             escaped = true;
@@ -603,8 +603,8 @@ fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
     // escape is two bytes and the longest expansion of one is four.
     let bufferStore : i8[] = new i8[span];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
-    let mut out : i64 = 0;
-    let mut cursor : i64 = start + 1;
+    var out : i64 = 0;
+    var cursor : i64 = start + 1;
     let stop : i64 = end - 1;
 
     while (cursor < stop) {
@@ -621,7 +621,7 @@ fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
         cursor = cursor + 1;
 
         if (esc == LOWER_U_CHAR) {
-            let mut cp : i32 = __jsonHex4(src, cursor, stop);
+            var cp : i32 = __jsonHex4(src, cursor, stop);
             cursor = cursor + 4;
             // A surrogate pair is one scalar written as two escapes.
             if (cp >= 55296 && cp <= 56319 && cursor + 6 <= stop) {
@@ -639,7 +639,7 @@ fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
             continue;
         }
 
-        let mut decoded : i32 = esc;
+        var decoded : i32 = esc;
         if (esc == LOWER_N_CHAR) { decoded = LF_CHAR; }
         if (esc == LOWER_R_CHAR) { decoded = CR_CHAR; }
         if (esc == LOWER_T_CHAR) { decoded = TAB_CHAR; }
@@ -658,7 +658,7 @@ fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
 /** The scalar four hex digits at `pos` spell, or U+FFFD when they do not. */
 fn __jsonHex4(src : string, pos : i64, stop : i64) : i32 {
     if (pos + 4 > stop) { return 65533; }
-    let mut value : i32 = 0;
+    var value : i32 = 0;
     for (i of (0 as i64)..(4 as i64)) {
         let byte : i32 = src.byteAt(pos + i) & 0xFF;
         if (!isHexDigit(byte)) { return 65533; }
@@ -694,10 +694,10 @@ fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
  * malformed shape here is impossible rather than merely unhandled.
  */
 fn __jsonScanMember(src : string, pos : i64, len : i64, key : string) : i64 ! ParseException {
-    let mut cursor : i64 = __jsonEat(src, __jsonSkipWs(src, pos, len), len, OPEN_BRACE_CHAR);
+    var cursor : i64 = __jsonEat(src, __jsonSkipWs(src, pos, len), len, OPEN_BRACE_CHAR);
     if (cursor < 0) { return -1; }
 
-    let mut scanning : bool = true;
+    var scanning : bool = true;
     while (scanning) {
         cursor = __jsonSkipWs(src, cursor, len);
         if (__jsonEat(src, cursor, len, CLOSE_BRACE_CHAR) >= 0) {
@@ -827,14 +827,14 @@ class Json {
     pub fn int(self, key : string) : i64 {
         let pos : i64 = __jsonMember(self.src, 0, self.len, key);
         if (pos < 0) { return 0; }
-        let mut cursor : i64 = pos;
-        let mut negative : bool = false;
+        var cursor : i64 = pos;
+        var negative : bool = false;
         if ((self.src.byteAt(cursor) & 0xFF) == MINUS_CHAR) {
             negative = true;
             cursor = cursor + 1;
         }
-        let mut value : i64 = 0;
-        let mut digits : i64 = 0;
+        var value : i64 = 0;
+        var digits : i64 = 0;
         while (cursor < self.len) {
             let byte : i32 = self.src.byteAt(cursor) & 0xFF;
             if (!__jsonIsDigit(byte)) { break; }

@@ -10,9 +10,9 @@
 //  103 — write-then-read on arr[2]
 
 fn main() : i32 {
-    let mut arr : i32[5] = [10, 20, 30, 40, 50];
+    var arr : i32[5] = [10, 20, 30, 40, 50];
 
-    let mut sum_loop : i32 = 0;
+    var sum_loop : i32 = 0;
     for (i of 0..5) {
         sum_loop = sum_loop + arr[i];
     }

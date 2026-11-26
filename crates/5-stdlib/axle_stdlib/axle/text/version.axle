@@ -110,7 +110,7 @@ fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
         return -1; // leading zero
     }
 
-    let mut value : i64 = 0;
+    var value : i64 = 0;
     for (pos of start..end) {
         let byte : i32 = s.byteAt(pos) & BYTE_MASK;
         if (!isDigit(byte)) { return -1; }
@@ -137,7 +137,7 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : bool) : bool
     let ZERO_CHAR : i32 = 48;   // '0'
     let BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
 
-    let mut segStart : i64 = start;
+    var segStart : i64 = start;
     // `pos == end` closes the final segment, so iterate one past `end`.
     for (pos of start..(end + 1)) {
         if (pos == end || (s.byteAt(pos) & BYTE_MASK) == DOT_CHAR) {
@@ -146,7 +146,7 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : bool) : bool
                 return false; // empty identifier
             }
 
-            let mut allDigits : bool = true;
+            var allDigits : bool = true;
             for (scan of segStart..pos) {
                 let byte : i32 = s.byteAt(scan) & BYTE_MASK;
                 if (!__isAlnumDash(byte)) { return false; }
@@ -179,7 +179,7 @@ fn __semverValid(s : string, srcLen : i64) : bool {
     if (srcLen == 0) { return false; }
 
     let plus : i64 = findByte(s, 0, srcLen, PLUS_CHAR);
-    let mut headEnd : i64 = srcLen;
+    var headEnd : i64 = srcLen;
     if (plus >= 0) {
         headEnd = plus;
         // Build metadata, when present and non-empty, must be a valid
@@ -193,7 +193,7 @@ fn __semverValid(s : string, srcLen : i64) : bool {
     }
 
     let dash : i64 = findByte(s, 0, headEnd, DASH_CHAR);
-    let mut numericEnd : i64 = headEnd;
+    var numericEnd : i64 = headEnd;
     if (dash >= 0) {
         numericEnd = dash;
         let preStart : i64 = dash + 1;
@@ -264,7 +264,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     if (len <= 0) { return ""; }
 
     let bufferStore : i8[] = new i8[len];
-    let mut buffer : ptr<i8> = bufferPtr(bufferStore);
+    var buffer : ptr<i8> = bufferPtr(bufferStore);
 
     for (i of (0 as i64)..len) {
         unsafe {
@@ -333,8 +333,8 @@ fn __cmpPreRanges(
 ) : i32 {
     let DOT_CHAR : i32 = 46; // '.'
 
-    let mut ai : i64 = aStart;
-    let mut bi : i64 = bStart;
+    var ai : i64 = aStart;
+    var bi : i64 = bStart;
     // Walks both id lists in lockstep until one ends — unbounded step,
     // so this stays a `while`.
     while (true) {
@@ -344,9 +344,9 @@ fn __cmpPreRanges(
         if (aHas && !bHas) { return 1; }
         if (!aHas && bHas) { return -1; }
 
-        let mut aIdEnd : i64 = findByte(a, ai, aEnd, DOT_CHAR);
+        var aIdEnd : i64 = findByte(a, ai, aEnd, DOT_CHAR);
         if (aIdEnd < 0) { aIdEnd = aEnd; }
-        let mut bIdEnd : i64 = findByte(b, bi, bEnd, DOT_CHAR);
+        var bIdEnd : i64 = findByte(b, bi, bEnd, DOT_CHAR);
         if (bIdEnd < 0) { bIdEnd = bEnd; }
 
         let ordering : i32 = __cmpPreId(a, ai, aIdEnd, b, bi, bIdEnd);

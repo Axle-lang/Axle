@@ -1,6 +1,8 @@
 // Least common multiple of two integers, derived from gcd.
 
 fn gcd(a : i32, b : i32) : i32 {
+    var a = a;
+    var b = b;
     while (b != 0) {
         let t : i32 = b;
         b = a % b;

@@ -8,7 +8,7 @@ class Counter {
 }
 
 fn main() : void {
-    let mut c : Counter = new Counter(5);
+    var c : Counter = new Counter(5);
 
     // Debug print
     println("value of c.value below must be 5");
@@ -30,7 +30,7 @@ fn main() : void {
     }
 
     // test store field in local variable
-    let mut v : i32 = c.value;
+    var v : i32 = c.value;
     println("set v to c.value, supposed v to be 6");
     println(v);
 

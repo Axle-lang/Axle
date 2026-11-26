@@ -11,7 +11,7 @@
 // range would otherwise trip a false E0293).
 
 fn main() : i32 {
-    let mut arr : i32[4] = i32[4];
+    var arr : i32[4] = i32[4];
 
     // Inverted range: never iterates. Must compile cleanly.
     for (i of 5..2) {

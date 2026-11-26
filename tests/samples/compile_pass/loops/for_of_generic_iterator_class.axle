@@ -35,15 +35,15 @@ class Repeat<T> : Iterator<T> {
 }
 
 fn main() : i32 {
-    let mut sevens : Repeat<i32> = new Repeat<i32>(7, 3);
-    let mut total : i32 = 0;
+    var sevens : Repeat<i32> = new Repeat<i32>(7, 3);
+    var total : i32 = 0;
     for (x of sevens) {
         total = total + x;
     }
     if (total != 21) { return 1; }
 
-    let mut wide : Repeat<i64> = new Repeat<i64>(4000, 2);
-    let mut big : i64 = 0;
+    var wide : Repeat<i64> = new Repeat<i64>(4000, 2);
+    var big : i64 = 0;
     for (y of wide) {
         big = big + y;
     }

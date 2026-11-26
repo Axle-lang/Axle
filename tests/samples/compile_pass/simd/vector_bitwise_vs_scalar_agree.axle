@@ -40,12 +40,12 @@ fn signedLanes() : i32 {
     let a : i32x8 = i32x8.load(xs, 0);
     let b : i32x8 = i32x8.load(ys, 0);
     let got : i32[8] = i32[8];
-    let mut want : i32[8] = i32[8];
+    var want : i32[8] = i32[8];
 
     let andv : i32x8 = a & b;
     andv.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] & ys[k]; }
-    let mut bad : i32 = firstMismatch(got, want, 10);
+    var bad : i32 = firstMismatch(got, want, 10);
     if (bad != 0) { return bad; }
 
     let orv : i32x8 = a | b;
@@ -66,21 +66,21 @@ fn signedLanes() : i32 {
     bad = firstMismatch(got, want, 40);
     if (bad != 0) { return bad; }
 
-    let mut m : i32x8 = a;
+    var m : i32x8 = a;
     m &= b;
     m.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] & ys[k]; }
     bad = firstMismatch(got, want, 50);
     if (bad != 0) { return bad; }
 
-    let mut o : i32x8 = a;
+    var o : i32x8 = a;
     o |= b;
     o.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] | ys[k]; }
     bad = firstMismatch(got, want, 60);
     if (bad != 0) { return bad; }
 
-    let mut x : i32x8 = a;
+    var x : i32x8 = a;
     x ^= b;
     x.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] ^ ys[k]; }
@@ -97,12 +97,12 @@ fn unsignedLanes() : i32 {
     a.store(xs, 0);
     b.store(ys, 0);
     let got : u32[8] = u32[8];
-    let mut want : u32[8] = u32[8];
+    var want : u32[8] = u32[8];
 
     let andv : u32x8 = a & b;
     andv.store(got, 0);
     for (k of 0..8) { want[k] = xs[k] & ys[k]; }
-    let mut bad : i32 = firstMismatchU32(got, want, 80);
+    var bad : i32 = firstMismatchU32(got, want, 80);
     if (bad != 0) { return bad; }
 
     let orv : u32x8 = a | b;
@@ -131,7 +131,7 @@ fn narrowLanes() : i32 {
     a.store(xs, 0);
     b.store(ys, 0);
     let got : u8[16] = u8[16];
-    let mut want : u8[16] = u8[16];
+    var want : u8[16] = u8[16];
 
     let notv : u8x16 = ~a;
     notv.store(got, 0);
@@ -146,7 +146,7 @@ fn narrowLanes() : i32 {
 }
 
 fn main() : i32 {
-    let mut bad : i32 = signedLanes();
+    var bad : i32 = signedLanes();
     if (bad != 0) { return bad; }
     bad = unsignedLanes();
     if (bad != 0) { return bad; }

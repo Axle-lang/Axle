@@ -20,7 +20,7 @@
 // Suspends far past any deadline its caller gives it, so the caller's
 // `timeout` expires and cancels it with `buf` still live in the frame.
 async fn holds(v : i64, naps : i64) : i64 {
-    let mut buf : i64[] = new i64[8];
+    var buf : i64[] = new i64[8];
     buf[0] = v;
     buf[1] = v * 2;
     await Async::sleep(naps);
@@ -37,7 +37,7 @@ fn main() : i32 {
 
         // Cancellation: the body never reaches its release, so the frame
         // teardown is the only thing that can free `buf`.
-        let mut cancelled : i32 = 0;
+        var cancelled : i32 = 0;
         for (i of 0..64) {
             try {
                 let slow : Future<i64> = holds(i as i64, 10000);

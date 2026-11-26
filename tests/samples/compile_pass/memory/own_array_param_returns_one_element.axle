@@ -14,7 +14,7 @@ fn pick(own items : Item[]) : Item {
 }
 
 fn main() : i32 {
-    let mut items : Item[] = new Item[3];
+    var items : Item[] = new Item[3];
     items[0] = new Item(3);
     items[1] = new Item(4);
     items[2] = new Item(5);

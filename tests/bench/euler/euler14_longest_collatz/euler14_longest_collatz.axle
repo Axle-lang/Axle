@@ -14,8 +14,8 @@
 // printed lines.
 
 fn collatz_length(start : i64) : i64 {
-    let mut n : i64 = start;
-    let mut steps : i64 = 0;
+    var n : i64 = start;
+    var steps : i64 = 0;
     while (n > 1) {
         if (n % 2 == 0) {
             n = n / 2;
@@ -30,9 +30,9 @@ fn collatz_length(start : i64) : i64 {
 fn main() : i32 {
     let N : i64 = 2000000;
 
-    let mut best_start : i64 = 1;
-    let mut best_len : i64 = 0;
-    let mut s : i64 = 1;
+    var best_start : i64 = 1;
+    var best_len : i64 = 0;
+    var s : i64 = 1;
     while (s < N) {
         let len : i64 = collatz_length(s);
         if (len > best_len) {

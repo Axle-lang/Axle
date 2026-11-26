@@ -25,7 +25,7 @@ class Bat : Mob, Flies {
 }
 
 fn shockwave(mobs : dyn Mob[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         let m : dyn Mob = mobs[i];
         total = total + m.hit();

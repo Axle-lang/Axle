@@ -11,8 +11,8 @@ fn probe(n : i32) : i64 ! IndexOutOfBoundsException {
     buf.add(10);
     buf.add(20);
     buf.add(30);
-    let mut size : i32 = 0;
-    let mut acc : i64 = 0;
+    var size : i32 = 0;
+    var acc : i64 = 0;
     while (size < n) {
         acc = acc + (buf.get(size) ?? 0);
         size = size + 1;

@@ -24,15 +24,15 @@ fn main() : i32 {
     bump(h.pos);
     if (h.pos.x != 11) { return 1; }
 
-    let mut pair = Pair { a : P { x : 5 }, b : P { x : 6 } };
+    var pair = Pair { a : P { x : 5 }, b : P { x : 6 } };
     bump(pair.b);
     if (pair.b.x != 7 || pair.a.x != 5) { return 2; }
 
-    let mut xs : P[] = [P { x : 100 }, P { x : 200 }];
+    var xs : P[] = [P { x : 100 }, P { x : 200 }];
     bump(xs[1]);
     if (xs[1].x != 201 || xs[0].x != 100) { return 3; }
 
-    let mut boxes : Box[] = [Box { inner : P { x : 1 } }, Box { inner : P { x : 2 } }];
+    var boxes : Box[] = [Box { inner : P { x : 1 } }, Box { inner : P { x : 2 } }];
     bump(boxes[1].inner);
     if (boxes[1].inner.x != 3 || boxes[0].inner.x != 1) { return 4; }
     return 0;

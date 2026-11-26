@@ -76,7 +76,7 @@ analyses files nobody imported yet.
 ```rust
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;
 let program  = axle_parser::parse(tokens)?;                            // → axle_ast::Program
-let mut opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
+var opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
 opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
 let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::HirProgram
 let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out)?;

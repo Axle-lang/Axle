@@ -24,7 +24,7 @@
     refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #4 idx=k27 shift=Some(25) off=0 bound=Key(23) upper=false lower=false
-[loop 1] skyShare shaft_march.axle:107 precheck for (gx of 0..gw) { let x0 : i32 = gx * step; let x1 : i32 = upTo(x0 + step, w); let mut n : i32 = 0; for (y of y0..y1) { let row : i64 = (y as i64) * (w as i64); for (x of x0..x1) { if (sids[row + (x as i64)] == sky) { n = n + 1; } } } out[(gy * gw + gx) as i64] = (n as f32) / (((x1 - x0) * (y1 - y0)) as f32); }
+[loop 1] skyShare shaft_march.axle:107 precheck for (gx of 0..gw) { let x0 : i32 = gx * step; let x1 : i32 = upTo(x0 + step, w); var n : i32 = 0; for (y of y0..y1) { let row : i64 = (y as i64) * (w as i64); for (x of x0..x1) { if (sids[row + (x as i64)] == sky) { n = n + 1; } } } out[(gy * gw + gx) as i64] = (n as f32) / (((x1 - x0) * (y1 - y0)) as f32); }
     the loop's accesses, checked once before it runs
 [loop 3] skyShare shaft_march.axle:113 precheck for (x of x0..x1) { if (sids[row + (x as i64)] == sky) { n = n + 1; } }
     the loop's accesses, checked once before it runs

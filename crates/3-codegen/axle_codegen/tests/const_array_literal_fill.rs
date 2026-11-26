@@ -45,7 +45,7 @@ fn main() : i32 {
 /// name before filling it, which is a different shape from the one pinned here.
 const MIXED_RUN: &str = r#"
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..3) {
         let xs : i32[] = [11, i, 33, 44, 55];
         total = total + xs[1] + xs[4];

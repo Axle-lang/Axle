@@ -214,7 +214,7 @@ mod tests {
         let program = tests::analyze_code_uninlined(
             "fn sink(own xs : i64[]) : void {}
 fn caller(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     if (n > 0) { sink(a); }
     a = new i64[4];
@@ -246,12 +246,12 @@ fn caller(n : i64) : i64 {
         let program = tests::analyze_code_uninlined(
             "fn sink(own xs : i64[]) : void {}
 fn grow(own xs : i64[]) : i64[] {
-    let mut ys : i64[] = new i64[8];
+    var ys : i64[] = new i64[8];
     ys[0] = xs[0];
     return ys;
 }
 fn caller(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     if (n > 0) { sink(a); } else { a = grow(a); }
     return 0;
@@ -278,7 +278,7 @@ fn caller(n : i64) : i64 {
     fn test_flagged_store_is_not_emitted_for_a_name_that_is_never_moved() {
         let program = tests::analyze_code_uninlined(
             "fn caller(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     a = new i64[4];
     a[0] = 2;
@@ -310,7 +310,7 @@ fn caller(n : i64) : i64 {
     #[test]
     fn test_flagged_store_join_marks_the_source_flag_through_the_target() {
         let writes = flag_writes(
-            "    let mut b : i64[] = new i64[4];
+            "    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     b = a;
     if (n > 0) { sink(b); }
@@ -331,7 +331,7 @@ fn caller(n : i64) : i64 {
     fn test_flagged_store_join_moves_the_target_onto_the_source_value() {
         let source = format!(
             "{SINK}fn caller(n : i64) : i64 {{
-    let mut b : i64[] = new i64[4];
+    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     b = a;
     if (n > 0) {{ sink(b); }}
@@ -364,7 +364,7 @@ fn caller(n : i64) : i64 {
     #[test]
     fn test_flagged_store_join_is_withheld_for_a_store_in_a_branch() {
         let writes = flag_writes(
-            "    let mut b : i64[] = new i64[4];
+            "    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     if (n > 1) { b = a; }
     if (n > 0) { sink(b); }
@@ -379,7 +379,7 @@ fn caller(n : i64) : i64 {
     #[test]
     fn test_flagged_store_join_is_withheld_for_a_target_stored_twice() {
         let writes = flag_writes(
-            "    let mut b : i64[] = new i64[4];
+            "    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     let c : i64[] = new i64[4];
     b = a;
@@ -400,7 +400,7 @@ fn caller(n : i64) : i64 {
         let shapes = [
             "fn sink(own xs : i64[]) : void {}
 fn caller(n : i64) : i64 {
-    let mut b : i64[] = new i64[4];
+    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     b = a;
     if (n > 0) { sink(b); }
@@ -409,7 +409,7 @@ fn caller(n : i64) : i64 {
 ",
             "fn sink(own xs : i64[]) : void {}
 fn caller(n : i64) : i64 {
-    let mut b : i64[] = new i64[4];
+    var b : i64[] = new i64[4];
     b[0] = 3;
     let a : i64[] = new i64[4];
     b = a;
@@ -423,7 +423,7 @@ fn caller(n : i64) : i64 {
 }
 fn sink(own n : Node) : void {}
 fn caller(n : i64) : i64 {
-    let mut b : Node = new Node(1);
+    var b : Node = new Node(1);
     let a : Node = new Node(2);
     b = a;
     if (n > 0) { sink(b); }
@@ -432,7 +432,7 @@ fn caller(n : i64) : i64 {
 ",
             "fn sink(own xs : i64[]) : void {}
 async fn caller(n : i64) : i64 {
-    let mut b : i64[] = new i64[4];
+    var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
     await Async::sleep(1);
     b = a;

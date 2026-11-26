@@ -4,7 +4,7 @@
 // pass a guard written as a sum. The span guard subtracts from the length
 // instead, and traps.
 fn main() : i32 {
-    let mut buf : u8[] = new u8[8];
+    var buf : u8[] = new u8[8];
     for (k of 0..8) {
         buf[k] = 0 as u8;
     }

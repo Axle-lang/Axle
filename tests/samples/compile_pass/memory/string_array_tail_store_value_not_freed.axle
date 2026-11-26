@@ -20,7 +20,7 @@
 // exit 2 — the returned handle read back a payload the array freed
 
 fn make(n : i64) : string {
-    let mut pool : string[] = new string[4];
+    var pool : string[] = new string[4];
     // The tail expression, so this assignment's value is `make`'s result.
     pool[0] = n.toString();
 }
@@ -30,7 +30,7 @@ fn main() : i32 {
 
     // Churn the allocator with same-sized strings: if `s`'s block was freed,
     // one of these lands in it.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 64) {
         let t : string = (9999999).toString();
         if (t.byteAt(0) != 57) { return 9; }

@@ -38,7 +38,7 @@ fn main() : i32 {
 
         let dialer : Socket = new Socket("127.0.0.1", port);
         await dialer.connectAsync();
-        let mut connected : i32 = 0;
+        var connected : i32 = 0;
         if (dialer.isConnected()) { connected = 1; }
         if (connected != 1) { return 2; }
 

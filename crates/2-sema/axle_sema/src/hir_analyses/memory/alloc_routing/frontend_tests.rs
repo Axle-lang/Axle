@@ -30,8 +30,8 @@ class Cell {
     }
 }
 fn total(xs : i64[]) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < xs.length) {
         s = s + xs[i];
         i = i + 1;
@@ -39,8 +39,8 @@ fn total(xs : i64[]) : i64 {
     return s;
 }
 fn work(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = i;
         i = i + 1;
@@ -48,37 +48,37 @@ fn work(n : i64) : i64 {
     return buf[n - 1];
 }
 fn lends(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     buf[0] = 7;
     return total(buf);
 }
 fn keeps(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     let h = new Holder(buf);
     return 0;
 }
 fn gives(n : i64) : i64[] {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     return buf;
 }
 fn names(n : i64) : i64 {
-    let mut buf : string[] = new string[n];
+    var buf : string[] = new string[n];
     return buf.length;
 }
 fn small() : i64 {
-    let mut buf : i64[] = new i64[16];
+    var buf : i64[] = new i64[16];
     buf[0] = 1;
     return buf[0];
 }
 fn small_lent() : i64 {
-    let mut buf : i64[] = new i64[16];
+    var buf : i64[] = new i64[16];
     return total(buf);
 }
 fn looped(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut k : i64 = 0;
+    var s : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
-        let mut buf : i64[] = new i64[n];
+        var buf : i64[] = new i64[n];
         buf[0] = k;
         s = s + buf[0];
         k = k + 1;
@@ -86,10 +86,10 @@ fn looped(n : i64) : i64 {
     return s;
 }
 fn looped_beside_a_kept_cell(n : i64) : i64 {
-    let mut last = new Cell(0);
-    let mut k : i64 = 0;
+    var last = new Cell(0);
+    var k : i64 = 0;
     while (k < n) {
-        let mut buf : i64[] = new i64[n];
+        var buf : i64[] = new i64[n];
         buf[0] = k;
         last = new Cell(buf[0]);
         k = k + 1;

@@ -3,14 +3,14 @@
 // big-integer held in an i32 digit array.
 
 fn main() : void {
-    let mut digit : i32[400] = i32[400];
+    var digit : i32[400] = i32[400];
     digit[0] = 1;
-    let mut len : i32 = 1;
+    var len : i32 = 1;
 
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 1000) {
-        let mut carry : i32 = 0;
-        let mut j : i32 = 0;
+        var carry : i32 = 0;
+        var j : i32 = 0;
         while (j < len) {
             let v : i32 = digit[j] * 2 + carry;
             digit[j] = v % 10;
@@ -25,8 +25,8 @@ fn main() : void {
         i = i + 1;
     }
 
-    let mut sum : i32 = 0;
-    let mut k : i32 = 0;
+    var sum : i32 = 0;
+    var k : i32 = 0;
     while (k < len) {
         sum = sum + digit[k];
         k = k + 1;

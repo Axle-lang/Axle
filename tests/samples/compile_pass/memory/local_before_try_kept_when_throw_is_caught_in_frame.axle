@@ -9,7 +9,7 @@ use std::lang::IOException;
 const ROUNDS : i32 = 200;
 
 fn keep(seed : i32) : i32 {
-    let mut buf : i32[] = new i32[20000];
+    var buf : i32[] = new i32[20000];
     buf[0] = seed;
     try {
         try {
@@ -24,7 +24,7 @@ fn keep(seed : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (round of 0..ROUNDS) {
         total = total + keep(round);
     }

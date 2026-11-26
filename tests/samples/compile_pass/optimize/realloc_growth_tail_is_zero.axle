@@ -29,7 +29,7 @@ class Buffer {
         let oldData : i64[] = self.data;
         self.data = new i64[newCap];
 
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = oldData[i];
             i = i + 1;
@@ -46,7 +46,7 @@ fn main() : i32 {
     b.growTo(16);
     if (b.at(0) != 10) { return 1; }
     if (b.at(1) != 11) { return 2; }
-    let mut k : i64 = 2;
+    var k : i64 = 2;
     while (k < 16) {
         if (b.at(k) != 0) { return 3; }
         k = k + 1;

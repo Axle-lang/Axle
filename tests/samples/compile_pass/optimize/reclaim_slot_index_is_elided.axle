@@ -19,7 +19,7 @@ use std::collections::HashMap;
 fn main() : i32 {
     let owned : HashMap<string, i64> = new HashMap<string, i64>();
     let pod : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 50) {
         owned.put("k" + i.toString(), i);
         pod.put(i, i);

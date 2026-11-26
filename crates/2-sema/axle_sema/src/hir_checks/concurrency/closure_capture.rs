@@ -426,9 +426,9 @@ mod tests {
              }\n\
              fn apply(b : FBox) : i32 { let g = b.f; return g(); }\n\
              fn main() : i32 {\n\
-                 let mut k : i32 = 3;\n\
-                 let mut b : FBox = new FBox(() => k * 10);\n\
-                 let mut t : Future<i32> = spawn apply(b);\n\
+                 var k : i32 = 3;\n\
+                 var b : FBox = new FBox(() => k * 10);\n\
+                 var t : Future<i32> = spawn apply(b);\n\
                  return await t - 30;\n\
              }\n",
         );
@@ -450,7 +450,7 @@ mod source_tests {
     const CAPTURING_LAMBDA_SPAWNED: &str = r#"
 fn run(f : () => i32) : i32 { return f(); }
 fn main() : i32 {
-    let mut k : i32 = 3;
+    var k : i32 = 3;
     let t : Future<i32> = spawn run(() => k * 10);
     return await t - 30;
 }
@@ -461,7 +461,7 @@ fn main() : i32 {
     const CAPTURING_LOCAL_SPAWNED: &str = r#"
 fn run(f : () => i32) : i32 { return f(); }
 fn main() : i32 {
-    let mut k : i32 = 3;
+    var k : i32 = 3;
     let g : () => i32 = () => k * 10;
     let t : Future<i32> = spawn run(g);
     return await t - 30;
@@ -558,8 +558,8 @@ fn main() : i32 {
 fn five() : i32 { return 5; }
 fn run(f : () => i32) : i32 { return f(); }
 fn main() : i32 {
-    let mut k : i32 = 3;
-    let mut g : () => i32 = five;
+    var k : i32 = 3;
+    var g : () => i32 = five;
     g = () => k * 10;
     let t : Future<i32> = spawn run(g);
     return await t - 30;
@@ -576,7 +576,7 @@ fn main() : i32 {
         const COPY_OF_CLOSURE: &str = r#"
 fn run(f : () => i32) : i32 { return f(); }
 fn main() : i32 {
-    let mut k : i32 = 3;
+    var k : i32 = 3;
     let g : () => i32 = () => k * 10;
     let h : () => i32 = g;
     let t : Future<i32> = spawn run(h);

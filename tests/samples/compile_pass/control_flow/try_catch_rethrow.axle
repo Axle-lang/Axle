@@ -19,7 +19,7 @@ exception ErrorA {}
 exception ErrorB {}
 
 fn main() : i32 {
-    let mut result : i32 = 0;
+    var result : i32 = 0;
     try {
         try {
             throw ErrorB("ErrorB");

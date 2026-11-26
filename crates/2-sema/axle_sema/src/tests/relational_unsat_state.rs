@@ -15,9 +15,9 @@ use super::{analyze_code, relational_consume::elided_in};
 /// Stores through `nseen` under a constant trip count, then reads up to it.
 const CHECKED_STORE: &str = r#"
 fn covered(c : i64) : i64 {
-    let mut seen : i64[1000] = i64[1000];
-    let mut nseen : i64 = 0;
-    let mut t : i64 = 0;
+    var seen : i64[1000] = i64[1000];
+    var nseen : i64 = 0;
+    var t : i64 = 0;
     while (t < 5000) {
         if (c == 1) {
             seen[nseen] = 7;
@@ -25,8 +25,8 @@ fn covered(c : i64) : i64 {
         }
         t = t + 1;
     }
-    let mut z : i64 = 0;
-    let mut i : i64 = 0;
+    var z : i64 = 0;
+    var i : i64 = 0;
     while (i < nseen) {
         z = z + seen[i];
         i = i + 1;
@@ -41,10 +41,10 @@ fn main() : i32 {
 /// The same loops with `nseen` stepped without any checked store through it.
 const UNRELATED_COUNTER: &str = r#"
 fn uncovered(c : i64) : i64 {
-    let mut seen : i64[1000] = i64[1000];
-    let mut stored : i64 = 0;
-    let mut nseen : i64 = 0;
-    let mut t : i64 = 0;
+    var seen : i64[1000] = i64[1000];
+    var stored : i64 = 0;
+    var nseen : i64 = 0;
+    var t : i64 = 0;
     while (t < 5000) {
         if (c == 1) {
             seen[stored] = 7;
@@ -55,8 +55,8 @@ fn uncovered(c : i64) : i64 {
         }
         t = t + 1;
     }
-    let mut z : i64 = 0;
-    let mut i : i64 = 0;
+    var z : i64 = 0;
+    var i : i64 = 0;
     while (i < nseen) {
         z = z + seen[i];
         i = i + 1;

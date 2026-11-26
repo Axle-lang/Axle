@@ -47,7 +47,7 @@ fn main_hir_of(sample: &str) -> String {
 #[test]
 fn test_upsert_fuses_exactly_the_eligible_pairs() {
     let hir = main_hir();
-    let probes = hir.matches("let mut __slot").count();
+    let probes = hir.matches("var __slot").count();
     assert_eq!(
         probes, 4,
         "expected one probe per eligible pair and none for the seven refused shapes — got {probes} in:\n{hir}"
@@ -69,7 +69,7 @@ fn test_upsert_fuses_a_map_whose_arrays_were_fused() {
     let hir = main_hir();
     assert!(
         hir.lines()
-            .any(|l| l.contains("let mut __slot") && l.contains("HashMap<i64, i64>::")),
+            .any(|l| l.contains("var __slot") && l.contains("HashMap<i64, i64>::")),
         "the scalar-keyed map must fuse — its element write is one field step deeper, not a field store — got:\n{hir}"
     );
 }
@@ -83,7 +83,7 @@ fn test_upsert_fuses_a_container_declared_in_user_code() {
     let hir = main_hir();
     assert!(
         hir.lines()
-            .any(|l| l.contains("let mut __slot") && l.contains("Tally::")),
+            .any(|l| l.contains("var __slot") && l.contains("Tally::")),
         "the probe of the user-declared container must be emitted — got:\n{hir}"
     );
 }
@@ -107,7 +107,7 @@ fn test_upsert_leaves_the_key_copy_on_the_miss_path() {
     // the fusion did.
     let probe = lines
         .iter()
-        .position(|l| l.contains("let mut __slot") && l.contains("HashMap"))
+        .position(|l| l.contains("var __slot") && l.contains("HashMap"))
         .unwrap_or_else(|| panic!("no fused stdlib pair in:\n{hir}"));
     let body_indent = indent(lines[probe]);
     let end = lines[probe..]
@@ -143,7 +143,7 @@ fn test_upsert_refuses_a_container_whose_slot_write_is_unproven() {
     let hir = main_hir();
     assert!(
         !hir.lines()
-            .any(|l| l.contains("let mut __slot") && l.contains("Audited::")),
+            .any(|l| l.contains("var __slot") && l.contains("Audited::")),
         "`Audited::store` writes a whole field, so its container must not fuse — got:
 {hir}"
     );
@@ -169,7 +169,7 @@ fn test_upsert_refuses_a_container_it_cannot_call() {
     for container in ["Swapped::", "Narrow::"] {
         assert!(
             !hir.lines()
-                .any(|l| l.contains("let mut __slot") && l.contains(container)),
+                .any(|l| l.contains("var __slot") && l.contains(container)),
             "`{container}` cannot be called the way the rewrite emits, so it must not fuse — got:
 {hir}"
         );

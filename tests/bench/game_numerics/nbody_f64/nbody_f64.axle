@@ -21,7 +21,7 @@ const DT : f64 = 0.01;
 const SOFT2 : f64 = 0.0025;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -35,16 +35,16 @@ fn unit(h : u32) : f64 {
 }
 
 fn main() : void {
-    let mut x = new f64[1024];
-    let mut y = new f64[1024];
-    let mut z = new f64[1024];
-    let mut vx = new f64[1024];
-    let mut vy = new f64[1024];
-    let mut vz = new f64[1024];
-    let mut m = new f64[1024];
-    let mut ax = new f64[1024];
-    let mut ay = new f64[1024];
-    let mut az = new f64[1024];
+    var x = new f64[1024];
+    var y = new f64[1024];
+    var z = new f64[1024];
+    var vx = new f64[1024];
+    var vy = new f64[1024];
+    var vz = new f64[1024];
+    var m = new f64[1024];
+    var ax = new f64[1024];
+    var ay = new f64[1024];
+    var az = new f64[1024];
 
     for (i of 0..N) {
         let b : u32 = (i as u32) * 8;
@@ -59,9 +59,9 @@ fn main() : void {
 
     for (step of 0..STEPS) {
         for (i of 0..N) {
-            let mut sx : f64 = 0.0;
-            let mut sy : f64 = 0.0;
-            let mut sz : f64 = 0.0;
+            var sx : f64 = 0.0;
+            var sy : f64 = 0.0;
+            var sz : f64 = 0.0;
             let xi : f64 = x[i];
             let yi : f64 = y[i];
             let zi : f64 = z[i];
@@ -92,10 +92,10 @@ fn main() : void {
         }
     }
 
-    let mut px : i64 = 0;
-    let mut py : i64 = 0;
-    let mut pz : i64 = 0;
-    let mut ke : f64 = 0.0;
+    var px : i64 = 0;
+    var py : i64 = 0;
+    var pz : i64 = 0;
+    var ke : f64 = 0.0;
     for (i of 0..N) {
         px = px + ((x[i] * 1000.0) as i64);
         py = py + ((y[i] * 1000.0) as i64);

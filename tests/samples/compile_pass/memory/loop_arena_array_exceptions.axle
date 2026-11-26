@@ -27,11 +27,11 @@ fn check(v : i64, every : i64) : i64 ! Stop {
 
 @inline(never)
 fn caught_inside(rounds : i64, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
-        let mut scratch : i64[] = new i64[n];
-        let mut j : i64 = 0;
+        var scratch : i64[] = new i64[n];
+        var j : i64 = 0;
         while (j < n) {
             scratch[j] = r + j;
             j = j + 1;
@@ -48,15 +48,15 @@ fn caught_inside(rounds : i64, n : i64) : i64 {
 
 @inline(never)
 fn caught_outside(attempts : i64, n : i64) : i64 {
-    let mut kept : i64[] = new i64[attempts];
-    let mut total : i64 = 0;
-    let mut a : i64 = 0;
+    var kept : i64[] = new i64[attempts];
+    var total : i64 = 0;
+    var a : i64 = 0;
     while (a < attempts) {
-        let mut seen : i64 = 0;
+        var seen : i64 = 0;
         try {
-            let mut r : i64 = 1;
+            var r : i64 = 1;
             while (r < 100) {
-                let mut scratch : i64[] = new i64[n + r];
+                var scratch : i64[] = new i64[n + r];
                 scratch[0] = a * 1000 + r;
                 seen = seen + scratch[0];
                 let c : i64 = check(r, a + 3);
@@ -70,7 +70,7 @@ fn caught_outside(attempts : i64, n : i64) : i64 {
         total = total + seen;
         a = a + 1;
     }
-    let mut check_sum : i64 = 0;
+    var check_sum : i64 = 0;
     a = 0;
     while (a < attempts) {
         check_sum = check_sum + kept[a];
@@ -82,8 +82,8 @@ fn caught_outside(attempts : i64, n : i64) : i64 {
 
 fn main() : i32 {
     let n : i64 = 15 + (argc() as i64);
-    let mut want_inside : i64 = 0;
-    let mut r : i64 = 0;
+    var want_inside : i64 = 0;
+    var r : i64 = 0;
     while (r < 400) {
         if (r % 4 == 0) {
             want_inside = want_inside + r + n - 1;
@@ -95,12 +95,12 @@ fn main() : i32 {
     if (caught_inside(400, n) != want_inside) { return 1; }
 
     let attempts : i64 = 40;
-    let mut want_outside : i64 = 0;
-    let mut a : i64 = 0;
+    var want_outside : i64 = 0;
+    var a : i64 = 0;
     while (a < attempts) {
         let every : i64 = a + 3;
-        let mut seen : i64 = 0;
-        let mut q : i64 = 1;
+        var seen : i64 = 0;
+        var q : i64 = 1;
         while (q < 100) {
             seen = seen + a * 1000 + q;
             if (q % every == 0) {

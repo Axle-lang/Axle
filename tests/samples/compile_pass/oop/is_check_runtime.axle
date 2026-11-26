@@ -41,7 +41,7 @@ class Cat {
 fn main() : i32 {
     let dog : Dog = new Dog(3);
     let cat : Cat = new Cat(1);
-    let mut exit : i32 = 0;
+    var exit : i32 = 0;
     if (dog is Dog) { exit = exit + 1; }
     if (dog is Animal) { exit = exit + 2; }
     if (!(cat is Animal)) { exit = exit + 4; }

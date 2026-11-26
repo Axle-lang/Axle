@@ -8,11 +8,10 @@
 //! innermost → outermost. The kernel owns the mechanism — the frame stack, the
 //! shadowing search, the root frame that a stray `pop` can never drain.
 //!
-//! On top of that stack this type keeps four id-keyed reverse indices
-//! (`local_types` / `param_types` / `local_mut` / `param_mut`): the HIR
-//! `Local` / `Param` / `Field` / `Index` / `Deref` nodes carry only a
-//! [`LocalId`] / [`ParamId`], so the lvalue and result-typing paths
-//! recover the binding's type and mutability from the id without a name.
+//! On top of that stack this type keeps two id-keyed reverse indices
+//! (`local_types` / `param_types`): the HIR `Local` / `Param` nodes carry
+//! only a [`LocalId`] / [`ParamId`], so the result-typing path recovers the
+//! binding's type from the id without a name.
 //!
 //! Tracks locals and parameters only, by name. Globals / functions /
 //! types live in separate maps on the `HirProgram`; identifier
@@ -37,18 +36,17 @@ pub(crate) enum SymbolKind {
 pub(crate) struct Symbol {
     pub kind: SymbolKind,
     pub ty: HirType,
-    /// Whether the binding was declared `let mut` / `var` (or
-    /// received a `mut<T>` parameter). `const` / plain `let`
-    /// parameters produce `Const`; assignment lowering rejects
-    /// writes through those.
+    /// Whether the name may be re-bound: a `var` local is `Mutable`, a `let`
+    /// local `Immutable`. A parameter is bound `Mutable` and refused
+    /// re-binding by the assignment door on its kind, not on this field.
     pub mutability: Mutability,
 }
 
 /// Name resolution scope for one function body.
 ///
 /// `names` is the kernel frame stack (frame 0 is the function-top frame;
-/// nested blocks push additional frames). The four id-keyed maps are the
-/// reverse indices the projection lvalue path reads from a bare id.
+/// nested blocks push additional frames). The two id-keyed maps are the
+/// reverse indices the result-typing path reads from a bare id.
 #[derive(Debug, Default)]
 pub(crate) struct ScopeEnv {
     /// Name → symbol, as a lexically-scoped shadowing frame stack. Push,
@@ -66,14 +64,6 @@ pub(crate) struct ScopeEnv {
     /// `ParamId.0 → HirType` reverse index. Same design as
     /// `local_types`.
     param_types: HashMap<u32, HirType>,
-    /// `LocalId.0 → Mutability` reverse index. Lets the lvalue path
-    /// reject writes through a `Const` root (`my_const.field = …`,
-    /// `my_const[0] = …`, `*my_const = …`) without re-walking the
-    /// frame stack — the HIR Field/Index/Deref node only carries the
-    /// `LocalId`, not the original name.
-    local_mut: HashMap<u32, Mutability>,
-    /// `ParamId.0 → Mutability`. Same design as `local_mut`.
-    param_mut: HashMap<u32, Mutability>,
 }
 
 impl ScopeEnv {
@@ -82,8 +72,6 @@ impl ScopeEnv {
             names: ScopeStack::new(),
             local_types: HashMap::new(),
             param_types: HashMap::new(),
-            local_mut: HashMap::new(),
-            param_mut: HashMap::new(),
         }
     }
 
@@ -96,7 +84,7 @@ impl ScopeEnv {
     /// remains — the kernel stack never pops its root.
     ///
     /// Does **not** purge entries from the `local_types` / `param_types`
-    /// / `local_mut` / `param_mut` rev-indices — local ids are
+    /// rev-indices — local ids are
     /// monotonic, so a popped frame's ids can never be re-resolved under
     /// a new binding; keeping them simplifies the id-keyed accessors
     /// without changing observable behaviour. The whole [`ScopeEnv`] is
@@ -112,11 +100,9 @@ impl ScopeEnv {
         match &sym.kind {
             SymbolKind::Local(id) => {
                 self.local_types.insert(id.0, sym.ty.clone());
-                self.local_mut.insert(id.0, sym.mutability.clone());
             }
             SymbolKind::Param(id) => {
                 self.param_types.insert(id.0, sym.ty.clone());
-                self.param_mut.insert(id.0, sym.mutability.clone());
             }
         }
         self.names.insert(name, sym);
@@ -148,45 +134,6 @@ impl ScopeEnv {
     pub(crate) fn type_of_param(&self, id: ParamId) -> Option<HirType> {
         self.param_types.get(&id.0).cloned()
     }
-
-    /// Mutability of a local by its [`LocalId`] in O(1). Used by the
-    /// lvalue path to flag writes through a `Const` root for
-    /// projections (`my_const.field = …`, `my_const[0] = …`,
-    /// `*my_const = …`). Returns `None` if the id was minted outside
-    /// the current function frame (already-errored bindings,
-    /// builtins).
-    pub(crate) fn mutability_of_local(&self, id: LocalId) -> Option<Mutability> {
-        self.local_mut.get(&id.0).cloned()
-    }
-
-    /// Mutability of a parameter by its [`ParamId`]. Same design
-    /// as [`mutability_of_local`](Self::mutability_of_local).
-    pub(crate) fn mutability_of_param(&self, id: ParamId) -> Option<Mutability> {
-        self.param_mut.get(&id.0).cloned()
-    }
-
-    /// Reverse-lookup a local's source name by walking the in-scope
-    /// bindings innermost → outermost. Linear in the number of live
-    /// bindings — used only on the `Const`-root diagnostic path, so the
-    /// cost is irrelevant.
-    ///
-    /// Local ids are unique per function, so the first (and only) match is
-    /// the live binding.
-    pub(crate) fn find_local_name(&self, id: LocalId) -> Option<String> {
-        self.names.iter().find_map(|(name, sym)| match &sym.kind {
-            SymbolKind::Local(lid) if lid.0 == id.0 => Some(name.clone()),
-            SymbolKind::Local(_) | SymbolKind::Param(_) => None,
-        })
-    }
-
-    /// Reverse-lookup a parameter's source name. Same design as
-    /// [`find_local_name`](Self::find_local_name).
-    pub(crate) fn find_param_name(&self, id: ParamId) -> Option<String> {
-        self.names.iter().find_map(|(name, sym)| match &sym.kind {
-            SymbolKind::Param(pid) if pid.0 == id.0 => Some(name.clone()),
-            SymbolKind::Param(_) | SymbolKind::Local(_) => None,
-        })
-    }
 }
 
 #[cfg(test)]
@@ -198,14 +145,6 @@ mod tests {
             kind: SymbolKind::Local(LocalId::new(id)),
             ty,
             mutability: Mutability::Mutable,
-        }
-    }
-
-    fn param(id: u32, ty: HirType, mutability: Mutability) -> Symbol {
-        Symbol {
-            kind: SymbolKind::Param(ParamId::new(id)),
-            ty,
-            mutability,
         }
     }
 
@@ -342,40 +281,6 @@ mod tests {
     fn test_type_of_local_unknown_id_returns_none() {
         let env = ScopeEnv::new();
         assert_eq!(env.type_of_local(LocalId::new(9)), None);
-    }
-
-    #[test]
-    fn test_mutability_of_local_declared_returns_mutability() {
-        let mut env = ScopeEnv::new();
-        env.declare("x".into(), local(0, HirType::I32));
-        assert_eq!(
-            env.mutability_of_local(LocalId::new(0)),
-            Some(Mutability::Mutable)
-        );
-    }
-
-    #[test]
-    fn test_mutability_of_local_unknown_id_returns_none() {
-        let env = ScopeEnv::new();
-        assert_eq!(env.mutability_of_local(LocalId::new(9)), None);
-    }
-
-    #[test]
-    fn test_find_local_name_declared_returns_name() {
-        let mut env = ScopeEnv::new();
-        env.declare("counter".into(), local(3, HirType::I32));
-        assert_eq!(
-            env.find_local_name(LocalId::new(3)),
-            Some("counter".to_string())
-        );
-    }
-
-    #[test]
-    fn test_find_local_name_unknown_id_returns_none() {
-        let mut env = ScopeEnv::new();
-        // A param binding must not answer a local reverse-lookup.
-        env.declare("p".into(), param(0, HirType::I32, Mutability::Immutable));
-        assert_eq!(env.find_local_name(LocalId::new(0)), None);
     }
 
     #[test]

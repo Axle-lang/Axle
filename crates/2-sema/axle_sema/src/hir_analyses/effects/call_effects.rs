@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn test_preserves_caller_locals_follows_the_stamped_write_summary() {
         let src = "fn lenOf(a : i32[]) : i32 {
-    let mut n = 0;
+    var n = 0;
     for (i of 0..a.length) { n = n + a[i]; }
     return n;
 }

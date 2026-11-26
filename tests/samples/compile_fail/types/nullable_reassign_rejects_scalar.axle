@@ -4,7 +4,7 @@
 // neither.
 
 fn main() : i32 {
-    let mut s : string | null = null;
+    var s : string | null = null;
     s = 42;
     return 0;
 }

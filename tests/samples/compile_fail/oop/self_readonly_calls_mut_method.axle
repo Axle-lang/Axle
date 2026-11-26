@@ -18,7 +18,7 @@ class Counter {
 }
 
 fn main() : i32 {
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     c.twice();
     return 0;
 }

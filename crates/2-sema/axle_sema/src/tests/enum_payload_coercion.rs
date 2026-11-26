@@ -37,7 +37,7 @@ fn payload_of(source: &str) -> Vec<HirExpr> {
 fn test_enum_payload_literal_is_born_at_the_field_width() {
     let payload = payload_of(
         "enum E { Q, K(i64) }\n\
-         fn main() : i32 { let mut k : E = E::K(11); return 0; }",
+         fn main() : i32 { var k : E = E::K(11); return 0; }",
     );
     let arg = &payload[0];
     assert_eq!(
@@ -58,7 +58,7 @@ fn test_enum_payload_literal_is_born_at_the_field_width() {
 fn test_enum_payload_narrower_value_is_widened_to_the_field() {
     let payload = payload_of(
         "enum E { Q, K(i64) }\n\
-         fn main() : i32 { let n : i32 = 11; let mut k : E = E::K(n); return 0; }",
+         fn main() : i32 { let n : i32 = 11; var k : E = E::K(n); return 0; }",
     );
     let arg = &payload[0];
     assert_eq!(
@@ -82,7 +82,7 @@ fn test_enum_payload_narrower_value_is_widened_to_the_field() {
 fn test_enum_payload_matching_width_takes_no_cast() {
     let payload = payload_of(
         "enum E { Q, K(i32) }\n\
-         fn main() : i32 { let mut k : E = E::K(11); return 0; }",
+         fn main() : i32 { var k : E = E::K(11); return 0; }",
     );
     // The wrap is a materialisation, not a blanket rewrite: an operand already
     // at the field's type is left exactly as it was, so the HIR every later

@@ -4,9 +4,9 @@
 // edited on the callee's copy, so the region must stay where the caller reads
 // the binding back.
 fn f(b : bool) : i32 {
-    let mut hit : i32 = 0;
+    var hit : i32 = 0;
     if (b) {
-        let mut buf : u8[] = new u8[64];
+        var buf : u8[] = new u8[64];
         buf[0] = 0 as u8;
         hit = 1;
     }

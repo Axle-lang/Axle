@@ -32,15 +32,15 @@
 use std::numeric::math;
 
 fn main() : void {
-    let mut buf : f64[1048576] = f64[1048576];
+    var buf : f64[1048576] = f64[1048576];
 
     // ── Deterministic LCG (Knuth MMIX) → buf[i] = m_i / 1000, ──
     // ── m_i ∈ [0, 2^20). Keys fit in 20 bits so K = 2^20.      ──
-    let mut state : i64 = 12345;
+    var state : i64 = 12345;
     let mul : i64 = 6364136223846793005;
     let add : i64 = 1442695040888963407;
-    let mut m : i64 = 0;
-    let mut sum_in : i64 = 0;
+    var m : i64 = 0;
+    var sum_in : i64 = 0;
     for (i of 0..1048576) {
         state = state * mul + add;
         m = state % 1048576;
@@ -60,13 +60,13 @@ fn main() : void {
     // ──      stored back in place so the histogram only truncates. ──
     // ── Both reuse the one loaded vector `v`; the FMA store is the ──
     // ── only added traffic and it streams sequentially.            ──
-    let mut max_val : f64 = -1000000000000000000000000000000.0;
-    let mut chunk_hi : f64 = 0.0;
-    let mut v : f64x8 = f64x8.splat(0.0);
-    let mut scaled : f64x8 = f64x8.splat(0.0);
+    var max_val : f64 = -1000000000000000000000000000000.0;
+    var chunk_hi : f64 = 0.0;
+    var v : f64x8 = f64x8.splat(0.0);
+    var scaled : f64x8 = f64x8.splat(0.0);
     let scale : f64x8 = f64x8.splat(1000.0);
     let half : f64x8 = f64x8.splat(0.5);
-    let mut c : i32 = 0;
+    var c : i32 = 0;
     while (c < 131072) {
         v = f64x8.load(buf, c * 8);
         chunk_hi = v.max();
@@ -81,10 +81,10 @@ fn main() : void {
     // ── Counting sort.                                         ──
     // ── K bound derived from `max_val`; cap is 2^20 - 1 so the ──
     // ── 4 MiB count array fits comfortably in L2/L3.           ──
-    let mut key : i32 = 0;
+    var key : i32 = 0;
     let bucket_sz : i32 = (max_val * 1000.0 + 0.5).truncToInt() as i32 + 1;
-    let mut counts : i32[1048576] = i32[1048576];
-    let mut i : i32 = 0;
+    var counts : i32[1048576] = i32[1048576];
+    var i : i32 = 0;
     while (i < 1048576) {
         // buf[i] already holds m+0.5 from the SIMD FMA pass, so a bare
         // truncation lands in bucket m (the rounding bias that would
@@ -98,12 +98,12 @@ fn main() : void {
     // ── reconstructed value `count` times). Empty buckets are   ──
     // ── skipped with a single branch — most buckets are hit on  ──
     // ── this input (N = K, so the histogram is dense).          ──
-    let mut out_pos : i32 = 0;
-    let mut k : i32 = 0;
-    let mut n : i32 = 0;
-    let mut j : i32 = 0;
-    let mut val : f64 = 0.0;
-    let mut sum_out : i64 = 0;
+    var out_pos : i32 = 0;
+    var k : i32 = 0;
+    var n : i32 = 0;
+    var j : i32 = 0;
+    var val : f64 = 0.0;
+    var sum_out : i64 = 0;
     while (k < bucket_sz) {
         n = counts[k];
         if (n > 0) {

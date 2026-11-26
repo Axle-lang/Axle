@@ -9,8 +9,8 @@ use std::collections::ArrayList;
 
 @inline(never)
 fn scanShifted(h : ArrayList<i64>, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         total = total + (h.get(i - 3) ?? 1);
         i = i + 1;

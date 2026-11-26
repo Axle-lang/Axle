@@ -26,7 +26,7 @@ class Holder {
 }
 
 fn taken() : i32 {
-    let mut buf : i8[] = new i8[64];
+    var buf : i8[] = new i8[64];
     buf[0] = 7 as i8;
     let h : Holder = new Holder(buf);
     return h.buf[0] as i32;

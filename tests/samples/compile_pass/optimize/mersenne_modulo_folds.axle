@@ -11,8 +11,8 @@
 // for `minstd_rand`, so a fold that is off by one anywhere in the walk fails.
 
 fn main() : i32 {
-    let mut seed : i64 = 1;
-    let mut draw : i64 = 0;
+    var seed : i64 = 1;
+    var draw : i64 = 0;
     while (draw < 10000) {
         seed = (seed * 48271) % 2147483647;
         draw = draw + 1;

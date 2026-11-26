@@ -7,7 +7,7 @@
 use std::collections::ArrayList;
 
 fn count(xs : ArrayList<i32> | null) : i32 {
-    let mut n : i32 = 0;
+    var n : i32 = 0;
     for (x of xs) {
         n = n + 1;
     }

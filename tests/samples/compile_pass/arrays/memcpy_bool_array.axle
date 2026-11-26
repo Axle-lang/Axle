@@ -2,8 +2,8 @@
 // memcpy on bool (i8 storage) arrays. Byte count is N (1 byte
 // per element). Cells transfer correctly through the i8/i1 narrow.
 fn main() : i32 {
-    let mut src : bool[64] = bool[64];
-    let mut dst : bool[64] = bool[64](true);
+    var src : bool[64] = bool[64];
+    var dst : bool[64] = bool[64](true);
     src[0] = true;
     src[31] = true;
     src[63] = true;
@@ -16,7 +16,7 @@ fn main() : i32 {
     if (!dst[31]) { return 3; }
     if (!dst[63]) { return 4; }
 
-    let mut trues : i32 = 0;
+    var trues : i32 = 0;
     for (i of 0..64) {
         if (dst[i]) { trues = trues + 1; }
     }

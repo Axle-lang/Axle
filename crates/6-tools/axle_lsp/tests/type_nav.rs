@@ -29,7 +29,7 @@ fn col_of(src: &str, line: u32, needle: &str) -> u32 {
 fn type_definition_jumps_to_value_class() {
     let src = "\
 class Point { x : i32, fn get(self) : i32 { return self.x; } }
-fn main() : void { let mut p = new Point(); p.get(); }
+fn main() : void { var p = new Point(); p.get(); }
 ";
     let doc = doc_with(src);
     // Cursor on the receiver `p` of `p.get()` — its type is `Point`.

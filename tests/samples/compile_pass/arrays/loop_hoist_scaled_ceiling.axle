@@ -4,7 +4,7 @@
 // `n = 3` forms 1, 5, 9 on a length-12 array, while the over-stated `13` would
 // abort. a[1] + a[5] + a[9] = 10 + 50 + 90.
 fn gather(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[base + i * 4];
     }

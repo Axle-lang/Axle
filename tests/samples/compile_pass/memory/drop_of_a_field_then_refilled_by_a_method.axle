@@ -7,7 +7,7 @@ class Cell {
     pub fn reset(mut self) : void { self.buf = new i32[2]; }
 }
 fn go() : i32 {
-    let mut h = new Cell();
+    var h = new Cell();
     drop h.buf;
     h.reset();
     return h.buf[0];

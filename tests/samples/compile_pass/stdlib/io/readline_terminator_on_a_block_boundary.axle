@@ -15,7 +15,7 @@ use std::text::StringBuilder;
 /** `n` bytes of digits, for a line whose length decides where its terminator lands. */
 fn digits(n : i64) : string {
     let sb : StringBuilder = new StringBuilder();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         sb.appendChar((48 + i % 10) as i32);
         i = i + 1;

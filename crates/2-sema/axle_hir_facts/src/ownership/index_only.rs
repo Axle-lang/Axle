@@ -361,17 +361,17 @@ mod tests {
     const LOANS: &str = "fn peek(b : i64[]) : i64 { return b[0]; }
 fn keep(own b : i64[]) : i64 { return b[0]; }
 fn read(n : i64) : i64 {
-    let mut lent = new i64[n];
+    var lent = new i64[n];
     lent[0] = 1;
     return peek(lent);
 }
 fn give(n : i64) : i64 {
-    let mut given = new i64[n];
+    var given = new i64[n];
     given[0] = 1;
     return keep(given);
 }
 fn launch(n : i64) : i64 {
-    let mut launched = new i64[n];
+    var launched = new i64[n];
     launched[0] = 1;
     let f = spawn peek(launched);
     return 0;
@@ -453,13 +453,13 @@ fn main() : i32 { return 0; }
     /// The fixture the returning door is asked of: one buffer per way of
     /// handing it back.
     const RETURNS: &str = "fn filled(n : i64) : i64[] {
-    let mut out = new i64[n];
+    var out = new i64[n];
     out[0] = n;
     return out;
 }
 fn aliased(n : i64) : i64[] {
-    let mut first = new i64[n];
-    let mut second : i64[] = first;
+    var first = new i64[n];
+    var second : i64[] = first;
     second[0] = n;
     return first;
 }
@@ -506,17 +506,17 @@ struct Two {
     pub b : i64[];
 }
 fn carried(n : i64) : SB {
-    let mut xs = new i64[n];
+    var xs = new i64[n];
     for (i of 0..n) { xs[i] = i; }
     return SB { xs: xs, n: n };
 }
 fn twice(n : i64) : Two {
-    let mut xs = new i64[n];
+    var xs = new i64[n];
     xs[0] = n;
     return Two { a: xs, b: xs };
 }
 fn boundFirst(n : i64) : SB {
-    let mut xs = new i64[n];
+    var xs = new i64[n];
     xs[0] = n;
     let s : SB = SB { xs: xs, n: n };
     return s;

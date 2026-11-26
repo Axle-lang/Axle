@@ -9,7 +9,7 @@
 // Calling the kernel 200× would compound any leak; exit 0 proves the
 // buffer is reclaimed each call and the sum is correct.
 fn kernel() : i32 {
-    let mut a : i32[1000] = i32[1000];
+    var a : i32[1000] = i32[1000];
     for (idx of 0..1000) {
         a[idx] = idx;
     }
@@ -17,8 +17,8 @@ fn kernel() : i32 {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
-    let mut last : i32 = 0;
+    var i : i32 = 0;
+    var last : i32 = 0;
     while (i < 200) {
         last = kernel();
         i = i + 1;

@@ -2,8 +2,8 @@
 // fits in an i32; 13! overflows.)
 
 fn factorial(n : i32) : i32 {
-    let mut f : i32 = 1;
-    let mut i : i32 = 2;
+    var f : i32 = 1;
+    var i : i32 = 2;
     while (i <= n) {
         f = f * i;
         i = i + 1;

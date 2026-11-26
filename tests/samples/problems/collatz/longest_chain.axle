@@ -3,8 +3,8 @@
 // Collatz chain.
 
 fn collatz_length(start : i64) : i32 {
-    let mut n : i64 = start;
-    let mut length : i32 = 1;
+    var n : i64 = start;
+    var length : i32 = 1;
     while (n != 1) {
         if (n % 2 == 0) {
             n = n / 2;
@@ -17,8 +17,8 @@ fn collatz_length(start : i64) : i32 {
 }
 
 fn main() : void {
-    let mut best_length : i32 = 0;
-    let mut best_start : i32 = 0;
+    var best_length : i32 = 0;
+    var best_start : i32 = 0;
     for (start of 1..1000000) {
         let len : i32 = collatz_length(start);
         if (len > best_length) {

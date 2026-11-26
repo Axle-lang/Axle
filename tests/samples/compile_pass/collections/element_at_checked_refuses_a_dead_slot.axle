@@ -23,7 +23,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // The backing buffer has eight slots and two are live: index 2 is inside
     // the capacity and past the length, which is the read `elementAt` bounds
     // by capacity and `elementAtChecked` refuses.
-    let mut listRefused : bool = false;
+    var listRefused : bool = false;
     try {
         let ignored : i32 = xs.elementAtChecked(2);
         if (ignored == 0) { return 3; }
@@ -39,7 +39,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     set.remove(7);
     // The slot is a tombstone now, and the read refuses rather than returning
     // the element the removal released.
-    let mut setRefused : bool = false;
+    var setRefused : bool = false;
     try {
         let ignored : i32 = set.elementAtChecked(setSlot);
         if (ignored == 0) { return 6; }
@@ -53,7 +53,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let mapSlot : i64 = map.nextSlot(0);
     if (map.elementAtChecked(mapSlot) != 9) { return 8; }
     map.remove(9);
-    let mut mapRefused : bool = false;
+    var mapRefused : bool = false;
     try {
         let ignored : i32 = map.elementAtChecked(mapSlot);
         if (ignored == 0) { return 9; }

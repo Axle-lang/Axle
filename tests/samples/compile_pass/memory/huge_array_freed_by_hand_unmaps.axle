@@ -22,13 +22,13 @@
 //  2 — the small buffer, released the same way, did not
 
 fn main() : i32 {
-    let mut huge : i64[] = new i64[300000];
+    var huge : i64[] = new i64[300000];
     huge[0] = 7;
     huge[299999] = 11;
     if (huge[0] + huge[299999] != 18) { return 1; }
     drop huge;
 
-    let mut small : i64[] = new i64[4];
+    var small : i64[] = new i64[4];
     small[0] = 1;
     small[3] = 2;
     if (small[0] + small[3] != 3) { return 2; }

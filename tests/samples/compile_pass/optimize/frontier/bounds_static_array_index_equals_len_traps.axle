@@ -11,7 +11,7 @@
 // length sources (type extent vs `[capacity|length]` header), so a regression in
 // one leaves the other green.
 fn main() : i32 {
-    let mut a : i32[4] = i32[4];
+    var a : i32[4] = i32[4];
     let src : i32[] = [4];
     let i : i32 = src[0];
     a[0] = 10;

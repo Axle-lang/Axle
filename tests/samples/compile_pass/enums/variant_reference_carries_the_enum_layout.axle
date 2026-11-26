@@ -46,7 +46,7 @@ fn main() : i32 {
     if (e.seen != Kind::None) { return 2; }
 
     // An annotated `let`, then an assignment into that same slot.
-    let mut k : Kind = Kind::None;
+    var k : Kind = Kind::None;
     if (k != Kind::None) { return 3; }
     k = Kind::Resize;
     if (k != Kind::Resize) { return 4; }

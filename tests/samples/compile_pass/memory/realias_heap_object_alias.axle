@@ -14,7 +14,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut a = new Box(1);
+    var a = new Box(1);
     let b = a;
     let c = new Box(2);
     a = c;

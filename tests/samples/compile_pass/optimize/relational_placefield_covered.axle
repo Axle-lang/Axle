@@ -25,8 +25,8 @@ class Ring {
 // The access `arr.data[i]` is bounded by `i < arr.count`; the instantiated
 // invariant `arr.count <= arr.data.length` composes to `i < arr.data.length`.
 fn sumOf(arr : Ring) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < arr.count) {
         s = s + arr.data[i];
         i = i + 1;

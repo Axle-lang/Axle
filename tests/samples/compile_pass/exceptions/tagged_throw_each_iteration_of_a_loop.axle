@@ -11,9 +11,9 @@ fn even_only(n : i32) : i32 ! Odd {
 }
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
-    let mut caught : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var caught : i32 = 0;
+    var i : i32 = 0;
     while (i < 10) {
         try {
             sum = sum + even_only(i);

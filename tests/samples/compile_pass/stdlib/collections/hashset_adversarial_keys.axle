@@ -10,12 +10,12 @@ fn main() : i32 {
     let n : i64 = 512;
 
     let ss : HashSet<string> = new HashSet<string>();
-    let mut a : i64 = 0;
+    var a : i64 = 0;
     while (a < n) {
         ss.add("common_prefix_payload_" + a.toString());
         a = a + 1;
     }
-    let mut b : i64 = 0;
+    var b : i64 = 0;
     while (b < n) {
         if (!ss.contains("common_prefix_payload_" + b.toString())) {
             return 6;
@@ -25,12 +25,12 @@ fn main() : i32 {
     if (ss.size() != n) { return 7; }
 
     let s : HashSet<i64> = new HashSet<i64>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         s.add(i * 1024);
         i = i + 1;
     }
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < n) {
         if (!s.contains(j * 1024)) { return 1; }
         j = j + 1;
@@ -38,12 +38,12 @@ fn main() : i32 {
     if (s.size() != n) { return 2; }
     if (s.contains(7)) { return 3; }
 
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
         s.add(-(k + 1));
         k = k + 1;
     }
-    let mut q : i64 = 0;
+    var q : i64 = 0;
     while (q < n) {
         if (!s.contains(-(q + 1))) { return 4; }
         q = q + 1;

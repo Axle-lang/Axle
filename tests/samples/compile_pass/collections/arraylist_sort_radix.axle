@@ -18,7 +18,7 @@ fn okI64(l : ArrayList<i64>) : i64 {
 }
 
 fn main() : i32 {
-    let mut fails : i64 = 0;
+    var fails : i64 = 0;
 
     // empty
     let e : ArrayList<i64> = new ArrayList<i64>();

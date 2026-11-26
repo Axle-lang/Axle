@@ -17,8 +17,8 @@ fn scale(a : i32, b : i32) : i32 {
 fn main() : i32 {
     let w : i32 = 7;
     let h : i32 = 6;
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 10) {
         let area : i32 = scale(w, h);
         sum = sum + area + i;

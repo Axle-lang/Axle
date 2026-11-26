@@ -23,7 +23,7 @@ fn pick(o : Wrap) : Node {
 }
 
 fn reset(o : Wrap) : i32 {
-    let mut d = pick(o);
+    var d = pick(o);
     d.n = 0;               // E0283
     return 0;
 }

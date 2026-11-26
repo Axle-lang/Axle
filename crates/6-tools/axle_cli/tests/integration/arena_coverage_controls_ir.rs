@@ -17,7 +17,7 @@ fn test_arena_coverage_returned_buffer_stays_on_the_allocator() {
         program: "
 @inline(never)
 fn f(n : i64) : i64[] {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     return b;
 }",
@@ -38,7 +38,7 @@ fn give(own xs : i64[]) : i64 { return xs[0]; }",
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     return give(b);
 }",
@@ -56,8 +56,8 @@ fn test_arena_coverage_buffer_rebound_in_a_loop_stays_on_the_allocator() {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var b : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < 4) { b = new i64[n + i]; b[0] = i; i = i + 1; }
     return b[0];
 }",
@@ -80,7 +80,7 @@ class Wrap {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut ws : Wrap[] = new Wrap[n];
+    var ws : Wrap[] = new Wrap[n];
     ws[0] = new Wrap(7);
     return ws[0].v;
 }",
@@ -101,7 +101,7 @@ fn work(xs : i64[]) : i64 { return xs[0]; }",
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     let t = spawn work(b);
     return await t;
@@ -125,7 +125,7 @@ class Box {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     let b : Box = new Box(buf);
     return b.data.length;
 }",
@@ -146,7 +146,7 @@ fn same(xs : i64[]) : i64[] { return xs; }",
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     let c : i64[] = same(b);
     return c[0];
@@ -165,7 +165,7 @@ fn test_arena_coverage_array_of_strings_stays_on_the_allocator() {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : string[] = new string[n];
+    var b : string[] = new string[n];
     b[0] = \"x\";
     return b.length;
 }",

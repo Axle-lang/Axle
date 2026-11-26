@@ -10,7 +10,7 @@ class Point {
 }
 
 fn main() : i32 {
-    let mut p : Point = new Point();
+    var p : Point = new Point();
     p.x = 5;
     p.y = 7;
     return match p {

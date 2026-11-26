@@ -5,12 +5,12 @@
 // on the turns where the branch runs and on the turns where it does not.
 
 fn grow(total : i32) : i32 {
-    let mut buf : i8[] = new i8[256];
+    var buf : i8[] = new i8[256];
     buf[0] = 7;
-    let mut used : i32 = 1;
+    var used : i32 = 1;
     while (used < total) {
         if (used + 64 > buf.length) {
-            let mut bigger : i8[] = new i8[(used + 512) as i64];
+            var bigger : i8[] = new i8[(used + 512) as i64];
             for (i of 0..used) { bigger[i] = buf[i]; }
             buf = bigger;
         }
@@ -21,7 +21,7 @@ fn grow(total : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (k of 0..10) { bad = bad + grow(1024); }
     for (k of 0..10) { bad = bad + grow(100); }
     return bad;

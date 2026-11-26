@@ -1,13 +1,13 @@
 // EXPECTED_EXIT: 0
-// `let mut x` is the writable spelling: `let x` is immutable and refuses every
-// write (E0004), so a binding the body reassigns says `mut` at the declaration.
+// `var x` is the reassignable spelling: re-binding a `let` is refused (E0004),
+// so a binding the body gives a new value says `var` at the declaration.
 //
 // exit codes:
 //  101 — the reassignment did not take
-//  102 — a `let mut` binding declared without an initialiser kept a stale value
+//  102 — a `var` binding declared without an initialiser kept a stale value
 
 fn counter(limit : i32) : i32 {
-    let mut n : i32 = 0;
+    var n : i32 = 0;
     for (i of 0..limit) {
         n = n + 1;
     }
@@ -17,7 +17,7 @@ fn counter(limit : i32) : i32 {
 fn main() : i32 {
     if (counter(7) != 7) { return 101; }
 
-    let mut unset : i32;
+    var unset : i32;
     unset = 5;
     if (unset != 5) { return 102; }
     return 0;

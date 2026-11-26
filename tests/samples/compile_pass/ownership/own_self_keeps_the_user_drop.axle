@@ -23,7 +23,7 @@ class Counted {
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -50,16 +50,16 @@ fn consumeCounted(cell : i64) : i32 {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut init : ptr<i32> = cell as ptr<i32>;
+        var init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 
     let seen : i32 = consumeCounted(cell);
 
-    let mut torn_down : i32 = 0;
+    var torn_down : i32 = 0;
     unsafe {
         let read : ptr<i32> = cell as ptr<i32>;
         torn_down = *read;

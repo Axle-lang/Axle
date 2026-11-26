@@ -11,7 +11,7 @@
 use std::collections::HashSet;
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 100000) {
         let s : HashSet<string> = new HashSet<string>();
         s.add("member_" + i.toString());

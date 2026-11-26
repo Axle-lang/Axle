@@ -34,8 +34,8 @@ class Fixed : Source<i32> {
 }
 
 fn total(sources : Source<i32>[]) : i32 {
-    let mut sum : i32 = 0;
-    for (let mut i : i32 = 0; i < sources.length; i = i + 1) {
+    var sum : i32 = 0;
+    for (var i : i32 = 0; i < sources.length; i = i + 1) {
         sum = sum + sources[i].pull();
     }
     return sum;

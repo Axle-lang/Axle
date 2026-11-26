@@ -22,7 +22,7 @@ fn make(n : i32) : Buf {
 
 fn main() : i32 {
     let p = Pool { bufs: [make(1), make(2)], n: 2 };
-    let mut q = copy p;
+    var q = copy p;
     q.bufs[0].data[0] = 99;
     if (p.bufs[0].data[0] != 1) { return 1; }
     if (q.bufs[1].data[1] != 2) { return 2; }

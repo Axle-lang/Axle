@@ -24,6 +24,7 @@ pub const KEYWORDS: &[&str] = &[
     "fn",
     "const",
     "let",
+    "var",
     "class",
     "struct",
     "trait",

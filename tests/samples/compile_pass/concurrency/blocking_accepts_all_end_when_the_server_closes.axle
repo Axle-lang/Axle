@@ -18,7 +18,7 @@ use std::net::ServerSocket;
 use std::net::Socket;
 
 fn waiter(srv : ServerSocket, got : AtomicI32) : i32 {
-    let mut mine : i32 = 0;
+    var mine : i32 = 0;
     while (true) {
         try {
             let c : Socket = srv.accept();
@@ -45,7 +45,7 @@ fn main() : i32 ! IOException {
     let client : Socket = new Socket("127.0.0.1", port);
     client.connect();
     client.close();
-    let mut waited : i32 = 0;
+    var waited : i32 = 0;
     while (got.get() < 1 && waited < 5000) {
         sleep(1);
         waited = waited + 1;
@@ -57,7 +57,7 @@ fn main() : i32 ! IOException {
     sleep(200);
     srv.close();
 
-    let mut accepted : i32 = 0;
+    var accepted : i32 = 0;
     try {
         accepted = accepted + first.timeout(3000);
         accepted = accepted + second.timeout(3000);

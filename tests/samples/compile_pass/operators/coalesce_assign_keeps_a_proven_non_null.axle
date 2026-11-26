@@ -12,7 +12,7 @@ class C {
 }
 
 fn main() : i32 {
-    let mut slot : C | null = new C(1);
+    var slot : C | null = new C(1);
     if (slot == null) { return 0; }
     slot ??= new C(3);
     return slot.v;

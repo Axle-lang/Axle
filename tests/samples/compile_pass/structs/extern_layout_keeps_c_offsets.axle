@@ -66,10 +66,10 @@ fn main() : i32 {
     let n : External = new External(7 as i8, 9, 5 as i8);
 
     // Read the three fields at the offsets a C compiler would give them.
-    let mut at0 : i64 = 0;
-    let mut at8 : i64 = 0;
-    let mut at16 : i64 = 0;
-    let mut base : i64 = 0;
+    var at0 : i64 = 0;
+    var at8 : i64 = 0;
+    var at16 : i64 = 0;
+    var base : i64 = 0;
     unsafe {
         base = n as i64;
         let p0 : ptr<i8> = base as ptr<i8>;
@@ -90,7 +90,7 @@ fn main() : i32 {
     if (n.b != 5 as i8) { return 6; }
 
     // The control: packed, and still correct through every access.
-    let mut p : Packed = new Packed(11 as i8, 12, 13 as i8);
+    var p : Packed = new Packed(11 as i8, 12, 13 as i8);
     if (p.a != 11 as i8) { return 7; }
     if (p.w != 12) { return 8; }
     if (p.b != 13 as i8) { return 9; }

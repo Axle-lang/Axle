@@ -40,7 +40,7 @@ fn main() : i32 {
 
         // Cancellation: the body never reaches its release, so the frame
         // teardown is the only thing that can free `p`.
-        let mut cancelled : i32 = 0;
+        var cancelled : i32 = 0;
         for (i of 0..64) {
             try {
                 let slow : Future<i64> = holds(i as i64, 10000);
