@@ -39,6 +39,7 @@ pub(crate) fn check(
     span: Span,
 ) -> HirExpr {
     super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
+    super::adopt_float_literal_width(&mut lhs, &mut rhs);
     // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`,
     // `f() + 1` where `f` returns `void`). String+anything goes through
     // StringConcat, not ArithBinary, so a non-numeric landing here is a

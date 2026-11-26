@@ -56,6 +56,26 @@ fn adopt_against_unsigned(lit: &mut HirExpr, other: &HirType) {
 }
 
 /// Report a signed/unsigned mix on a binary operator, naming the signed side
+/// Give a float constant written against an `f32` operand the operand's width.
+///
+/// A float literal has no width of its own, and an `f32` beside it is the
+/// context that says which: `a * 0.5` on an `f32` is `f32` arithmetic. Without
+/// this the literal is an `f64`, the join widens the whole operation to `f64`,
+/// and every `f32` line needs `0.5 as f32` to stay `f32`.
+///
+/// Unlike the integer rule above, there is no promotion to re-answer: an
+/// `f32` meeting an `f64` literal only ever widened to `f64`, which an `f32`
+/// slot then refused. Only a constant adopts (`HirExpr::adopt_float_width`); a
+/// typed `f64` value beside an `f32` stays the mismatch it is.
+pub(crate) fn adopt_float_literal_width(lhs: &mut HirExpr, rhs: &mut HirExpr) {
+    if lhs.ty.peel_nullable() == &HirType::F32 {
+        rhs.adopt_float_width(&HirType::F32);
+    }
+    if rhs.ty.peel_nullable() == &HirType::F32 {
+        lhs.adopt_float_width(&HirType::F32);
+    }
+}
+
 /// first whichever order the user wrote the operands in.
 ///
 /// Shared by the three operators that join their operands (`arith`, `bit`,

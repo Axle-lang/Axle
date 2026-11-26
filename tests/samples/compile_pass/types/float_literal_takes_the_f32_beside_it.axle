@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A float literal has no width of its own: beside an `f32` operand, or flowing
+// into an `f32` slot, it is an `f32`, so `f32` code writes `a * 0.5` and never
+// `a * (0.5 as f32)`. A typed `f64` value beside an `f32` is still a mismatch.
+//
+// exit codes:
+//   1 — a literal operand widened the product to f64
+//   2 — a literal on the left of the operator did not follow its partner
+//   3 — a compound assignment of a literal lost the f32 width
+//   4 — a constant expression into an f32 slot was not f32
+//   5 — a negated literal operand did not follow its partner
+//   6 — a ternary of literals into an f32 slot was not f32
+//   7 — a literal divided by an f32 was not f32
+
+fn half(x : f32) : f32 {
+    return x * 0.5;
+}
+
+fn main() : i32 {
+    let a : f32 = 2.0;
+
+    let b = a * 0.5;
+    let check_b : f32 = b;
+    if (check_b != 1.0) { return 1; }
+
+    let c = 0.25 + a;
+    if (c != 2.25) { return 2; }
+
+    var d : f32 = 1.0;
+    d = d + 1.0;
+    d += 0.5;
+    if (d != 2.5) { return 3; }
+
+    let e : f32 = 1.0 / 4.0;
+    if (e != 0.25) { return 4; }
+
+    let f = a * -0.5;
+    if (f != -1.0) { return 5; }
+
+    let g : f32 = a < 1.0 ? 0.0 : 1.0;
+    if (g != 1.0) { return 6; }
+
+    let z : f32 = 4.0;
+    let h = 1.0 / z;
+    if (h != 0.25 || half(h) != 0.125) { return 7; }
+    return 0;
+}

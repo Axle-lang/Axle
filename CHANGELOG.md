@@ -13,6 +13,13 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **A float literal takes the width of the `f32` beside it.** With `a : f32`, `a * 0.5`, `0.25 + a`,
+  `1.0 / a`, `a * -0.5` and `let b : f32 = 1.0 / 3.0;` are `f32` arithmetic: the `as f32` these
+  lines needed is no longer required (it is still accepted). A literal with nothing beside it stays an
+  `f64`, and a typed `f64` value beside an `f32` stays a type error.
+
 ### Breaking
 
 - **`var` replaces `let mut`.** A binding the body reassigns is declared `var n = 0;`, and

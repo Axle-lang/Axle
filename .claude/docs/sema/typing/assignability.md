@@ -156,6 +156,7 @@ A value written into a declared slot is lowered in the shape the slot asks for
 | Literal into `T | null` | Typed against the payload `T`, then wrapped | The literal keeps its default width and a slot that accepts it refuses it |
 | Negated literal (`let x : i8 = -85`) | The sign is folded in (`unary::negated_literal`) | The slot's type reaches `85`, not `-85`, and the literal takes its own width |
 | Constant integer expression (`1 + 1`, `~0`) | Typed like one literal, by reaching every literal in it (`const_int`) | A typed value inside it keeps the promotion rule instead |
+| Float constant (`0.5`, `-0.5`, `1.0 / 3.0`) into an `f32` slot, or beside an `f32` operand (`a * 0.5`) | Retyped to `f32`, every node of it (`HirExpr::adopt_float_width`, called by `binary::adopt_float_literal_width` and `into_slot`) | The constant is an `f64`, the operation widens to `f64`, and the `f32` slot refuses it: every line needs `as f32` |
 | Fill of `T[N](v)` | Typed by the element the slot holds | `-5` stays an `i32` in an `i64[N]` and the buffer gets the wrong stride |
 | Array literal into a dynamic `T[]` | Carries the capacity-and-length header | The slot's free and bounds check read a header that is not there |
 | Array literal into `dyn Trait[]` | The element type is threaded in | The literal infers its first element's type and refuses the mix |

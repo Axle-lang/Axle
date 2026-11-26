@@ -269,6 +269,15 @@ fn lower_by_shape(
             }
             expr::convert_expression(ctx, e)
         }
+        // `let g : f32 = c ? 0.0 : 1.0;` — a choice between float constants is
+        // typed by the slot as one constant is.
+        AstExprKind::Ternary { .. } => {
+            let mut value = expr::convert_expression(ctx, e);
+            if let Some(declared) = declared_ty {
+                value.adopt_float_width(declared);
+            }
+            value
+        }
         _ => expr::convert_expression(ctx, e),
     }
 }
@@ -316,8 +325,8 @@ pub(crate) fn lower_scalar_constant(
     }
 }
 
-/// A constant integer expression typed by the slot, or the value's own
-/// lowering when it is not one.
+/// A constant integer or float expression typed by the slot, or the value's
+/// own lowering when it is not one.
 fn const_int_or_value(
     ctx: &mut LowerCtx,
     e: &AstExpression,
@@ -328,7 +337,13 @@ fn const_int_or_value(
             return typed;
         }
     }
-    expr::convert_expression(ctx, e)
+    let mut value = expr::convert_expression(ctx, e);
+    // A float constant expression (`1.0 / 3.0`) is typed by the slot as a
+    // single float literal is: an `f32` slot makes it `f32` arithmetic.
+    if let Some(declared) = declared_ty {
+        value.adopt_float_width(declared);
+    }
+    value
 }
 
 /// Whether the slot is a **dynamic** `T[]` — the one whose free and bounds

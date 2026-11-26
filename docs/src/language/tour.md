@@ -216,7 +216,10 @@ or `0 - x` for a subtraction from zero.
 
 There is no literal suffix. A literal takes the type of whatever it flows into,
 so `big != 4000000000` compares two `u32`s and `let x : u8 = 300;` is rejected
-for being outside `[0, 255]`.
+for being outside `[0, 255]`. A float literal does the same beside an `f32`:
+with `a : f32`, `a * 0.5`, `1.0 / a` and `let b : f32 = 1.0 / 3.0;` are `f32`
+arithmetic, with no `as f32` to write. A literal with nothing beside it is an
+`f64`, and a typed `f64` value beside an `f32` is still a mismatch.
 
 Integer literals accept hexadecimal, binary and octal forms, with `_` as a
 separator: `0xFF`, `0b1010_0011`, `0o17`, `1_000_000`.

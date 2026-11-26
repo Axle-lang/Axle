@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// Only a literal takes the width of the `f32` beside it. A typed `f64` value
+// keeps its own, so `a * x` is `f64` arithmetic and an `f32` slot refuses it.
+
+fn main() : i32 {
+    let a : f32 = 2.0;
+    let x : f64 = 0.5;
+    let b : f32 = a * x;
+    return b as i32;
+}
