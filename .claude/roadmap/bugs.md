@@ -16,6 +16,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§836` | Une `async fn` annulée fuit une valeur que libère un drapeau de libération | 🟢 | sema · async_lowering ; codegen + runtime · descripteur de frame |
+| `§862` | Un champ tableau dont la valeur entre une fois dans un littéral de struct ne libère plus jamais ce qu'un stockage déplace | 🟡 | sema · drop_insertion (plan de champ) |
 | `§841` | Une valeur rangée après coup dans un champ qu'un littéral de struct porte reste parfois sans libération | 🟢 | sema · drop_insertion |
 | `§842` | La charge d'un champ enum d'un struct n'est jamais libérée | 🟢 | sema · drop_insertion (plan de champ) × synth_dtor |
 | `§843` | L'environnement d'une fermeture passée directement en argument n'est jamais libéré en `-O 0` | 🟢 | sema · escape × drop_insertion (fermetures) |
@@ -1400,6 +1401,76 @@ première vaut.
 un cas `assert_drop_count` dans `axle_cli/tests/integration/drop_releases.rs`.
 
 **Sévérité** : 🟢 (fuite, jamais une double libération).
+
+### §862 — Un champ tableau dont la valeur entre une fois dans un littéral de struct ne libère plus jamais ce qu'un stockage déplace 🟡
+
+```axle
+pub struct Planes {
+    data : f32[];
+}
+pub class Frame {
+    kept : f32[];
+    lent : f32[];
+    constructor() {
+        self.kept = new f32[1];
+        self.lent = new f32[1];
+    }
+    pub fn growKept(mut self, n : i64) : void { self.kept = new f32[n]; }
+    pub fn growLent(mut self, n : i64) : void { self.lent = new f32[n]; }
+    pub fn planes(self) : Planes { return Planes { data: self.lent }; }
+}
+fn main() : i32 {
+    let frame : Frame = new Frame();
+    for (k of 0..30) {
+        frame.growLent(10000000 + (k as i64));    // growKept : chaque ancien tableau est libéré
+    }
+    let p : Planes = frame.planes();
+    return (p.data.length as i32) - 10000029;
+}
+```
+
+**Repro** : `ludax/tools/axle_repro/shared_field_leak` (le même programme, chaque élément écrit pour que les
+pages soient engagées). `axle build -O 3`, puis le binaire sans argument : pic à 1 109 Mo (les 30 tableaux de
+40 Mo de `lent` restent tous) ; avec un argument (`kept`, même déclaration, mêmes stockages) : 77 Mo.
+`AXLE_OWNERSHIP_AUDIT=1 axle build` liste chaque stockage de `lent` en
+`Leaked { reason: DisplacedValueShared }`. Constaté avec `axle 0.23.0`.
+
+**Ce qu'on voit dans un vrai programme** : `ludax/examples/rendering/dusk`. Son régulateur de résolution
+agrandit l'image calculée par paliers (`LumenFrame.fit`, `LumenPost.fit`, `LuxUpscale.fit` remplacent leurs
+tampons en grandissant) ; les tampons sont aussi rangés dans des littéraux (`FilterPlane { pos: self.pos, … }`)
+ou rendus par un accesseur gardé (`return self.hdr`). Chaque palier fuit tout ce qu'il remplace : +150 Mo à
+chaque coin du monde où la charge baisse, 900 Mo atteints en jouant. Dans l'IR de `LumenFrame.fit`, seul
+`drawn` (jamais sorti de l'objet) a son `__axle_runtime_huge_free` ; `hdr`, `cur`, `alb`, `pos`, `sid` et les
+deux `FrameSet` sont stockés sans rien libérer.
+
+**Cause** : le plan de champ (`drop_insertion/fields/field_plan.rs`, condition 3) écarte pour **tout le
+programme** un champ dont la valeur est « aliasée dehors » quelque part : dans un littéral
+(`fields/disqualifier.rs`, `disqualify_carried_fields`, `disqualify_escaping`), par un `return` d'accesseur
+dont le résultat est gardé (`accessor_views.rs`), dans une liaison ou un argument déplacé. Un champ écarté
+voit chaque stockage classé `DisplacedValueShared`, une fuite déclarée : c'est voulu (libérer une valeur
+qu'un autre nom lit encore serait un use-after-free), mais rien ne le dit à l'auteur, et le coût n'est pas
+borné. Le littéral est la raison de fond : un struct se copie, chaque copie tient le tableau, et le plan ne
+suit pas où vont les copies ; une lecture qui ne vit que le temps d'une boucle (le littéral que l'appelant
+consomme avant le prochain stockage) suffit donc à tout écarter.
+
+**Piste** : (a) un diagnostic, au moins un avertissement sur le stockage, quand un champ d'un type tableau,
+objet ou `string` est classé `DisplacedValueShared`, qui nomme la sortie qui l'a écarté (le littéral, la
+ligne de l'accesseur) : l'auteur saurait quoi réécrire ; (b) restreindre la condition 3 aux sorties qui
+peuvent survivre à un stockage, comme `AccessorViews` le fait déjà pour un accesseur dont le résultat ne vit
+que dans une expression ou un local qu'aucun écrivain du champ ne peut dépasser : un littéral rendu par une
+méthode `self` en lecture seule, que l'appelant ne garde pas au-delà d'un stockage, ne devrait pas écarter
+le champ.
+
+**Contournement côté programme** : tenir les tampons dans une classe propriétaire dédiée et remplacer
+l'objet entier (`self.bufs = new Bufs(n)`, les littéraux lisant `self.bufs.data`) : le champ `bufs` ne sort
+jamais, l'ancien objet est rendu et son destructeur libère ses tableaux (mesuré : 154 Mo au pic pour deux
+tableaux de 40 Mo vivants, un thread tenant l'objet par un trait). Ou n'allouer qu'une fois, à la taille
+maximale.
+
+**Garde** : la forme ci-dessus en échantillon `compile_pass/memory/`, tenue par `alloc_balanced` une fois la
+piste (b) codée ; pour (a), un test de diagnostic sur la même forme.
+
+**Sévérité** : 🟡 (fuite non bornée dans un programme réel, jamais une double libération).
 
 ### §842 — La charge d'un champ enum d'un struct n'est jamais libérée 🟢
 

@@ -63,6 +63,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 |---|---|---|
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : un résultat écarté fuit | [`bugs.md`](bugs.md) |
 | `§836` | Une `async fn` annulée fuit une valeur que libère un drapeau de libération | [`bugs.md`](bugs.md) |
+| `§862` | Un champ tableau dont la valeur entre une fois dans un littéral de struct ne libère plus jamais ce qu'un stockage déplace | [`bugs.md`](bugs.md) |
 | `§841` | Une valeur rangée après coup dans un champ qu'un littéral de struct porte reste parfois sans libération | [`bugs.md`](bugs.md) |
 | `§842` | La charge d'un champ enum d'un struct n'est jamais libérée | [`bugs.md`](bugs.md) |
 | `§843` | L'environnement d'une fermeture passée directement en argument n'est jamais libéré en `-O 0` | [`bugs.md`](bugs.md) |

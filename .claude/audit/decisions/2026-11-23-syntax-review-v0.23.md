@@ -9,8 +9,28 @@
 ## Vérification contre le code (2026-11-23)
 
 La revue part de la doc publique seule. Chaque affirmation a été vérifiée dans le
-parser, sema, la stdlib et les samples. **Statut de chaque décision D1–D14 : ouverte,
-rien n'est tranché.**
+parser, sema, la stdlib et les samples. **Statut : D1 tranché (ci-dessous), D2–D14
+ouvertes.**
+
+### D1 — tranché le 2026-11-23
+
+Deux axes, deux mots. `let` / `var` ne disent que l'**assignabilité** du nom
+(l'équivalent de `const` / `let` en TypeScript) ; `mut` ne dit que la
+**mutabilité à travers un appel**, sur un paramètre ou un receiver.
+
+| Règle | Avant | Après |
+|---|---|---|
+| binding réassignable | `let mut x` | `var x` ; `let mut` = erreur de parse qui nomme `var` |
+| écrire le contenu d'un `let` (champ, élément, `*p`, `mut self`, passage à un `mut`) | E0004 pour l'affectation, accepté pour l'appel | accepté partout |
+| réassigner un `let` | E0004 | E0004 |
+| réassigner un paramètre (tout préfixe) | accepté | E0004 ; copie dans un local de nom propre, `var left = n;` |
+| un local qui reprend le nom d'un paramètre (`var n = n;`) | accepté | E0003 |
+| `mut` sur un nombre, `bool`, `char`, `string` | accepté, sans effet | E0797 |
+
+Écartés en chemin : figer le contenu sous `let` (option A/C de 3.1 : un alias
+`var` l'écrivait déjà, et chaque collection remplie aurait demandé `var`) ;
+`var` sur un paramètre (Swift l'a retiré, SE-0003) ; `let`/`const` (déjà refusé
+dans `surface-refusals-2026-11.md`, et `const` est la constante de compilation).
 
 | Point | Verdict | Preuve |
 |---|---|---|
@@ -31,6 +51,47 @@ rien n'est tranché.**
 | 3.11 E0709 (champ par trait), E0605 | **confirmé** | `hir_checks/traits/trait_field_gate.rs` (aucun sample E0709) ; `compile_fail/oop/trait_no_implementor_value_type.axle` |
 | 3.12 capture de string (E0731), de `self` (E0700) | **confirmé** | `hir_builder/expr/ctrl/lambda_capture.rs` ; `compile_fail/functions/closure_capture_{owned,self}.axle` |
 | 3.15 séparateur `;`/`,`/rien, pas de `break` labellisé, E0705, or-pattern sans binding (E0001), E0745, E0792/E0793 | **confirmé** | `declarations/structs/mod.rs` (`parse_field_separator`) ; `statements/mod.rs` ; samples correspondants |
+
+### D1-bis — valeurs et poignées, tranché le 2026-11-24
+
+D1 laissait écrire le contenu d'un `let` partout. Sur un struct, c'était une écriture
+perdue en silence : `let p = pts[0]; p.x = 9;` modifie une copie. D1-bis distingue
+la valeur de la poignée, comme Swift, et demande `copy` là où la copie piège.
+
+**Règle 1 — `let` fige ce que le nom désigne.**
+
+| Le `let` nomme… | `x.f = …`, `x.m()` avec `mut self`, `reset(mut x)` | `x = …` |
+|---|---|---|
+| une valeur (struct, tuple, `T[N]`) | ✗, hint `var` | ✗ |
+| une poignée (objet, `T[]`, `Shared<T>`) | ✓, le contenu reste modifiable | ✗ |
+| une valeur qui contient une poignée | les champs ✗ ; ce que la poignée désigne ✓ (`f.pixels[i] = …`, `fill(self)`) | ✗ |
+
+Une variable de `for … of` est un `let` : écrire un champ de l'élément struct est refusé.
+Le receveur n'est jamais marqué : `q.moveBy(1, 1)`, pas `mut q.moveBy(…)`.
+
+**Règle 2 — modifier une copie prise ailleurs demande `copy`.**
+
+Un `var` initialisé depuis un emplacement (`a[i]`, `h.pos`, un paramètre) puis modifié en
+partie (un champ, un `mut self`, un passage à `mut`) est refusé sans `copy`. Le hint propose
+les deux écritures : `var it = copy a[i];` pour une copie, `a[i].f = …` pour l'élément.
+Remplacer toute la valeur (`albedo = albedo.times(…)`) ne demande rien, comme pour un nombre.
+
+**Règle 3 — un paramètre `mut` de type valeur est la valeur de l'appelant.** `p.x = …` et
+`p = Point { … }` l'écrivent tous deux (la 0.20). Un paramètre ne se rebranche jamais : `p = …`
+reste E0004 sur tout autre paramètre.
+
+Les mots sont ceux du miroir d'appel : rien (lire), `copy` (doubler), `mut` (écrire l'original,
+paramètres et sites d'appel seulement), `own` (prendre). Il n'y a **pas** de liaison locale
+`let r = mut a[i]` : elle se lisait comme un `let` qu'on écrit, et demandait des règles d'emprunt
+locales ; `a[i].f = …` ou une méthode `mut self` font le même travail.
+
+`let p = h.pos;` reste une lecture : la décision « aucune copie implicite d'agrégat » de
+`memory/ownership/aggregates.md` est réduite au cas où la copie est modifiée (règle 2).
+
+Effet sur smalt : `let mut` → `var` (516 lignes) ; quatre fonctions de `gpu/scene.axle` qui
+copient un élément, le modifient et le réécrivent passent à `self.items[i].f = …` ou à `copy`.
+
+Ordre de construction : le miroir d'appel, la règle 3, la règle 1, la règle 2.
 
 **Conflit avec une décision existante** : D1 (`var`) n'est pas le « `let` mutable par
 défaut » refusé dans [`surface-refusals-2026-11.md`](surface-refusals-2026-11.md) —
