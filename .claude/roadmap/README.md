@@ -492,7 +492,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§853` | Un paramètre de type `void` est accepté | [`bugs.md`](bugs.md) |
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | [`bugs.md`](bugs.md) |
 | `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | [`bugs.md`](bugs.md) |
-| `§858` | Une copie `var` d'un paramètre `own`, réassignée, ne libère pas les valeurs qu'elle remplace | [`bugs.md`](bugs.md) |
 | `§859` | Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration | [`features.md`](features.md) |
 | `§860` | Un diagnostic ne dit pas de quel crate vient un trait homonyme | [`bugs.md`](bugs.md) |
 | `§861` | Deux modules d'un même crate ne peuvent pas déclarer le même nom de type | [`features.md`](features.md) |

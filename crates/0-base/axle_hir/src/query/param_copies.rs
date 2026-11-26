@@ -8,12 +8,19 @@
 //! ledger reads this list to treat the author's copy the same way.
 //!
 //! Entry: any block. Exit: one [`ParamCopy`] per `var` declaration, at any
-//! depth, whose initialiser is a bare read of a parameter, in walk order.
+//! depth, whose initialiser is a bare read of a parameter, in walk order; and,
+//! per parameter, how many places read it, so a copy that is the parameter's
+//! only reader can stand for it.
+
+use std::collections::HashMap;
 
 use axle_common::Mutability;
 
-use crate::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use crate::{HirBlock, HirExprKind, HirStmt, HirStmtKind, LocalId, ParamId};
+use crate::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use crate::{
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId,
+    ParamId,
+};
 
 /// One `var <local> = <param>;` declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +40,62 @@ impl HirBlock {
         collector.copies
     }
 
+    /// How many places in this block read `param`: a bare read, or a capture by
+    /// a closure or a `spawn`. A copy that is the only one stands for the
+    /// parameter, since nothing else sees its value.
+    pub fn param_reads(&self, param: ParamId) -> usize {
+        let mut counter = ReadCounter { param, reads: 0 };
+        walk_hir_block(&mut counter, self);
+        counter.reads
+    }
+}
+
+impl HirFunction {
+    /// The parameters a `var` copy can stand for, each with its copy: copied
+    /// at the top of a body whose frame holds the parameters (not `async`),
+    /// the copy overwritten, and the copy the parameter's only reader, so no
+    /// other name ever sees the value the caller passed. The receiver is never
+    /// one.
+    pub fn copies_standing_for_their_parameter(&self) -> HashMap<ParamId, LocalId> {
+        if self.is_async {
+            return HashMap::new();
+        }
+        let overwritten = self.body.binding_writes().locals;
+        let declared_at_the_top = |local: LocalId| {
+            self.body.stmts.iter().any(|stmt| {
+                matches!(&stmt.kind, HirStmtKind::VariableDecl(decl) if decl.local == local)
+            })
+        };
+        self.body
+            .param_copies()
+            .into_iter()
+            .filter(|copy| overwritten.contains(&copy.local))
+            .filter(|copy| declared_at_the_top(copy.local))
+            .filter(|copy| self.body.param_reads(copy.param) == 1)
+            .filter(|copy| self.receiver_param() != Some(copy.param))
+            .map(|copy| (copy.param, copy.local))
+            .collect()
+    }
+}
+
+struct ReadCounter {
+    param: ParamId,
+    reads: usize,
+}
+
+impl HirVisit for ReadCounter {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if matches!(expr.kind, HirExprKind::Param(read) if read == self.param) {
+            self.reads += 1;
+        }
+        walk_hir_expr(self, expr);
+    }
+
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        if matches!(source, CaptureSource::Param(read) if *read == self.param) {
+            self.reads += 1;
+        }
+    }
 }
 
 struct Collector {
@@ -117,6 +180,19 @@ mod tests {
             HirExprKind::Param(ParamId::new(PARAM)),
         ));
         assert!(block.param_copies().is_empty());
+    }
+
+    #[test]
+    fn test_param_reads_counts_each_read_of_the_parameter() {
+        let block = HirBlock {
+            stmts: vec![
+                decl(Mutability::Mutable, HirExprKind::Param(ParamId::new(PARAM))),
+                decl(Mutability::Immutable, HirExprKind::Param(ParamId::new(PARAM))),
+                decl(Mutability::Immutable, HirExprKind::Param(ParamId::new(COPY))),
+            ],
+            ..HirBlock::default()
+        };
+        assert_eq!(block.param_reads(ParamId::new(PARAM)), 2);
     }
 
     #[test]

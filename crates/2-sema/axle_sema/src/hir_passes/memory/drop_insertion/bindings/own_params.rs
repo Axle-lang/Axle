@@ -251,7 +251,16 @@ impl Walker<'_> {
     /// release (`let b = xs;`) is written by the pass instead, and every exit
     /// path — returns, fall-through, the unwind edge — carries it without
     /// learning a second kind of name.
-    fn file_owned_params(&mut self, params: &[OwnedParam]) -> EntryBindings {
+    ///
+    /// A parameter the author copied into a `var` the body overwrites, and reads
+    /// nowhere else, is named by that copy instead (`adoptable`): the copy is the
+    /// entry binding written by hand, so it takes the claim, and every value it
+    /// is given later is an ordinary local's to release.
+    fn file_owned_params(
+        &mut self,
+        params: &[OwnedParam],
+        adoptable: &HashMap<ParamId, LocalId>,
+    ) -> EntryBindings {
         let mut entry = EntryBindings {
             stmts: Vec::new(),
             retargeted: Vec::new(),
@@ -268,6 +277,10 @@ impl Walker<'_> {
                     .releases
                     .withhold(Backed::Param(p.id), Withheld::MovedOut);
                 self.honour(displaced);
+                continue;
+            }
+            if let Some(copy) = adoptable.get(&p.id).copied() {
+                self.adopt_owned_copy(p, copy, &mut entry);
                 continue;
             }
             let span = self.fn_span;
@@ -325,6 +338,22 @@ impl Walker<'_> {
         entry
     }
 
+    /// Make the author's `var` copy of `p` its entry binding: the copy's
+    /// declaration reads the parameter, so it joins the backing the transfer
+    /// originated and files the claim, as the minted binding's would.
+    fn adopt_owned_copy(&mut self, p: &OwnedParam, copy: LocalId, entry: &mut EntryBindings) {
+        self.adopted_params.insert(copy);
+        if self.sole_object_params.contains(&p.id) {
+            self.sole_object_owners.insert(copy);
+        }
+        self.originate_transferred_param(p.id);
+        entry.adopted.push(RetargetedParam {
+            param: p.id,
+            binding: copy,
+            ty: p.ty.clone(),
+        });
+    }
+
     /// Give `f`'s body its entry: every `own` parameter's verdict filed, the
     /// bindings the claimed ones need spliced in at the top, and the written
     /// ones retargeted onto theirs.
@@ -349,7 +378,8 @@ impl Walker<'_> {
         .into_iter()
         .filter(|p| !bound.contains(&p.id))
         .collect();
-        let mut entry = self.file_owned_params(&owned_params);
+        let adoptable = f.copies_standing_for_their_parameter();
+        let mut entry = self.file_owned_params(&owned_params, &adoptable);
         self.bind_caller_owned_params(f, &mut entry);
         let through_binding: HashMap<ParamId, LocalId> = entry
             .retargeted

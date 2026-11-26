@@ -145,6 +145,21 @@ accumulator uses.
 - A right-hand side that may be either (a conditional) is left alone and leaks rather
   than double-frees.
 
+### A `var` copy of a parameter
+
+A parameter is never re-bound in source, so a body that evolves one copies it first:
+`var cur = xs;`. The copy is the entry binding the pass would otherwise mint, written by
+hand, and it is adopted as one rather than given a second name for the same value.
+
+| Parameter | Copy adopted when | What the copy owns |
+|---|---|---|
+| `own` | declared at the top of the body, overwritten, the parameter's only reader, the body not `async` (`HirFunction::copies_standing_for_their_parameter`) | the transferred value from its declaration on (the claim the minted binding would file), and each later value through `local_reclaim` (`bindings/own_params`) |
+| borrowed | overwritten, the parameter never handed on (`HirBlock::param_copies`) | nothing until a qualifying store, then that value ([5. Caller owned](#5-caller-owned), `bindings/caller_owned_params`) |
+
+An `own` parameter whose copy does not qualify keeps a minted entry binding, and its copy
+aliases that binding's backing: the values later stored into the copy leak rather than
+free the transferred one twice.
+
 ### A store that re-arms a release
 
 Five stores file a release that the block declaring the stored name owes at its exit,
