@@ -29,6 +29,8 @@
 | `§5.12` | Overload resolution — no ambiguity detection | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§859` | Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§866` | D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` | 🟠 | Surface du langage — types, syntaxe, ergonomie |
+| `§867` | Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§73` | Aucune assertion à la compilation | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§21.8` | `T \| null` sur un type valeur **possédant une ressource** | 🟢 | Surface du langage — types, syntaxe, ergonomie |
@@ -143,6 +145,59 @@ l'appel nu `5.v()`.
 **Sévérité** : 🟡.
 **Dépendances** : le passage des blocs `impl` hors du trait (`impl Trait for Type`) rencontre la même
 règle ; §860 pour le nom qualifié dans le message.
+
+### §867 — Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément 🟡
+
+```axle
+fn grow(mut self) : void {
+    let bigger : T[] = new T[(self.room * 2) as i64];
+    for (i of 0..self.used) { bigger[i as i64] = self.items[i as i64]; }
+    self.items = bigger;
+}
+```
+
+**Aujourd'hui** : rien ne copie une plage d'un `T[]` dans un autre, ni ne l'agrandit. La stdlib n'a que
+`bytesCopy` (octets) et `libc_memcpy` sur un `ptr`. ludax compte une vingtaine de boucles de croissance
+dans son moteur et 145 dans ses programmes, plus une croissance refaite par propriétaire
+(`image_assets.axle`, `scene_assets.axle`, `vfs.axle`, `voxel/world/store.axle`, `region.axle`,
+`stardrift/sim/pool.axle`…) ; `vec.axle:183-186` note qu'aucun `memcpy` n'est possible pour un `T[]`
+générique.
+
+**Cible** : une copie de plage et une croissance sur `T[]`, conscientes de la propriété des éléments
+(un `memcpy` pour des données simples, un transfert pour des chaînes, des objets ou des `Shared<T>`,
+sans double libération ni fuite), décidées en sema par le type d'élément comme `drop_insertion`
+décide déjà la libération d'un tableau. La forme exacte (méthode sur `T[]`, fonction de la stdlib) est
+à proposer : c'est une surface nouvelle.
+**Où** : `crates/5-stdlib/axle_stdlib/axle/core/`, `hir_passes/memory/drop_insertion/elements/`.
+**Garde** : un sample par famille d'élément (nombre, struct simple, `string`, objet, `Shared<T>`) qui
+grandit plusieurs fois, équilibré en `-O 0`.
+**Taille** : M. **Sévérité** : 🟡 (du code dupliqué et des copies lentes, pas de mauvais binaire).
+
+### §868 — Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe 🟢
+
+```axle
+class Vec<T> {
+    items : T[];
+    pub fn getOr(self, i : i32, fallback : T) : T {
+        if (i < 0 || i >= self.used) { return fallback; }   // E0513 pour Vec<Node>
+        return self.items[i as i64];                          // accepté
+    }
+}
+```
+
+**Repro** : `new Vec<Node>()` puis un appel à `getOr` → E0513 « Borrowed reference 'fallback' may not
+escape its owner ». `Vec<i32>` compile. Signalé par ludax (`Vec<LuxCache>`, handbook
+`render/12-lux-layers.md:144`).
+
+**Pourquoi** : rendre un paramètre emprunté est refusé pour un objet (une référence de seconde classe
+ne sort pas de l'appel) ; le générique n'est vérifié qu'à l'instanciation, donc l'auteur de la
+bibliothèque ne voit l'erreur que chez l'utilisateur, sur une ligne qu'il n'a pas écrite. Rendre un
+élément du tableau (`self.items[i]`) passe, lui.
+**Piste** : la règle reste ; le message nomme l'instanciation (`Vec<Node>`) et propose les formes qui
+marchent pour tout `T` (`get(i) : T | null` puis `??` chez l'appelant). À plus long terme, vérifier un
+corps générique contre ses bornes à la déclaration.
+**Garde** : un `compile_fail` qui exige le nom de l'instanciation dans le message.
+**Sévérité** : 🟢.
 
 ### §866 — D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` 🟠
 

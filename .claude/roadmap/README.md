@@ -500,6 +500,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§864` | Un struct ou une méthode `pub(file)` déclarés plus bas dans le fichier sont introuvables | [`bugs.md`](bugs.md) |
 | `§865` | Pas d'`axle fix` : une rupture de syntaxe se migre à la main | [`tooling.md`](tooling.md) |
 | `§866` | D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` | [`features.md`](features.md) |
+| `§867` | Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément | [`features.md`](features.md) |
+| `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 
