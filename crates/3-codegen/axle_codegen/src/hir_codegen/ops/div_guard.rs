@@ -207,7 +207,7 @@ fn emit_unsigned_div_guard<'ctx, 'hir>(
     r: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     let traps = divisor_is_zero(cg, r, labels::LL_UDIV_GUARD_RZERO)?;
-    GuardBlocks::UNSIGNED.emit(cg, traps, guard_msg::UNSIGNED_DIV)
+    GuardBlocks::UNSIGNED.emit(cg, traps, guard_msg::DIV_ZERO)
 }
 
 /// `if (r == 0 || (r == -1 && l == INT_MIN)) { abort; }` before a signed
@@ -223,7 +223,7 @@ fn emit_signed_div_guard<'ctx, 'hir>(
         DivGuardClauses::Elided => Ok(()),
         DivGuardClauses::ZeroDivisorOnly => {
             let by_zero = divisor_is_zero(cg, r, labels::LL_SDIV_GUARD_RZERO)?;
-            GuardBlocks::SIGNED.emit(cg, by_zero, guard_msg::SIGNED_DIV_ZERO)
+            GuardBlocks::SIGNED.emit(cg, by_zero, guard_msg::DIV_ZERO)
         }
         DivGuardClauses::Full => {
             let by_zero = divisor_is_zero(cg, r, labels::LL_SDIV_GUARD_RZERO)?;
@@ -231,7 +231,7 @@ fn emit_signed_div_guard<'ctx, 'hir>(
             let traps = cg
                 .ir()
                 .cond_or(by_zero, overflows, labels::LL_SDIV_GUARD_BAD)?;
-            GuardBlocks::SIGNED.emit(cg, traps, guard_msg::SIGNED_DIV)
+            GuardBlocks::SIGNED.emit(cg, traps, guard_msg::DIV_ZERO_OR_OVERFLOW)
         }
     }
 }

@@ -35,6 +35,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **A division by zero names the failure, not the instruction.** An `i32` division whose operands
+  are proven non-negative said `unsigned division: divisor is zero`; every integer division now
+  says `integer division: divisor is zero` (with `, or MIN / -1 overflows` where that case exists).
+
 - **Programs `axle check` accepted and the build then failed on are refused by `check`.**
   - a literal `match` arm of another kind than the scrutinee (`1 =>` on an `f64`, a `string` or an
     `i32 | null`), and an integer arm that does not fit the scrutinee (`300 =>` on a `u8` matched

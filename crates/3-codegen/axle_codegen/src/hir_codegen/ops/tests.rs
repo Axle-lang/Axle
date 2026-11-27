@@ -1339,6 +1339,31 @@ fn test_div_unsigned_operands_emit_udiv_with_zero_guard_only() {
     );
 }
 
+/// A signed `i32` division whose operands are both proven non-negative lowers to
+/// `udiv`, and its zero-divisor guard still names a division by zero of the
+/// written operation, never the unsigned instruction that carries it.
+#[test]
+fn test_div_signed_proven_nonneg_guard_message_names_no_signedness() {
+    let proven = |lo, hi| Stamped::conservative(ProvenRange::Proven(Interval::range(lo, hi)));
+    let ir = div_ir(
+        HirType::I32,
+        ArithOp::Div,
+        ScalarSignedness::Signed,
+        Some(DivFacts {
+            lhs_range: proven(0, 100),
+            rhs_range: proven(0, 100),
+            ..Default::default()
+        }),
+        HirExprKind::Param(ParamId::new(1)),
+    );
+    assert!(ir.contains("udiv i32 "), "IR was:\n{ir}");
+    assert!(
+        ir.contains("integer division: divisor is zero"),
+        "IR was:\n{ir}"
+    );
+    assert!(!ir.contains("unsigned division"), "IR was:\n{ir}");
+}
+
 /// An unsigned `%` is `urem`, never `srem`.
 #[test]
 fn test_rem_unsigned_operands_emit_urem() {

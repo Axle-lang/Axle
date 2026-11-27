@@ -488,7 +488,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§848` | Une clause `catch` qu'une clause précédente couvre déjà est acceptée et ne s'exécute jamais | [`bugs.md`](bugs.md) |
 | `§849` | `use … as Alias` est ignoré quand le nom importé est un type | [`bugs.md`](bugs.md) |
 | `§850` | Une fonction qui porte le nom d'un symbole importé produit un message « compiler bug » | [`bugs.md`](bugs.md) |
-| `§851` | La garde d'une division `i32` par zéro dit « unsigned division » | [`bugs.md`](bugs.md) |
 | `§852` | Affecter une valeur non nulle ne rend pas la variable non nulle | [`features.md`](features.md) |
 | `§853` | Un paramètre de type `void` est accepté | [`bugs.md`](bugs.md) |
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | [`bugs.md`](bugs.md) |

@@ -49,7 +49,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§848` | Une clause `catch` qu'une clause précédente couvre déjà est acceptée et ne s'exécute jamais | 🟢 | sema · hir_checks/exceptions |
 | `§849` | `use … as Alias` est ignoré quand le nom importé est un type | 🟢 | sema · imports × résolution des types |
 | `§850` | Une fonction qui porte le nom d'un symbole importé produit un message « compiler bug » | 🟢 | sema · pré-passes |
-| `§851` | La garde d'une division `i32` par zéro dit « unsigned division » | 🟢 | codegen · div_guard |
 | `§853` | Un paramètre de type `void` est accepté | 🟢 | sema · paramètres |
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | 🟢 | sema · accès aux champs |
 | `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | 🟢 | sema · codes de diagnostic |
@@ -1039,54 +1038,6 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
 ## Codegen — caches, IR et émission
-
-### §851 — La garde d'une division `i32` par zéro dit « unsigned division » 🟢
-
-```axle
-fn main() : i32 {
-    let z : i32 = 0;
-    let x : i32 = 10;
-    return x / z;        // stderr : « axle: unsigned division: divisor is zero »
-}
-```
-
-**Repro** : le programme ci-dessus s'arrête sur `unsigned division`, alors que les deux opérandes
-sont des `i32`. Avec un dividende de signe inconnu (`fn div(a : i32, b : i32) { return a / b; }`
-appelé sur `-10, 0`), le message dit `signed division: divisor is zero`.
-
-**Cause** : la garde se choisit sur la signature **de l'instruction** (`plan.signedness`), pas sur
-l'opération écrite. Quand les opérandes sont prouvés non négatifs, la division est émise en `udiv`
-(même résultat, moins cher), et `emit_unsigned_div_guard`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/ops/div_guard.rs`) pose `guard_msg::UNSIGNED_DIV`
-(`ops/guard_msg.rs`). Le message décrit l'abaissement choisi, que le lecteur n'a jamais écrit.
-
-**Ce qui bloque** : rien. Le message d'un diviseur nul doit nommer l'opération écrite (une division
-entière par zéro), quel que soit l'abaissement ; seul le cas `INT_MIN / -1` reste propre au signé.
-Vérifier qu'aucun test ni sample n'attend le texte actuel (`ops/tests.rs`, sorties attendues du
-corpus).
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ops/{div_guard,guard_msg,vector_div_guard}.rs`.
-
-**Garde** : un test de codegen qui fixe le message d'une division `i32` à opérandes prouvés non
-négatifs.
-
-**Sévérité** : 🟢 (arrêt correct, message trompeur).
-
-## Stdlib, runtime et surface
-
-## #glm — audit GLM (2026-11-01)
-
-*Passe d'audit menée en dehors des campagnes précédentes. Les entrées dont le
-mécanisme a été **vérifié** — code relu et, quand il se reproduit, repro rejoué
-sur `target/release/axle.exe` — ont été promues dans le corps du fichier, à leur
-famille, en gardant leur `§`. Restent ici celles dont le mécanisme n'a pas été
-rejoué.*
-
-## #glm — audit GLM, passe 2 (2026-11-01)
-
-*Même convention : les entrées vérifiées depuis ont rejoint le corps du fichier
-et gardent leur `§` ; restent ici les findings dont le mécanisme n'a pas été
-rejoué.*
 
 ### §414 — TLS : tous les échecs indistinguables, timeout négatif non spécifié 🟢
 

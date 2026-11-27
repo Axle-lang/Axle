@@ -38,9 +38,9 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             .vector_int_compare(IntCmp::Eq, operands.rhs, zero, labels::LL_VDIV_GUARD_RZERO)?;
     if signedness.is_signed() {
         let bad_lanes = signed_lane_traps(cg, operands, r_is_zero)?;
-        return abort_if_any_lane(cg, bad_lanes, guard_msg::VEC_SIGNED_DIV);
+        return abort_if_any_lane(cg, bad_lanes, guard_msg::VEC_DIV_ZERO_OR_OVERFLOW);
     }
-    abort_if_any_lane(cg, r_is_zero, guard_msg::VEC_UNSIGNED_DIV)
+    abort_if_any_lane(cg, r_is_zero, guard_msg::VEC_DIV_ZERO)
 }
 
 /// The lanes a signed division traps on: a zero divisor, or the

@@ -1,23 +1,23 @@
 //! Runtime panic messages for the integer division divisor guards, baked into the
 //! binary through `axle_panic_msg`. Shared by the scalar and lane-wise vector
 //! guards so the same failure reads the same on both.
+//!
+//! A message names the failure the source can hit, never the instruction that
+//! carries the division: a signed division whose operands are proven
+//! non-negative lowers to `udiv`, and its zero divisor is still a division by
+//! zero of an `i32`.
 
-/// Scalar signed `/` `%`: zero divisor or `INT_MIN / -1` overflow.
-pub(super) const SIGNED_DIV: &str =
-    "signed division: divisor is zero or operands trigger INT_MIN / -1 overflow";
+/// Scalar `/` `%` whose divisor may be zero and whose operands may form
+/// `MIN / -1`, the one signed quotient that does not fit its type.
+pub(super) const DIV_ZERO_OR_OVERFLOW: &str =
+    "integer division: divisor is zero, or MIN / -1 overflows";
 
-/// Scalar signed `/` `%` whose operands cannot form `INT_MIN / -1`: zero divisor.
-pub(super) const SIGNED_DIV_ZERO: &str = "signed division: divisor is zero";
+/// Scalar `/` `%` whose divisor may be zero, and nothing else.
+pub(super) const DIV_ZERO: &str = "integer division: divisor is zero";
 
-/// Scalar unsigned `/` `%`: zero divisor. No `INT_MIN / -1` case —
-/// that shape is not UB for `udiv`/`urem`.
-pub(super) const UNSIGNED_DIV: &str = "unsigned division: divisor is zero";
+/// Vector `/` `%` with a lane divisor that may be zero, and nothing else.
+pub(super) const VEC_DIV_ZERO: &str = "vector integer division: a lane divisor is zero";
 
-/// Vector unsigned int `/` `%`: a lane divisor is zero (no
-/// `INT_MIN / -1` case — not UB for `udiv`/`urem`).
-pub(super) const VEC_UNSIGNED_DIV: &str = "vector unsigned division: a lane divisor is zero";
-
-/// Vector signed int `/` `%`: a lane divisor is zero or the
-/// `INT_MIN / -1` overflow shape.
-pub(super) const VEC_SIGNED_DIV: &str =
-    "vector signed division: a lane divisor is zero or triggers INT_MIN / -1 overflow";
+/// Vector `/` `%` with a lane divisor that may be zero or form `MIN / -1`.
+pub(super) const VEC_DIV_ZERO_OR_OVERFLOW: &str =
+    "vector integer division: a lane divisor is zero, or MIN / -1 overflows";
