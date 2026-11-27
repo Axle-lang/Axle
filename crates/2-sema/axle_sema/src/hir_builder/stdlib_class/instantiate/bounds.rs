@@ -404,12 +404,14 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
 }
 
 /// Does concrete type `arg` satisfy trait `bound`? A type satisfies a bound
-/// three ways, any of which is enough:
+/// four ways, any of which is enough:
 ///
 /// - **`implements`** — a class that declares (transitively) `implements
 ///   Bound`.
-/// - **impl block** — `arg` is one of the exact types a block in `Bound`
-///   equips; this is how a primitive (`i32`) satisfies a bound.
+/// - **a value type's header** — a struct or enum naming `Bound` (transitively)
+///   in its `:` list.
+/// - **impl block** — `arg` is one of the exact types an `impl Bound for …`
+///   block gives the trait; this is how a primitive (`i32`) satisfies a bound.
 /// - **structural** — a class whose method shape matches the trait contract,
 ///   even without an explicit `implements`.
 ///
@@ -421,6 +423,10 @@ pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
     let by_impl = arg_class
         .map(|c| program::class_implements(&ctx.program.types, c, bound))
         .unwrap_or(false);
+    let by_header = match arg {
+        HirType::User(id) => ctx.program.value_type_trait_closure(*id).contains(&bound),
+        _ => false,
+    };
     let by_impl_block = ctx
         .generics
         .trait_impl_targets
@@ -428,5 +434,5 @@ pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
         .is_some_and(|targets| targets.iter().any(|t| t == arg));
     let by_struct =
         arg_class.is_some_and(|c| trait_conformance::class_satisfies_trait(&ctx.program, c, bound));
-    by_impl || by_impl_block || by_struct
+    by_impl || by_header || by_impl_block || by_struct
 }

@@ -20,10 +20,11 @@
 //!
 //! * **A value** — primitive, `string`, `struct` or `enum` — carries no
 //!   `__type_id`, so dispatch has no row for it and codegen would hit an empty
-//!   table. Its body is the impl block's arm. A struct's body takes `self` by
-//!   pointer, so the receiver is wrapped in `&receiver` as
-//!   `value_receiver_as_ptr` does at a direct call; the other values pass as
-//!   they are.
+//!   table. Its body is the method an impl block gives it, or, for a struct or
+//!   enum naming the trait in its header, its own method or the default grafted
+//!   onto it ([`ValueTypeBodies`]). A struct's body takes `self` by pointer, so
+//!   the receiver is wrapped in `&receiver` as `value_receiver_as_ptr` does at
+//!   a direct call; the other values pass as they are.
 //! * **A class** whose instances and descendants all run one body for the
 //!   method ([`SoleClassBodies`]). The dispatch has a single answer, and a
 //!   static call is what lets the ownership walks prove what the callee
@@ -45,6 +46,7 @@ use axle_hir::{
 };
 
 use super::sole_class_bodies::SoleClassBodies;
+use super::value_type_bodies::ValueTypeBodies;
 
 /// How a static body takes its receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,8 +67,11 @@ struct StaticBody {
 /// second run finds only `Function` targets.
 pub(crate) fn run(program: &mut HirProgram) {
     let ids = program.take_node_id_allocator();
-    let class_bodies = SoleClassBodies::of(program);
-    let mut retargeter = Retargeter::new(&program.impl_methods, &program.types, ids, class_bodies);
+    let bodies = KnownBodies {
+        classes: SoleClassBodies::of(program),
+        values: ValueTypeBodies::of(program),
+    };
+    let mut retargeter = Retargeter::new(&program.impl_methods, &program.types, ids, bodies);
     for f in &mut program.functions {
         retargeter.visit_block(&mut f.body);
     }
@@ -86,7 +91,16 @@ struct Retargeter<'a> {
     value_types: HashMap<TypeId, ReceiverPassing>,
     /// Mints the node of a receiver wrapped by address.
     ids: NodeIdAllocator,
-    class_bodies: SoleClassBodies,
+    bodies: KnownBodies,
+}
+
+/// The bodies read off the program before the walk, for the receivers no impl
+/// block covers.
+struct KnownBodies {
+    /// A class's sole body for a trait method.
+    classes: SoleClassBodies,
+    /// The bodies a struct or enum runs for the traits its header names.
+    values: ValueTypeBodies,
 }
 
 impl<'a> Retargeter<'a> {
@@ -94,7 +108,7 @@ impl<'a> Retargeter<'a> {
         impl_methods: &'a [ImplMethod],
         types: &'a [(TypeId, HirTypeDef)],
         ids: NodeIdAllocator,
-        class_bodies: SoleClassBodies,
+        bodies: KnownBodies,
     ) -> Self {
         let contracts = types
             .iter()
@@ -118,7 +132,7 @@ impl<'a> Retargeter<'a> {
             contracts,
             value_types,
             ids,
-            class_bodies,
+            bodies,
         }
     }
 
@@ -140,7 +154,9 @@ impl<'a> Retargeter<'a> {
         }
     }
 
-    /// The impl-block arm that answers `method_index` for a value `receiver`.
+    /// The body a value `receiver` runs for `method_index`: the method an impl
+    /// block gives it, else, for a struct or enum, the one its header answers
+    /// the trait with.
     fn value_body(
         &self,
         trait_id: TypeId,
@@ -149,24 +165,34 @@ impl<'a> Retargeter<'a> {
     ) -> Option<StaticBody> {
         let passing = self.value_passing(receiver)?;
         let method = self.method_name(trait_id, method_index)?;
-        let arm = self.impl_methods.iter().find(|arm| {
+        let from_a_block = self.impl_methods.iter().find(|arm| {
             arm.trait_id == trait_id && &arm.receiver == receiver && arm.method == method
-        })?;
+        });
+        let function = match (from_a_block, receiver) {
+            (Some(arm), _) => arm.function,
+            (None, HirType::User(id)) => self.bodies.values.get(trait_id, method_index, *id)?,
+            (None, _) => return None,
+        };
         Some(StaticBody {
-            function: arm.function,
+            function,
             receiver: passing,
         })
     }
 
-    /// The only body a class `receiver` can run for `method_index`.
+    /// The only body a class `receiver` can run for `method_index`. A value
+    /// type is never asked: its dispatch row is its trait box's unbox shim,
+    /// which takes the box rather than the value.
     fn class_body(
         &self,
         trait_id: TypeId,
         method_index: u32,
         receiver: &HirType,
     ) -> Option<StaticBody> {
+        if self.value_passing(receiver).is_some() {
+            return None;
+        }
         let class = receiver.peel_class_id()?;
-        let function = self.class_bodies.get(trait_id, method_index, class)?;
+        let function = self.bodies.classes.get(trait_id, method_index, class)?;
         Some(StaticBody {
             function,
             receiver: ReceiverPassing::AsIs,

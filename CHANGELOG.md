@@ -13,6 +13,11 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A struct or enum naming a trait in its header satisfies a `<T : Trait>` bound.** It was refused
+  with `E0601`, and only an `impl` block written inside the trait made it pass.
+
 ### Changed
 
 - **A float literal takes the width of the `f32` beside it.** With `a : f32`, `a * 0.5`, `0.25 + a`,

@@ -42,7 +42,7 @@ names the pass for each row.
 | Box-on-coercion | `HeapAlloc<box>` synthesised class | `try_box_coercion` at argument/field/return boundaries | unbox shim, zero ABI |
 | Generic monomorphisation | `TypeParam` → concrete type | `BodySubstituter` rewrite per instantiation | skip template bodies |
 | Generic stdlib class | `generic_body` in metadata | synthesise per use, monomorphise locally | local `define`, no external |
-| Bound satisfaction | 3-path check | `class_implements` ∪ `trait_impl_targets` ∪ structural conformance | structural gets graft |
+| Bound satisfaction | 4-path check | `class_implements` ∪ a value type's `:` closure ∪ `trait_impl_targets` ∪ structural conformance | structural gets graft |
 | Primitive bound call | `HirCallTarget::TraitMethod` | `bound_dispatch` retargets to the impl-block body | static dispatch |
 | `when T: Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
