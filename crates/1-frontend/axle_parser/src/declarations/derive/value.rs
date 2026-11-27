@@ -249,7 +249,6 @@ fn named_type(name: &str) -> AxleType {
     AxleType::Named {
         name: name.to_string(),
         generic_args: vec![],
-        is_dyn: false,
     }
 }
 

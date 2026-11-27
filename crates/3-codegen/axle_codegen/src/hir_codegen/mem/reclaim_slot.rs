@@ -107,7 +107,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // strong owner still holds must survive the overwrite.
         ArrayElementCleanup::WeakDec => emit_weak_dec_slot(cg, elem)?,
 
-        // A displaced `dyn Trait` slot: the object's class — and therefore its
+        // A displaced `Trait` slot: the object's class — and therefore its
         // destructor — is a run-time fact, so the release is the tag dispatch.
         ArrayElementCleanup::TraitObject(trait_id) => {
             // The slot was null-checked above.

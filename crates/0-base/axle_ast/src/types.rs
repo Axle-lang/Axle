@@ -26,11 +26,6 @@ pub enum AxleType {
     Named {
         name: String,
         generic_args: Vec<AxleType>,
-        /// `true` when written `dyn Name` — the explicit trait-object
-        /// marker. A bare `Name` is `false`. Carried verbatim from the
-        /// parser; resolution treats both the same today, the marker is
-        /// the foundation a later `dyn` fat-pointer reads.
-        is_dyn: bool,
     },
 
     // === Compound ===
@@ -319,7 +314,6 @@ mod tests {
         let custom = AxleType::Named {
             name: "MyClass".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert!(!custom.is_primitive());
         assert!(!AxleType::Pointer(Some(Box::new(AxleType::I32))).is_primitive());
@@ -366,7 +360,6 @@ mod tests {
         let named = AxleType::Named {
             name: "Point".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert!(!named.is_primitive());
     }
@@ -376,7 +369,6 @@ mod tests {
         let i32_type = AxleType::Named {
             name: "i32".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         let future = AxleType::Future(Box::new(i32_type));
         assert!(!future.is_primitive());
@@ -407,7 +399,6 @@ mod tests {
         let named = AxleType::Named {
             name: "Point".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert!(!named.is_builtin());
         assert!(!AxleType::Pointer(None).is_builtin());
@@ -420,32 +411,14 @@ mod tests {
     }
 
     #[test]
-    fn test_partial_eq_named_type_dyn_marker_distinguishes_otherwise_equal_types() {
-        let concrete = AxleType::Named {
-            name: "Shape".to_string(),
-            generic_args: vec![],
-            is_dyn: false,
-        };
-        let dyn_marked = AxleType::Named {
-            name: "Shape".to_string(),
-            generic_args: vec![],
-            is_dyn: true,
-        };
-        assert_ne!(concrete, dyn_marked);
-        assert_eq!(concrete, concrete.clone());
-    }
-
-    #[test]
     fn test_partial_eq_named_type_generic_args_distinguish() {
         let a = AxleType::Named {
             name: "Box".to_string(),
             generic_args: vec![AxleType::I32],
-            is_dyn: false,
         };
         let b = AxleType::Named {
             name: "Box".to_string(),
             generic_args: vec![AxleType::F64],
-            is_dyn: false,
         };
         assert_ne!(a, b);
     }
@@ -491,7 +464,6 @@ mod tests {
         let ty = AxleType::Named {
             name: "HashMap".to_string(),
             generic_args: vec![AxleType::String, AxleType::I32],
-            is_dyn: false,
         };
         assert_eq!(ty.to_string(), "HashMap<String, i32>");
     }
@@ -501,7 +473,6 @@ mod tests {
         let ty = AxleType::Named {
             name: "Point".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert_eq!(ty.to_string(), "Point");
     }

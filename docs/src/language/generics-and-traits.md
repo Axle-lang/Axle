@@ -1,7 +1,7 @@
 ---
 title: "Generics and traits"
 description: "Generic classes and bounds, monomorphisation, compile-time type switches, and @derive — the type-system surface, with the current limits called out."
-tags: ["generics", "traits", "bounds", "derive", "match type", "dyn", "when"]
+tags: ["generics", "traits", "bounds", "derive", "match type", "when"]
 ---
 
 # Generics and traits
@@ -45,7 +45,7 @@ by providing the methods.
 | Can be instantiated (`new`) | Yes | No |
 | Reads as | *is a thing* | *can do a thing* |
 
-Trait declaration, default bodies, and `dyn Trait` live in the
+Trait declaration, default bodies, and `Trait` live in the
 [OOP recipe](../recipes/oop.md#traits); this page uses traits as **bounds**
 on generics.
 
@@ -82,8 +82,8 @@ trait Drawable { draw; area }         vtable rows (trait Drawable):
 |---|---|---|
 | Concrete type known at | Compile time | Runtime |
 | Cost | None (direct call) | One tag read + one indexed load |
-| Triggered by | Class-typed receiver | Trait-typed / `dyn Trait` receiver |
-| Rust analogue | Generic / `impl Trait` | `dyn Trait` |
+| Triggered by | Class-typed receiver | Trait-typed / `Trait` receiver |
+| Rust analogue | Generic / `impl Trait` | `Trait` |
 
 ### Monomorphisation — one compiled copy per type argument
 
@@ -654,7 +654,7 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 
 ## See also
 
-- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, impl blocks, `dyn Trait`, `class Foo extends Base : Trait`
+- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, impl blocks, `Trait`, `class Foo extends Base : Trait`
 - [Enums](./enums.md) — value-type variants, payloads, methods, and trait implementation
 - [Pattern matching](./pattern-matching.md) — the value `match` that `match type T` mirrors
 - [Collections recipe](../recipes/collections.md) — using generic stdlib containers

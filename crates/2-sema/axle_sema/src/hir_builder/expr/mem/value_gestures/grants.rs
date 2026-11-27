@@ -174,7 +174,7 @@ impl DeclaredParameter {
 
     /// E0798 when `arg` is a place the caller still holds and carries something
     /// `grant` is a right over; a temporary has no marker to write. The type
-    /// asked is the place's, not the slot's: a number boxed into a `dyn Trait`
+    /// asked is the place's, not the slot's: a number boxed into a `Trait`
     /// parameter hands over a fresh box and keeps the number.
     fn demand(&self, ctx: &mut LowerCtx, grant: ArgumentGrant, arg: &HirExpr, callee: &str) {
         let Some(place) = arg.held_place() else {

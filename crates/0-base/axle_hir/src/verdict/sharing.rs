@@ -50,7 +50,7 @@ pub enum SharingWitnessKind {
     UnprovenValue,
     /// The class's representation is fixed outside this compilation unit.
     FrozenLayout,
-    /// The class is held through a `dyn Trait` slot, which has no counted
+    /// The class is held through a `Trait` slot, which has no counted
     /// release.
     TraitObjectSlot,
 }

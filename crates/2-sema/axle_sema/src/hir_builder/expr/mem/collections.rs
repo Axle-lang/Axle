@@ -44,7 +44,7 @@ pub(crate) enum LiteralStorage {
 /// Lower an `[a, b, c]` array literal, optionally coercing each element
 /// into a declared element type.
 ///
-/// When the declared element type is a **trait object** (`dyn Trait[]`),
+/// When the declared element type is a **trait object** (`Trait[]`),
 /// each element is coerced into the trait slot exactly as a call argument
 /// would be: a class implementer flows in as its object pointer,
 /// a struct / enum / primitive is boxed via [`try_box_coercion`]. The
@@ -84,7 +84,7 @@ pub(crate) fn array_init_with_target(
         return array_concat::build_array_concat(ctx, segments, span);
     }
 
-    // `dyn Trait[]`: coerce every element into the trait slot and take
+    // `Trait[]`: coerce every element into the trait slot and take
     // the array's element type from the trait, not from the first
     // element (a class / struct / enum mix has no common concrete type —
     // the trait is the shared one).
@@ -213,7 +213,7 @@ pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
     elem.is_value_primitive() || elem.is_future_handle()
 }
 
-/// `true` when `ty` is a trait reference — the element type of a `dyn Trait[]`,
+/// `true` when `ty` is a trait reference — the element type of a `Trait[]`,
 /// bare ([`HirType::User`] over a [`HirTypeDef::Trait`]) or applied
 /// ([`HirType::TraitObject`]). Every other shape (a class, a value type, a
 /// primitive) resolves the array through the homogeneous path.
@@ -225,7 +225,7 @@ pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
     }
 }
 
-/// Coerce each element of a `dyn Trait[]` literal into the trait slot:
+/// Coerce each element of a `Trait[]` literal into the trait slot:
 /// box a value type / primitive, pass a class implementer
 /// through untouched, and reject a non-implementer with the element-type
 /// diagnostic (the same E0001 a heterogeneous literal raises, the expected

@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 37
 // ALLOC_UNBALANCED: a value held behind a trait is not released
 // Cross-trait downcast narrowing (A6): a value typed as one trait
-// (`dyn Mob`) is queried at runtime for a *different* trait capability.
+// (`Mob`) is queried at runtime for a *different* trait capability.
 // `m is Flies` loads the object's `__type_id` and tests membership in the
 // Flies implementer set (stamped by `hir_analyses::trait_impl_closure`);
-// inside the proven branch `m` reads as `dyn Flies`, so `(m as Flies)` is
+// inside the proven branch `m` reads as `Flies`, so `(m as Flies)` is
 // an identity reinterpret and `.flee()` dispatches the Flies contract.
 // Only the flyers (Bird, Bat) contribute their flee value; the grounded
 // Goblin does not.
@@ -43,11 +43,11 @@ fn main() : i32 {
     let goblin : Goblin = new Goblin();
     let bat : Bat = new Bat();
 
-    let mobs : dyn Mob[] = [bird, goblin, bat];
+    let mobs : Mob[] = [bird, goblin, bat];
 
     var total : i32 = 0;
     for (i of 0..3) {
-        let m : dyn Mob = mobs[i];
+        let m : Mob = mobs[i];
         total = total + m.power();
         if (m is Flies) {
             total = total + (m as Flies).flee();

@@ -360,7 +360,7 @@ mod tests {
         .eligible_reassigned_locals(&p.functions[0])
     }
 
-    /// [`eligible_in_program`] with an explicit trait table — a `dyn Trait`
+    /// [`eligible_in_program`] with an explicit trait table — a `Trait`
     /// local is a reclaimable heap object only when the table names its type.
     fn eligible_with_traits(f: HirFunction, traits: &HashSet<TypeId>) -> HashSet<LocalId> {
         let mut p = HirProgram::new();
@@ -733,7 +733,7 @@ mod tests {
         assert!(eligible(f).is_empty());
     }
 
-    /// `var c : Cell = new Big(1); c = new Big(2);` — a `dyn Trait` local
+    /// `var c : Cell = new Big(1); c = new Big(2);` — a `Trait` local
     /// owes the displaced value a release.
     #[test]
     fn test_eligible_locals_trait_reassigned_is_reclaimed() {

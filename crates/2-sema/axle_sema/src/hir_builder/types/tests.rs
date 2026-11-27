@@ -91,7 +91,7 @@ fn array_static_and_dynamic() {
 #[test]
 fn test_named_instance_unregistered_name_reports_internal_error() {
     let mut c = ctx();
-    let occurrence = named_instance(&mut c, "Model<i32>".to_string(), false, sp());
+    let occurrence = named_instance(&mut c, "Model<i32>".to_string(), sp());
     assert!(matches!(occurrence, AxleType::Error));
     assert_eq!(c.errors.len(), 1);
     assert_eq!(c.errors[0].code, crate::ErrorCode::E0001);
@@ -104,7 +104,7 @@ fn test_named_instance_registered_name_keeps_the_occurrence() {
     c.naming
         .ids
         .bind_instance_name("Model<i32>".to_string(), TypeId::new(3));
-    let occurrence = named_instance(&mut c, "Model<i32>".to_string(), false, sp());
+    let occurrence = named_instance(&mut c, "Model<i32>".to_string(), sp());
     assert!(matches!(
         occurrence,
         AxleType::Named { ref name, .. } if name == "Model<i32>"
@@ -178,7 +178,6 @@ fn named_unknown_emits_e0014_and_returns_error() {
         &AxleType::Named {
             name: "Point".into(),
             generic_args: vec![],
-            is_dyn: false,
         },
         sp(),
     );
@@ -198,7 +197,6 @@ fn named_known_resolves_from_table() {
         &AxleType::Named {
             name: "Point".into(),
             generic_args: vec![],
-            is_dyn: false,
         },
         sp(),
     );
@@ -217,7 +215,6 @@ fn named_class_resolves_to_heap_owned() {
         &AxleType::Named {
             name: "Counter".into(),
             generic_args: vec![],
-            is_dyn: false,
         },
         sp(),
     );
@@ -236,7 +233,6 @@ fn named_struct_stays_user_type() {
         &AxleType::Named {
             name: "Point".into(),
             generic_args: vec![],
-            is_dyn: false,
         },
         sp(),
     );
@@ -271,7 +267,6 @@ fn test_resolve_unknown_named_in_stdlib_mode_allows_the_exception_roots() {
         &AxleType::Named {
             name: "IOException".into(),
             generic_args: Vec::new(),
-            is_dyn: false,
         },
         sp(),
     );
@@ -294,7 +289,6 @@ fn test_resolve_unknown_named_in_stdlib_mode_errors_outside_the_allowlist() {
         &AxleType::Named {
             name: "ByteBuffr".into(),
             generic_args: Vec::new(),
-            is_dyn: false,
         },
         sp(),
     );

@@ -159,7 +159,7 @@ A value written into a declared slot is lowered in the shape the slot asks for
 | Float constant (`0.5`, `-0.5`, `1.0 / 3.0`) into an `f32` slot, or beside an `f32` operand (`a * 0.5`) | Retyped to `f32`, every node of it (`HirExpr::adopt_float_width`, called by `binary::adopt_float_literal_width` and `into_slot`) | The constant is an `f64`, the operation widens to `f64`, and the `f32` slot refuses it: every line needs `as f32` |
 | Fill of `T[N](v)` | Typed by the element the slot holds | `-5` stays an `i32` in an `i64[N]` and the buffer gets the wrong stride |
 | Array literal into a dynamic `T[]` | Carries the capacity-and-length header | The slot's free and bounds check read a header that is not there |
-| Array literal into `dyn Trait[]` | The element type is threaded in | The literal infers its first element's type and refuses the mix |
+| Array literal into `Trait[]` | The element type is threaded in | The literal infers its first element's type and refuses the mix |
 | Lambda into `(T) => R` | The declared signature is threaded in | An untyped parameter has nothing to infer from |
 
 ### Heap variants

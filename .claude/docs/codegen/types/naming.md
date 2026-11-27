@@ -50,7 +50,7 @@ All in `member_keys.rs`.
 | `trait_box_shim(box, method)` | `("__box$Doubler$i32", "double")` | `"__box$Doubler$i32$unbox$double"` | Unbox shim for one contract method |
 | `trait_call(trait, method)` | `("Widget", "measure")` | `"__axle_trait_call$Widget$measure"` | The one function dispatching a trait method for every call site |
 | `trait_call_parts(symbol)` | the name above | `Some(("Widget", "measure"))` | Reads a `trait_call` name back, so a diagnostic names the call as written |
-| `trait_destroy(trait)` | `"Widget"` | `"__axle_trait_destroy$Widget"` | The function releasing a `dyn <trait>` value |
+| `trait_destroy(trait)` | `"Widget"` | `"__axle_trait_destroy$Widget"` | The function releasing a trait-typed value |
 | `value_copy_fn(type, slot)` | `("Buf", 41)` | `"__copy$Buf$41"` | Function `copy a` calls for a struct |
 | `value_array_copy_fn(type, slot)` | `("Buf", 43)` | `"__copy_each$Buf$43"` | Array duplicator whose elements each need a copy |
 | `value_transfer_fn(type, slot)` | `("Buf", 42)` | `"__own$Buf$42"` | Function `own a` calls for a struct |

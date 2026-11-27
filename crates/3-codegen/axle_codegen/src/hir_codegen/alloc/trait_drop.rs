@@ -1,4 +1,4 @@
-//! Releasing a `dyn Trait` value — the run-time twin of a concrete class's
+//! Releasing a `Trait` value — the run-time twin of a concrete class's
 //! destructor-then-free.
 //!
 //! A trait-typed value is a bare object pointer: the concrete class, and
@@ -41,7 +41,7 @@ use crate::hir_codegen::runtime::call_builder;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
-/// The release a `dyn Trait` operand owes: the trait's one shared function when
+/// The release a `Trait` operand owes: the trait's one shared function when
 /// sema synthesized it, the inline switch otherwise (the function's own body, a
 /// compilation that skipped the transform).
 ///

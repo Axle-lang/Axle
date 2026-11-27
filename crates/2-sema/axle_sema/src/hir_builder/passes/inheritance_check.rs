@@ -185,7 +185,6 @@ mod tests {
         AxleType::Named {
             name: name.into(),
             generic_args: vec![],
-            is_dyn: false,
         }
     }
 

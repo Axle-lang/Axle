@@ -38,6 +38,12 @@ under **Breaking**.
 
 ### Breaking
 
+- **`dyn` is no longer written.** A trait name is the type of any value implementing it:
+  `fn draw(s : Shape)`, `Shape[]`. `dyn Shape` was the same type and is now a parse error whose
+  hint writes `Shape`; `dyn` stays reserved.
+
+  Migration: delete `dyn ` in front of every trait name.
+
 - **`extends` names a base class; `:` lists the traits a type implements.**
   `class Sprite : Node, Renderable` is now `class Sprite extends Node : Renderable`, and
   `exception NotFound : IOException` is `exception NotFound extends IOException`. A class named in

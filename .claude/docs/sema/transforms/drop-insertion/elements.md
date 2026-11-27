@@ -52,7 +52,7 @@ and it is asked wherever the binding receives its value:
 - an initialiser that allocates here, comes from a callee proven to hand back a
   fresh array whose slots nobody else owns, or is the block an array literal
   lowers to (`{ let t = new P[…]; t[0] = new P(); t }`, where the temp owes no
-  release of its own), or a heap literal (`dyn Trait[]`'s `HeapArrayInit`)
+  release of its own), or a heap literal (`Trait[]`'s `HeapArrayInit`)
   whose every element is a fresh allocation or a clean temp the literal alone
   takes over (`ElementFacts::clean_temps`);
 - a binding that **declares no value** and is filled by a store —

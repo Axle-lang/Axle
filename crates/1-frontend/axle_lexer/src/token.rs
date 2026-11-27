@@ -81,8 +81,8 @@ pub enum Token {
     /// follows is part of the grammar, not of this token.
     #[token("extern")]
     Extern,
-    /// `dyn Trait` — the runtime (vtable + boxed) trait-object type
-    /// modifier, as opposed to a static `<T: Trait>` bound.
+    /// `dyn`, kept reserved so a `Trait` written from habit is refused
+    /// with the bare trait name rather than read as a type named `dyn`.
     #[token("dyn")]
     Dyn,
 

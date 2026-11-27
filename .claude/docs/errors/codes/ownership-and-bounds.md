@@ -150,7 +150,7 @@ lowering are in
 
 | Code | Meaning | Emitted by | Held by sample |
 |---|---|---|---|
-| E0798 | A place given to a `mut` parameter without `mut`, or to an `own` parameter of an object, an array or a `dyn Trait` without `own` | `hir_builder/expr/mem/value_gestures/grants.rs` (`DeclaredParameter::judge`), `error/msg/ownership.rs` (`call_grant_missing`) | `compile_fail/ownership/mut_parameter_given_a_bare_place.axle`, `compile_fail/ownership/own_parameter_given_a_bare_place.axle` |
+| E0798 | A place given to a `mut` parameter without `mut`, or to an `own` parameter of an object, an array or a `Trait` without `own` | `hir_builder/expr/mem/value_gestures/grants.rs` (`DeclaredParameter::judge`), `error/msg/ownership.rs` (`call_grant_missing`) | `compile_fail/ownership/mut_parameter_given_a_bare_place.axle`, `compile_fail/ownership/own_parameter_given_a_bare_place.axle` |
 
 A parameter claims a right and the caller grants exactly that one, in front of
 the argument, when the argument is a variable, a parameter, a field or an

@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The role of a function in the release of `dyn Trait` values.
+/// The role of a function in the release of `Trait` values.
 ///
 /// A release of a trait object runs the destructor of whichever class the
 /// object turns out to be, a `switch` over every implementer. Emitted at each

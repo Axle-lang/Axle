@@ -1253,7 +1253,6 @@ mod tests {
             &AxleType::Named {
                 name: "Map".to_string(),
                 generic_args: vec![AxleType::String, AxleType::I32],
-                is_dyn: false,
             },
         );
         assert_eq!(
@@ -1274,7 +1273,6 @@ mod tests {
             &AxleType::Named {
                 name: "Point".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             },
         );
         assert_eq!(v.events, vec!["t:Point".to_string()]);

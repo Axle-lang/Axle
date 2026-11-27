@@ -87,7 +87,7 @@ The node's `HirSpawn::result` is `SpawnResult::Discarded`.
   the release.
 - **Arguments.** The worker releases an `own` parameter of the launching
   function that the launch is the only use of (`HandedRelease`: object,
-  `dyn Trait`, array, struct, handle); a `Shared<T>` is co-owned. An object the
+  `Trait`, array, struct, handle); a `Shared<T>` is co-owned. An object the
   launcher only borrows cannot be handed to a launch at all (**E0509**,
   `sema/checks/ownership.md`).
 - **Alias return.** An entry that may hand back an argument
@@ -326,7 +326,7 @@ are those of a single map.
 | Thunk ABI has no reclaim function | Each argument shape gets an internal `__axle_spawn_reclaim_N` that unpacks, frees and releases the arguments; a refusing door calls it before it raises | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/refused_launch.rs`, `LaunchReclaims`; `crates/0-base/axle_common/src/abi/symbol.rs`, `SPAWN_RECLAIM_PREFIX` |
 | `ConstructorLaunch::emit` is "malloc + memset + ctor" | The sequence also stamps the RTTI tag (`stamp_tag`) before the constructor call; the raised-edge free is already described below | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `ConstructorLaunch::emit` |
 | Handed composite results are boxed into the slot | Boxing is guarded by an exception poll, so a raising target's undefined value is never boxed | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs`, `poll_raised` |
-| Transferred argument releases: "object, dyn Trait, array, struct, handle" | `HandedRelease` also has a `String` variant, released by `axle_string_free` | missing | `crates/0-base/axle_hir/src/expr/payloads/concurrency.rs`, `HandedRelease` |
+| Transferred argument releases: "object, trait-typed value, array, struct, handle" | `HandedRelease` also has a `String` variant, released by `axle_string_free` | missing | `crates/0-base/axle_hir/src/expr/payloads/concurrency.rs`, `HandedRelease` |
 | `is_stdlib_thread` is recognised "by identity, never by its spelling" | The check is membership in `stdlib_classes` and also compares the class name to `Thread`, so it is identity plus name | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/concurrency.rs`, `is_stdlib_thread` |
 | A `Thread::run` body is not described as special for the carrier pool | Its first statement calls `mark_worker_thread`; a pool booted from a worker reserves row 0 as retired | missing | `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs`, `mark_worker_thread` |
 | Diagram: `TaskEntry::Stackful` is filed in the minting carrier's table | When a peer takes the task, the minting table keeps an `OnLoan` marker and the block crosses through the injector | missing | `crates/4-runtime/axle_runtime/src/concurrency/distribute/loan.rs`, `lend`; `crates/4-runtime/axle_runtime/src/concurrency/task/table_write.rs`, `mark_on_loan` |

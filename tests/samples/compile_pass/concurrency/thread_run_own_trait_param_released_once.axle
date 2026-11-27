@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// A `dyn Trait` value taken by `own` and launched on a thread is released by
+// A `Trait` value taken by `own` and launched on a thread is released by
 // the worker: which class's destructor runs is known only from the object's
 // type tag, so the worker dispatches on it as the frame's scope exit would.
 use std::concurrent::Thread;

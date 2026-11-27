@@ -207,7 +207,7 @@ and keeps no variant.
 | `E0795` | A `copy`, `own` or `mut` where the gesture has no meaning: an operand with nothing to copy, hand over or write, an `own` of a struct's field or element (only a binding can be dead), a marker over a temporary or outside a call's arguments, and a gesture written for a parameter that does not claim it (one that only reads, or that claims the other right) | live | `error/msg/ownership.rs` |
 | `E0796` | A `copy` of a struct holding a field nothing duplicates: an object whose class declares no `clone()`, a function value, a `Weak<T>`, a nullable struct. The message names the field and its type | live | `error/msg/ownership.rs` |
 | `E0797` | A `mut` parameter of a number, a `bool`, a `char`, a `string` or an enum: nothing reaches the caller through it | live | `error/msg/ownership.rs` |
-| `E0798` | A call that does not grant what its parameter claims: a place given to a `mut` parameter without `mut`, or to an `own` parameter (of an object, an array or a `dyn Trait`) without `own`. The message names the word | live | `error/msg/ownership.rs` |
+| `E0798` | A call that does not grant what its parameter claims: a place given to a `mut` parameter without `mut`, or to an `own` parameter (of an object, an array or a `Trait`) without `own`. The message names the word | live | `error/msg/ownership.rs` |
 | `E0799` | A `var` read out of a place without `copy`, then written in part: the write changes the copy only | live | `error/msg/ownership.rs` |
 | `E0800` | An `impl` block giving a trait the crate does not declare — the orphan rule: a block gives a trait of this crate to a type declared elsewhere | live | `error/msg/oop.rs` |
 

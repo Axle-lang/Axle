@@ -1335,7 +1335,7 @@ fn scenario(log : Shared<Log>) : void {
     );
 }
 
-/// The two implementers and the trait every `dyn Shape[]` scenario below shares.
+/// The two implementers and the trait every `Shape[]` scenario below shares.
 const SHAPES: &str = r#"
 trait Shape { fn area(self) : i32; }
 class Sq : Shape {
@@ -1353,19 +1353,19 @@ class Tri : Shape {
 "#;
 
 #[test]
-fn test_dyn_trait_array_runs_every_drop() {
+fn test_trait_array_runs_every_drop() {
     let scenario = format!(
         "{SHAPES}
 fn scenario(log : Shared<Log>) : void {{
     let a : Sq = new Sq(1, log);
     let b : Tri = new Tri(2, log);
     let c : Sq = new Sq(3, log);
-    let all : dyn Shape[] = [a, b, c];
+    let all : Shape[] = [a, b, c];
     let first = all[0].area();
 }}
 "
     );
-    assert_drop_count("dyn_trait_array_runs_every_drop", 3, &scenario);
+    assert_drop_count("trait_array_runs_every_drop", 3, &scenario);
 }
 
 #[test]

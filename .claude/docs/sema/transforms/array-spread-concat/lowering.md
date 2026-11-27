@@ -160,7 +160,7 @@ literal lives.
 | Case | Decision | Why |
 |---|---|---|
 | A `...spread` element | The literal becomes an `ArrayConcat` | The length is only known at run time |
-| `dyn Trait[]` target | Each element is coerced into the trait slot (a class flows in, a struct / enum / primitive is boxed); the trait is the element type | A class, struct and enum mix has no common concrete type; a later `arr[i].m()` dispatches off the loaded object's `__type_id` |
+| `Trait[]` target | Each element is coerced into the trait slot (a class flows in, a struct / enum / primitive is boxed); the trait is the element type | A class, struct and enum mix has no common concrete type; a later `arr[i].m()` dispatches off the loaded object's `__type_id` |
 | Any other declared type | Each element is lowered into it, through the door a scalar slot takes | A bare `0` in an `i64[]` is an `i64`; as an `i32` the per-slot store writes four bytes into an eight-byte slot |
 | No declared type | The first element's type is the answer; the rest must be assignable, numeric widening allowed | An inferred type *is* the first element, so it is not checked against itself |
 
@@ -176,7 +176,7 @@ literal with no element type, or an errored one, stays inline: nothing to own.
 
 Both conditions are read off the element, never the literal's size, so an
 all-constant literal keeps `HeapArrayInit` and the block copy it folds to.
-`dyn Trait[]` boxes are conservatively leaked, independent of the array buffer,
+`Trait[]` boxes are conservatively leaked, independent of the array buffer,
 which is why a trait object counts as having no per-slot cleanup.
 
 ### Concat `+` — `route_add`

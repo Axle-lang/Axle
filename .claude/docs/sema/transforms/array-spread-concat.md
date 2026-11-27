@@ -60,7 +60,7 @@ What "copy a slot" means is decided by sema and stamped as `copy_inc`:
 | `Future<T>` handle | byte copy (a plain handle value) | `None` | bare `drop buf` |
 | `string` (plain / borrowed) | pointer copy, borrowed | `None` | bare `drop buf`, payloads untouched |
 | `Shared<U>` | pointer copy **+ `RefcountInc` per slot** | `Some(class of U)` | `FreeArray { RefcountDec(class) }` |
-| trait object (`dyn Trait`) | pointer copy; box conservatively leaked | `None` | bare `drop buf` |
+| trait object (`Trait`) | pointer copy; box conservatively leaked | `None` | bare `drop buf` |
 | owned non-shared class | — | — | **rejected: E0737** |
 
 The `Shared<U>` row is the load-bearing one: copying N handles bumps each

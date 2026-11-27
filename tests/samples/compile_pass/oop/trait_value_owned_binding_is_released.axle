@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// A `dyn Trait` value is a bare object pointer: the concrete class, and
+// A `Trait` value is a bare object pointer: the concrete class, and
 // therefore the destructor to run, is known only from the object's runtime
 // `__type_id`. A binding that owns one — a returned value, an object allocated
 // in place, an `own` parameter's entry, or an element of a local
-// `dyn Trait[]` — is released through a dispatch over the trait's
+// `Trait[]` — is released through a dispatch over the trait's
 // implementers: the concrete destructor (when it has one), then the object.
 // A leak leaves the exit code unchanged, which is why the marker is the guard.
 
@@ -50,7 +50,7 @@ fn main() : i32 {
     // An `own` parameter: the callee owns it and releases it at its exit.
     total = total + dispose(new Big(4));
 
-    // A local `dyn Trait[]`: every slot is written with a fresh object and read
+    // A local `Trait[]`: every slot is written with a fresh object and read
     // only through a borrowed receiver, so the per-slot walk owns each one.
     var cells : Cell[] = new Cell[2];
     cells[0] = new Big(4);

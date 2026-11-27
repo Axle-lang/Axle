@@ -22,7 +22,7 @@ at each `defer` flush:
 | `MutexDestroy` | a mutex |
 | `StackDtor` | a stack object's destructor |
 | `DropOwnedObject` | an owned heap object: dtor, then `libc::free`, with the `try_unwrap` recovery |
-| `DropTraitObject` | a `dyn Trait` value, by run-time dispatch (see below the table) |
+| `DropTraitObject` | a `Trait` value, by run-time dispatch (see below the table) |
 | `ReclaimSlot` | the object an element store displaces, through the per-slot shape `ArrayElementCleanup` names; see [Element reclaim](elements.md) |
 | `DropEnumPayload` | the payload of an enum local that owns one |
 | `CloseStdlibHandle` | a stdlib handle, closed once at scope exit |
@@ -84,7 +84,7 @@ at all. The tier `alloc_routing` stamps `StackAlloca` or `ArenaBump` is asked th
 escape stamp that placed the buffer there reads a looser door of: a buffer lent to a
 reading callee is confined, and still named here.
 
-### `dyn Trait` values
+### `Trait` values
 
 A trait-typed value is a bare object pointer: the class, and therefore the
 destructor, is known only at run time. `program/owned_object.rs` classifies
@@ -93,19 +93,19 @@ and `emit_dec` turns that into `DropTraitObject`; the same classifier answers th
 `own`-parameter gate.
 
 Only three things register one: a fresh allocation, a call proven to hand its result
-over, or an `own` parameter's entry binding. A `dyn` read out of a field or an array
+over, or an `own` parameter's entry binding. A trait-typed value read out of a field or an array
 is therefore never released as a second owner.
 
-Two more places release a `dyn Trait` in its own way:
+Two more places release a `Trait` in its own way:
 
-- a local `dyn Trait[]` takes the same dispatch as its per-slot cleanup when
+- a local `Trait[]` takes the same dispatch as its per-slot cleanup when
   `elements/elem_ownership.rs` proves every slot sole-owned;
-- a `dyn Trait[]` **field** is walked by the class's synthesized destructor
+- a `Trait[]` **field** is walked by the class's synthesized destructor
   (`synth_dtor/field_cleanup.rs`).
 
 A bare trait-typed field is still refused (E0709).
 
-A `dyn Trait` **local** is a reclaimable owned type, so a reassignment
+A `Trait` **local** is a reclaimable owned type, so a reassignment
 (`c = new Big(2)`) releases the value it displaces before the store, and scope exit
 releases the last one. The type alone cannot answer it, because `User(Cell)` is a
 trait or a struct value, so `bindings/reclaimable_ty.rs` reads the program's trait

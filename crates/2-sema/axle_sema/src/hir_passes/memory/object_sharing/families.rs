@@ -1,6 +1,6 @@
 //! Which classes share one representation, and so one verdict.
 //!
-//! A pointer typed as a base may hold any descendant, and a `dyn Trait` slot any
+//! A pointer typed as a base may hold any descendant, and a `Trait` slot any
 //! implementer, so a count (or its absence) has to be the same for all of them:
 //! the header sits before the object whatever class the slot thinks it holds.
 

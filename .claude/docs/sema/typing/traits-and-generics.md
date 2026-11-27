@@ -1,7 +1,7 @@
 # Traits, generics & monomorphisation
 
 How the shipped type-system surface — `trait`, `<T: Bound>` generics,
-`match type`, `dyn Trait`, `@derive` — lowers through sema. The founding
+`match type`, `Trait`, `@derive` — lowers through sema. The founding
 contract holds throughout: **sema decides, codegen transcribes** — none of
 these constructs reaches codegen as a distinct shape; each is resolved to
 an already-handled HIR form by an `axle_sema` pass.
@@ -25,7 +25,7 @@ names the pass for each row.
 |---|---|
 | [`traits-and-generics/traits.md`](traits-and-generics/traits.md) | Trait declaration, default bodies, `impl Trait for Type`, conformance checking (E0026/E0029) |
 | [`traits-and-generics/generics.md`](traits-and-generics/generics.md) | Full monomorphisation, `<T: Bound>` bound checking, `when` blocks, E0601/E0603 |
-| [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) | `match type`, `dyn Trait`, trait-typed fields (E0605/E0709), trait arrays, `@derive` |
+| [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) | `match type`, `Trait`, trait-typed fields (E0605/E0709), trait arrays, `@derive` |
 
 ## Master summary
 
@@ -48,17 +48,17 @@ names the pass for each row.
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
 | `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |
-| `dyn Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
+| `Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
 | Zero-implementor trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
-| `dyn Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
-| `dyn Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
-| `dyn Trait[]` literal | coerced elements | `array_init_with_target` + `try_box_coercion` per element | box/class pointer per slot |
+| `Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
+| `Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
+| `Trait[]` literal | coerced elements | `array_init_with_target` + `try_box_coercion` per element | box/class pointer per slot |
 | `@derive(Trait)` | synthesised method members and a `: Trait` supertype | parse-time expansion, normal lowering | normal method table |
 | Derived classes + bounds | `implements` path through the posted `: Trait`; structural match also satisfies | graft at instantiation for the structural case | via dispatch row |
 
 ## See also
 
-- [`assignability.md`](assignability.md) — the subtyping relation traits and `dyn Trait` ride on
+- [`assignability.md`](assignability.md) — the subtyping relation traits and `Trait` ride on
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — why a trait reuses the trait representation rather than a new layer
 - [`traits-and-generics/traits.md`](traits-and-generics/traits.md#limits--uncabled), [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md#limits--uncabled) — the open items of the trait surface
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — error codes E0001, E0014, E0026, E0029, E0033, E0601–E0610, E0714–E0718

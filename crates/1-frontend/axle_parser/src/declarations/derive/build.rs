@@ -232,7 +232,6 @@ pub(super) fn class_self_type(class: &ClassDecl) -> AxleType {
     AxleType::Named {
         name: class.name.clone(),
         generic_args: vec![],
-        is_dyn: false,
     }
 }
 
@@ -246,7 +245,6 @@ pub(super) fn implement_trait(class: &mut ClassDecl, trait_name: &str) {
     class.traits.push(AxleType::Named {
         name: trait_name.to_string(),
         generic_args: vec![],
-        is_dyn: false,
     });
 }
 

@@ -240,7 +240,7 @@ fn lower_by_shape(
             )
         }
 
-        // `let items : dyn Trait[] = [a, b, c];` — thread the declared
+        // `let items : Trait[] = [a, b, c];` — thread the declared
         // element type so each element coerces into the trait slot (a
         // class flows in directly, a struct / enum / primitive is boxed).
         // Without the hint the literal would infer a concrete first-element

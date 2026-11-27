@@ -502,7 +502,6 @@ mod tests {
         func.throws = vec![AxleType::Named {
             name: "RiskyException".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         }];
         let mut v = DeclRecorder::default();
         walk_function(&mut v, &func);
@@ -627,18 +626,15 @@ mod tests {
             base_class: Some(AxleType::Named {
                 name: "Animal".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }),
             traits: vec![
                 AxleType::Named {
                     name: "Speaks".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
                 AxleType::Named {
                     name: "Runs".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
             ],
             members: vec![ClassMember::Field(StructField {
@@ -699,18 +695,15 @@ mod tests {
             base: Some(AxleType::Named {
                 name: "Base".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }),
             traits: vec![
                 AxleType::Named {
                     name: "Loggable".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
                 AxleType::Named {
                     name: "Retryable".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
             ],
             members: vec![ClassMember::Field(StructField {
@@ -815,7 +808,6 @@ mod tests {
             supertraits: vec![AxleType::Named {
                 name: "Show".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }],
             methods: vec![TraitMethod {
                 name: "speak".to_string(),
@@ -824,7 +816,6 @@ mod tests {
                 throws: vec![AxleType::Named {
                     name: "SpeakError".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 }],
                 default_body: Some(Block::new(
                     vec![Statement::new(
@@ -861,7 +852,6 @@ mod tests {
             trait_ref: AxleType::Named {
                 name: "Zero".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             },
             target,
             methods: vec![TraitImplMethod {

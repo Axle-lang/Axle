@@ -87,7 +87,7 @@ impl HirExpr {
     /// as opposed to a temporary: a binding, a field, an element, `self`.
     ///
     /// Looks through what coercion into the parameter's slot wraps around the
-    /// read: a cast, the address read of a struct, and the box a `dyn Trait`
+    /// read: a cast, the address read of a struct, and the box a `Trait`
     /// slot is given (told from a written `new C(place)` by the box taking its
     /// operand's own span).
     pub fn is_held_place(&self) -> bool {
@@ -95,7 +95,7 @@ impl HirExpr {
     }
 
     /// The place [`Self::is_held_place`] finds under the coercion, typed as the
-    /// caller holds it: an `i32` boxed into a `dyn Trait` slot is still an
+    /// caller holds it: an `i32` boxed into a `Trait` slot is still an
     /// `i32` the caller keeps.
     #[allow(clippy::wildcard_enum_match_arm)]
     pub fn held_place(&self) -> Option<&HirExpr> {

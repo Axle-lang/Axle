@@ -854,7 +854,7 @@ fn main() : i32 {
 ```
 
 **Fix:** write the word in front of the argument: `reset(mut p)`, or `keep(own c)` for an `own` parameter of an
-object, an array or a `dyn Trait`. A `Shared<T>` takes no marker: the callee takes a reference of its own. A value built in the argument (`keep(new Cell(1))`) takes no
+object, an array or a `Trait`. A `Shared<T>` takes no marker: the callee takes a reference of its own. A value built in the argument (`keep(new Cell(1))`) takes no
 marker. The reverse mistake — `mut` or `own` written for a parameter that does not claim it — is E0795.
 
 ### E0799 — a write into a silent copy

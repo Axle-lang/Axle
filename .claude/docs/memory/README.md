@@ -146,7 +146,7 @@ Each point below is an invariant the memory subsystem keeps end to end.
   | `HirStmtKind::StringFree` | an owned string |
   | `HirStmtKind::StackDtor` | a stack-promoted class with a `drop()`; a struct local whose fields hold storage, over its address; each slot of a `T[N]` of such structs |
   | `HirStmtKind::DropOwnedObject` | dtor, then free, on an owned heap object |
-  | `HirStmtKind::DropTraitObject` | dispatch on `__type_id`, the concrete class's dtor then free, on a `dyn Trait` value |
+  | `HirStmtKind::DropTraitObject` | dispatch on `__type_id`, the concrete class's dtor then free, on a `Trait` value |
   | `HirStmtKind::DropArray` | heap-array teardown, libc `free` or `__axle_runtime_huge_free` by tier |
   | `HirExprKind::WeakDec` | a `Weak<T>` binding's weak-half release |
 

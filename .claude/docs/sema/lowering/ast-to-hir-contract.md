@@ -166,7 +166,7 @@ tables. The Limits table at the end lists what is not yet cabled.
     `collections::array_init_with_target` lowers each element into the
     declared element type rather than converting it and checking after, so the
     array's element type is the declared one and an untyped member takes the
-    slot's width. A `dyn Trait[]` is the exception it looks like and is not:
+    slot's width. A `Trait[]` is the exception it looks like and is not:
     its elements are *coerced* into the trait slot (boxing a value type),
     which is the same question answered by the mechanism that fits it. With no
     declared type the first element is still the answer and the rest must be

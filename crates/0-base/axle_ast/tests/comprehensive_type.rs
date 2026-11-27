@@ -60,7 +60,6 @@ fn test_type_named() {
     let ty = AxleType::Named {
         name: "MyType".to_string(),
         generic_args: vec![],
-        is_dyn: false,
     };
     assert!(matches!(ty, AxleType::Named { .. }));
 }

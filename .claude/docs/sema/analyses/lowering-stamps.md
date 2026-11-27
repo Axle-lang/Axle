@@ -272,7 +272,7 @@ escape pass's handover stamp writes `HirSpawn::result_release`
 | struct result | classified by `release_of` | destructor | escape pass handover stamp |
 | handle result | `HandedRelease::Handle`, carrying the class's `__release` `FunctionId` resolved off `HirProgram::stdlib_handle_teardowns` | call to `__release` | escape pass handover stamp |
 | owned object result, entry proven sole owner but not of a fresh allocation (at least one path hands back an `own` parameter) | `HandedRelease::Object`, from `ReturnedStorage::SoleOwner`; a fresh object (`FreshAlloc`) is left to its `AsyncDropKind` | destructor then free | escape pass handover stamp |
-| `dyn Trait` result, under the same sole-owner-not-fresh proof as the object row | `HandedRelease::Trait`, carrying the trait's `TypeId` | the trait's tag dispatch (destructor, then free) | escape pass handover stamp |
+| `Trait` result, under the same sole-owner-not-fresh proof as the object row | `HandedRelease::Trait`, carrying the trait's `TypeId` | the trait's tag dispatch (destructor, then free) | escape pass handover stamp |
 
 `release_of` is the one function an argument handed to a worker also reads.
 

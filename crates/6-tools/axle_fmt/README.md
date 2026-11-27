@@ -37,7 +37,7 @@ alone.
   user's source — and nothing goes red, because the output still parses and
   still means something. `tests/preserves_the_program.rs` holds the line: each
   modifier the AST carries survives a round trip, and over the repository's own
-  corpus the count of `static` / `dyn` / `extern` / `fn` must not drop while
+  corpus the count of `static` / `extern` / `fn` must not drop while
   the output re-parses and formats to itself.
 - **Never invent syntax.** A form the grammar cannot read back
   (`MethodCall::generic_args`, an async/variadic function type) is not

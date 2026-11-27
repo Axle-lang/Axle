@@ -271,13 +271,12 @@ pub const ERR_DERIVE_CLONE_COLLISION: &str = "cannot derive `Clone`: `clone` is 
 // literal (`@derive("Eq")`) or a number (`@derive(1)`) is not a name.
 pub const ERR_DERIVE_ARG_NOT_TRAIT: &str = "a `@derive` argument must be a trait name";
 
-// === `dyn` trait-object marker ===
-// `dyn` is an optional clarity prefix on a trait name. It cannot be
-// repeated, and it applies only to a trait — never to a primitive, a
-// SIMD vector, an array, or a tuple.
-pub const ERR_DYN_REPEATED: &str = "`dyn` cannot be repeated — write `dyn Trait` once";
-pub const ERR_DYN_ON_PRIMITIVE: &str =
-    "`dyn` applies only to a trait name, not a primitive or other built-in type";
+// === `dyn`, retired ===
+/// `Trait`: the marker changed nothing, a trait name is already the type
+/// of any value implementing it.
+pub const ERR_DYN_IS_RETIRED: &str =
+    "`dyn` is not written: a trait name is the type of any value implementing it";
+pub const HINT_DYN_IS_RETIRED: &str = "write the trait name alone: `s : Shape`, `Shape[]`";
 
 // === Trait impl blocks + `match type` arm ===
 /// An `impl` block written inside a trait's body.

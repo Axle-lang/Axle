@@ -259,7 +259,7 @@ pub struct HirProgram {
     /// calls, which also lets `hir_analyses::may_throw` treat a trait call as a
     /// closed set of ordinary call edges.
     pub trait_dispatch_rows: HashMap<(TypeId, TypeId), Vec<FunctionId>>,
-    /// Per non-generic trait, the one function that releases a `dyn Trait` value
+    /// Per non-generic trait, the one function that releases a `Trait` value
     /// of that trait: a `void (ptr)` body whose single `DropTraitObject` codegen
     /// lowers into the tag `switch`. Its release sites are rewritten to calls of
     /// it, so the switch is emitted once per trait instead of once per site. Sole

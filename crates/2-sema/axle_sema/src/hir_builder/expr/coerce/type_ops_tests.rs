@@ -177,7 +177,6 @@ fn type_check_has_bool_type() {
     let ty = AxleType::Named {
         name: "Animal".into(),
         generic_args: vec![],
-        is_dyn: false,
     };
     let e = type_check(&mut ctx, &int(1), &ty, sp());
     assert_eq!(e.ty, HirType::Bool);
@@ -440,7 +439,6 @@ fn test_type_check_errored_source_does_not_cascade() {
     let ty = AxleType::Named {
         name: "Animal".into(),
         generic_args: vec![],
-        is_dyn: false,
     };
     let e = type_check(&mut ctx, &bad, &ty, sp());
     assert_eq!(e.ty, HirType::Bool);

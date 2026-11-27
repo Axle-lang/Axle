@@ -18,7 +18,7 @@ use crate::program::HirProgram;
 use crate::ty::HirType;
 
 impl HirProgram {
-    /// Whether a launch argument of type `ty` is a class object, a `dyn Trait`
+    /// Whether a launch argument of type `ty` is a class object, a `Trait`
     /// value or a dynamic array — storage whose owner is not a count. A stdlib
     /// handle is a registry index, not storage, and is not one.
     pub fn is_launch_object(&self, ty: &HirType) -> bool {

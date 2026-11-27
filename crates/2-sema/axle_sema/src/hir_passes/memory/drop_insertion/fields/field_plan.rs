@@ -185,7 +185,7 @@ impl FieldPlan {
         } = inputs;
         let dtor_classes = program.destructor_classes();
 
-        // A `dyn Trait[]` field's slots are released by the same run-time
+        // A `Trait[]` field's slots are released by the same run-time
         // dispatch the synthesised destructor emits, so the element type must
         // be read with the program's trait set in hand.
         let trait_ids: HashSet<TypeId> = program

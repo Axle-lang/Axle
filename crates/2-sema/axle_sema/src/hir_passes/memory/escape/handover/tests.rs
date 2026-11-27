@@ -491,7 +491,7 @@ fn start() : Future<i32> {
     );
 }
 
-/// Every statement of `function` that releases an owned object, a `dyn Trait`
+/// Every statement of `function` that releases an owned object, a `Trait`
 /// value or a raw allocation.
 fn object_releases(program: &HirProgram, function: &str) -> usize {
     tests::count_stmts(program, function, |kind| {
@@ -635,7 +635,7 @@ fn test_handover_own_param_to_an_own_target_stays_lent() {
     assert_eq!(only_handover(&hir), ArgHandover::Lent);
 }
 
-/// A `dyn Trait` parameter is released by the tag dispatch the frame's scope
+/// A `Trait` parameter is released by the tag dispatch the frame's scope
 /// exit would run.
 #[test]
 fn test_handover_own_trait_param_is_transferred_as_a_trait_release() {

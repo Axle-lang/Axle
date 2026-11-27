@@ -162,11 +162,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
 /// it to a template name would erase the arguments.
 fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> AxleType {
     match ty {
-        AxleType::Named {
-            name,
-            generic_args,
-            is_dyn,
-        } if !generic_args.is_empty() => {
+        AxleType::Named { name, generic_args } if !generic_args.is_empty() => {
             let args: Vec<AxleType> = generic_args
                 .iter()
                 .map(|a| instantiate_nested_generics(ctx, a, span))
@@ -177,11 +173,10 @@ fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) ->
                 .and_then(stdlib_class::instantiated_type_id)
                 .and_then(|id| stdlib_class::instance_type_name(ctx, id));
             match renamed {
-                Some(pretty) => named_instance(ctx, pretty, *is_dyn, span),
+                Some(pretty) => named_instance(ctx, pretty, span),
                 None => AxleType::Named {
                     name: name.clone(),
                     generic_args: args,
-                    is_dyn: *is_dyn,
                 },
             }
         }
@@ -202,7 +197,7 @@ fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) ->
 /// A name the table does not hold would surface as the user error "undefined
 /// type" on a type the user wrote correctly; it is reported as the internal
 /// fault it is and the occurrence becomes `Error`.
-fn named_instance(ctx: &mut LowerCtx, pretty: String, is_dyn: bool, span: Span) -> AxleType {
+fn named_instance(ctx: &mut LowerCtx, pretty: String, span: Span) -> AxleType {
     if ctx.naming.ids.lookup_type(&pretty).is_none() {
         ctx.err(SemanticError::instance_name_not_registered(&pretty, span));
         return AxleType::Error;
@@ -210,7 +205,6 @@ fn named_instance(ctx: &mut LowerCtx, pretty: String, is_dyn: bool, span: Span) 
     AxleType::Named {
         name: pretty,
         generic_args: Vec::new(),
-        is_dyn,
     }
 }
 

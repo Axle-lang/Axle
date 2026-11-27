@@ -66,11 +66,7 @@ impl Parser {
             name.push_str(&self.expect_identifier()?);
         }
         let generic_args = self.maybe_parse_type_args()?;
-        Ok(AxleType::Named {
-            name,
-            generic_args,
-            is_dyn: false,
-        })
+        Ok(AxleType::Named { name, generic_args })
     }
 
     /// Parse one method: `fn name(params) [: Ret] [! E…] { body }`.

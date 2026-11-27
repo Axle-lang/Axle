@@ -298,7 +298,6 @@ fn test_statement_try_catch() {
         exception_types: vec![AxleType::Named {
             name: "Exception".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         }],
         variable_name: "e".to_string(),
         body: Block::empty(Span::new(28, 30)),
@@ -323,7 +322,6 @@ fn test_statement_try_resources() {
         resource_type: AxleType::Named {
             name: "Reader".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         },
         initializer: Expression::new(
             ExpressionKind::Identifier("open_file".to_string()),

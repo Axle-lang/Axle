@@ -73,7 +73,6 @@ mod tests {
         AxleType::Named {
             name: n.to_string(),
             generic_args: vec![],
-            is_dyn: false,
         }
     }
 
@@ -89,7 +88,6 @@ mod tests {
         let ty = AxleType::Named {
             name: "ArrayList".to_string(),
             generic_args: vec![named("Bar")],
-            is_dyn: false,
         };
         let mut out = Vec::new();
         collect_named_refs(&ty, &mut out);

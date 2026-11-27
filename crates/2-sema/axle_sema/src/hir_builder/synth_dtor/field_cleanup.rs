@@ -28,7 +28,7 @@ use crate::hir_passes::LocalMinter;
 /// The element cleanup of an owned `T[]` reuses
 /// the shared [`ArrayElementCleanup::classify_with`] so a synthesised dtor
 /// and a local's scope-exit cleanup release the same element shape — including
-/// a `dyn Trait[]` field, whose slots are released by the trait's tag dispatch.
+/// a `Trait[]` field, whose slots are released by the trait's tag dispatch.
 ///
 /// `elements.strings` gates the `string[]` field: a collection backing array
 /// stamped element-owning at instantiation passes `SlotOwnership::Owned`

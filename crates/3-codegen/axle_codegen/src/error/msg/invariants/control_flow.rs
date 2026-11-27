@@ -120,14 +120,14 @@ pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did
 pub const TRAIT_DISPATCH_NO_MATCH_PANIC: &str =
     "trait dispatch: receiver __type_id matched no implementor (vtable drift)";
 
-/// Runtime panic message for the `dyn Trait` teardown `switch` default arm.
+/// Runtime panic message for the `Trait` teardown `switch` default arm.
 /// Sema derives the arm set from `trait_impl_closure`, so a tag outside it
 /// means the analysis and the emitted module disagree — a diagnostic rather
 /// than LLVM `unreachable` UB.
 pub const TRAIT_DROP_NO_MATCH_PANIC: &str =
     "trait teardown: object __type_id matched no implementor (implementer closure drift)";
 
-/// A trait teardown reached codegen with no implementer at all: a `dyn Trait`
+/// A trait teardown reached codegen with no implementer at all: a `Trait`
 /// value can only exist through one, so the class set is empty on a drift.
 pub const TRAIT_DROP_NO_IMPLEMENTORS: &str =
     "trait teardown has no implementer (a dyn value cannot exist without one)";

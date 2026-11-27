@@ -2,7 +2,7 @@
 file: reader.axle
 title: 'One contract. Many bodies.'
 note: >-
-  A trait is the contract; a dyn-typed receiver dispatches to the concrete class at runtime off its type header. Different bodies, one call site — no vtable to wire by hand.
+  A trait is the contract; a trait-typed receiver dispatches to the concrete class at runtime off its type header. Different bodies, one call site — no vtable to wire by hand.
 ---
 
 ```axle
@@ -28,7 +28,7 @@ class Const : Reader {
 }
 
 // Dispatched at runtime, off r's own type header.
-fn pull(r : dyn Reader) : i32 {
+fn pull(r : Reader) : i32 {
     return r.read();
 }
 

@@ -48,18 +48,10 @@ fn test_static_field_keeps_its_modifier_behind_visibility() {
 }
 
 #[test]
-fn test_dyn_type_keeps_its_marker() {
+fn test_trait_element_type_keeps_its_array_suffix() {
     assert_keeps(
-        "fn look(world : dyn VoxelQuery) : void {\n    return;\n}\n",
-        "dyn VoxelQuery",
-    );
-}
-
-#[test]
-fn test_dyn_element_type_keeps_its_marker() {
-    assert_keeps(
-        "class Farm {\n    spawner : dyn MobSpawner[];\n}\n",
-        "dyn MobSpawner[]",
+        "class Farm {\n    spawner : MobSpawner[];\n}\n",
+        "spawner : MobSpawner[]",
     );
 }
 
@@ -237,19 +229,17 @@ fn repo_root() -> PathBuf {
 /// Not the whole token stream: the formatter is entitled to change the surface
 /// — where a line breaks, how a list is spaced, a paren-less `if`
 /// parenthesised — and a comparison of everything would report those as loudly
-/// as a deletion. These four are the ones that can only be
+/// as a deletion. These three are the ones that can only be
 /// *lost*, and losing any of them changes what the program means: a `static`
-/// field becomes a per-instance slot, a `dyn` parameter a class of that name,
-/// an `extern` class a layout the compiler may reorder, and a missing `fn` is
-/// a method that is simply gone.
-fn load_bearing(src: &str) -> [usize; 4] {
-    let mut counts = [0usize; 4];
+/// field becomes a per-instance slot, an `extern` class a layout the compiler
+/// may reorder, and a missing `fn` is a method that is simply gone.
+fn load_bearing(src: &str) -> [usize; 3] {
+    let mut counts = [0usize; 3];
     for t in axle_lexer::tokenize(src).expect("lex") {
         let i = match format!("{:?}", t.token).as_str() {
             "Static" => 0,
-            "Dyn" => 1,
-            "Extern" => 2,
-            "Fn" => 3,
+            "Extern" => 1,
+            "Fn" => 2,
             _ => continue,
         };
         counts[i] += 1;
@@ -285,7 +275,7 @@ fn test_repo_corpus_keeps_every_declaration_and_reaches_a_fixed_point() {
         let (before, after) = (load_bearing(&src), load_bearing(&once));
         if before != after {
             broken.push(format!(
-                "{}: static/dyn/extern/fn went {before:?} → {after:?}",
+                "{}: static/extern/fn went {before:?} → {after:?}",
                 path.display()
             ));
         }

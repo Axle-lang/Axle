@@ -195,7 +195,7 @@ fn blocking_checks(
                 )),
             )
         },
-        // One release function per trait replaces the per-site `dyn Trait`
+        // One release function per trait replaces the per-site `Trait`
         // switch: after `drop_insertion` placed the statements, before anything
         // reads the body. The stdlib build is skipped — its exported
         // declarations cannot name a dispatcher body the user program lacks.

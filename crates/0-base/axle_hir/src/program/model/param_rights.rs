@@ -19,7 +19,7 @@ impl HirProgram {
     }
 
     /// Whether a value of `ty` is handed over by a handle `own` names: an
-    /// object, a `T[]`, a `dyn Trait`, or a nullable, tuple or `T[N]` holding
+    /// object, a `T[]`, a `Trait`, or a nullable, tuple or `T[N]` holding
     /// one.
     ///
     /// A struct is not one of them: its `own` is a gesture with a transfer of

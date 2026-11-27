@@ -57,7 +57,7 @@ fn scenario(log : Shared<Log>) : void {
     );
 }
 
-/// A `dyn Trait` value cannot be released by naming its class: the worker
+/// A `Trait` value cannot be released by naming its class: the worker
 /// dispatches on the object's type tag, as the frame's scope exit would.
 #[test]
 fn test_own_trait_value_launched_on_a_thread_is_released_once() {

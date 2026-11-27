@@ -137,11 +137,11 @@ A trait may carry **default method bodies** (inherited by an implementer
 that omits the method). A type declared elsewhere — a primitive, a `string`,
 a type of another crate — is given a trait of your crate by a module-level
 `impl Trait for Type { fn … }` block, whose methods have the trait's
-signatures. Pass a trait parameter as `dyn Trait` to make the dynamic dispatch
+signatures. Pass a trait parameter as `Trait` to make the dynamic dispatch
 explicit:
 
 ```axle
-fn process(r : dyn Reader) : i32 { return r.read(); }
+fn process(r : Reader) : i32 { return r.read(); }
 ```
 
 `@derive(Eq, Ord, Hashable, ToString, Clone)` on a class synthesises
@@ -1137,7 +1137,7 @@ fn main() : i32 {
 ```
 
 The marker applies to a value with something to write or hand over: a struct,
-an object, a `T[]`, a `dyn Trait`. A number, a `bool`, a `char`, a `string`,
+an object, a `T[]`, a `Trait`. A number, a `bool`, a `char`, a `string`,
 an enum or a `Shared<T>` takes none (a `Shared<T>` is shared by the call: the
 callee takes a reference of its own and the caller keeps its). A receiver stays implicit (`b.bump()` on a
 `mut self` method), and a call through a function value is not checked, since

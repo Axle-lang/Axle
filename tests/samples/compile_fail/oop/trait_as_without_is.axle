@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0001
 // E0001: `m as Flies` is a cross-trait capability downcast with no
-// covering `is Flies` test. A value typed `dyn Mob` is only *maybe* a
+// covering `is Flies` test. A value typed `Mob` is only *maybe* a
 // Flies at runtime, so the `as` is allowed only inside a scope an
 // `is Flies` has proven (`if (m is Flies) { … m as Flies … }`). Without
 // that proof sema rejects it — the same rule (and E-code) as an unproven
@@ -20,9 +20,9 @@ class Bird : Mob, Flies {
     fn flee(self) : i32 { return 10; }
 }
 
-fn poke(m : dyn Mob) : i32 {
+fn poke(m : Mob) : i32 {
     // No `is Flies` proof in scope → unproven capability downcast.
-    let f : dyn Flies = m as Flies;
+    let f : Flies = m as Flies;
     return f.flee();
 }
 

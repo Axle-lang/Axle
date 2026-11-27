@@ -16,7 +16,7 @@ your head:
 | Receiver's declared type | How a method call is resolved |
 |---|---|
 | a class (`Point`, `Circle`) | **statically**, at compile time, on the declared type |
-| a `trait` or `dyn Trait` | **dynamically**, at run time, from the instance's concrete type |
+| a `trait` or `Trait` | **dynamically**, at run time, from the instance's concrete type |
 
 The class header is `class Foo extends Base : Trait`: `extends` names the one
 base class, `:` lists the traits the class implements.
@@ -409,19 +409,19 @@ box's copy does not release.
 > stored in a trait-typed field) is kept alive rather than freed once. The cost
 > is a small, bounded leak. There is no dangling read and no double free.
 
-### `dyn Trait`: explicit trait objects
+### A trait name is a type
 
-`dyn Trait` is another spelling for a trait-typed receiver. It resolves to the
-same trait type and uses the same run-time dispatch, so there is no difference
-at run time.
+A parameter, a field or an array element typed by a trait holds any value
+that implements it, and a call dispatches at run time:
 
 ```axle
-fn process(r : dyn Reader) : i32 {    // same as fn process(r : Reader)
+fn process(r : Reader) : i32 {
     return r.read();
 }
 ```
 
-Use `dyn Trait` when you want the dynamic dispatch visible in a signature.
+There is no `dyn` prefix: `dyn Reader` is a parse error whose hint writes
+`Reader`.
 
 ### Value types implementing traits: `struct` and `enum`
 
@@ -624,8 +624,8 @@ capability. The test asks whether the value's concrete type is among the types
 that implement the queried trait. A proven `is` narrows the binding to that
 trait view, so its methods resolve and dispatch through the type tag.
 
-A `dyn Trait[]` is a **heterogeneous** array: each element may be a different
-concrete implementer, stored behind the trait view. A `dyn Trait[]` literal (or
+A `Trait[]` is a **heterogeneous** array: each element may be a different
+concrete implementer, stored behind the trait view. A `Trait[]` literal (or
 a scalar `T[]` literal) is a **dynamic array**. It lives on the heap with a
 length header, so it can be passed to a `T[]` parameter and returned from a
 call, with bounds checks and a release driven by that header.
@@ -652,12 +652,12 @@ class Bat : Mob, Flies {
     pub fn flee(mut self) : void { self.hp = 0; }
 }
 
-fn shockwave(mut mobs : dyn Mob[], n : i32) : void {
+fn shockwave(mut mobs : Mob[], n : i32) : void {
     for (i of 0..n) {
-        let m : dyn Mob = mobs[i];
+        let m : Mob = mobs[i];
         m.hit();                       // the Mob contract: every element has it
         if (m is Flies) {              // does this element's concrete type fly?
-            (m as Flies).flee();       // proven: dyn Flies view, Flies dispatch
+            (m as Flies).flee();       // proven: Flies view, Flies dispatch
         }
     }
 }
@@ -665,7 +665,7 @@ fn shockwave(mut mobs : dyn Mob[], n : i32) : void {
 fn main() : i32 {
     let g : Goblin = new Goblin();     // Goblin : Mob
     let b : Bat    = new Bat();        // Bat : Mob, Flies
-    let mobs : dyn Mob[] = [g, b];     // heterogeneous: mixed concrete types
+    let mobs : Mob[] = [g, b];     // heterogeneous: mixed concrete types
     shockwave(mut mobs, 2);
     return 0;
 }
@@ -857,7 +857,7 @@ behind a base-typed binding, narrow it with an `is` test
 |---|---|
 | Share fields and method bodies | a base class (`class Child : Base`) |
 | Document a contract several classes satisfy | a `trait`, satisfied with `: Trait` in the class header |
-| Runtime polymorphism (a different body per concrete type) | a `trait`-typed or `dyn Trait` parameter, or `is`-narrowing of a base binding |
+| Runtime polymorphism (a different body per concrete type) | a `trait`-typed or `Trait` parameter, or `is`-narrowing of a base binding |
 | A trait of your crate for a primitive or a type of another crate | an `impl Trait for Type` block |
 | Layered specialisation (Shape, then Circle, then ColoredCircle) | an inheritance chain |
 | Synthesise `equals`, `compareTo`, `hashCode`, `toString` or `clone` | `@derive(Eq, Ord, Hashable, ToString, Clone)` |

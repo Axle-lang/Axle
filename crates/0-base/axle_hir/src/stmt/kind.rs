@@ -95,7 +95,7 @@ pub enum HirStmtKind {
     /// [`ArrayElementCleanup`] dispositions the `FreeArray` per-slot walk
     /// emits (`FreeString` frees an owned `string`, `RefcountDec` decs a
     /// co-owned `Shared<U>`, `DtorThenFree` tears down an owned class,
-    /// `TraitObject` dispatches on a `dyn Trait` slot's `__type_id`), so there
+    /// `TraitObject` dispatches on a `Trait` slot's `__type_id`), so there
     /// is no reclaim-specific runtime call.
     ///
     /// Inserted by `axle_sema`'s per-instantiation reclaim rewrite (sibling
@@ -205,7 +205,7 @@ pub enum HirStmtKind {
     },
 
     /// Compiler-inserted teardown of a **trait-typed owned binding** at scope
-    /// exit. A `dyn Trait` value is a bare object pointer whose concrete class
+    /// exit. A `Trait` value is a bare object pointer whose concrete class
     /// is known only at run time, so no single destructor can be named: codegen
     /// loads the object's `__type_id` and dispatches over the trait's
     /// implementers (`HirProgram::trait_impl_closure`), running each class's

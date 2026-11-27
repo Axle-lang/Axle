@@ -99,7 +99,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("class", "Declares a heap-allocatable reference type with fields, methods, a `constructor`, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),
     ("struct", "Declares a value type laid out inline — copied by value, no heap allocation, no destructor."),
     ("trait", "Declares a capability contract: a set of method signatures a type satisfies, optionally with default bodies and impl blocks. Used as a polymorphic parameter / field type and a `<T : Trait>` bound."),
-    ("dyn", "Marks a trait type used as an existential, vtable-dispatched value: `dyn Printable`. The concrete type is erased at the call site; method calls go through the vtable at runtime."),
+    ("dyn", "Not written: a trait name is already the type of any value implementing it (`s : Printable`). Kept reserved so `dyn Printable` is refused with that spelling."),
     ("enum", "Declares a tagged union. A payload-free enum is a plain integer tag; a variant may also carry fields."),
     ("type", "Declares a transparent alias for an existing type — `type Id = i64;`."),
     ("exception", "Declares an exception class usable in `throw` / `catch` and a function's `! E` error set."),

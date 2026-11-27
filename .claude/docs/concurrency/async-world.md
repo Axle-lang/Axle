@@ -384,7 +384,7 @@ frame owns the release, not a function-exit free.
 Guard: `tests/samples/compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle`.
 
 **What still leaks on cancel.** A field gets an entry only when its release has
-a runtime counterpart. Two shapes do not: a `dyn Trait` field, whose
+a runtime counterpart. Two shapes do not: a `Trait` field, whose
 `DropTraitObject` release has no `AsyncDropKind` variant, and a buffer whose two
 releases disagree, which is neither filed (see above).
 
@@ -551,5 +551,5 @@ deliberately never spells it.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Release of a headerless or size-tracked `T[]` buffer in a coroutine frame when the coroutine is cancelled | Not released. Two statements release the field differently, so neither is filed, and the buffer leaks on cancel. The frame's array entry (`AsyncFrameArrayDrop`) covers the other buffers. | Reconcile the two release kinds for one field, selected in `release_nulling`. |
-| Release of a `dyn Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
+| Release of a `Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
 | Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |

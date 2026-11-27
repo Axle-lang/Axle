@@ -308,7 +308,7 @@ another type refuses too, and the old value leaks as before.
 when all of these hold:
 
 - it has a reclaimable owned type (`bindings/reclaimable_ty.rs`): a dynamic `T[]`, an
-  owned object, a `dyn Trait`, a struct with a teardown, or an **owning enum** — one
+  owned object, a `Trait`, a struct with a teardown, or an **owning enum** — one
   with a payload field that owns a resource, whose payload the store displaces and
   whose release is the tag-keyed `DropEnumPayload`;
 - its initialiser is a fresh allocation (an enum constructor is one when every owning

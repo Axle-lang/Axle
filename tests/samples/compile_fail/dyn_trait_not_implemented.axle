@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0001
-// A `dyn Trait` slot only accepts a value whose class satisfies the
-// trait. `dyn Reader` reuses the trait-typed-receiver assignability gate,
+// A `Trait` slot only accepts a value whose class satisfies the
+// trait. `Reader` reuses the trait-typed-receiver assignability gate,
 // so passing a class that does not implement `Reader` is rejected at the
 // call site — the same conformance barrier the plain trait-typed
 // parameter enforces.
@@ -13,7 +13,7 @@ class NotAReader {
     fn other(self) : i32 { return 1; }
 }
 
-fn use_reader(r : dyn Reader) : i32 {
+fn use_reader(r : Reader) : i32 {
     return r.read();
 }
 

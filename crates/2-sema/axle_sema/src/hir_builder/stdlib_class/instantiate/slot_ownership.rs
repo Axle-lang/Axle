@@ -44,7 +44,7 @@ pub(super) fn classify(
     trait_ids: &HashSet<TypeId>,
 ) -> SlotOwnership {
     match elem {
-        // A `dyn Trait` element is one owned object whose class is a run-time
+        // A `Trait` element is one owned object whose class is a run-time
         // fact: the store moves it in, and a retired slot is released by the
         // trait's tag dispatch. Without this arm the container would keep the
         // element but never acquire or release it, while the class's synthesized

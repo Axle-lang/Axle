@@ -247,7 +247,7 @@ kernel (`ownership::sharing`) holds the lattice; this pass files into it.
    store is a transfer here exactly when the caller owes its release there.
    Anything else is a read of a second holder, and the class's family needs a count.
    A slot of an array never equals another slot, so `self.a[0] = self.a[1]` counts.
-3. **A `dyn Trait` slot** unites the trait with its implementers and forbids the family
+3. **A `Trait` slot** unites the trait with its implementers and forbids the family
    a count, because the trait-object release has no counted form.
 4. **Close.** A family that needs a count is `Counted`; one that also has an obstacle is
    `Unrepresentable`, which keeps today's behaviour (a leak, never a corruption) and says

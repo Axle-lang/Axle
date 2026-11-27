@@ -164,7 +164,6 @@ mod tests {
             trait_ref: AxleType::Named {
                 name: "geo::T".to_string(),
                 generic_args: Vec::new(),
-                is_dyn: false,
             },
             target: AxleType::I32,
             methods,

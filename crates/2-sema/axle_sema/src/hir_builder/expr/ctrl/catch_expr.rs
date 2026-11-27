@@ -91,7 +91,6 @@ pub(crate) fn catch_expr(
         &AxleType::Named {
             name: exception_name::BASE.to_string(),
             generic_args: vec![],
-            is_dyn: false,
         },
         span,
     );

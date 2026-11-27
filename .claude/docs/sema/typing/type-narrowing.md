@@ -67,7 +67,7 @@ Driven from `if` / loop conditions by `type_propagate.rs`:
 | Test | Binding reads as | Holds until | Refused with |
 |---|---|---|---|
 | `x is Sub` (then-branch) | `Sub`, only when `Sub` is a strict subclass of the declared type | the frame pops, or `x` is reassigned | `x as Sub` without a covering `is`: E0001 (`downcast_without_is_proof`) |
-| `x is Trait` (then-branch) | a `dyn Trait` view, unless the declared type already satisfies `Trait` | the same | a trait cast without a covering `is`: E0001 |
+| `x is Trait` (then-branch) | a `Trait` view, unless the declared type already satisfies `Trait` | the same | a trait cast without a covering `is`: E0001 |
 | `x !is T` (else-branch) | `T`, by double negation | the same | — |
 
 ```
@@ -106,16 +106,16 @@ downcast. An upcast (subclass → ancestor) is always a safe reinterpret.
 
 ## Cross-trait `is` / `as` (capability narrowing)
 
-A value typed as one trait (`dyn Mob`) — or a base class — can be queried
+A value typed as one trait (`Mob`) — or a base class — can be queried
 at runtime for a **different** trait capability:
 
 ```axle
-// `mobs` is a heterogeneous local `dyn Mob[]` (built here, iterated here).
+// `mobs` is a heterogeneous local `Mob[]` (built here, iterated here).
 for (i of 0..n) {
-    let m : dyn Mob = mobs[i];
+    let m : Mob = mobs[i];
     m.hit();                     // Mob contract — static trait dispatch
     if (m is Flies) {            // does m's concrete type implement Flies?
-        (m as Flies).flee();     // proven → dyn Flies view, Flies dispatch
+        (m as Flies).flee();     // proven → Flies view, Flies dispatch
     }
 }
 ```
@@ -126,23 +126,23 @@ for (i of 0..n) {
   fact). `expr::coerce::type_ops::type_check` lowers it to the same `HirTypeCheck`
   node as the class `is`; codegen reads the trait's implementer set (see the
   RTTI notes in [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md)).
-- Inside `if (x is TraitB)` the binding reads as `dyn TraitB`
+- Inside `if (x is TraitB)` the binding reads as `TraitB`
   (`type_propagate` marks it via `with_class_id(TraitB)`), so
   `x.traitBMethod()` resolves against the `TraitB` contract and
   dispatches by RTTI. The consumption guard in
   `expr::leaves::identifier` applies a trait proof only when the declared
   type does **not** already statically satisfy it — a redundant
-  `if (flyer is Mob)` on a `dyn Flies` binding cannot downgrade its view.
+  `if (flyer is Mob)` on a `Flies` binding cannot downgrade its view.
 - `x as TraitB` is a capability downcast: accepted only where a covering
   `is TraitB` has proven it (the proof makes the source read as
-  `dyn TraitB`, so the cast classifies as the identity `Reinterpret`).
+  `TraitB`, so the cast classifies as the identity `Reinterpret`).
   Without the proof, `classify_user_cast` rejects it as a `Downcast`
   (E0001) — the same rule and E-code as an unproven class downcast. A
   statically-known capability (a class to a trait it implements, a
   sub-trait to a super-trait it extends) is always a safe reinterpret.
 
 Boxed value types compose uniformly: a struct / enum / primitive stored
-in a `dyn TraitA` slot is boxed into a tagged class-box whose leading
+in a `TraitA` slot is boxed into a tagged class-box whose leading
 `__type_id` is the concrete type in the implementer set, so the runtime
 test and the reinterpret work with no special case.
 
@@ -151,7 +151,7 @@ test and the reinterpret work with no special case.
 - No inter-procedural tracking.
 - No smart-cast on fields (a narrowed field requires an intermediate local).
 - The proof is dropped on any reassignment, not refined by it.
-- A `dyn Trait[]` (or any array) literal **targeting a dynamic `T[]` slot** is
+- A `Trait[]` (or any array) literal **targeting a dynamic `T[]` slot** is
   materialised on the heap — a `[ capacity | length ]`-headered buffer typed
   `Array { Dynamic }` — so it flows into a `T[]` parameter / return / field and
   is bounds-checked and freed off its header. Two shapes produce that buffer:

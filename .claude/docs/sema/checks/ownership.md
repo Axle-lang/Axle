@@ -397,8 +397,8 @@ object the function only borrows is neither, so every launch argument that names
 one is refused. The shapes are a non-`own` parameter, the borrowed receiver, a
 field read out of either (to any depth), and a local bound to one of them.
 
-What counts as an object is `HirProgram::is_launch_object`: a class, a `dyn
-Trait` value or a dynamic array. A scalar, a `string`, a struct value, a counted
+What counts as an object is `HirProgram::is_launch_object`: a class, a trait-typed
+value or a dynamic array. A scalar, a `string`, a struct value, a counted
 handle and a stdlib handle are copied or counted and stay legal. A field of an
 object the function itself owns (`job.state` for a local `job`) is accepted: the
 frame owns it, and the launch's handover (`escape/handover`) decides its fate.

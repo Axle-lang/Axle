@@ -246,7 +246,6 @@ mod tests {
         AxleType::Named {
             name: name.to_string(),
             generic_args: Vec::new(),
-            is_dyn: false,
         }
     }
 

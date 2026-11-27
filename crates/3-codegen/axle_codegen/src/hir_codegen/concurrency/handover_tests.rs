@@ -519,7 +519,7 @@ fn test_launches_of_one_argument_shape_share_one_reclaim() {
 }
 
 /// A program declaring the trait `Shape` and its one implementer `Cell`, which
-/// has a registered destructor: the shape a `dyn Shape` release dispatches over.
+/// has a registered destructor: the shape a `Shape` release dispatches over.
 fn program_with_trait_over_cell() -> (HirProgram, TypeId) {
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
 
@@ -550,7 +550,7 @@ fn program_with_trait_over_cell() -> (HirProgram, TypeId) {
     (hir, shape)
 }
 
-/// A `dyn Trait` argument handed to the task is released by the worker through
+/// A `Trait` argument handed to the task is released by the worker through
 /// the trait's tag dispatch — the concrete class is a run-time fact — and not
 /// by a free of the bare pointer, which would skip the destructor.
 #[test]

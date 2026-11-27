@@ -371,9 +371,9 @@ silently absent from `trait_dispatch_rows` — so the `default` arm is
 reachable only on a `trait_dispatch_rows` ↔ live-class-set drift, not on
 ordinary input.
 
-#### Trait-object arrays (`dyn Trait[]`)
+#### Trait-object arrays (`Trait[]`)
 
-A `dyn Trait[]` is `HirType::Array { elem: User(trait_id), .. }`; `User(trait_id)`
+A `Trait[]` is `HirType::Array { elem: User(trait_id), .. }`; `User(trait_id)`
 maps to an opaque pointer, so the array is `[N x ptr]` — one object pointer per
 slot. Sema boxes any struct / enum / primitive element on coercion, so every
 stored value is already a tagged object pointer; the `aggregates::array_init`

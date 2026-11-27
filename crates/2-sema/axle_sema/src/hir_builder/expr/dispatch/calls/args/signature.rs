@@ -152,7 +152,7 @@ impl LeadingReceiver {
 /// ([`check_indirect_signature`]), the `new` path and the trait-dispatched
 /// call, so all apply the coercions uniformly and none can drift out of the
 /// box-coercion step (a missed `try_box_coercion` diverges a primitive into a
-/// `dyn Trait` slot).
+/// `Trait` slot).
 ///
 /// The box wrap replaces the argument and stands in for the assignability
 /// check, so the numeric / nullable wraps are skipped for a boxed arg.

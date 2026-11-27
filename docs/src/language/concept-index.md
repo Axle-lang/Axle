@@ -21,7 +21,7 @@ section covers it.
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `class` / `trait` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
 | `class Foo extends Base : Trait` (base class, implemented traits) | [OOP recipe → Class header](../recipes/oop.md#class-header-class-foo-extends-base--trait) |
-| `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait-explicit-trait-objects) |
+| A trait as a type (`r : Reader`, `Reader[]`) | [OOP recipe → a trait name is a type](../recipes/oop.md#a-trait-name-is-a-type) |
 | Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
 | `impl` blocks (a trait for a type declared elsewhere) | [OOP recipe → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere) |
 | `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound-conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t--bound) |

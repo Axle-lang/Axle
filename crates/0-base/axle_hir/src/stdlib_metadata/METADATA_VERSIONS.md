@@ -1174,7 +1174,7 @@ gates is carried in the same body, so the two must travel together or not at all
 **Snapshot:** unmoved — a one-byte enum is absorbed by the padding of the widest `HirExprKind`
 variant, and the default `HirFunction` carries no `NewArray`, so the encoded length is the same.
 
-## 74 — a `dyn Trait` value owes a teardown selected at run time
+## 74 — a `Trait` value owes a teardown selected at run time
 
 **What changed:** a new `HirStmtKind::DropTraitObject { trait_id, ptr, nullable }`,
 placed after `DropOwnedObject`; and a new `ArrayElementCleanup::TraitObject(TypeId)`,
@@ -1362,7 +1362,7 @@ constructor and of a trait contract.
 **Snapshot:** `HirFunctionExport`, `HirClassExport` and `HirTraitMethodExport` each grow;
 the `size_of` pins move with them.
 
-## 82 — a `dyn Trait` value is a release a launch can hand over
+## 82 — a `Trait` value is a release a launch can hand over
 
 **What changed:** `HandedRelease` gains a `Trait(TypeId)` variant, after `Handle`.
 

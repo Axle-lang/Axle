@@ -44,25 +44,6 @@ fn parse_simd_sugar(name: &str) -> Option<AxleType> {
     })
 }
 
-/// Stamp the `dyn` trait-object marker onto a freshly parsed `Named` base
-/// type. The caller guarantees the type is a `Named` (`dyn` over any other
-/// shape is rejected with `ERR_DYN_ON_PRIMITIVE`); a non-`Named` here is a
-/// caller bug, returned unchanged rather than panicking.
-fn mark_dyn(ty: AxleType) -> AxleType {
-    match ty {
-        AxleType::Named {
-            name,
-            generic_args,
-            is_dyn: _,
-        } => AxleType::Named {
-            name,
-            generic_args,
-            is_dyn: true,
-        },
-        other => other,
-    }
-}
-
 impl Parser {
     pub fn parse_type(&mut self) -> Result<AxleType, ParseError> {
         self.with_depth(Nesting::Expression, |p| p.parse_type_inner())
@@ -87,26 +68,10 @@ impl Parser {
 
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
-        // `dyn Trait` — the explicit trait-object marker. A trait lowers to
-        // the shared trait contract, so `dyn` resolves to the named trait type
-        // and the dispatch / conformance machinery is reused unchanged; the
-        // marker rides on the resulting `Named`'s `is_dyn` flag so a later
-        // fat-pointer lowering can tell `dyn Trait` from a bare trait name.
-        //
-        // `dyn` applies only to a trait, which always surfaces as a `Named`.
-        // Requiring the parsed base to be `Named` catches a repeated `dyn dyn`
-        // and every other non-trait shape (a primitive, `i32x4`, an array, a
-        // tuple), so the marker is never dropped onto a type that cannot carry it.
         if self.check(&Token::Dyn) {
-            self.advance();
-            if self.check(&Token::Dyn) {
-                return Err(self.error(messages::ERR_DYN_REPEATED));
-            }
-            let base = self.parse_base_type()?;
-            return match base {
-                AxleType::Named { .. } => Ok(mark_dyn(base)),
-                _ => Err(self.error(messages::ERR_DYN_ON_PRIMITIVE)),
-            };
+            return Err(
+                self.error_hint(messages::ERR_DYN_IS_RETIRED, messages::HINT_DYN_IS_RETIRED)
+            );
         }
         match self.peek().clone() {
             Token::TypeI8 => {
@@ -223,11 +188,7 @@ impl Parser {
                     return Ok(simd);
                 }
                 let generic_args = self.maybe_parse_type_args()?;
-                Ok(AxleType::Named {
-                    name,
-                    generic_args,
-                    is_dyn: false,
-                })
+                Ok(AxleType::Named { name, generic_args })
             }
             _ => Err(self.error(messages::ERR_EXPECTED_TYPE)),
         }
@@ -548,19 +509,9 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_dyn_trait_resolves_to_named() {
-        let ty = parse_type_ok("dyn Drawable");
-        assert!(
-            matches!(ty, AxleType::Named { ref name, is_dyn, .. } if name == "Drawable" && is_dyn)
-        );
-    }
-
-    #[test]
-    fn test_parse_bare_trait_is_not_dyn() {
+    fn test_parse_bare_trait_is_named() {
         let ty = parse_type_ok("Drawable");
-        assert!(
-            matches!(ty, AxleType::Named { ref name, is_dyn, .. } if name == "Drawable" && !is_dyn)
-        );
+        assert!(matches!(ty, AxleType::Named { ref name, .. } if name == "Drawable"));
     }
 
     fn parse_type_err(source: &str) -> ParseError {
@@ -570,12 +521,8 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_dyn_repeated_is_error() {
-        let _ = parse_type_err("dyn dyn Drawable");
-    }
-
-    #[test]
-    fn test_parse_dyn_on_primitive_is_error() {
-        let _ = parse_type_err("dyn i32");
+    fn test_parse_dyn_is_refused_with_the_bare_trait_name() {
+        let err = parse_type_err("dyn Drawable");
+        assert!(err.to_string().contains(messages::ERR_DYN_IS_RETIRED));
     }
 }

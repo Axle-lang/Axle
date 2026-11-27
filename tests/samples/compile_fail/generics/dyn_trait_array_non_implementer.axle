@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0001
 // Storing a value whose type does not implement the array's trait into a
-// `dyn Draw[]` element is rejected: `NotDraw` has no `f()` and never
+// `Draw[]` element is rejected: `NotDraw` has no `f()` and never
 // implements `Draw`, so it cannot coerce into the trait slot. The
 // element-type check fires the same E0001 a heterogeneous literal raises,
 // worded against the trait.
@@ -31,7 +31,7 @@ fn main() : i32 {
     let a : A = new A(5);
     let bad : NotDraw = new NotDraw(1);
 
-    let items : dyn Draw[] = [a, bad];
+    let items : Draw[] = [a, bad];
 
     return 0;
 }

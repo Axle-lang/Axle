@@ -38,7 +38,7 @@ and contain a separator no source identifier can.
 The operand of `copy` must be a struct value (E0795 on anything else). `own` of a struct additionally needs a
 binding — a local or a parameter — because only a binding can be dead afterwards; `own h.inner` is E0795 and lowers
 to an error node of the operand's type, so the one diagnostic is not followed by a cascade. `own` of an object, an
-array or a `dyn Trait` is not a gesture but a grant, below.
+array or a `Trait` is not a gesture but a grant, below.
 
 ## A call site grants what its parameter claims
 
@@ -58,7 +58,7 @@ The marker concerns a value that carries something to write or hand over:
 | Marker | Asked of the argument's type | Source of the answer |
 |---|---|---|
 | `mut` | whatever a `mut` parameter may be declared with: not a number, `bool`, `char`, `string` or enum | `HirProgram::has_something_to_write`, shared with E0797 at `lower_param` |
-| `own` | an object, a `T[]`, a `dyn Trait`, or a nullable, tuple or `T[N]` of one; never a `Shared<T>` or a `Weak<T>`, which an `own` parameter takes one more reference of while the caller keeps its own | `HirProgram::hands_over_by_handle` |
+| `own` | an object, a `T[]`, a `Trait`, or a nullable, tuple or `T[N]` of one; never a `Shared<T>` or a `Weak<T>`, which an `own` parameter takes one more reference of while the caller keeps its own | `HirProgram::hands_over_by_handle` |
 
 A struct's `own a` stays the gesture above (a transfer call) and its `copy a` is accepted for an `own` parameter; a
 struct that holds a resource handed to an `own` parameter without either is E0794, not E0798, and a plain-data
@@ -82,7 +82,7 @@ neither required to carry a marker nor refused one.
 No HIR node carries the marker: it changes nothing the callee's contract does not already say, and a marker kept
 in a node is one more field every pass that rebuilds the node would have to carry. The note is keyed by the operand's
 span, which the wrappers coercion puts around an argument (a cast, the address read of a struct, the box of a
-`dyn Trait` slot) leave unchanged.
+`Trait` slot) leave unchanged.
 
 ## A copy body is written late
 

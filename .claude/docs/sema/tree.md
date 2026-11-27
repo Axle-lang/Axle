@@ -755,7 +755,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             53731  (313 fichiers)
+  hir_builder/                             53721  (313 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   119
     mod.rs                                    58
@@ -790,7 +790,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  20669  (128 fichiers)
+    expr/                                  20666  (128 fichiers)
       layout_query.rs                        157
       mod.rs                                 391
       tests.rs                               324  [test]
@@ -820,7 +820,7 @@ src/
         range.rs                              81
         shift_count.rs                        92
         structural.rs                        106
-      coerce/                               2013  (11 fichiers)
+      coerce/                               2011  (11 fichiers)
         cast_classify.rs                     211
         const_int.rs                          86
         fn_ptr_cast.rs                        63
@@ -830,10 +830,10 @@ src/
         string_concat.rs                     226
         struct_value.rs                       51
         type_ops.rs                          276
-        type_ops_tests.rs                    453
+        type_ops_tests.rs                    451
         unary.rs                             155
-      ctrl/                                 2061  (10 fichiers)
-        catch_expr.rs                        223
+      ctrl/                                 2060  (10 fichiers)
+        catch_expr.rs                        222
         lambda.rs                            306
         lambda_capture.rs                    226
         match_type.rs                        143
@@ -1038,12 +1038,12 @@ src/
           mod.rs                             255
           rewrite.rs                         395
           verify.rs                          176
-    stmt/                                   2834  (18 fichiers)
+    stmt/                                   2833  (18 fichiers)
       block.rs                               156
       defer.rs                                16
       destructure.rs                         167
       drop_statement.rs                       31
-      exceptions.rs                          284
+      exceptions.rs                          283
       if_stmt.rs                              68
       loops.rs                               365
       mod.rs                                 183
@@ -1100,12 +1100,12 @@ src/
       trait_impl.rs                          343
       trait_source.rs                        163
       when_methods.rs                        154
-    types/                                   678  (5 fichiers)
-      mod.rs                                 245
+    types/                                   672  (5 fichiers)
+      mod.rs                                 239
       named_refs.rs                           67
       names.rs                                58
       resolve_ctx.rs                         308
-      tests.rs                               303  [test]
+      tests.rs                               297  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
   hir_checks/                              13299  (89 fichiers)

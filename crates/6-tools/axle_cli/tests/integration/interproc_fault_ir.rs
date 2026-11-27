@@ -165,7 +165,7 @@ fn relational_interproc_size_entry_fact_elides_bounded_read_guard() {
 
 #[test]
 fn relational_interproc_fault_trait_dispatch_keeps_the_bounded_read_guard() {
-    // Soundness: `process` is a trait method, so a `dyn Proc` caller
+    // Soundness: `process` is a trait method, so a `Proc` caller
     // (`p.process(v, 100)`) is a call site the closed-world enumeration cannot
     // record. The entry-fact `n <= h.size()` must therefore NOT be discharged,
     // and the `h.get(i) ?? 0` read must keep its guard — strictly more than the

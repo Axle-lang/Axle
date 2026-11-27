@@ -89,7 +89,7 @@ impl Walker<'_> {
 
         // The cleanup follows the **slot's declared element type** where the
         // receiver names one: the displaced object is whatever the slot held.
-        // A `dyn Trait[]` needs the array's own dispatch; a `Shared<U>[]` slot
+        // A `Trait[]` needs the array's own dispatch; a `Shared<U>[]` slot
         // owes a decrement, which is the balance of the count its store took.
         // The stored value's type is the fallback when the receiver spells no
         // element. The evidence granted here names the shape only: the reclaim

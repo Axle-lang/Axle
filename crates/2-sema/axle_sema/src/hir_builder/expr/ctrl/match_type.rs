@@ -224,7 +224,6 @@ mod tests {
         let scrutinee = AxleType::Named {
             name: "T".into(),
             generic_args: Vec::new(),
-            is_dyn: false,
         };
         let e = check(&mut ctx, &scrutinee, &arms, sp());
         assert!(matches!(e.kind, HirExprKind::MatchType(_)));

@@ -65,10 +65,10 @@ fn use_reader(r : Reader) : i32 {
   by `hir_passes::dispatch::bound_dispatch`). A generic **free function** infers its
   type arguments from the call (`id(42)`); a type parameter inferable from no
   argument is `E0603`.
-- **`dyn Trait`** is the explicit, Rust/TS-familiar spelling of a trait-object
-  receiver — it resolves to the same trait type and reuses the same dynamic
-  dispatch (`fn f(r : dyn Reader)`). It is a clarity marker over the RTTI path;
-  the fat-pointer representation is listed under the limits below.
+- **A trait name is a type** — `fn f(r : Reader)`, `Reader[]`, a field of
+  type `Reader` hold any value implementing it and dispatch through the RTTI
+  path. `dyn Reader` is refused at parse (`ERR_DYN_IS_RETIRED`), with the bare
+  name in the hint: the marker changed nothing.
 - **`when T : Bound { … }`** gates a method group on a generic so the methods
   exist on an instantiation only when the bound holds. The gated methods are
   lowered as templates (`type_def::when_methods` → `HirProgram::class_when_methods`)
@@ -159,7 +159,7 @@ class Point {
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Real `dyn` fat-pointer dispatch | Not built. `dyn Trait` reuses the RTTI dispatch of a plain trait. | Codegen trait dispatch and the trait-object type in sema. |
+| Fat-pointer trait dispatch | Not built. A trait-typed value is a thin pointer dispatched off its `__type_id`. | Codegen trait dispatch and the trait-object type in sema. |
 | `where` clause on a generic | Not built. The `when` block is the shipped form (the parser refuses `where` by name). | Sema generics bounds. |
 | An `impl` block giving a generic trait | Refused with E0780: a generic bound does not bind its arguments yet. | Bound-argument binding, then `impl Source<i32> for Type`. |
 | A class of another crate as an `impl` block target | Refused with E0784: a local trait for a foreign class needs a dispatch table beside its vtable. | A per-crate trait row for a foreign class. |

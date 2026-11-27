@@ -191,7 +191,7 @@ pub fn resolve_cleanup_stmt(dtors: &DtorIndex, kind: &HirStmtKind) -> Option<Fun
 }
 
 /// The destructor bodies a teardown statement can run when its target is a
-/// run-time dispatch: a `dyn Trait` value, or a per-slot array cleanup whose
+/// run-time dispatch: a `Trait` value, or a per-slot array cleanup whose
 /// element type is a trait. The set is the trait's implementer closure — the
 /// same tag set codegen's `switch` covers — filtered to the implementers that
 /// register a destructor.

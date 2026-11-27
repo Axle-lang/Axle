@@ -1,4 +1,4 @@
-# Dispatch: `match type`, `dyn`, and `@derive`
+# Dispatch: `match type`, trait-typed values, and `@derive`
 
 ## `match type` — compile-time type switch
 
@@ -62,16 +62,15 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
         └─ no matching arm ─▶ MatchTypeInstFailure::NonExhaustive → E0001
 ```
 
-## `dyn Trait`
+## A trait name as a type
 
-The explicit, Rust/TS-familiar spelling of a trait-object receiver. Because
-a trait-typed value already dispatches dynamically (a trait *is* the
-trait contract), the parser stamps an `is_dyn` marker on the named type, and
-resolution drops it, leaving the named trait type — reusing the existing dispatch, assignability, and
-conformance machinery with no new HIR type variant of its own and no ABI change. (A trait
-written *with arguments* is `HirType::TraitObject` whether or not it is spelled `dyn` — that
-variant is the application's, not `dyn`'s: see [`traits.md`](traits.md).) A
-`dyn Trait` slot only accepts a value whose class satisfies the trait; the
+A trait-typed value dispatches dynamically: the trait *is* the contract, and
+the named trait type reuses the dispatch, assignability and conformance
+machinery with no HIR variant of its own. There is no `dyn` marker: the
+parser refuses `dyn Trait` (`ERR_DYN_IS_RETIRED`) because it changed nothing.
+(A trait written *with arguments* is `HirType::TraitObject`, the application's
+variant: see [`traits.md`](traits.md).) A
+`Trait` slot only accepts a value whose class satisfies the trait; the
 existing trait-typed-receiver assignability gate rejects a non-implementer
 at the call site. The real fat-pointer representation stays deferred.
 
@@ -127,15 +126,14 @@ type by tier in `lower_field`, and the `own`-field single-free via the deferred
 owned-trait representation; the boxing at `assignment::assign` is already in
 place through `slot_fit::fit_to_declared_slot`) is listed under [Limits / Uncabled](#limits--uncabled).
 
-### `dyn Trait[]` — heterogeneous trait-object arrays
+### `Trait[]` — heterogeneous trait-object arrays
 
 An array whose element type is a trait object holds a **pointer to a tagged
 object** per slot — a class implementer stored as its own pointer, or a
 struct / enum / primitive **boxed on coercion**. The element type
-resolves like any array: `AxleType::Array { element_type: dyn Trait, .. }`
-→ `HirType::Array { elem: User(trait_id), size }` (`resolve_array`); the
-`is_dyn` marker is dropped, "trait-ness" recovered by the `HirTypeDef::Trait`
-check on `trait_id` — the same shape a single `dyn Trait` slot carries.
+resolves like any array: `AxleType::Array { element_type: Trait, .. }`
+→ `HirType::Array { elem: User(trait_id), size }` (`resolve_array`);
+"trait-ness" is the `HirTypeDef::Trait` check on `trait_id` — the same shape a single `Trait` slot carries.
 
 The literal `[a, b, c]` is **homogeneous**: its element type is the declared
 one when a slot gives it one, and the first element's otherwise. Under a
@@ -149,7 +147,7 @@ value type into it. Per element it runs the same
 as its object pointer, a struct / enum / primitive is boxed into a tagged
 class-box, and a **non-implementer** is rejected with the heterogeneous-element
 diagnostic (`array_heterogeneous`), worded against the trait. The declared element type
-reaches the literal from a `let` (`let items : dyn Draw[] =
+reaches the literal from a `let` (`let items : Draw[] =
 […]`), which `expr::coerce::into_slot::lower_by_shape` answers by threading
 `declared_array_elem` into `array_init_with_target`
 exactly as it already does for `ArrayRepeat`.
@@ -161,7 +159,7 @@ and routes to `trait_method_call` (`HirCallTarget::TraitMethod`) just as a
 `Local` / `Param` / `Field` receiver would. The only new part is that the
 receiver came from an array index.
 
-**Ownership.** A `[a, b, c]` literal bound to a `dyn Trait[]` is a heap
+**Ownership.** A `[a, b, c]` literal bound to a `Trait[]` is a heap
 buffer (`HeapArrayInit`). The escape pass marks each class element it takes
 as escaping, so the element's own local files no scope-exit release; the
 array's per-slot walk releases it instead, dispatching the destructor off the
@@ -246,7 +244,7 @@ implementer set (`trait_impl_closure`).
 |---|---|---|
 | Owned-trait representation (single free of a boxed value or an `own` class behind a trait-typed binding or field) | not built: a boxed value is conservatively leaked and a class implementer in a trait-typed field is refused with E0709 | a 3-way ownership carried on the field through the parser and AST, with `lower_field` wrapping the type by tier |
 | `String` as a boxed primitive | not a boxable primitive (`boxable_shape` in `trait_box/mod.rs`): the box has no destructor, so an escaping box would free the buffer at the creating scope | the owned-trait representation above |
-| `dyn Trait` as a fat pointer | deferred: the spelling resolves to the named trait and reuses the dispatch-row machinery | a separate representation, with an ABI change |
+| `Trait` as a fat pointer | deferred: the spelling resolves to the named trait and reuses the dispatch-row machinery | a separate representation, with an ABI change |
 | `@derive` on a generic class | refused at parse time (`ERR_DERIVE_ON_GENERIC_CLASS`) | the derive synthesisers would thread the class's type arguments through |
 
 ## Uncabled / Unwired
