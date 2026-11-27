@@ -74,6 +74,9 @@
 //!   [`ownership::ExitFrames`] holds the blocks, loops and handlers a walk is
 //!   inside and answers which entries each way out runs, so no exit is served
 //!   from a slice the consumer computed itself.
+//! - [`arith_fit`] — the window obligation: does a value, or the result of
+//!   `+ − × neg`, stay inside the window its type gives it
+//!   ([`arith_fit::Window`], [`arith_fit::FitVerdict`]).
 //! - [`claim`] — the first-claimant table ([`claim::ClaimTable`]): one key, one
 //!   holder, and every later claim learns who was first
 //!   ([`claim::ClaimOutcome`]) instead of the producer rescanning its rows.
@@ -85,6 +88,7 @@
 #![forbid(unsafe_code)]
 
 pub mod annotation;
+pub mod arith_fit;
 pub mod bounds;
 pub mod claim;
 pub mod dataflow;

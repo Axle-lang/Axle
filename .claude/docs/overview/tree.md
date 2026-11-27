@@ -645,10 +645,11 @@ src/
 
 ```
 src/
+  arith_fit.rs                               121
   bounds.rs                                  328
   claim.rs                                    91
   error.rs                                   343
-  lib.rs                                     102
+  lib.rs                                     106
   pass.rs                                     63
   provenance.rs                              148
   scope.rs                                   167

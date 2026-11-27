@@ -561,7 +561,7 @@ src/
       guard_msg.rs                            23
       magic_div.rs                           214
       mod.rs                                 267
-      tests.rs                              2994  [test]
+      tests.rs                              3019  [test]
       vector_div_guard.rs                    110
       vector_math.rs                         105
       cmp/                                   313  (2 fichiers)
