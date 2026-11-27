@@ -31,7 +31,6 @@ pub mod types;
 
 pub mod allocation_count;
 mod harness;
-pub mod impl_method_ambiguity;
 pub mod impl_target_shape;
 pub mod impl_unsupported_call;
 pub mod main_present;

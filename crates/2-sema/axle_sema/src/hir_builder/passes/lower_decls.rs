@@ -8,21 +8,21 @@
 //!
 //! Class bodies dispatch each member to the correct convertor:
 //! `convert` for free fns, `convert_method` / `convert_constructor` /
-//! `convert_destructor` for the class-bound forms. `impl` blocks
-//! mix the two — bound methods route through `convert_method` when
-//! the target type is known, fall back to free conversion
-//! otherwise.
+//! `convert_destructor` for the class-bound forms. An `impl` block is
+//! lowered with the trait it names (`on_trait`), whose contract its methods
+//! answer.
 
 use std::collections::HashMap;
 
 use axle_ast::declaration::{
     ClassBody, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, ExceptionDecl, FunctionDecl,
-    HasGenericParams, StructDecl, TraitDecl, TypeAliasDecl,
+    HasGenericParams, StructDecl, TraitDecl, TraitImpl, TypeAliasDecl,
 };
 use axle_ast::statement::Block;
 use axle_diagnostics::Span;
 use axle_hir::{naming, DeclaredKind};
 
+use super::impl_index::ImplIndex;
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -34,6 +34,8 @@ pub(super) struct LowerDeclarationsVisitor<'a> {
     /// implementing class that omits the method reaches the body through
     /// this map. Borrows the AST that drives the pass.
     pub(super) traits: HashMap<&'a str, &'a TraitDecl>,
+    /// The unit's impl blocks by the trait they name.
+    pub(super) impls: ImplIndex<'a>,
 }
 
 impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
@@ -161,10 +163,30 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ctx,
             decl: t,
             trait_id: id,
+            impls: self.impls.blocks_of(&t.name),
+            declared_here: self.impls.declared_types(),
         }
         .run();
         if !targets.is_empty() {
             ctx.generics.trait_impl_targets.insert(id, targets);
+        }
+    }
+
+    /// A block whose trait the unit declares is lowered with that trait
+    /// (`on_trait`); one naming any other trait breaks the orphan rule.
+    fn on_impl(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        block: &TraitImpl,
+        span: Span,
+    ) {
+        let declared = block
+            .trait_name()
+            .is_some_and(|name| self.traits.contains_key(name));
+        if !declared {
+            let named = block.trait_ref.to_string();
+            ctx.err(SemanticError::impl_trait_not_in_this_crate(&named, span));
         }
     }
 

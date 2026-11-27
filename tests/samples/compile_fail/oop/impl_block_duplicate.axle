@@ -2,13 +2,17 @@
 // One type is equipped once.
 trait One {
     fn a(self) : i32;
+}
 
-    impl i32 : One {
-        a => 1,
+impl One for i32 {
+    fn a(self) : i32 {
+        return 1;
     }
+}
 
-    impl i32 : One {
-        a => 2,
+impl One for i32 {
+    fn a(self) : i32 {
+        return 2;
     }
 }
 

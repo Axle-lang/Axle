@@ -162,6 +162,7 @@ fn retain_members(decl: &mut Declaration, selection: &mut Selection<'_>) {
         DeclarationKind::Function(_)
         | DeclarationKind::Variable(_)
         | DeclarationKind::Trait(_)
+        | DeclarationKind::Impl(_)
         | DeclarationKind::TypeAlias(_)
         | DeclarationKind::Use(_) => {}
     }

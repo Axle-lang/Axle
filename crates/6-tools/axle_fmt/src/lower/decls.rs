@@ -56,14 +56,15 @@ pub(crate) fn lower_decl_skipping_annotations(
 }
 
 /// Whether a declaration must be re-emitted verbatim from source rather
-/// than reconstructed: a `trait` (its impl blocks are not rebuilt), or a
+/// than reconstructed: a `trait` or an `impl` block (their method bodies are
+/// not rebuilt), or a
 /// class, struct or enum carrying `@derive` (whose methods the parser already
 /// synthesised in place, so reconstructing them would duplicate them on
 /// recompile).
 fn is_verbatim_decl(decl: &Declaration) -> bool {
     let derives = decl.annotations.iter().any(|a| a.name == DERIVE);
     match decl.kind {
-        DeclarationKind::Trait(_) => true,
+        DeclarationKind::Trait(_) | DeclarationKind::Impl(_) => true,
         DeclarationKind::Class(_) | DeclarationKind::Struct(_) | DeclarationKind::Enum(_) => {
             derives
         }
@@ -96,9 +97,10 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, extent: axle_ast::
         DeclarationKind::Struct(s) => aggregates::struct_doc(cx, s, body_end),
         DeclarationKind::Class(c) => aggregates::class_doc(cx, c, body_end),
         DeclarationKind::Exception(e) => aggregates::exception_doc(cx, e, body_end),
-        // A `trait` reaches here only through a direct call; `lower_decl`
-        // routes it (and `@derive` classes) to the verbatim path first.
-        DeclarationKind::Trait(_) => verbatim_decl(cx, extent),
+        // A `trait` or an `impl` block reaches here only through a direct
+        // call; `lower_decl` routes it (and `@derive` classes) to the verbatim
+        // path first.
+        DeclarationKind::Trait(_) | DeclarationKind::Impl(_) => verbatim_decl(cx, extent),
         DeclarationKind::Enum(e) => aggregates::enum_doc(cx, e, body_end),
         DeclarationKind::TypeAlias(t) => type_alias_doc(t),
         DeclarationKind::Use(u) => use_doc(u),

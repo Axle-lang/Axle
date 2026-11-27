@@ -131,6 +131,7 @@ pub const ERR_ASYNC_ON_CLASS: &str = "async cannot be applied to class";
 pub const ERR_ASYNC_ON_STRUCT: &str = "async cannot be applied to struct";
 pub const ERR_ASYNC_ON_TRAIT: &str = "async cannot be applied to trait";
 pub const ERR_ASYNC_ON_ENUM: &str = "async cannot be applied to enum";
+pub const ERR_ASYNC_ON_IMPL: &str = "async cannot be applied to an impl block";
 pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias";
 pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
 pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
@@ -271,11 +272,20 @@ pub const ERR_DYN_ON_PRIMITIVE: &str =
     "`dyn` applies only to a trait name, not a primitive or other built-in type";
 
 // === Trait impl blocks + `match type` arm ===
-pub const ERR_IMPL_SELF_RETIRED: &str =
-    "`impl Self { Type => body }` is no longer supported — write \
-     `impl Type : Trait { method => body, … }`";
+/// An `impl` block written inside a trait's body.
+pub const ERR_IMPL_INSIDE_TRAIT: &str =
+    "an `impl` block is written at module level, not inside a trait";
+/// An `impl` whose trait is not followed by `for`.
+pub const ERR_IMPL_EXPECTED_FOR: &str = "expected `for` and the type an `impl` block equips";
+pub const HINT_IMPL_FORM: &str = "write `impl Trait for Type { fn method(self) : T { … } }` after \
+    the trait; a type declared in this crate names the trait in its own header instead";
+/// A method of an `impl` block closed by `;`.
+pub const ERR_IMPL_METHOD_WITHOUT_BODY: &str = "a method of an `impl` block has a body";
+pub const HINT_IMPL_METHOD_WITHOUT_BODY: &str =
+    "write the body `{ … }`, or `{ unsupported \"why\" }` \
+    for a method the type cannot offer";
 pub const ERR_EXPECTED_SELF_IN_WHERE_GUARD: &str = "expected `Self` in a `_ where Self: …` guard";
-// Shared by an impl-block arm and a `match type` arm — both spell the
+// Shared by an impl-block method and a `match type` arm — both spell the
 // compile-time failure branch `unsupported "msg"`.
 pub const ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED: &str =
     "expected a message string after `unsupported`";

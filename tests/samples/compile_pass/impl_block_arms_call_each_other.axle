@@ -1,12 +1,16 @@
 // EXPECTED_EXIT: 7
-// An arm may call another arm of the same block, whatever the contract order.
+// A method may call another method of the same block, whatever the contract order.
 trait Pair {
     fn first(self) : i32;
     fn second(self) : i32;
+}
 
-    impl i32 : Pair {
-        first => self.second() + 1,
-        second => 6,
+impl Pair for i32 {
+    fn first(self) : i32 {
+        return self.second() + 1;
+    }
+    fn second(self) : i32 {
+        return 6;
     }
 }
 

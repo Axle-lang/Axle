@@ -4,7 +4,7 @@
 //! The `Declaration` struct carries span, id, and annotations.
 //! Every concrete shape lives in a thematic submodule:
 //! [`function`], [`variable`], [`struct_decl`], [`class`],
-//! [`trait_decl`], [`enum_decl`], [`type_alias`], [`use_decl`],
+//! [`trait_decl`], [`trait_impl`], [`enum_decl`], [`type_alias`], [`use_decl`],
 //! [`annotation`], [`extern_abi`].
 
 mod annotation;
@@ -15,6 +15,7 @@ mod extern_abi;
 mod function;
 mod struct_decl;
 mod trait_decl;
+mod trait_impl;
 mod type_alias;
 mod use_decl;
 mod variable;
@@ -37,9 +38,8 @@ pub use function::{
     SELF_RECEIVER_NAME,
 };
 pub use struct_decl::{StructDecl, StructField};
-pub use trait_decl::{
-    ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypePattern,
-};
+pub use trait_decl::{TraitDecl, TraitMethod, TypePattern};
+pub use trait_impl::{ReservedSlot, TraitImpl, TraitImplBody, TraitImplMethod};
 pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKind, VariableDecl};
@@ -182,6 +182,7 @@ impl Declaration {
             | DeclarationKind::Variable(_)
             | DeclarationKind::Struct(_)
             | DeclarationKind::Trait(_)
+            | DeclarationKind::Impl(_)
             | DeclarationKind::Enum(_)
             | DeclarationKind::TypeAlias(_)
             | DeclarationKind::Use(_) => None,
@@ -255,6 +256,12 @@ pub enum DeclarationKind {
 
     /// trait Name<...> : Super { method signatures + defaults }
     Trait(TraitDecl),
+
+    /// impl Trait for Type { methods }
+    ///
+    /// Gives a type declared elsewhere — a primitive, `string`, a type of
+    /// another crate — a trait of this crate.
+    Impl(TraitImpl),
 
     /// enum Name { variants }
     Enum(EnumDecl),

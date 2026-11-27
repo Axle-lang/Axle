@@ -1,10 +1,12 @@
 // EXPECTED_EXIT: 5
-// A string can be equipped by an impl block; `self` is the value.
+// A string can be given a trait by an impl block; `self` is the value.
 trait Measured {
     fn size(self) : i32;
+}
 
-    impl string : Measured {
-        size => self.length,
+impl Measured for string {
+    fn size(self) : i32 {
+        return self.length;
     }
 }
 

@@ -379,7 +379,7 @@ the direction its conservativity runs written beside it.
 | `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
 | `drop_insertion` | `ownership::ReleaseLedger` |
 | the null-ness and bounds scopes of `hir_builder` | `scope::ScopeStack` |
-| `hir_checks::impl_method_ambiguity`, the duplicate-target and duplicate-arm refusals of `TraitImplLowering` | `claim::ClaimTable` |
+| the duplicate-target and duplicate-method refusals of `TraitImplLowering` | `claim::ClaimTable` |
 
 The per-engine consumer lists, and why each consumer is shaped the way it is,
 are kept on the design pages rather than here.

@@ -1,19 +1,19 @@
 // EXPECTED_EXIT: 12
-// A bound method called on a STRUCT type argument. The struct is equipped by
-// an impl block, so it satisfies `<T : Area>`; at `Holder<Rect>` the call
+// A bound method called on a STRUCT type argument. The struct names `Area` in
+// its header, so it satisfies `<T : Area>`; at `Holder<Rect>` the call
 // through the parameter has no `__type_id` to dispatch on, so sema retargets it
-// to the block's body and hands over the struct by pointer, as a direct call does.
-struct Rect {
+// to the struct's method and hands over the struct by pointer, as a direct call does.
+struct Rect : Area {
     w : i32;
     h : i32;
+
+    fn area(self) : i32 {
+        return self.w * self.h;
+    }
 }
 
 trait Area {
     fn area(self) : i32;
-
-    impl Rect : Area {
-        area => self.w * self.h,
-    }
 }
 
 class Holder<T : Area> {

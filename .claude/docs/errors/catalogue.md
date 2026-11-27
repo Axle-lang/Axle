@@ -187,14 +187,14 @@ and keeps no variant.
 | `E0776` | A struct pattern with fields against a value-type `struct` scrutinee — see [E0776](codes/types-and-members.md#e0776--struct-pattern-on-a-value) | live | `error/msg/flow.rs` |
 | `E0777` | A derived constructor that may complete without reaching `super(...)` where the base set has no zero-argument entry — see [E0777](codes/types-and-members.md) | live | `error/msg/flow.rs` |
 | `E0778` | A second top-level `extern "C" fn` binding one uncatalogued C symbol — see [E0778](codes/types-and-members.md#e0778--one-c-symbol-one-binding) | live | `error/msg/layout.rs` |
-| `E0779` | An `impl Type : Trait` block whose header names a trait other than the one enclosing it. The block equips a type with the trait it is written in; a different name is an unanswerable pairing. Name the enclosing trait, or move the block into the trait it names | live | `error/msg/oop.rs` |
-| `E0780` | An `impl` block inside a generic trait. The contract names its type parameters and a generic bound does not bind its arguments yet, so there is no application for the block to implement. Apply the trait at the type site, or drop the type parameter | live | `error/msg/oop.rs` |
-| `E0781` | An impl-block arm naming a method the trait contract does not declare. An arm answers a contract method by name | live | `error/msg/oop.rs` |
-| `E0782` | A required contract method with neither an arm nor a default body. Add the arm, or give the method a default in the contract | live | `error/msg/oop.rs` |
-| `E0783` | One target equipped twice: two impl blocks for it, or a block for a target that already satisfies the trait through its `: Trait` clause. Remove the extra block, or the clause it duplicates | live | `error/msg/oop.rs` |
-| `E0784` | An impl-block target that is not a concrete headerless value: a class, a trait, a nullable, a type parameter, a generic struct template or an array of one. A class carries its own `: Trait` clause; the block names a primitive, `string`, `struct` or `enum` | live | `error/msg/oop.rs` |
-| `E0785` | One target and method supplied by two different traits. A bare `value.method()` has no trait in scope to choose the body; rename one method, or call through a trait-typed binding | live | `error/msg/oop.rs` |
-| `E0786` | One method answered twice in one impl block | live | `error/msg/oop.rs` |
+| `E0779` | Retired: an impl block written inside a trait naming another trait. A block is written at module level (`impl Trait for Type`), and the trait it names is the one it gives | retired | `error/code.rs` |
+| `E0780` | An `impl` block giving a generic trait, or naming one with type arguments. The contract names its type parameters and a generic bound does not bind its arguments yet | live | `error/msg/oop.rs` |
+| `E0781` | An impl-block method naming a method the trait does not declare | live | `error/msg/oop.rs` |
+| `E0782` | A required trait method with neither a method in the block nor a default body | live | `error/msg/oop.rs` |
+| `E0783` | One type given one trait by two impl blocks | live | `error/msg/oop.rs` |
+| `E0784` | An impl-block target that cannot carry one: a type the crate declares (it names its traits in its own header), a class, a trait, a nullable, a type parameter, or an array of one | live | `error/msg/oop.rs` |
+| `E0785` | A bare `value.method()` whose method two traits give the value's type. The message names the qualified call, `Trait::method(value)` | live | `error/msg/oop.rs` |
+| `E0786` | One method written twice in one impl block | live | `error/msg/oop.rs` |
 | `E0787` | `new unzeroed T[n]` outside an `unsafe { … }` block: its slots are left unwritten, so the block is where the program signs for writing each one before it reads it | live | `error/msg/memory.rs` |
 | `E0788` | A method taking `own self` returns a field of the consumed receiver (directly, through a local, or from a conditional branch) while the class's teardown runs a user-written `drop()`, itself or through a base. The move withholds the owner's teardown, so the `drop()` would be skipped | live | `error/msg/ownership.rs` |
 | `E0789` | `share` of a `struct` or `enum` *value* (a nullable of one included): a value has a single owner and no pointer to move behind a refcount header. A struct allocated with `new` is a pointer and is unaffected; declare a `class` to share a value | live | `error/msg/oop.rs` |
@@ -209,6 +209,7 @@ and keeps no variant.
 | `E0797` | A `mut` parameter of a number, a `bool`, a `char`, a `string` or an enum: nothing reaches the caller through it | live | `error/msg/ownership.rs` |
 | `E0798` | A call that does not grant what its parameter claims: a place given to a `mut` parameter without `mut`, or to an `own` parameter (of an object, an array or a `dyn Trait`) without `own`. The message names the word | live | `error/msg/ownership.rs` |
 | `E0799` | A `var` read out of a place without `copy`, then written in part: the write changes the copy only | live | `error/msg/ownership.rs` |
+| `E0800` | An `impl` block giving a trait the crate does not declare — the orphan rule: a block gives a trait of this crate to a type declared elsewhere | live | `error/msg/oop.rs` |
 
 ## Numbers that are not slots
 

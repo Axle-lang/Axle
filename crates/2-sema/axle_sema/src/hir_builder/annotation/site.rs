@@ -23,6 +23,8 @@ pub(crate) enum Site {
     Exception,
     Enum,
     Trait,
+    /// An `impl Trait for Type` block.
+    Impl,
     /// A top-level `let` / `const`.
     Global,
     TypeAlias,
@@ -47,6 +49,7 @@ impl Site {
             DeclarationKind::Class(_) => Site::Class,
             DeclarationKind::Exception(_) => Site::Exception,
             DeclarationKind::Trait(_) => Site::Trait,
+            DeclarationKind::Impl(_) => Site::Impl,
             DeclarationKind::Enum(_) => Site::Enum,
             DeclarationKind::TypeAlias(_) => Site::TypeAlias,
             DeclarationKind::Use(_) => Site::Use,
@@ -83,6 +86,7 @@ impl Site {
             Site::Exception => "an exception",
             Site::Enum => "an enum",
             Site::Trait => "a trait",
+            Site::Impl => "an `impl` block",
             Site::Global => "a global",
             Site::TypeAlias => "a type alias",
             Site::Use => "a `use`",

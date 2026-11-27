@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 33
+// Two traits give `i32` a method of the same name. A call that names its
+// trait — the qualified form, a value typed by the trait, a bound — reaches
+// that trait's body; only a bare `n.run()` would be ambiguous.
+trait A {
+    fn run(self) : i32;
+}
+
+trait B {
+    fn run(self) : i32;
+}
+
+impl A for i32 {
+    fn run(self) : i32 { return self + 1; }
+}
+
+impl B for i32 {
+    fn run(self) : i32 { return self * 2; }
+}
+
+fn throughB(b : B) : i32 {
+    return b.run();
+}
+
+fn main() : i32 {
+    let n : i32 = 5;
+    let a = A::run(n);        // 6
+    let b = B::run(n);        // 10
+    let slot = throughB(n);   // 10
+    let qualifiedTwice = A::run(a) + 1; // 8
+    return a + b + slot + qualifiedTwice - 1; // 6 + 10 + 10 + 8 - 1 = 33
+}

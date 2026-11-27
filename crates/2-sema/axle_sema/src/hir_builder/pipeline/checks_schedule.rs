@@ -250,13 +250,6 @@ fn blocking_checks(
         // other's diagnostic.
         check("trait_edge_arity", &[], checks::edge_arity::check),
         check("trait_conformance", &[], checks::trait_conformance::check),
-        // A bare `value.method()` has no trait in scope to pick the body;
-        // two impl blocks equipping the pair make the call unanswerable.
-        check(
-            "impl_method_ambiguity",
-            &[],
-            checks::impl_method_ambiguity::check,
-        ),
         check("impl_target_shape", &[], checks::impl_target_shape::check),
         check(
             "impl_unsupported_call",
@@ -357,7 +350,6 @@ mod tests {
         "closure_capture",
         "trait_edge_arity",
         "trait_conformance",
-        "impl_method_ambiguity",
         "impl_target_shape",
         "impl_unsupported_call",
         "type_circuit",

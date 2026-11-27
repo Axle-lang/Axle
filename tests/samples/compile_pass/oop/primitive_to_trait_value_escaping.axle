@@ -11,9 +11,11 @@
 
 trait D {
     fn d(self) : i32;
+}
 
-    impl i32 : D {
-        d => 5,
+impl D for i32 {
+    fn d(self) : i32 {
+        return 5;
     }
 }
 

@@ -188,10 +188,8 @@ fn main() : i32 { let n = 4; return take(n); }";
 
 #[test]
 fn test_own_trait_parameter_given_a_number_takes_no_marker() {
-    let source = "trait D {
-    fn d(self) : i32;
-    impl i32 : D { d => 5, }
-}
+    let source = "trait D { fn d(self) : i32; }
+impl D for i32 { fn d(self) : i32 { return 5; } }
 fn take(own x : D) : i32 { return x.d(); }
 fn main() : i32 { let n = 4; return take(n); }";
     assert_eq!(codes_of(source), Vec::new());

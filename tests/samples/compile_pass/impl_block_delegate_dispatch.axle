@@ -1,10 +1,12 @@
 // EXPECTED_EXIT: 42
-// An impl-block arm delegates by calling the function, passing `self` first.
+// An impl-block method delegates by calling the function, passing `self` first.
 trait Adder {
     fn addTo(self, n : i32) : i32;
+}
 
-    impl i32 : Adder {
-        addTo => addImpl(self, n),
+impl Adder for i32 {
+    fn addTo(self, n : i32) : i32 {
+        return addImpl(self, n);
     }
 }
 

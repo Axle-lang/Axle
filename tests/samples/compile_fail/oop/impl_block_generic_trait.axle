@@ -3,9 +3,11 @@
 // them yet.
 trait Source<T> {
     fn pull(self) : T;
+}
 
-    impl i32 : Source {
-        pull => 1,
+impl Source<i32> for i32 {
+    fn pull(self) : i32 {
+        return 1;
     }
 }
 

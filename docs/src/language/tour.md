@@ -134,11 +134,11 @@ An exception names its base the same way
 derives `Exception`.
 
 A trait may carry **default method bodies** (inherited by an implementer
-that omits the method). A trait may also carry an `impl Type : Trait { … }`
-block that equips a primitive, string, struct or enum with the trait
-without a `: Trait` clause; each arm names the method it answers, so any
-number of methods work. Pass a trait parameter as `dyn Trait` to make the
-dynamic dispatch explicit:
+that omits the method). A type declared elsewhere — a primitive, a `string`,
+a type of another crate — is given a trait of your crate by a module-level
+`impl Trait for Type { fn … }` block, whose methods have the trait's
+signatures. Pass a trait parameter as `dyn Trait` to make the dynamic dispatch
+explicit:
 
 ```axle
 fn process(r : dyn Reader) : i32 { return r.read(); }

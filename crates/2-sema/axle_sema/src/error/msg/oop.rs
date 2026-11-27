@@ -39,15 +39,15 @@ impl SemanticError {
     );
 
     def_error!(
-        impl_trait_not_enclosing(named: &str, enclosing: &str) = E0779,
-        "the impl block names trait `{named}`, but it is declared inside `{enclosing}`",
-        hint = "an impl block equips a type with the trait it is written in; name \
-                `{enclosing}`, or move the block into `{named}`"
+        impl_trait_not_in_this_crate(named: &str) = E0800,
+        "`{named}` names no trait declared in this crate, so an `impl` block cannot give it",
+        hint = "an `impl` block gives a trait of this crate to a type declared elsewhere. \
+                Declare the trait here, or let the crate that declares it implement it."
     );
 
     def_error!(
         impl_generic_trait_unsupported(trait_name: &str) = E0780,
-        "trait `{trait_name}` declares type parameters, so it cannot carry an impl block yet",
+        "trait `{trait_name}` declares type parameters, so an impl block cannot give it yet",
         hint = "a generic trait's contract is written over its parameters, and a generic \
                 bound does not bind its arguments yet. Apply the trait at the type site, \
                 or drop the type parameter."
@@ -56,13 +56,13 @@ impl SemanticError {
     def_error!(
         impl_method_unknown(method: &str, target: &str, trait_name: &str) = E0781,
         "`{target}` names `{method}`, which trait `{trait_name}` does not declare",
-        hint = "an impl-block arm answers a method of the enclosing contract"
+        hint = "a method of an impl block answers a method the trait declares"
     );
 
     def_error!(
         impl_method_missing(method: &str, target: &str, trait_name: &str) = E0782,
         "`{target}` does not answer `{method}`, a required method of `{trait_name}`",
-        hint = "add an arm for `{method}`, or give it a default body in the contract"
+        hint = "write `{method}` in the block, or give it a default body in the trait"
     );
 
     def_error!(
@@ -80,16 +80,24 @@ impl SemanticError {
     );
 
     def_error!(
+        impl_target_declared_here(target: &str, trait_name: &str) = E0784,
+        "`{target}` is declared in this crate, so it names its traits in its own header",
+        hint = "write `{trait_name}` in the `:` list of `{target}` and its methods in its \
+                body; an `impl` block is for a type declared elsewhere"
+    );
+
+    def_error!(
         impl_method_ambiguous(target: &str, method: &str, first: &str, second: &str) = E0785,
-        "`{target}::{method}` is supplied by both `{first}` and `{second}`",
-        hint = "a bare `value.{method}()` cannot choose a trait; rename one method, or \
-                call through a trait-typed binding"
+        "`{first}` and `{second}` both give `{target}` a method `{method}`, and this call \
+         names neither",
+        hint = "name the trait the call means: `{first}::{method}(value)`, or call through a \
+                value typed by the trait"
     );
 
     def_error!(
         impl_method_duplicate(method: &str, target: &str, trait_name: &str) = E0786,
         "`{target}` answers `{method}` twice in the impl block of `{trait_name}`",
-        hint = "keep one arm per method"
+        hint = "keep one method per name"
     );
 
     def_error!(

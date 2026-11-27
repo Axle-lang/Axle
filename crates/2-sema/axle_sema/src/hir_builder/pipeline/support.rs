@@ -34,9 +34,10 @@ pub(crate) fn type_decl_name(kind: &DeclarationKind) -> Option<&str> {
         DeclarationKind::Trait(t) => Some(&t.name),
         DeclarationKind::Enum(e) => Some(&e.name),
         DeclarationKind::TypeAlias(t) => Some(&t.name),
-        DeclarationKind::Function(_) | DeclarationKind::Variable(_) | DeclarationKind::Use(_) => {
-            None
-        }
+        DeclarationKind::Function(_)
+        | DeclarationKind::Variable(_)
+        | DeclarationKind::Impl(_)
+        | DeclarationKind::Use(_) => None,
     }
 }
 

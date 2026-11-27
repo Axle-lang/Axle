@@ -3,11 +3,13 @@
 trait Partial {
     fn run(self) : i32;
     fn stop(self) : i32;
+}
 
-    impl i32 : Partial {
-        run => 4,
-        stop => unsupported "i32 cannot stop",
+impl Partial for i32 {
+    fn run(self) : i32 {
+        return 4;
     }
+    fn stop(self) : i32 { unsupported "i32 cannot stop" }
 }
 
 fn main() : i32 {

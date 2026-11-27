@@ -28,9 +28,9 @@ use crate::hir_builder::expr::dispatch::calls::CalledMethod;
 
 /// Resolve `recv.method(extra)` to the receiver's impl-block body. Returns a
 /// static `Function` call passing the receiver as the leading `self`
-/// argument. The signature and return type are read off the trait contract, so
-/// a row recorded before its body is lowered — a later arm of the same block —
-/// is callable.
+/// argument. Two traits whose blocks both give the receiver `method` leave the
+/// bare call naming no body: it is refused here (E0785), with the qualified
+/// call `Trait::method(value)` as the way to say which.
 pub(crate) fn try_impl_method(
     ctx: &mut LowerCtx,
     recv: &HirExpr,
@@ -38,16 +38,48 @@ pub(crate) fn try_impl_method(
     extra: &[HirExpr],
     span: Span,
 ) -> Option<HirExpr> {
-    let receiver_ty = match &recv.ty {
+    let receiver_ty = impl_receiver_type(recv).clone();
+    let traits = ctx.program.traits_giving(&receiver_ty, method);
+    match traits.as_slice() {
+        [] => None,
+        [trait_id] => impl_row_call(ctx, recv, *trait_id, method, extra, span),
+        [first, second, ..] => {
+            let target = ctx.pretty_type(&receiver_ty);
+            let first = ctx.program.type_def(*first).name().to_string();
+            let second = ctx.program.type_def(*second).name().to_string();
+            ctx.err(SemanticError::impl_method_ambiguous(
+                &target, method, &first, &second, span,
+            ));
+            Some(ctx.make_error(span, HirType::Error))
+        }
+    }
+}
+
+/// The type an impl block is keyed on for a receiver: the value itself, or
+/// the class an owning or shared handle points at.
+pub(crate) fn impl_receiver_type(recv: &HirExpr) -> &HirType {
+    match &recv.ty {
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) => inner.as_ref(),
         other => other,
-    };
-    let (fid, contract, receiver_param) = {
-        let row = ctx.program.receiver_impl_row(receiver_ty, method)?;
-        let contract = ctx.program.trait_method(row.trait_id, method)?.clone();
-        let receiver_param = ctx.program.impl_receiver_param(&row.receiver);
-        (row.function, contract, receiver_param)
-    };
+    }
+}
+
+/// The static call of the body `trait_id`'s impl block gives `recv` for
+/// `method`. The signature and return type are read off the trait contract, so
+/// a row recorded before its body is lowered — a later method of the same
+/// block — is callable.
+pub(crate) fn impl_row_call(
+    ctx: &mut LowerCtx,
+    recv: &HirExpr,
+    trait_id: TypeId,
+    method: &str,
+    extra: &[HirExpr],
+    span: Span,
+) -> Option<HirExpr> {
+    let receiver_ty = impl_receiver_type(recv).clone();
+    let fid = ctx.program.impl_method(trait_id, &receiver_ty, method)?;
+    let contract = ctx.program.trait_method(trait_id, method)?.clone();
+    let receiver_param = ctx.program.impl_receiver_param(&receiver_ty);
     let receiver = value_receiver_as_ptr(ctx, recv.clone());
     let mut call_args = Vec::with_capacity(extra.len() + 1);
     call_args.push(receiver);

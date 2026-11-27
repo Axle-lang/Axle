@@ -65,6 +65,7 @@ pub fn declared_bindings(program: &Program, options: &AnalyzeOptions<'_>) -> Dec
             | DeclarationKind::Class(_)
             | DeclarationKind::Exception(_)
             | DeclarationKind::Trait(_)
+            | DeclarationKind::Impl(_)
             | DeclarationKind::Enum(_)
             | DeclarationKind::TypeAlias(_)
             | DeclarationKind::Use(_) => {}

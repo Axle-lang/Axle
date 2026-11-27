@@ -17,6 +17,7 @@ use axle_hir::{naming, DeclaredKind, GlobalId};
 
 use super::folded_const::FoldedConst;
 use super::global_constants::GlobalConstants;
+use super::impl_index::ImplIndex;
 use super::preregister_reserve::MemberOwner;
 use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
 use super::{classify_use_bindings, reg_fn, register_import_binding, xcrate, SymbolImport};
@@ -40,6 +41,9 @@ pub(super) struct RegisterVisitor<'a> {
     pub(super) classes: HashMap<&'a str, &'a ClassDecl>,
     /// The unit's constants, so an initialiser may name one declared anywhere.
     pub(super) constants: GlobalConstants<'a>,
+    /// The unit's impl blocks by the trait they name, so a trait reserves a
+    /// slot for every method of every block giving it.
+    pub(super) impls: ImplIndex<'a>,
 }
 
 impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
@@ -160,9 +164,10 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         {
             return;
         }
-        // Reserve one slot per impl-block arm and per omitted default, so a
+        // Reserve one slot per impl-block method and per omitted default, so a
         // call lowered before the trait's body can find the body it will run.
-        for (block_idx, block) in t.impls.iter().enumerate() {
+        let blocks = self.impls.blocks_of(&t.name).to_vec();
+        for (block_idx, block) in blocks.iter().enumerate() {
             for slot in block.reserved_methods(&t.methods) {
                 let key = naming::impl_method_fn(&t.name, slot.name, block_idx);
                 if ctx.naming.ids.lookup_function(&key).is_some() {

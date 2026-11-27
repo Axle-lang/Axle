@@ -51,10 +51,9 @@ fn chain_declares_a_constructor(program: &HirProgram, class: TypeId) -> bool {
 
 const VALUE_HANDED_TO_A_TRAIT: &str = "trait Doubler {
      fn double(self) : i32;
-
-     impl i32 : Doubler {
-         double => self * 2,
-     }
+ }
+ impl Doubler for i32 {
+     fn double(self) : i32 { return self * 2; }
  }
  fn twice(d : Doubler) : i32 { return d.double(); }
  fn main() : i32 {

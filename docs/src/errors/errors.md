@@ -152,14 +152,14 @@ The catalogue is organised by concern, not by phase:
 | `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`, or a `drop()` the compiler runs at a scope exit; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
 | `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). A direct call to an `async fn` counts as a launch. Declare the target's parameter `own`, or `await` the handle on every path out |
 | `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
-| `E0779`         | An impl block whose header names a trait other than the one enclosing it — a block equips the trait it is written in. Name the enclosing trait, or move the block |
-| `E0780`         | An impl block inside a generic trait. The contract names its type parameters and a generic bound does not bind its arguments yet. Apply the trait at the type site, or drop the type parameter |
-| `E0781`         | An impl-block arm naming a method the contract does not declare |
-| `E0782`         | A required contract method with neither an arm nor a default body |
-| `E0783`         | One target equipped twice — two impl blocks for it, or a block for a type that already satisfies the trait through its `:` clause |
-| `E0784`         | An impl-block target that is not a concrete headerless value: a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
-| `E0785`         | One target and method supplied by two different traits, leaving a bare `value.method()` with no trait to choose the body |
-| `E0786`         | One method answered twice in one impl block |
+| `E0779`         | Retired: an impl block written inside a trait. A block is written at module level, `impl Trait for Type` |
+| `E0780`         | An impl block giving a generic trait. The contract names its type parameters and a generic bound does not bind its arguments yet |
+| `E0781`         | An impl-block method naming a method the trait does not declare |
+| `E0782`         | A required trait method with neither a method in the block nor a default body |
+| `E0783`         | One type given one trait by two impl blocks |
+| `E0784`         | An impl-block target that cannot carry one: a type this crate declares (it names its traits in its header), a class, a trait, a nullable, a type parameter, or an array of one |
+| `E0785`         | A bare `value.method()` that two traits both give the value's type. Name the trait: `Shape::v(value)` |
+| `E0786`         | One method written twice in one impl block |
 | `E0787`         | `new unzeroed T[n]` outside an `unsafe { … }` block — the slots are left unwritten, so the block is where that is signed for |
 | `E0788`         | A method taking `own self` returns a field of the object while its class runs a `drop()` — the move would skip that `drop()` |
 | `E0789`         | `share` of a `struct` or an `enum` value — a value has a single owner and cannot be shared |
@@ -173,6 +173,7 @@ The catalogue is organised by concern, not by phase:
 | `E0797`         | `mut` on a parameter of a number, a `bool`, a `char`, a `string` or an enum — nothing a callee does reaches the caller through one. Remove `mut`, and copy the value into a `var` to change it |
 | `E0798`         | A variable, parameter, field or element given to a `mut` or `own` parameter without `mut` / `own` in front of it. Write the word the message names: `reset(mut p)`, `keep(own c)` |
 | `E0799`         | A `var` read out of a place without `copy`, then changed in part: the change reaches the copy only. Write `var it = copy items[i];`, or change the place itself: `items[i].tag = 7;` |
+| `E0800`         | An impl block giving a trait this crate does not declare. A block gives a trait of this crate to a type declared elsewhere (the orphan rule) |
 | `E0772`         | `===` / `!==` on a value (a number, `bool`, `char`, `string`, enum, struct, tuple or `T[N]`). `===` is reference identity — the same object, array, `Shared<T>`, `Weak<T>` or trait object — and a value has none: use `==` / `!=` |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -554,36 +555,35 @@ whose address never escapes — the compiler proves no thread, task or coroutine
 can name it and emits **no lock at all**. Guarding anything shared keeps the
 real lock.
 
-### E0779–E0786 — impl-block diagnostics
+### E0780–E0786, E0800 — impl-block diagnostics
 
-An `impl Type : Trait { method => body }` block is validated at its
-declaration. One wrong arm, header or target drops the whole block, and every
-slot it reserved is written with an error body.
+An `impl Trait for Type { … }` block is validated at its declaration. One wrong
+method or target drops the whole block, and every slot it reserved is written
+with an error body.
 
 | Code | Trigger |
 |---|---|
-| `E0779` | the header names a trait other than the enclosing one |
-| `E0780` | the enclosing trait declares type parameters |
-| `E0781` | an arm names a method the contract does not declare |
-| `E0782` | a required method has neither an arm nor a default |
-| `E0783` | the target is equipped twice, or already carries the trait in its `:` clause |
-| `E0784` | the target is a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
-| `E0785` | two traits supply one method on one target |
-| `E0786` | one method is answered twice in one block |
+| `E0800` | the trait is not declared in this crate (the orphan rule) |
+| `E0780` | the trait declares type parameters |
+| `E0781` | a method names one the trait does not declare |
+| `E0782` | a required method has neither a method in the block nor a default |
+| `E0783` | the type is given the trait by two blocks |
+| `E0784` | the target is declared in this crate, or is a class, a trait, a nullable, a type parameter or an array of one |
+| `E0786` | one method is written twice in one block |
 
 ```axle
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;
+}
 
-    impl i32 : Two {        // ✗ E0782 — `b` is never answered
-        a => 1,
-    }
+impl Two for i32 {          // ✗ E0782 — `b` is never written
+    fn a(self) : i32 { return 1; }
 }
 ```
 
-**Fix:** answer every required method, or give it a default in the contract;
-for E0784, declare `: Trait` on the class instead of equipping it here.
+**Fix:** write every required method, or give it a default in the trait; for
+E0784, name the trait in the type's own header (`struct Rect : Two`).
 
 ### E0011 — an unrecognised declaration annotation
 

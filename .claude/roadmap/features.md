@@ -27,8 +27,7 @@
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§5.11` | Trait / generics surface — residual edges | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§5.12` | Overload resolution — no ambiguity detection | 🟢 | Surface du langage — types, syntaxe, ergonomie |
-| `§859` | Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration | 🟡 | Surface du langage — types, syntaxe, ergonomie |
-| `§866` | D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` | 🟠 | Surface du langage — types, syntaxe, ergonomie |
+| `§866` | D2 « A+ » : ce qui reste après `extends`, `impl Trait for X` et `E::from` | 🟠 | Surface du langage — types, syntaxe, ergonomie |
 | `§867` | Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§73` | Aucune assertion à la compilation | 🟢 | Surface du langage — types, syntaxe, ergonomie |
@@ -108,44 +107,6 @@
 
 Ce que le langage ne sait pas encore exprimer, ou exprime mal : des constructions absentes, des règles à deux sens, des défauts surprenants. Chaque entrée dit ce que le parseur ou sema refuse aujourd'hui, avec quel diagnostic.
 
-### §859 — Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration 🟡
-
-```axle
-// crate `geo`
-pub trait Shape {
-    fn v(self) : i32;
-    impl i32 : Shape { v => 1, }
-}
-
-// crate `app`, qui dépend de `geo`
-trait Shape {
-    fn v(self) : i32;
-    impl i32 : Shape { v => 10, }
-}
-```
-
-**Repro** : `axle build` dans `app` → E0785 « `i32::v` is supplied by both `Shape` and `Shape` », sur la
-déclaration, alors qu'aucun appel `5.v()` n'existe. Avec des méthodes de noms différents, le même projet
-compile et chaque trait appelle son propre corps.
-
-**Pourquoi c'est un défaut** : deux bibliothèques indépendantes qui équipent un primitif d'un trait au nom
-courant (`Serializable.save`) ne peuvent plus être utilisées ensemble, et celui qui les assemble ne peut
-rien corriger. La seule écriture ambiguë est l'appel nu ; un emplacement typé par le trait ou une borne
-désigne déjà le trait.
-
-**Cible** : accepter les méthodes homonymes de traits distincts, refuser l'appel nu ambigu à l'endroit de
-l'appel, avec le trait qualifié par son crate dans le message et l'indication d'appeler à travers un
-emplacement typé par le trait.
-**Où** : `crates/2-sema/axle_sema/src/hir_checks/impl_method_ambiguity.rs` (le refus à la déclaration),
-`crates/2-sema/axle_sema/src/error/msg/oop.rs` (`impl_method_ambiguous`).
-**Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
-**Garde** : un `compile_pass` deux crates / deux traits / même méthode sur `i32`, et un `compile_fail` sur
-l'appel nu `5.v()`.
-**Taille** : S–M.
-**Sévérité** : 🟡.
-**Dépendances** : le passage des blocs `impl` hors du trait (`impl Trait for Type`) rencontre la même
-règle ; §860 pour le nom qualifié dans le message.
-
 ### §867 — Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément 🟡
 
 ```axle
@@ -199,47 +160,44 @@ corps générique contre ses bornes à la déclaration.
 **Garde** : un `compile_fail` qui exige le nom de l'instanciation dans le message.
 **Sévérité** : 🟢.
 
-### §866 — D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` 🟠
+### §866 — D2 « A+ » : ce qui reste après `extends`, `impl Trait for X` et `E::from` 🟠
 
-Décidé le 2026-11-26 (fiche `2026-11-23-syntax-review-v0.23.md`, section D2). Rien n'est construit.
+Décidé le 2026-11-26 (fiche `2026-11-23-syntax-review-v0.23.md`, section D2). Construits :
+`extends` et `:` = implémente, `enum E as T`, `impl Trait for X` au niveau du module avec la règle
+d'orphelin (E0800) et des méthodes ordinaires, `E::from(raw) : E | null`, l'appel qualifié
+`Trait::m(v)` et E0785 au point d'appel.
 
 ```axle
-class Sprite extends Node : Renderable, Closeable { … }
-exception IllegalStateException extends RuntimeException { }
-enum Level as i8 : Area { … }
-let lvl : Level | null = Level::from(raw);
-impl MapKey for i32 { fn hashKey(self) : i64 { return hashMix(self); } }
 fn geo::Shape::v(self) : i32 { … }          // dans une classe à traits homonymes
+impl Source<i32> for i64 { … }             // trait générique
+@derive(Eq) struct P { … }                 // conformité `: Eq` déclarée
 ```
 
-**Aujourd'hui** : une seule liste `:` mêle classe mère, représentation d'enum et traits (E0033) ; un
-primitif est équipé par `impl Type : Trait { m => expr }` écrit dans le corps du trait ; une borne
-accepte aussi une conformité structurelle ; aucune conversion entier → enum (`raw as Level` refusé) ;
-deux traits homonymes sont refusés à la déclaration (E0785, §859).
+**Aujourd'hui** : une méthode d'un corps de type ne peut pas nommer le trait qu'elle sert, donc une
+classe ne peut pas porter deux méthodes homonymes de deux traits ; un trait générique est refusé à
+un bloc `impl` (E0780) ; `@derive` génère les méthodes sans ajouter le trait à la liste `:`, et une
+borne accepte encore une conformité structurelle ; un trait est nommé par son seul nom dans
+`Trait::m(v)` (pas `geo::Shape::m(v)`).
 
 **Cible, par lots** :
-1. Parseur : `extends` contextuel après `class` / `exception` ; `enum E as T` ; `impl Trait for X` au
-   niveau du module ; `fn Trait::m(...)` dans un corps de type ; `unsupported "msg"` comme corps.
-2. Sema : la liste `:` ne contient que des traits (une classe y est refusée avec le conseil
-   `extends`) ; `impl … for` avec la règle d'orphelin, traits génériques permis (E0780 tombe) ;
-   `@derive` déclare la conformité qu'il implémente ; `E::from(raw) : E | null` synthétisé pour un
-   enum à représentation ; E0785 déplacé à l'appel nu ambigu, avec `geo::Shape::v(t)` en conseil.
-3. Suppression de la conformité structurelle, **après mesure** de ce qui s'en sert (stdlib,
-   protocole de `for … of`, collections, ludax, smalt) ; E0601 gagne le conseil `: Trait`.
+1. `fn Trait::m(...)` dans un corps de type : permis partout comme documentation (vérifié),
+   obligatoire pour deux homonymes ; tables de méthodes et vtables indexées par trait.
+2. `@derive` déclare la conformité qu'il implémente ; puis suppression de la conformité
+   structurelle, **après mesure** de ce qui s'en sert (stdlib, protocole de `for … of`, collections,
+   ludax, smalt) ; E0601 gagne le conseil `: Trait`.
+3. Traits génériques dans `impl … for` (E0780 tombe), et chemin de module dans `geo::Shape::m(v)`.
 4. Phase 2 : un trait local pour une classe d'un autre crate (table de dispatch à côté de la vtable),
-   E0784 tombe.
+   E0784 tombe pour elle.
 5. Migration par `axle fix` (§865).
 
-**Où** : `crates/1-frontend/axle_parser/src/declarations/structs/` (`parse_supertypes`,
-`trait_decl.rs`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/bounds.rs`
-(`graft_structural_impl`), `crates/2-sema/axle_sema/src/hir_checks/impl_method_ambiguity.rs`.
-**Docs** : `.claude/docs/language/traits-and-generics.md`, `classes-and-structs.md`,
-`enums-and-matching.md`, le tour.
-**Garde** : un sample par forme (`extends` + traits, `impl … for` d'un primitif et d'un trait
-générique, `E::from` sur une valeur connue et inconnue, homonymes qualifiés) et un refus par règle
-(classe dans la liste `:`, `impl … for` orphelin, appel nu ambigu, borne sans conformité écrite).
-**Taille** : L. **Dépendances** : §859, §860, §865.
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`,
+`graft_structural_impl`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`.
+**Docs** : `.claude/docs/language/traits-and-generics.md`, `classes-and-structs.md`, le tour.
+**Garde** : homonymes qualifiés dans une classe (`compile_pass`) et leur appel nu (`compile_fail`
+E0785), `impl … for` d'un trait générique, une borne sans conformité écrite refusée.
+**Taille** : L. **Dépendances** : §860, §865.
 
 ### §77. Pas de surcharge d'opérateurs 🔴
 

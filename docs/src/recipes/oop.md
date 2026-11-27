@@ -339,32 +339,27 @@ local is refused with **E0026** at the implementer; write the method there, or
 reduce the default. A class that implements a trait but ends up with no body
 for a method is always a compile error, never a failure when the call runs.
 
-### `impl` blocks: a type satisfies a trait without declaring it
+### `impl` blocks: a trait for a type declared elsewhere
 
-An `impl Type : Trait { method => body }` block, written inside the trait,
-lets a concrete type satisfy it **without a `: Trait` clause on the type**.
-This is how a primitive such as `i32` can satisfy a user trait's bound, and
-how a `struct` or `enum` can carry a trait without changing its declaration.
-The trait itself is still declared; the block is the trait author's side of
-the bargain.
-
-Each arm names the contract method it answers, so a trait may declare any
-number of methods:
+A type you declare names its traits in its header. A primitive such as `i32`,
+a `string`, or a type of another crate has no header you can write, so an
+`impl Trait for Type { … }` block at module level gives it a trait your crate
+declares. Its methods are ordinary methods, with the trait's signatures:
 
 ```axle
 trait Describable {
     fn describe(self) : string;
     fn size(self) : i32;
+}
 
-    impl i32 : Describable {
-        describe => "an integer",
-        size => 4,
-    }
+impl Describable for i32 {
+    fn describe(self) : string { return "an integer"; }
+    fn size(self) : i32 { return 4; }
+}
 
-    impl f64 : Describable {
-        describe => "a float",
-        size => 8,
-    }
+impl Describable for f64 {
+    fn describe(self) : string { return "a float"; }
+    fn size(self) : i32 { return 8; }
 }
 
 fn take(x : Describable) : string {
@@ -379,21 +374,23 @@ fn main() : i32 {
 }
 ```
 
-An arm body is one of three forms, plus a rejection marker:
+The rules of a block:
 
-| Form | Meaning |
+| Rule | Refusal |
 |---|---|
-| `size => 4` | an inline expression; `self` is the receiver value |
-| `size => { return 4; }` | a block |
-| `size => sizeOf(self)` | an ordinary call |
-| `size => unsupported "msg"` | the type satisfies a bound but cannot be called: a direct or bound call is **E0015** |
+| The trait is one this crate declares (the orphan rule) | **E0800** |
+| The type is declared elsewhere: a type of this crate writes `: Trait` in its header | **E0784** |
+| A class or an exception is never a target | **E0784**, **E0609** |
+| Each method has the trait's signature; the parameter names are yours | **E0029** |
+| Every method without a default is written | **E0782** |
+| A type gets a trait from one block | **E0783** |
+| The trait declares no type parameters, for now | **E0780** |
 
 A method with a default may be omitted; the default runs for that type. A
-class is **not** a target: it carries its own `: Trait` clause (**E0784**). A
-generic trait is refused for now (**E0780**): the contract names its type
-parameters and a bound does not bind its arguments yet.
+method the type cannot offer is written `fn size(self) : i32 { unsupported
+"why" }`: the type satisfies a bound, but a direct or bound call is **E0015**.
 
-A type in a block can also flow where a trait-typed value is expected: as an
+A type given a trait by a block can also flow where a trait-typed value is expected: as an
 argument (`take(42)`), as a variable (`let x : Describable = 42;`), or as a
 return value. At each such boundary the compiler boxes the value in a small
 synthesised wrapper that carries the type tag, so trait dispatch works
@@ -434,9 +431,9 @@ implement a trait with the same `: Trait` clause a class uses. Conformance is
 checked the same way: E0026 for a missing contract method, E0029 for a
 signature mismatch.
 
-When the value type is not yours to edit, the trait's author can equip it from
-the trait with an [`impl` block](#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
-instead; the two routes are exclusive for one trait and one type (**E0783**).
+When the value type comes from another crate, your crate gives it your trait
+with an [`impl` block](#impl-blocks-a-trait-for-a-type-declared-elsewhere)
+instead.
 
 ```axle
 trait Area {
@@ -861,7 +858,7 @@ behind a base-typed binding, narrow it with an `is` test
 | Share fields and method bodies | a base class (`class Child : Base`) |
 | Document a contract several classes satisfy | a `trait`, satisfied with `: Trait` in the class header |
 | Runtime polymorphism (a different body per concrete type) | a `trait`-typed or `dyn Trait` parameter, or `is`-narrowing of a base binding |
-| A shared implementation a primitive or value type can opt into without a `: Trait` clause | a trait with an `impl Type : Trait` block |
+| A trait of your crate for a primitive or a type of another crate | an `impl Trait for Type` block |
 | Layered specialisation (Shape, then Circle, then ColoredCircle) | an inheritance chain |
 | Synthesise `equals`, `compareTo`, `hashCode`, `toString` or `clone` | `@derive(Eq, Ord, Hashable, ToString, Clone)` |
 

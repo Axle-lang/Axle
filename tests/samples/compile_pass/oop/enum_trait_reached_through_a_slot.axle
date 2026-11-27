@@ -1,20 +1,20 @@
 // EXPECTED_EXIT: 25
-// An enum equipped by an impl block: `self` is the enum value, so `match self`
+// An enum naming a trait in its header: `self` is the enum value, so `match self`
 // reads the variant; the same body runs through a trait-typed slot.
-enum Shape {
+enum Shape : Area {
     Circle(i32),
     Square(i32),
+
+    fn area(self) : i32 {
+        return match self {
+            Shape::Circle(r) => r * r,
+            Shape::Square(s) => s * s,
+        };
+    }
 }
 
 trait Area {
     fn area(self) : i32;
-
-    impl Shape : Area {
-        area => match self {
-            Shape::Circle(r) => r * r,
-            Shape::Square(s) => s * s,
-        },
-    }
 }
 
 fn compute(a : Area) : i32 {

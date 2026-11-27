@@ -1,15 +1,17 @@
 // EXPECT_ERROR: E0601
-// `Marker`'s impl block covers only `i32`, so `Tagged<f64>` does
+// `Marker`'s impl block gives it to `i32` alone, so `Tagged<f64>` does
 // not satisfy `<K: Marker>` — the bound is rejected at instantiation.
 trait Marker {
     fn mark(self) : i32;
+}
 
-    impl i32 : Marker {
-        mark => markI32(self),
+impl Marker for i32 {
+    fn mark(self) : i32 {
+        return markI32(self);
     }
 }
 
-// The arm calls `markI32(self)`, so the target takes the value receiver as an
+// The method calls `markI32(self)`, so the target takes the value receiver as an
 // `i32` (keeps the failure on the bound — E0601 — not arity).
 fn markI32(v : i32) : i32 {
     return 1;

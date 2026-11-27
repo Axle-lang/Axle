@@ -126,6 +126,7 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
             }
             DeclarationKind::Function(_)
             | DeclarationKind::Variable(_)
+            | DeclarationKind::Impl(_)
             | DeclarationKind::Use(_) => {}
         }
     }

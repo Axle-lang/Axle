@@ -1,20 +1,20 @@
 // EXPECTED_EXIT: 9
-// A bound method called on an ENUM type argument equipped by an impl block:
+// A bound method called on an ENUM type argument that names the trait:
 // the body takes the enum by value, so the retargeted call passes it unchanged.
-enum Level {
+enum Level : Weighted {
     Low,
     High,
+
+    fn weight(self) : i32 {
+        return match self {
+            Level::Low => 1,
+            Level::High => 7,
+        };
+    }
 }
 
 trait Weighted {
     fn weight(self) : i32;
-
-    impl Level : Weighted {
-        weight => match self {
-            Level::Low => 1,
-            Level::High => 7,
-        },
-    }
 }
 
 class Scale<T : Weighted> {

@@ -1,11 +1,13 @@
 // EXPECTED_EXIT: 0
-// A primitive satisfies a trait bound when an impl block equips it:
+// A primitive satisfies a trait bound when an `impl … for` block gives it the trait:
 // `Marker` covers `i32`, so `Tagged<i32>` passes `<K: Marker>`.
 trait Marker {
     fn mark(self) : i32;
+}
 
-    impl i32 : Marker {
-        mark => 1,
+impl Marker for i32 {
+    fn mark(self) : i32 {
+        return 1;
     }
 }
 

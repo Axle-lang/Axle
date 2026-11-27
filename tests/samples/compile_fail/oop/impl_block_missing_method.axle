@@ -1,11 +1,13 @@
 // EXPECT_ERROR: E0782
-// A required method needs an arm or a default.
+// A required method needs a method in the block or a default.
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;
+}
 
-    impl i32 : Two {
-        a => 1,
+impl Two for i32 {
+    fn a(self) : i32 {
+        return 1;
     }
 }
 

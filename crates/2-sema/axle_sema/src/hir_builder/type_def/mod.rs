@@ -302,7 +302,6 @@ mod tests {
             generic_params: vec![],
             supertraits: vec![AxleType::I32],
             methods: vec![],
-            impls: vec![],
             annotations: vec![],
             span: sp(),
         };

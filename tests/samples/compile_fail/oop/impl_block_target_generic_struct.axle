@@ -1,14 +1,17 @@
 // EXPECT_ERROR: E0784
-// A generic struct is a template, not a concrete receiver type.
+// A generic struct declared in the crate names its traits in its own header,
+// and is a template, not a concrete receiver type, besides.
 struct Pair<T> {
     a : T;
 }
 
 trait One {
     fn a(self) : i32;
+}
 
-    impl Pair : One {
-        a => 1,
+impl One for Pair {
+    fn a(self) : i32 {
+        return 1;
     }
 }
 

@@ -3,13 +3,17 @@
 // slots, and each type reaches its own body directly and through a trait slot.
 trait Describable {
     fn size(self) : i32;
+}
 
-    impl i32 : Describable {
-        size => 4,
+impl Describable for i32 {
+    fn size(self) : i32 {
+        return 4;
     }
+}
 
-    impl f64 : Describable {
-        size => 8,
+impl Describable for f64 {
+    fn size(self) : i32 {
+        return 8;
     }
 }
 

@@ -178,6 +178,23 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                     );
                 }
             }
+            // The target may be a stdlib type this window must materialise
+            // before the block is lowered against it.
+            DeclarationKind::Impl(block) => {
+                push_type(&block.target, decl.span, &mut to_resolve);
+                for m in &block.methods {
+                    collect_fn_signature_types(
+                        FnSignature {
+                            params: &m.params,
+                            return_type: &m.return_type,
+                            throws: &m.throws,
+                        },
+                        decl.span,
+                        &push_type,
+                        &mut to_resolve,
+                    );
+                }
+            }
             DeclarationKind::Enum(e) => {
                 for v in &e.variants {
                     for field in &v.fields {

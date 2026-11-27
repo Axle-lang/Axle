@@ -209,7 +209,6 @@ fn test_decl_trait() {
         generic_params: vec![],
         supertraits: vec![],
         methods: vec![],
-        impls: vec![],
         annotations: Vec::new(),
         span: Span::new(0, 20),
     };

@@ -120,41 +120,55 @@ E0029 has two factories: the signature half is the mismatch a reader expects,
 and the throws half is the same contract applied to `!` sets, so a method that
 throws beyond what the trait declares fails the same way.
 
-### E0779–E0786 — impl-block diagnostics
+### E0780–E0786, E0800 — impl-block diagnostics
 
-An `impl Type : Trait { method => body }` block is validated at its
-declaration. One wrong arm, a wrong header or a wrong target drops the whole
-block, and every slot it reserved is written with an error body so the
-write-once function table keeps no placeholder.
+An `impl Trait for Type { … }` block is validated at its declaration. One
+wrong method or a wrong target drops the whole block, and every slot it
+reserved is written with an error body so the write-once function table keeps
+no placeholder. E0779, which refused a block naming another trait than the one
+it was written in, is retired: a block is written at module level and the
+trait it names is the one it gives.
 
 | Code | Trigger |
 |---|---|
-| `E0779` | the header names a trait other than the enclosing one |
-| `E0780` | the enclosing trait declares type parameters |
-| `E0781` | an arm names a method the contract does not declare |
-| `E0782` | a required method has neither an arm nor a default |
-| `E0783` | the target is equipped twice, or already carries the trait in its `:` clause |
-| `E0784` | the target is a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
-| `E0785` | two traits supply one method on one target |
-| `E0786` | one method is answered twice in one block |
+| `E0800` | the trait is not declared in the crate (the orphan rule) |
+| `E0780` | the trait declares type parameters, or is named with type arguments |
+| `E0781` | a method names one the trait does not declare |
+| `E0782` | a required method has neither a method in the block nor a default |
+| `E0783` | the type is given the trait by two blocks |
+| `E0784` | the target is a type the crate declares, a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
+| `E0786` | one method is written twice in one block |
+| `E0029` | a method's signature is not the trait's (parameter names excepted) |
 
 ```axle
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;
+}
 
-    impl i32 : Two {      // E0782: `b` is never answered
-        a => 1,
-    }
+impl Two for i32 {      // E0782: `b` is never written
+    fn a(self) : i32 { return 1; }
 }
 ```
 
-- **Emitted by:** `hir_builder::type_def::TraitImplLowering` (E0779, E0780,
-  E0781, E0782, E0783 for a repeated block, E0784 for a shape that is wrong by
-  kind, E0786), `hir_checks::impl_target_shape` (E0783 for a target that names
-  the trait in its `:` clause, E0784 for a generic struct — both need the
-  resolved definition) and `hir_checks::impl_method_ambiguity` (E0785).
+- **Emitted by:** `hir_builder::passes::lower_decls` (`on_impl`, E0800),
+  `hir_builder::type_def::TraitImplLowering` (E0780, E0781, E0782, E0029,
+  E0783 for a repeated block, E0784 for a target the crate declares or that is
+  wrong by kind, E0786) and `hir_checks::impl_target_shape` (E0784 for a
+  generic struct of another crate, which needs the resolved definition).
 - **Held by:** the `oop/impl_block_*.axle` compile-fail samples.
+
+### E0785 — a bare call two traits answer
+
+Two traits may each give one type a method of the same name: an
+`impl A for i32` and an `impl B for i32` that both write `run`. A call through
+a trait-typed slot or a bound names its trait and is unambiguous; a bare
+`5.run()` names none, and is refused at the call with the qualified form,
+`A::run(5)`, in the hint.
+
+- **Emitted by:** `calls::traits::trait_fallback::try_impl_method`.
+- **Held by:** `compile_fail/oop/impl_block_method_ambiguous.axle`,
+  `compile_pass/oop/two_traits_one_method_name.axle`.
 
 ### E0774 — an ambiguous constructor call
 

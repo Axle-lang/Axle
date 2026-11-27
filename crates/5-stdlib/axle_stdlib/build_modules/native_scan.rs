@@ -376,6 +376,7 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
             | DeclarationKind::Variable(_)
             | DeclarationKind::Struct(_)
             | DeclarationKind::Trait(_)
+            | DeclarationKind::Impl(_)
             | DeclarationKind::Enum(_)
             | DeclarationKind::TypeAlias(_)
             | DeclarationKind::Use(_) => {}

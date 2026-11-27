@@ -13,28 +13,28 @@ RTTI header.
 A trait also carries two other things:
 
 - **Default method bodies**, grafted onto an implementer that omits the method.
-- **`impl` blocks** that equip a type without a `: Trait` clause — a
-  primitive, `string`, `struct` or `enum`. The block names the type and the
-  trait, then answers each contract method by name:
+- **`impl` blocks**, written at module level, that give a type declared
+  elsewhere — a primitive, `string`, a type of another crate — a trait of the
+  crate. The methods are ordinary methods with the contract's signatures:
 
   ```axle
   trait Doubler {
       fn double(self) : i32;
       fn triple(self) : i32;
+  }
 
-      impl i32 : Doubler {
-          double => self * 2,
-          triple => self * 3,
-      }
+  impl Doubler for i32 {
+      fn double(self) : i32 { return self * 2; }
+      fn triple(self) : i32 { return self * 3; }
   }
   ```
 
-  A method with a default may be omitted; the default runs for that type.
-  `method => unsupported "msg"` satisfies a bound but is not callable: a call
-  to it, direct or through the bound, is **E0015**. A
-  class carries its own `: Trait` clause, so it is not a block target
-  (**E0784**), and a generic trait is refused (**E0780**) until a bound binds
-  its arguments.
+  The trait is the crate's own (the orphan rule, **E0800**); a type the crate
+  declares writes the trait in its header (**E0784**). A method with a
+  default may be omitted; the default runs for that type.
+  `fn stop(self) : i32 { unsupported "msg" }` satisfies a bound but is not
+  callable: a call to it, direct or through the bound, is **E0015**. A generic
+  trait is refused (**E0780**) until a bound binds its arguments.
 
 ```axle
 trait Reader {
@@ -56,9 +56,9 @@ fn use_reader(r : Reader) : i32 {
 ```
 
 - **`<T : Trait>` bounds** on a generic *class* are verified at the
-  instantiation site (E0601) by three paths: an explicit `: Trait` clause, the
-  trait's `impl` block, or structural conformance (the class has all the
-  trait's methods). The bound's methods are **callable through the type
+  instantiation site (E0601) by four paths: a class's `: Trait` clause, a
+  struct's or enum's `: Trait` clause, an `impl` block, or structural
+  conformance (the class has all the trait's methods). The bound's methods are **callable through the type
   parameter** — `item.mark()` where `item : T` resolves against the bound
   contract and dispatches to the type argument's method (a class argument via
   its RTTI header; a *primitive* argument to its impl-block body, retargeted
@@ -133,14 +133,14 @@ class Point {
 | `new C<f64>()` where `C<T : Marker>` and `f64` lacks `Marker` | a bound the argument does not satisfy | E0601 | none located |
 | `id()` where `T` appears only in the return type | a type parameter no argument fixes | E0603 | `compile_fail/generics/generic_free_fn_uninferrable.axle` |
 | `f<i32>()` where `f` is not generic | a turbofish on a non-generic function | E0608 | `compile_fail/generics/explicit_type_args_free_call.axle` |
-| `impl i32 : A` inside `trait B` | the header names another trait | E0779 | `compile_fail/oop/impl_block_trait_not_enclosing.axle` |
-| an `impl` block inside a generic trait | the contract names parameters the block cannot bind | E0780 | `compile_fail/oop/impl_block_generic_trait.axle` |
-| an arm naming a method the contract does not declare | no such contract method | E0781 | `compile_fail/oop/impl_block_unknown_method.axle` |
-| a required method with no arm and no default | the target does not answer the contract | E0782 | `compile_fail/oop/impl_block_missing_method.axle` |
-| two blocks for one target | one target is equipped once | E0783 | `compile_fail/oop/impl_block_duplicate.axle` |
-| an arm answered twice in one block | one method is answered once | E0786 | `compile_fail/oop/impl_block_duplicate_arm.axle` |
-| a block target that is a class, a trait, a nullable, a parameter or a generic struct template | not a concrete headerless value | E0784 | `compile_fail/oop/impl_block_target_generic_struct.axle` |
-| two traits supplying one method on one target | a bare `value.method()` cannot choose | E0785 | `compile_fail/oop/impl_block_method_ambiguous.axle` |
+| `impl Closeable for i32` | the trait is not the crate's own (the orphan rule) | E0800 | `compile_fail/oop/impl_block_trait_from_another_crate.axle` |
+| an `impl` block giving a generic trait | the contract names parameters the block cannot bind | E0780 | `compile_fail/oop/impl_block_generic_trait.axle` |
+| a method naming one the contract does not declare | no such contract method | E0781 | `compile_fail/oop/impl_block_unknown_method.axle` |
+| a required method neither written nor defaulted | the target does not answer the contract | E0782 | `compile_fail/oop/impl_block_missing_method.axle` |
+| two blocks for one target | one target gets a trait once | E0783 | `compile_fail/oop/impl_block_duplicate.axle` |
+| a method written twice in one block | one method is written once | E0786 | `compile_fail/oop/impl_block_duplicate_method.axle` |
+| a block target the crate declares, or a class, a trait, a nullable, a parameter | the type names its traits in its own header, or is not a concrete value | E0784 | `compile_fail/oop/impl_block_target_declared_here.axle` |
+| a bare `value.method()` two traits answer | the call names no trait | E0785 | `compile_fail/oop/impl_block_method_ambiguous.axle` |
 | a call to a method marked `unsupported "msg"`, direct or through a bound | the target does not implement it | E0015 | `compile_fail/oop/impl_block_unsupported_not_callable.axle`, `compile_fail/generics/when_bound_unsatisfied.axle` |
 | a `match type` arm `unsupported "msg"` that is selected | a deliberate compile-time refusal | E0602 | `compile_fail/generics/match_type_unsupported_selected.axle` |
 | `@derive(Eq)` on a generic class | derivation needs the class's own type arguments | parse error (`ERR_DERIVE_ON_GENERIC_CLASS`) | none located |
@@ -161,8 +161,8 @@ class Point {
 |---|---|---|
 | Real `dyn` fat-pointer dispatch | Not built. `dyn Trait` reuses the RTTI dispatch of a plain trait. | Codegen trait dispatch and the trait-object type in sema. |
 | `where` clause on a generic | Not built. The `when` block is the shipped form (the parser refuses `where` by name). | Sema generics bounds. |
-| A generic trait carrying an `impl` block | Refused with E0780: a generic bound does not bind its arguments yet. | Bound-argument binding, then `impl Type : Source<i32>`. |
-| A class as an `impl` block target | Refused with E0784: a class carries its own `: Trait` clause. | An order-independent impl edge on the program, then the class path. |
+| An `impl` block giving a generic trait | Refused with E0780: a generic bound does not bind its arguments yet. | Bound-argument binding, then `impl Source<i32> for Type`. |
+| A class of another crate as an `impl` block target | Refused with E0784: a local trait for a foreign class needs a dispatch table beside its vtable. | A per-crate trait row for a foreign class. |
 | `@derive` on a generic class | Refused at parse time. | The derive synthesisers would thread the class's type arguments through. |
 | A class stored in a trait-typed field, `own` and `shared` spellings included | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs`, once the class-implementer case lowers. |
 

@@ -213,13 +213,15 @@ an **acceptance gate** checked at the instantiation site:
 ```axle
 trait Marker {
     fn mark(self) : i32;
+}
 
-    impl i32 : Marker {
-        mark => markI32(self),   // i32 satisfies Marker through this block
+impl Marker for i32 {                // i32 satisfies Marker through this block
+    fn mark(self) : i32 {
+        return markI32(self);
     }
 }
 
-// The arm calls an ordinary function, passing the receiver value first.
+// The method calls an ordinary function, passing the receiver value first.
 fn markI32(x : i32) : i32 {
     return 1;
 }
@@ -371,23 +373,23 @@ class Width<T> {
 }
 ```
 
-## `impl` blocks — equipping a type with a trait
+## `impl` blocks — giving a trait to a type declared elsewhere
 
-An `impl Type : Trait { method => body }` block, written **inside the
-trait**, lets a type carry the trait's methods without a `: Trait` clause.
-It is how a primitive, a `string`, a `struct` or an `enum` satisfies a trait
-the trait's own crate declares. Each arm names the contract method it
-answers, so a trait may declare any number of methods:
+A type you declare names its traits in its own header (`struct Rect : Area`).
+A type declared elsewhere — a primitive, a `string`, a type of another crate —
+has no header you can write, so an `impl Trait for Type { … }` block at module
+level gives it a trait of your crate. Its methods are ordinary methods with
+the trait's signatures:
 
 ```axle
 trait Doubler {
     fn double(self) : i32;
     fn triple(self) : i32;
+}
 
-    impl i32 : Doubler {
-        double => self * 2,        // `self` is the receiver value
-        triple => self * 3,
-    }
+impl Doubler for i32 {
+    fn double(self) : i32 { return self * 2; }   // `self` is the receiver value
+    fn triple(self) : i32 { return self * 3; }
 }
 
 fn main() : i32 {
@@ -396,20 +398,44 @@ fn main() : i32 {
 }
 ```
 
-The header names the type and the trait. Inside the trait the trait name is
-repeated on purpose: it is the place a generic application will carry its
-arguments (`impl i32 : Source<i32>`), and it keeps the block readable when
-quoted outside the declaration. A class is **not** a target — it carries its
-own `: Trait` clause (**E0784**) — and a generic trait is refused for now
-(**E0780**).
+The block obeys the **orphan rule**: the trait is one this crate declares
+(**E0800** otherwise), so two crates can never give the same type the same
+trait twice. A type this crate declares is refused as a target — it writes
+the trait in its header (**E0784**) — and so is a class or an exception. A
+method's signature is the trait's, parameter names excepted (**E0029**), and a
+generic trait is refused for now (**E0780**).
 
-A method with a default may be omitted; the default runs for that type. An
-arm body is an expression, a `{ block }`, or `unsupported "msg"` (the target
-satisfies a bound, but a call to the method, direct or through the bound, is
-**E0015**). Delegation is an ordinary call: `double => twice(self)`.
+A method with a default may be omitted; the default runs for that type. A
+method the type cannot offer is written `fn stop(self) : i32 { unsupported
+"msg" }`: the type satisfies a bound, but a call to the method, direct or
+through the bound, is **E0015**.
 
-See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
-for the arm forms and the box path into a trait slot.
+### Two traits, one method name — `Trait::method(value)`
+
+Two traits may each give a type a method of the same name. Both blocks are
+accepted; what a call needs is to say which trait it means:
+
+```axle
+trait Metric { fn size(self) : i32; }
+trait Label { fn size(self) : i32; }
+
+impl Metric for i32 { fn size(self) : i32 { return self; } }
+impl Label for i32 { fn size(self) : i32 { return 3; } }
+
+fn main() : i32 {
+    let n : i32 = 40;
+    return Metric::size(n) + Label::size(n) - 1;   // 40 + 3 - 1 = 42
+}
+```
+
+A value typed by the trait (`m : Metric`) or a bound (`<T : Metric>`) names
+the trait already. Only the bare `n.size()` names none, and it is refused
+where it is written (**E0785**), with the qualified form in the hint. The
+qualified call works on any value the trait reaches: a value given it by a
+block, a class implementing it, a struct or enum naming it in its header.
+
+See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere)
+for the box path into a trait slot.
 
 ## Conditional methods — `when T : Bound`
 

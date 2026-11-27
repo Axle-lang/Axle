@@ -15,6 +15,7 @@ mod enum_decl;
 mod exception;
 mod struct_decl;
 mod trait_decl;
+mod trait_impl;
 mod type_alias;
 
 use axle_ast::{AxleType, DeclarationKind, Mutability, Span, Visibility};

@@ -49,6 +49,9 @@ impl SemaPipeline<'_> {
                     self.export_type(&mut exports, &mut statics_by_class, decl, public);
                 }
                 DeclarationKind::Variable(v) => self.export_global(&mut exports, v, public),
+                // A block gives a trait of this crate to a type; the trait is
+                // what a dependent names, and it is exported on its own.
+                DeclarationKind::Impl(_) => {}
                 // A re-export is deferred to the loop below so it reads a
                 // complete export table. A bare `use` scopes a name here
                 // without saying what the crate hands on, the distinction `pub`

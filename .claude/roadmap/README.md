@@ -493,13 +493,12 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§853` | Un paramètre de type `void` est accepté | [`bugs.md`](bugs.md) |
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | [`bugs.md`](bugs.md) |
 | `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | [`bugs.md`](bugs.md) |
-| `§859` | Deux traits qui donnent à un même type une méthode homonyme sont refusés dès la déclaration | [`features.md`](features.md) |
 | `§860` | Un diagnostic ne dit pas de quel crate vient un trait homonyme | [`bugs.md`](bugs.md) |
 | `§861` | Deux modules d'un même crate ne peuvent pas déclarer le même nom de type | [`features.md`](features.md) |
 | `§863` | Un `store` vectoriel dans un paramètre ne compte pas comme une écriture : E0281 fait retirer un `mut` exact | [`bugs.md`](bugs.md) |
 | `§864` | Un struct ou une méthode `pub(file)` déclarés plus bas dans le fichier sont introuvables | [`bugs.md`](bugs.md) |
 | `§865` | Pas d'`axle fix` : une rupture de syntaxe se migre à la main | [`tooling.md`](tooling.md) |
-| `§866` | D2 « A+ » : `extends`, `:` = implémente, `impl Trait for X`, `enum E as i8`, `E::from` | [`features.md`](features.md) |
+| `§866` | D2 « A+ » : ce qui reste après `extends`, `impl Trait for X` et `E::from` | [`features.md`](features.md) |
 | `§867` | Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément | [`features.md`](features.md) |
 | `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | [`features.md`](features.md) |
 

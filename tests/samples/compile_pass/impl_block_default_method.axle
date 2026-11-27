@@ -3,9 +3,11 @@
 trait Labelled {
     fn value(self) : i32;
     fn label(self) : i32 { return self.value() + 1; }
+}
 
-    impl i32 : Labelled {
-        value => 8,
+impl Labelled for i32 {
+    fn value(self) : i32 {
+        return 8;
     }
 }
 

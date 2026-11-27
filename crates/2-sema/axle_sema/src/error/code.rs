@@ -374,19 +374,20 @@ pub enum ErrorCode {
     /// `@link(symbol = …)` or their own name.
     /// Raised by `hir_builder::passes::native_symbol_collision`.
     E0778,
-    /// An `impl Type : Trait` block whose header names a trait other than the one
-    /// enclosing it.
+    /// Retired: an impl block written inside a trait naming another trait. An impl
+    /// block is written at module level, and the trait it names is the one it gives.
     E0779,
-    /// An `impl` block inside a generic trait.
+    /// An `impl` block giving a generic trait, or naming a trait with type arguments.
     E0780,
-    /// An impl-block arm names a method the trait contract does not declare.
+    /// An impl-block method names a method the trait contract does not declare.
     E0781,
-    /// A required contract method has neither an arm nor a default body.
+    /// A required contract method has neither a method in the block nor a default body.
     E0782,
     /// One target is equipped by two blocks, or already satisfies the trait
     /// through its own `:` clause.
     E0783,
-    /// An impl-block target is not a concrete receiver type.
+    /// An impl-block target is not a concrete receiver type, or is declared in the crate
+    /// (which names its traits in its own header).
     E0784,
     /// One target and method are equipped by two different traits, leaving a
     /// bare `value.method()` unanswerable.
@@ -437,6 +438,9 @@ pub enum ErrorCode {
     /// changes the copy, which the author may take for the place itself.
     /// Raised by `hir_builder::expr::access_grp::value_write`.
     E0799,
+    /// An `impl` block naming a trait the crate does not declare (the orphan rule).
+    /// Raised by `hir_builder::passes::lower_decls`.
+    E0800,
 }
 
 #[cfg(test)]

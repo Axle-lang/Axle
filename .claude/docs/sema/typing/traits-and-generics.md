@@ -23,7 +23,7 @@ names the pass for each row.
 
 | Page | Covers |
 |---|---|
-| [`traits-and-generics/traits.md`](traits-and-generics/traits.md) | Trait declaration, default bodies, `impl Self`, conformance checking (E0026/E0029) |
+| [`traits-and-generics/traits.md`](traits-and-generics/traits.md) | Trait declaration, default bodies, `impl Trait for Type`, conformance checking (E0026/E0029) |
 | [`traits-and-generics/generics.md`](traits-and-generics/generics.md) | Full monomorphisation, `<T: Bound>` bound checking, `when` blocks, E0601/E0603 |
 | [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) | `match type`, `dyn Trait`, trait-typed fields (E0605/E0709), trait arrays, `@derive` |
 
@@ -33,7 +33,7 @@ names the pass for each row.
 |---|---|---|---|
 | `trait` contract | `HirTypeDef::Trait` | `trait_def.rs`, conformance check → E0026/E0029 | table dispatch, no variant |
 | Default method | `has_default` field | `reserve_trait_default_grafts` (pass 1), `fill_trait_default_bodies` (pass 3) | via dispatch row slot |
-| `impl Type : Trait { m => body }` | `ImplMethod { trait, receiver, method, function }` rows + `trait_impl_targets` membership | `TraitImplLowering` validates and lowers one body per arm | no specialisation |
+| `impl Trait for Type { fn … }` | `ImplMethod { trait, receiver, method, function }` rows + `trait_impl_targets` membership | `TraitImplLowering` validates and lowers one body per method | no specialisation |
 | Trait-typed receiver | `HirCallTarget::TraitMethod` | dispatch row lookup by `(trait, class)` pair | read `__type_id`, index row |
 | `class C extends Base : Trait` | base from `extends`, traits from `:` | E0033 on a class in the `:` list; base-chain walk for conformance | no new code |
 | `class : Trait<Args>` | `HirTypeDef::Trait::type_params` + `HirProgram::trait_edge_args` row (read through `edge_args_of`) | `lower_class_inheritance` records the row; conformance binds `TypeParam(i)` to `args[i]` before comparing | no new code |

@@ -23,14 +23,14 @@ section covers it.
 | `class Foo extends Base : Trait` (base class, implemented traits) | [OOP recipe → Class header](../recipes/oop.md#class-header-class-foo-extends-base--trait) |
 | `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait-explicit-trait-objects) |
 | Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
-| `impl` blocks (a type satisfies a trait without declaring it) | [OOP recipe → impl blocks](../recipes/oop.md#impl-blocks-a-type-satisfies-a-trait-without-declaring-it) |
+| `impl` blocks (a trait for a type declared elsewhere) | [OOP recipe → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere) |
 | `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound-conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t--bound) |
 | `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `match` (value pattern match, exhaustive) | [Pattern matching](./pattern-matching.md) · [Language tour → Control flow](./tour.md#control-flow) |
 | Patterns (literal, binding, range, or, struct, enum, `null`, `_`, const, guard) | [Pattern matching → The pattern kinds](./pattern-matching.md#the-pattern-kinds) |
 | `match type T` (compile-time type switch) | [Language tour → Control flow](./tour.md#control-flow) · [Generics and traits → match type](./generics-and-traits.md#match-type-t--compile-time-type-switch) |
 | `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive-synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive--synthesised-boilerplate) |
-| `=>` (the arm arrow in `match`, an impl-block arm, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
+| `=>` (the arm arrow in `match`, `match type`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `(params) => expr` (lambda / closure), `(A) => R` (its type) | [Language tour → Lambdas](./tour.md#lambdas) |
 | `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `pub` / `pub(crate)` / `pub(file)` / `pub(derived)` (visibility, on a field **and** a method; no marker = private on a class member, open on a struct or enum member) · `readonly` (member modifier) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
@@ -172,7 +172,7 @@ section covers it.
 | `E0747` | `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0720` | File-scope `const` or `static` field whose initialiser is not a constant expression (a call, a cycle) | [Language tour → Variables](./tour.md#variables) |
 | `E0761` | `==` on a struct, tuple, array or SIMD vector | [Language tour → Operators](./tour.md#operators) |
-| `E0779`–`E0786` | impl-block diagnostics (wrong header, generic trait, unknown/missing/duplicate method, duplicate target, non-concrete target, ambiguous method) | [Generics and traits → impl blocks](./generics-and-traits.md#impl-blocks--equipping-a-type-with-a-trait) |
+| `E0780`–`E0786`, `E0800` | impl-block diagnostics (generic trait, unknown/missing/duplicate method, duplicate target, a target declared here or not concrete, a bare call two traits answer, a trait of another crate) | [Generics and traits → impl blocks](./generics-and-traits.md#impl-blocks--giving-a-trait-to-a-type-declared-elsewhere) |
 | `E0772` | `===` / `!==` on a value rather than a reference | [Language tour → Operators](./tour.md#operators) |
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `E0700`, `E0701`, `E0705` | Unimplemented features: a lambda capturing `self` or nested in a capturing lambda (E0700), an `async { … }` block (E0701), a nested type declaration (E0705). `E0702`–`E0704` are unused | [Language tour → Lambdas](./tour.md#lambdas) · [Limits / Uncabled](./tour.md#limits--uncabled) |

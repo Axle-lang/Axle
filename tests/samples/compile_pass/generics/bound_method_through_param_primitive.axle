@@ -1,13 +1,15 @@
 // EXPECTED_EXIT: 16
 // A bound method called on a PRIMITIVE type argument. `item.mark()` lowers
 // to a trait dispatch against `Marker`; at `Caller<i32>` the receiver
-// substitutes to `i32`, whose impl block supplies the body. A primitive
+// substitutes to `i32`, whose `impl … for` block supplies the body. A primitive
 // carries no `__type_id`, so sema retargets the call to that static body.
 trait Marker {
     fn mark(self) : i32;
+}
 
-    impl i32 : Marker {
-        mark => self + 1,
+impl Marker for i32 {
+    fn mark(self) : i32 {
+        return self + 1;
     }
 }
 

@@ -35,7 +35,8 @@ fn mutability_tag(kind: &DeclarationKind) -> Option<&'static str> {
     })
 }
 
-/// The `(name, kind)` of a top-level declaration. `Use` has no name.
+/// The `(name, kind)` of a top-level declaration. `Use` has no name; an `impl`
+/// block is named by the trait it gives.
 fn name_kind(kind: &DeclarationKind) -> (Option<&str>, &'static str) {
     match kind {
         DeclarationKind::Function(f) => (Some(f.name.as_str()), "function"),
@@ -44,6 +45,7 @@ fn name_kind(kind: &DeclarationKind) -> (Option<&str>, &'static str) {
         DeclarationKind::Class(c) => (Some(c.name.as_str()), "class"),
         DeclarationKind::Exception(e) => (Some(e.name.as_str()), "exception"),
         DeclarationKind::Trait(t) => (Some(t.name.as_str()), "trait"),
+        DeclarationKind::Impl(block) => (block.trait_name(), "impl"),
         DeclarationKind::Enum(e) => (Some(e.name.as_str()), "enum"),
         DeclarationKind::TypeAlias(a) => (Some(a.name.as_str()), "type_alias"),
         DeclarationKind::Use(_) => (None, "use"),

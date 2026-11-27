@@ -13,6 +13,13 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- **`Trait::method(value)` names the trait a call means.** Two traits may now each give a type a
+  method of the same name: both blocks are accepted, a call through the qualified form, a value
+  typed by the trait or a bound reaches its trait's body, and only a bare `value.method()` that
+  names neither is refused (`E0785`, at the call).
+
 ### Fixed
 
 - **A struct or enum naming a trait in its header satisfies a `<T : Trait>` bound.** It was refused
@@ -36,6 +43,17 @@ under **Breaking**.
 
   Migration: move the base class of each class out of its `:` list into `extends`, the base of
   each exception from `:` to `extends`, and an enum's tag type from `:` to `as`.
+
+- **An `impl` block is written at module level: `impl Trait for Type { fn … }`.** The block written
+  inside a trait (`impl i32 : Doubler { double => self * 2, }`) is a parse error that names the
+  new form. The methods are ordinary methods with the trait's signatures (`E0029` otherwise),
+  `{ unsupported "msg" }` is the body of one the type cannot offer, and the trait is one the crate
+  declares (`E0800`, the orphan rule). A type the crate declares names the trait in its own header
+  instead (`E0784`).
+
+  Migration: move each block after its trait as `impl Trait for Type`, writing each arm as a
+  method — `double => self * 2` becomes `fn double(self) : i32 { return self * 2; }`; for a struct
+  or enum of your crate, add the trait to its `:` list and the methods to its body.
 
 - **`===` is reference identity, and `!==` is its negation.** `a === b` asks whether two names hold
   the same object, array, `Shared<T>`, `Weak<T>` or trait object (a nullable of those included). On

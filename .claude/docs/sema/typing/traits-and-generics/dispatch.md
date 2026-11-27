@@ -224,7 +224,7 @@ Rejected at parse time:
         ▼
   HirCallTarget::TraitMethod { trait: Mob, method_index }
         │  hir_passes::dispatch::bound_dispatch, after instantiation
-        ├── value receiver with an impl-block arm ──▶ Function(arm body), direct call
+        ├── value receiver with an impl-block method ──▶ Function(method body), direct call
         ├── class whose instances all run one body ─▶ Function(sole body), direct call
         └── anything else ─────────────────────────▶ kept: codegen reads __type_id,
                                                      indexes trait_dispatch_rows

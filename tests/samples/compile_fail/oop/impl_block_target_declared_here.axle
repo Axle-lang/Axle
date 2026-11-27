@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0784
+// A struct declared in the crate names its traits in its own header: an impl
+// block is for a type declared elsewhere.
+trait Area {
+    fn area(self) : i32;
+}
+
+struct Rect {
+    w : i32;
+}
+
+impl Area for Rect {
+    fn area(self) : i32 {
+        return self.w;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

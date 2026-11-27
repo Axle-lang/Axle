@@ -1,11 +1,13 @@
 // EXPECT_ERROR: E0784
-// A generic struct declared below the trait is refused too: the check reads the
-// resolved definition, not the order of the file.
+// A struct declared below the block is refused too: the check reads the unit's
+// declarations, not the order of the file.
 trait One {
     fn a(self) : i32;
+}
 
-    impl Pair : One {
-        a => 1,
+impl One for Pair {
+    fn a(self) : i32 {
+        return 1;
     }
 }
 

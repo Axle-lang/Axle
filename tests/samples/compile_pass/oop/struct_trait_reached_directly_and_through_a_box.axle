@@ -1,17 +1,17 @@
 // EXPECTED_EXIT: 13
-// A struct equipped by an impl block is reached directly (pointer `self`)
+// A struct naming a trait in its header is reached directly (pointer `self`)
 // and through a box when it flows into a trait slot.
-struct Rect {
+struct Rect : Area {
     w : i32;
     h : i32;
+
+    fn area(self) : i32 {
+        return self.w * self.h;
+    }
 }
 
 trait Area {
     fn area(self) : i32;
-
-    impl Rect : Area {
-        area => self.w * self.h,
-    }
 }
 
 fn total(a : Area) : i32 {
