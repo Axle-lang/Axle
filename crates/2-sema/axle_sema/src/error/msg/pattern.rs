@@ -17,9 +17,17 @@
 /// is a defence-in-depth tag in case the diagnostic is suppressed.
 pub const NULL_ON_NON_NULLABLE: &str = "null pattern on non-nullable scrutinee";
 
-/// Numeric literal patterns over `f32` / `f64` — codegen has no
-/// `fcmp` lowering for arm matches.
-pub const FLOAT_LITERAL: &str = "float literal pattern";
+/// A float literal arm: codegen has no `fcmp` lowering for arm matches.
+pub const FLOAT_LITERAL: &str = "a float literal";
+
+/// The kind of an integer literal arm, as the mismatch diagnostic names it.
+pub const INT_LITERAL_KIND: &str = "an integer literal";
+
+/// The kind of a `char` literal arm, as the mismatch diagnostic names it.
+pub const CHAR_LITERAL_KIND: &str = "a `char` literal";
+
+/// The kind of a `bool` literal arm, as the mismatch diagnostic names it.
+pub const BOOL_LITERAL_KIND: &str = "a `bool` literal";
 
 /// String literal pattern against a scrutinee that is neither
 /// `string` nor `string | null`. Surfaced as a typed E0001 first;
@@ -29,7 +37,7 @@ pub const STRING_ON_NON_STRING: &str = "string literal pattern on non-string scr
 
 /// Anything else inside `Pattern::Literal(...)` that isn't a
 /// recognised primitive literal.
-pub const NON_LITERAL_EXPR: &str = "non-literal expression in pattern position";
+pub const NON_LITERAL_EXPR: &str = "an expression that is not a literal";
 
 /// `lo..hi` against a scrutinee that does not lower to an integer.
 /// Surfaced as a typed E0001 first; the `HirPattern::Unsupported`

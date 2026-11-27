@@ -116,7 +116,7 @@ src/
   doc_comments.rs                            205
   document.rs                                150
   document_link.rs                           109
-  document_symbols.rs                        222
+  document_symbols.rs                        210
   folding.rs                                  72
   goto.rs                                    171
   highlight.rs                                71

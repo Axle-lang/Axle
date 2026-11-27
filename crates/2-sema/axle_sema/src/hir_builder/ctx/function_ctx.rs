@@ -101,6 +101,10 @@ pub(crate) struct FunctionCtx {
     /// another lambda — a nested capturing closure, rejected in Stage 1
     /// with E0700. Per-function (reset by [`Self::fresh`]).
     pub(crate) lambda_depth: u32,
+    /// The trait whose default body is being lowered, `None` elsewhere. A
+    /// bare `self.m()` in `A`'s default means `A`'s `m` even when the
+    /// implementer answers `m` once per trait (`fn A::m`, `fn B::m`).
+    pub(crate) serving_trait: Option<TypeId>,
 }
 
 impl FunctionCtx {
@@ -123,6 +127,7 @@ impl FunctionCtx {
             rebound_names: HashSet::new(),
             unsafe_depth: 0,
             lambda_depth: 0,
+            serving_trait: None,
         }
     }
 

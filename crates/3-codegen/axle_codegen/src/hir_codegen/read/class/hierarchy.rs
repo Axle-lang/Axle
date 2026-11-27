@@ -88,43 +88,29 @@ pub(in crate::hir_codegen) fn exception_registrations(
         .collect()
 }
 
-/// The `(class, concrete FunctionId)` rows of every class implementing
-/// `trait_id` at dispatch-row slot `method_index`, sorted by `TypeId.0` so the
-/// emitted switch has a fixed case order. An empty result folds the dispatch to
-/// its default arm, which the caller reads as the drift it is.
+/// The `(class, concrete FunctionId)` arms of a call to slot `method_index` of
+/// `trait_id` on `receiver`, sorted by `TypeId.0` so the emitted switch has a
+/// fixed case order (`HirProgram::trait_call_arms`: the classes serving the
+/// receiver's trait, and for a trait application only those that bound its
+/// arguments). An empty result folds the dispatch to its default arm, which the
+/// caller reads as the drift it is.
 ///
 /// A row shorter than `method_index` is refused rather than skipped:
 /// `hir_analyses::trait_dispatch_rows` fills one slot per contract method, so a
 /// short row is the two phases disagreeing, and dropping the implementor would
 /// send its instances to a default arm that blames the receiver for the table's
 /// fault.
-///
-/// For a trait **application** (`Source<i32>`) only the implementers that bound
-/// those arguments stay: another instantiation has a different signature and
-/// would make the case call ill-typed.
 pub(in crate::hir_codegen) fn trait_dispatch_rows(
     cg: &ProgramCodegen<'_, '_>,
     trait_id: TypeId,
     method_index: u32,
     receiver: &HirType,
 ) -> Result<Vec<(TypeId, FunctionId)>, CodegenError> {
-    let applied = receiver.trait_args_of(trait_id);
-    let mut rows: Vec<(TypeId, FunctionId)> = cg
+    let arms = cg
         .hir
-        .trait_dispatch_rows
-        .iter()
-        .filter(|((tid, _), _)| *tid == trait_id)
-        .filter(|((_, class), _)| {
-            applied.is_none_or(|args| cg.hir.serves_trait_application(*class, trait_id, args))
-        })
-        .map(|((_, class), fids)| {
-            fids.get(method_index as usize)
-                .map(|f| (*class, *f))
-                .ok_or_else(|| internal_err(msg::TRAIT_DISPATCH_ROW_TOO_SHORT))
-        })
-        .collect::<Result<_, _>>()?;
-    rows.sort_by_key(|(class, _)| class.0);
-    Ok(rows)
+        .trait_call_arms(trait_id, method_index, receiver)
+        .map_err(|_| internal_err(msg::TRAIT_DISPATCH_ROW_TOO_SHORT))?;
+    Ok(arms.into_iter().map(|arm| (arm.class, arm.body)).collect())
 }
 
 /// Whether a class or exception derives from `id`. A base's fields are

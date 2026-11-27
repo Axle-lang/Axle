@@ -29,6 +29,14 @@ impl SemanticError {
     );
 
     def_error!(
+        index_on_non_indexable(ty: &str) = E0001,
+        "a value of type `{ty}` cannot be indexed",
+        hint = "`x[i]` reads an element of an array (`T[]`, `T[N]`), of a `ptr<T>` \
+                inside `unsafe`, or a lane of a SIMD vector. For a `string`, read a \
+                byte with `s.byteAt(i)`."
+    );
+
+    def_error!(
         index_on_nullable_receiver(ty: &str) = E0001,
         "cannot index a possibly-null receiver of type `{ty}` — the binding is \
          not proven non-null in this scope",

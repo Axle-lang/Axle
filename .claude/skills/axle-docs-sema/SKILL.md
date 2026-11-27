@@ -105,7 +105,7 @@ workaround.
 - @.claude/docs/sema/typing/type-narrowing.md — `is` smart-cast: narrowing a binding to the subclass an `is` test proves (flow-sensitive).
 - @.claude/docs/sema/typing/nullable-narrowing.md — narrowing `T | null` to `T` where the flow proves it.
 - @.claude/docs/sema/typing/bounds-analysis.md — `bounds/infer` + `bounds/propagate`: inferred `[lo, hi]` ranges through the flow.
-- @.claude/docs/sema/typing/traits-and-generics.md — how the shipped trait / generics / `match type` / `dyn` / `@derive` surface lowers.
+- @.claude/docs/sema/typing/traits-and-generics.md — how the shipped trait / generics / `match type` / `@derive` surface lowers.
 - @.claude/docs/sema/typing/traits-and-generics/traits.md — `HirTypeDef::Trait` as the one representation of a capability contract.
 - @.claude/docs/sema/typing/traits-and-generics/generics.md — the template/instantiation model for generic classes and bounds.
-- @.claude/docs/sema/typing/traits-and-generics/dispatch.md — `match type`, `dyn`, and `@derive` dispatch.
+- @.claude/docs/sema/typing/traits-and-generics/dispatch.md — `match type`, trait-typed values, and `@derive` dispatch.

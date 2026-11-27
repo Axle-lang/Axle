@@ -534,6 +534,8 @@ fn main() : i32 {
     var x : i32 = 12;
     x += 5;            // every binary op has a compound form:
     x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>= >>>=
+    var t = "id-";
+    t += x;            // on a `string`, `+=` appends: `t = t + x`
     x++;               // increment / decrement (prefix or postfix)
 
     var s : Box | null = lookup();

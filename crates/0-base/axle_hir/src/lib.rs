@@ -133,8 +133,8 @@ pub use program::{
     HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound,
     HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest, IntrinsicLowering,
     LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress, OwnedChild,
-    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
-    TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
+    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow, TraitCallArm,
+    TraitCallSlot, TraitDefaultImpl, TraitEdgeArgs, TraitRowTooShort, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};

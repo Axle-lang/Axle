@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0785
+// `Board` gives `Shape` and `Score` each a `v`, so `board.v()` names neither.
+// `Shape::v(board)` says which.
+trait Shape {
+    fn v(self) : i32;
+}
+
+trait Score {
+    fn v(self) : i32;
+}
+
+class Board : Shape, Score {
+    constructor() { }
+
+    fn Shape::v(self) : i32 {
+        return 1;
+    }
+
+    fn Score::v(self) : i32 {
+        return 2;
+    }
+}
+
+fn main() : i32 {
+    let board = new Board();
+    return board.v();
+}

@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 3
+// A list of structs that only stores and reads compiles: the methods that
+// compare, hash or order elements are never called, so their instances over
+// `P` are never emitted.
+use std::collections::ArrayList;
+
+struct P {
+    x : i32;
+    y : i32;
+}
+
+fn main() : i32 {
+    let l = new ArrayList<P>();
+    l.add(P { x: 1, y: 2 });
+    let p = l.get(0) ?? P { x: 0, y: 0 };
+    return p.x + p.y;
+}

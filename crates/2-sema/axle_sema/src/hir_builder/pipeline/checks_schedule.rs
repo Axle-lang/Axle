@@ -250,6 +250,16 @@ fn blocking_checks(
         // other's diagnostic.
         check("trait_edge_arity", &[], checks::edge_arity::check),
         check("trait_conformance", &[], checks::trait_conformance::check),
+        check(
+            "trait_qualified_members",
+            &[],
+            checks::trait_qualified_members::check,
+        ),
+        check(
+            "trait_redeclared_methods",
+            &[],
+            checks::trait_redeclared_methods::check,
+        ),
         check("impl_target_shape", &[], checks::impl_target_shape::check),
         check(
             "impl_unsupported_call",
@@ -280,6 +290,11 @@ fn blocking_checks(
         // type's *definition*, and during lowering a type declared later is
         // still a placeholder that answers "struct" for every kind.
         check("aggregate_equality", &[], checks::aggregate_equality::check),
+        check(
+            "carried_element_ops",
+            &[],
+            checks::carried_element_ops::check,
+        ),
         // A **check** rather than a rule at the call, for the reason the whole
         // phase exists: refusing during lowering aborts before these run, and a
         // `for … of` over an integer — whose untyped binding is what reaches a
@@ -350,6 +365,8 @@ mod tests {
         "closure_capture",
         "trait_edge_arity",
         "trait_conformance",
+        "trait_qualified_members",
+        "trait_redeclared_methods",
         "impl_target_shape",
         "impl_unsupported_call",
         "type_circuit",
@@ -360,6 +377,7 @@ mod tests {
         "catalogued_import",
         "unsupported_features",
         "aggregate_equality",
+        "carried_element_ops",
         "print_args",
         "allocation_count",
         "main_present",

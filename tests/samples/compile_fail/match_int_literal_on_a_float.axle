@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// An integer literal arm compares the scrutinee with an integer, and an `f64`
+// has none to compare.
+fn main() : i32 {
+    let f : f64 = 1.5;
+    return match f {
+        1 => 1,
+        _ => 0,
+    };
+}

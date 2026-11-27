@@ -15,6 +15,10 @@ under **Breaking**.
 
 ### Added
 
+- **`s += t` appends to a `string`.** It is `s = s + t`, so anything `+` renders can be appended
+  (`s += 7`). The target is a variable or a field chain; an indexed target is refused, since it
+  would be evaluated twice.
+
 - **`E::from(raw) : E | null`.** Every enum whose variants carry no payload converts its
   representation back: `Level::from(raw)` answers the variant whose value is `raw`, or `null`.
   `as` keeps converting only where it always succeeds (`Level::High as i8`). An enum cannot
@@ -23,8 +27,33 @@ under **Breaking**.
   method of the same name: both blocks are accepted, a call through the qualified form, a value
   typed by the trait or a bound reaches its trait's body, and only a bare `value.method()` that
   names neither is refused (`E0785`, at the call).
+- **A class, struct or enum gives two homonym trait methods one body each: `fn Shape::v(self)`.**
+  A method may name the trait it serves before its name (`fn geo::Shape::v` with a module path).
+  A call through the trait, `Shape::v(value)` or a bound runs that body; a bare `value.v()` takes
+  the only such method, and is `E0785` when there are two. Naming a trait the type does not
+  implement, or one without that method, is `E0801`.
 
 ### Fixed
+
+- **Programs `axle check` accepted and the build then failed on are refused by `check`.**
+  - a literal `match` arm of another kind than the scrutinee (`1 =>` on an `f64`, a `string` or an
+    `i32 | null`), and an integer arm that does not fit the scrutinee (`300 =>` on a `u8` matched
+    44 silently);
+  - an ordering against `null` or a `void` call (`null < 3`);
+  - `x[i]` on a value with no elements (a `string`, an `i32`);
+  - `x += y` on a target that is neither a number, a vector nor a `string` (a struct, a class, an
+    array);
+  - a generic instance over a trait nobody implements (`ArrayList<Shape>`), refused with `E0605`
+    like a local of that trait.
+
+- **A collection of structs no longer passes `axle check` and then fails to build.**
+  `ArrayList<P>` with `add` and `get` compiles: a generic method the program never calls is no
+  longer emitted. A call that compares, hashes or orders struct elements (`indexOf`, `contains`,
+  `sort`, any `HashSet<P>` insertion) is refused by `check` with `E0804`.
+
+- **A call through a trait reaches the implementers of that trait only.** A value typed by a trait
+  that extends `Closeable`, calling `close`, no longer counts every `Closeable` among its cases: a
+  program that also named `Process` (or another native handle class) was refused with `E0610`.
 
 - **A struct or enum naming a trait in its header satisfies a `<T : Trait>` bound.** It was refused
   with `E0601`, and only an `impl` block written inside the trait made it pass.
@@ -43,6 +72,18 @@ under **Breaking**.
   hint writes `Shape`; `dyn` stays reserved.
 
   Migration: delete `dyn ` in front of every trait name.
+
+- **One plain method cannot answer two traits that declare the same method (`E0802`).** When
+  `Shape` and `Score` both declare `v` and neither extends the other, a class implementing both
+  writes `fn Shape::v(self)` and `fn Score::v(self)`.
+
+  Migration: split the shared method into one `fn Trait::v` per trait.
+
+- **A trait that redeclares a method of a trait it extends keeps its signature (`E0803`).**
+  `trait InputStream : Closeable` may declare `close` again, to document it for streams; a
+  different receiver, parameter, return type or `!` set is refused.
+
+  Migration: copy the inherited signature onto the redeclaration, or drop it.
 
 - **`extends` names a base class; `:` lists the traits a type implements.**
   `class Sprite : Node, Renderable` is now `class Sprite extends Node : Renderable`, and

@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 123
+// Two traits declare `v`, and the class gives each its own body by naming the
+// trait before the method. A call through either trait runs that trait's body;
+// a struct does the same, and a method that names the only trait declaring it
+// stays callable bare.
+trait Shape {
+    fn v(self) : i32;
+}
+
+trait Score {
+    fn v(self) : i32;
+}
+
+trait Label {
+    fn tag(self) : i32;
+}
+
+class Board : Shape, Score, Label {
+    constructor() { }
+
+    fn Shape::v(self) : i32 {
+        return 1;
+    }
+
+    fn Score::v(self) : i32 {
+        return 2;
+    }
+
+    fn Label::tag(self) : i32 {
+        return 3;
+    }
+}
+
+struct Tile : Shape, Score {
+    side : i32;
+
+    fn Shape::v(self) : i32 {
+        return self.side;
+    }
+
+    fn Score::v(self) : i32 {
+        return self.side * 10;
+    }
+}
+
+fn shape_of(s : Shape) : i32 {
+    return s.v();
+}
+
+fn main() : i32 {
+    let board = new Board();
+    let tile = Tile { side: 2 };
+    let other = Tile { side: 2 };
+    let through_traits = shape_of(board) * 100 + Score::v(board) * 10 + board.tag();
+    let tile_sum = Shape::v(tile) + Score::v(other);
+    return through_traits + (tile_sum - 22);
+}

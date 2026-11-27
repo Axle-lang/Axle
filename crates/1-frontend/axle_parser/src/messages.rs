@@ -286,6 +286,11 @@ pub const ERR_IMPL_INSIDE_TRAIT: &str =
 pub const ERR_IMPL_EXPECTED_FOR: &str = "expected `for` and the type an `impl` block equips";
 pub const HINT_IMPL_FORM: &str = "write `impl Trait for Type { fn method(self) : T { … } }` after \
     the trait; a type declared in this crate names the trait in its own header instead";
+/// A free function whose name carries a trait path.
+pub const ERR_QUALIFIED_FREE_FN: &str =
+    "only a method of a type body names the trait it serves before its name";
+pub const HINT_QUALIFIED_FREE_FN: &str = "write `fn Trait::method(self)` inside the class, struct \
+    or enum that implements the trait, or `impl Trait for Type { … }` for a type declared elsewhere";
 /// A method of an `impl` block closed by `;`.
 pub const ERR_IMPL_METHOD_WITHOUT_BODY: &str = "a method of an `impl` block has a body";
 pub const HINT_IMPL_METHOD_WITHOUT_BODY: &str =

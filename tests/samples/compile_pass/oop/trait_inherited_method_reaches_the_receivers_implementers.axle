@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 7
+// A call through `Feed` to `close`, which `Closeable` declares, reaches the
+// classes implementing `Feed` only. `Process` is `Closeable` too, but a handle
+// class no trait call can dispatch to: were the call's arms every `Closeable`,
+// naming `Process` anywhere in the program would refuse this one (E0610).
+use std::sys::process::Process;
+
+trait Feed : Closeable {
+    fn next(self) : i32;
+}
+
+class Pipe : Feed {
+    constructor() { }
+
+    fn next(self) : i32 {
+        return 7;
+    }
+
+    fn close(self) : void ! IOException { }
+}
+
+fn drain(f : Feed) : i32 ! IOException {
+    let v = f.next();
+    f.close();
+    return v;
+}
+
+fn status(p : Process) : i32 {
+    return p.waitFor();
+}
+
+fn main() : i32 {
+    try {
+        return drain(new Pipe());
+    } catch e : IOException {
+        return 1;
+    }
+}

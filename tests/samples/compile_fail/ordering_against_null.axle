@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// `null` is an address with no order: `<` takes numbers and `char`s.
+fn main() : i32 {
+    if (null < 3) {
+        return 1;
+    }
+    return 0;
+}

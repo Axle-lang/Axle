@@ -18,7 +18,11 @@ header (`fn use_reader(r : Reader)` selects the concrete `read` body per
 instance); the slot it dispatches through is resolved **breadth-first from the
 receiver's own contract** (`calls::trait_dispatch::resolve_in_trait_closure`),
 so a method a trait redeclares is dispatched against that trait and not the
-supertrait it inherits from. The emitted `method_index` indexes the declaring
+supertrait it inherits from; a redeclaration keeps the inherited signature
+(`hir_checks::traits::trait_redeclared_methods`, E0803). The arms of the
+`switch` are the classes serving the *receiver's* trait
+(`HirProgram::trait_call_arms`): a value typed `InputStream` calling a slot
+`Closeable` declares reaches `InputStream` implementers only. The emitted `method_index` indexes the declaring
 trait's `trait_dispatch_rows` row, so losing that order is not a matter of
 picking another equivalent body: it indexes another row
 (`test_trait_dispatch_redeclared_method_resolves_against_the_receivers_own_contract`). The trait surface carries:
@@ -126,6 +130,23 @@ picking another equivalent body: it indexes another row
   gives the value one, else dispatch through the trait for a class
   implementing it or a value typed by it, a struct or enum naming it boxed
   into it first, and E0601 for a value the trait does not reach.
+
+- **A method that names its trait** — in a type body, `fn Shape::v(self)` keeps
+  its whole spelling as the member key (`FunctionDecl::member_name` gives `v`,
+  `served_trait` gives `Shape`), so `Shape::v` and `Score::v` are two members.
+  Every reader that fills a trait slot asks one door,
+  `HirProgram::trait_slot_member` / `trait_slot_body`
+  (`axle_hir::program::query::trait_slot`): a member naming the trait (matched
+  by its last path segment), then a plain member, up the base chain, then a
+  grafted default. Conformance, the dispatch rows, the value-type bodies and
+  the box shims all go through it, so a call through the trait runs the body
+  the check accepted. A bare `c.v()` with no plain `v` takes the one qualified
+  member, and refuses two (E0785, `method::trait_qualified_member`).
+  `hir_checks::traits::trait_qualified_members` refuses a path that serves no
+  implemented trait declaring the method (E0801), and one plain member that
+  would answer two traits declaring the same name (E0802). The AST default
+  grafts compare `member_name`, so a qualified member also stands in for a
+  defaulted slot of the same name.
 
 Lowering lives in `hir_builder/type_def/trait_impl.rs` (`TraitImplLowering`),
 beside `trait_def.rs` (`trait_def`, `lower_contract_method`). Two later passes

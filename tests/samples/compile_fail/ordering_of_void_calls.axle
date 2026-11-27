@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A `void` call has no value to order.
+fn nothing() : void { }
+
+fn main() : i32 {
+    if (nothing() < nothing()) {
+        return 1;
+    }
+    return 0;
+}

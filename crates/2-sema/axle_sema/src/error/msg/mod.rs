@@ -22,6 +22,7 @@ pub mod ownership;
 pub mod pattern;
 mod simd;
 mod target;
+mod trait_binding;
 mod tuple;
 pub mod types;
 mod unsupported;

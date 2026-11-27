@@ -8,6 +8,13 @@ use crate::error::{ErrorCode, SemanticError};
 
 impl SemanticError {
     def_error!(
+        arith_compound_non_numeric(target: &str) = E0001,
+        "a compound arithmetic assignment needs a number, and the target is `{target}`",
+        hint = "`x += y` updates a number or a SIMD vector in place, and `+=` appends to \
+                a `string`. Write the operation out for any other type."
+    );
+
+    def_error!(
         bitwise_non_integer(lhs: &str, rhs: &str) = E0001,
         "Bitwise operator requires integer operands, got {lhs} and {rhs}"
     );
@@ -64,7 +71,8 @@ impl SemanticError {
 
     def_error!(
         logical_compound_target_impure() = E0001,
-        "the target of `&&=` / `||=` / `??=` must be a plain variable or field chain",
+        "the target of `&&=` / `||=` / `??=`, or of `+=` on a `string`, must be a plain \
+         variable or field chain",
         hint = "An index or call in the target would be evaluated twice \
                 (once for the read, once for the write). Store the receiver \
                 in a local first, then assign through the local."

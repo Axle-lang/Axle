@@ -99,6 +99,9 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// Generic type-parameter names for a generic free function. Non-empty
     /// marks the abstract template (skipped by codegen, instantiated per call).
     type_params: Vec<String>,
+    /// The trait whose default body this is, pinned into
+    /// `ctx.fn_ctx.serving_trait` around the body walk.
+    serving_trait: Option<TypeId>,
 }
 
 impl<'a> HirFunctionBuilder<'a> {
@@ -119,6 +122,7 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async: false,
             extern_link: None,
             pin_class: None,
+            serving_trait: None,
             kind_template: KindTemplate::Free,
             declared: Declared::default(),
             type_params: Vec::new(),
@@ -216,6 +220,14 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
+    /// Mark the body as a default of `trait_id`, so a bare call it makes
+    /// to a method the implementer answers once per trait reaches
+    /// `trait_id`'s member.
+    pub(in super::super) fn serving_trait(mut self, trait_id: Option<TypeId>) -> Self {
+        self.serving_trait = trait_id;
+        self
+    }
+
     /// Emit the [`HirFunction`]. The caller is expected to install
     /// it on `ctx.program` via `push_function` to get a real id; the
     /// builder assigns a placeholder `FunctionId::new(0)`.
@@ -235,6 +247,7 @@ impl<'a> HirFunctionBuilder<'a> {
             kind_template,
             declared,
             type_params,
+            serving_trait,
         } = self;
 
         if declared.inline_request == InlineRequest::Always && declared.heat == Heat::Cold {
@@ -264,6 +277,7 @@ impl<'a> HirFunctionBuilder<'a> {
         // Pin the declared return type so `return expr;` can box a primitive
         // flowing into a trait-typed return slot (primitive→trait coercion).
         let prev_return = ctx.fn_ctx.current_return_type.replace(return_type.clone());
+        let prev_serving = mem::replace(&mut ctx.fn_ctx.serving_trait, serving_trait);
         // Which names this body re-binds, asked before the walk because the
         // reader — `promote_array_size` — decides a local's slot shape at its
         // declaration, and a slot is emitted, not revisable.
@@ -278,6 +292,7 @@ impl<'a> HirFunctionBuilder<'a> {
         };
         ctx.fn_ctx.rebound_names = prev_rebound;
         ctx.fn_ctx.current_return_type = prev_return;
+        ctx.fn_ctx.serving_trait = prev_serving;
         if let Some(p) = prev_class {
             ctx.fn_ctx.current_class = p;
         }

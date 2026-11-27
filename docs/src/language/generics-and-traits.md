@@ -434,6 +434,39 @@ where it is written (**E0785**), with the qualified form in the hint. The
 qualified call works on any value the trait reaches: a value given it by a
 block, a class implementing it, a struct or enum naming it in its header.
 
+A class, struct or enum that implements both traits gives each its own body
+by naming the trait before the method:
+
+```axle
+trait Shape { fn v(self) : i32; }
+trait Score { fn v(self) : i32; }
+
+class Board : Shape, Score {
+    constructor() { }
+    fn Shape::v(self) : i32 { return 1; }
+    fn Score::v(self) : i32 { return 2; }
+}
+
+fn main() : i32 {
+    let b = new Board();
+    return Shape::v(b) * 10 + Score::v(b);   // 12
+}
+```
+
+The rules:
+
+| You write | Result |
+|---|---|
+| one plain `fn v` for two traits that both declare `v` | refused (**E0802**): each trait gets its own `fn Trait::v` |
+| `fn Score::v` in a type that does not implement `Score`, or a `Score` without `v` | refused (**E0801**) |
+| `fn Shape::v` when only `Shape` declares `v` | accepted, and `b.v()` still calls it |
+| `b.v()` when the type has `fn Shape::v` and `fn Score::v` | refused (**E0785**), write `Shape::v(b)` |
+| `fn Shape::v` outside a type body | parse error |
+| `trait InputStream : Closeable` declaring `close` again | accepted with `Closeable`'s signature, refused (**E0803**) with another |
+
+The trait may be written with its module path (`fn geo::Shape::v`); it is
+matched by its last segment.
+
 See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere)
 for the box path into a trait slot.
 

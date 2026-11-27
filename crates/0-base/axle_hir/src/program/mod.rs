@@ -70,6 +70,7 @@ pub use query::accessor::HirAccessor;
 pub use query::call_resolve::CalleeReceiver;
 pub use query::hierarchy::{base_chain_of, base_chain_walk, class_base_of};
 pub use query::native_result::DeclaredNativeResult;
+pub use query::trait_call_arms::{TraitCallArm, TraitCallSlot, TraitRowTooShort};
 pub use query::trait_queries::{class_implements, collect_trait_closure, trait_chain_reaches};
 
 #[cfg(test)]

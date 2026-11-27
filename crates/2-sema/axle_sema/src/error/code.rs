@@ -438,9 +438,16 @@ pub enum ErrorCode {
     /// changes the copy, which the author may take for the place itself.
     /// Raised by `hir_builder::expr::access_grp::value_write`.
     E0799,
-    /// An `impl` block naming a trait the crate does not declare (the orphan rule).
-    /// Raised by `hir_builder::passes::lower_decls`.
+    /// An `impl` block giving a trait the crate does not declare (the orphan rule).
     E0800,
+    /// A `fn Shape::v` naming no implemented trait that declares `v`.
+    E0801,
+    /// One plain member answering the same method of two implemented traits.
+    E0802,
+    /// A trait redeclaring an inherited method with another signature.
+    E0803,
+    /// A call reaching a library body that compares, hashes or orders a value with no word.
+    E0804,
 }
 
 #[cfg(test)]

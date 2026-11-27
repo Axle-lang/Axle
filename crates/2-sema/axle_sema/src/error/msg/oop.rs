@@ -39,68 +39,6 @@ impl SemanticError {
     );
 
     def_error!(
-        impl_trait_not_in_this_crate(named: &str) = E0800,
-        "`{named}` names no trait declared in this crate, so an `impl` block cannot give it",
-        hint = "an `impl` block gives a trait of this crate to a type declared elsewhere. \
-                Declare the trait here, or let the crate that declares it implement it."
-    );
-
-    def_error!(
-        impl_generic_trait_unsupported(trait_name: &str) = E0780,
-        "trait `{trait_name}` declares type parameters, so an impl block cannot give it yet",
-        hint = "a generic trait's contract is written over its parameters, and a generic \
-                bound does not bind its arguments yet. Apply the trait at the type site, \
-                or drop the type parameter."
-    );
-
-    def_error!(
-        impl_method_unknown(method: &str, target: &str, trait_name: &str) = E0781,
-        "`{target}` names `{method}`, which trait `{trait_name}` does not declare",
-        hint = "a method of an impl block answers a method the trait declares"
-    );
-
-    def_error!(
-        impl_method_missing(method: &str, target: &str, trait_name: &str) = E0782,
-        "`{target}` does not answer `{method}`, a required method of `{trait_name}`",
-        hint = "write `{method}` in the block, or give it a default body in the trait"
-    );
-
-    def_error!(
-        impl_duplicate(target: &str, trait_name: &str) = E0783,
-        "`{target}` implements `{trait_name}` more than once",
-        hint = "a type is equipped once: remove the extra impl block, or the \
-                `: {trait_name}` clause it duplicates"
-    );
-
-    def_error!(
-        impl_target_not_concrete(target: &str) = E0784,
-        "`{target}` cannot carry an impl block",
-        hint = "name a primitive, string, struct or enum — a class carries its own \
-                `: Trait` clause"
-    );
-
-    def_error!(
-        impl_target_declared_here(target: &str, trait_name: &str) = E0784,
-        "`{target}` is declared in this crate, so it names its traits in its own header",
-        hint = "write `{trait_name}` in the `:` list of `{target}` and its methods in its \
-                body; an `impl` block is for a type declared elsewhere"
-    );
-
-    def_error!(
-        impl_method_ambiguous(target: &str, method: &str, first: &str, second: &str) = E0785,
-        "`{first}` and `{second}` both give `{target}` a method `{method}`, and this call \
-         names neither",
-        hint = "name the trait the call means: `{first}::{method}(value)`, or call through a \
-                value typed by the trait"
-    );
-
-    def_error!(
-        impl_method_duplicate(method: &str, target: &str, trait_name: &str) = E0786,
-        "`{target}` answers `{method}` twice in the impl block of `{trait_name}`",
-        hint = "keep one method per name"
-    );
-
-    def_error!(
         relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
         "class `{class}` relies on trait `{trait_name}`'s default method \
          `{method}` through structural conformance",
@@ -295,6 +233,13 @@ impl SemanticError {
                 that is already `T | null` over a struct or enum is ambiguous. Hold \
                 the element itself and track presence with a separate `bool`, or \
                 declare the element type as a `class`."
+    );
+
+    def_error!(
+        library_body_needs_a_word(callee: &str, verb: &str, ty: &str) = E0804,
+        "`{callee}` {verb}, and a `{ty}` has no number, tag or address to do it with",
+        hint = "A generic collection compares, hashes and orders numbers, strings, enums \
+                and class objects. Hold a class, or key the collection by one of the fields."
     );
 
     def_error!(

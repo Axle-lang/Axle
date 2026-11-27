@@ -158,6 +158,48 @@ impl Two for i32 {      // E0782: `b` is never written
   generic struct of another crate, which needs the resolved definition).
 - **Held by:** the `oop/impl_block_*.axle` compile-fail samples.
 
+### E0801, E0802 — a method that names its trait
+
+In a class, struct or enum body, `fn Shape::v(self)` gives the slot `v` of
+`Shape` its own body. The path is matched against the implemented traits by
+its last segment.
+
+| Code | Trigger |
+|---|---|
+| `E0801` | the path names no trait the type implements, or a trait that declares no such method |
+| `E0802` | two implemented traits declare the method and one plain member answers both |
+
+```axle
+trait Shape { fn v(self) : i32; }
+trait Score { fn v(self) : i32; }
+
+class Board : Shape, Score {   // E0802: name each trait
+    constructor() { }
+    fn v(self) : i32 { return 1; }
+}
+```
+
+- **Emitted by:** `hir_checks::traits::trait_qualified_members`.
+- **Held by:** `compile_fail/oop/trait_qualified_member_serves_nothing.axle`,
+  `compile_fail/oop/trait_shared_method_unqualified.axle`.
+
+### E0803 — a redeclaration that changes the inherited signature
+
+A trait may redeclare a method of a trait it extends, to document it in its
+own terms (`InputStream` redeclares `Closeable`'s `close`). It is the same
+contract, so the receiver, the parameters, the return type and the `!` set
+stay those of the supertrait. A generic trait on either side is not compared.
+
+```axle
+trait Flush { fn flush(self) : i32; }
+trait Sink : Flush {
+    fn flush(self) : i64;   // E0803: Flush declares flush(self) : i32
+}
+```
+
+- **Emitted by:** `hir_checks::traits::trait_redeclared_methods`.
+- **Held by:** `compile_fail/oop/trait_redeclaration_changes_signature.axle`.
+
 ### E0785 — a bare call two traits answer
 
 Two traits may each give one type a method of the same name: an
@@ -402,6 +444,7 @@ codegen.
 | E0746 | retired (see Limits / Uncabled) | — | — | — |
 | E0747 | `Name { …, ..base }` where `base` is not a `Name` | `` `..base` in a `{expected} { ... }` literal must supply a `{expected}`, but the base has type `{found}` `` | `hir_builder/expr/mem/struct_literal.rs` (`fill_from_spread`) | `structs/struct_spread_wrong_type.axle` |
 | E0760 | A `struct` field default that the expression alone does not settle | `the default for `{name}.{field}` is not a constant — a struct default is evaluated at every literal that omits the field` | `hir_builder/type_def/field_default.rs` | `structs/field_default_reads_a_name.axle` |
+| E0804 | A call reaching a stdlib generic body that compares (`==`), hashes (`hash_key`) or orders (`compare`, `sortKey`) a value with no word: a struct, a tuple, a `T[N]`, a vector, a function value | `` `{callee}` {verb}, and a `{ty}` has no number, tag or address to do it with `` | `hir_checks/types/carried_element_ops.rs` | `generics/collection_of_structs_compared.axle` |
 | E0761 | `a == b` / `a != b` where an operand is an aggregate (a struct, tuple, `T[N]`, vector or function value) | `` `{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are `` | `hir_checks/types/aggregate_equality.rs` | `operators/struct_equality_has_no_lowering.axle`, `operators/function_equality_has_no_lowering.axle` |
 
 **E0740 and E0777 explained.** Both codes name the same zero-initialised state.
@@ -486,6 +529,14 @@ type (or a hand-written `equals`), by comparing the parts, or by `===` when the
 address is what is meant. A tuple, a `T[N]`, a vector and a function value are
 refused too. `x == null` on a nullable aggregate stays legal: it is a
 present-flag test and never looks at the payload.
+
+**E0804.** A stdlib generic body is written once over `T` and carried into the
+program per instance. Its `==`, `hash_key`, `compare` and `sortKey` act on a
+word: a number, a string, an enum's tag, a class's address. An instance over a
+struct has none, and the refusal is placed at the user's call that reaches such
+a body, directly or through another carried body (`contains` calls `indexOf`).
+An instance nobody calls is dropped before codegen, so `ArrayList<P>` with
+`add` and `get` alone compiles.
 
 **Fix (E0027):** write `<Type>::<method>(...)`. The `.` operator is for instance
 members.

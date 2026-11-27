@@ -174,6 +174,10 @@ The catalogue is organised by concern, not by phase:
 | `E0798`         | A variable, parameter, field or element given to a `mut` or `own` parameter without `mut` / `own` in front of it. Write the word the message names: `reset(mut p)`, `keep(own c)` |
 | `E0799`         | A `var` read out of a place without `copy`, then changed in part: the change reaches the copy only. Write `var it = copy items[i];`, or change the place itself: `items[i].tag = 7;` |
 | `E0800`         | An impl block giving a trait this crate does not declare. A block gives a trait of this crate to a type declared elsewhere (the orphan rule) |
+| `E0801`         | A method that names a trait (`fn Score::v`) the type does not implement, or that does not declare the method. Add the trait after `:` in the header, or drop `Score::` |
+| `E0804`         | A collection method that compares, hashes or orders its elements, called on a collection of structs (`ArrayList<P>.indexOf`, `HashSet<P>.add`, `ArrayList<P>.sort`). Hold a class, or key the collection by one of the fields |
+| `E0803`         | A trait redeclaring a method of a trait it extends with another signature. Copy the inherited signature, or drop the redeclaration |
+| `E0802`         | One plain method answering two traits that both declare it. Give each trait its own body: `fn Shape::v(…)`, `fn Score::v(…)` |
 | `E0772`         | `===` / `!==` on a value (a number, `bool`, `char`, `string`, enum, struct, tuple or `T[N]`). `===` is reference identity — the same object, array, `Shared<T>`, `Weak<T>` or trait object — and a value has none: use `==` / `!=` |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -584,6 +588,43 @@ impl Two for i32 {          // ✗ E0782 — `b` is never written
 
 **Fix:** write every required method, or give it a default in the trait; for
 E0784, name the trait in the type's own header (`struct Rect : Two`).
+
+### E0801, E0802 — a method that names its trait
+
+In a class, struct or enum, `fn Shape::v(self)` gives the method `v` of the
+trait `Shape` its own body.
+
+| Code | Trigger |
+|---|---|
+| `E0801` | the type implements no trait `Shape`, or `Shape` declares no `v` |
+| `E0802` | two traits the type implements both declare `v`, and one plain `fn v` answers both |
+
+```axle
+trait Shape { fn v(self) : i32; }
+trait Score { fn v(self) : i32; }
+
+class Board : Shape, Score {   // E0802
+    constructor() { }
+    fn v(self) : i32 { return 1; }
+}
+```
+
+Write `fn Shape::v(self)` and `fn Score::v(self)`, then call
+`Shape::v(board)` or `Score::v(board)`.
+
+### E0803 — a redeclaration that changes the inherited signature
+
+A trait may declare again a method of a trait it extends, to document it in
+its own terms. It stays the same contract, so its signature does not change.
+
+```axle
+trait Flush { fn flush(self) : i32; }
+trait Sink : Flush {
+    fn flush(self) : i64;   // E0803: Flush declares flush(self) : i32
+}
+```
+
+Copy the inherited signature, or drop the redeclaration.
 
 ### E0011 — an unrecognised declaration annotation
 

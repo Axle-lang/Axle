@@ -157,7 +157,8 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
                     continue;
                 };
                 let lowered = match visible {
-                    VisibleTrait::Local(_) => {
+                    VisibleTrait::Local(trait_decl) => {
+                        let serves = ctx.naming.ids.lookup_type(&trait_decl.name);
                         let key = naming::qualify(&c.name, &m.name);
                         Some(function::convert_default_method(
                             ctx,
@@ -167,6 +168,7 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
                                 receiver: DefaultReceiver::Pointer,
                                 method: m,
                                 body: default_body,
+                                serves,
                             },
                             span,
                         ))
@@ -211,7 +213,7 @@ pub(super) fn ast_class_provides_method(
         let declares = cd
             .members
             .iter()
-            .any(|m| matches!(m, ClassMember::Method(meth) if meth.name == method));
+            .any(|m| matches!(m, ClassMember::Method(meth) if meth.member_name() == method));
         if declares {
             return true;
         }
@@ -357,7 +359,8 @@ trait B {\n\
 }\n\
 class Combo : A, B {\n\
     constructor() {}\n\
-    fn base(self) : i32 { return 1; }\n\
+    fn A::base(self) : i32 { return 1; }\n\
+    fn B::base(self) : i32 { return 1; }\n\
 }\n\
 ";
         let hir = analyze_code(src).expect("diamond program compiles");

@@ -153,7 +153,7 @@ impl TraitImplementer<'_> {
             args: program.edge_args_of(type_id, iface).unwrap_or(&[]),
         };
         for contract in methods {
-            match resolve_type_method(program, type_id, &contract.name) {
+            match resolve_type_method(program, type_id, iface, &contract.name) {
                 // An omitted method with a trait default is satisfied only by the
                 // recorded graft (`resolve_type_method` consults it); without one the
                 // dispatch row is short. A generic instance is judged by its template.
@@ -267,7 +267,7 @@ fn class_conforms(
             args: program.edge_args_of(class_id, iface).unwrap_or(&[]),
         };
         for contract in methods {
-            match resolve_class_method(program, class_id, &contract.name) {
+            match resolve_class_method(program, class_id, iface, &contract.name) {
                 Some(func) if signature_matches(contract, func, binding, class_id) => {}
                 None if matches!(mode, Conformance::Structural) && contract.has_default => {}
                 _ => return false,
@@ -308,17 +308,18 @@ pub(crate) fn class_provides_all_trait_methods(
     class_conforms(program, class_id, iface_id, Conformance::Complete)
 }
 
-/// The most-derived [`HirFunction`] named `method` on `class_id`'s `base`
-/// chain. A wrapper over [`HirProgram::resolve_class_method_fid`] so
-/// conformance and the vtable build resolve a slot identically; a divergence
-/// would raise a false E0026 against a class the vtable fully dispatches.
+/// The member `class_id` declares for slot `method` of `iface`. A wrapper over
+/// [`HirProgram::trait_slot_member`] so conformance and the dispatch rows
+/// resolve a slot identically; a divergence would raise a false E0026 against
+/// a class the rows fully dispatch.
 pub(crate) fn resolve_class_method<'p>(
     program: &'p HirProgram,
     class_id: TypeId,
+    iface: TypeId,
     method: &str,
 ) -> Option<&'p HirFunction> {
     program
-        .resolve_class_method_fid(class_id, method)
+        .trait_slot_member(class_id, iface, method)
         .map(|fid| program.function(fid))
 }
 
@@ -332,12 +333,11 @@ pub(crate) fn resolve_class_method<'p>(
 fn resolve_type_method<'p>(
     program: &'p HirProgram,
     type_id: TypeId,
+    iface: TypeId,
     method: &str,
 ) -> Option<&'p HirFunction> {
     program
-        .resolve_class_method_fid(type_id, method)
-        .or_else(|| program.resolve_value_method_fid(type_id, method))
-        .or_else(|| program.trait_default_impl_for(type_id, method))
+        .trait_slot_body(type_id, iface, method)
         .map(|fid| program.function(fid))
 }
 

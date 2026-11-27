@@ -501,6 +501,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§866` | D2 « A+ » : ce qui reste après `extends`, `impl Trait for X` et `E::from` | [`features.md`](features.md) |
 | `§867` | Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément | [`features.md`](features.md) |
 | `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | [`features.md`](features.md) |
+| `§869` | `if` n'est pas une expression (D11, décidé) | [`features.md`](features.md) |
+| `§870` | `Trait::m(s)` consomme un struct | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 

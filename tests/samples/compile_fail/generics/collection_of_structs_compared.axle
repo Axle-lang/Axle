@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0804
+// `indexOf` compares the list's elements with `==`, and a struct has no number,
+// tag or address to compare: the call is refused where it is written, not left
+// to the instance's codegen.
+use std::collections::ArrayList;
+
+struct P {
+    x : i32;
+    y : i32;
+}
+
+fn main() : i32 {
+    let l = new ArrayList<P>();
+    l.add(P { x: 1, y: 2 });
+    return l.indexOf(P { x: 1, y: 2 }) as i32;
+}

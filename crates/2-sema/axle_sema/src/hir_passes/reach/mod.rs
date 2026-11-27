@@ -40,6 +40,7 @@ mod type_edges;
 use axle_hir::{HirFunction, HirProgram, Reach};
 
 use crate::error::SemanticError;
+use crate::hir_analyses::template_body;
 
 use reached::ReachedSet;
 pub(crate) use reached::Roots;
@@ -71,7 +72,15 @@ pub(crate) fn drop_unjudged(program: &mut HirProgram, roots: Roots) {
     }
 }
 
+/// Stamp every function the closure leaves out.
+///
+/// Which bodies may be dropped reads `is_template_body`, whose official stamp
+/// comes from `run_analyses` after this pass; an instance cloned from its
+/// template still carries the template's `true` until then, and would be kept
+/// and emitted unreached. The flag is taken here from the same analysis, so the
+/// verdict does not depend on what ran before.
 fn strip_unreached(program: &mut HirProgram, reached: &ReachedSet) {
+    template_body::run(program);
     let unreached = program
         .functions
         .iter_mut()

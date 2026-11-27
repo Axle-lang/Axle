@@ -96,6 +96,7 @@ impl DependencyGraft<'_> {
                 contract: &contract,
                 method: self.method,
                 body,
+                serves: self.trait_id,
             },
             span,
         ))

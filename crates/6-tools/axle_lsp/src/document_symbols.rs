@@ -6,8 +6,6 @@
 //! traits, aliases) appears at the root. Symbols defined in
 //! anonymous source ids (synthetic ctors, etc.) are skipped.
 
-use std::collections::HashSet;
-
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
 use axle_diagnostics::{SourceMap, Span};
@@ -34,17 +32,6 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
     let source = report.source_id;
 
     let mut out = Vec::new();
-    // Classes own their methods; collect method function-ids first
-    // so we can skip them when listing top-level functions.
-    let mut method_fn_ids = HashSet::new();
-    for (_, def) in &analysis.hir.types {
-        if let HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } = def {
-            for m in methods {
-                method_fn_ids.insert(*m);
-            }
-        }
-    }
-
     // Types first — classes, structs, enums, traits.
     for (tid, def) in &analysis.hir.types {
         if analysis.hir.type_def_span(*tid).map(|s| s.source()) != Some(source) {
@@ -54,9 +41,10 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
             out.push(sym);
         }
     }
-    // Top-level functions not already claimed by a class.
+    // Top-level functions: a method, constructor or destructor of any type —
+    // a class, a struct, an enum, a synthesised `E::from` — belongs to it.
     for f in &analysis.hir.functions {
-        if method_fn_ids.contains(&f.id) {
+        if f.kind.class().is_some() {
             continue;
         }
         if f.span.source() != source {

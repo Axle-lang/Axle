@@ -30,6 +30,8 @@
 | `§866` | D2 « A+ » : ce qui reste après `extends`, `impl Trait for X` et `E::from` | 🟠 | Surface du langage — types, syntaxe, ergonomie |
 | `§867` | Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | 🟢 | Surface du langage — types, syntaxe, ergonomie |
+| `§869` | `if` n'est pas une expression (D11, décidé) | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§870` | `Trait::m(s)` consomme un struct | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§73` | Aucune assertion à la compilation | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§21.8` | `T \| null` sur un type valeur **possédant une ressource** | 🟢 | Surface du langage — types, syntaxe, ergonomie |
@@ -165,39 +167,79 @@ corps générique contre ses bornes à la déclaration.
 Décidé le 2026-11-26 (fiche `2026-11-23-syntax-review-v0.23.md`, section D2). Construits :
 `extends` et `:` = implémente, `enum E as T`, `impl Trait for X` au niveau du module avec la règle
 d'orphelin (E0800) et des méthodes ordinaires, `E::from(raw) : E | null`, l'appel qualifié
-`Trait::m(v)` et E0785 au point d'appel.
+`Trait::m(v)` et E0785 au point d'appel, `fn Trait::m` dans un corps de type (E0801, E0802), `dyn`
+retiré.
 
 ```axle
-fn geo::Shape::v(self) : i32 { … }          // dans une classe à traits homonymes
 impl Source<i32> for i64 { … }             // trait générique
 @derive(Eq) struct P { … }                 // conformité `: Eq` déclarée
+geo::Shape::v(c)                           // appel qualifié par module
 ```
 
-**Aujourd'hui** : une méthode d'un corps de type ne peut pas nommer le trait qu'elle sert, donc une
-classe ne peut pas porter deux méthodes homonymes de deux traits ; un trait générique est refusé à
-un bloc `impl` (E0780) ; `@derive` génère les méthodes sans ajouter le trait à la liste `:`, et une
-borne accepte encore une conformité structurelle ; un trait est nommé par son seul nom dans
-`Trait::m(v)` (pas `geo::Shape::m(v)`).
+**Aujourd'hui** : un trait générique est refusé à un bloc `impl` (E0780) ; `@derive` génère les
+méthodes sans ajouter le trait à la liste `:`, et une borne accepte encore une conformité
+structurelle ; un trait est nommé par son seul nom dans `Trait::m(v)` (pas `geo::Shape::m(v)`), et
+`fn geo::Shape::v` est rapproché du trait par son dernier segment, donc deux traits `Shape` de deux
+crates implémentés par une même classe ne se distinguent pas. Un membre `fn Shape::v` d'une
+instance de classe générique n'est retrouvé que si le nom de la fonction commence par celui du type
+(`trait_named_member`), ce qu'aucun sample ne vérifie.
 
 **Cible, par lots** :
-1. `fn Trait::m(...)` dans un corps de type : permis partout comme documentation (vérifié),
-   obligatoire pour deux homonymes ; tables de méthodes et vtables indexées par trait.
-2. `@derive` déclare la conformité qu'il implémente ; puis suppression de la conformité
+1. `@derive` déclare la conformité qu'il implémente ; puis suppression de la conformité
    structurelle, **après mesure** de ce qui s'en sert (stdlib, protocole de `for … of`, collections,
    ludax, smalt) ; E0601 gagne le conseil `: Trait`.
-3. Traits génériques dans `impl … for` (E0780 tombe), et chemin de module dans `geo::Shape::m(v)`.
-4. Phase 2 : un trait local pour une classe d'un autre crate (table de dispatch à côté de la vtable),
+2. Traits génériques dans `impl … for` (E0780 tombe), et chemin de module complet dans
+   `geo::Shape::m(v)` comme dans `fn geo::Shape::v`.
+3. Phase 2 : un trait local pour une classe d'un autre crate (table de dispatch à côté de la vtable),
    E0784 tombe pour elle.
-5. Migration par `axle fix` (§865).
+4. Migration par `axle fix` (§865).
 
 **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`,
 `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`,
 `graft_structural_impl`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
-`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`.
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`,
+`crates/0-base/axle_hir/src/program/query/trait_slot.rs`.
 **Docs** : `.claude/docs/language/traits-and-generics.md`, `classes-and-structs.md`, le tour.
-**Garde** : homonymes qualifiés dans une classe (`compile_pass`) et leur appel nu (`compile_fail`
-E0785), `impl … for` d'un trait générique, une borne sans conformité écrite refusée.
+**Garde** : `impl … for` d'un trait générique, une borne sans conformité écrite refusée, deux
+`Shape` de deux crates servis par une classe.
 **Taille** : L. **Dépendances** : §860, §865.
+
+### §869 — `if` n'est pas une expression (D11, décidé) 🟡
+
+Décidé le 2026-11-27 : D11 de la fiche `2026-11-23-syntax-review-v0.23.md`. Le ternaire `?:`
+(`ExpressionKind::Ternary`) est la seule forme conditionnelle qui rend une valeur, et l'utilisateur
+ne veut pas de cette syntaxe.
+
+```axle
+let level = if (lum > 0.5) { 7 } else { 3 };   // E0001 / parse aujourd'hui
+let level = lum > 0.5 ? 7 : 3;                 // seule forme acceptée
+```
+
+**Cible** : `if` expression, un bloc rend sa dernière expression (comme un bras de `match` en bloc
+le fait déjà), puis retrait du ternaire avec un hint, migré par `axle fix` (§865).
+**Où** : `crates/0-base/axle_ast/src/statement.rs`, `crates/0-base/axle_ast/src/expression/mod.rs`
+(`Ternary`), `crates/1-frontend/axle_parser/src/expressions/infix.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/mod.rs` (le bloc qui rend déjà).
+**Garde** : un `compile_pass` qui lie un `if` à un `let`, un `compile_fail` pour un `if` sans
+`else` en position de valeur.
+**Taille** : M.
+
+### §870 — `Trait::m(s)` consomme un struct 🟢
+
+L'appel qualifié met un struct dans une boîte du trait, et la boîte prend la valeur : le struct est
+consommé alors qu'un appel de méthode le lit.
+
+```axle
+let tile = Tile { side: 2 };
+let a = Shape::v(tile);
+let b = Score::v(tile);   // E0501 : `tile` consommé par un argument `own`
+```
+
+**Cible** : un appel qualifié sur une valeur appelle le corps du type directement, comme
+`bound_dispatch` le fait pour une borne, sans boîte.
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`.
+**Garde** : deux appels qualifiés sur le même struct dans un `compile_pass`.
+**Taille** : S.
 
 ### §77. Pas de surcharge d'opérateurs 🔴
 

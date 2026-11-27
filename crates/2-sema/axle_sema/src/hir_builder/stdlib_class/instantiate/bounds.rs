@@ -208,7 +208,8 @@ fn first_defaulted_omitted_method(
         };
         for m in methods {
             let omitted =
-                trait_conformance::resolve_class_method(&ctx.program, class_id, &m.name).is_none();
+                trait_conformance::resolve_class_method(&ctx.program, class_id, iface, &m.name)
+                    .is_none();
             if m.has_default && omitted {
                 return Some(m.name.clone());
             }

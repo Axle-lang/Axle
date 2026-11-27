@@ -35,7 +35,7 @@ pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
 pub use function::{
     ExternBlockOrigin, FunctionDecl, GenericParam, HasGenericParams, Parameter, ReceiverKind,
-    SELF_RECEIVER_NAME,
+    SELF_RECEIVER_NAME, TRAIT_PATH_SEP,
 };
 pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{TraitDecl, TraitMethod, TypePattern};

@@ -139,6 +139,22 @@ impl SemanticError {
     );
 
     def_error!(
+        literal_pattern_kind_mismatch(literal: &str, scrutinee_ty: &str) = E0001,
+        "{literal} pattern cannot match a value of type `{scrutinee_ty}`",
+        hint = "A literal arm compares the scrutinee with a value of its own kind: \
+                an integer literal for an integer, `'c'` for a `char`, `true` / \
+                `false` for a `bool`. Match a `T | null` with `null =>` first, then \
+                bind the value (`v =>`) and compare it."
+    );
+
+    def_error!(
+        pattern_form_unsupported(what: &str) = E0001,
+        "{what} cannot be a `match` pattern",
+        hint = "Use a literal of the scrutinee's kind, a range, a binding or an \
+                enum variant, and compare anything else in the arm's body."
+    );
+
+    def_error!(
         range_pattern_on_non_integer(scrutinee_ty: &str) = E0001,
         "a range pattern cannot match a value of type `{scrutinee_ty}` — an \
          arm range is two integer comparisons against the scrutinee",

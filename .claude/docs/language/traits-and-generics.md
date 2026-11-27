@@ -141,6 +141,11 @@ class Point {
 | a method written twice in one block | one method is written once | E0786 | `compile_fail/oop/impl_block_duplicate_method.axle` |
 | a block target the crate declares, or a class, a trait, a nullable, a parameter | the type names its traits in its own header, or is not a concrete value | E0784 | `compile_fail/oop/impl_block_target_declared_here.axle` |
 | a bare `value.method()` two traits answer | the call names no trait | E0785 | `compile_fail/oop/impl_block_method_ambiguous.axle` |
+| `fn Score::v` where the type implements no `Score`, or `Score` declares no `v` | the method serves no contract | E0801 | `compile_fail/oop/trait_qualified_member_serves_nothing.axle` |
+| `trait Sink : Flush` redeclaring `flush` with another signature | a redeclaration restates the inherited contract | E0803 | `compile_fail/oop/trait_redeclaration_changes_signature.axle` |
+| one plain `fn v` for two implemented traits that both declare `v` | each trait gets its own `fn Trait::v` | E0802 | `compile_fail/oop/trait_shared_method_unqualified.axle` |
+| a bare `b.v()` on a type with `fn Shape::v` and `fn Score::v` | the call names no trait | E0785 | `compile_fail/oop/trait_qualified_bare_call_ambiguous.axle` |
+| `fn Shape::v` outside a type body | only a type body names the trait a method serves | parse error (`ERR_QUALIFIED_FREE_FN`) | `compile_fail/oop/trait_qualified_free_function.axle` |
 | a call to a method marked `unsupported "msg"`, direct or through a bound | the target does not implement it | E0015 | `compile_fail/oop/impl_block_unsupported_not_callable.axle`, `compile_fail/generics/when_bound_unsatisfied.axle` |
 | a `match type` arm `unsupported "msg"` that is selected | a deliberate compile-time refusal | E0602 | `compile_fail/generics/match_type_unsupported_selected.axle` |
 | `@derive(Eq)` on a generic class | derivation needs the class's own type arguments | parse error (`ERR_DERIVE_ON_GENERIC_CLASS`) | none located |

@@ -23,7 +23,7 @@ use axle_ast::{AxleType, DeclarationKind, Mutability, Span, Visibility};
 
 use axle_lexer::Token;
 
-use crate::declarations::functions::FnModifiers;
+use crate::declarations::functions::{FnModifiers, FnSite};
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
@@ -128,6 +128,7 @@ impl Parser {
                     FnModifiers {
                         is_static,
                         visibility,
+                        site: FnSite::TypeBody,
                         ..FnModifiers::default()
                     },
                 )?,
@@ -142,6 +143,7 @@ impl Parser {
                         is_async,
                         is_static,
                         visibility,
+                        site: FnSite::TypeBody,
                     },
                 )?,
             )));

@@ -34,9 +34,7 @@ impl ValueTypeBodies {
                     continue;
                 };
                 for (index, method) in methods.iter().enumerate() {
-                    let body = program
-                        .resolve_value_method_fid(*value, &method.name)
-                        .or_else(|| program.trait_default_impl_for(*value, &method.name));
+                    let body = program.trait_slot_body(*value, trait_id, &method.name);
                     if let Some(body) = body {
                         bodies.insert((trait_id, index, *value), body);
                     }

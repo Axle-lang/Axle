@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0605
+// `Shape` has no implementor, so a list of `Shape` values could never be
+// dispatched on or released: the type argument is refused like a local.
+use std::collections::ArrayList;
+
+trait Shape {
+    fn area(self) : i32;
+}
+
+fn main() : i32 {
+    let l = new ArrayList<Shape>();
+    return l.size() as i32;
+}

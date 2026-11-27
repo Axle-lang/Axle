@@ -210,6 +210,10 @@ and keeps no variant.
 | `E0798` | A call that does not grant what its parameter claims: a place given to a `mut` parameter without `mut`, or to an `own` parameter (of an object, an array or a `Trait`) without `own`. The message names the word | live | `error/msg/ownership.rs` |
 | `E0799` | A `var` read out of a place without `copy`, then written in part: the write changes the copy only | live | `error/msg/ownership.rs` |
 | `E0800` | An `impl` block giving a trait the crate does not declare — the orphan rule: a block gives a trait of this crate to a type declared elsewhere | live | `error/msg/oop.rs` |
+| `E0801` | A method naming the trait it serves (`fn Score::v`) when the type implements no such trait, or the trait declares no such method | live | `error/msg/oop.rs` |
+| `E0804` | A call reaching a stdlib generic body that compares, hashes or orders a value with no word (a struct, a tuple, a `T[N]`): refused at the call, never left to codegen | live | `error/msg/oop.rs` |
+| `E0803` | A trait redeclaring a method of a trait it extends with another signature: a redeclaration restates the inherited contract | live | `error/msg/oop.rs` |
+| `E0802` | One plain member answering two implemented traits that both declare the method: each trait gets its own `fn Trait::m` | live | `error/msg/oop.rs` |
 
 ## Numbers that are not slots
 

@@ -99,9 +99,8 @@ fn build(
     // against a bare function pointer.
     thin_fn::null_takes_thin_fn_type(&mut lhs, &rhs.ty);
     thin_fn::null_takes_thin_fn_type(&mut rhs, &lhs.ty);
-    // Equality works on any two compatible types; ordering requires
-    // both sides to be numeric. User↔User is accepted as "trust
-    // sema", Unit is already-errored.
+    // Equality works on any two compatible types; ordering requires both
+    // sides to be numbers or `char`s (`is_ordered`).
     if comparison == Comparison::Ordering {
         if !is_ordered(&lhs.ty) || !is_ordered(&rhs.ty) {
             let l = ctx.pretty_type(&lhs.ty);
@@ -184,7 +183,10 @@ fn is_ordered(ty: &HirType) -> bool {
     if let HirType::Nullable(inner) = ty {
         return is_ordered(inner);
     }
-    ty.is_numeric() || matches!(ty, HirType::Char | HirType::Unit)
+    // `Error` is an operand already reported. `Unit` is not: a `void` call has
+    // no value, and the bare `null` literal is `Unit | null`, an address with
+    // no order.
+    ty.is_numeric() || matches!(ty, HirType::Char | HirType::Error)
 }
 
 #[cfg(test)]

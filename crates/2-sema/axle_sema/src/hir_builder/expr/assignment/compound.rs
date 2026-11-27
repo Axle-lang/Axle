@@ -18,8 +18,8 @@ use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, HirType,
-    LogicOp, PlaceRef,
+    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue,
+    HirType, LogicOp, PlaceRef,
 };
 
 use super::classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
@@ -32,7 +32,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::binary::arith;
 use crate::hir_builder::expr::binary::bit_vector::{self, VectorBitOperands};
 use crate::hir_builder::expr::binary::shift_count;
-use crate::hir_builder::expr::coerce::into_slot;
+use crate::hir_builder::expr::coerce::{into_slot, string_concat};
 use crate::hir_builder::expr::{check_null_coalesce, convert_expression, logic_binary, lvalue};
 
 /// The scalar compound bitwise gate, mirroring the stand-alone operator's
@@ -97,8 +97,22 @@ pub(crate) fn lower(
         // Same target-type rule as plain `assign` — `x += y`
         // reports `x`'s type, not `y`'s.
         let ty = lvalue_type(ctx, &lv);
-        // Mirror `assign`'s assignability gate so e.g. `s += 42`
-        // where `s : String` is rejected.
+        if arith == ArithOp::Add && matches!(ty, HirType::String) {
+            return string_append(ctx, lv, target, rhs, span);
+        }
+        // The slot is updated in place by one arithmetic instruction, which
+        // exists for a number and a SIMD vector only: a struct or a class has
+        // no `+=`.
+        if !(ty.is_numeric() || ty.is_deferred() || matches!(ty, HirType::Vec { .. })) {
+            let target_type = ctx.pretty_type(&ty);
+            ctx.err(SemanticError::arith_compound_non_numeric(
+                &target_type,
+                span,
+            ));
+            return ctx.make_error(span, HirType::Unit);
+        }
+        // Mirror `assign`'s assignability gate so e.g. `x += 1.5` where `x : i32`
+        // is rejected.
         check_assignable(ctx, &rhs.ty, &ty, span);
         arith::reject_zero_divisor(ctx, arith, &ty, &rhs, span);
         invalidate_narrowing(ctx, &lv, Some(&rhs));
@@ -238,6 +252,37 @@ fn logical_compound(
     ctx.make_expr(
         span,
         ty,
+        HirExprKind::Assign(HirAssignExpr {
+            target: lv,
+            value: Box::new(combined),
+        }),
+    )
+}
+
+/// `s += t` on a `string`: the assignment `s = s + t`, concatenated by the
+/// canonical `+` on strings.
+///
+/// A concatenation builds a new string, so there is no in-place update to
+/// lower: the target is read once as the left operand and written once with
+/// the result, which is sound only for a target with no side-effecting
+/// subexpression — the gate the logical compounds use.
+fn string_append(
+    ctx: &mut LowerCtx,
+    lv: HirLValue,
+    target: &AstExpression,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
+    if !lvalue_is_pure(&lv) {
+        ctx.err(SemanticError::logical_compound_target_impure(span));
+        return ctx.make_error(span, HirType::Unit);
+    }
+    let read = convert_expression(ctx, target);
+    let combined = string_concat::concat_two(ctx, read, rhs, span);
+    invalidate_narrowing(ctx, &lv, Some(&combined));
+    ctx.make_expr(
+        span,
+        HirType::String,
         HirExprKind::Assign(HirAssignExpr {
             target: lv,
             value: Box::new(combined),

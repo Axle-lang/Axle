@@ -378,8 +378,8 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
     }
 }
 
-/// `true` when `receiver` may be indexed: it is not a nullable the current
-/// narrowing frame leaves unproven.
+/// `true` when `receiver` may be indexed: it has elements to address, and is
+/// not a nullable the current narrowing frame leaves unproven.
 ///
 /// A `T[] | null` read through `a[i]` would load through a null the type
 /// admits, so it is refused like a field access or a method call on the same
@@ -389,14 +389,26 @@ pub(in crate::hir_builder::expr) fn require_non_null_indexable(
     receiver: &HirExpr,
     span: Span,
 ) -> bool {
-    if !matches!(receiver.ty, HirType::Nullable(_))
-        || null_scope::receiver_is_proven_non_null(receiver, ctx)
+    if matches!(receiver.ty, HirType::Nullable(_))
+        && !null_scope::receiver_is_proven_non_null(receiver, ctx)
     {
-        return true;
+        let pretty = ctx.pretty_type(&receiver.ty);
+        ctx.err(SemanticError::index_on_nullable_receiver(&pretty, span));
+        return false;
     }
-    let pretty = ctx.pretty_type(&receiver.ty);
-    ctx.err(SemanticError::index_on_nullable_receiver(&pretty, span));
-    false
+    // An array, a pointer to elements or a SIMD vector's lane: anything else
+    // has no element to address, and the index would reach codegen untyped.
+    let indexable = receiver.ty.peel_indexable().is_some()
+        || matches!(
+            receiver.ty.peel_nullable(),
+            HirType::Vec { .. } | HirType::Error
+        );
+    if !indexable {
+        let pretty = ctx.pretty_type(&receiver.ty);
+        ctx.err(SemanticError::index_on_non_indexable(&pretty, span));
+        return false;
+    }
+    true
 }
 
 #[cfg(test)]

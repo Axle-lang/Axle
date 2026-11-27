@@ -114,6 +114,14 @@ index could re-run user code) is refused with **E0001**
 (`logical_compound_target_impure`), and the hint is to stage the
 receiver in a local first.
 
+**`+=` on a `string` concatenates.** `s += t` is `s = s + t`: a new string
+replaces the old one, through the canonical `+` on strings, so any value `+`
+renders may be appended (`s += 7`). It rides the same desugar and the same
+pure-target gate as the short-circuit compounds. Every other arithmetic
+compound needs a number or a SIMD vector target, updated in place; a struct,
+a class or an array target is refused with **E0001**
+(`arith_compound_non_numeric`).
+
 ### Safe navigation `?.`
 
 `receiver?.field` and `receiver?.method(args)` reach through a possibly-null
@@ -283,7 +291,8 @@ escape, and the block then emits its body alone.
 | `a === b` on `string`s | a value has no identity | E0772 | `compile_fail/operators/identity_on_string_is_e0772.axle` |
 | `a !== b` on enums | a value has no identity | E0772 | `compile_fail/operators/not_identical_on_enum_is_e0772.axle` |
 | `1 << 32` | literal shift count outside the width | E0001 (`shift_count_too_wide`) | `compile_fail/shift_count_overflow.axle` |
-| `a[i] &&= b` | target has a call or index | E0001 (`logical_compound_target_impure`) | none located |
+| `a[i] &&= b`, `xs[i] += "t"` on a `string[]` | target has a call or index | E0001 (`logical_compound_target_impure`) | none located |
+| `c += d` on a class, struct or array | `+=` updates a number or a vector in place | E0001 (`arith_compound_non_numeric`) | `compile_fail/ownership/borrow_escape_compound.axle` |
 | `obj.field` on a `T \| null` that is not narrowed | use `?.`, or narrow first | E0001 (`field_on_nullable_receiver`) | `compile_fail/field_on_nullable_unproven.axle` |
 | `for (x of obj)` | not a range, an array, or a type with an iteration protocol | E0517 | `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_trait_typed_iterator.axle` |
 | `for (f of 0.0..2.0)` | range element is not an integer | E0518 | `compile_fail/loops/s08_for_of_float_range.axle` |

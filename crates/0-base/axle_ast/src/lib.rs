@@ -28,7 +28,8 @@ pub use declaration::{
     GenericParam, Mutability, OwnershipKind, Parameter, RawConversion, ReceiverKind, ReservedSlot,
     StructDecl, StructField, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
     TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT, HEAT, INLINE,
-    LAYOUT, LINK, LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, UPSERT, WAIT,
+    LAYOUT, LINK, LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, TRAIT_PATH_SEP, UPSERT,
+    WAIT,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,

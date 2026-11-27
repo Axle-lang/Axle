@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 21
+// `A` and `B` both declare `base`, and `Combo` gives each its own body. The
+// default `describe` of `A` calls `self.base()`: inside `A`'s default that is
+// `A`'s `base`, and inside `B`'s it is `B`'s.
+trait A {
+    fn base(self) : i32;
+    fn first(self) : i32 {
+        return self.base() + 1;
+    }
+}
+
+trait B {
+    fn base(self) : i32;
+    fn second(self) : i32 {
+        return self.base() + 2;
+    }
+}
+
+class Combo : A, B {
+    constructor() { }
+
+    fn A::base(self) : i32 {
+        return 10;
+    }
+
+    fn B::base(self) : i32 {
+        return 8;
+    }
+}
+
+fn main() : i32 {
+    let c = new Combo();
+    return c.first() + c.second();
+}

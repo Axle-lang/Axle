@@ -1244,9 +1244,17 @@ fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
             .iter()
             .map(|m| HirTraitMethodExport {
                 name: m.name.clone(),
-                // Superseded by the lowered-HIR export, like the rows of a
-                // function export built here.
-                receiver: None,
+                // Read off the leading `self` the way `params` drops it: a
+                // module built later reads this sketch before the lowered-HIR
+                // export replaces it, and holds a redeclaration to it.
+                receiver: m
+                    .params
+                    .first()
+                    .filter(|p| {
+                        p.name == naming::SELF_PARAM_NAME
+                            && matches!(p.param_type, AxleType::Inferred)
+                    })
+                    .map(|p| p.ownership),
                 param_ownership: m
                     .params
                     .iter()

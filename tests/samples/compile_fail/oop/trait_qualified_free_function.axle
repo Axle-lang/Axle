@@ -1,0 +1,14 @@
+// EXPECT_ERROR: PARSE
+// Only a method of a type body names the trait it serves; a free function has
+// no type to give the trait to.
+trait Shape {
+    fn v(self) : i32;
+}
+
+fn Shape::v() : i32 {
+    return 1;
+}
+
+fn main() : i32 {
+    return 0;
+}

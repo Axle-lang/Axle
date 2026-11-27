@@ -80,6 +80,10 @@ const ORGANIC: &[Oversized] = &[
         why: "stdlib metadata table — dense, no natural split",
     },
     Oversized {
+        path: "crates/2-sema/axle_sema/src/error/code.rs",
+        why: "the ErrorCode variant set — one documented variant per wire-stable `Exxxx` slot; a Rust enum cannot be split across files and the wire table reads that one enum",
+    },
+    Oversized {
         path: "crates/0-base/axle_hir/src/expr/mod.rs",
         why: "the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum",
     },
