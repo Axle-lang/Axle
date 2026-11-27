@@ -15,7 +15,7 @@ enum Color as i32 {
 ```
 
 An enum is a value type — a named integer tag, never heap-allocated. The
-optional `: T` annotation sets the **backing** integer type (`i8` / `i16` /
+optional `as T` clause sets the **backing** integer type (`i8` / `i16` /
 `i32` / `i64`, `u8`…`u64`, default `i32`); the tag is stored at that width,
 and an `as` cast to a wider integer reads it by that type's signedness — a
 `u8` repr zero-extends, so `E::B = 200` widens to `200` and not to `-56`
@@ -27,6 +27,15 @@ Each variant carries a **discriminant** (its runtime tag): an explicit
 otherwise one more than the previous variant (`Red` → 0, `Green` → 5,
 `Blue` → 6). Two variants may not share a discriminant, and each must fit
 the backing type.
+
+An enum whose variants carry no payload also receives `E::from(raw) : E | null`,
+synthesised by the parser (`axle_parser::declarations::structs::enum_from`):
+one `if (raw == (E::V as T)) { return E::V; }` per variant, then `null`, over
+the backing type `T`. Casting each variant rather than spelling its value
+compares against the discriminants sema computes. The method sits in the
+enum's `methods`, flagged by `EnumDecl::raw_conversion` so the formatter
+prints only the written ones (`EnumDecl::written_methods`); a written `from`
+is refused (`ERR_ENUM_FROM_DECLARED`).
 
 A variant is referenced as `Color::Green` and compared with `==` / `!=`.
 `match` dispatches on the tag and supports per-variant patterns:
@@ -129,7 +138,7 @@ under `tests/samples/compile_pass/enums/`.
 
 ## Pattern matching
 
-`=>` is the only arm arrow (for `match`, `match type`, an impl-block arm,
+`=>` is the only arm arrow (for `match`, `match type`,
 and a lambda).
 
 ```axle

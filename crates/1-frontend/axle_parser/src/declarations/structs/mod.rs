@@ -12,6 +12,7 @@
 
 mod class;
 mod enum_decl;
+mod enum_from;
 mod exception;
 mod struct_decl;
 mod trait_decl;

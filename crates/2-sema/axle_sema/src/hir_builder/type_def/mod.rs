@@ -142,7 +142,8 @@ pub(super) fn diagnose_duplicate_fields<'a>(
 #[cfg(test)]
 mod tests {
     use axle_ast::declaration::{
-        EnumDecl, EnumVariant, Mutability, StructDecl, StructField, TypeAliasDecl, Visibility,
+        EnumDecl, EnumVariant, Mutability, RawConversion, StructDecl, StructField, TypeAliasDecl,
+        Visibility,
     };
     use axle_ast::AxleType;
     use axle_hir::{HirType, HirTypeDef};
@@ -217,6 +218,7 @@ mod tests {
                 },
             ],
             methods: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let def = enum_def(&mut ctx, TypeId::new(3), &decl, sp());
         let HirTypeDef::Enum { variants, .. } = def else {
@@ -283,6 +285,7 @@ mod tests {
                 },
             ],
             methods: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let _ = enum_def(&mut ctx, TypeId::new(3), &decl, sp());
         let errs = ctx.take_errors();

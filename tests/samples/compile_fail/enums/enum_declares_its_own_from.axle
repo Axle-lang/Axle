@@ -1,0 +1,15 @@
+// EXPECT_ERROR: PARSE
+// A payload-free enum receives `from(raw)` from the compiler, so the name has
+// one meaning on every enum and cannot be declared again.
+enum Level {
+    Low,
+    High,
+
+    static fn from(n : i32) : Level {
+        return Level::Low;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

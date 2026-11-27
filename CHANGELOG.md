@@ -15,6 +15,10 @@ under **Breaking**.
 
 ### Added
 
+- **`E::from(raw) : E | null`.** Every enum whose variants carry no payload converts its
+  representation back: `Level::from(raw)` answers the variant whose value is `raw`, or `null`.
+  `as` keeps converting only where it always succeeds (`Level::High as i8`). An enum cannot
+  declare its own `from`.
 - **`Trait::method(value)` names the trait a call means.** Two traits may now each give a type a
   method of the same name: both blocks are accepted, a call through the qualified form, a value
   typed by the trait or a bound reaches its trait's body, and only a bare `value.method()` that

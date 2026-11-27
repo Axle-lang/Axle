@@ -231,8 +231,8 @@ mod tests {
     use super::*;
     use crate::declaration::{
         AnnotationArg, ClassMember, ConstructorDecl, DestructorDecl, EnumVariant, GenericParam,
-        Mutability, Parameter, StructField, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
-        Visibility, WhenBlock,
+        Mutability, Parameter, RawConversion, StructField, TraitImpl, TraitImplBody,
+        TraitImplMethod, TraitMethod, Visibility, WhenBlock,
     };
     use crate::declaration::{TypeAliasDecl, UseDecl, UseTree, VariableDecl};
     use crate::expression::{Expression, ExpressionKind};
@@ -976,6 +976,7 @@ mod tests {
             ],
             methods: vec![],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);
@@ -1003,6 +1004,7 @@ mod tests {
             variants: vec![],
             methods: vec![empty_function("opposite")],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);
@@ -1043,6 +1045,7 @@ mod tests {
             ],
             methods: vec![],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);
@@ -1064,6 +1067,7 @@ mod tests {
             variants: vec![],
             methods: vec![],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);

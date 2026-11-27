@@ -25,10 +25,10 @@ pub use declaration::{
     link_symbol, Annotation, AnnotationArg, ClassBody, ClassDecl, ClassMember, ConstructorDecl,
     Declaration, DeclarationKind, DestructorDecl, DestructureBinding, DestructureDecl, EnumDecl,
     EnumVariant, ExceptionDecl, ExternAbi, ExternBlockOrigin, ExternLink, FunctionDecl,
-    GenericParam, Mutability, OwnershipKind, Parameter, ReceiverKind, ReservedSlot, StructDecl,
-    StructField, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypeAliasDecl,
-    TypePattern, VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK,
-    LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, UPSERT, WAIT,
+    GenericParam, Mutability, OwnershipKind, Parameter, RawConversion, ReceiverKind, ReservedSlot,
+    StructDecl, StructField, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
+    TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT, HEAT, INLINE,
+    LAYOUT, LINK, LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, UPSERT, WAIT,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,

@@ -172,7 +172,7 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
     let traits = implemented_list(&e.implements);
     let head = text(format!("enum {}{representation}{traits}", e.name));
     let mut items: Vec<EnumItem> = e.variants.iter().map(EnumItem::Variant).collect();
-    items.extend(e.methods.iter().map(EnumItem::Method));
+    items.extend(e.written_methods().map(EnumItem::Method));
     let inner = cx.indented(|cx| {
         lower_seq_spaced(
             cx,

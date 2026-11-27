@@ -84,6 +84,14 @@ pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class met
 // === Declaration messages ===
 pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
 
+/// An enum that declares its own `from`, the name of the conversion every
+/// payload-free enum receives.
+pub const ERR_ENUM_FROM_DECLARED: &str =
+    "an enum receives `from(raw)` from the compiler, so it cannot declare its own";
+pub const HINT_ENUM_FROM_DECLARED: &str =
+    "`E::from(raw)` converts a representation back to the enum and \
+    answers `null` for a value no variant has; give your method another name";
+
 /// An enum's tag type written in its `:` list rather than after `as`.
 pub const ERR_ENUM_BACKING_AFTER_COLON: &str =
     "an enum's representation is written after `as`, not in its `:` list";

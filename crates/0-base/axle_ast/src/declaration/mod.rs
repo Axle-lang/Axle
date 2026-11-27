@@ -30,7 +30,7 @@ pub use annotation::{
     LINK_SYMBOL, TARGET, UPSERT, WAIT,
 };
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, DestructorDecl, WhenBlock};
-pub use enum_decl::{EnumDecl, EnumVariant};
+pub use enum_decl::{EnumDecl, EnumVariant, RawConversion, RAW_CONVERSION};
 pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
 pub use function::{

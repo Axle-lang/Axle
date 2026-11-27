@@ -254,17 +254,18 @@ src/
   program.rs                                  29
   statement.rs                               189
   types.rs                                   304
-  declaration/                              1232  (13 fichiers)
+  declaration/                              1295  (14 fichiers)
     annotation.rs                            106
     class.rs                                  88
-    enum_decl.rs                              35
+    enum_decl.rs                              65
     exception.rs                              46
     extern_abi.rs                             96
     function.rs                              215
-    mod.rs                                   269
+    mod.rs                                   276
     struct_decl.rs                            69
-    tests.rs                                 185  [test]
-    trait_decl.rs                            163
+    tests.rs                                 186  [test]
+    trait_decl.rs                             62
+    trait_impl.rs                            127
     type_alias.rs                              9
     use_decl.rs                               84
     variable.rs                               52
@@ -275,9 +276,9 @@ src/
     operators.rs                             128
     parts.rs                                  24
     tests.rs                                 209  [test]
-  visitor/                                   718  (4 fichiers)
-    mod.rs                                    40
-    walk_declarations.rs                     214
+  visitor/                                   730  (4 fichiers)
+    mod.rs                                    41
+    walk_declarations.rs                     225
     walk_expressions.rs                      284
     walk_statements.rs                       180
 ```
@@ -302,15 +303,15 @@ src/
 src/
   error.rs                                   142
   lib.rs                                      59
-  messages.rs                                425
+  messages.rs                                443
   operator.rs                                 93
   patterns.rs                                279
   types.rs                                   386
-  declarations/                             3024  (20 fichiers)
+  declarations/                             3255  (22 fichiers)
     annotations.rs                            79
     extern_marker.rs                         203
     functions.rs                             291
-    mod.rs                                   269
+    mod.rs                                   273
     use_decl.rs                              161
     derive/                                  979  (8 fichiers)
       build.rs                               272
@@ -321,13 +322,15 @@ src/
       ord.rs                                  63
       tostring.rs                             55
       value.rs                               255
-    structs/                                1042  (7 fichiers)
+    structs/                                1269  (9 fichiers)
       class.rs                               290
-      enum_decl.rs                           177
+      enum_decl.rs                           183
+      enum_from.rs                           155
       exception.rs                            59
-      mod.rs                                 199
+      mod.rs                                 201
       struct_decl.rs                         105
-      trait_decl.rs                          192
+      trait_decl.rs                          124
+      trait_impl.rs                          132
       type_alias.rs                           20
   expressions/                              1790  (13 fichiers)
     alloc.rs                                 166
@@ -509,7 +512,7 @@ src/
       queries.rs                             413
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    3023  (25 fichiers)
+  query/                                    3028  (25 fichiers)
     array_fill.rs                             98
     binders.rs                               100
     borrowed_return.rs                        66
@@ -532,7 +535,7 @@ src/
     return_sites.rs                          152
     span_index.rs                            137
     trip_count.rs                             51
-    type_relations.rs                        139
+    type_relations.rs                        144
     control_flow/                            233  (2 fichiers)
       jumps.rs                               233
       tests.rs                               730  [test]

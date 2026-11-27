@@ -95,6 +95,33 @@ This is the "C-style enum" shape: a named constant set with a chosen
 numeric encoding, useful when the values cross an FFI boundary or index a
 table.
 
+### Back from a number — `E::from(raw)`
+
+`as` converts an enum to its number, and that always succeeds. The way back
+can fail — `7` may name no variant — so it is a function whose answer is
+nullable. Every enum whose variants carry no payload has one:
+
+```axle
+enum Level as i8 {
+    Lo = 5,
+    Mid,
+    Hi = 10,
+}
+
+fn main() : i32 {
+    let read : Level = Level::from(6 as i8) ?? Level::Lo;   // Mid
+    if (Level::from(7 as i8) == null) {                     // no variant is 7
+        return read as i32;                                 // 6
+    }
+    return 0;
+}
+```
+
+`from` takes the enum's representation (`i32` when the enum writes no `as`)
+and compares against the discriminants the compiler computed, auto-incremented
+ones included. The name is the compiler's: an enum cannot declare its own
+`from`.
+
 ## Data-carrying variants
 
 A variant may **carry data** — a payload of one or more values, written in
@@ -437,6 +464,7 @@ forgotten case before the program runs.
 | Adding a variant from another file or module | Not possible | The variant set is closed where the enum is declared |
 | Duplicate discriminant, or a discriminant outside the backing type | Refused (**E0001**) | Give each variant a distinct value that fits the backing type |
 | Non-integer backing type (`enum E as f64`) | Refused (**E0001**) | Use an integer type (`i8`–`i64`, `u8`–`u64`) |
+| A method named `from` on a payload-free enum | Refused (parse error) | The compiler gives every such enum `from(raw) : E \| null`; name your method otherwise |
 
 ## See also
 

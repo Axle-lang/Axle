@@ -118,10 +118,10 @@ src/
   doc/                                       318  (2 fichiers)
     layout.rs                                209
     mod.rs                                   109
-  lower/                                    3930  (20 fichiers)
+  lower/                                    3932  (20 fichiers)
     align.rs                                  33
     braces.rs                                 64
-    decls.rs                                 350
+    decls.rs                                 352
     mod.rs                                   185
     punct.rs                                 206
     sequence.rs                              319

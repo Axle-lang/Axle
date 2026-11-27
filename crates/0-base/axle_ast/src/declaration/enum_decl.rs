@@ -22,6 +22,36 @@ pub struct EnumDecl {
     /// `implements` list; the enum value is boxed into a tagged class-box
     /// when it flows into a trait-typed slot.
     pub implements: Vec<String>,
+    /// Whether the parser added the `from(raw)` conversion to `methods`.
+    pub raw_conversion: RawConversion,
+}
+
+/// Whether an enum carries the `E::from(raw) : E | null` conversion the parser
+/// synthesises for an enum whose variants carry no payload.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RawConversion {
+    /// `methods` holds the synthesised `from`; the formatter, which prints what
+    /// the author wrote, leaves it out.
+    Synthesised,
+    /// The enum has a payload, so there is no representation to convert from.
+    #[default]
+    NotOffered,
+}
+
+/// The name of the conversion an enum receives, `E::from(raw)`.
+pub const RAW_CONVERSION: &str = "from";
+
+impl EnumDecl {
+    /// The methods the author wrote: every method but a synthesised `from`.
+    /// An enum that receives one cannot declare its own, so the static `from`
+    /// of such an enum is the synthesised one, wherever it sits in the list.
+    pub fn written_methods(&self) -> impl Iterator<Item = &FunctionDecl> {
+        let synthesised = self.raw_conversion;
+        self.methods.iter().filter(move |m| match synthesised {
+            RawConversion::Synthesised => !(m.is_static && m.name == RAW_CONVERSION),
+            RawConversion::NotOffered => true,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]

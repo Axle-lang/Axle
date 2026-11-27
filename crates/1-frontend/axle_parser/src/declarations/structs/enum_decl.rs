@@ -1,6 +1,8 @@
 //! `enum Name { variants }` declarations.
 
-use axle_ast::{Annotation, AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
+use axle_ast::{
+    Annotation, AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, RawConversion,
+};
 
 use axle_lexer::Token;
 
@@ -20,6 +22,7 @@ enum EnumBodyMember {
 
 impl Parser {
     pub(crate) fn parse_enum_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        let decl_span = self.current_span();
         self.expect(Token::Enum)?;
         let name = self.expect_identifier()?;
 
@@ -51,13 +54,16 @@ impl Parser {
 
         self.expect(Token::RBrace)?;
 
-        Ok(DeclarationKind::Enum(EnumDecl {
+        let mut decl = EnumDecl {
             name,
             backing,
             variants,
             methods,
             implements,
-        }))
+            raw_conversion: RawConversion::NotOffered,
+        };
+        self.offer_raw_conversion(&mut decl, decl_span)?;
+        Ok(DeclarationKind::Enum(decl))
     }
 
     /// `as <backing>`, the tag's representation, or nothing. `as` says how the
