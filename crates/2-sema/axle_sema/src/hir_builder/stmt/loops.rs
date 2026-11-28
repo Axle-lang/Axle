@@ -22,10 +22,12 @@
 mod for_of_array;
 mod for_of_iteration;
 mod for_of_protocol;
+mod for_of_range_value;
 mod synthetic;
 
 use for_of_iteration::IterationSite;
 use for_of_protocol::IterationProtocol;
+use for_of_range_value::RangeValueSite;
 
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
@@ -203,10 +205,19 @@ pub(crate) fn for_of(
         };
         return site.desugar(ctx, protocol, iter_hir);
     }
-    if matches!(iter_hir.ty, HirType::Range(_))
-        && !matches!(iter_hir.kind, HirExprKind::RangeBinary(_))
+    // A range held in a value is walked from the bounds it carries. A name list
+    // over it is refused below, for the same reason one over a header range is.
+    if matches!(pattern, ForPattern::Identifier(_))
+        && for_of_range_value::reads_a_held_range(&iter_hir)
     {
-        ctx.err(SemanticError::for_of_range_not_written_in_place(span));
+        let site = RangeValueSite {
+            pattern,
+            iterable,
+            body,
+            vectorize_hint,
+            span,
+        };
+        return site.desugar(ctx, iter_hir);
     }
     // A non-iterable has no element and is refused by the loop's own check.
     let walks_elements = !matches!(iter_hir.ty.iteration_element(), HirType::Error);

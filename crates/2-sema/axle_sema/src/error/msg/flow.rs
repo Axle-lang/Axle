@@ -367,14 +367,6 @@ impl SemanticError {
     );
 
     def_error!(
-        for_of_range_not_written_in_place() = E0517,
-        "`for … of` over a range needs the range written in the loop header",
-        hint = "The loop counts between the two bounds it can see, so a range \
-                held in a variable has no bounds to count between. Write it in \
-                place: `for (i of 0..n) {{ … }}`."
-    );
-
-    def_error!(
         for_of_non_range_iterable(found: &str) = E0517,
         "`for … of <expr>` iterates a range, an array, or a type with an \
          iteration protocol, and `{found}` is none of them",

@@ -26,7 +26,7 @@ use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
 
-use crate::hir_analyses::range::env::{env_get, Env};
+use crate::hir_analyses::range::env::{env_get, param_get, Env};
 use crate::hir_analyses::range::{remainder, RangeCtx};
 
 /// The abstract interval of `expr` under `env`, without applying any embedded
@@ -37,7 +37,12 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
     match &expr.kind {
         HirExprKind::IntLiteral(n) => Interval::constant(*n),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
+        HirExprKind::Param(id) => param_get(env, ctx, *id),
         HirExprKind::Index(i) => ctx.cell_read(&i.receiver, self_ty_range),
+        HirExprKind::Field(f) => ctx.field_read(f, self_ty_range),
+        HirExprKind::TupleAccess { base, index } => ctx
+            .held_range_end(env, base, *index)
+            .unwrap_or(Interval::top()),
         HirExprKind::ArithBinary(b) => {
             let l = eval_pure(ctx, env, &b.lhs);
             let r = eval_pure(ctx, env, &b.rhs);

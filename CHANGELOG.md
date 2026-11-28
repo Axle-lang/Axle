@@ -30,6 +30,10 @@ under **Breaking**.
   `E0805`, a bound outside the base type or not an integer constant `E0806`, a window on a
   non-integer `E0807`, and a window where no store checks it (an array element, a type
   argument) or `++` / `--` on a bounded slot `E0809`.
+- **A range is a value and a type.** `Range<i32>` is writable on a parameter, a field, a local
+  or a return; its fields read as `r.start`, `r.end` and `r.inclusive`; and `for (i of r)` walks
+  a range held in a variable, a field or a call result, which was `E0517`. A held inclusive range
+  that ends at its type's maximum is walked in full, like the same range written in the header.
 - **A conversion that loses nothing is implicit, wherever a value flows.** `u8` into `i16`,
   `u32` into `i64`, `i32` into `f64` and `f32` into `f64` need no spelling in a `let`, an
   argument, a `return`, a ternary branch or a `match` arm: every source value is a target value.

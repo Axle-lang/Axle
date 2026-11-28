@@ -16,6 +16,7 @@ use axle_hir::builtin_properties::builtin_property;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 use super::builtin_property_lowering::lower_builtin_property;
+use super::range_access::{range_field_access, range_field_index};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -76,6 +77,11 @@ pub(crate) fn field_access(
     // that `size.0` builds, so nothing downstream can tell the two apart.
     if matches!(receiver.ty, HirType::Tuple(_)) {
         return tuple_label_access(ctx, receiver, field, span);
+    }
+    // `r.start` / `r.end` / `r.inclusive` on a range value. A name that is none
+    // of the three falls through to the field lookup, which refuses it.
+    if let Some(index) = range_field_index(&receiver.ty, field) {
+        return range_field_access(ctx, receiver, index, span);
     }
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);

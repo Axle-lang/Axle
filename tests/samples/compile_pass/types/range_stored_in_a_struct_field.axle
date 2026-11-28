@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 9
+// A range is a value a struct can hold: the field reads back as the `Range<i32>`
+// it was stored as, its fields are `start` / `end` / `inclusive`, and the loop
+// walks it from the field.
+struct Span {
+    bounds : Range<i32>;
+}
+
+fn main() : i32 {
+    let s = Span { bounds: 2..5 };
+    var total : i32 = 0;
+    for (i of s.bounds) {
+        total = total + i;
+    }
+    if (s.bounds.inclusive) {
+        return 1;
+    }
+    return total;
+}

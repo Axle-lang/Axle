@@ -62,6 +62,10 @@ pub const FOR_RANGE_START_LOCAL: &str = "$for_range_start";
 /// The binding that holds a computed iterable for the length of its loop.
 pub const FOR_ITERATOR_LOCAL: &str = "$for_iterator";
 
+/// The binding that holds a computed range value for the length of the counted
+/// loop its `start` / `end` / `inclusive` fields become.
+pub const FOR_RANGE_VALUE_LOCAL: &str = "$for_range_value";
+
 /// The cursor a slot-walking loop resumes its search from.
 pub const FOR_CURSOR_LOCAL: &str = "$for_cursor";
 
@@ -85,6 +89,7 @@ mod tests {
             FOR_RANGE_END_LOCAL,
             FOR_RANGE_START_LOCAL,
             FOR_ITERATOR_LOCAL,
+            FOR_RANGE_VALUE_LOCAL,
             FOR_CURSOR_LOCAL,
             FOR_SLOT_LOCAL,
         ] {
