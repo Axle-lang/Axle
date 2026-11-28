@@ -22,8 +22,14 @@
 //! - `dimension`: ABI mono-dimension, storage size and layout
 //!   classification (`mono_dimension`, `storage_size_bytes`,
 //!   `int_bit_width`, `array_element`, `peel_ownership`).
-//! - `peel`: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
+//! - `bounded`: the window a bounded integer slot declares, and the peel that
+//!   gives an expression its base type.
+//! - `peel`: wrapper-peeling helpers (`peel_nullable`, `peel_class_id`,
 //!   `peel_to_addressable_root`) — all *shape* questions.
+//! - `element_peel`: what a pointer points at, what an array holds and what a
+//!   range or iterable yields (`peel_pointer`, `peel_array`).
+//! - `conversion`: the numeric conversion matrix, whether every value of one
+//!   numeric type survives in another.
 //! - `indexable`: `peel_indexable`, the element type `v[i]` reads — the one
 //!   peeler that refuses a wrapper (`Shared<T[]>`) for an address reason.
 //! - `ownership`: what a type says about who may release what it names,
@@ -35,9 +41,12 @@
 //!   to tell a heap class from an inline value or a stdlib handle.
 
 mod alias;
+mod bounded;
 mod classify;
+mod conversion;
 mod dimension;
 mod element_class;
+mod element_peel;
 mod indexable;
 mod layout_repr;
 mod leaves;
@@ -52,7 +61,9 @@ mod tuple;
 mod user_id;
 
 pub use alias::AliasClass;
+pub use bounded::BoundedWindow;
 pub use classify::EnumPayloadDrop;
+pub use conversion::Conversion;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
 pub use element_class::{
     is_heap_class, is_owning_enum, is_struct_value, ClassAnswers, ElementClassFacts,
@@ -224,6 +235,17 @@ pub enum HirType {
 
     // === Range (as produced by `start..end` / `start..=end`) ===
     Range(Box<HirType>),
+
+    // === Bounded integer ===
+    /// `i32<0..28>` — an integer slot that declares a window narrower than its
+    /// machine kind. Laid out exactly as `base`; the window is a promise the
+    /// store into the slot keeps (see `bounded`). It types slots only: an
+    /// expression's own type is always the peeled base, which
+    /// [`crate::HirExpr::new`] enforces.
+    Bounded {
+        base: Box<HirType>,
+        window: BoundedWindow,
+    },
 
     // === SIMD vector types ===
     /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to LLVM

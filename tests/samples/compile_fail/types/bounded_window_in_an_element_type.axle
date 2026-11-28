@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0809
+// A window is kept by the stores into a slot. An array's elements are written
+// through the array, where no check follows them, so the window is refused there.
+fn first(a : i32<0..3>[]) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

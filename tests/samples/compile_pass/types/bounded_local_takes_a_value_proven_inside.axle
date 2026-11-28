@@ -1,0 +1,10 @@
+// EXPECTED_EXIT: 12
+// `a + 7` is `12` on every path, which the lowering proves is inside `0..28`, so
+// storing it into the bounded local needs no check. `0..=27` spells the same
+// window inclusively.
+fn main() : i32 {
+    let a : i32 = 5;
+    let b : i32<0..28> = a + 7;
+    let same : i32<0..=27> = b;
+    return same;
+}

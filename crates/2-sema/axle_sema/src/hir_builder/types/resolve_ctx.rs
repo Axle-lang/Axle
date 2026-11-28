@@ -10,11 +10,12 @@
 
 use axle_ast::{AxleType, ExternAbi};
 use axle_diagnostics::Span;
-use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
+use axle_hir::naming::{FUTURE_TYPE_NAME, RANGE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir::{
     naming, ArraySize, FnAbi, FunctionSig, HirType, TupleShape, VectorElem, VectorShape,
 };
 
+use super::bounded_window::WrittenWindow;
 use super::{names::builtin_generic_wrapper, names::parse_simd_vec_name, tables, type_param_index};
 use crate::hir_builder::ctx::{IdTable, SignatureTable};
 use crate::SemanticError;
@@ -61,19 +62,36 @@ impl<'a> ResolveCtx<'a> {
             // Carries no ownership / lifetime — distinct from
             // `HeapOwned` / `HeapShared` / `Borrow`.
             AxleType::Pointer(None) => HirType::Ptr(None),
-            AxleType::Pointer(Some(inner)) => HirType::Ptr(Some(Box::new(self.resolve(inner)))),
+            AxleType::Pointer(Some(inner)) => {
+                HirType::Ptr(Some(Box::new(self.resolve_nested(inner))))
+            }
 
             AxleType::Array { element_type, size } => self.resolve_array(element_type, *size),
 
-            AxleType::Nullable(inner) => HirType::Nullable(Box::new(self.resolve(inner))),
-            AxleType::Range(inner) => HirType::Range(Box::new(self.resolve(inner))),
-            AxleType::Future(inner) => HirType::Future(Box::new(self.resolve(inner))),
+            // A window is a slot's: the payload of a nullable, an element, a
+            // pointee are positions no store checks, so `resolve_nested` refuses
+            // one there. Only the slot's own type may be bounded.
+            AxleType::Nullable(inner) => HirType::Nullable(Box::new(self.resolve_nested(inner))),
+            AxleType::Range(inner) => HirType::Range(Box::new(self.resolve_nested(inner))),
+            AxleType::Future(inner) => HirType::Future(Box::new(self.resolve_nested(inner))),
+
+            AxleType::Bounded {
+                base,
+                lo,
+                hi,
+                inclusive,
+            } => self.resolve_bounded(&WrittenWindow {
+                base,
+                lo,
+                hi,
+                inclusive: *inclusive,
+            }),
 
             // The written names ride through resolution: they are what
             // makes `size.w` resolvable, and `TupleShape::labelled` is
             // where a list that does not cover the elements is dropped.
             AxleType::Tuple(elems, labels) => HirType::Tuple(TupleShape::labelled(
-                elems.iter().map(|t| self.resolve(t)).collect(),
+                elems.iter().map(|t| self.resolve_nested(t)).collect(),
                 labels.clone(),
             )),
 
@@ -90,7 +108,7 @@ impl<'a> ResolveCtx<'a> {
             } => self.resolve_named(name, generic_args),
 
             AxleType::Simd { lane, lanes } => {
-                let lane_hir = self.resolve(lane);
+                let lane_hir = self.resolve_nested(lane);
                 // `VectorElem` answers the lane question once (numeric? which
                 // signedness?) and `VectorShape` builds the `Vec` from it, so
                 // this path and `parse_simd_vec_name` produce the same type —
@@ -116,7 +134,7 @@ impl<'a> ResolveCtx<'a> {
 
     /// `T[N]` / `T[]` — element type plus optional static size.
     fn resolve_array(&mut self, element_type: &AxleType, size: Option<u64>) -> HirType {
-        let elem = self.resolve(element_type);
+        let elem = self.resolve_nested(element_type);
         let size = match size {
             Some(n) => ArraySize::Static(n),
             None => ArraySize::Dynamic,
@@ -138,8 +156,8 @@ impl<'a> ResolveCtx<'a> {
         abi: Option<axle_ast::ExternAbi>,
     ) -> HirType {
         HirType::Function(FunctionSig {
-            params: params.iter().map(|t| self.resolve(t)).collect(),
-            return_type: Box::new(self.resolve(return_type)),
+            params: params.iter().map(|t| self.resolve_nested(t)).collect(),
+            return_type: Box::new(self.resolve_nested(return_type)),
             is_async,
             is_variadic,
             // One surface ABI, and the match is exhaustive so a
@@ -163,6 +181,9 @@ impl<'a> ResolveCtx<'a> {
     ///    inside stdlib sources where implicit exception types
     ///    (IOException, …) fall back to `Unit`.
     fn resolve_named(&mut self, name: &str, generic_args: &[AxleType]) -> HirType {
+        if let Some(range) = self.range_type(name, generic_args) {
+            return range;
+        }
         if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
             return self.resolve_builtin_generic(name, inner);
         }
@@ -182,6 +203,22 @@ impl<'a> ResolveCtx<'a> {
             Some(ty) => self.trait_application(ty, generic_args),
             None => self.resolve_unknown_named(name),
         }
+    }
+
+    /// `Range<T>` written as a type: the value `a..b` materialises. A type the
+    /// program declares under the same name shadows it, and a spelling without
+    /// exactly one argument is left to the name lookup to refuse.
+    fn range_type(&mut self, name: &str, generic_args: &[AxleType]) -> Option<HirType> {
+        let [element] = generic_args else {
+            return None;
+        };
+        if name != RANGE_TYPE_NAME {
+            return None;
+        }
+        if tables::resolve_user_type_in(self.ids, self.sigs, name).is_some() {
+            return None;
+        }
+        Some(HirType::Range(Box::new(self.resolve_nested(element))))
     }
 
     /// `resolved` as the **trait application** `generic_args` makes of it, or
@@ -210,7 +247,10 @@ impl<'a> ResolveCtx<'a> {
         if !self.sigs.trait_type_ids.contains(&trait_id) {
             return resolved;
         }
-        let args = generic_args.iter().map(|arg| self.resolve(arg)).collect();
+        let args = generic_args
+            .iter()
+            .map(|arg| self.resolve_nested(arg))
+            .collect();
         HirType::TraitObject { trait_id, args }
     }
 
@@ -221,7 +261,7 @@ impl<'a> ResolveCtx<'a> {
     /// unifies with the value's `HeapShared<Node>` instead of reading
     /// `HeapShared<Node*>`.
     fn resolve_builtin_generic(&mut self, name: &str, inner: &AxleType) -> HirType {
-        let resolved_inner = Box::new(self.resolve(inner));
+        let resolved_inner = Box::new(self.resolve_nested(inner));
         match name {
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
             // `Shared<T>` / `Weak<T>` take the bare `User(id)` element — peel

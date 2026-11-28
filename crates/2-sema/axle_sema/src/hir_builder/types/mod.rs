@@ -31,10 +31,12 @@
 
 use super::{stdlib_class, tables};
 
+mod bounded_window;
 mod named_refs;
 mod names;
 mod resolve_ctx;
 
+use bounded_window::settle_bound_constants;
 use named_refs::collect_named_refs;
 pub(crate) use names::parse_simd_vec_name;
 use resolve_ctx::ResolveCtx;
@@ -138,6 +140,8 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // name; otherwise the element keeps the template and every field use is a
     // type error rather than a layout.
     let ty = &instantiate_nested_generics(ctx, ty, span);
+    let settled = settle_bound_constants(ctx, ty);
+    let ty = settled.as_ref();
     // Read before the `&mut ctx.errors` borrow starts, not inside the literal.
     let unknown_exception = ctx.unknown_exception_policy();
     ResolveCtx {
@@ -224,6 +228,8 @@ fn named_instance(ctx: &mut LowerCtx, pretty: String, span: Span) -> AxleType {
 /// source of type-resolution diagnostics is pass 3.
 pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
     let mut sink: Vec<SemanticError> = Vec::new();
+    let settled = settle_bound_constants(ctx, ty);
+    let ty = settled.as_ref();
     ResolveCtx {
         ids: &ctx.naming.ids,
         sigs: &ctx.naming.sigs,

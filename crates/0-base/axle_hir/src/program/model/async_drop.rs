@@ -150,7 +150,8 @@ impl AsyncDropKind {
             }
             // Named, so a new shape must say whether it owns a payload; no
             // runtime primitive releases a `HeapWeak` or an array's buffer here.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

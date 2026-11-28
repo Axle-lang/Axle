@@ -70,7 +70,8 @@ pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
         | HirType::Range(_) => false,
         // Scalars, `Unit`, an unresolved type parameter, and the error
         // sentinel: no pointer, nothing to dereference.
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

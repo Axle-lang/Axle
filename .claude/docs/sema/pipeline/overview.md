@@ -145,9 +145,12 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 36 table     │
-│     rows: 26 read-only checks + 10 mutating transforms,    │
+│    (hir_builder/pipeline/checks_schedule.rs — 41 table     │
+│     rows: 30 read-only checks + 11 mutating transforms,    │
 │     run in declared order by the kernel Pipeline)          │
+│    ⟂ window_proof::run      — withdraw each bounded-slot   │
+│                               store the intervals prove    │
+│    window_contract::check   — E0820 (a store left)         │
 │    payload_binder_move::run — stamp a binder that owns     │
 │                               the scrutinee payload slot   │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
@@ -191,6 +194,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    shared_value_type::check — E0789 (`share` of a value)   │
 │    extern_layout::check     — E0749 / E0750                │
 │    catalogued_import::check — E0764                        │
+│    bounded_foreign::check   — E0822                        │
 │    unsupported_features::check  — E0700/E0701/E0705/       │
 │                                   E0710-E0713              │
 │    aggregate_equality::check — E0761                       │
@@ -380,11 +384,13 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: thirty-six table rows — twenty-six read-only checks plus ten interleaved mutating transforms (`payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: forty-one table rows — thirty read-only checks plus eleven interleaved mutating transforms (`window_proof`, `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The ten interleaved transforms sit inside the check block by design — listed
+The eleven interleaved transforms sit inside the check block by design — listed
 here with `exception_check`, the one check whose position depends on one of
 them:
+
+- `window_proof` `requires: []`, then `window_contract` `requires: ["window_proof"]`: the first rows of the table. `window_proof` is a `Lower` row, not an optional one: it interprets every body that holds a store into a bounded slot the lowering could not prove (`RangeMode::Window`) and withdraws each one the intervals show to fit, reading no optional pass's output, so a program is accepted or refused alike at `-O0`, at `-O1`, under `axle check` and in the editor. `window_contract` is the `Verify` row that follows it and refuses every store left (E0820). Design: [`value-range.md`](../analyses/value-range.md#declared-windows--a-premise-and-its-proof).
 
 - `rebound_shared_params` `requires: ["ownership"]`: moves a `Shared<T>` parameter the body stores into onto an entry binding of its own (`var s = s;`, every naming of `s` retargeted), so its stores and its last value are balanced by the rules a local's already are. **After** `ownership`, which judges the body as written; **before** `param_rc_convention`, which reads the binding's copy as a capture and keeps the parameter `Consumes`, and before `local_nullability`, which stamps the binding. Design: [`shared-refcount.md`](../../memory/tiers/shared-refcount.md#a-parameter-the-callee-stores-into).
 - `param_rc_convention` `requires: ["ownership", "rebound_shared_params"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and after the entry bindings exist, and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.

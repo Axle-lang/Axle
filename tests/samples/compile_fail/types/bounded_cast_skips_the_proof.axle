@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0821
+// A cast says what a value is, not that it belongs to a window: `as i32<0..28>`
+// would put `n` into the contract with no proof, so it is refused. Cast to `i32`
+// and guard the value before storing it.
+fn narrow(n : i32) : i32 {
+    let c : i32 = n as i32<0..28>;
+    return c;
+}
+
+fn main() : i32 {
+    return narrow(9);
+}

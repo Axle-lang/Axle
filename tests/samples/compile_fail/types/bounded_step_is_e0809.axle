@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0809
+// `++` yields the old or the new value and stores through one instruction that
+// nothing checks, so it cannot be rewritten into a checked store: a bounded slot
+// refuses it and asks for `level = level + 1`.
+fn climb() : i32 {
+    var level : i32<0..10> = 3;
+    level++;
+    return level;
+}
+
+fn main() : i32 {
+    return climb();
+}

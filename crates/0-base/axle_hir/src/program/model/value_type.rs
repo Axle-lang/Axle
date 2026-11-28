@@ -130,7 +130,8 @@ impl HirProgram {
             // dispatch reads the object's own tag, and no argument changes how
             // the value is reached.
             HirType::TraitObject { .. } => true,
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -330,7 +331,8 @@ impl HirProgram {
                 size: ArraySize::Static(_),
             } => return self.collect_structs_laid_out_in(elem, visiting, structs),
             // A handle, a number or a reference: nothing laid out by value.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

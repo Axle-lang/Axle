@@ -119,7 +119,8 @@ impl AggregateEquality<'_> {
             HirType::Nullable(inner) => self.is_aggregate(inner),
 
             // Words: compared numerically.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

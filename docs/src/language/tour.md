@@ -186,8 +186,8 @@ or split the binding into its own arm.
 ## Primitive types
 
 ```text
-i8 / i16 / i32 / i64            signed integers (wrap on overflow)
-u8 / u16 / u32 / u64            unsigned integers (wrap on overflow)
+i8 / i16 / i32 / i64            signed integers (`+ - *` wrap on overflow)
+u8 / u16 / u32 / u64            unsigned integers (`+ - *` wrap on overflow)
 f32 / f64                       IEEE-754 floats
 bool                            true / false
 char                            a single UTF-32 code point
@@ -215,9 +215,8 @@ and answers *false*; Axle asks instead. Shifts are exempt — `x << n` does not
 join its operands — and mixing an integer with a float is unchanged
 (`u32 + f64` is `f64`).
 
-`-x` on an unsigned value is an error too (**E0038**): it is well-defined, since
-Axle's integers wrap, which is exactly the problem — `-a` on a `u32` holding 5
-reads as "minus five" and computes 4294967291. Write `~x` for the complement,
+`-x` on an unsigned value is an error too (**E0038**): `-a` on a `u32` holding 5
+reads as "minus five", which no `u32` holds. Write `~x` for the complement,
 or `0 - x` for a subtraction from zero.
 
 There is no literal suffix. A literal takes the type of whatever it flows into,
@@ -240,6 +239,46 @@ Future<T>       handle for spawned or async work — consumed once with `await`
 Thread          handle for a platform thread — consumed once with `.join()`
 ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
 ```
+
+### Bounded integers
+
+An integer type can carry a window: `i32<0..28>` holds `0` through `27`, and
+`i32<0..=27>` spells the same window inclusively. The bounds are integer literals
+(`-3` included) or the names of integer constants.
+
+```axle
+fn shifted(day : i32<0..7>) : i32 {
+    return day + 4;
+}
+
+fn main() : i32 {
+    var level : i32<0..10> = 4;     // a constant inside the window: stored as is
+    let n : i32 = shifted(3);
+    // level = 11;                  // E0808: a constant outside the window
+    // level = n;                   // E0820: nothing proves `n` inside the window
+    if (n >= 0 && n < 10) {
+        level = n;                  // proven: the guard puts `n` in 0..10 here
+    }
+    return level;
+}
+```
+
+The window belongs to the slot, not to the value read from it: `day + 1` is an
+`i32`. A bounded type is a contract the compiler **proves**, never a check it runs:
+a function taking `v : i32<0..28>` is guaranteed to receive `0` through `27`. So
+every store into a bounded slot — a `let`, an assignment, an argument, a field, a
+return — is accepted only when the compiler can show the value inside the window,
+and a store it cannot is **E0820**, at compile time, in `axle check` and live in the
+editor, at every optimisation level. A guard proves it: `if (x >= 0 && x < 28)`, an
+early `return` on the opposite test (`if (x < 0 || x >= 28) { return 0; }`), `x % 28`
+once `x` is known not to be negative, `x.min(27).max(0)`, or a value read from
+another bounded slot — a bounded field reads as its window when the window contains `0`, because a field starts at zero before any store reaches it. There is no cast that skips the proof: `x as i32<0..28>` is
+**E0821**. A bounded integer on an `extern` declaration or an `extern "C"` function
+is **E0822**, since a caller outside Axle is not held to the window. An empty window (`i32<5..5>`, **E0805**), a bound outside the base type
+(`u8<0..300>`, **E0806**), a window on a non-integer (`f64<0..1>`, **E0807**) and
+a window where no store checks it — an array element, a type argument
+(**E0809**) — are refused. `++` and `--` on a bounded slot are refused too: write
+`x = x + 1`; `x += 1` is the same store.
 
 A `string` literal has two interchangeable spellings — the classic
 double-quote and the TS-style backtick — that lex to the same token and
@@ -473,6 +512,18 @@ A range's end is evaluated once, when the loop starts. In `for (i of 0..next())`
 
 A string is not iterable directly (**E0517**): index over a range instead, as in `for (i of 0..s.length) { … }`.
 
+A range is also a value: `let r = 0..5;`, a `Range<i32>` parameter or struct field, and `for (i of r)` walks it. Its three fields read back as `r.start`, `r.end` and `r.inclusive`. A held inclusive range that ends at its type's maximum (`0..=255` over `u8`) is walked in full, like the same range written in the header.
+
+```axle
+fn sum(r : Range<i32>) : i32 {
+    var total : i32 = 0;
+    for (i of r) {
+        total = total + i;
+    }
+    return total;
+}
+```
+
 `match` is a rich construct in its own right — literal, binding, range,
 or-pattern, struct-destructuring, enum-payload, `null` and guard patterns,
 plus the exhaustiveness rule. This section shows the common shapes; the
@@ -555,6 +606,33 @@ assignment can change the target**. Their target must be a plain
 variable or field chain: an indexed target is rejected with a hint,
 since its receiver would be evaluated twice.
 
+### Integer overflow
+
+An integer `+`, `-`, `*`, unary `-`, `+=`, `-=`, `*=`, `++` and `--` **wraps
+modulo 2^bits**: for an `i32` variable `n` holding `i32::MAX`, `n + 1` is
+`i32::MIN`, in every build. A constant expression that overflows is a compile
+error.
+
+When wrapping on purpose, clamping or a `null` is what you mean, say so. Wrapping
+has operators of its own, `+%`, `-%` and `*%`, which give the plain operator's
+result and tell the reader the wrap is meant, so a hash reads like the formula it
+is; the other intents are methods on the integer, whose receiver and operand are
+the same integer type. The compound forms `+%=`, `-%=` and `*%=` wrap the
+variable in place, so a hash loop reads `h *%= 31;`:
+
+| You mean | Written | `a` and `b` of type `u8`, holding `250` and `10` |
+|---|---|---|
+| modulo 2^bits | `a +% b`, `a -% b`, `a *% b` (also `a.wrappingAdd(b)`, …, `wrappingNeg()`) | `a +% b` is `4` |
+| the nearest bound | `a.saturatingAdd(b)`, `saturatingSub`, `saturatingMul` | `a.saturatingAdd(b)` is `255` |
+| `null` on overflow | `a.checkedAdd(b)`, `checkedSub`, `checkedMul` (answer `T \| null`) | `a.checkedAdd(b)` is `null` |
+
+Hashes and pseudo-random generators that rely on wrapping spell it
+`state *% 1664525 +% 1013904223`; a wrapping operator binds like its plain
+counterpart, and needs integer operands. For the methods, a literal operand takes
+the receiver's type when it fits; an operand of another integer type is **E0810**,
+and a wrong number of arguments is **E0811**. Shifts and bitwise operators never
+overflow-check, and floats follow IEEE 754.
+
 ### Operator summary
 
 | Group | Operators | Notes |
@@ -634,10 +712,12 @@ Two guard rails on the numeric operators:
   other roundings are named, not spelled: `x.round()` (nearest, half away
   from zero), `x.floorToInt()` and `x.ceilToInt()`. Each of those returns an
   `i64` and saturates the same way.
-- An integer widens into a float slot **without `as`** when every value of
-  its type is exact there — `i32 → f64` is, since an `f64` holds 53 bits of
-  significand. `i32 → f32` and `i64 → f64` keep their `as`: each would drop
-  bits. An unsigned source is no different — `u32 → f64` is implicit too.
+- A conversion that loses nothing is **implicit**, in a `let`, an argument and
+  a `return` alike: `u8 → i16`, `u32 → i64`, `i32 → f64` (an `f64` holds 53
+  bits of significand). A conversion that can lose something is never
+  implicit — `i64 → i32`, `u32 → i32`, `i32 → f32`, `i64 → f64`,
+  `f64 → f32` and any float into an integer need a spelling. See
+  [Converting numbers](#converting-numbers) below.
 - Integer division by zero is an **error**. A literal zero divisor, `x / 0`,
   is rejected at compile time (**E0019**), and a zero divisor that is only
   known at run time aborts the program (exit code 1, with a message). Float
@@ -647,6 +727,37 @@ Two guard rails on the numeric operators:
   function promises LLVM that no operand or result is `NaN` or infinite, so a
   division that produces one has an undefined result. Keep `@float(fast)` off
   code that divides by a value that may be zero.
+
+### Converting numbers
+
+When a value may not fit the type you want, say what should happen to the
+values that do not. The conversion is written on the **target** type:
+
+```axle
+let a : i8 | null = i8.from(200);   // null: 200 is not an i8
+let b : i8 = i8.from(100) ?? 0;     // 100
+let c : i8 = i8.clamp(200);         // 127, the nearest i8
+let d : i8 = i8.clamp(-500);        // -128
+let e : i8 = i8.exact(n);           // n, or an abort naming the value
+let f : i32 | null = i32.from(1.5); // null: a fraction is no integer
+```
+
+| Spelling | Result | A value that does not fit |
+|---|---|---|
+| `T.from(x)` | `T \| null`, always | `null` |
+| `T.clamp(x)` | `T` | the nearest bound of `T` |
+| `T.exact(x)` | `T` | aborts, naming the value and the range |
+| `x as T` | `T` | wraps, truncates or saturates, and says nothing |
+
+`T.from` of a float is also `null` for a `NaN`, an infinity and a fraction.
+`T.exact` takes integers only. The bounds of an integer type are `i32.MIN` and
+`i32.MAX`. A character is a code point: `c.code` reads it as a `u32`, and
+`char.from(n)` builds one, `null` when `n` is no Unicode scalar value.
+
+A literal beside an unsigned integer takes that integer's type, so `u != 255` on a
+`u8` compares two `u8`. Beside a signed integer it does not: with `s : i8`,
+`s + 100` is an `i32` and is `200`, and `let t : i8 = s + 1` needs a cast,
+`(s + 1) as i8`, which says the narrowing is meant.
 
 ## Tuples — several values, one expression
 
@@ -1675,7 +1786,6 @@ states is enforced at compile time unless marked otherwise.
 |---|---|---|
 | `for … of` over a string | Refused (**E0517**) | Index over a range: `for (i of 0..s.length) { … }` |
 | `for … of` over a `T \| null` | Refused (**E0517**) | Narrow the value first |
-| `for … of` over a range held in a variable, field or call | Refused (**E0517**) | Write the range in the `for` header: `for (i of 0..n)` |
 | `for ([a, b] of range\|array)` | Refused (**E0754**) | Bind one name per pass, then `let (a, b) = pair;`, or iterate a class declaring `hasNext()` / `next() : (A, B)` |
 | A nested `class` / `struct` / `enum` / `trait` / `type`, or a `let` / `use` in statement position | Refused (**E0705**) | Declare type-level items at file or class scope; give the statement its own block |
 | Glob import (`use std::collections::*;`) | Does not parse | List every name explicitly |

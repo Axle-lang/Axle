@@ -144,7 +144,8 @@ pub(crate) fn owned_field_cleanup(
         // `User` value with no teardown (a payload-free enum included),
         // a `TypeParam` in an uninstantiated template, and the error type: none is
         // heap this object owns.
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

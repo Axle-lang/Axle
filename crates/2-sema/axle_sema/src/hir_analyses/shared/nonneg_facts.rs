@@ -37,7 +37,8 @@ use axle_sema_kernel::relational::{Dbc, SENTINEL_KEY};
 pub(crate) const SRC_RANGE: SourceTag = SourceTag(1);
 
 /// The deposit tag of [`crate::hir_analyses::index_signedness`] — a literal-`>= 0` seed that
-/// no write in the function disturbs.
+/// no write in the function disturbs, or the window a bounded slot declares when no
+/// write touches the slot either.
 pub(crate) const SRC_INDEX_SIGNEDNESS: SourceTag = SourceTag(2);
 
 /// The deposit tag of a syntactic integer literal — the narrowest source there

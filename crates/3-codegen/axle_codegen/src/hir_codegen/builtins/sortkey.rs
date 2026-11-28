@@ -121,6 +121,9 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
         | HirType::User(_)
         | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
+        // `peel_ownership` already took the window off, so a bounded slot type
+        // cannot arrive here.
+        | HirType::Bounded { .. }
         | HirType::Error => non_radix_key(cg),
     }
 }

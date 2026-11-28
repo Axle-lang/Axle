@@ -28,7 +28,8 @@ impl HirProgram {
     /// and the caller keeps its own, so the caller gives nothing away.
     pub fn hands_over_by_handle(&self, ty: &HirType) -> bool {
         match ty {
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

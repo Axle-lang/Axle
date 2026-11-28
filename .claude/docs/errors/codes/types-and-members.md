@@ -12,8 +12,8 @@ edit to the source and never a change the emitted code has to absorb.
 
 The codes group by the mistake a user makes:
 
-- **Mixing types** — E0001, E0019, E0037, E0038: an operand, a conversion or a
-  division whose type does not carry the operation.
+- **Mixing types** — E0001, E0019, E0037, E0038, E0815 to E0819: an operand, a
+  conversion or a division whose type does not carry the operation.
 - **Naming something that is not there** — E0002, E0014 to E0018, E0028, E0036,
   E0756: a name, type, member or import that resolves to nothing.
 - **Constructing or reading a class or struct wrongly** — E0027, E0740, E0741,
@@ -342,9 +342,10 @@ Two exemptions, both because no join happens:
 - **Integer with float.** `u32 + f64` is `f64`, as `i32 + f64` is. The rule is
   about two integers.
 
-A bare integer literal is not a mix: written against an unsigned operand it
+A bare integer literal is not a mix: written against an integer operand it
 takes that operand's type when the value fits, so `n != 4000000000` compares
-two `u32`s. Only an operand with a type of its own can conflict.
+two `u32`s and `s + 1` on an `i8` is an `i8`. Only an operand with a type of its
+own can conflict.
 
 **Fix:** convert one side explicitly, `… as u32`, so the program says which
 reading it means.
@@ -372,6 +373,30 @@ notice is to already suspect it.
 `~x` stays legal on unsigned and is the useful one (`~(0 as u64)` is
 `u64::MAX`); `0 - x` stays legal too, because a subtraction from zero says out
 loud that it is one.
+
+## Written numeric conversions (E0815–E0819)
+
+`T.from(x)`, `T.clamp(x)` and `T.exact(x)` convert a number into an integer type
+(`char.from(n)` into a character) and `T.MIN` / `T.MAX` name an integer type's
+bounds; the head is a type, so every mistake is about what the type offers or what
+it was handed.
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0815 | A conversion's argument is not a number | `` `{target}.{call}` converts a number, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/from_of_a_string.axle` |
+| E0816 | A member a primitive type does not have, or the type written as a value | `` `{target}` has no member `{member}` `` | `hir_builder/expr/primitive_members/mod.rs` | `types/primitive_type_has_no_such_member.axle` |
+| E0817 | A conversion called with other than one argument | `` `{target}.{call}` takes one argument, found {found} `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_with_two_arguments.axle` |
+| E0818 | A conversion on a type that is not an integer (or `from` on a type that is neither an integer nor `char`) | `` `{target}.{call}` does not exist: the target is not an integer type `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_into_a_float.axle` |
+| E0819 | `T.exact` given a float | `` `{target}.exact` takes an integer, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/exact_of_a_float.axle` |
+
+```axle
+let n : i8 | null = i8.from("12");   // E0815: a string is not a number
+let w : i32 = i32.WIDTH;             // E0816: no such member
+let k : i8 = i8.exact(2.5);          // E0819: a float names no exact integer
+```
+
+**Fix:** pass an integer or a float, call the member the type has, and for a
+float use `T.from(x)` (`null` for a fraction) or round it first.
 
 ## Shared allocation & construction (E0031, E0034, E0039, E0789)
 
@@ -540,6 +565,53 @@ An instance nobody calls is dropped before codegen, so `ArrayList<P>` with
 
 **Fix (E0027):** write `<Type>::<method>(...)`. The `.` operator is for instance
 members.
+
+## Integer intents (E0810–E0811)
+
+`wrappingAdd`, `wrappingSub`, `wrappingMul`, `wrappingNeg`, `saturating*` and
+`checked*` state what an overflow means for **one** integer width, so the receiver
+and the operand are the same integer type (a literal takes it when it fits). Both
+mistakes are refused where the call is lowered
+(`hir_builder/expr/dispatch/calls/intrinsics/integer_intents.rs`).
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0810 | An operand that is not the receiver's own integer type | `` `{method}` needs an operand of the receiver's own type `{receiver}`, found `{operand}` `` | `error::msg::integer_intent` (`integer_intent_operand_mismatch`) | `operators/int_intent_operand_of_another_type_is_e0810.axle` |
+| E0811 | The wrong number of arguments: `wrappingNeg` takes none, the others one | `` `{method}` takes {expected} argument(s), found {found} `` | `error::msg::integer_intent` (`integer_intent_arity`) | `operators/int_intent_wrong_argument_count_is_e0811.axle` |
+
+**Fix:** convert the operand to the receiver's type first (`x.wrappingAdd(y as i32)`),
+or convert the receiver; give each method the argument count it takes.
+
+## Bounded integers (E0805–E0809, E0820–E0822)
+
+A type written `i32<0..28>` is an integer slot with a window (see
+[`../../language/types.md`](../../language/types.md)). The window is checked where
+the type is read into a `TypeId` (E0805–E0807, E0809, `hir_builder/types/`), where a
+constant meets it (E0808, `hir_builder/expr/coerce/window_store.rs`), where a cast
+names it (E0821, `hir_builder/expr/coerce/type_ops.rs`), by the contract check that
+follows the window proof (E0820, `hir_checks/types/window_contract.rs`) and by the
+foreign-boundary check (E0822, `hir_checks/ffi/bounded_foreign.rs`).
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0805 | The window holds no value: `lo..hi` with `hi <= lo`, or `lo..=hi` with `hi < lo` | `` `{ty}` holds no value: its window is empty `` | `error::msg::bounded` (`empty_bounded_window`) | `types/bounded_window_is_empty.axle` |
+| E0806 | A bound outside the base type's values, or a name that is no integer constant | `` the bound `{bound}` is outside the values of `{base}`, which holds `{lowest}` through `{highest}` ``; `` `{name}` is not an integer constant, so it cannot bound a type `` | `error::msg::bounded` (`bound_outside_base`, `bound_not_an_integer_constant`) | `types/bounded_bound_outside_the_base_type.axle` |
+| E0807 | A window on a type that is not an integer | `` only an integer type takes a window, and `{base}` is not one `` | `error::msg::bounded` (`window_on_non_integer`) | `types/bounded_window_on_a_float.axle` |
+| E0808 | A constant stored into a bounded slot outside its window | `` the value `{value}` is outside the window of `{ty}` `` | `error::msg::bounded` (`constant_outside_window`) | `types/bounded_constant_outside_its_window.axle` |
+| E0809 | A bounded integer where no store checks it, or a `++` / `--` / path-less compound assignment into a bounded slot | `` `{ty}` is a bounded integer, written where no store checks its window ``; `this read-modify-write stores into `{ty}`, a bounded integer, with no check of its window` | `error::msg::bounded` (`window_where_nothing_checks_it`, `step_of_bounded_slot`) | `types/bounded_window_in_an_element_type.axle` (the window), `types/bounded_step_is_e0809.axle` (the step) |
+| E0820 | A value stored into a bounded slot that no guard proves inside its window | `` the value stored here is not proven to be inside `{ty}` `` | `error::msg::bounded` (`value_not_proven_inside_window`) | `types/bounded_local_takes_an_unknown_value.axle` |
+| E0821 | `as` written into a bounded integer type | `` `as {ty}` would put a value into a bounded type without proving it fits `` | `error::msg::bounded` (`cast_into_bounded`) | `types/bounded_cast_skips_the_proof.axle` |
+| E0822 | A bounded integer on an `extern` declaration or an `extern "C"` function | `` `{ty}` is a bounded integer on a function a foreign caller can reach `` | `error::msg::bounded` (`bounded_across_the_foreign_boundary`) | `types/bounded_across_the_c_boundary.axle` |
+
+**A bounded type is a contract proven at compile time.** A value that is not a
+constant and cannot be shown inside the window is **E0820**, never a run-time trap:
+the interval analysis runs in every configuration (`-O0`, `axle check`, the editor),
+so a program is refused alike at every optimisation level. Guards that prove a
+store, in `types/bounded_param_proven_by_an_early_return.axle`,
+`types/bounded_local_proven_by_a_conjunction.axle`,
+`types/bounded_remainder_of_a_guarded_value.axle`,
+`types/bounded_slot_read_from_another_bounded_slot.axle` and
+`types/bounded_parameter_passed_on_to_another.axle`.
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases, E0040–E0041 `super`)
 

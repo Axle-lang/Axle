@@ -41,7 +41,8 @@ impl CopyShape {
     /// The shape a value of type `ty` is copied in.
     pub(super) fn of(program: &HirProgram, ty: &HirType) -> CopyShape {
         match ty {
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

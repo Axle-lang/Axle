@@ -22,8 +22,8 @@ use axle_common::{abi::symbol, IntBits};
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArenaId, ArraySize, FnAbi, FunctionSig, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType,
-    HirTypeDef, SpawnRuntime, TypeId,
+    ArenaId, ArraySize, BoundedWindow, FnAbi, FunctionSig, HirExpr, HirExprKind, HirNodeId,
+    HirProgram, HirType, HirTypeDef, SpawnRuntime, TypeId,
 };
 
 use axle_codegen_kernel::calls::FnParams;
@@ -198,6 +198,13 @@ fn every_hir_type_variant(user: TypeId) -> Vec<(&'static str, HirType)> {
         ("Nullable", HirType::Nullable(Box::new(HirType::I32))),
         ("Range", HirType::Range(Box::new(HirType::I32))),
         (
+            "Bounded",
+            HirType::Bounded {
+                base: Box::new(HirType::U8),
+                window: BoundedWindow { lo: 0, hi: 9 },
+            },
+        ),
+        (
             "Vec",
             HirType::Vec {
                 elem: Box::new(HirType::F32),
@@ -317,7 +324,7 @@ fn test_abi64_map_classifies_every_hir_type_variant() {
     // lint rule: the rule reads the source, this reads the list the test ran.
     assert_eq!(
         variants.len(),
-        31,
+        32,
         "one row per HirType variant — grow this count in lock-step with the enum"
     );
 }
@@ -377,8 +384,9 @@ fn test_handle_slot_accepts_exactly_the_variants_the_gate_admits() {
     }
 
     assert_eq!(
-        admitted, 24,
-        "the portable half of HirType: every scalar, pointer-shaped and boxable composite"
+        admitted, 25,
+        "the portable half of HirType: every scalar (a bounded integer included), \
+         pointer-shaped and boxable composite"
     );
     assert_eq!(
         refused, 7,

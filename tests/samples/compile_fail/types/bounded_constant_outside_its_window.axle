@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0808
+// `i32<0..28>` holds `0` through `27`. `28` is a constant the compiler can see
+// is outside, so the store is refused here rather than trapping when it runs.
+fn main() : i32 {
+    let x : i32<0..28> = 28;
+    return x;
+}

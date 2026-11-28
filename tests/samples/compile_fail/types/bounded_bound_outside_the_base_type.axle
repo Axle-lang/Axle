@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0806
+// A `u8` holds `0` through `255`; a window narrows it and cannot reach `299`.
+fn main() : i32 {
+    let x : u8<0..300> = 1;
+    return x as i32;
+}

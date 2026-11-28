@@ -40,6 +40,8 @@ impl HirType {
             HirType::U16 => Some(IntKind::U16),
             HirType::U32 => Some(IntKind::U32),
             HirType::U64 => Some(IntKind::U64),
+            // A window narrows the values, never the layout.
+            HirType::Bounded { base, .. } => base.int_kind(),
             HirType::Bool
             | HirType::Char
             | HirType::F32
@@ -116,7 +118,8 @@ impl HirType {
     pub fn is_float(&self) -> bool {
         match self {
             HirType::F32 | HirType::F64 => true,
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -166,7 +169,8 @@ impl HirType {
     pub fn is_bool(&self) -> bool {
         match self {
             HirType::Bool => true,
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -206,7 +210,8 @@ impl HirType {
     pub fn is_string(&self) -> bool {
         match self {
             HirType::String => true,
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -245,7 +250,8 @@ impl HirType {
     /// caller-visible address through the argument.
     pub fn is_by_value_scalar(&self) -> bool {
         match self {
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

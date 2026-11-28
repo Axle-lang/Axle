@@ -117,8 +117,11 @@ pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
     match hir_ty {
         HirType::Bool => attach_fixed_range(md, value, LoadRange::BOOL),
         HirType::Char => attach_fixed_range(md, value, LoadRange::CHAR),
-        // Only `bool` and `char` have a value range narrower than their storage.
-        HirType::I8
+        // Only `bool` and `char` have a value range narrower than their storage
+        // that the load itself guarantees; a bounded integer's window is a
+        // promise its stores keep, not one a foreign write is held to.
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

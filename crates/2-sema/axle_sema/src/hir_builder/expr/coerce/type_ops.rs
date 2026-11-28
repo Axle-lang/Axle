@@ -42,6 +42,14 @@ pub(crate) fn cast(
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
+    // A cast says what a value is, not that it belongs to a window: a bounded
+    // target would put a value into the contract without the proof every store
+    // owes it. The base integer stands in so the rest of the tree keeps its type.
+    if to.declared_window().is_some() {
+        let rendered = ctx.pretty_type(&to);
+        ctx.err(SemanticError::cast_into_bounded(&rendered, span));
+        return ctx.make_error(span, to.into_peeled_bounds());
+    }
     // Source already diagnosed upstream — don't cascade a spurious `invalid
     // cast: <error> as T`. The sentinel is the Error *kind* (an unresolved
     // identifier is an `Error` node carrying a `Unit` recovery type), so key on

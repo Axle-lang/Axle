@@ -9,19 +9,22 @@
 //!
 //! Entry invariant: the collectors in [`super::collect`] have run over the body.
 //! Exit invariant: the interior-mutable maps hold the converged stamping
-//! round's verdicts — only the `RangeMode::Stamp` round writes, so a mid-widening
-//! round never reaches them.
+//! round's verdicts — only the `RangeMode::Stamp` round writes them, so a
+//! mid-widening round never reaches them.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirExpr, HirExprKind, HirLoopGuardRanges, HirNodeId, LocalId, ParamId};
+use axle_hir::{
+    HirExpr, HirExprKind, HirFieldExpr, HirLoopGuardRanges, HirNodeId, LocalId, ParamId,
+};
 
 use axle_hir_facts::int::ty_range::fit_or_top;
 use axle_sema_kernel::interval::Interval;
 
 use super::callees::CalleeSummaries;
 use super::jumps::PendingJumps;
+use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 
 /// Whether an evaluation round may write verdicts onto the HIR and into the
 /// recording channels, or only measures intervals for the fixpoint.
@@ -31,12 +34,21 @@ pub(crate) enum RangeMode {
     Measure,
     /// The converged round over the final loop-head invariants.
     Stamp,
+    /// The converged round of the window proof: the only verdict it writes is the
+    /// withdrawal of a store check the interval proves, so it elides no bounds
+    /// check and records no fact for a later reader.
+    Window,
 }
 
 impl RangeMode {
     /// Whether this round records verdicts.
     pub(crate) fn stamps(self) -> bool {
         self == RangeMode::Stamp
+    }
+
+    /// Whether this round withdraws the store checks of bounded slots it proves.
+    pub(crate) fn proves_windows(self) -> bool {
+        self == RangeMode::Window
     }
 }
 
@@ -49,6 +61,11 @@ impl RangeMode {
 pub(crate) struct RangeCtx {
     pub(super) poisoned: HashSet<LocalId>,
     pub(super) local_ranges: HashMap<LocalId, Interval>,
+    /// The window of each local whose type declares one. Every store into such a
+    /// local went through the window check, so a read holds it whatever the
+    /// environment lost to a join or a widening. A local whose address is taken is
+    /// read as ⊤ before this is asked: a store through the alias is not checked.
+    pub(super) declared_windows: HashMap<LocalId, Interval>,
     pub(super) widen_thresholds: Vec<i128>,
     /// Seed intervals for this function's parameter reads, set only by the
     /// interprocedural `hir_analyses::nonneg_params` re-interpretation — the
@@ -57,6 +74,14 @@ pub(crate) struct RangeCtx {
     /// past the seed, which soundly over-approximates every value the parameter
     /// can take (all call sites are statically visible when a seed exists).
     pub(super) param_ranges: HashMap<ParamId, Interval>,
+    /// The parameters the body writes or takes the address of. Their entry seed
+    /// answers every read and no guard narrows them: the environment cannot
+    /// follow a store that goes through the parameter or an alias of it.
+    pub(super) rewritten_params: HashSet<ParamId>,
+    /// The range-typed locals the body neither reassigns nor takes the address of.
+    /// Such a local holds the range it was initialised with at every read, so the
+    /// environment may carry the interval of each of its ends — see `held_range`.
+    pub(super) held_ranges: HashSet<LocalId>,
     /// The interval every cell of a sealed array table holds, by the table's
     /// local — see `sealed_tables`. Written once, when the context is
     /// built, and lent to a hypothesis by `with_element_ranges`; a table absent
@@ -103,6 +128,11 @@ impl RangeCtx {
         self.local_ranges.get(&id).copied()
     }
 
+    /// The window `id`'s type declares, or `None` for a local with no window.
+    pub(super) fn declared_window_of(&self, id: LocalId) -> Option<Interval> {
+        self.declared_windows.get(&id).copied()
+    }
+
     /// The seeded interval of parameter `id` — the interprocedural
     /// non-negativity join set by `nonneg_params` — or ⊤ when unseeded. The
     /// intraprocedural `run` pass seeds no parameter, so every `Param` read is
@@ -115,6 +145,11 @@ impl RangeCtx {
             .unwrap_or(Interval::top())
     }
 
+    /// `true` when the body writes `id` or takes its address.
+    pub(super) fn writes_param(&self, id: ParamId) -> bool {
+        self.rewritten_params.contains(&id)
+    }
+
     /// What reading a cell of `receiver` yields: the sealed table's element
     /// interval when `receiver` is a bare local that has one and the read's own
     /// type (`ty_range`) can hold it, ⊤ otherwise.
@@ -124,6 +159,23 @@ impl RangeCtx {
         };
         let cells = self.element_ranges.borrow().get(&id).copied();
         fit_or_top(cells.unwrap_or(Interval::top()), ty_range)
+    }
+
+    /// What reading `field` yields: the window its slot declares, or ⊤ for a slot
+    /// with none or a window the read's own type (`ty_range`) cannot hold.
+    ///
+    /// A window belongs to the slot, never to the value: the read's type is
+    /// peeled, so the declaration is the only place it can come from. The premise
+    /// is a bounded local's — every store into the slot passed the store check —
+    /// and it holds whatever the receiver is, because the window is the type's,
+    /// not the object's. A window excluding `0` is no premise: a field starts
+    /// zero-filled, an implicit store that passes no check, so the table never
+    /// records one.
+    pub(super) fn field_read(&self, field: &HirFieldExpr, ty_range: Option<Interval>) -> Interval {
+        match self.callees.field_window(field.origin, field.index) {
+            Some(window) => fit_or_top(window, ty_range),
+            None => Interval::top(),
+        }
     }
 
     /// Runs `read` on this context as if `ranges` were the sealed-table
@@ -151,13 +203,23 @@ impl RangeCtx {
     /// Record that the expression `id` is provably `>= 0`, with its full
     /// proven `interval` (the tightest bound reaches `codegen`, not just the
     /// sign). Called from `eval` only on the converged stamping pass, at the
-    /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
-    /// operand).
+    /// positions a consumer reads: a `Call` argument, a `Div`/`Mod` operand, an
+    /// element count, an index and a range bound.
     pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
         if !id.names_one_node() {
             return;
         }
         self.nonneg.borrow_mut().insert(id, interval);
+    }
+
+    /// Record `interval` for the operand `id` of a position a consumer reads —
+    /// an index, a range bound — when it **proves** `>= 0`, and nothing when it
+    /// does not: an absent entry is the conservative answer, a ⊤ or ⊥ entry would
+    /// read as a proof. Called from `eval` only on the converged stamping pass.
+    pub(super) fn mark_operand_if_nonneg(&self, id: HirNodeId, interval: Interval) {
+        if interval_proves_nonneg(interval, SRC_RANGE) {
+            self.mark_nonneg(id, interval);
+        }
     }
 
     /// Record a `return` value's interval, whatever it is — see
@@ -200,8 +262,11 @@ impl RangeCtx {
         Self {
             poisoned,
             local_ranges: HashMap::new(),
+            declared_windows: HashMap::new(),
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
+            rewritten_params: HashSet::new(),
+            held_ranges: HashSet::new(),
             element_ranges: RefCell::new(HashMap::new()),
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),

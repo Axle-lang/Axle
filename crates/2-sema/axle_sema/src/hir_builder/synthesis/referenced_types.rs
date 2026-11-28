@@ -65,6 +65,7 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 collect_named(return_type, out);
             }
             AxleType::Simd { lane, .. } => collect_named(lane, out),
+            AxleType::Bounded { base, .. } => collect_named(base, out),
             // Ground / sentinel types carry no nested named reference.
             // Enumerated (no bare `_`) so a new type-bearing `AxleType` variant
             // breaks compilation here instead of silently escaping the

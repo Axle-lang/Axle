@@ -257,6 +257,7 @@ pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         | HirType::Range(_)
         | HirType::Vec { .. }
         | HirType::Future(_)
+        | HirType::Bounded { .. }
         | HirType::I8
         | HirType::I16
         | HirType::I32
@@ -311,6 +312,7 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         // concurrency handles hold no address LLVM can alias through.
         HirType::Vec { .. }
         | HirType::Future(_)
+        | HirType::Bounded { .. }
         | HirType::I8
         | HirType::I16
         | HirType::I32

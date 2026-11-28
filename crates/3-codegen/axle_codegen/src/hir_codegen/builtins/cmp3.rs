@@ -119,6 +119,9 @@ pub(super) fn lower_compare<'ctx, 'hir>(
         | HirType::Range(_)
         | HirType::Vec { .. }
         | HirType::TypeParam(_)
+        // `peel_ownership` already took the window off, so a bounded slot type
+        // cannot arrive here.
+        | HirType::Bounded { .. }
         | HirType::Error => Err(internal_err(msg::compare_unsupported_ty(arg_ty))),
     }
 }

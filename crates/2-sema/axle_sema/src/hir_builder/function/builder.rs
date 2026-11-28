@@ -31,6 +31,7 @@ use axle_hir::{
 use super::declared::Declared;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::window_store;
 use crate::hir_builder::function::receiver::{self, SelfBinding, UserParams};
 use crate::hir_builder::rebound::rebound_names;
 use crate::hir_builder::stmt::block;
@@ -290,6 +291,9 @@ impl<'a> HirFunctionBuilder<'a> {
             HirType::Unit => block::convert_as_statement(ctx, body),
             _ => block::convert(ctx, body),
         };
+        // The implicit `return` of the tail is a store into the result slot, held
+        // to its window like an explicit one.
+        let hir_body = window_store::check_tail_into_window(ctx, hir_body, &return_type);
         ctx.fn_ctx.rebound_names = prev_rebound;
         ctx.fn_ctx.current_return_type = prev_return;
         ctx.fn_ctx.serving_trait = prev_serving;

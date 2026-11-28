@@ -190,7 +190,8 @@ pub(super) fn settle_reads(ctx: &mut LowerCtx) {
 /// wrong `false` lets two values name one buffer with nothing said.
 pub(crate) fn holds_a_resource(program: &HirProgram, ty: &HirType) -> bool {
     match ty {
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

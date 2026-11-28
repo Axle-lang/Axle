@@ -21,7 +21,8 @@ impl HirType {
             | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(..) => true,
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -77,7 +78,8 @@ impl HirType {
             | HirType::HeapShared(_)
             | HirType::HeapWeak(_)
             | HirType::Borrow(_) => true,
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -152,6 +154,7 @@ impl HirType {
                 inner.loaded_pointer_alignment()
             }
             HirType::Nullable(_)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32

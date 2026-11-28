@@ -37,7 +37,8 @@ impl HirType {
                 size: ArraySize::Dynamic,
             }
             | HirType::HeapOwned(elem) => elem.is_value_primitive(),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -80,7 +81,8 @@ impl HirType {
             HirType::Array { size, .. } => {
                 matches!(size, ArraySize::Dynamic)
             }
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -125,7 +127,8 @@ impl HirType {
             HirType::Array { size, .. } => {
                 matches!(size, ArraySize::Static(_))
             }
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -203,6 +206,7 @@ impl HirType {
             | HirType::Char
             | HirType::Unit
             | HirType::Error
+            | HirType::Bounded { .. }
             | HirType::String
             | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
@@ -240,7 +244,8 @@ impl HirType {
     /// needs an alloca.
     pub fn is_handle_portable(&self) -> bool {
         match self {
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

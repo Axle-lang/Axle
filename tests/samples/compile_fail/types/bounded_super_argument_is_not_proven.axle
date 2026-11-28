@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0820
+// The base constructor takes `w : i32<0..28>`, so `super(x)` is held to the
+// window like any other call: `x` is unknown here and the argument is refused.
+class Base {
+    pub v : i32<0..28>;
+
+    constructor(w : i32<0..28>) {
+        self.v = w;
+    }
+}
+
+class Child extends Base {
+    constructor(x : i32) {
+        super(x);
+    }
+}
+
+fn main() : i32 {
+    let c = new Child(9);
+    return c.v;
+}

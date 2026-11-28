@@ -110,7 +110,8 @@ fn wraps_owned_class(elem: &HirType) -> bool {
     match elem {
         HirType::HeapOwned(inner) => inner.peel_class_id().is_some(),
         HirType::Nullable(inner) => wraps_owned_class(inner),
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64
@@ -389,7 +390,8 @@ impl ArrayElementCleanup {
             HirType::Future(_) | HirType::Function(_) | HirType::Range(_) => Self::None,
 
             // Scalars, and the two types no slot holds a live value of.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

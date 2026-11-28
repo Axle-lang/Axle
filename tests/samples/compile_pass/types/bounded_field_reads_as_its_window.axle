@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// A field typed `i32<0..4>` reads as its window, as a bounded local or parameter
+// does: the read indexes a four-cell array and is stored into another bounded
+// slot, both without a check, because every store into the field passed the
+// window check on the way in.
+struct Cursor {
+    slot : i32<0..4>;
+}
+
+fn main() : i32 {
+    let cells = [10, 20, 30, 40];
+    let c = Cursor { slot: 2 };
+    var kept : i32<0..4> = c.slot;
+    if (cells[c.slot] != 30) { return 1; }
+    if (cells[kept] != 30) { return 2; }
+    return 0;
+}

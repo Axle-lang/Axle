@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 1
+// `300` is outside `i32<0..28>`, so the guard turns it away before any store: the
+// early `return` leaves the code after it with `n` proven inside the window, and
+// only that code stores into the bounded local. The program answers `1` for the
+// refused value; there is no run-time check of the window to trap.
+fn admit(n : i32) : i32 {
+    if (n < 0 || n >= 28) {
+        return 1;
+    }
+    let c : i32<0..28> = n;
+    return c;
+}
+
+fn main() : i32 {
+    return admit(300);
+}

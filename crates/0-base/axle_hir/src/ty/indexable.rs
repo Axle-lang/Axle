@@ -37,7 +37,8 @@ impl HirType {
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => Some(match inner.as_ref() {
                 HirType::Array { elem, .. } => elem,
-                inner_ty @ (HirType::I8
+                inner_ty @ (HirType::Bounded { .. }
+                | HirType::I8
                 | HirType::I16
                 | HirType::I32
                 | HirType::I64
@@ -69,7 +70,8 @@ impl HirType {
                 | HirType::TypeParam(_)) => inner_ty,
             }),
             HirType::Nullable(inner) => inner.peel_indexable(),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

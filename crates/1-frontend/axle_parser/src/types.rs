@@ -7,6 +7,7 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::{Nesting, Parser};
 
+mod bounded;
 mod paren;
 
 /// Try to decode `i8x16` / `i32x4` / `f64x2` / … and friends as a
@@ -74,45 +75,48 @@ impl Parser {
             );
         }
         match self.peek().clone() {
+            // An integer primitive may carry a window: `i32<0..28>`.
             Token::TypeI8 => {
                 self.advance();
-                Ok(AxleType::I8)
+                self.maybe_parse_type_bounds(AxleType::I8)
             }
             Token::TypeI16 => {
                 self.advance();
-                Ok(AxleType::I16)
+                self.maybe_parse_type_bounds(AxleType::I16)
             }
             Token::TypeI32 => {
                 self.advance();
-                Ok(AxleType::I32)
+                self.maybe_parse_type_bounds(AxleType::I32)
             }
             Token::TypeI64 => {
                 self.advance();
-                Ok(AxleType::I64)
+                self.maybe_parse_type_bounds(AxleType::I64)
             }
             Token::TypeU8 => {
                 self.advance();
-                Ok(AxleType::U8)
+                self.maybe_parse_type_bounds(AxleType::U8)
             }
             Token::TypeU16 => {
                 self.advance();
-                Ok(AxleType::U16)
+                self.maybe_parse_type_bounds(AxleType::U16)
             }
             Token::TypeU32 => {
                 self.advance();
-                Ok(AxleType::U32)
+                self.maybe_parse_type_bounds(AxleType::U32)
             }
             Token::TypeU64 => {
                 self.advance();
-                Ok(AxleType::U64)
+                self.maybe_parse_type_bounds(AxleType::U64)
             }
+            // Bounds on a non-integer are parsed too, so sema names the base it
+            // refuses instead of the parser stopping at the `<`.
             Token::TypeF32 => {
                 self.advance();
-                Ok(AxleType::F32)
+                self.maybe_parse_type_bounds(AxleType::F32)
             }
             Token::TypeF64 => {
                 self.advance();
-                Ok(AxleType::F64)
+                self.maybe_parse_type_bounds(AxleType::F64)
             }
             Token::TypeBoolean => {
                 self.advance();

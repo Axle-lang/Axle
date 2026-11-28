@@ -76,7 +76,8 @@ pub(crate) fn element_over_aligned(program: &HirProgram, ty: &HirType) -> bool {
         // A trait object is a pointer whatever its arguments name: nothing of
         // the argument's layout is stored in the slot.
         HirType::TraitObject { .. } => false,
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

@@ -339,7 +339,8 @@ impl HirType {
             HirType::HeapOwned(_) => Some(Tier::Heap),
             HirType::HeapShared(_) => Some(Tier::Shared),
             HirType::ArenaRef(..) => Some(Tier::Arena),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

@@ -52,6 +52,15 @@ reads `check`:
 | `Checked` | `icmp uge idx, N → axle_panic_oob`, then the GEP |
 | `Elided` | the bare `inbounds` GEP, no trap |
 
+The stamping round writes one more field, and only ever tightens it: a `for-of` over
+`lo..hi` whose two ends' intervals bound the count (`0..n` with `n : i32<0..6>`, a guard on
+`n`) carries `HirTripCount::AtMost(ceiling)` on its `HirLoopMeta::trip_count`
+(`counter::stamp_trip_ceiling`; the arithmetic is the kernel's `interval::trip_ceiling`). An
+unclassified loop gets the ceiling, a loop already carrying one keeps the smaller, a literal range
+keeps its exact count, and a loop that may run no time stamps nothing — `AtMost` cannot say zero.
+It is advisory like the stamp it shares: codegen reads it for the back-edge weight only, and
+`loop_unroll` runs before `range`, so the directive does not read it.
+
 `Elided` is *default-safe by omission*. The field is `Checked` unless this pass proves
 otherwise, so an un-run `range` pass, or one that fails to converge, keeps every trap.
 
@@ -63,7 +72,7 @@ re-decides.
 
 | Source | Premise |
 |---|---|
-| `index_signedness` | a literal seed no write disturbs |
+| `index_signedness` | a literal seed no write disturbs, or the window of a bounded slot no write touches |
 | `range` (this pass) | a converged interval |
 | `relational` | a definition fixpoint over the shared operator table |
 | the integer literal | `nonneg_facts::literal_proves_nonneg` |
@@ -83,22 +92,27 @@ the reader, the peel stays a premise the caller states, and the question has one
 flag: a masked index (`i & 1023`) or a `for`-of induction proves a finite `hi`, not just
 `lo >= 0`.
 
-On the stamping round, `eval` records a node at the two positions codegen reads:
+On the stamping round, `eval` records a node at the positions a consumer reads:
 
-| Recorded at | When | Codegen reads it in | Effect |
+| Recorded at | When | Read by | Effect |
 |---|---|---|---|
 | a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
-| a `Div` / `Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | `udiv` / `urem` over `sdiv` / `srem` |
+| a `Div` / `Mod` **divisor** | its own interval is `>= 0` | `positive_range` | the signed guard is dropped when the interval proves `>= 1` |
+| a `Div` / `Mod` **dividend** | its own interval is `>= 0` | — | recorded beside the divisor; the unsigned form is chosen from the two operand claims stamped on the node (`DivFacts`), which need *both* |
+| an **element count** (`new T[n]`) | its interval is `>= 0` | `array_count_check_downgrade` | the count check is downgraded |
+| an **index** (`a[i]`, `a[i] = v`) and a **range bound** (`lo`, `hi` of `lo..hi`) | its interval is `>= 0` | later passes by node id | the fact is on the node; `index_signedness` runs before `range`, so it cannot read it |
 
-Details of the two rows:
+Details of the rows:
 
 - **Argument.** The interval is stamped clamped to the argument type's window
   (`ProvenRange::clamped_to`): `[0, 300]` for a `u8` is `[0, 255]`, so the kernel never meets
   a bound its width cannot hold. The `assume`s are compared in the argument type's own
   signedness and width through `FnBuilder::assume_int_in_range`; a `u8` proven `[0, 255]`
   states nothing, since that is the type.
-- **Operand.** The recorded **bounds** are read too, one pass later: `positive_range` reads the
-  divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1`.
+- **Divisor.** The recorded **bounds** are read one pass later: `positive_range` reads the
+  divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1`. The entry
+  is filed whenever the divisor is proven, whatever the dividend is: `let d = (k & 7) + 1; x / d`
+  loses its guard for an `x` of unknown sign.
 
 **The `assume` is what a dynamic accessor needs.** Once LLVM inlines a body like
 `ArrayList.get` (which returns `T | null` and guards `if (index < 0 || index >= len)`):
@@ -268,12 +282,12 @@ Split across the `range/` submodules:
 | Module | Role |
 |---|---|
 | `mod.rs` | entry `run` and the per-function `RangeCtx` (fields below) |
-| `ctx.rs` | `RangeCtx` (the per-function read-only context and its interior-mutable recording channels) and `RangeMode::{Measure, Stamp}`: only a `Stamp` round records verdicts or elides |
+| `ctx.rs` | `RangeCtx` (the per-function read-only context and its interior-mutable recording channels) and `RangeMode::{Measure, Stamp, Window}`: only a `Stamp` round records verdicts or elides, and only a `Window` round (the mandatory window proof, [`../value-range.md`](../value-range.md#declared-windows--a-premise-and-its-proof)) withdraws a store check of a bounded slot |
 | `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body; `restricted_to` cuts the table to a body's named callees, so a derivation under it can read nothing else |
-| `env.rs` | the abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
+| `env.rs` | the abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env`; a parameter a guard narrows lives in the same map under `param_slot(id)`, read back through `param_get` as its seed met with the narrowed interval |
 | `axle_hir_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | the structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
-| `narrow.rs` | refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr`, `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
+| `narrow.rs` | refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr` or `Param <cmp> expr` (a parameter the body does not write), `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
 | `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
 | `try_catch.rs` | the states a `try` statement's handlers and `finally` start from (`exec_try_catch`) |
 | `jumps.rs` | where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
@@ -291,7 +305,9 @@ What `RangeCtx` (`mod.rs`) holds per function:
 |---|---|
 | poison set, buffer counts, local type-ranges | the inputs of the scans above |
 | widening thresholds | the ladder of [widening](#fixpoint-with-threshold-widening) |
-| `param_ranges` | the parameter seeds only the interprocedural `nonneg_params` re-run supplies; empty on the intraprocedural pass, where a `Param` read is ⊤ |
+| `param_ranges` | the parameter seeds: a bounded parameter's declared window on every pass, and the interprocedural `nonneg_params` re-run's join of the call-site arguments; absent otherwise, where a `Param` read is ⊤ |
+| `rewritten_params` | the parameters the body writes or takes the address of: they read their seed alone and no guard narrows them |
+| `declared_windows` | the window of each local whose type declares one, met with on every read of it |
 | `callees` | the conditional return summaries a `Call` reads, with the method table resolving a call to the function a summary is keyed by; the premise is checked against the site's own argument intervals |
 | `nonneg` | the recording map drained into `HirProgram::nonneg_values` |
 | `ret_ranges` | every `return` value's interval, **unfiltered**: what the summary producer narrows a premise candidate against |
@@ -322,11 +338,11 @@ expression. `exec_stmt` handles the whole `HirStmtKind` surface structurally:
 | Statement | Interpretation |
 |---|---|
 | straight-line code | threads the env through |
-| `if` | both arms from a cloned entry env, narrowed by the condition on the taken arm and by its negation on the other when the condition stores nothing (`narrow.rs`); the two exits `join_env` at the merge |
+| `if` | both arms from a cloned entry env, narrowed by the condition on the taken arm and by its negation on the other when the condition stores nothing (`narrow.rs`); the exits of the arms that fall through `join_env` at the merge, and an arm that leaves the statement (`return`, `throw`, `break`, `continue`: `HirBlock::leaves_join`) is dropped from it (`merge_branches`), so `if (x < 0 \|\| x >= 28) { return 0; }` leaves `x` inside `[0, 27]` for what follows |
 | `while` / `do-while` / `for` / `for-of` | a fixpoint (`run_loop`), then the body stamped once under the converged loop-head invariant |
 | `break` / `continue` | the env joined into the innermost loop body's jump frame (see [jumps](#where-a-jump-lands)) |
 | `try/catch` | each handler starts from the pre-try env **minus every local the try block writes** (a throw can leave the block at any point), then joins; a `finally` is stamped under the fall-through state joined with the pre-try env minus everything the try block *and* the handlers write — the state covering an uncaught throw, a `return` and a loop jump |
-| `match` / ternary / null-coalesce | the env cloned per branch, then joined |
+| `match` / ternary / null-coalesce | the env cloned per branch, then joined; a ternary's two arms are narrowed by the condition and its negation, as an `if`'s are |
 | compiler-inserted releases (`Free`, `DropArray`, `ReclaimSlot`, …) | no tracked write: the env passes through; the arm is exhaustive, so a new `HirStmtKind` breaks the build (CONV-003) |
 
 The narrowed `if` is what carries `m = v - (v / 17) * 17; if (m < 0) { m += 17; }` to `[0, 16]`:
@@ -376,10 +392,12 @@ through every embedded write.** Axle assignments, `++` and compound ops are expr
 |---|---|
 | `IntLiteral(n)` | `[n, n]` |
 | `Local(id)` | `env_get` (⊤ if poisoned or absent) |
+| `Field` of a bounded slot | the window the field declares (`RangeCtx::field_read`), when the read's own type holds it; ⊤ for a field with no window and for the null-safe `?.` form |
+| `r.start` / `r.end` of a range local | the interval of the `lo` / `hi` the local was initialised from (`held_range`), when the body neither reassigns nor takes the address of `r` and both ends are plain reads; the environment carries them under a synthetic key per end. The `r.inclusive` flag is no bound |
 | `+ − × << unary‑` | the interval transfer, then **`fit_or_top`**: the math interval is a value bound only when it wholly fits the result type (no wrap possible), otherwise ⊤ |
 | `x % C` (literal `C`) | `rem_const` |
 | `x & maskLit` | `and_mask` |
-| `Cast` | `int_cast` of `axle_hir_facts::int::transfers`, shared with `eval_pure` (rule below); `eval` also stamps the `narrowing_fit` witness on `IntTruncation` |
+| `Cast` | `int_cast` of `axle_hir_facts::int::transfers`, shared with `eval_pure` (rule below); `eval` also stamps the `narrowing_fit` witness on `IntTruncation`, the verdict being the kernel's `value_verdict` over the target's window (`carry::narrowing_fit`); `T.from` / `T.clamp` carry the same witness, stamped at lowering from the same verdict (`CastKind::is_range_tested` names the kinds a fit can drop the test of) |
 | `Index` | descends into receiver and index, then (in `RangeMode::Stamp`) `maybe_elide`: if the access's `HirLenSource` is `Const(N)` and the index interval `fits_index(N)`, it writes `Elided`. The read's value is ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables), whose join over its writers is kept when it fits the type the read is typed at |
 | `Call` | descends into the arguments, then reads the callee's [conditional return summary](#conditional-return-summaries). A call stamped as a signed `min` / `max` (`CallEffect::int_extremum`, written where the primitive method is resolved) returns one of its arguments: its value is `Interval::min_with` / `max_with` over theirs and no summary is read, so `x.min(7)` on an unbounded `x` is `(-∞, 7]` |
 | containers (`*Alloc`, `StructInit`, …) | descend to reach nested index sites; ⊤ as their own value |

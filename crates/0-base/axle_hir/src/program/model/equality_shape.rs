@@ -37,7 +37,8 @@ impl HirProgram {
             | HirType::Error => true,
             HirType::Borrow(inner) | HirType::Nullable(inner) => self.has_identity(inner),
             HirType::User(id) => !self.is_value_type(*id),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

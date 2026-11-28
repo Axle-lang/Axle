@@ -21,7 +21,8 @@ impl HirType {
             | HirType::Borrow(inner)
             | HirType::Nullable(inner) => inner.peel_class_id(),
             HirType::ArenaRef(inner, _) => inner.peel_class_id(),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -61,6 +62,7 @@ impl HirType {
             | HirType::Borrow(_)
             | HirType::Nullable(_)
             | HirType::ArenaRef(_, _)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -113,6 +115,7 @@ impl HirType {
             | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(_, _)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -167,6 +170,7 @@ impl HirType {
             // nothing about the contract being asked for.
             HirType::TraitObject { .. } => None,
             HirType::User(_)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -210,7 +214,8 @@ impl HirType {
             | HirType::Nullable(inner) => inner.peel_class_id_through_array(),
             HirType::ArenaRef(inner, _) => inner.peel_class_id_through_array(),
             HirType::Array { elem, .. } => elem.peel_class_id_through_array(),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -255,7 +260,8 @@ impl HirType {
             HirType::ArenaRef(inner, arena) => {
                 HirType::ArenaRef(Box::new(inner.with_class_id(id)), *arena)
             }
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -300,7 +306,8 @@ impl HirType {
             // Every other variant is the addressable root: an
             // exhaustive list — wildcard would silently absorb
             // future variants and break the strict workspace lint.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -327,122 +334,6 @@ impl HirType {
             | HirType::Ptr(_)
             | HirType::TypeParam(_) => self,
         }
-    }
-
-    /// Strip exactly one pointer wrapper (`HeapOwned` / `HeapShared`
-    /// / `Borrow` / `ArenaRef`). Returns `None` for non-pointer
-    /// types — including `Nullable`, which is a value-level option
-    /// rather than a memory wrapper.
-    pub fn peel_pointer(&self) -> Option<&HirType> {
-        match self {
-            HirType::HeapOwned(inner)
-            | HirType::HeapShared(inner)
-            | HirType::HeapWeak(inner)
-            | HirType::Borrow(inner)
-            | HirType::ArenaRef(inner, _) => Some(inner),
-            // Typed raw pointer (`ptr<T>`) — deref/store both project
-            // through the element type. Opaque `ptr` (`Ptr(None)`) has
-            // no pointee, callers handle it with the standard
-            // "needs a cast" diagnostic.
-            HirType::Ptr(Some(inner)) => Some(inner),
-            HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::String
-            | HirType::Array { .. }
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Future(_)
-            | HirType::Nullable(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::User(_)
-            | HirType::TraitObject { .. }
-            | HirType::Error
-            | HirType::Ptr(None)
-            | HirType::TypeParam(_) => None,
-        }
-    }
-
-    /// Peel through pointer / `Nullable` wrappers and return the
-    /// innermost `Array { elem, size }` variant itself (not the
-    /// element type — call [`HirType::peel_indexable`] for that, or
-    /// pattern-match the returned `&HirType::Array { .. }` to read
-    /// `size`). Buffer pointer wrappers (`HeapOwned<Array<T>>`,
-    /// `Borrow<Array<T>>`, …) are transparent.
-    pub fn peel_array(&self) -> Option<&HirType> {
-        match self {
-            HirType::Array { .. } => Some(self),
-            HirType::HeapOwned(inner)
-            | HirType::HeapShared(inner)
-            | HirType::HeapWeak(inner)
-            | HirType::Borrow(inner)
-            | HirType::Nullable(inner) => inner.peel_array(),
-            HirType::ArenaRef(inner, _) => inner.peel_array(),
-            HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::String
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Future(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::User(_)
-            | HirType::TraitObject { .. }
-            | HirType::Error
-            | HirType::Ptr(_)
-            | HirType::TypeParam(_) => None,
-        }
-    }
-
-    /// Element type of a `Range(elem)` value, else `None`. A range
-    /// type is never behind a pointer wrapper (sema stamps `expr.ty`
-    /// as a bare `Range(elem)` on a `RangeBinary`), so this is a
-    /// direct read rather than a peeler. Lets codegen write
-    /// `expr.ty.range_elem().ok_or(...)` instead of an inline
-    /// `match &expr.ty` in the expression dispatcher.
-    pub fn range_elem(&self) -> Option<&HirType> {
-        if let HirType::Range(elem) = self {
-            Some(elem)
-        } else {
-            None
-        }
-    }
-
-    /// The type a `for … of` variable over a value of this type binds at.
-    ///
-    /// A `Range<T>` yields its bound type; everything else answers through
-    /// [`Self::peel_indexable`], the projection that types `arr[i]`, so
-    /// `for (v of arr)` binds `v` to exactly what `arr[i]` reads. A value with
-    /// no element answers `Error`: the loop's own check refuses it, and an
-    /// element typed `void` would first raise an unrelated diagnostic at every
-    /// use of the variable in the body.
-    pub fn iteration_element(&self) -> HirType {
-        if let Some(elem) = self.range_elem() {
-            return elem.clone();
-        }
-        self.peel_indexable().cloned().unwrap_or(HirType::Error)
     }
 }
 

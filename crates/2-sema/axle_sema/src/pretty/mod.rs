@@ -124,6 +124,9 @@ fn pretty_with(
             format!("({})", parts.join(", "))
         }
         HirType::Range(inner) => format!("Range<{}>", rec(inner)),
+        HirType::Bounded { base, window } => {
+            format!("{}<{}>", rec(base), window.written(base.int_kind()))
+        }
         HirType::Future(inner) => format!("Future<{}>", rec(inner)),
         HirType::Function(sig) => {
             let params: Vec<String> = sig.params.iter().map(&rec).collect();

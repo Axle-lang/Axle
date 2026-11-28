@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0820
+// `level += step` is the store `level = level + step`, and `step` is unknown: the
+// sum is not shown to stay inside `0..10`, so the store is refused.
+fn climb(step : i32) : i32 {
+    var level : i32<0..10> = 8;
+    level += step;
+    return level;
+}
+
+fn main() : i32 {
+    return climb(1);
+}

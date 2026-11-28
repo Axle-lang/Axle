@@ -17,6 +17,7 @@ mod operators;
 #[cfg(test)]
 mod tests;
 mod type_ops;
+mod window_check;
 
 pub use access::*;
 pub use alloc::*;

@@ -23,6 +23,7 @@ impl HirType {
             | HirType::Nullable(inner) => inner.peel_user_id(),
             HirType::ArenaRef(inner, _) => inner.peel_user_id(),
             HirType::TraitObject { .. }
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -62,6 +63,7 @@ impl HirType {
             | HirType::Borrow(_)
             | HirType::Nullable(_)
             | HirType::ArenaRef(_, _)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -99,7 +101,8 @@ impl HirType {
             | HirType::HeapShared(inner)
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => matches!(**inner, HirType::User(_)),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

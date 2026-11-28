@@ -30,7 +30,9 @@ use axle_sema_kernel::pass::{
 use crate::hir_builder::EntryPoint;
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
-use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
+use crate::{
+    hir_analyses as analyses, hir_checks as checks, hir_passes as transforms, SemanticError,
+};
 
 /// Run-time flags that gate conditional steps.
 pub(super) struct CheckFlags {
@@ -105,6 +107,19 @@ fn gate_main_present(flags: &CheckFlags) -> bool {
 fn blocking_checks(
 ) -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>, KernelError> {
     let rows: Vec<CheckEntry> = vec![
+        // The window proof: withdraws each store check of a bounded slot the
+        // interval interpreter shows to hold. `Lower`, not optional: it reads no
+        // optional pass's output, so a program is accepted or refused alike at
+        // every optimisation level and in the editor. First, ahead of every
+        // transform that could copy or move a checked store.
+        transform("window_proof", &[], analyses::range::prove_windows),
+        // What the proof left is a store no guard justifies — E0820. A verifier
+        // after a `Lower` row, as the tier rules ask.
+        check(
+            "window_contract",
+            &["window_proof"],
+            checks::window_contract::check,
+        ),
         // Mutating transform: state which `match` payload binders take the
         // scrutinee's union field. Before `ownership`, whose refusal admits
         // exactly the binders this stamp covers.
@@ -280,6 +295,8 @@ fn blocking_checks(
         // A binding reads its bound symbol (`link_symbol`), stamped at
         // lowering; the catalogue row it is held to is static.
         check("catalogued_import", &[], checks::catalogued_import::check),
+        // A foreign caller is not held to a window, so none may cross the C ABI.
+        check("bounded_foreign", &[], checks::bounded_foreign::check),
         check(
             "unsupported_features",
             &[],
@@ -343,6 +360,8 @@ mod tests {
     /// The declared blocking order — pinned so a reorder or a dropped
     /// step reddens here rather than as a downstream miscompile.
     const EXPECTED_ORDER: &[&str] = &[
+        "window_proof",
+        "window_contract",
         "payload_binder_move",
         "ownership",
         "own_arg_temps",
@@ -375,6 +394,7 @@ mod tests {
         "shared_value_type",
         "extern_layout",
         "catalogued_import",
+        "bounded_foreign",
         "unsupported_features",
         "aggregate_equality",
         "carried_element_ops",

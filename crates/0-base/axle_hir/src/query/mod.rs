@@ -28,6 +28,7 @@ pub mod return_sites;
 pub mod span_index;
 pub mod trip_count;
 pub mod type_relations;
+pub mod window_checks;
 
 pub use call_result::CallResult;
 pub use field_slot_writes::FieldSlotWrites;

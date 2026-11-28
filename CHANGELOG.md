@@ -15,6 +15,21 @@ under **Breaking**.
 
 ### Added
 
+- **Bounded integer types.** `i32<0..28>` is an `i32` slot that holds `0` through `27`, and
+  `i32<0..=27>` spells the same window inclusively; every integer type from `i8` to `u64` takes
+  one, with literals, negative literals or integer constants as bounds. A window belongs to a
+  parameter, a local, a field or a return value, and it is a contract the compiler proves at
+  compile time, never a check it runs: a function taking `v : i32<0..28>` is guaranteed to
+  receive `0` through `27`. Every store into one — a `let`, an assignment, an argument, a field,
+  a return — is accepted only when the compiler can show the value inside the window, by an `if`
+  guard (`if (x >= 0 && x < 28)`, or an early `return` on the opposite test), `x % 28` on a
+  non-negative `x`, `x.min(27).max(0)` or a value read from another bounded slot (a local, a
+  parameter or a field). A constant outside the window is `E0808` and any other store it cannot prove is `E0820`, in `axle check`
+  and live in the editor, at every optimisation level. `x as i32<0..28>` is `E0821`, and a bounded
+  integer on an `extern` declaration or an `extern "C"` function is `E0822`. An empty window is
+  `E0805`, a bound outside the base type or not an integer constant `E0806`, a window on a
+  non-integer `E0807`, and a window where no store checks it (an array element, a type
+  argument) or `++` / `--` on a bounded slot `E0809`.
 - **A conversion that loses nothing is implicit, wherever a value flows.** `u8` into `i16`,
   `u32` into `i64`, `i32` into `f64` and `f32` into `f64` need no spelling in a `let`, an
   argument, a `return`, a ternary branch or a `match` arm: every source value is a target value.

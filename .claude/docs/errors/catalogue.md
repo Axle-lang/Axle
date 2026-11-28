@@ -159,7 +159,7 @@ and keeps no variant.
 | `E0746` | retired — was: a class field declaring a default. A class field's `= expr` runs as the constructor's prologue, so the form it refused is the form it describes | retired | `error/code.rs` header |
 | `E0747` | `Name { … , ..base }` where `base` is not a `Name` — the spread reads each unsupplied field out of the base *by index* | live | `error/msg/oop.rs` |
 | `E0748` | A function value cannot become a C function pointer. Four messages, because the fix differs: it **captures**, it **can throw**, it is **`async`**, or it is not a **named** function this program declares (a binding or field that merely holds one) | live | `error/msg/layout.rs` |
-| `E0749` | A field of an `extern "C"` record has a type the other side has no declaration for — a `string` (`{ ptr, len }`), a class reference, a `Shared<T>` handle, a trait object | live | `error/msg/layout.rs` |
+| `E0749` | A field of an `extern "C"` record has a type the other side has no declaration for — a `string` (`{ ptr, len }`), a class reference, a `Shared<T>` handle, a trait object, a bounded integer (`i32<0..28>`) | live | `error/msg/layout.rs` |
 | `E0750` | An `extern "C" class` that something inherits from — a class with a subclass earns the leading `__type_id` word, which shifts every field after it | live | `error/msg/layout.rs` |
 | `E0751` | `@layout(packed)` on a record carrying no `extern "<abi>"` marker — padding is only observable to something outside the program, and without the marker nothing outside is promised anything | live | `error/msg/layout.rs` |
 | `E0752` | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised — an ordinary type is packed by a heuristic free to improve, so its size and offsets are a decision, not a contract | live | `error/msg/layout.rs` |
@@ -214,6 +214,21 @@ and keeps no variant.
 | `E0804` | A call reaching a stdlib generic body that compares, hashes or orders a value with no word (a struct, a tuple, a `T[N]`): refused at the call, never left to codegen | live | `error/msg/oop.rs` |
 | `E0803` | A trait redeclaring a method of a trait it extends with another signature: a redeclaration restates the inherited contract | live | `error/msg/oop.rs` |
 | `E0802` | One plain member answering two implemented traits that both declare the method: each trait gets its own `fn Trait::m` | live | `error/msg/oop.rs` |
+| `E0805` | A bounded integer type whose window holds no value (`i32<5..5>`, `i32<9..3>`) | live | `error/msg/bounded.rs` |
+| `E0806` | A bound of a bounded integer type that cannot serve: outside the values of its base type (`u8<0..300>`), or not an integer constant | live | `error/msg/bounded.rs` |
+| `E0807` | A window written on a type that is not an integer (`f64<0..1>`) | live | `error/msg/bounded.rs` |
+| `E0808` | A constant stored into a bounded slot that lies outside its window (`let x : i32<0..28> = 28;`) | live | `error/msg/bounded.rs` |
+| `E0809` | A bounded integer written where no store checks it (a type argument, an element, a pointee, a function type's parameter, a nullable's payload), or a `++` / `--` / path-less compound assignment into a bounded slot | live | `error/msg/bounded.rs` |
+| `E0810` | An integer intent method (`wrappingAdd`, `saturatingMul`, `checkedSub`, …) given an operand that is not the receiver's own integer type: an intent states what an overflow means for one width, so it never widens an operand | live | `error/msg/integer_intent.rs` |
+| `E0811` | An integer intent method called with the wrong number of arguments (`wrappingNeg` takes none, the others one) | live | `error/msg/integer_intent.rs` |
+| `E0815` | `T.from`, `T.clamp` or `T.exact` given an argument that is not a number (a `string`, a `bool`, a `char`, a nullable) | live | `error/msg/conversion.rs` |
+| `E0816` | A member a primitive type does not have (`i32.WIDTH`, `f64.MAX`), or a primitive type written as a value | live | `error/msg/conversion.rs` |
+| `E0817` | `T.from`, `T.clamp` or `T.exact` called with other than one argument | live | `error/msg/conversion.rs` |
+| `E0818` | A conversion written on a type that is not an integer (`f64.clamp(n)`), or `from` on anything but an integer or `char` | live | `error/msg/conversion.rs` |
+| `E0819` | `T.exact` given a float: a fraction is no integer, so the question is `T.from`'s | live | `error/msg/conversion.rs` |
+| `E0820` | A value stored into a bounded integer slot that no guard proves inside its window: the contract is proven at compile time, never checked at run time | live | `error/msg/bounded.rs` |
+| `E0821` | `as` written into a bounded integer type, which would skip the proof every store owes the window | live | `error/msg/bounded.rs` |
+| `E0822` | A bounded integer on an `extern` declaration or an `extern "C"` function: a foreign caller is not held to the window | live | `error/msg/bounded.rs` |
 
 ## Numbers that are not slots
 
@@ -239,6 +254,7 @@ protocol holds them.
 | `E0704` | no variant, no factory: the number is not a slot | not a slot | `codes/unimplemented.md` |
 | `E0706` | no variant, no factory: the number is not a slot | not a slot | `codes/closures-and-arrays.md` |
 | `E0703` | reserved beside `E0702`, not yet assigned | reserved | `error/code.rs` header |
+| `E0812`–`E0814` | skipped between the integer-intent codes (`E0810`, `E0811`) and the primitive-member family (`E0815`…), so those numbers do not shift | reserved | `error/code.rs` |
 | `E0768` | reserved beside `E0767`, so the codes after it do not shift | reserved | `error/code.rs` header |
 
 The distinction matters when allocating: a number in this list is free, and a

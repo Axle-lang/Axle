@@ -134,7 +134,7 @@ HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_pa
 - **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
 - **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
 - **Analyses-phase rewrite:** `numeric/mersenne_modulo/` is the body of the `mersenne_modulo` row of the analyses table (it reads `range`'s intervals, which no transform row can).
-- **Check-interleaved:** `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
+- **Check-interleaved:** `window_proof` (the proof of a bounded slot's stores, run by `hir_analyses/bounds/range`; its verifier is `hir_checks::window_contract`), `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
 - **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded past every id the function has ever minted, not one past the current maximum, since `locals` carries holes; used by `licm`, `self_tail_call`, `drop_insertion`, `upsert_idiom` and async lowering).
 
 #### `hir_analyses/`

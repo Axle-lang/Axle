@@ -34,7 +34,7 @@ use axle_hir::{ArraySize, HirExpr, HirType};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce::struct_value;
+use crate::hir_builder::expr::coerce::{struct_value, window_store};
 use crate::hir_builder::expr::collections::{ArrayRepeatSlot, LiteralStorage};
 use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
 use crate::hir_builder::expr::mem::value_gestures;
@@ -110,9 +110,12 @@ fn lower_in_slot_shape(
     declared_ty: Option<&HirType>,
     kind: SlotKind,
 ) -> HirExpr {
-    let Some(declared) = declared_ty else {
+    let Some(slot) = declared_ty else {
         return convert_expression(ctx, e);
     };
+    // A bounded slot is shaped like its base integer; the window is what
+    // `window_store` holds the stored value to, last.
+    let declared = slot.peel_bounds();
     // The shape a value adopts is its payload's: a literal written into an
     // `i64 | null` slot is an `i64`, which the wrap below then lifts. Typed
     // against the whole nullable it would keep its default width and be
@@ -129,7 +132,7 @@ fn lower_in_slot_shape(
     struct_value::read_through_address(ctx, &mut lowered, declared);
     widen_for_numeric_slot(ctx, &mut lowered, declared);
     wrap_for_nullable_slot(ctx, &mut lowered, declared);
-    lowered
+    window_store::check_into_window(ctx, lowered, slot)
 }
 
 /// `true` when a `T[N]` value is read into a place that holds a `T[]`.
@@ -169,7 +172,7 @@ fn inline_array_meets_buffer_slot(value: &HirType, declared: &HirType) -> bool {
 /// `VariableInit` is the context every storing caller checks under; a `return`
 /// accepts more, and what it accepts beyond this is settled after its own
 /// check (`hir_passes::numeric::return_widening`).
-fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &HirType) {
+pub(super) fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &HirType) {
     if value.ty == *declared || !(value.ty.is_numeric() && declared.is_numeric()) {
         return;
     }

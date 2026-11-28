@@ -80,6 +80,7 @@ pub(super) fn classify(
             }
         }
         HirType::String
+        | HirType::Bounded { .. }
         | HirType::I8
         | HirType::I16
         | HirType::I32

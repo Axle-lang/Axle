@@ -1,7 +1,8 @@
 // EXPECTED_EXIT: 33
 // Control of `coalesce_bounded_accessor_nonneg_index`: the index `i - 3` is
 // negative for the first three iterations, so the accessor's `index < 0` half
-// must stay and send those reads to the default.
+// must stay and send those reads to the default. The plain subtraction wraps, so
+// the read opens into the guard though the subtraction is not proven to fit.
 //
 // Three negative indices fall to the default, then elements 0 and 1 are read:
 // 1 + 1 + 1 + 10 + 20.

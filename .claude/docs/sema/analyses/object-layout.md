@@ -325,7 +325,8 @@ need the finished type table):
 - **E0749** — a field with no C representation. A `string` is the runtime's
   `{ ptr, len }` pair, a class field is a pointer into a refcounted
   allocation: an offset to either is honest about *where* and wrong about
-  *what*.
+  *what*. A bounded integer (`i32<0..28>`) is refused too: the other side can
+  write any value of the base, and the analyses would trust the window.
 - **E0750** — an `extern "C" class` something inherits from. A class with a
   subclass earns the leading `__type_id` word, which shifts every field after
   it — and the declaration that breaks the promise is the subclass's, written

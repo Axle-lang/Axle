@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0807
+// Only an integer type takes a window.
+fn main() : i32 {
+    let x : f64<0..1> = 0.5;
+    return 0;
+}

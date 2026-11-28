@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0820
+// A function taking `c : i32<0..28>` is promised `0` through `27`, so the call
+// must show it: `n` is unknown here and the argument is refused at the call.
+fn take(c : i32<0..28>) : i32 {
+    return c;
+}
+
+fn pass_on(n : i32) : i32 {
+    return take(n);
+}
+
+fn main() : i32 {
+    return pass_on(9);
+}

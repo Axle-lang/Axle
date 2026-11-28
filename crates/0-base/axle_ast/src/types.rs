@@ -2,6 +2,26 @@ use std::fmt;
 
 use crate::declaration::ExternAbi;
 
+/// One end of the window a bounded integer type declares in `i32<LO..HI>`:
+/// an integer literal (sign folded in) or the name of an integer constant that
+/// sema evaluates.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeBound {
+    /// A literal, negative ones included.
+    Literal(i128),
+    /// A named integer constant, resolved by sema.
+    Constant(String),
+}
+
+impl fmt::Display for TypeBound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TypeBound::Literal(value) => write!(f, "{value}"),
+            TypeBound::Constant(name) => write!(f, "{name}"),
+        }
+    }
+}
+
 /// Representation of an Axle type in the AST.
 /// At this stage, types are NOT yet resolved (no type-checking).
 #[derive(Debug, Clone, PartialEq)]
@@ -88,6 +108,19 @@ pub enum AxleType {
     Simd {
         lane: Box<AxleType>,
         lanes: u32,
+    },
+
+    /// Bounded integer: `i32<0..28>` (half-open) or `i32<0..=28>`
+    /// (inclusive). `base` is a primitive written by the parser; whether it is
+    /// an integer and whether the bounds fit it is sema's refusal, so the tree
+    /// keeps what was written.
+    Bounded {
+        base: Box<AxleType>,
+        // Boxed: an `i128` bound aligns to 16 bytes and would widen every
+        // `AxleType` (and every declaration holding one) for a rare variant.
+        lo: Box<TypeBound>,
+        hi: Box<TypeBound>,
+        inclusive: bool,
     },
 
     /// Unknown type (to be inferred) — used when var without explicit type
@@ -259,6 +292,15 @@ impl fmt::Display for AxleType {
                 }
                 write!(f, "): {}", return_type)?;
                 Ok(())
+            }
+            AxleType::Bounded {
+                base,
+                lo,
+                hi,
+                inclusive,
+            } => {
+                let dots = if *inclusive { "..=" } else { ".." };
+                write!(f, "{base}<{lo}{dots}{hi}>")
             }
             AxleType::Inferred => write!(f, "inferred"),
             AxleType::Simd { lane, lanes } => write!(f, "{}x{}", lane, lanes),
@@ -572,6 +614,24 @@ mod tests {
             abi: None,
         };
         assert_eq!(ty.to_string(), "fn(...): void");
+    }
+
+    #[test]
+    fn test_display_bounded_renders_the_written_window() {
+        let half_open = AxleType::Bounded {
+            base: Box::new(AxleType::I32),
+            lo: Box::new(TypeBound::Literal(0)),
+            hi: Box::new(TypeBound::Literal(28)),
+            inclusive: false,
+        };
+        assert_eq!(half_open.to_string(), "i32<0..28>");
+        let inclusive = AxleType::Bounded {
+            base: Box::new(AxleType::U8),
+            lo: Box::new(TypeBound::Constant("LOW".to_string())),
+            hi: Box::new(TypeBound::Literal(-3)),
+            inclusive: true,
+        };
+        assert_eq!(inclusive.to_string(), "u8<LOW..=-3>");
     }
 
     #[test]

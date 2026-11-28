@@ -198,8 +198,11 @@ fn is_c_representable(program: &HirProgram, ty: &HirType, depth: u8) -> bool {
                     Some(HirTypeDef::Struct { .. }) | Some(HirTypeDef::Class { .. })
                 )
         }
-        // Refused by name, so a new type is a decision here.
-        HirType::Function(_)
+        // Refused by name, so a new type is a decision here. A window is a
+        // promise only an Axle store keeps: the other side can write any value
+        // of the base into the field, and the analyses would trust it.
+        HirType::Bounded { .. }
+        | HirType::Function(_)
         | HirType::String
         | HirType::Unit
         | HirType::HeapOwned(_)

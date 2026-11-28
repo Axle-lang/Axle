@@ -60,6 +60,9 @@ pub(super) fn abi64_encoding_of(
         HirType::U32 => Some(Abi64Encoding::UnsignedInt { bits: 32 }),
         HirType::U64 => Some(Abi64Encoding::UnsignedInt { bits: 64 }),
 
+        // A window narrows values, not how the integer rides the slot.
+        HirType::Bounded { base, .. } => abi64_encoding_of(cg, base),
+
         // The bit pattern, not a numeric conversion: `f32` is extended to
         // `f64` first, and every finite `f32` round-trips exactly through it.
         HirType::F32 => Some(Abi64Encoding::FloatBits { bits: 32 }),

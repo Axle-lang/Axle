@@ -28,7 +28,9 @@ use crate::interval::Interval;
 /// The values a slot may hold: `[lo, hi]`, both inclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Window {
+    /// Smallest value the window holds.
     pub lo: i128,
+    /// Largest value the window holds.
     pub hi: i128,
 }
 
@@ -39,6 +41,23 @@ impl Window {
             lo: kind.min(),
             hi: kind.max(),
         }
+    }
+
+    /// The window a type declares narrower than its integer kind, `[lo, hi]`
+    /// both inclusive. `None` for an empty declaration (`lo > hi`): a window
+    /// holding no value would read every obligation as unprovable and every
+    /// premise drawn from it as a contradiction.
+    #[must_use]
+    pub const fn declared(lo: i128, hi: i128) -> Option<Self> {
+        match lo <= hi {
+            true => Some(Window { lo, hi }),
+            false => None,
+        }
+    }
+
+    /// The window as the interval of the values it holds.
+    pub fn interval(self) -> Interval {
+        Interval::range(self.lo, self.hi)
     }
 
     /// Whether every value of `interval` lies inside the window. ⊥ does not.
@@ -66,9 +85,13 @@ pub enum ArithKind {
 /// Does `lhs <op> rhs` stay inside `window`?
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ArithObligation {
+    /// The operation whose result is asked about.
     pub op: ArithKind,
+    /// What the analyses proved about the left operand.
     pub lhs: Interval,
+    /// What the analyses proved about the right operand; ignored for `Neg`.
     pub rhs: Interval,
+    /// The window the result must stay inside.
     pub window: Window,
 }
 
@@ -76,7 +99,9 @@ pub struct ArithObligation {
 /// a slot whose type declares a narrower window?
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ValueObligation {
+    /// What the analyses proved about the value.
     pub value: Interval,
+    /// The window the value must stay inside.
     pub window: Window,
 }
 
@@ -186,6 +211,28 @@ mod tests {
             window: U8,
         });
         assert_eq!(v, FitVerdict::Unproven);
+    }
+
+    #[test]
+    fn test_value_verdict_declared_window_is_narrower_than_the_kind() {
+        let window = Window::declared(0, 27).expect("0..=27 is a non-empty window");
+        let fits = |value| value_verdict(&ValueObligation { value, window });
+        assert_eq!(fits(Interval::range(0, 27)), FitVerdict::Proven);
+        assert_eq!(fits(Interval::range(0, 28)), FitVerdict::Unproven);
+        assert_eq!(fits(Interval::range(-1, 5)), FitVerdict::Unproven);
+        assert_eq!(window.interval(), Interval::range(0, 27));
+    }
+
+    #[test]
+    fn test_window_declared_accepts_an_ordered_pair_including_a_single_value() {
+        assert_eq!(Window::declared(0, 27), Some(Window { lo: 0, hi: 27 }));
+        assert_eq!(Window::declared(5, 5), Some(Window { lo: 5, hi: 5 }));
+    }
+
+    #[test]
+    fn test_window_declared_refuses_a_reversed_pair() {
+        assert_eq!(Window::declared(28, 0), None);
+        assert_eq!(Window::declared(1, 0), None);
     }
 
     #[test]

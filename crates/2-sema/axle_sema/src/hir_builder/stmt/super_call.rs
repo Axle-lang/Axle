@@ -105,7 +105,10 @@ fn super_arg_check(
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
-        calls::wrap_implicit_widening(ctx.node_ids(), arg, pty);
+        // A bounded parameter is laid out as its base integer; the window is what
+        // `hold_to_window` holds the argument to, last.
+        calls::wrap_implicit_widening(ctx.node_ids(), arg, pty.peel_bounds());
+        calls::signature::hold_to_window(ctx, arg, pty);
     }
     // The base constructor's parameters claim their rights as any callee's do,
     // so `super(mut reg)` and `super(own c)` are held to them like a call.
@@ -187,6 +190,35 @@ mod tests {
     use axle_common::NodeId;
 
     use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const BASE_WITH_WINDOW: &str = "class Base {\n\
+        pub v : i32<0..28>;\n\
+        constructor(w : i32<0..28>) { self.v = w; }\n\
+        }\n";
+
+    #[test]
+    fn test_super_call_unknown_argument_into_a_bounded_parameter_is_refused() {
+        let source = format!(
+            "{BASE_WITH_WINDOW}class Child extends Base {{\n\
+             constructor(x : i32) {{ super(x); }}\n\
+             }}\n\
+             fn main() : i32 {{ let c = new Child(9); return c.v; }}\n"
+        );
+        assert_eq!(refusals(&source), vec![ErrorCode::E0820]);
+    }
+
+    #[test]
+    fn test_super_call_guarded_argument_into_a_bounded_parameter_is_accepted() {
+        let source = format!(
+            "{BASE_WITH_WINDOW}class Child extends Base {{\n\
+             constructor(x : i32) {{ super(x.min(27).max(0)); }}\n\
+             }}\n\
+             fn main() : i32 {{ let c = new Child(9); return c.v; }}\n"
+        );
+        assert!(accepts(&source));
+    }
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -85,6 +85,7 @@ pub(in crate::hir_analyses) fn collect_nested_class_ids(ty: &HirType, out: &mut 
         | HirType::Range(_)
         | HirType::Ptr(_)
         | HirType::Vec { .. }
+        | HirType::Bounded { .. }
         | HirType::I8
         | HirType::I16
         | HirType::I32
@@ -147,6 +148,7 @@ pub(in crate::hir_analyses) fn collect_shared_weak_class_ids(ty: &HirType, out: 
         | HirType::Range(_)
         | HirType::Ptr(_)
         | HirType::Vec { .. }
+        | HirType::Bounded { .. }
         | HirType::I8
         | HirType::I16
         | HirType::I32

@@ -78,6 +78,7 @@ impl HirType {
             | HirType::Char
             | HirType::Unit
             | HirType::Error
+            | HirType::Bounded { .. }
             | HirType::String
             | HirType::TypeParam(_) => {}
         }
