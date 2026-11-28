@@ -15,9 +15,10 @@
 //!   hands its result over (`CalleeReturns::hands_over`), or the storage an
 //!   `own` parameter transferred, bound before the plan
 //!   (`bindings::own_param_binding`): the storage the flagged release will free;
-//! * some departure sits in a different block than the declaration, so the move
-//!   is conditional. A move on every path of the declaring block needs no flag:
-//!   `bindings::hand_release` answers it;
+//! * some departure sits in a different block than the declaration, or follows
+//!   a `return`, `throw`, `break` or `continue` written earlier (`early_exits`),
+//!   so the move is conditional. A move on every path of the declaring block
+//!   needs no flag: `bindings::hand_release` answers it;
 //! * every store into the name is a statement of its own or a block's tail,
 //!   where the walk can order the release of the displaced value around it, and
 //!   no store copies the value of another name into it or out of it;
@@ -51,6 +52,7 @@
 //! satisfy the conjunction; the walk decides at the declaration whether it can
 //! keep the promise.
 
+mod early_exits;
 mod joins;
 mod parted;
 mod scan;

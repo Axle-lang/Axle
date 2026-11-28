@@ -157,6 +157,7 @@ impl Walker<'_> {
             span,
             HirType::Bool,
             HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(read),
             }),

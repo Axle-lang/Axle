@@ -78,6 +78,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **An `own` value handed on after an early `return` is released on the path that returns.**
+  `fn f(own a : Node, n : i32) { if (n == 0) { return; } g(own a); }` leaked `a` when `n` was
+  0: the hand-off, written in the body's own block, read as happening on every path.
+
 - **A division by zero names the failure, not the instruction.** An `i32` division whose operands
   are proven non-negative said `unsigned division: divisor is zero`; every integer division now
   says `integer division: divisor is zero` (with `, or MIN / -1 overflows` where that case exists).
