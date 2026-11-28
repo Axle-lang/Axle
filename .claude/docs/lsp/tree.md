@@ -145,11 +145,11 @@ src/
     axle-lsp.rs                               22
   code_actions/                              160  (1 fichiers)
     unused.rs                                160
-  completion/                               1973  (9 fichiers)
+  completion/                               1974  (9 fichiers)
     context.rs                               211
     doc_tags.rs                               70
     import.rs                                242
-    members.rs                               336
+    members.rs                               337
     mod.rs                                   258
     scope.rs                                 431
     scoped.rs                                163
