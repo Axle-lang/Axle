@@ -15,6 +15,20 @@ under **Breaking**.
 
 ### Added
 
+- **A conversion that loses nothing is implicit, wherever a value flows.** `u8` into `i16`,
+  `u32` into `i64`, `i32` into `f64` and `f32` into `f64` need no spelling in a `let`, an
+  argument, a `return`, a ternary branch or a `match` arm: every source value is a target value.
+  An unsigned source is zero-extended, so `4000000000` stays positive in an `i64`. The two
+  branches of a ternary meet on the type both reach (`c ? 1 : x` with `x : i64` is an `i64`).
+- **Written conversions on the target type: `T.from(x)`, `T.clamp(x)`, `T.exact(x)`.**
+  `i8.from(200)` is `null` and `i8.from(100) ?? 0` is `100`: the type is always `T | null`,
+  and for a float it is also `null` for a `NaN`, an infinity and a fraction. `i8.clamp(200)` is
+  `127` and `i8.clamp(-500)` is `-128`. `i8.exact(n)` is `n`, or an abort naming the value and
+  the range. Refused with `E0815` (not a number), `E0817` (not one argument), `E0818` (target
+  not an integer) and `E0819` (`exact` of a float).
+- **`i32.MIN` and `i32.MAX`, for every integer type** (a member of another name is `E0816`), and
+  a character's code point: `c.code` reads it as a `u32`, `char.from(n)` builds one (`null` for a
+  negative number, one past `U+10FFFF` or a surrogate), and `'a' as i32` converts.
 - **`s += t` appends to a `string`.** It is `s = s + t`, so anything `+` renders can be appended
   (`s += 7`). The target is a variable or a field chain; an indexed target is refused, since it
   would be evaluated twice.
@@ -32,6 +46,16 @@ under **Breaking**.
   A call through the trait, `Shape::v(value)` or a bound runs that body; a bare `value.v()` takes
   the only such method, and is `E0785` when there are two. Naming a trait the type does not
   implement, or one without that method, is `E0801`.
+
+### Breaking
+
+- **A lossy numeric conversion is never implicit, at a call or a `return` as at a `let`.** A call
+  argument, a returned value, a ternary branch or a `match` arm that was silently narrowed or
+  rounded now needs a spelling: an `i64` into an `i32` parameter, `return big;` from an `i32`
+  function, an `i32` into an `f32` or an `i64` into an `f64` parameter, `f64` into `f32`. Write
+  `x as i32` (wraps, truncates or saturates, unchecked), `i32.clamp(x)` (nearest bound),
+  `i32.from(x)` (`null` when it does not fit) or `i32.exact(x)` (aborts when it does not fit).
+  The message is the existing type mismatch (`E0001`).
 
 ### Fixed
 

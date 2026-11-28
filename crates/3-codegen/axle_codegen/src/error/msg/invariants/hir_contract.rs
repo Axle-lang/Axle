@@ -74,6 +74,23 @@ pub const CHECKED_NARROWING_CHECKS_NOTHING: &str =
     "CheckedIntNarrowing cast whose target holds every value of its source — \
      sema must refuse a check that cannot fail";
 
+/// A `CheckedIntNarrowing` into a bounded integer type. A bounded type is a
+/// contract proven at compile time: the window proof withdraws every store check
+/// it shows to hold and `E0820` refuses the rest, so reaching codegen with one
+/// means that gate was bypassed. Only the explicit `T.exact(x)` is a checked
+/// narrowing here, and its target is a plain integer.
+pub const WINDOW_CHECK_REACHED_CODEGEN: &str =
+    "CheckedIntNarrowing into a bounded integer type — sema must prove the window \
+     or refuse the store";
+
+/// A `FallibleIntNarrowing`, `SaturatingIntNarrowing`, `FallibleFloatToInt` or
+/// `FallibleCodepoint` cast whose operand or target is not the numeric kind its
+/// name says. Sema builds them only from `T.from(x)` / `T.clamp(x)` after
+/// refusing every other pair with a typed diagnostic.
+pub const CONVERSION_CAST_NOT_NUMERIC: &str =
+    "checked numeric conversion between types of the wrong numeric kind — sema must \
+     build it from a numeric source and an integer target";
+
 /// An error expression survived sema.
 pub const HIR_ERROR_REACHED_CODEGEN: &str =
     "HirExprKind::Error reached codegen — sema should have stopped compilation";

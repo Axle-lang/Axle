@@ -356,6 +356,60 @@ fn guard(own xs : i64[], c : bool) : i64 {
     );
 }
 
+/// The callee the next three cases hand their `own` parameter to.
+const OWN_EATER: &str = "fn eat(own xs : i64[]) : void {}
+";
+
+/// An `own` parameter handed on by a statement of the body's own block, after
+/// an early `return`, is owed on the path that returned: the hand-off is
+/// conditional although no block separates it from the binding. Without the
+/// early exit counting as a reason, the scan sees one unconditional move, the
+/// parameter keeps its body-wide withholding, and the `return` releases nothing.
+#[test]
+fn test_own_parameter_handed_on_after_an_early_return_is_flagged() {
+    let program = analyze_code_uninlined(&format!(
+        "{OWN_EATER}fn guard(own xs : i64[], n : i64) : void {{
+    if (n == 0) {{ return; }}
+    eat(own xs);
+}}
+"
+    ));
+    let guard = user_fn(&program, "guard");
+    assert_eq!(flagged_names(guard), vec!["__owned_xs".to_string()]);
+    assert!(
+        !releases_in(&guard.body).is_empty(),
+        "the path that returned releases the parameter"
+    );
+}
+
+/// The same shape through a call to the function itself.
+#[test]
+fn test_own_parameter_handed_to_a_self_call_after_an_early_return_is_flagged() {
+    let program = analyze_code_uninlined(
+        "fn descend(own xs : i64[], n : i64) : void {
+    if (n == 0) { return; }
+    descend(own xs, n - 1);
+}
+",
+    );
+    let descend = user_fn(&program, "descend");
+    assert_eq!(flagged_names(descend), vec!["__owned_xs".to_string()]);
+}
+
+/// An exit written **after** the hand-off skips nothing: the move runs on every
+/// path, which the withholding already answers.
+#[test]
+fn test_own_parameter_handed_on_before_an_exit_is_not_flagged() {
+    let program = analyze_code_uninlined(&format!(
+        "{OWN_EATER}fn guard(own xs : i64[], n : i64) : void {{
+    eat(own xs);
+    if (n == 0) {{ return; }}
+}}
+"
+    ));
+    assert!(flagged_names(user_fn(&program, "guard")).is_empty());
+}
+
 /// A borrowed parameter belongs to the caller, so its callee releases nothing.
 #[test]
 fn test_borrowed_array_parameter_is_not_released_by_its_callee() {

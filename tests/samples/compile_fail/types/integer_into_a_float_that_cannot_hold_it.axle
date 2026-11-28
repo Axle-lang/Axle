@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// An `f32` holds 24 bits of integer exactly, so an `i32` can lose low bits on
+// the way in. Only a conversion that cannot round is implicit (`i32` into
+// `f64` is one); this one is written `n as f32`.
+fn main() : i32 {
+    let n : i32 = 16777217;
+    let f : f32 = n;
+    if (f > 0.0) { return 0; }
+    return 1;
+}

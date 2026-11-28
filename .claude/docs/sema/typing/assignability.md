@@ -23,7 +23,7 @@ is_assignable_dyn(from, to, ctx)
   2  either side HirType::Error                   -> true   (already diagnosed)
   3  nullable_absorbs(from, to, ctx)              -> true   (else fall through)
   4  unit_verdict(from, to, ctx)                  -> Some(v) returns v
-  5  numeric_assignable(from, to, ctx)            -> true   (else fall through)
+  5  numeric_assignable(from, to)                 -> true   (else fall through)
   6  User -> User                                 -> class_base(a, b)
   7  TraitObject -> TraitObject / User            -> class_base / args
   8  peels_pointers(ctx)?  no -> false
@@ -37,63 +37,56 @@ is_assignable_dyn(from, to, ctx)
 Two consequences to keep in mind when reading a row below. Rule 8 is where the
 context enters: pointer peeling is a property of the three storage contexts
 (`VariableInit`, `CallArgument`, `Return`), not of every flow. Rule 5 is where the
-numeric policy enters: its signedness and float-to-int refusals run before the
-context arm, so no context can accept them.
+numeric policy enters: it reads `HirType::conversion` and takes no context, so no
+context can accept a lossy conversion.
 
 ## Coercion categories
 
 ### Identity
 `T → T`: trivial, no coercion emitted.
 
-### Numeric widening
-- `i8 → i16 → i32 → i64` — sign-extended
-- `f32 → f64`
+### Numeric conversion
 
-Only `is_integer()` / `is_float()` types participate in implicit numeric
-assignability; `bool` and `char` are **not** numeric here, so `bool → i32`
-/ `char → i32` require an explicit `as` cast (handled in
-`expr::coerce::type_ops`), not implicit widening.
+One matrix decides, in every context: `HirType::conversion(&self, to)`
+(`crates/0-base/axle_hir/src/ty/conversion.rs`) answers `Lossless`, `Narrowing`
+or `Refused`, and `numeric_assignable` accepts exactly `Lossless`. The `as`
+classifier and the checked conversions read the same matrix, so assignability and
+the cast kinds cannot disagree about whether `u32` fits `i64`.
 
-No implicit narrowing — `i64 → i32` requires explicit `as`.
+| pair | verdict |
+|---|---|
+| integer → integer | `Lossless` when the target's window holds the source's (`IntKind::fits_in`): same-sign widening, and an unsigned into a wider signed (`u8 → i16`, `u32 → i64`) |
+| integer → float | `Lossless` when the float's significand holds every integer of the source (24 bits for `f32`, 53 for `f64`): `i32 → f64`, `i16 → f32`, `u32 → f64` |
+| `f32 → f64` | `Lossless` |
+| anything else numeric (a narrowing, an equal-width sign change, an integer a float would round, a float into an integer, `f64 → f32`) | `Narrowing` |
+| a pair with a non-number side | `Refused` |
 
-No implicit signedness change between two integer types, in any context.
-`u32 → i64` is refused even though it loses no value, and `u32 → i32` is
-refused because it changes what a value with the high bit set means.
-`numeric_assignable` (`rules.rs`) checks this before its per-context arm runs,
-so the refusal is one line rather than a per-context exception.
+Only `is_integer()` / `is_float()` types participate; `bool` and `char` are **not**
+numeric here, so `char → i32` is an explicit `as` (or `c.code`), never implicit.
 
-No implicit `float → int` — in **every** context (including the loose
-ones below). The rounding has to be named: `x as i32` truncates toward zero
-and saturates out of range, and `round()` / `floorToInt()` / `ceilToInt()`
-name the other three. The implicit path emits
-`implicit_float_to_int_forbidden` (E0001) at the call / return / coercion boundary,
-so `g(3.9)` into an `i32` param and `return 3.9;` from an `i32` function are
-rejected. `numeric_assignable` (`rules.rs`) refuses the `(float, int)` pair
-before any context-specific rule runs.
+A lossy conversion is refused in every context — `VariableInit`, `CallArgument`,
+`Return`, `TernaryBranch`, `MatchArm` — so `g(3.9)` into an `i32` parameter,
+`return big;` from an `i32` function and `f(someI64)` into an `i32` slot are all
+E0001, and the site writes `as`, `T.clamp`, `T.from` or `T.exact`
+([`../../language/types.md`](../../language/types.md#numeric-conversions-as)).
 
-**In `VariableInit`, an `int → float` widening is implicit when it is exact**
-(`rules.rs::int_fits_float_exactly`; the loose contexts below need no such test). The criterion is the significand: an
-`f32` holds 24 bits and an `f64` holds 53, so `i32 → f64` is implicit while
-`i32 → f32` and `i64 → f64` are not — the first drops bits the second would
-keep. Exactness is what earns the silence: nothing at the site can read a
-rounding that did not happen. A width that does not fit needs `as`, where the
-author says they know.
+An accepted conversion is materialised by `wrap_implicit_widening`, which asks
+`classify_cast` for the kind and leaves the signedness to the stamp: the cast
+reads the **source** type's signedness (`zext` from `u32`, `sext` from `i32`;
+`sitofp` against `uitofp`), because an LLVM integer carries no signedness —
+`4000000000` and `-294967296` are the same bits.
 
-Signedness does not enter the integer-to-float rule (the signedness check
-applies only when both sides are integers). The conversion reads the reading off the
-*source* type it is handed (`coerce_numeric`'s `from`), because an LLVM integer
-carries no signedness — `4000000000` and `-294967296` are the same bits, and
-`sitofp` on the first hands back `-294967296.0`. `u32 → f64` is therefore
-implicit like `i32 → f64`, and `u16 → f32` like `i16 → f32`.
+**Branch joins.** A ternary's two branches and a `match`'s arms meet on
+`join_branch_types`: the type one side reaches losslessly from the other (the
+wider of the pair), so `c ? 1 : x` with `x : i64` is an `i64` and a later arm wider
+than the first widens the whole match. A pair with no lossless join (`i32` and
+`u32`) is refused. Every arm is then brought to the join by an explicit cast in
+the tree. A `??` fallback is the same: a literal takes the payload's type, and a
+narrower value is widened to it.
 
-In `VariableInit` context the rule is the strict width ordering above
-(`numeric_rank(from) <= numeric_rank(to)`, plus the exact `int → float`
-widening and `f32 → f64`). Every other context (`Return`, `CallArgument`,
-comparison, ternary, match-arm) accepts any numeric ↔ numeric pair that keeps
-the signedness and does not go `float → int`, and lets codegen reconcile the
-representation — so an `i64 → f32` argument is admitted where a
-`let x : f32 = someI64` is not. That looseness is deliberate: a call's
-parameter type is stated at the callee, where the author reads it.
+**Binary operators** keep the signedness mix refused (E0037): a comparison or an
+arithmetic operation has no slot to take its type from, and `join_numeric` does
+not pick a reading for it.
 
 ### Nullable
 

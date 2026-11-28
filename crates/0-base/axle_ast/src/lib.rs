@@ -33,12 +33,12 @@ pub use declaration::{
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,
-    MatchTypeBody, StringPart, UnaryOp,
+    MatchTypeBody, PrimitiveTypeName, StringPart, UnaryOp,
 };
 pub use pattern::{ForPattern, Pattern};
 pub use program::Program;
 pub use statement::{Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind};
-pub use types::{tuple_syntax, AxleType};
+pub use types::{tuple_syntax, AxleType, TypeBound};
 pub use visitor::{
     walk_annotation, walk_block, walk_class, walk_declaration, walk_enum, walk_expression,
     walk_function, walk_pattern, walk_program, walk_statement, walk_struct, walk_trait, walk_type,

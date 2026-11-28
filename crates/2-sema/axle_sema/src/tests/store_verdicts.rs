@@ -84,7 +84,7 @@ fn test_store_verdicts_store_into_a_returned_borrowed_param_is_declared() {
 fn main() : i32 {
     let x : i32[] = new i32[4];
     let r : i32[] = f(x);
-    return r.length - 2;
+    return (r.length - 2) as i32;
 }",
     );
     assert!(errors.is_empty(), "{errors:?}");

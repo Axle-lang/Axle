@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0815
+// `i8.from` converts a number. A `string` is parsed by its own functions, and
+// no conversion on the target type reads text.
+fn main() : i32 {
+    let s : string = "12";
+    let n : i8 | null = i8.from(s);
+    if (n == null) { return 1; }
+    return 0;
+}

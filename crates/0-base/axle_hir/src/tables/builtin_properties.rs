@@ -34,11 +34,14 @@ pub enum PropertyLowering {
     /// `string.byteLength` is a header read, so paying a call to reach it
     /// would cost more than the answer.
     Builtin { name: &'static str, ret: HirType },
+    /// The code point of a `char` (`c.code`): the same 32 bits read as a `u32`,
+    /// so the read emits nothing.
+    CodePoint,
 }
 
 /// Every built-in property name the compiler knows — the enumeration domain
 /// for [`builtin_properties_for`]. Grows with the table.
-const BUILTIN_PROPERTY_NAMES: &[&str] = &["length", "byteLength"];
+const BUILTIN_PROPERTY_NAMES: &[&str] = &["length", "byteLength", "code"];
 
 /// Resolve `field` as a built-in property on a receiver of type `ty`, or
 /// `None` when `field` is not a compiler-known property of that type — the
@@ -47,8 +50,15 @@ pub fn builtin_property(field: &str, ty: &HirType) -> Option<PropertyLowering> {
     match field {
         "length" => length_property(ty),
         "byteLength" => byte_length_property(ty),
+        "code" => code_property(ty),
         _ => None,
     }
+}
+
+/// `code` — a `char`'s code point. `char` only: an integer has no code point,
+/// and the inverse (`char.from(n)`) is a conversion that can refuse.
+fn code_property(ty: &HirType) -> Option<PropertyLowering> {
+    matches!(ty, HirType::Char).then_some(PropertyLowering::CodePoint)
 }
 
 /// The built-in property names applicable to a receiver of type `ty` — the
@@ -206,6 +216,7 @@ mod tests {
             builtin_properties_for(&HirType::String),
             vec!["length", "byteLength"]
         );
+        assert_eq!(builtin_properties_for(&HirType::Char), vec!["code"]);
         let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));
         assert!(builtin_properties_for(&object).is_empty());
     }

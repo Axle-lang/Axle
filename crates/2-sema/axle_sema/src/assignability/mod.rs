@@ -12,7 +12,7 @@
 mod rules;
 
 use axle_common::IntBits;
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{Conversion, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, TypeId};
 
 /// The class a plain `new T(...)` (a `HeapAlloc`) allocates when it flows into
 /// a refcounted `HeapShared` slot, else `None`.
@@ -132,30 +132,31 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
 /// `ArrayElement` and `Comparison` ask the same question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssignContext {
-    /// `let x : T = init` — strict integer widening (source width
-    /// must be ≤ target), f32 → f64 accepted, pointer wrappers peel,
+    /// `let x : T = init` — a numeric value flows only when
+    /// [`HirType::conversion`] is lossless (the rule every context
+    /// shares), pointer wrappers peel,
     /// `Array<Static>` flows into `Array<Dynamic>` when elements are
     /// assignable, `Nullable` flows into any slot, `Unit`-as-source
     /// absorbs (already-errored guard).
     VariableInit,
 
-    /// Function / method call argument. Loose numeric↔numeric,
+    /// Function / method call argument. Lossless numeric flow,
     /// pointer-wrapper peel, User↔User, `Unit` absorbs both dirs.
     CallArgument,
 
-    /// `return e` where the function returns `T`. Loose numeric,
+    /// `return e` where the function returns `T`. Lossless numeric flow,
     /// pointer-wrapper peel, User↔User, `Nullable` both dirs,
     /// `Unit`-source absorbs but `Unit`-target rejects (so
     /// `fn f(): void { return 42; }` still diagnoses).
     Return,
 
-    /// `cond ? a : b` — exact / both-numeric / User↔User only. No
+    /// `cond ? a : b` — exact / lossless-numeric / User↔User only. No
     /// pointer peel, no `Unit` absorb.
     TernaryBranch,
 
     /// `match e { p => body, … }` arm body unification, `[a, b, c]`
     /// element unification, and equality / ordering operand checks — the
-    /// same rules for all three: exact / both-numeric / User↔User / `Unit`
+    /// same rules for all three: exact / lossless-numeric / User↔User / `Unit`
     /// both dirs.
     MatchArm,
 }
@@ -183,9 +184,33 @@ pub fn is_assignable_checked<F>(
 where
     F: Fn(TypeId, TypeId) -> bool,
 {
+    // A bounded slot accepts what its base accepts: the window is held by the
+    // store check (`coerce::window_store`), not by assignability, and a window
+    // only ever types the slot, so peeling the top level is the whole of it.
+    //
     // The `&dyn Fn` inner keeps recursion through the wrapper helpers from
     // re-monomorphising `is_assignable_checked::<&&&…&F>` at every layer.
-    rules::is_assignable_dyn(from, to, ctx, &class_base)
+    rules::is_assignable_dyn(from.peel_bounds(), to.peel_bounds(), ctx, &class_base)
+}
+
+/// The type two numeric branches of a ternary or a `match` both reach without
+/// loss, or `None` when neither reaches the other.
+///
+/// The wider of the pair under [`HirType::conversion`], not the first branch's
+/// type: `c ? 1 : x` with `x : i64` is an `i64`, and `i32` against `u32` has no
+/// join, the same refusal a `let` gives.
+pub fn join_branch_types(a: &HirType, b: &HirType) -> Option<HirType> {
+    if a == b {
+        return Some(a.clone());
+    }
+    if !(a.is_numeric() && b.is_numeric()) {
+        return None;
+    }
+    match (a.conversion(b), b.conversion(a)) {
+        (Conversion::Lossless, _) => Some(b.clone()),
+        (_, Conversion::Lossless) => Some(a.clone()),
+        _ => None,
+    }
 }
 
 /// Numeric promotion rank — shared with [`promote_numeric`] and the
@@ -488,9 +513,39 @@ mod tests {
     // ── Ternary / MatchArm: loose numeric ─────────────────────────────
 
     #[test]
-    fn ternary_accepts_loose_numeric_either_direction() {
-        assert!(is_assignable(&I64, &I32, AssignContext::TernaryBranch));
+    fn test_ternary_branch_accepts_only_lossless_numeric_flow() {
+        assert!(is_assignable(&I32, &I64, AssignContext::TernaryBranch));
         assert!(is_assignable(&I32, &F64, AssignContext::TernaryBranch));
+        assert!(is_assignable(&U32, &I64, AssignContext::TernaryBranch));
+        assert!(!is_assignable(&I64, &I32, AssignContext::TernaryBranch));
+        assert!(!is_assignable(&I32, &F32, AssignContext::TernaryBranch));
+    }
+
+    /// A lossy flow is refused in every context, a call argument and a
+    /// `return` included: the narrowing has to be spelled.
+    #[test]
+    fn test_lossy_numeric_flow_is_refused_in_every_context() {
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ] {
+            assert!(!is_assignable(&I64, &I32, ctx), "{ctx:?}");
+            assert!(!is_assignable(&F64, &F32, ctx), "{ctx:?}");
+            assert!(!is_assignable(&U32, &I32, ctx), "{ctx:?}");
+            assert!(is_assignable(&U32, &I64, ctx), "{ctx:?}");
+        }
+    }
+
+    #[test]
+    fn test_join_branch_types_picks_the_type_both_sides_widen_to() {
+        assert_eq!(join_branch_types(&I32, &I64), Some(I64));
+        assert_eq!(join_branch_types(&I64, &I32), Some(I64));
+        assert_eq!(join_branch_types(&U8, &I16), Some(I16));
+        assert_eq!(join_branch_types(&I32, &U32), None);
+        assert_eq!(join_branch_types(&Bool, &I32), None);
     }
 
     /// A lossy `float → int` flow is rejected in EVERY context — the

@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// A literal written against an unsigned integer takes that integer's type, so the
+// operation stays in the narrow type. Against a signed integer it keeps its own
+// type and the operation widens: `s + 100` on an `i8` is `200`, never a wrapped
+// `-56`, and a narrow slot is reached only by saying so with `as`.
+//
+// exit codes: 1 the widened sum · 2 the narrowing cast · 3 an unsigned operand
+fn main() : i32 {
+    let s : i8 = 100;
+    let wide : i32 = s + 100;
+    if (wide != 200) { return 1; }
+
+    let t : i8 = (s + 27) as i8;
+    if ((t as i32) != 127) { return 2; }
+
+    let u : u8 = 200;
+    let v : u8 = u - 1;
+    if ((v as i32) != 199) { return 3; }
+    return 0;
+}

@@ -44,7 +44,7 @@ fn shrink_value(mut v : Vec) : i64 {
 fn main() : i32 {
     let v : Vec = new Vec();
     v.add(5);
-    let i : i64 = 0;
+    let i : i32 = 0;
     if (i < v.size()) {
         try {
             v.set(i, shrink_value(mut v));

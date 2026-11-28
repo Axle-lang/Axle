@@ -394,7 +394,7 @@ fn baseDirectory(path : string) : string {
     // The cut is one past a position `lastIndexOf` reported, so it is in
     // range; sema cannot see that, and `"/"` is already this function's
     // answer for a path it cannot split.
-    return path.substring(0, (cut + 1) as i64) catch _ {
+    return path.substring(0, cut + 1) catch _ {
         "/";
     };
 }

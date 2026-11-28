@@ -109,6 +109,28 @@ pub enum CastKind {
     /// a check can fail: a narrowing whose operand range it proved always
     /// fits lowers as a plain `IntTruncation`.
     CheckedIntNarrowing,
+    /// `i8.from(x)` — an integer narrowed into the target's own range, or
+    /// `null` when the target cannot hold it. The cast's type is `T | null`
+    /// and its operand an integer; codegen tests the operand against the
+    /// target window and builds the nullable pair, with no trap.
+    ///
+    /// Always typed nullable, whether or not a proof shows the test cannot
+    /// fail: the type of a conversion never depends on what the compiler
+    /// happened to prove. A proven fit only drops the test.
+    FallibleIntNarrowing,
+    /// `i8.clamp(x)` — an integer saturated to the target's own range:
+    /// below the floor reads as the floor, above the ceiling as the ceiling.
+    /// Never traps and never wraps.
+    SaturatingIntNarrowing,
+    /// `i32.from(f)` — a float converted when it names an integer the target
+    /// holds, `null` for a NaN, an infinity, a fraction or a value past the
+    /// range. The cast's type is `T | null` and its operand a float.
+    FallibleFloatToInt,
+    /// `char.from(n)` — an integer read as a Unicode scalar value, or `null`
+    /// for a number that is no code point: negative, past `0x10FFFF`, or one of
+    /// the surrogates. The cast's type is `char | null` and its operand an
+    /// integer.
+    FallibleCodepoint,
     /// `i32 → f64` — integer to floating-point.
     IntToFloat,
     /// `f64 → i32` — floating-point to integer (truncating).
@@ -177,6 +199,43 @@ impl CastKind {
             CastKind::CheckedIntNarrowing => true,
             CastKind::IntWidening
             | CastKind::IntTruncation
+            | CastKind::FallibleIntNarrowing
+            | CastKind::SaturatingIntNarrowing
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint
+            | CastKind::IntToFloat
+            | CastKind::FloatToInt
+            | CastKind::FloatWidening
+            | CastKind::FloatTruncation
+            | CastKind::Reinterpret
+            | CastKind::Upcast
+            | CastKind::Downcast
+            | CastKind::EnumToInt
+            | CastKind::NullableWrap
+            | CastKind::PtrToFn
+            | CastKind::NullableUnwrap
+            | CastKind::SharedArrayPayload
+            | CastKind::SharedPayload => false,
+        }
+    }
+
+    /// `true` for a narrowing cast whose fit the interval proof can stamp: when
+    /// the operand's range is shown to sit inside the target's window, the
+    /// runtime test the kind carries (a compare and a branch, a clamp, a trap
+    /// guard — a plain truncation carries none) has nothing to catch, and
+    /// codegen emits the plain conversion.
+    ///
+    /// The one place the set is named, read by the stamping pass and by codegen,
+    /// so a kind joins the proof by being listed here.
+    pub fn is_range_tested(self) -> bool {
+        match self {
+            CastKind::IntTruncation
+            | CastKind::CheckedIntNarrowing
+            | CastKind::FallibleIntNarrowing
+            | CastKind::SaturatingIntNarrowing => true,
+            CastKind::IntWidening
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening
@@ -209,6 +268,10 @@ impl CastKind {
             CastKind::IntWidening
             | CastKind::IntTruncation
             | CastKind::CheckedIntNarrowing
+            | CastKind::FallibleIntNarrowing
+            | CastKind::SaturatingIntNarrowing
+            | CastKind::FallibleFloatToInt
+            | CastKind::FallibleCodepoint
             | CastKind::IntToFloat
             | CastKind::FloatToInt
             | CastKind::FloatWidening

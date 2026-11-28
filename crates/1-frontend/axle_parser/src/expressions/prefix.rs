@@ -3,10 +3,10 @@
 //! block, struct init, array literal).
 
 use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
-
 use axle_lexer::Token;
 
 use super::ownership_verb::OwnershipVerb;
+use super::primitive_type;
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::messages;
@@ -154,6 +154,15 @@ impl Parser {
 
             // Async block expression: async { ... }
             Token::Async => self.parse_async_block_expr(start),
+
+            // A numeric type or `char` heading a member path: `i8.from(x)`,
+            // `u8.MAX`. The postfix loop builds the call or the access.
+            token
+                if primitive_type::primitive_of_token(&token).is_some()
+                    && matches!(self.peek_ahead(1), Token::Dot) =>
+            {
+                self.parse_primitive_type_head(&token, start)
+            }
 
             // Typed array constructor: `T[count]` (zero-init) or
             // `T[count](value)`. Type keywords appear in expression
@@ -364,69 +373,6 @@ impl Parser {
         self.advance();
         let operand = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
         Ok(self.make_expr(verb.wrap(operand), start.merge(self.previous_span())))
-    }
-
-    /// Parse a typed array constructor.
-    ///
-    /// Two shapes:
-    /// * `T[count]`        — zero / `false` / `null` fill (default).
-    /// * `T[count](value)` — every slot initialised to `value`.
-    ///
-    /// `T` is one of the primitive type keywords (`i32`, `bool`, …).
-    /// The type keyword is on the cursor on entry; this helper consumes
-    /// the type, `[`, the size expression, `]`, then optionally
-    /// `(` value `)`.
-    pub(super) fn parse_typed_array_constructor(
-        &mut self,
-        start: Span,
-    ) -> Result<Expression, ParseError> {
-        let elem_token = self.peek().clone();
-        self.advance();
-        self.expect(Token::LBracket)?;
-        let count = self.parse_expression()?;
-        self.expect(Token::RBracket)?;
-
-        let value = if self.match_token(&Token::LParen) {
-            let v = self.parse_expression()?;
-            self.expect(Token::RParen)?;
-            v
-        } else {
-            self.synth_type_default(&elem_token, start)
-        };
-
-        Ok(self.make_expr(
-            ExpressionKind::ArrayRepeat {
-                value: Box::new(value),
-                count: Box::new(count),
-            },
-            start,
-        ))
-    }
-
-    /// Synthesise the language-level default value for a primitive
-    /// type token. Used by `T[N]` (no explicit fill argument) so the
-    /// HIR still carries a concrete value into codegen — no special
-    /// "uninitialised" sentinel required.
-    fn synth_type_default(&mut self, ty_token: &Token, span: Span) -> Expression {
-        let kind = match ty_token {
-            Token::TypeI8
-            | Token::TypeI16
-            | Token::TypeI32
-            | Token::TypeI64
-            | Token::TypeU8
-            | Token::TypeU16
-            | Token::TypeU32
-            | Token::TypeU64 => ExpressionKind::IntLiteral(0),
-            Token::TypeF32 | Token::TypeF64 => ExpressionKind::FloatLiteral(0.0),
-            Token::TypeBoolean => ExpressionKind::BoolLiteral(false),
-            Token::TypeChar => ExpressionKind::CharLiteral('\0'),
-            Token::TypeString => ExpressionKind::StringLiteral(String::new()),
-            _ => ExpressionKind::IntLiteral(0),
-        };
-        // Mint a fresh id via `make_expr` — never a literal `NodeId::new(0)`,
-        // which collides with the first parsed node and with every other
-        // synthesized fill (the fresh-id-per-node invariant `make_expr` upholds).
-        self.make_expr(kind, span)
     }
 
     /// Parse unary operation

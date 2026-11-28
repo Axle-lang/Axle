@@ -21,8 +21,8 @@ use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
-use super::convert_expression;
-use crate::assignability::AssignContext;
+use super::{binary, convert_expression};
+use crate::assignability::{join_branch_types, AssignContext};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
@@ -72,20 +72,34 @@ pub(crate) fn ternary(
         let found = ctx.pretty_type(&cond.ty);
         ctx.err(SemanticError::ternary_cond_not_bool(&found, cond.span));
     }
-    let t = convert_expression(ctx, then_expr);
-    let e = convert_expression(ctx, else_expr);
-    if !ctx.is_assignable_in(&t.ty, &e.ty, AssignContext::TernaryBranch) {
-        let then_ty = ctx.pretty_type(&t.ty);
-        let else_ty = ctx.pretty_type(&e.ty);
-        ctx.err(SemanticError::ternary_branch_mismatch(
-            &then_ty, &else_ty, span,
-        ));
-    }
-    // The then-arm gives the expression its type; the else-arm is brought to
-    // it in the tree, so the two reach the join at one width without the
-    // emitter converting either.
-    let ty = t.ty.clone();
-    let mut e = e;
+    let mut t = convert_expression(ctx, then_expr);
+    let mut e = convert_expression(ctx, else_expr);
+    // A constant branch takes the width of the typed one, as an operand does,
+    // so `c ? 0.5 : x` with `x : f32` stays an `f32`.
+    binary::adopt_literal_widths(&mut t, &mut e);
+    // Two numeric branches meet on the type both reach without loss, so the
+    // result never narrows either; every other pair keeps the flow rule, and the
+    // then-arm's type stands.
+    let ty = match (t.ty.is_numeric(), e.ty.is_numeric()) {
+        (true, true) => join_branch_types(&t.ty, &e.ty),
+        (false, _) | (_, false) => ctx
+            .is_assignable_in(&t.ty, &e.ty, AssignContext::TernaryBranch)
+            .then(|| t.ty.clone()),
+    };
+    let ty = match ty {
+        Some(ty) => ty,
+        None => {
+            let then_ty = ctx.pretty_type(&t.ty);
+            let else_ty = ctx.pretty_type(&e.ty);
+            ctx.err(SemanticError::ternary_branch_mismatch(
+                &then_ty, &else_ty, span,
+            ));
+            t.ty.clone()
+        }
+    };
+    // Each arm is brought to the result type in the tree, so the two reach the
+    // join at one width without the emitter converting either.
+    wrap_implicit_widening(ctx.node_ids(), &mut t, &ty);
     wrap_implicit_widening(ctx.node_ids(), &mut e, &ty);
     ctx.make_expr(
         span,

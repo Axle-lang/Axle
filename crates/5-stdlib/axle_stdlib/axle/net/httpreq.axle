@@ -238,13 +238,13 @@ fn parseStatus(statusLine : string) : i32 {
     // and this function already has an answer for a line it cannot parse.
     // The handler returns it rather than propagating a throw the caller of a
     // `: i32` status parser has no reason to expect.
-    let rest : string = statusLine.substringFrom((sp + 1) as i64) catch _ {
+    let rest : string = statusLine.substringFrom(sp + 1) catch _ {
         "";
     };
     let sp2 : i32 = rest.indexOf(" ");
     var code : string = rest;
     if (sp2 >= 0) {
-        code = rest.substring(0, sp2 as i64) catch _ {
+        code = rest.substring(0, sp2) catch _ {
             "";
         };
     }

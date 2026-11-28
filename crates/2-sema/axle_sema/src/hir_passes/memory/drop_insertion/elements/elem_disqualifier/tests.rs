@@ -84,7 +84,7 @@ fn test_disqualify_second_name_of_a_rebound_array_walks_both_generations() {
 fn test_disqualify_second_name_lent_away_refuses_its_whole_group() {
     let program = tests::analyze_code_uninlined(&format!(
         "{MK}@inline(never)
-fn count(xs : Node[]) : i32 {{ return xs.length; }}
+fn count(xs : Node[]) : i32 {{ return xs.length as i32; }}
 fn main() : i32 {{
     let a : Node[] = mk(1);
     let b : Node[] = a;

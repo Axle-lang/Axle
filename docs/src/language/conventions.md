@@ -61,7 +61,7 @@ fn main() : i32 {
     let cfg : ArrayList<string> = loadConfig("app.conf") catch _ {
         new ArrayList<string>();         // a value statement of the guarded type
     };
-    return cfg.size();
+    return cfg.size() as i32;
 }
 ```
 

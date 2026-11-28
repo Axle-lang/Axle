@@ -205,7 +205,7 @@ fn test_drop_insertion_join_of_owned_strings_frees_each_slot() {
 fn joined() : i32 {
     let fs : Future<string>[] = [ spawn word(1), spawn word(2) ];
     let r : string[] = await all fs;
-    return r.length;
+    return r.length as i32;
 }
 fn main() : i32 { return joined() - 2; }
 ",
@@ -225,7 +225,7 @@ fn joined() : i32 {
     var n : Named = makeNamed();
     let fs : Future<string>[] = [ spawn nameOf(n) ];
     let r : string[] = await all fs;
-    return r.length + n.s.length;
+    return (r.length + n.s.length) as i32;
 }
 fn main() : i32 { return joined() - 3; }
 ",

@@ -405,3 +405,21 @@ fn test_for_of_array_and_protocol_accept_the_same_iterable_forms() {
     );
     analyze_code(&src).expect("a parameter and a local iterate in both forms");
 }
+
+/// A range held in a variable is walked by two loops, one per range operator,
+/// each lowering the body: a mistake in the body is still reported once.
+#[test]
+fn test_for_of_held_range_reports_a_body_error_once() {
+    let errors = analyze_code(
+        "fn main() : i32 {
+            let r = 0..3;
+            for (i of r) {
+                let s : string = i;
+            }
+            return 0;
+        }",
+    )
+    .expect_err("a string slot refuses an i32");
+    let mismatches = errors.iter().filter(|e| e.code == ErrorCode::E0001).count();
+    assert_eq!(mismatches, 1, "{errors:?}");
+}

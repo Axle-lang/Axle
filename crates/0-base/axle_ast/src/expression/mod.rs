@@ -10,12 +10,14 @@ mod lambda;
 mod number;
 mod operators;
 mod parts;
+mod primitive;
 #[cfg(test)]
 mod tests;
 
 pub use lambda::{LambdaBody, LambdaParam};
 pub use operators::{BinaryOp, UnaryOp};
 pub use parts::{FieldInit, StringPart};
+pub use primitive::PrimitiveTypeName;
 
 use axle_common::{DataInit, NodeId};
 use axle_diagnostics::Span;
@@ -92,6 +94,10 @@ pub enum ExpressionKind {
 
     /// `self` — the method/constructor receiver.
     SelfExpr,
+
+    /// A primitive type heading a member path: the `i8` of `i8.from(x)` or
+    /// `i8.MAX`. Never a value on its own; sema reads the member after it.
+    PrimitiveType(PrimitiveTypeName),
 
     // === Binary operators ===
     Binary {

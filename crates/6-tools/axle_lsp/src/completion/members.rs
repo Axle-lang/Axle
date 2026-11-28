@@ -143,6 +143,7 @@ fn collect_builtin_properties(ty: &HirType, hir: &HirProgram, out: &mut Vec<Comp
             Some(PropertyLowering::ArrayLen) => HirType::I64,
             Some(PropertyLowering::StdlibCall { ret, .. }) => ret,
             Some(PropertyLowering::Builtin { ret, .. }) => ret,
+            Some(PropertyLowering::CodePoint) => HirType::U32,
             None => continue,
         };
         out.push(CompletionItem {

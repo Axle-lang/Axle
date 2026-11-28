@@ -30,7 +30,7 @@ fn main() : i32 {
     // `seen` is `a[2] == 2`, so the read below is reached: the index is now
     // past the end, and the guard sema must keep is what stops the program.
     if (seen == 2) {
-        return a[v];
+        return a[v] as i32;
     }
     return 0;
 }

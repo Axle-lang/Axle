@@ -76,6 +76,15 @@ pub(crate) fn adopt_float_literal_width(lhs: &mut HirExpr, rhs: &mut HirExpr) {
     }
 }
 
+/// Both literal adoptions for two values that meet at one type — the operands
+/// of an operator, the branches of a ternary, a pair of match arms — so every
+/// door that joins two values lets a bare constant take the typed side's width
+/// the same way.
+pub(crate) fn adopt_literal_widths(lhs: &mut HirExpr, rhs: &mut HirExpr) {
+    adopt_unsigned_literal_type(lhs, rhs);
+    adopt_float_literal_width(lhs, rhs);
+}
+
 /// Report a signed/unsigned mix on a binary operator, naming the signed side
 /// first whichever order the user wrote the operands in.
 ///

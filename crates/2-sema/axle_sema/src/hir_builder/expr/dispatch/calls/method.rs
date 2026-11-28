@@ -46,7 +46,7 @@ use crate::hir_builder::expr::dispatch::calls::{
     arg_slots, primitives, task_methods, vector_builtins,
 };
 use crate::hir_builder::expr::mem::array_concat;
-use crate::hir_builder::expr::{access, convert_expression};
+use crate::hir_builder::expr::{access, convert_expression, primitive_members};
 use crate::hir_builder::null_scope;
 
 /// Lower `obj.method(args)` (or static-style `ClassName.method(args)`) into a
@@ -73,6 +73,12 @@ pub(crate) fn method_call(
         args,
         span,
     } = call;
+
+    // `i8.from(x)`: the head is a type, so the member is looked up on the type
+    // and no receiver is lowered.
+    if let ExpressionKind::PrimitiveType(name) = &object.kind {
+        return primitive_members::call(ctx, *name, method, args, span);
+    }
 
     // A `.` on a bare-identifier receiver is static access only via a SIMD
     // vector builtin (`f32x8.splat`); every other static receiver needs `::`,

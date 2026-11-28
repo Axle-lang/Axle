@@ -26,5 +26,5 @@ fn main() : i32 {
     q.bufs[0].data[0] = 99;
     if (p.bufs[0].data[0] != 1) { return 1; }
     if (q.bufs[1].data[1] != 2) { return 2; }
-    return q.bufs.length - 2;
+    return (q.bufs.length as i32) - 2;
 }

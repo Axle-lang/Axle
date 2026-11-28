@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0816
+// A numeric type offers `from`, `clamp` and `exact`, and an integer type its
+// `MIN` and `MAX`. `i32.WIDTH` names nothing.
+fn main() : i32 {
+    return i32.WIDTH;
+}

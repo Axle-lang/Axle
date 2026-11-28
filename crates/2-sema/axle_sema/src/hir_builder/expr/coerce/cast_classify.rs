@@ -112,6 +112,9 @@ pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
             Ordering::Equal => CastKind::Reinterpret,
         });
     }
+    if let Some(kind) = char_integer_cast(from, to) {
+        return Some(kind);
+    }
     let kind = match (from, to) {
         // int→float for every pair, lossy ones included: the conversion is total
         // and never traps, unlike float→int whose out-of-range is undefined and so
@@ -139,6 +142,28 @@ pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         _ => return None,
     };
     Some(kind)
+}
+
+/// Width of a `char`: a Unicode codepoint held in 32 bits.
+const CHAR_BITS: u32 = 32;
+
+/// The cast between a `char` and an integer, read off the two widths like every
+/// integer cast: a codepoint is a 32-bit unsigned number, so `'a' as i32` is the
+/// same bits, `'a' as u8` keeps the low byte and `'a' as i64` extends it.
+///
+/// `as` forces the conversion and checks nothing, so `n as char` may name no
+/// codepoint; `char.from(n)` is the spelling that refuses one.
+fn char_integer_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
+    let ordering = match (from, to) {
+        (HirType::Char, other) => CHAR_BITS.cmp(&other.int_kind()?.bits()),
+        (other, HirType::Char) => other.int_kind()?.bits().cmp(&CHAR_BITS),
+        _ => return None,
+    };
+    Some(match ordering {
+        Ordering::Less => CastKind::IntWidening,
+        Ordering::Greater => CastKind::IntTruncation,
+        Ordering::Equal => CastKind::Reinterpret,
+    })
 }
 
 /// Cast-side superset of [`HirType::is_pointer_like`] — adds

@@ -21,11 +21,14 @@ mod match_expr;
 mod ownership_verb;
 mod postfix;
 mod prefix;
+mod primitive_type;
 mod strings;
 mod struct_literal;
 
 #[cfg(test)]
 mod ownership_verbs_tests;
+#[cfg(test)]
+mod primitive_type_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -73,20 +73,34 @@ pub(crate) fn try_checked_narrow(
     }
     let to = resolve_type(ctx, &generic_args[0], span);
     let source = convert_expression(ctx, &args[0]);
+    Some(checked_narrowing(ctx, source, to, span))
+}
+
+/// The checked narrowing of an already-lowered `source` to the integer type
+/// `to`: what `narrowChecked<T>(x)` and `T.exact(x)` both build.
+///
+/// A pair the target cannot fail to hold is refused here, and the caller that
+/// wants a plain conversion for it (`T.exact`) decides that before calling.
+pub(crate) fn checked_narrowing(
+    ctx: &mut LowerCtx,
+    source: HirExpr,
+    to: HirType,
+    span: Span,
+) -> HirExpr {
     // A side already diagnosed upstream carries the target forward rather
     // than a second complaint about a type nobody wrote.
     if matches!(to, HirType::Error)
         || matches!(source.kind, HirExprKind::Error)
         || matches!(source.ty, HirType::Error)
     {
-        return Some(ctx.make_error(span, to));
+        return ctx.make_error(span, to);
     }
     let (Some(src), Some(dst)) = (source.ty.int_kind(), to.int_kind()) else {
         let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(SemanticError::checked_narrow_not_integer(
             &from_p, &to_p, span,
         ));
-        return Some(ctx.make_error(span, to));
+        return ctx.make_error(span, to);
     };
     // A target that holds every value of the source checks nothing: the trap
     // could not fire, and a reader who wrote `narrowChecked` there believes a check
@@ -97,7 +111,7 @@ pub(crate) fn try_checked_narrow(
         ctx.err(SemanticError::checked_narrow_is_lossless(
             &from_p, &to_p, span,
         ));
-        return Some(ctx.make_error(span, to));
+        return ctx.make_error(span, to);
     }
     // The two verdicts are the kernel lattice against the target's window:
     // contained means the assertion is discharged, disjoint means it can only
@@ -117,11 +131,11 @@ pub(crate) fn try_checked_narrow(
                 (dst.min(), dst.max()),
                 span,
             ));
-            return Some(ctx.make_error(span, to));
+            return ctx.make_error(span, to);
         }
         _ => CastKind::CheckedIntNarrowing,
     };
-    Some(ctx.make_expr(
+    ctx.make_expr(
         span,
         to.clone(),
         HirExprKind::Cast(HirCastExpr {
@@ -134,7 +148,7 @@ pub(crate) fn try_checked_narrow(
             kind,
             narrowing_fit: Default::default(),
         }),
-    ))
+    )
 }
 
 #[cfg(test)]

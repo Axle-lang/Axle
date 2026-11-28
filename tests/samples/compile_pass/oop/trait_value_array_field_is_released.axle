@@ -34,5 +34,5 @@ fn main() : i32 {
     let l : ArrayList<Cell> = new ArrayList<Cell>();
     l.add(new Big(4));
     l.add(new Big(4));
-    return l.size() - 2;
+    return (l.size() - 2) as i32;
 }

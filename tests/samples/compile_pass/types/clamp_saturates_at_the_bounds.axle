@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// `T.clamp(x)` answers the nearest value `T` holds: the floor for a value under
+// it, the ceiling for one over it, the value itself otherwise. It never traps
+// and never wraps, which is what tells it from `as` (wraps) and `T.exact`
+// (traps).
+//
+// exit codes: 1 over · 2 under · 3 inside · 4 a negative into an unsigned ·
+// 5 over an unsigned · 6 a wide signed source into i32
+fn clampByte(n : i32) : i8 {
+    return i8.clamp(n);
+}
+
+fn main() : i32 {
+    if ((clampByte(200) as i32) != 127) { return 1; }
+    if ((clampByte(-500) as i32) != -128) { return 2; }
+    if ((clampByte(50) as i32) != 50) { return 3; }
+
+    let low : u8 = u8.clamp(-5);
+    if ((low as i32) != 0) { return 4; }
+    let high : u8 = u8.clamp(1000);
+    if ((high as i32) != 255) { return 5; }
+
+    let wide : i64 = 3000000000;
+    if (i32.clamp(wide) != 2147483647) { return 6; }
+    return 0;
+}

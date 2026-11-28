@@ -127,6 +127,10 @@ fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
         | ExpressionKind::SizeOf(_)
         | ExpressionKind::OffsetOf { .. } => true,
 
+        // The head of `i8.MAX` names a type, which no local binding shadows; the
+        // member after it is judged by its own node.
+        ExpressionKind::PrimitiveType(_) => true,
+
         // Operators over constants, which is still a constant. The operands
         // are asked, so `1 + f()` is refused on the call and not on the `+`.
         ExpressionKind::Unary { operand, .. } => settle(operand, spelled),

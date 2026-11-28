@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// `T.exact(x)` hands a fitting value through unchanged, and a source `T` holds
+// whole (a widening) needs no test at all.
+//
+// exit codes: 1 a fitting narrowing · 2 a widening · 3 an unsigned into a wider
+// signed
+fn asByte(n : i32) : i8 {
+    return i8.exact(n);
+}
+
+fn main() : i32 {
+    if ((asByte(100) as i32) != 100) { return 1; }
+
+    let small : i32 = 41;
+    if (i64.exact(small) != 41) { return 2; }
+
+    let u : u32 = 4000000000;
+    if (i64.exact(u) != 4000000000) { return 3; }
+    return 0;
+}

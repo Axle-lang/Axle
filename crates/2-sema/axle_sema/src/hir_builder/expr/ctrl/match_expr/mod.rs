@@ -25,9 +25,10 @@ use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
 
-use crate::assignability::AssignContext;
+use crate::assignability::{join_branch_types, AssignContext};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::binary;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use exhaustive::{
@@ -43,7 +44,7 @@ pub(crate) fn check(
 ) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
     let scrutinee_ty = scrutinee.ty.clone();
-    let hir_arms: Vec<HirMatchArm> = arms
+    let mut hir_arms: Vec<HirMatchArm> = arms
         .iter()
         .map(|arm| {
             // Each arm owns its scope so a `Binding` pattern from one
@@ -73,6 +74,7 @@ pub(crate) fn check(
             }
         })
         .collect();
+    adopt_literal_widths_across(&mut hir_arms);
     // The result type is the first arm that both **yields** and is not already
     // diagnosed: a diverging arm contributes no type, and an `Error` first arm
     // must not poison the match with cascaded mismatches.
@@ -102,7 +104,7 @@ pub(crate) fn check(
     let ty = if yields_nothing {
         HirType::Unit
     } else {
-        first_ty
+        numeric_arms_join(&hir_arms, first_ty)
     };
     // All yielding arms must share a compatible type — the match collapses to
     // one slot. A diverging arm is exempt for the same reason it does not
@@ -121,7 +123,6 @@ pub(crate) fn check(
     }
     // Every yielding arm is brought to the match's type in the tree, so the
     // arms reach the one slot at one width without the emitter converting any.
-    let mut hir_arms = hir_arms;
     if !yields_nothing {
         for arm in hir_arms.iter_mut().filter(|arm| !arm.body.diverges()) {
             wrap_implicit_widening(ctx.node_ids(), &mut arm.body, &ty);
@@ -137,6 +138,45 @@ pub(crate) fn check(
             arms: hir_arms,
         }),
     )
+}
+
+/// Let a bare constant arm take the width of a typed numeric arm, pair by pair,
+/// as the two branches of a ternary do, so `match k { 0 => x, _ => 255 }` with
+/// `x : u8` yields a `u8`. A literal beside a signed arm keeps its own type, and
+/// a diverging arm contributes no type to meet.
+fn adopt_literal_widths_across(arms: &mut [HirMatchArm]) {
+    let mut bodies: Vec<&mut HirExpr> = arms
+        .iter_mut()
+        .filter(|arm| !arm.body.diverges() && arm.body.ty.is_numeric())
+        .map(|arm| &mut arm.body)
+        .collect();
+    let mut remaining = bodies.as_mut_slice();
+    while let Some((first, rest)) = remaining.split_first_mut() {
+        for other in rest.iter_mut() {
+            binary::adopt_literal_widths(first, other);
+        }
+        remaining = rest;
+    }
+}
+
+/// The type a match whose arms are all numbers yields: the one every arm reaches
+/// without loss, so a later arm wider than the first widens the whole match
+/// instead of being narrowed into it. An arm that is not a number, or a pair with
+/// no lossless join, leaves `first` standing and the arm check reports it.
+fn numeric_arms_join(arms: &[HirMatchArm], first: HirType) -> HirType {
+    if !first.is_numeric() {
+        return first;
+    }
+    let mut joined = first;
+    for arm in arms.iter().filter(|arm| !arm.body.diverges()) {
+        if !arm.body.ty.is_numeric() {
+            continue;
+        }
+        if let Some(next) = join_branch_types(&joined, &arm.body.ty) {
+            joined = next;
+        }
+    }
+    joined
 }
 
 /// Emit a non-exhaustive diagnostic unless the arms cover every value.

@@ -212,6 +212,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::NullLiteral
         | ExpressionKind::Identifier(_)
         | ExpressionKind::SelfExpr
+        | ExpressionKind::PrimitiveType(_)
         | ExpressionKind::Error => {}
     }
 }
@@ -247,6 +248,14 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         }
         AxleType::Simd { lane, lanes: _ } => {
             walk_type(visitor, lane);
+        }
+        AxleType::Bounded {
+            base,
+            lo: _,
+            hi: _,
+            inclusive: _,
+        } => {
+            walk_type(visitor, base);
         }
         AxleType::Function {
             params,

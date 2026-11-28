@@ -14,14 +14,14 @@ fn replaceOnce(a : i32[]) : i32 {
     var curA = a;
     var kept = curA;
     curA = new i32[1];
-    return kept[0] + curA.length;
+    return kept[0] + (curA.length as i32);
 }
 
 fn replaceTwice(a : i32[]) : i32 {
     var curA = a;
     curA = new i32[2];
     curA = new i32[3];
-    return curA.length;
+    return curA.length as i32;
 }
 
 fn replaceObject(c : Cell) : i32 {

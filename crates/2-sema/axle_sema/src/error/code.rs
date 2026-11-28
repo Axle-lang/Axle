@@ -448,6 +448,45 @@ pub enum ErrorCode {
     E0803,
     /// A call reaching a library body that compares, hashes or orders a value with no word.
     E0804,
+    /// A bounded integer type whose window holds no value (`i32<5..5>`).
+    E0805,
+    /// Two refusals share it: a bound of a bounded integer type outside the values of its base
+    /// type, and a bound that is not an integer constant.
+    E0806,
+    /// A window written on a type that is not an integer (`f64<0..1>`).
+    E0807,
+    /// A constant stored into a bounded slot that lies outside its window.
+    E0808,
+    /// Two refusals share it: a bounded integer type written where no store checks it (a type
+    /// argument, an element, a pointee, a function type's parameter), and a `++` / `--` or
+    /// path-less compound assignment into a bounded slot, which no checked store can express.
+    E0809,
+    /// An integer intent method (`wrappingAdd`, `saturatingMul`, `checkedSub`, …) given an
+    /// operand that is not the receiver's own integer type.
+    E0810,
+    /// An integer intent method called with the wrong number of arguments.
+    E0811,
+    // E0812–E0814 are skipped, not slots: the primitive-member family below keeps
+    // its numbers.
+    /// `T.from`, `T.clamp` or `T.exact` given an argument that is not a number.
+    E0815,
+    /// A member a primitive type does not have, or a primitive type written as a value.
+    E0816,
+    /// `T.from`, `T.clamp` or `T.exact` called with other than one argument.
+    E0817,
+    /// `T.from`, `T.clamp` or `T.exact` written on a type that is not an integer (or, for
+    /// `from`, `char`).
+    E0818,
+    /// `T.exact` given a float.
+    E0819,
+    /// A value stored into a bounded slot that no guard proves inside its window.
+    E0820,
+    /// `as` written into a bounded integer type, which would skip the contract its
+    /// window states.
+    E0821,
+    /// An `extern` function or an exported `extern "C"` function with a bounded
+    /// parameter or result: a foreign caller is not checked against the window.
+    E0822,
 }
 
 #[cfg(test)]

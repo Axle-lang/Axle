@@ -6,10 +6,9 @@
 //! array-compatibility helpers. The recursion goes through a `&dyn Fn` shim so
 //! it does not monomorphise through infinitely-nested generic arguments.
 
-use axle_common::IntBits;
-use axle_hir::{ArraySize, HirType, TypeId};
+use axle_hir::{ArraySize, Conversion, HirType, TypeId};
 
-use super::{numeric_rank, AssignContext};
+use super::AssignContext;
 
 pub(super) fn is_assignable_dyn(
     from: &HirType,
@@ -34,7 +33,7 @@ pub(super) fn is_assignable_dyn(
         return verdict;
     }
 
-    if numeric_assignable(from, to, ctx) {
+    if numeric_assignable(from, to) {
         return true;
     }
 
@@ -285,57 +284,13 @@ fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool
     }
 }
 
-fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
-    // Implicit widening never crosses signedness, even `u32 → i64`: a rule that can
-    // be relaxed later without breaking programs, where tightening could not.
-    if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
-        if f.is_signed() != t.is_signed() {
-            return false;
-        }
-    }
-    // A float into an integer slot is lossy everywhere: the rounding must be named (`as`, `round`, …).
-    if from.is_float() && to.is_integer() {
-        return false;
-    }
-    match ctx {
-        AssignContext::VariableInit => {
-            if from.is_integer() && to.is_integer() {
-                return numeric_rank(from).unwrap_or(0) <= numeric_rank(to).unwrap_or(u8::MAX);
-            }
-            if from.is_integer() {
-                return int_fits_float_exactly(from, to);
-            }
-            // Only `f32 → f64` remains; identity pairs were settled above.
-            matches!((from, to), (HirType::F32, HirType::F64))
-        }
-        AssignContext::CallArgument
-        | AssignContext::Return
-        | AssignContext::TernaryBranch
-        | AssignContext::MatchArm => from.is_numeric() && to.is_numeric(),
-    }
-}
-
-/// Whether every value of the integer type `from` is representable **exactly**
-/// in the float type `to`, so the widening may be implicit.
-///
-/// The criterion is the significand (24 bits for `f32`, 53 for `f64`): an exact
-/// conversion leaves no rounding to have meant; a wider integer waits for an `as`.
-fn int_fits_float_exactly(from: &HirType, to: &HirType) -> bool {
-    let Some(kind) = from.int_kind() else {
-        return false;
-    };
-    let significand_bits = match to {
-        HirType::F32 => 24,
-        HirType::F64 => 53,
-        _ => return false,
-    };
-    let width = match kind.width() {
-        IntBits::B8 => 8,
-        IntBits::B16 => 16,
-        IntBits::B32 => 32,
-        IntBits::B64 => 64,
-    };
-    width <= significand_bits
+/// A numeric value flows into a numeric slot exactly when the conversion loses
+/// nothing — in every context, so a call, a `return` and a branch join hold the
+/// rule a `let` does. A lossy conversion is never implicit: `as`, `T.from`,
+/// `T.clamp` or `T.exact` says which loss was meant. The matrix itself is
+/// [`HirType::conversion`].
+fn numeric_assignable(from: &HirType, to: &HirType) -> bool {
+    from.conversion(to) == Conversion::Lossless
 }
 
 fn peels_pointers(ctx: AssignContext) -> bool {

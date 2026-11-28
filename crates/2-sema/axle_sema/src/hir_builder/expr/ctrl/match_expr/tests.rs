@@ -823,3 +823,29 @@ fn test_match_enum_all_variants_accepted_without_wildcard() {
         "an enum match naming every variant must lower clean, got {found:?}"
     );
 }
+
+#[test]
+fn test_match_literal_arm_beside_an_unsigned_arm_takes_its_type() {
+    let source = "fn pick(k : i32, x : u8) : u8 { \
+                      let z : u8 = match k { 0 => x, _ => 255 }; \
+                      return z; \
+                  }";
+    let found = source_codes(source);
+    assert!(
+        found.is_empty(),
+        "a literal arm must adopt the unsigned arm's type, got {found:?}"
+    );
+}
+
+#[test]
+fn test_match_literal_arm_beside_a_signed_arm_keeps_its_own_type() {
+    let source = "fn pick(k : i32, x : i8) : i32 { \
+                      let z : i32 = match k { 0 => x, _ => 200 }; \
+                      return z; \
+                  }";
+    let found = source_codes(source);
+    assert!(
+        found.is_empty(),
+        "a literal beside a signed arm stays an i32, got {found:?}"
+    );
+}

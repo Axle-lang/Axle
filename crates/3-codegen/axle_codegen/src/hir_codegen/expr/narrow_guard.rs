@@ -77,6 +77,11 @@ pub(super) fn checked_narrow<'ctx, 'hir>(
     let (Some(src), Some(dst)) = (types.from.int_kind(), types.to.int_kind()) else {
         return Err(internal_err(msg::CHECKED_NARROWING_NON_INTEGER));
     };
+    // A bounded target is a contract sema proves and never reaches here: the
+    // check is into the integer kind's own window.
+    if types.to.declared_window().is_some() {
+        return Err(internal_err(msg::WINDOW_CHECK_REACHED_CODEGEN));
+    }
     let (source, window) = (
         IntWindow::new(src.min(), src.max()),
         IntWindow::new(dst.min(), dst.max()),

@@ -723,7 +723,7 @@ class Observer {
 fn main() : i32 {
     let cell = share new Cell(42);
     let obs = new Observer(cell);
-    return obs.read();                        // → 42, cell still alive
+    return obs.read() as i32;                 // → 42, cell still alive
 }
 ```
 
@@ -745,7 +745,7 @@ fn main() : i32 {
     var head = new Node(1);
     head.next = a;                 // nullable strong link accepts a Shared<Node>
     let n = head.next;
-    if (n != null) { return n.v; } // → 7
+    if (n != null) { return n.v as i32; } // → 7
     return 0;
 }
 ```
