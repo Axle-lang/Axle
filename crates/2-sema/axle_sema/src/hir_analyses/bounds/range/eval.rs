@@ -13,7 +13,8 @@
 //! value is.
 //!
 //! The two positions that carry a proven interval — a call argument and a
-//! `Div` / `Mod` operand — write it on the node too, through [`super::carry`].
+//! `Div` / `Mod` operand — write it on the node too, through [`super::carry`];
+//! an index and a range bound are recorded in `nonneg_values` only.
 //! Every `>= 0` / index-fits verdict is the single reader's
 //! (`hir_analyses::nonneg_facts`): it refuses the ⊥ that a guard contradicting
 //! the converged loop head leaves behind — a reachability claim, not a bound.
@@ -21,8 +22,7 @@
 use std::mem;
 
 use axle_hir::{
-    ArithOp, CastKind, CompoundOp, HirArraySegment, HirExpr, HirExprKind, HirLValue, IncDecOp,
-    UnaryOp,
+    ArithOp, CompoundOp, HirArraySegment, HirExpr, HirExprKind, HirLValue, IncDecOp, UnaryOp,
 };
 
 use axle_hir_facts::int::transfers;
@@ -30,10 +30,11 @@ use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
-use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
+use crate::hir_analyses::range::env::{env_get, env_set, join_env, param_get, Env};
 use crate::hir_analyses::range::interp::exec_block;
+use crate::hir_analyses::range::narrow::{condition_is_write_free, narrow_false, narrow_true};
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::{carry, remainder, RangeCtx, RangeMode};
+use crate::hir_analyses::range::{carry, remainder, window, RangeCtx, RangeMode};
 
 /// Descend into an operand whose *result* the interval domain cannot bound —
 /// a dereference, a handle probe, an `arr.length`. The walk still matters (the
@@ -52,6 +53,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
     // (an owned, Copy `Option`) so the `&mut expr.kind` match below can still
     // read it without a borrow conflict.
     let self_ty_range = int_type_range(&expr.ty);
+    // The width an integer `+= -= *=`, `++ --` or `-x` computes in: its own type.
+    let self_int_kind = expr.ty.int_kind();
     match &mut expr.kind {
         // Yields no value, so nothing bounds it — `top` is exact, not conservative.
         // The walk still happens (`descend_opaque`) because the interpreter threads
@@ -64,13 +67,15 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         // the rest of the expression proves instead of collapsing to `top`.
         HirExprKind::LayoutQuery(_) => Interval::range(0, axle_hir::POS_INF),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
-        // A parameter read carries its `nonneg_params` seed (see `param_range`).
-        HirExprKind::Param(id) => ctx.param_range(*id),
+        // A parameter read carries its seed (see `param_range`) and what the guards
+        // on the path narrowed it to.
+        HirExprKind::Param(id) => param_get(env, ctx, *id),
 
         HirExprKind::Index(i) => {
             eval(ctx, env, &mut i.receiver, mode);
             let idx_iv = eval(ctx, env, &mut i.idx, mode);
             if mode.stamps() {
+                ctx.mark_operand_if_nonneg(i.idx.id, idx_iv);
                 if let Some(verdict) = maybe_elide(&i.receiver, idx_iv, i.len_source) {
                     i.set_check(verdict);
                 }
@@ -83,15 +88,23 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             let r = eval(ctx, env, &mut b.rhs, mode);
             // Both operands proven `>= 0` ⇒ codegen may pick `udiv`/`urem`
             // (shorter than the signed magic sequence); one side is not enough
-            // for value-equivalence.
+            // for value-equivalence. That choice rests on the two operand claims
+            // `carry::div_operands` states on the node, so the recording below
+            // is free to be one-sided: the divisor's interval is what
+            // `positive_range` reads to prove `>= 1`, whatever the dividend is.
             if mode.stamps() && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
                 let dividend = interval_proves_nonneg(l, SRC_RANGE).then_some(l);
                 let divisor = interval_proves_nonneg(r, SRC_RANGE).then_some(r);
-                if dividend.is_some() && divisor.is_some() {
-                    ctx.mark_nonneg(b.lhs.id, l);
-                    ctx.mark_nonneg(b.rhs.id, r);
+                if let Some(divisor) = divisor {
+                    ctx.mark_nonneg(b.rhs.id, divisor);
+                }
+                if let Some(dividend) = dividend {
+                    ctx.mark_nonneg(b.lhs.id, dividend);
                 }
                 carry::div_operands(b, dividend, divisor);
+            }
+            if mode.stamps() {
+                carry::arith_fit(b, (l, r));
             }
             remainder::arith_binary(ctx, env, b, (l, r), self_ty_range)
         }
@@ -104,6 +117,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 
         HirExprKind::Unary(u) => {
             let v = eval(ctx, env, &mut u.operand, mode);
+            if mode.stamps() {
+                carry::neg_fit(u, self_int_kind, v);
+            }
             match u.op {
                 // `-x` wraps at `INT_MIN` (`-INT_MIN == INT_MIN`), so confine
                 // the negated interval to the result type.
@@ -116,8 +132,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             let v = eval(ctx, env, &mut c.expr, mode);
             // The operand fitting the narrower target is also the witness codegen
             // needs for `nsw`, so it is stamped here rather than re-derived.
-            if mode.stamps() && matches!(c.kind, CastKind::IntTruncation) {
+            if mode.stamps() && c.kind.is_range_tested() {
                 carry::narrowing_fit(c, v, self_ty_range);
+            }
+            // A store check into a bounded slot is dropped on the same evidence
+            // the slot's window is later read back as a premise.
+            if mode.proves_windows() {
+                window::discharge_proven_window(c, v);
             }
             transfers::int_cast(c, v)
         }
@@ -138,18 +159,21 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             // Place before value, as for `Assign` above.
             stamp_lvalue(ctx, env, &mut c.target, mode);
             let rv = eval(ctx, env, &mut c.value, mode);
-            if let HirLValue::Local(id) = &c.target {
-                let cur = env_get(env, ctx, *id);
+            if let Some(id) = c.target.as_local() {
+                let cur = env_get(env, ctx, id);
+                if mode.stamps() {
+                    carry::compound_fit(c, self_int_kind, cur, rv);
+                }
                 let next = match c.op {
                     CompoundOp::Arith(ArithOp::Add) => cur.add(rv),
                     CompoundOp::Arith(ArithOp::Sub) => cur.sub(rv),
                     _ => Interval::top(),
                 };
-                env_set(env, ctx, *id, next);
+                env_set(env, ctx, id, next);
                 // Read back the stored value: `env_set` confined it to the
                 // local's width, so an inline `arr[d += C]` sees the wrap-safe
                 // interval, not the raw math one.
-                env_get(env, ctx, *id)
+                env_get(env, ctx, id)
             } else {
                 Interval::top()
             }
@@ -157,19 +181,22 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 
         HirExprKind::IncDec(d) => {
             stamp_lvalue(ctx, env, &mut d.target, mode);
-            if let HirLValue::Local(id) = &d.target {
-                let cur = env_get(env, ctx, *id);
+            if let Some(id) = d.target.as_local() {
+                let cur = env_get(env, ctx, id);
+                if mode.stamps() {
+                    carry::inc_dec_fit(d, self_int_kind, cur);
+                }
                 let one = Interval::constant(1);
                 let next = match d.op {
                     IncDecOp::PreInc | IncDecOp::PostInc => cur.add(one),
                     IncDecOp::PreDec | IncDecOp::PostDec => cur.sub(one),
                 };
-                env_set(env, ctx, *id, next);
+                env_set(env, ctx, id, next);
                 // Post-inc/dec yields the OLD value (already width-confined by the
                 // read producing `cur`); pre-inc/dec yields the UPDATED value, read
                 // back from the env so it carries `env_set`'s two's-complement clamp.
                 match d.op {
-                    IncDecOp::PreInc | IncDecOp::PreDec => env_get(env, ctx, *id),
+                    IncDecOp::PreInc | IncDecOp::PreDec => env_get(env, ctx, id),
                     IncDecOp::PostInc | IncDecOp::PostDec => cur,
                 }
             } else {
@@ -180,8 +207,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         HirExprKind::Ternary(t) => {
             eval(ctx, env, &mut t.cond, mode);
             let mut then_env = env.clone();
-            let tv = eval(ctx, &mut then_env, &mut t.then_expr, mode);
             let mut else_env = env.clone();
+            // Each arm runs only on its edge of the condition, as an `if`'s block does.
+            if condition_is_write_free(&t.cond) {
+                narrow_true(ctx, &mut then_env, &t.cond);
+                narrow_false(ctx, &mut else_env, &t.cond);
+            }
+            let tv = eval(ctx, &mut then_env, &mut t.then_expr, mode);
             let ev = eval(ctx, &mut else_env, &mut t.else_expr, mode);
             *env = join_env(&then_env, &else_env);
             tv.join(ev)
@@ -244,7 +276,14 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         HirExprKind::Call(c) => {
             let int_args = carry::call_args(ctx, env, c, mode);
             let value = match (c.effect.int_extremum(), int_args.as_slice()) {
-                (Some(extremum), [lhs, rhs]) => extremum.over(*lhs, *rhs),
+                // Both operands are values of the call's own type, so its window
+                // bounds each of them even where the interpreter holds an unseeded
+                // parameter at ⊤: `x.min(27)` is `[MIN, 27]`, not an unknown that
+                // the next `.max(0)` could not narrow.
+                (Some(extremum), [lhs, rhs]) => {
+                    let within = |iv: Interval| self_ty_range.map_or(iv, |w| iv.meet(w));
+                    extremum.over(within(*lhs), within(*rhs))
+                }
                 _ => ctx.callees.return_range(&c.target, &int_args),
             };
             fit_or_top(value, self_ty_range)
@@ -320,13 +359,22 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             }
             Interval::top()
         }
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
+        HirExprKind::Field(f) => {
+            eval(ctx, env, &mut f.receiver, mode);
+            ctx.field_read(f, self_ty_range)
+        }
+        // A null receiver short-circuits to a value that is no integer of the
+        // window, so the safe form stays unbounded.
+        HirExprKind::SafeField(f) => {
             eval(ctx, env, &mut f.receiver, mode);
             Interval::top()
         }
-        HirExprKind::TupleAccess { base, .. } => {
+        // `r.start` / `r.end` of a range held in a binding read what the binding
+        // was initialised with; any other tuple read is ⊤.
+        HirExprKind::TupleAccess { base, index } => {
             eval(ctx, env, base, mode);
-            Interval::top()
+            ctx.held_range_end(env, base, *index)
+                .unwrap_or(Interval::top())
         }
         HirExprKind::CmpBinary(b) => {
             eval(ctx, env, &mut b.lhs, mode);
@@ -339,8 +387,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             Interval::top()
         }
         HirExprKind::RangeBinary(r) => {
-            eval(ctx, env, &mut r.lo, mode);
-            eval(ctx, env, &mut r.hi, mode);
+            let lo = eval(ctx, env, &mut r.lo, mode);
+            let hi = eval(ctx, env, &mut r.hi, mode);
+            if mode.stamps() {
+                ctx.mark_operand_if_nonneg(r.lo.id, lo);
+                ctx.mark_operand_if_nonneg(r.hi.id, hi);
+            }
             Interval::top()
         }
         HirExprKind::ArrayLen(l) => descend_opaque(ctx, env, &mut l.receiver, mode),
@@ -397,7 +449,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary,
+        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FieldSlot, FunctionId, HirArithBinary,
         HirCallTarget, HirLenSource, HirNodeId, HirReturnBound, HirType, IndexSignedness,
         IntExtremum, LocalId, MethodId, ScalarSignedness, Stamped, TypeId,
     };
@@ -484,13 +536,21 @@ mod tests {
         );
     }
 
-    /// Evaluate `arr[i]` on an `i32[8]` receiver with `i` bound to `idx`, and
-    /// report the bounds policy the stamping pass left on the index site.
-    fn index_check(idx: Interval) -> BoundsCheckPolicy {
-        let ctx = ctx();
-        let mut env = Env::new();
-        env.set(LocalId::new(1), idx);
-        let mut e = HirExpr::new(
+    /// The divisor is recorded on its own node whenever it is proven, because
+    /// `positive_range` reads it alone; a dividend of unknown sign must not
+    /// hide it.
+    #[test]
+    fn test_eval_div_divisor_is_recorded_though_the_dividend_is_unknown() {
+        assert_eq!(
+            divisor_record(Interval::top(), Interval::range(1, 8)),
+            Some(Interval::range(1, 8))
+        );
+    }
+
+    /// `arr[i]` on an `i32[8]` receiver at node 20, the index `i` (local 1) at
+    /// node 22.
+    fn index_site() -> HirExpr {
+        HirExpr::new(
             HirNodeId::new(20),
             Span::dummy(),
             HirType::I32,
@@ -513,12 +573,111 @@ mod tests {
                 len_source: HirLenSource::Const(8),
                 bytes: AccessBytes::default(),
             }),
-        );
+        )
+    }
+
+    /// Evaluate `index_site` with `i` bound to `idx`, and report the bounds
+    /// policy the stamping pass left on it.
+    fn index_check(idx: Interval) -> BoundsCheckPolicy {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env.set(LocalId::new(1), idx);
+        let mut e = index_site();
         eval(&ctx, &mut env, &mut e, RangeMode::Stamp);
         let HirExprKind::Index(i) = &e.kind else {
             unreachable!("the fixture expression is an index");
         };
         i.check.value
+    }
+
+    /// What the stamping pass recorded about the index operand of `index_site`
+    /// when `i` is bound to `idx`.
+    fn index_operand_record(idx: Interval) -> Option<Interval> {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env.set(LocalId::new(1), idx);
+        eval(&ctx, &mut env, &mut index_site(), RangeMode::Stamp);
+        let recorded = ctx.nonneg.borrow();
+        recorded.get(&HirNodeId::new(22)).copied()
+    }
+
+    #[test]
+    fn test_eval_index_operand_proven_nonneg_is_recorded() {
+        assert_eq!(
+            index_operand_record(Interval::range(0, 255)),
+            Some(Interval::range(0, 255))
+        );
+    }
+
+    #[test]
+    fn test_eval_index_operand_unproven_or_empty_is_not_recorded() {
+        assert_eq!(index_operand_record(Interval::top()), None);
+        assert_eq!(index_operand_record(Interval::range(-1, 7)), None);
+        assert_eq!(index_operand_record(Interval::empty()), None);
+    }
+
+    /// A bounded field is read through the table of declared field windows, and
+    /// only through it: the same read with no entry is ⊤.
+    #[test]
+    fn test_eval_field_read_answers_its_declared_window() {
+        let field = |origin: TypeId, index: u32| {
+            node(HirExprKind::Field(axle_hir::HirFieldExpr::new(
+                Box::new(node(HirExprKind::Local(LocalId::new(0)))),
+                index,
+                origin,
+            )))
+        };
+        let with_window = RangeCtx {
+            callees: CalleeSummaries::default().with_field_windows([(
+                FieldSlot {
+                    origin: CLASS,
+                    index: 2,
+                },
+                Interval::range(0, 27),
+            )]),
+            ..ctx()
+        };
+        let read = |ctx: &RangeCtx, origin: TypeId, index: u32| {
+            eval(
+                ctx,
+                &mut Env::new(),
+                &mut field(origin, index),
+                RangeMode::Measure,
+            )
+        };
+        assert_eq!(read(&with_window, CLASS, 2), Interval::range(0, 27));
+        assert_eq!(read(&with_window, CLASS, 1), Interval::top());
+        assert_eq!(read(&with_window, TypeId(4), 2), Interval::top());
+        assert_eq!(read(&ctx(), CLASS, 2), Interval::top());
+    }
+
+    /// A window the read's own type cannot hold is no bound on that read.
+    #[test]
+    fn test_eval_field_read_window_wider_than_the_read_type_is_top() {
+        let wide = RangeCtx {
+            callees: CalleeSummaries::default().with_field_windows([(
+                FieldSlot {
+                    origin: CLASS,
+                    index: 0,
+                },
+                Interval::range(0, 1 << 40),
+            )]),
+            ..ctx()
+        };
+        let mut narrow = HirExpr::new(
+            HirNodeId::FIRST,
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Field(axle_hir::HirFieldExpr::new(
+                Box::new(node(HirExprKind::Local(LocalId::new(0)))),
+                0,
+                CLASS,
+            )),
+        );
+        assert_eq!(
+            eval(&wide, &mut Env::new(), &mut narrow, RangeMode::Measure),
+            Interval::top()
+        );
     }
 
     /// An index narrowed to ⊥ must keep its bounds check: ⊥ is *vacuously*

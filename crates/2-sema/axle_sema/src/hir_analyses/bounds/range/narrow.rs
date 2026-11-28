@@ -13,9 +13,10 @@
 
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, LocalId, LogicOp};
 
+use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 
-use super::env::{env_get, env_set, Env};
+use super::env::{env_get, env_set, param_slot, Env};
 use super::eval_pure::eval_pure;
 use super::RangeCtx;
 
@@ -58,12 +59,40 @@ pub(super) fn narrow_false(ctx: &RangeCtx, env: &mut Env, cond: &HirExpr) {
 /// other side — `op` is the comparison's own operator on the true edge and its
 /// negation on the false one.
 fn narrow_by_comparison(ctx: &RangeCtx, env: &mut Env, c: &HirCmpBinary, op: CmpOp) {
-    if let HirExprKind::Local(v) = &c.lhs.kind {
-        let bound = eval_pure(ctx, env, &c.rhs);
-        narrow_local(env, ctx, *v, op, bound);
-    } else if let HirExprKind::Local(v) = &c.rhs.kind {
-        let bound = eval_pure(ctx, env, &c.lhs);
-        narrow_local(env, ctx, *v, flip_cmp(op), bound);
+    if let Some(slot) = narrowable_slot(ctx, &c.lhs) {
+        let bound = bound_within_type(eval_pure(ctx, env, &c.rhs), &c.rhs);
+        narrow_local(env, ctx, slot, op, bound);
+    } else if let Some(slot) = narrowable_slot(ctx, &c.rhs) {
+        let bound = bound_within_type(eval_pure(ctx, env, &c.lhs), &c.lhs);
+        narrow_local(env, ctx, slot, flip_cmp(op), bound);
+    }
+}
+
+/// The interval a comparison's other side is read at: what the analysis knows
+/// of it, met with the window its type holds. A value of a machine integer type
+/// never leaves that window, so a bound the environment lost (an unknown local
+/// is ⊤) still caps the narrowed side: `i < n` over an `i32` `n` leaves `i` at
+/// most `i32::MAX - 1`, the fact that lets the `i + 1` of the loop body fit.
+fn bound_within_type(bound: Interval, side: &HirExpr) -> Interval {
+    match int_type_range(&side.ty) {
+        Some(window) => bound.meet(window),
+        None => bound,
+    }
+}
+
+/// The environment key of the binding `operand` reads, when a guard can narrow
+/// it: a local, or a parameter the body never writes (its slot, see
+/// [`param_slot`]).
+fn narrowable_slot(ctx: &RangeCtx, operand: &HirExpr) -> Option<LocalId> {
+    if let HirExprKind::Local(local) = &operand.kind {
+        return Some(*local);
+    }
+    let HirExprKind::Param(param) = &operand.kind else {
+        return None;
+    };
+    match ctx.writes_param(*param) {
+        true => None,
+        false => param_slot(*param),
     }
 }
 

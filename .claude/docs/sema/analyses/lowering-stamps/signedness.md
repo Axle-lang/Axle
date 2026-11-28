@@ -61,8 +61,14 @@ for the range, from the stamp. The pass runs in two steps per function:
    reassignment made through an lvalue index target.
 
 **Non-negative by type or by proof.** An index or a range endpoint is non-negative
-either by the set or by its type. A value of an unsigned type is `≥ 0` whatever the
-set says. Reading it signed is a wrong answer, not a slower one. A range whose `lo`
+by the set, by its type, or by the declared window of the slot it reads:
+`index_signedness/window_seed.rs::WindowNonneg` holds the bounded locals and parameters
+whose window floor is `>= 0` and that the body neither writes nor takes the address of
+(`i32<0..28>`), deposited into the one reader like the literal seed. The window is a
+premise every store into the slot paid for; a slot written or address-taken is left out
+because an address is the one channel that skips the store check. The pass runs before
+`range`, so no interval is a source here, and the window set feeds the stamp only, not
+`nonneg_locals`. A value of an unsigned type is `≥ 0` whatever the set says. Reading it signed is a wrong answer, not a slower one. A range whose `lo`
 and `hi` are both non-negative is stamped `BothNonNeg`, and codegen then uses the
 unsigned predicate. Otherwise it is `MixedSigned`.
 
@@ -142,8 +148,8 @@ An interprocedural extension of the `range` stamp `HirProgram.nonneg_values`
 `range` analyses each function in isolation. A helper's parameter therefore reads as
 ⊤, and every internal `/` or `%` whose non-negativity flows *through the parameter*
 stays signed. That means `sdiv`, `srem`, and the sign-correcting `/2` sequence
-(`ashr …, 63; lshr …, 63; add; ashr …, 1`). `nonneg_params` seeds a fully-visible free
-function's integer parameters with the join of their proven call-site argument
+(`ashr …, 63; lshr …, 63; add; ashr …, 1`). `nonneg_params` seeds a fully-visible
+function's integer parameters — a free function or a method alike — with the join of their proven call-site argument
 intervals. It then re-runs the `range` interpretation on the callee body. The internal
 operands become provably non-negative, so codegen's division lowering (`ops::div_guard::proven_nonneg`) picks `udiv`, `urem`
 and the bare `lshr` for a `/2`, exactly as it does for an intraprocedural operand.
@@ -175,12 +181,15 @@ and that is always correct. A wrong seed is a silent miscompile, because `udiv` 
 negative value is wrong. A parameter is seeded only on proof that no caller can pass a
 negative:
 
-- the function is a plain **free** function, so call arguments map one-to-one onto
-  parameters. It is non-native, is not `main`, has no `@link(symbol = …)`, and is not a
-  generic template, a carried body or an async body;
+- every call into the function is one the walk lists (`shared/enumerated_calls.rs`).
+  It is non-native, is not `main`, has no `@link(symbol = …)`, and is not a generic
+  template, a carried body or an async body. A **method** qualifies like a free
+  function, and the same answer additionally rules out an override in a subclass and a
+  slot of an implemented trait, which a `(class, method)` search cannot see;
 - it is **not** `address_taken`. That set captures every reference other than a direct
   call: a vtable slot, a `spawn` thunk, an async resume, a function value. Its absence
-  proves the only references are the enumerated direct `Call(Function)` sites;
+  proves the only references are the enumerated direct `Call(Function)` /
+  `Call(Method)` sites;
 - the compilation is a final binary with a `main` entry, so every other user function
   has internal linkage and no separately compiled unit can call it. The stdlib blob is
   excluded.

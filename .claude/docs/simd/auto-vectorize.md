@@ -27,7 +27,7 @@ Axle vectorises along two complementary paths:
      `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
      from same-index loads, loop-invariant scalar splats, `+ - *`, integer
      negation, and a `/` that cannot trap (a float one, or an integer one by a
-     safe literal divisor; map /
+     safe literal divisor or a divisor stamped proven `>= 1`; map /
      zip-map / AXPY). The destination is a buffer addressed through a
      pointer — a dynamic `T[]` or an owned / borrowed pointer; a fixed
      `T[N]` is the storage itself and stays scalar;

@@ -6,10 +6,13 @@
 //!
 //! # Sound by restriction
 //!
-//! A candidate is a pure-arithmetic expression — no `Div` / `Mod` (a trap is
-//! not a value), no memory read, no call — so evaluating it once cannot lose an
-//! effect, and only an operator root (unary / arith / bit / cmp) is worth a
-//! temporary.
+//! A candidate is a pure-arithmetic expression — no `Div` / `Mod` or overflowing
+//! `+ - *` that can trap under the plain-operator policy (a trap is not a
+//! value), no memory read, no call — so evaluating it once
+//! cannot lose an effect, and only an operator root (unary / arith / bit / cmp)
+//! is worth a temporary. A division is a value once
+//! `HirArithBinary::division_cannot_trap` answers true: a float, a literal
+//! divisor other than `0` and `-1`, or a divisor the stamps prove `>= 1`.
 //!
 //! [`key`] is the structural fingerprint a candidate and its duplicates share,
 //! memoised by node **identity** rather than `HirNodeId`; two nodes merge only
@@ -40,8 +43,8 @@ use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId, MutationRef, NodeIdAllocator,
+    refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId, MutationRef, NodeIdAllocator,
 };
 
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
@@ -164,7 +167,12 @@ impl Cse<'_> {
         if let Some(key) = scope.operator_key(e) {
             if emission.repeated.contains(&key) && !emission.emitted.contains_key(&key) {
                 let tmp = self.fresh_local(&e.ty, e.span);
-                emission.out.push(make_decl(tmp, e.clone()));
+                // The init is a copy of a subtree that stays where it is until
+                // the replacement, and a nested key copies part of it again:
+                // each copy gets ids of its own.
+                let mut decl = make_decl(tmp, e.clone());
+                refresh_stmt_ids(&mut decl, self.ids);
+                emission.out.push(decl);
                 emission.emitted.insert(key, tmp);
             }
         }
@@ -359,9 +367,10 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        builtins, AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CallEffect, CmpOp,
+        builtins, AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CallEffect, CmpOp, DivGuard,
         HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIfStmt, HirIndexExpr,
-        HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness, ScalarSignedness, Stamped,
+        HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness, PassId, Reason,
+        ScalarSignedness, Stamped,
     };
 
     use super::*;
@@ -1043,6 +1052,65 @@ mod tests {
         );
         let out = run_block(vec![let_stmt(5, init)], Vec::new());
         assert_eq!(hoisted_temps(&out), 0, "a remainder is never hoisted");
+    }
+
+    /// A division whose divisor the stamps prove `>= 1`.
+    fn proven_positive_division(op: ArithOp, a: HirExpr, b: HirExpr) -> HirExpr {
+        let mut e = arith(op, a, b);
+        if let HirExprKind::ArithBinary(ab) = &mut e.kind {
+            ab.div_mut().guard = Stamped::new(
+                DivGuard::ProvenPositiveDivisor,
+                PassId::DivGuard,
+                Reason::ProvenPositiveDivisorRange,
+            );
+        }
+        e
+    }
+
+    /// A division the stamps prove total cannot trap, so it is a value like any
+    /// other and its repeats share one temporary. Reddens when `Div` is
+    /// excluded by operator alone.
+    #[test]
+    fn test_cse_merges_repeated_division_by_a_proven_positive_divisor() {
+        let init = add(
+            proven_positive_division(ArithOp::Div, local(0), local(1)),
+            proven_positive_division(ArithOp::Div, local(0), local(1)),
+        );
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 1, "the proven division is shared");
+    }
+
+    #[test]
+    fn test_cse_merges_repeated_remainder_by_a_proven_positive_divisor() {
+        let init = add(
+            proven_positive_division(ArithOp::Mod, local(0), local(1)),
+            proven_positive_division(ArithOp::Mod, local(0), local(1)),
+        );
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 1, "the proven remainder is shared");
+    }
+
+    /// One proven occurrence beside an unproven one: the unproven one can trap,
+    /// so the pair is not a repeat of one value.
+    #[test]
+    fn test_cse_does_not_merge_a_proven_division_with_an_unproven_one() {
+        let init = add(
+            proven_positive_division(ArithOp::Div, local(0), local(1)),
+            arith(ArithOp::Div, local(0), local(1)),
+        );
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 0, "an unproven division stays put");
+    }
+
+    /// A literal divisor other than `0` and `-1` is total without any stamp.
+    #[test]
+    fn test_cse_merges_repeated_division_by_a_literal() {
+        let init = add(
+            arith(ArithOp::Div, local(0), int(3)),
+            arith(ArithOp::Div, local(0), int(3)),
+        );
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 1, "`x / 3` is shared");
     }
 
     /// An array element is a memory read, not an arithmetic leaf: two reads of

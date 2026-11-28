@@ -363,8 +363,10 @@ mod bitwise;
 mod cell;
 mod convert;
 mod transfers;
+mod trip;
 
 pub use convert::{IntConversion, OutOfRange};
+pub use trip::{trip_ceiling, RangeInclusion};
 
 #[cfg(test)]
 mod soundness_tests;

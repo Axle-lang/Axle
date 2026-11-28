@@ -109,6 +109,16 @@ The window answer for an overflowing store is tighter than ⊤ and still a super
 of every wrapped result. `axle_sema`'s `range/sealed_tables` is the consumer: see
 [`../../sema/analyses/value-range/range.md`](../../sema/analyses/value-range/range.md).
 
+### Trip ceiling
+
+`trip_ceiling(lo, hi, inclusion)` (a `RangeInclusion`) is the most iterations `for v of lo..hi` (or
+`lo..=hi`) can run, from the intervals of its two ends: `hi`'s ceiling minus
+`lo`'s floor, plus one when inclusive, never below zero. It answers `None` — a
+refusal, not a guess — when an end is ⊥, `lo` has no floor, `hi` has no
+ceiling, or the arithmetic leaves `i128`. The end that does not grow the count
+(`lo`'s ceiling, `hi`'s floor) may be open. `axle_sema` evaluates the two ends
+and owns the walk; the arithmetic is the kernel's.
+
 ### Query predicates
 
 | Query | Meaning |

@@ -47,6 +47,7 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, mo
             if !mode.stamps() {
                 return;
             }
+            ctx.mark_operand_if_nonneg(idx.id, idx_iv);
             if let Some(verdict) = maybe_elide(receiver, idx_iv, *len_source) {
                 lv.set_index_check(verdict);
             }

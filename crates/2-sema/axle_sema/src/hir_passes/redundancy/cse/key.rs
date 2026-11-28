@@ -21,7 +21,8 @@ use std::collections::HashMap;
 use std::ptr;
 
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirArithBinary, HirExpr, HirExprKind, HirType, LocalId, ParamId, UnaryOp,
+    ArithOp, ArithOverflow, BitOp, CmpOp, HirArithBinary, HirExpr, HirExprKind, HirType, LocalId,
+    ParamId, PlainOverflow, UnaryOp,
 };
 
 use super::writes::BlockWrites;
@@ -51,7 +52,10 @@ pub(super) enum Key {
     Bool(bool),
     Char(char),
     FloatBits(u64, u8),
-    Arith(ArithOp, Box<Key>, Box<Key>),
+    /// The overflow meaning is part of the fingerprint: `a + b` and
+    /// `a.wrappingAdd(b)` agree below the window and part ways above it, so
+    /// one standing in for the other would drop a trap or invent one.
+    Arith(ArithOp, ArithOverflow, Box<Key>, Box<Key>),
     Bit(BitOp, Box<Key>, Box<Key>),
     /// The `bool` is the signedness witness (`true` = signed). An ordered
     /// comparison lowers to `S*` vs `U*` predicates from
@@ -117,8 +121,8 @@ pub(super) struct KeyScope<'a> {
 
 impl KeyScope<'_> {
     /// Structural key of `e` gated by the writes visible at the current
-    /// position: `None` when `e` is not a pure-arith tree, contains
-    /// `Div` / `Mod`, or reads a binding written at-or-before this position.
+    /// position: `None` when `e` is not a pure-arith tree, contains a
+    /// `Div` / `Mod` that can trap, or reads a binding written at-or-before this position.
     ///
     /// The `writes` guard keeps the whole-block contract intact — a key never
     /// survives when one of its operands is unstable at the query position —
@@ -159,8 +163,10 @@ fn struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
 }
 
 /// The uncached recursion behind [`struct_key`] — pure structure, no
-/// writes gate. `Div` / `Mod` are excluded so materialising the key once,
-/// before the first use, can never move a divide-by-zero trap.
+/// writes gate. A `Div` / `Mod` is keyed only when
+/// [`HirArithBinary::division_cannot_trap`] holds, and an `+ - *` only when it
+/// cannot abort on overflow, so materialising the key once, before the first
+/// use, can never move or merge a trap.
 fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
     match &e.kind {
         HirExprKind::Local(l) => Some(Key::Local(l.0)),
@@ -174,11 +180,11 @@ fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
             let operand = struct_key(&u.operand, cache)?;
             Some(Key::Unary(u.op, Box::new(operand)))
         }
-        HirExprKind::ArithBinary(ab) if !matches!(ab.op, ArithOp::Div | ArithOp::Mod) => {
+        HirExprKind::ArithBinary(ab) if is_keyable_arith(ab) => {
             let lhs = struct_key(&ab.lhs, cache)?;
             let rhs = struct_key(&ab.rhs, cache)?;
             let (l, r) = OperandOrder::of_arith(ab).canonical(Box::new(lhs), Box::new(rhs));
-            Some(Key::Arith(ab.op, l, r))
+            Some(Key::Arith(ab.op, ab.exactness.meaning, l, r))
         }
         HirExprKind::BitBinary(bb) => {
             let lhs = struct_key(&bb.lhs, cache)?;
@@ -192,11 +198,30 @@ fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
             let (l, r) = OperandOrder::of_cmp(cb.op).canonical(Box::new(lhs), Box::new(rhs));
             Some(Key::Cmp(cb.op, cb.signedness.is_signed(), l, r))
         }
-        // Div / Mod, memory reads, calls, allocations, control flow,
-        // string concat, casts — not a fingerprint root here: the pass
+        // A division that can trap, memory reads, calls, allocations, control
+        // flow, string concat, casts — not a fingerprint root here: the pass
         // descends *through* the read-only carriers to reach the arith
         // inside them, but the carrier node itself is never keyed.
         _ => None,
+    }
+}
+
+/// Whether `arith` is a value rather than a possible trap, under the language's
+/// plain-operator policy.
+fn is_keyable_arith(arith: &HirArithBinary) -> bool {
+    is_keyable_arith_under(arith, ArithOverflow::PLAIN_OPERATOR)
+}
+
+/// Whether `arith` is a value rather than a possible trap under `policy`: a
+/// `+ - *` that cannot abort on overflow, and a division the stamps prove total
+/// for any dividend.
+///
+/// The key does not carry the overflow proof, so an unproven sum that can abort
+/// and a proven one would share a fingerprint and merge, dropping the abort.
+fn is_keyable_arith_under(arith: &HirArithBinary, policy: PlainOverflow) -> bool {
+    match arith.op {
+        ArithOp::Add | ArithOp::Sub | ArithOp::Mul => !arith.can_trap_on_overflow_under(policy),
+        ArithOp::Div | ArithOp::Mod => arith.division_cannot_trap(),
     }
 }
 
@@ -258,7 +283,7 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
     match key {
         Key::Local(l) => writes.locals.contains(&LocalId::new(*l)),
         Key::Param(p) => writes.params.contains(&ParamId::new(*p)),
-        Key::Arith(_, a, b) | Key::Bit(_, a, b) | Key::Cmp(_, _, a, b) => {
+        Key::Arith(_, _, a, b) | Key::Bit(_, a, b) | Key::Cmp(_, _, a, b) => {
             key_reads_written(a, writes) || key_reads_written(b, writes)
         }
         Key::Unary(_, a) => key_reads_written(a, writes),
@@ -269,7 +294,10 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirNodeId, ScalarSignedness};
+    use axle_hir::{
+        ArithFit, HirCmpBinary, HirNodeId, OverflowSafety, PassId, Reason, ScalarSignedness,
+        Stamped,
+    };
 
     use super::*;
 
@@ -320,6 +348,45 @@ mod tests {
             signed, unsigned,
             "signed and unsigned `<` must not share a fingerprint"
         );
+    }
+
+    fn sum(exactness: OverflowSafety) -> HirArithBinary {
+        HirArithBinary {
+            div: None,
+            signedness: Default::default(),
+            op: ArithOp::Add,
+            lhs: Box::new(local(0)),
+            rhs: Box::new(local(1)),
+            unified_ty: HirType::I32,
+            exactness,
+        }
+    }
+
+    fn proven_to_fit() -> OverflowSafety {
+        let mut safety = OverflowSafety::default();
+        safety.set_fit(Stamped::new(
+            ArithFit::Proven,
+            PassId::ArithFit,
+            Reason::OperandsFitTheWindow,
+        ));
+        safety
+    }
+
+    /// An unproven plain sum is a value only when the plain operator wraps: under
+    /// a trapping policy it can abort, and keying it would merge it with a proven
+    /// sum of the same operands and drop the abort.
+    #[test]
+    fn test_is_keyable_arith_unproven_plain_sum_follows_the_policy() {
+        let unproven = sum(OverflowSafety::default());
+        assert!(!is_keyable_arith_under(&unproven, PlainOverflow::Traps));
+        assert!(is_keyable_arith_under(&unproven, PlainOverflow::Wraps));
+    }
+
+    #[test]
+    fn test_is_keyable_arith_proven_sum_is_keyed_under_both_policies() {
+        let proven = sum(proven_to_fit());
+        assert!(is_keyable_arith_under(&proven, PlainOverflow::Traps));
+        assert!(is_keyable_arith_under(&proven, PlainOverflow::Wraps));
     }
 
     /// Control: same signedness → same key. The witness does not over-split

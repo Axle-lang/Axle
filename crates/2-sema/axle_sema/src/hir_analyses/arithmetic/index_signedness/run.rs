@@ -3,6 +3,7 @@
 
 use axle_hir::{HirExpr, HirProgram};
 
+use super::window_seed::WindowNonneg;
 use super::{nonneg, stamp};
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 
@@ -10,11 +11,13 @@ use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 ///
 /// The non-negative-local set is also stamped on the function
 /// ([`axle_hir::HirFunction::nonneg_locals`]) for the introspection tools; the
-/// analyses read the fuller witness, `relational::proven_nonneg_locals`.
+/// analyses read the fuller witness, `relational::proven_nonneg_locals`. The
+/// bounded slots proven by their window feed the index stamp only, not that set.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         let nonneg_set = nonneg::compute_nonneg_locals(&f.body);
-        stamp::stamp_block(&mut f.body, &nonneg_set);
+        let windows = WindowNonneg::of(f);
+        stamp::stamp_block(&mut f.body, &nonneg_set, &windows);
         f.set_nonneg_locals(nonneg_set);
     }
 }

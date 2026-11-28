@@ -8,30 +8,32 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, IndexSignedness, LocalId, RangeSignedness,
 };
 
+use super::window_seed::WindowNonneg;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 
-pub(super) fn stamp_block(block: &mut HirBlock, nonneg: &HashSet<LocalId>) {
-    let mut stamper = IndexStamper { nonneg };
+pub(super) fn stamp_block(block: &mut HirBlock, nonneg: &HashSet<LocalId>, windows: &WindowNonneg) {
+    let mut stamper = IndexStamper { nonneg, windows };
     stamper.visit_block(block);
 }
 
 /// Stamps `idx_signedness` / `RangeSignedness` everywhere, carrying the
-/// precomputed `nonneg` local set as read-only context. Descent is the
-/// canonical walk, so index expressions inside lvalue receivers
-/// (`a[i][j] = …`) are stamped too — a hand-rolled walk would have to
+/// precomputed `nonneg` local set and the window-proven slots as read-only
+/// context. Descent is the canonical walk, so index expressions inside lvalue
+/// receivers (`a[i][j] = …`) are stamped too — a hand-rolled walk would have to
 /// remember to recurse into the receiver to reach them.
 struct IndexStamper<'a> {
     nonneg: &'a HashSet<LocalId>,
+    windows: &'a WindowNonneg,
 }
 
 impl HirVisitMut for IndexStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         match &mut expr.kind {
             HirExprKind::Index(i) => {
-                i.set_idx_signedness(classify_idx(&i.idx, self.nonneg));
+                i.set_idx_signedness(self.classify_idx(&i.idx));
             }
             HirExprKind::RangeBinary(r) => {
-                let both_nonneg = is_nonneg(&r.lo, self.nonneg) && is_nonneg(&r.hi, self.nonneg);
+                let both_nonneg = self.is_nonneg(&r.lo) && self.is_nonneg(&r.hi);
                 r.signedness = if both_nonneg {
                     RangeSignedness::BothNonNeg
                 } else {
@@ -45,42 +47,50 @@ impl HirVisitMut for IndexStamper<'_> {
 
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
         if let HirLValue::Index { idx, .. } = lvalue {
-            let signedness = classify_idx(idx, self.nonneg);
+            let signedness = self.classify_idx(idx);
             lvalue.set_index_idx_signedness(signedness);
         }
         walk_hir_lvalue_mut(self, lvalue);
     }
 }
 
-fn classify_idx(idx: &HirExpr, nonneg: &HashSet<LocalId>) -> IndexSignedness {
-    if is_nonneg(idx, nonneg) {
-        IndexSignedness::KnownNonNeg
-    } else {
-        IndexSignedness::Signed
+impl IndexStamper<'_> {
+    fn classify_idx(&self, idx: &HirExpr) -> IndexSignedness {
+        if self.is_nonneg(idx) {
+            IndexSignedness::KnownNonNeg
+        } else {
+            IndexSignedness::Signed
+        }
     }
-}
 
-/// `true` when `expr` is ≥ 0 by its type or by proof.
-///
-/// A value of an unsigned type is non-negative by its type, and reading it
-/// signed is wrong rather than merely slower: `250u8` sign-extended is `-6`,
-/// which traps an index that is in bounds, and a `u32` range bound past
-/// `i32::MAX` compared signed reads negative, so the loop runs no iteration.
-fn is_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
-    expr.ty.int_kind().is_some_and(|k| !k.is_signed()) || proven_nonneg(expr, nonneg)
-}
-
-/// `true` when `expr` is provably ≥ 0 — a non-negative literal or a
-/// local in the `nonneg` set.
-///
-/// The literal half asks the one reader ([`literal_proves_nonneg`]) rather
-/// than comparing here; the local half is a membership test in the set the
-/// collector already deposited and read back.
-fn proven_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
-    if literal_proves_nonneg(expr).is_some() {
-        return true;
+    /// `true` when `expr` is ≥ 0 by its type or by proof.
+    ///
+    /// A value of an unsigned type is non-negative by its type, and reading it
+    /// signed is wrong rather than merely slower: `250u8` sign-extended is `-6`,
+    /// which traps an index that is in bounds, and a `u32` range bound past
+    /// `i32::MAX` compared signed reads negative, so the loop runs no iteration.
+    fn is_nonneg(&self, expr: &HirExpr) -> bool {
+        expr.ty.int_kind().is_some_and(|k| !k.is_signed()) || self.proven_nonneg(expr)
     }
-    matches!(&expr.kind, HirExprKind::Local(id) if nonneg.contains(id))
+
+    /// `true` when `expr` is provably ≥ 0 — a non-negative literal, a local in
+    /// the `nonneg` set, or a read of a slot its window proves.
+    ///
+    /// The literal half asks the one reader ([`literal_proves_nonneg`]) rather
+    /// than comparing here; the slot halves are membership tests in sets the
+    /// collectors already deposited and read back.
+    fn proven_nonneg(&self, expr: &HirExpr) -> bool {
+        if literal_proves_nonneg(expr).is_some() {
+            return true;
+        }
+        if let HirExprKind::Local(id) = &expr.kind {
+            return self.nonneg.contains(id) || self.windows.locals.contains(id);
+        }
+        if let HirExprKind::Param(id) = &expr.kind {
+            return self.windows.params.contains(id);
+        }
+        false
+    }
 }
 
 #[cfg(test)]
@@ -94,11 +104,21 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
     }
 
+    /// The stamper over `nonneg` and no window-proven slot.
+    fn classify(idx: &HirExpr, nonneg: &HashSet<LocalId>) -> IndexSignedness {
+        let windows = WindowNonneg::default();
+        IndexStamper {
+            nonneg,
+            windows: &windows,
+        }
+        .classify_idx(idx)
+    }
+
     #[test]
     fn test_classify_idx_nonneg_literal_is_known_nonneg() {
         let set = HashSet::new();
         assert_eq!(
-            classify_idx(&expr(HirExprKind::IntLiteral(3)), &set),
+            classify(&expr(HirExprKind::IntLiteral(3)), &set),
             IndexSignedness::KnownNonNeg
         );
     }
@@ -107,7 +127,7 @@ mod tests {
     fn test_classify_idx_negative_literal_is_signed() {
         let set = HashSet::new();
         assert_eq!(
-            classify_idx(&expr(HirExprKind::IntLiteral(-1)), &set),
+            classify(&expr(HirExprKind::IntLiteral(-1)), &set),
             IndexSignedness::Signed
         );
     }
@@ -117,7 +137,7 @@ mod tests {
         let mut set = HashSet::new();
         set.insert(LocalId::new(4));
         assert_eq!(
-            classify_idx(&expr(HirExprKind::Local(LocalId::new(4))), &set),
+            classify(&expr(HirExprKind::Local(LocalId::new(4))), &set),
             IndexSignedness::KnownNonNeg
         );
     }
@@ -126,7 +146,7 @@ mod tests {
     fn test_classify_idx_local_not_in_set_is_signed() {
         let set = HashSet::new();
         assert_eq!(
-            classify_idx(&expr(HirExprKind::Local(LocalId::new(4))), &set),
+            classify(&expr(HirExprKind::Local(LocalId::new(4))), &set),
             IndexSignedness::Signed
         );
     }
@@ -136,7 +156,30 @@ mod tests {
         // A bare parameter read is never proven nonneg → conservative.
         let set = HashSet::new();
         assert_eq!(
-            classify_idx(&expr(HirExprKind::Param(ParamId::new(0))), &set),
+            classify(&expr(HirExprKind::Param(ParamId::new(0))), &set),
+            IndexSignedness::Signed
+        );
+    }
+
+    /// A parameter whose window proves it non-negative is known non-negative, and
+    /// its neighbour without one stays signed.
+    #[test]
+    fn test_classify_idx_window_proven_param_is_known_nonneg() {
+        let nonneg = HashSet::new();
+        let windows = WindowNonneg {
+            params: HashSet::from([ParamId::new(1)]),
+            ..Default::default()
+        };
+        let stamper = IndexStamper {
+            nonneg: &nonneg,
+            windows: &windows,
+        };
+        assert_eq!(
+            stamper.classify_idx(&expr(HirExprKind::Param(ParamId::new(1)))),
+            IndexSignedness::KnownNonNeg
+        );
+        assert_eq!(
+            stamper.classify_idx(&expr(HirExprKind::Param(ParamId::new(0)))),
             IndexSignedness::Signed
         );
     }
@@ -150,7 +193,11 @@ mod tests {
             signedness: RangeSignedness::MixedSigned,
         }));
         let nonneg = HashSet::new();
-        let mut stamper = IndexStamper { nonneg: &nonneg };
+        let windows = WindowNonneg::default();
+        let mut stamper = IndexStamper {
+            nonneg: &nonneg,
+            windows: &windows,
+        };
         stamper.visit_expr(&mut e);
         match e.kind {
             HirExprKind::RangeBinary(r) => {
@@ -172,7 +219,11 @@ mod tests {
             signedness: RangeSignedness::MixedSigned,
         }));
         let nonneg = HashSet::new();
-        let mut stamper = IndexStamper { nonneg: &nonneg };
+        let windows = WindowNonneg::default();
+        let mut stamper = IndexStamper {
+            nonneg: &nonneg,
+            windows: &windows,
+        };
         stamper.visit_expr(&mut e);
         match e.kind {
             HirExprKind::RangeBinary(r) => {
@@ -191,7 +242,11 @@ mod tests {
             signedness: RangeSignedness::BothNonNeg,
         }));
         let nonneg = HashSet::new();
-        let mut stamper = IndexStamper { nonneg: &nonneg };
+        let windows = WindowNonneg::default();
+        let mut stamper = IndexStamper {
+            nonneg: &nonneg,
+            windows: &windows,
+        };
         stamper.visit_expr(&mut e);
         match e.kind {
             HirExprKind::RangeBinary(r) => {
@@ -215,11 +270,11 @@ mod tests {
         };
         let nothing = HashSet::new();
         assert_eq!(
-            classify_idx(&param(HirType::U8), &nothing),
+            classify(&param(HirType::U8), &nothing),
             IndexSignedness::KnownNonNeg
         );
         assert_eq!(
-            classify_idx(&param(HirType::I8), &nothing),
+            classify(&param(HirType::I8), &nothing),
             IndexSignedness::Signed
         );
     }

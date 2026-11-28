@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 10
+// A range held in a binding that nothing reassigns walks the interval it was
+// declared with, so the loop over it indexes a four-cell array with no bounds
+// check, as the same loop written over `0..4` does.
+fn main() : i32 {
+    let cells = [1, 2, 3, 4];
+    let range = 0..4;
+    var total : i32 = 0;
+    for (i of range) {
+        total = total + cells[i];
+    }
+    return total;
+}
