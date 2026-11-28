@@ -183,6 +183,7 @@ mod tests {
     fn update_inc(i: u32) -> HirExpr {
         e(
             HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(i)),
                 op: IncDecOp::PostInc,
             }),
