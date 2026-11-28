@@ -41,14 +41,6 @@ gate : rien ne vérifie les citations de ce ledger.
   - **Ce qui bloque** : la règle générale n'est écrite nulle part ; la réponse
     n'est dérivable d'aucune des deux pages.
   - **Garde** : aucune.
-- **Le dépassement entier enveloppe** : `docs/src/internals/loop-and-idiom-rewrites.md:31`
-  dit « Axle integer arithmetic **wraps** », mais aucune page de
-  `docs/src/language/` ne le dit au lecteur. La décision est dans
-  `crates/0-base/axle_hir/src/verdict/arith.rs` (`ArithExactness::Wrapping`).
-  - **Où** `docs/src/language/` (absent), `crates/0-base/axle_hir/src/verdict/arith.rs`.
-  - **Ce qui bloque** : une page utilisateur ; `/` et `%` font exception et
-    trappent (> **À reconfirmer :** dans quelle page ce trap est écrit).
-  - **Garde** : aucune.
 - **Modèle d'erreur hybride et `expr!`** : le modèle `! E` / `?` / `catch` est dans
   `docs/src/language/`. La capture `expr!` vers un `Result` est une surface réservée.
   - **Où** `.claude/docs/north-star.md:77` (« Reserved surface »).

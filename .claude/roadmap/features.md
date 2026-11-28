@@ -31,6 +31,7 @@
 | `§867` | Aucune copie ni croissance de `T[]` générique : chaque conteneur la refait à la main, élément par élément | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§869` | `if` n'est pas une expression (D11, décidé) | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§872` | Numériques sûrs : finir le lot, `+ - *` reste bouclant | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§870` | `Trait::m(s)` consomme un struct | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§73` | Aucune assertion à la compilation | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | 🟢 | Surface du langage — types, syntaxe, ergonomie |
@@ -1491,7 +1492,7 @@ des modules par segment final) et tiennent tous en 0.19. Les autres portent le m
 | I-07 | Deux protocoles d'instanciation : `new Texture(128)` obligatoire, `throw new NotFound(path)` refusé | 🟡 | `throw new NotFound(path);` → E0001 | nouveau |
 | I-08 | Visibilité par défaut divergente : un membre de struct non marqué est visible dans tout le fichier, un membre de class est privé | 🟡 | `struct Vec2 { x : i32; y : i32; }` — x, y visibles dans tout le fichier | §294 |
 | I-10 | `if` est une instruction, pas une expression ; le choix d'une valeur passe par `?:` ou un match à deux bras | 🟠 | `let x = if (c) { a } else { b };` ne s'écrit pas | §71 (voisin) |
-| I-11 | `for…of` refusé sur string, range stocké, itérateur typé par trait — trois refus là où les ranges sont « first-class values » | 🟠 | `let r = 0..n; for (i of r) { }` → E0517 | §230 (voisin) |
+| I-11 | `for…of` refusé sur string, itérateur typé par trait — deux refus là où les ranges sont « first-class values » | 🟠 | `for (c of s) { }` → E0517 | §230 (voisin) |
 | I-12 | `break` / `continue` non labellisés : sortir de deux boucles passe par un drapeau booléen | 🟡 | `outer: for … { break outer; }` ne parse pas | §251 |
 | I-13 | Backticks et guillemets lexent le même jeton et interpolent tous deux `${…}` ; le backtick n'apporte que le multi-ligne | 🟢 | `` println(`hi ${name}`) `` identique au guillemet | nouveau |
 | I-14 | Payload d'enum : refuse struct, tuple, tableau fixe, vecteur et l'enum portant payload — pas d'ADT récursif, donc pas d'AST | 🔴 | `enum Expr { Num(f64), Add(Expr, Expr) }` → E0001 | §78, §84 |
@@ -3727,3 +3728,83 @@ ne la prend pas (§640).
 
 **Dépendances.** La conversion flottant → entier par voie de la liste ci-dessus (un indice de
 table sort d'un flottant).
+
+### §872 — Numériques sûrs : finir le lot, `+ - *` reste bouclant 🟡
+
+**Décision.** `+ - *`, `-x`, `+= -= *=`, `++ --` **bouclent** (modulo 2^bits), comme avant. Le
+débordement exact (trappe) est rangé : un seul interrupteur,
+`ArithOverflow::PLAIN_OPERATOR` (`PlainOverflow::Wraps` | `Traps`), lu par
+`OverflowSafety::can_trap` / `permits_modular_rewrite` et par la table `ops/overflow.rs`. L'état
+complet du débordement exact est sur la branche `shelf/exact-overflow`.
+
+**Pourquoi.** La trappe est dans le corps de la boucle : LLVM ne vectorise plus une réduction, et
+aucune preuve d'intervalle ne sauve une somme sur des données. Mesuré en `-O3`, meilleur de 3 :
+
+| Cas | Exact | `+%` | Écart |
+|---|---|---|---|
+| somme `i32` sur 4M éléments | 194 ms | 76 ms | ×2,5 |
+| somme `i64` d'éléments `i32` | 194 ms | 124 ms | +56 % |
+| Collatz (`3*n+1`, `+1`) | 521 ms | 431 ms | +21 % |
+| stencil 2D (`y*w + x`) | 202 ms | 202 ms | 0 |
+
+Les compteurs `c++` (`for`, `while (i < n)`) et un `-x` gardé retombent à zéro contrôle ; le coût
+est concentré dans les réductions et les produits sur des valeurs inconnues.
+
+**Pour rouvrir : le contrôle différé d'une réduction** (`s = s + e`, `s` lu nulle part ailleurs dans le
+corps, corps sans autre effet) : accumuler sans contrôle et vérifier une fois après la boucle, ce
+qui rend la boucle vectorisable.
+- Addends de signe connu (comptages, octets, `& 7`, non signés) : la somme est monotone, elle déborde
+  à la fin si et seulement si elle a débordé en route. Sémantique « préfixe » inchangée.
+- Addends de signe quelconque : il faut réordonner les additions, donc **décider** la sémantique
+  d'une réduction. « Total exact » : trappe si le total mathématique ne tient pas (ne diffère que
+  pour une somme qui déborde en route puis revient, de valeur finale juste). Accumulateurs larges
+  pour `i32` (voies `i64`), compteur de débordements signé pour `i64`.
+- Une somme d'éléments `u8` / `i8` / `i16` dans un `i64` tient toujours (la taille d'un tableau est
+  bornée par l'espace d'adressage) ; pas `i32` (2^76).
+Sera un `ArithFit`-like « contrôle différé » estampillé par sema et lu par codegen.
+
+**Reste à faire (hors débordement exact) :**
+1. Guard complet (`cargo test --workspace --no-fail-fast`, intégration, `-- --ignored`). Ré-épingler
+   `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs` (`EXPECTED` / `EXPECTED_ENCODED`) avec les
+   tailles que le test imprime ; replacer le plancher `bench_ir_floor` là où le bouclage l'abaisse.
+2. Trous connus : `as` tronque en silence (choix assumé) ; build `--emit=object` saute E0605 ;
+   lecture d'un champ borné vaut ⊤ ; fenêtre dans un corps générique jugée non spécialisée (faux
+   E0820 possible) ; une arithmétique sur valeurs bornées pourrait garder sa fenêtre (`v + 1` →
+   `i32<1..29>`).
+3. Tests écrits pour la trappe, marqués `#[ignore = "guards PlainOverflow::Traps…"]` : à relancer avec
+   `cargo test -p axle_sema --lib -- --ignored` quand `ArithOverflow::PLAIN_OPERATOR` redevient `Traps`.
+4. **Commiter par thème** (opérateurs de débordement explicite, conversions, types bornés +
+   contrats, ranges, contrôles sema « codegen ne casse jamais », corrections de bugs, docs) ; pas
+   de push sans demande.
+
+**Garde** : guard complet vert, `check_build_agreement` sans divergence, `alloc_balanced` vert.
+**Taille** : L.
+
+### §873 — LICM : `contains_refused_trap` garde un `_ => {}` sur `HirExprKind`
+
+`hir_passes/loops/licm/invariance.rs` : le prédicat ne nomme que `ArithBinary` et `Unary`, le reste
+tombe dans un joker, donc une variante qui porterait un piège n'est pas signalée par le compilateur.
+Nommer toutes les variantes (ou passer par un parcours exhaustif) sans dégrader `is_hoistable_load`.
+**Garde** : un test par variante piégeante dans `invariance.rs`. **Taille** : S.
+
+### §874 — Deux portes construisent un `CheckedIntNarrowing`
+
+`hir_builder/expr/dispatch/calls/intrinsics/checked_narrow.rs` (`narrowChecked<T>` / `T.exact`, juge
+contre la plage du type) et `hir_builder/expr/coerce/window_store.rs` (marque un store non prouvé,
+jugé plus tard par la preuve de fenêtre) bâtissent le même `HirCastExpr` avec des sémantiques
+différentes. Extraire seulement le constructeur du nœud, pas la décision. **Garde** : les tests de
+`checked_narrow.rs` et `window_contract.rs` restent verts. **Taille** : S.
+
+### §875 — Méthodes sur la valeur lue dans `hir_analyses/bounds/range`
+
+`carry.rs` (`operand_claim`, `arg_slot`, `proven_fit`), `narrow.rs`, `counter.rs` et
+`driver.rs` (`bound_within_type`) sont des fonctions libres dont le sujet est une valeur
+(`ProvenRange`, `ArithKind`, `Interval`) : à rendre méthodes de ces types (CONV-041) ; celles qui
+passent un contexte restent libres. **Garde** : `cargo test -p axle_sema`. **Taille** : M.
+
+### §876 — Les bras `HirType::Bounded { .. }` ajoutés à la main
+
+Une douzaine de listes exhaustives (`layout_query.rs`, `shared_array.rs`, `value_gestures/contract.rs`,
+`copy_shape.rs`, `slot_ownership.rs`, `subst.rs`, `field_cleanup.rs`, `reclaimable_ty.rs`,
+`bounds/mod.rs`) portent un bras `Bounded` propre : à remplacer par un `peel_bounds()` à l'entrée là où
+les bras sont identiques. **Garde** : les tests de ces modules. **Taille** : M.

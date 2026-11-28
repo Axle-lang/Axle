@@ -502,6 +502,12 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§868` | Un générique valide pour une valeur est refusé (E0513) quand on l'instancie avec une classe | [`features.md`](features.md) |
 | `§869` | `if` n'est pas une expression (D11, décidé) | [`features.md`](features.md) |
 | `§870` | `Trait::m(s)` consomme un struct | [`features.md`](features.md) |
+| `§872` | Numériques sûrs : finir le lot, `+ - *` reste bouclant | [`features.md`](features.md) |
+| `§873` | LICM : `contains_refused_trap` garde un `_ => {}` sur `HirExprKind` | [`features.md`](features.md) |
+| `§874` | Deux portes construisent un `CheckedIntNarrowing` | [`features.md`](features.md) |
+| `§875` | Méthodes sur la valeur lue dans `hir_analyses/bounds/range` | [`features.md`](features.md) |
+| `§876` | Les bras `HirType::Bounded { .. }` ajoutés à la main | [`features.md`](features.md) |
+| `§877` | `test_find_axle_lib_exhausted_search_reports_every_step` dépend de l'état de `target/` | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée
 

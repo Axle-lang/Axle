@@ -22,6 +22,7 @@
 | `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | 🟢 | Feuille de route et surface CLI à venir |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit | 🟠 | Tests, fuzzing et CI |
 | `§X8` | `axle test` : trancher §74, et décider d'abord où tournent les tests | 🟠 | Tests, fuzzing et CI |
+| `§877` | `test_find_axle_lib_exhausted_search_reports_every_step` dépend de l'état de `target/` | 🟢 | Tests, fuzzing et CI |
 | `§865` | Pas d'`axle fix` : une rupture de syntaxe se migre à la main | 🟠 | Feuille de route et surface CLI à venir |
 | `§74` | Pas de `axle test` : un test utilisateur est un exemple à code de sortie | 🟡 | Tests, fuzzing et CI |
 | `§88` | Codegen multiplateforme (MSVC / ELF / Mach-O) : les tests sont minces | 🟡 | Tests, fuzzing et CI |
@@ -902,6 +903,16 @@ défectueux pour un thread non worker), `crates/4-runtime/axle_runtime/src/test_
 mourir, et assert qu'une tâche parquée par un autre thread est reprise.
 
 ---
+
+### §877 — `test_find_axle_lib_exhausted_search_reports_every_step` dépend de l'état de `target/` 🟢
+
+Au sein de `cargo test --workspace --no-fail-fast`, le test a compté 5 chemins de recherche là où il en
+attend 6 (`axle_codegen/src/binary/lib_lookup_tests.rs:542`), puis a passé trois fois de suite seul
+(`cargo test -p axle_codegen --lib -- lib_lookup`). La liste des candidats dépend donc de ce qui existe
+sous `target/debug` (le dossier `lib/axle` ou un lien du binaire) au moment du run. **Repro** : la
+suite complète juste après un `cargo build -p axle_cli` interrompu par le verrou sur `axle.exe`.
+**Garde** : le test lui-même, une fois la liste attendue calculée depuis les mêmes sondes que le code.
+**Taille** : S.
 
 ---
 

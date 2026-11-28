@@ -444,6 +444,109 @@ qui ne garde plus `tail[…]`.
 **Coût** : 🟡.
 **Dépendances** : §1.12 pour les deux projections ; la règle de `range` est libre.
 
+### 1.14 — Un champ borné dont l'adresse est prise, et le bras mort de `r.inclusive`
+
+Deux restes de la lecture des fenêtres de champ et des ranges tenus. (1) Un champ borné dont l'adresse
+est prise (`&c.v`) se lit encore comme sa fenêtre, alors qu'une écriture par cette adresse saute la porte de
+stockage ; un paramètre a le même précédent, un local est empoisonné sur `&`. Il faut un ensemble
+`AddrOf(Field)` du programme entier. (2) `for (i of r)` sur un range tenu écrit deux boucles sous
+`if (r.inclusive)` ; le bras inclusif est mort à l'exécution quand le constructeur est un `lo..hi`, mais
+`0..=4` sur un `i32[4]` y garde son test. **Repro** : `let r = 0..4; for (i of r) { s += a[i]; }`, premier
+`Index` du HIR `Checked`. **Fait manquant** : la valeur de `r.inclusive` connue au constructeur et la notion
+de bras inatteignable dans l'interpréteur. **Garde** : à écrire. **Coût** : 🟡.
+
+### 1.15 — Les stamps de range arrivent après les transforms qui les liraient
+
+`cse`, `licm` et `auto_vectorize` sont des transforms (phase 4b) ; `trip_count`, `loop_unroll`,
+`index_signedness`, `div_guard`, `range` et `positive_range` sont des analyses (phase 5), plus tard. La
+lecture du stamp de diviseur par `division_cannot_trap` et la fusion CSE des divisions sans trappe ne jouent
+que pour un diviseur littéral ; `auto_vectorize/legality.rs` (`is_profitable`) ne voit pas le `trip_count`
+que `range` stampe ; ce stamp n'atteint que le poids `!prof`, pas `loop_unroll` ; `index_signedness` ne lit
+pas `range`, donc `seed & 255` reste `Signed` et un `lo..hi` borné par `range` reste `MixedSigned`.
+**Repro** : une boucle dont le corps répète `x / d` avec `d : i32<1..9>` ne fusionne pas les deux divisions.
+
+**Ce qui est décidé.** Faire tourner `range` avant les mouvements est **faux** : un fait de flux est vrai à
+la position du nœud, et `licm` déplace un `let` vers un préheader de boucle qui peut ne jamais tourner (un
+diviseur `≥ 1` seulement sous `while (d > 0)`, hissé, devient un `sdiv` par 0). Tant que la dernière
+rangée de mouvement n'a pas tourné, le HIR ne porte que des faits **indépendants de la position** :
+littéraux, et fenêtres déclarées de slots que le corps n'écrit ni ne prend par adresse. Les faits de flux
+restent posés après les mouvements, sur le nœud, par `range`.
+
+**Conception retenue (P, zéro interprétation de plus).** Un mécanisme `BoundedSlots::of(&HirFunction)`
+(`axle_hir_facts`, jamais persisté, recalculé par un parcours de `binding_writes`) donne l'intervalle d'un
+`Local`/`Param` borné jamais écrit. Il alimente : `div_guard` (déplacé des analyses vers les transforms,
+juste avant `licm`, `requires` de `licm`/`cse`/`auto_vectorize`), `trip_count` (plafond depuis les bornes
+sans position), `auto_vectorize/legality.rs`, `index_signedness::window_seed`. `range` relève sur le nœud,
+monotone et par une porte chacune : `idx_signedness` vers `KnownNonNeg`, `RangeBinary.signedness` vers
+`BothNonNeg`, et `short_trip` gère le `for` borné. Rejetés : une passe d'intervalles avant les transforms
+(non sûre), la même passe deux fois (double le coût de `range`), une pré-passe incrémentale (le
+`len_source` manque avant). **Garde** : un test d'ordre (`whole_order`) : aucun écrivain de faits de flux
+avant une rangée de mouvement, `div_guard` avant `licm`/`cse`/`auto_vectorize`, et le test licm
+`while (d > 0) { x / d }` qui doit rester non hissé. **Mesure avant de commencer** : temps de compilation sur
+`tests/programs/jpeg`, `md5`, `mario3d` (`axle build -O 2 --timings`, médiane de 5) et `--emit=decisions`
+avant/après. **Coût** : 🟠.
+
+### 1.16 — Ce que le plafond d'une boucle n'atteint toujours pas
+
+Le `trip_count` est stampé depuis les intervalles pour un `for` (`range/counter.rs`), mais
+`short_trip` ne raffine que `while` ; `auto_vectorize/bounds.rs` (`owed_prechecks`) refuse un départ runtime
+même `i32<0..3>` et ne retire pas le precheck quand `n : i32<0..N>` couvre le buffer ; `array_move.rs` refuse
+tout memset/memmove à borne runtime ; `bind_induction_range` ne lie que des bornes littérales ;
+`mul_induction.rs` ignore la fenêtre de la variable ; `licm/load_hoist.rs` traite tout `Index` comme
+trappant même `Elided`. **Repro** : `for i of 0..n { t = t + a[i]; }` avec `n : i32<0..6>` puis `memmove`
+sur la même plage. **Fait manquant** : lire l'intervalle de `hi` dans chacun. **Piège** : `AtMost` est un
+majorant ; un range vide se clampe. **Coût** : 🟡.
+
+### 1.17 — La non-négativité est réécrite, et `range` n'alimente pas `index_signedness`
+
+`range` enregistre maintenant les indices et les bornes de boucle prouvés `≥ 0` dans `nonneg_values`, et une
+fenêtre `lo >= 0` sème `index_signedness` ; rien ne lit encore ces entrées. Restent : l'ordre
+(`index_signedness` tourne avant `range`, voir 1.15), et les lectures littérales seules de
+`strength_reduce.rs` (`dividend_is_nonneg`), `loop_bounds_hoist/exactness.rs` et `keys.rs`. **Repro** :
+`let i : i32 = seed & 255; a[i]` attend un `zext`. **Fait manquant** : que `index_signedness` lise le fait
+d'intervalle par la porte unique `nonneg_facts`. **Coût** : 🟡.
+
+### 1.19 — Les faits que LLVM ne reçoit pas
+
+Pas de `range(iN lo, hi)` sur un paramètre ou un retour borné (`AttrKind` n'a pas de variante,
+`param_abi_attrs.rs` ne dérive que `nonnull`/`noundef`/`noalias`) ; pas de `assume` ni de `!range` sur le
+résultat d'un appel dont `declared_result` est une fenêtre (`args.rs` n'annonce que des arguments) ; pas de
+`!range` sur le chargement d'un champ borné (`range_md.rs` le neutralise exprès : une écriture étrangère ou
+`unsafe` fausserait la promesse) ; `NarrowingFit` n'a pas de lecture non signée (`trunc nuw`), et sa doc dit à
+tort que tout entier Axle est signé. **Piège** : exclure les points d'entrée `extern`, exportés, `main` et
+C-appelables ; un champ borné reste soumis aux écritures qui contournent la porte. **Coût** : 🟡.
+
+### 1.20 — Décisions de langage que les fenêtres rendent possibles
+
+À ne pas décider seul. `match` sur `i32<0..2>` sans `_` (l'exhaustivité ne lit aucune fenêtre ; la couverture
+d'intervalles vit au kernel, `Window::declared`) ; `E::from(r)` avec `r` dans l'ensemble des discriminants
+(le `null` final est inatteignable) ; plafond d'un `new T[n]` connu (`CountCeiling`) pour choisir la pile
+(`alloc_routing` tourne avant `range`) ; champs bornés empaquetés (`i32<0..28>` en un octet, impact ABI
+`extern "C"`) ; `E0809` levé pour `i32<0..28>[]` et `Range<i32<0..28>>` ; surface stdlib en `Range<T>` (aucun
+`Range<` dans la stdlib). **Coût** : 🟠 par point.
+
+### 1.21 — Un champ borné dont la fenêtre exclut 0 n'est pas une prémisse
+
+Un objet naît à zéro : une classe sans constructeur qui l'affecte, ou `var s : S;` pour un struct laissé
+par défaut, écrit 0 dans le champ sans passer par la porte de stockage. Une fenêtre `[1, 5]` est donc fausse
+au premier instant, et `range` ne lit une fenêtre de champ que si elle contient 0. **Repro** :
+`class Cell { pub v : i32<1..5>; } … a[new Cell().v - 1]` indexait −1 quand le champ était lu `[1, 5]`.
+**Fait manquant** : exiger, pour un tel champ, une affectation à chaque constructeur (le contrôle d'E0740
+sur les champs dont le zéro est un propriétaire pendant, étendu au zéro hors fenêtre) ou une valeur par
+défaut, et refuser `var s : S;` d'un struct qui en porte un. Alors la fenêtre devient une prémisse pour tout
+champ. **Garde** : un `compile_fail` pour l'affectation manquante et l'échantillon
+`bounded_field_window_without_zero_stays_checked`. **Coût** : 🟡.
+
+### 1.22 — Dettes de forme laissées par le travail sur les fenêtres
+
+`range/eval.rs` est à 447 lignes de production (plafond 450) avec un `eval` d'environ 400 lignes : le
+couper par famille (arithmétique, conteneurs, contrôle, appels, champs). `HirUnaryExpr.exactness` n'a de
+sens que pour `Neg` entier mais chaque unaire le porte : une charge utile de négation. La signature
+exportée d'un module de la stdlib perd `Bounded` (`build_modules/metadata.rs`, `build/metadata.rs`) : un
+appelant lit le type de base et saute le contrôle sur lequel repose la prémisse du paramètre ; inerte tant
+qu'aucune source de la stdlib n'emploie de type borné, à refuser à la porte d'export le jour où une le
+fera. `tables/builtin_properties.rs::code_property` est une fonction libre (CONV-041). **Coût** : 🟢.
+
 ---
 
 ## 2. La forme des boucles
