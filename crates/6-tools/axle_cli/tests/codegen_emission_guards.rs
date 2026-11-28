@@ -278,7 +278,7 @@ fn total(mut c : Counter, n : i32) : i32 {
     var s = 0;
     for (i of 0..arr.length) {
         s = s + arr[i];
-        s = s + bump(mut c, i);
+        s = s + bump(mut c, i as i32);
         s = s + arr[i];
     }
     return s;

@@ -9,7 +9,7 @@
 [loop 1] main simd_sort.axle:108 read counts[k]
     length constant 1048576; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 1048576
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -2147483648, hi: 2147483647 } is not contained in [0, 1048576)
+    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 2147483646 } is not contained in [0, 1048576)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k13 shift=None off=0 bound=Key(11) upper=false lower=true
 [loop 2] main simd_sort.axle:114 store buf[out_pos] = val

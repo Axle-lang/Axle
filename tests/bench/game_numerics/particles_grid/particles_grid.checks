@@ -1,4 +1,4 @@
-# bounds checks — 12 kept (12 in loops), 0 other guards, 52 proven, 0 waived
+# bounds checks — 10 kept (10 in loops), 0 other guards, 54 proven, 0 waived
 ## kept
 [loop 2] main particles_grid.axle:106 store start[c + 1] = start[c + 1] + 1
     length constant 32769; index sign unknown
@@ -21,42 +21,30 @@
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 32768)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #24 idx=k23 shift=None off=0 bound=Key(5) upper=false lower=false
-[loop 5] main particles_grid.axle:140 read start[nc]
-    length constant 32769; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 32769
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 32769)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #28 idx=k35 shift=None off=0 bound=Key(4) upper=false lower=false
-[loop 5] main particles_grid.axle:140 read start[nc + 1]
-    length constant 32769; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 32769
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 32769)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #29 idx=k35 shift=None off=1 bound=Key(4) upper=false lower=true
 [loop 6] main particles_grid.axle:141 read items[s]
     length constant 20000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 20000
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 20000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #30 idx=k37 shift=None off=0 bound=Key(6) upper=false lower=false
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #30 idx=k36 shift=None off=0 bound=Key(6) upper=false lower=false
 [loop 6] main particles_grid.axle:145 read pos[j * 3 + 0]
     length constant 60000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #31 idx=k40 shift=None off=0 bound=Key(1) upper=false lower=false
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #31 idx=k39 shift=None off=0 bound=Key(1) upper=false lower=false
 [loop 6] main particles_grid.axle:146 read pos[j * 3 + 1]
     length constant 60000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #33 idx=k42 shift=None off=0 bound=Key(1) upper=false lower=false
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #33 idx=k41 shift=None off=0 bound=Key(1) upper=false lower=false
 [loop 6] main particles_grid.axle:147 read pos[j * 3 + 2]
     length constant 60000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 60000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #35 idx=k44 shift=None off=0 bound=Key(1) upper=false lower=false
+    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #35 idx=k43 shift=None off=0 bound=Key(1) upper=false lower=false
 [loop 6] main particles_grid.axle:161 store pos[j * 3 + 0] = pos[j * 3 + 0] + ux * push
     length constant 60000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 60000
@@ -122,6 +110,10 @@
 [loop 2] main particles_grid.axle:115 store cursor[c] = cursor[c] + 1
     Elided by BoundsDom (DominatingGuard)
 [loop 2] main particles_grid.axle:120 read cellOf[i]
+    Elided by Range (StaticRangeBelowLength)
+[loop 5] main particles_grid.axle:140 read start[nc]
+    Elided by Range (StaticRangeBelowLength)
+[loop 5] main particles_grid.axle:140 read start[nc + 1]
     Elided by Range (StaticRangeBelowLength)
 [loop 6] main particles_grid.axle:145 read pos[i * 3 + 0]
     Elided by Range (StaticRangeBelowLength)

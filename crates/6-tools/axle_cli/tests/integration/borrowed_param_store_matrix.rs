@@ -57,7 +57,7 @@ fn test_borrowed_array_param_reassigned_once_releases_the_new_array() {
     var curA = a;
     var b = curA;
     curA = new i32[1];
-    return b[0] + curA.length;
+    return b[0] + (curA.length as i32);
 }
 fn main() : i32 {
     var x : i32[] = new i32[4];
@@ -76,7 +76,7 @@ fn test_borrowed_array_param_reassigned_twice_releases_each_new_array_once() {
     var curA = a;
     curA = new i32[2];
     curA = new i32[3];
-    return curA.length;
+    return curA.length as i32;
 }
 fn main() : i32 {
     var x : i32[] = new i32[4];
@@ -100,7 +100,7 @@ fn main() : i32 {
     var x : i32[] = new i32[4];
     x[0] = 7;
     let r : i32[] = f(x);
-    return r.length - 2;
+    return (r.length as i32) - 2;
 }
 ",
     );
@@ -113,7 +113,7 @@ fn test_borrowed_array_param_reassigned_under_a_branch_never_releases_the_caller
         "fn f(a : i32[], c : bool) : i32 {
     var curA = a;
     if (c) { curA = new i32[1]; }
-    return curA.length;
+    return curA.length as i32;
 }
 fn main() : i32 {
     var x : i32[] = new i32[4];
