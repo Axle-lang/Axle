@@ -1,1097 +1,991 @@
-# Optimisations — le catalogue, par fait manquant
+# Optimisations — the catalogue, by missing fact
 
-*Un des sept fichiers thématiques du ledger. Ce qui est livré **sort** d'ici :
-c'est une liste de ce qui reste, pas un journal de ce qui a été fait.*
+*One of the seven thematic files of the ledger. What is delivered **leaves** here:
+it is a list of what remains, not a log of what was done.*
 
 ---
 
-## Comment ce fichier se lit
+## How this file is read
 
-**Une entrée est un fait que le compilateur pourrait établir et n'établit pas.**
-Pas un symptôme, pas un niveau d'optimisation, pas un bench : le fait, la passe
-qui le stamperait, et ce qui empêche de l'écrire aujourd'hui. Le reste — quel
-bench le montre, de combien — sert à trier, pas à classer.
+**An entry is a fact the compiler could establish and does not establish.**
+Not a symptom, not an optimisation level, not a bench: the fact, the pass that
+would stamp it, and what prevents writing it today. The rest — which bench shows
+it, by how much — serves to sort, not to rank.
 
-**`-O0` n'est pas un axe de mesure.** À ce niveau *rien* n'optimise : le
-pipeline IR de LLVM ne tourne pas du tout (`pass_target_machine` rend `None`),
-et côté Axle `AnalyzeOptions::run_optional_passes` est éteint, donc
-`TransformsToggle::floor()` ne garde que les transforms de tier `Lower` — celles
-sans lesquelles le programme est *faux*, pas celles qui le rendent rapide.
-Comparer `-O0` à autre chose mesure donc la présence d'un pipeline, pas la
-qualité d'un fait. **La mesure de référence est `-O1`** : le premier niveau où
-les deux moteurs tournent.
+**`-O0` is not an axis of measurement.** At that level *nothing* optimises: the
+LLVM IR pipeline does not run at all (`pass_target_machine` yields `None`), and
+on the Axle side `AnalyzeOptions::run_optional_passes` is off, so
+`TransformsToggle::floor()` keeps only the transforms of tier `Lower` — those
+without which the program is *wrong*, not those which make it fast. Comparing
+`-O0` with anything else therefore measures the presence of a pipeline, not the
+quality of a fact. **The reference measurement is `-O1`**: the first level where
+both engines run.
 
-**La catégorie « -O0 only, LLVM corrige à -O2 » a été retirée**, et il faut dire
-pourquoi elle existait : le fichier portait, en tête de deux audits, un « fait
-architectural cadrant tout » — *« les transforms HIR sont identiques à tous les
-niveaux d'opt, donc tout delta -O0→-O2 vient du backend »*. C'était vrai quand
-c'était écrit et ça ne l'est plus depuis que chaque transform déclare un
-`PassTier` (CONV-037). Tout le tri des quatre audits en découlait. Ce qui
-reste vrai, et qui suffit :
+**The "-O0 only, LLVM fixes it at -O2" category has been removed**, and it must be
+said why it existed: the file carried, at the head of two audits, an
+"architectural fact framing everything" — *"the HIR transforms are identical at
+all optimisation levels, so any -O0→-O2 delta comes from the backend"*. It was
+true when it was written and it is no longer true, since every transform declares
+a `PassTier` (CONV-037). All the sorting of the four audits flowed from it. What
+remains true, and is enough:
 
-> Une garde que LLVM enlève reste une garde que **nous** aurions dû prouver.
-> C'est le fait manquant qui est le sujet, pas la microseconde.
+> A guard that LLVM removes is still a guard that **we** should have proven.
+> It is the missing fact that is the subject, not the microsecond.
 
-Un item dont le seul effet serait sur la qualité d'émission à `-O0` n'est donc
-pas un fait manquant. Il y en a — l'émission inconditionnelle de codegen
-(`const_div` et les gardes) tourne à tous les niveaux — et ils sont rassemblés
-en §5.6, nommés pour ce qu'ils sont : du confort de build debug.
+An item whose only effect would be on emission quality at `-O0` is therefore not
+a missing fact. There are some — codegen's unconditional emission (`const_div`
+and the guards) runs at every level — and they are gathered in §5.6, named for
+what they are: comfort of the debug build.
 
-**Où vit quoi.** Le détail par levier est ici ; les items numérotés `§6.x`
-(métadonnées LLVM, tier arène, forme d'émission codegen) vivent dans
-[`perf.md`](perf.md), et la table qui dit quel id est dans quel fichier est dans
-[`README.md`](README.md). La convention d'architecture — décision en sema,
-transcription en codegen — est CONV-001, pas une règle de ce fichier.
+**Where each thing lives.** The detail per lever is here; the items numbered
+`§6.x` (LLVM metadata, arena tier, codegen emission shape) live in
+[`perf.md`](perf.md), and the table saying which id is in which file is in
+[`README.md`](README.md). The architecture convention — decision in sema,
+transcription in codegen — is CONV-001, not a rule of this file.
 
-**Protocole de mesure**, quand une entrée en réclame une : `axle bench
---min-seconds 15 --warmup 15`, à `-O1` et `-O3`, en alternant l'ordre des deux
-variantes à chaque passe et en validant le harnais sur une paire **identique**
-d'abord — il doit répondre « bruit ». L'écart entre passes peut être large : le harnais doit être validé avant toute conclusion.
+**Measurement protocol**, when an entry calls for one: `axle bench
+--min-seconds 15 --warmup 15`, at `-O1` and `-O3`, alternating the order of the
+two variants on each pass and validating the harness first on an **identical**
+pair — it must answer "noise". The gap between passes can be wide: the harness
+must be validated before any conclusion.
 
 ---
 
 ## Index
 
-Une ligne par entrée. `statut` : *ouvert* = le fait n'est pas établi ;
-*partiel* = une part est établie (la garde nomme la preuve), le reste est listé
-dans l'entrée ; *bloqué* = le prérequis est dans une autre entrée ou une autre
-couche. Les numéros sont stables (`README.md`).
+One line per entry. `status`: *open* = the fact is not established; *partial* =
+part is established (the guard names the proof), the rest is listed in the
+entry; *blocked* = the prerequisite is in another entry or another layer. The
+numbers are stable (`README.md`).
 
-| n | fait manquant | coût | statut |
+| n | missing fact | Cost | Status |
 |---|---|---|---|
-| 1.1 | Miroir `ctrl` et store indexé par la sonde masquée | 🔴 | partiel (lecture établie) |
-| 1.2 | Intervalle des éléments d'un tableau modifiable | 🟡 | partiel (tables scellées) |
-| 1.3 | Émettre la non-négativité déjà prouvée | 🔴 | ouvert |
-| 1.4 | Garde de boucle et inductions `while` | 🟡 | partiel (`for-of` établi) |
-| 1.5 | Accumulateur saturant | 🔴 | ouvert |
-| 1.6 | Plafond d'un paramètre de méthode de classe | 🟡 | ouvert |
-| 1.7 | Croissance calculée dans le helper | 🟡 | ouvert |
-| 1.8 | Terme d'interface pour un champ du receveur | 🟡 | bloqué (§1.12) |
-| 1.9 | numéro retiré | — | — |
-| 1.10 | Queue courte : `trip_count` sans intervalle de borne | 🟢 | ouvert |
-| 1.11 | Preuve de largeur sur les tailles de conteneur | 🟢 | partiel (`narrowing_fit` émis) |
-| 1.12 | Trois pièces interprocédurales | 🟡 | ouvert, non attaqué |
-| 1.13 | Postcondition d'un prédicat de fenêtre | 🟡 | bloqué (§1.12) |
-| 2.1 | Réduction masquée non vectorisée | 🔴 | bloqué (§1.5) |
-| 2.2 | numéro retiré (cache-miss : `decide.rs` et `RANDOM_ACCESS_UNROLL_FACTOR` établis) | — | — |
-| 2.3 | Plafond d'unroll externe | 🟢 | ouvert |
-| 2.4 | Fusion de boucles : absence de dépendance | 🟡 | ouvert |
-| 2.5 | Quantiseur : transposition en registres | 🟡 | bloqué (forme des données) |
-| 2.6 | numéro retiré | — | — |
-| 2.7 | Le vectoriseur choisit la mauvaise boucle du nid | 🔴 | ouvert |
-| 2.8 | La conversion couleur (trois stores, lectures à pas 3) reste scalaire : deux tiers de l'écart `-O1` → `-O3` | 🟡 | ouvert |
-| 3.1 | numéro retiré | — | — |
-| 3.2 | numéro retiré | — | — |
-| 3.3 | numéro retiré | — | — |
-| 3.4 | Chemin froid d'un `catch` et enregistrement des classes | 🟢 | partiel |
-| 3.5 | Un spawn à résultat boxé paie un poll même quand la cible ne lève pas | 🟢 | ouvert |
-| 3.6 | La chaîne de catch est une cascade `icmp eq`/`or` en O(sous-classes) | 🟢 | ouvert |
-| 4 | Longueur d'une chaîne comme fait porté par sema | 🟡 | ouvert |
-| 5.1 | TBAA / `noalias` pour tableaux parallèles | 🟡 | partiel (arbre struct-path établi) |
-| 5.2 | Alignement promis par l'allocateur | 🟡 | ouvert |
-| 5.3 | `noalias` au site d'une allocation non échappée | 🟡 | partiel (retour `noalias` établi) |
-| 5.4 | Les deux gardes de `malloc` | 🟡 | bloqué (§1.6) |
-| 5.5 | Garde de nullité au teardown | 🟢 | ouvert |
-| 5.6 | Ce qui ne concerne que le build debug | 🟢 | hors fait manquant |
-| 5.7 | Fast-math en opt-in | 🟡 | ouvert |
-| 5.8 | Tableau statique temporaire copié à chaque site d'appel | 🟢 | ouvert |
-| 5.9 | Un récepteur de type valeur-tableau se rematérialise à chaque site d'accès | 🟢 | ouvert |
-| 6 | Backend et éditeur de liens | 🟢 | ouvert, table |
-| 7 | Bloqué sur un prérequis absent | — | bloqué, table |
-| 8 | Explicitement refusés | — | refusé, table |
-| 9 | Ce que les benchs ne doivent pas faire | — | garde-fou |
+| 1.1 | `ctrl` mirror and store indexed by the masked probe | 🔴 | partial (reading established) |
+| 1.2 | Interval of the elements of a modifiable array | 🟡 | partial (sealed tables) |
+| 1.3 | Emit the non-negativity already proven | 🔴 | open |
+| 1.4 | Loop guard and `while` inductions | 🟡 | partial (`for-of` established) |
+| 1.5 | Saturating accumulator | 🔴 | open |
+| 1.6 | Ceiling of a class method parameter | 🟡 | open |
+| 1.7 | Growth computed in the helper | 🟡 | open |
+| 1.8 | Interface term for a receiver field | 🟡 | blocked (§1.12) |
+| 1.9 | number retired | — | — |
+| 1.10 | Short tail: `trip_count` without a bound interval | 🟢 | open |
+| 1.11 | Width proof on container sizes | 🟢 | partial (`narrowing_fit` emitted) |
+| 1.12 | Three interprocedural pieces | 🟡 | open, not attacked |
+| 1.13 | Postcondition of a window predicate | 🟡 | blocked (§1.12) |
+| 2.1 | Masked reduction not vectorised | 🔴 | blocked (§1.5) |
+| 2.2 | number retired (cache-miss: `decide.rs` and `RANDOM_ACCESS_UNROLL_FACTOR` established) | — | — |
+| 2.3 | External unroll ceiling | 🟢 | open |
+| 2.4 | Loop fusion: absence of dependence | 🟡 | open |
+| 2.5 | Quantiser: transposition into registers | 🟡 | blocked (shape of the data) |
+| 2.6 | number retired | — | — |
+| 2.7 | The vectoriser picks the wrong loop of the nest | 🔴 | open |
+| 2.8 | The colour conversion (three stores, stride-3 reads) stays scalar: two thirds of the `-O1` → `-O3` gap | 🟡 | open |
+| 3.1 | number retired | — | — |
+| 3.2 | number retired | — | — |
+| 3.3 | number retired | — | — |
+| 3.4 | Cold path of a `catch` and class registration | 🟢 | partial |
+| 3.5 | A spawn with a boxed result pays a poll even when the target does not throw | 🟢 | open |
+| 3.6 | The catch chain is an `icmp eq`/`or` cascade in O(subclasses) | 🟢 | open |
+| 4 | String length as a fact carried by sema | 🟡 | open |
+| 5.1 | TBAA / `noalias` for parallel arrays | 🟡 | partial (struct-path tree established) |
+| 5.2 | Alignment promised by the allocator | 🟡 | open |
+| 5.3 | `noalias` at the site of a non-escaping allocation | 🟡 | partial (`noalias` return established) |
+| 5.4 | The two `malloc` guards | 🟡 | blocked (§1.6) |
+| 5.5 | Null guard at teardown | 🟢 | open |
+| 5.6 | What concerns only the debug build | 🟢 | outside missing fact |
+| 5.7 | Fast-math as opt-in | 🟡 | open |
+| 5.8 | Temporary static array copied at each call site | 🟢 | open |
+| 5.9 | A receiver of array-value type is rematerialised at each access site | 🟢 | open |
+| 6 | Backend and linker | 🟢 | open, table |
+| 7 | Blocked on a missing prerequisite | — | blocked, table |
+| 8 | Explicitly refused | — | refused, table |
+| 9 | What benches must not do | — | guard rail |
 
 ---
 
-## 1. Le domaine de valeurs et de relations — la clé maîtresse
+## 1. The domain of values and relations — the master key
 
-Le fait commun : l'analyse d'intervalles (`range`) et le domaine relationnel ne
-portent pas jusqu'aux sites qui en auraient besoin, ou ne le font que pour une
-partie des cas. Les entrées 1.2 et 1.11 sont partiellement établies ; 1.1 l'est
-pour la lecture. C'est le plus gros bloc du catalogue, et la plupart des autres
-sections en dépendent.
+The common fact: range analysis (`range`) and the relational domain do not carry
+through to the sites that would need them, or do so only for part of the cases.
+Entries 1.2 and 1.11 are partly established; 1.1 is so for reading. This is the
+largest block of the catalogue, and most of the other sections depend on it.
 
-### 1.1 — Le probing masqué : le miroir `ctrl` et la moitié « put »
+### 1.1 — Masked probing: the `ctrl` mirror and the "put" half
 
-Le probing SwissTable / open-addressing indexe `slot = X & self.mask` dans des
-tableaux à longueur runtime dimensionnés `cap`, avec `mask == cap-1` et
-`arr.len == cap` (`ctrl` : `cap+16`). `slot ∈ [0,mask] < len` est prouvable, et
-la **lecture** masquée d'un champ l'est : le moteur relationnel infère
-`buf.length == cap` et `mask == cap - 1` à la construction **et au rehash**
-(`relational/invariant/class_invariant.rs`, publié en `HirProgram::class_invariants`), et
-les consomme — `relational_consume.rs::test_masked_field_index_elides_under_a_capacity_guard`
-élide `self.buf[pos & self.mask]`. La preuve passe par la garde
-`probed < self.cap`, qui donne `cap >= 1` puis `mask >= 0` ; sans cette garde le
-même accès garde son check
-(`test_masked_field_index_keeps_check_without_a_capacity_guard`), ce qui est la
-frontière de soundness — `x & mask` n'est borné que si `mask >= 0`.
+SwissTable / open-addressing probing indexes `slot = X & self.mask` into
+runtime-length arrays sized `cap`, with `mask == cap-1` and `arr.len == cap`
+(`ctrl`: `cap+16`). `slot ∈ [0,mask] < len` is provable, and the **read** of a
+masked field is: the relational engine infers `buf.length == cap` and
+`mask == cap - 1` at construction **and at rehash**
+(`relational/invariant/class_invariant.rs`, published as
+`HirProgram::class_invariants`), and consumes them —
+`relational_consume.rs::test_masked_field_index_elides_under_a_capacity_guard`
+elides `self.buf[pos & self.mask]`. The proof goes through the guard
+`probed < self.cap`, which gives `cap >= 1` then `mask >= 0`; without that guard
+the same access keeps its check
+(`test_masked_field_index_keeps_check_without_a_capacity_guard`), which is the
+soundness boundary — `x & mask` is bounded only if `mask >= 0`.
 
-**Ce qui reste manquant** :
+**What is still missing**:
 
-- le miroir `ctrl.len == cap + 16` : la borne `slot + cap < ctrl.len` n'est
-  énonçable dans aucun des vocabulaires d'invariants de classe ;
-- la moitié « put » : un **store** indexé par la même sonde n'a pas la route de
-  consommation que la lecture a.
+- the `ctrl.len == cap + 16` mirror: the bound `slot + cap < ctrl.len` cannot be
+  stated in any of the class-invariant vocabularies;
+- the "put" half: a **store** indexed by the same probe does not have the
+  consumption route that the read has.
 
-**Benchs** : `hashmap_int`, `hashmap_string`, `hashset`, `strmap`.
+**Benches**: `hashmap_int`, `hashmap_string`, `hashset`, `strmap`.
 
-### 1.2 — L'intervalle des **éléments** d'un tableau
+### 1.2 — The interval of the **elements** of an array
 
-Si *toute* écriture d'un tableau tombe dans un intervalle, cet intervalle vaut
-pour les **loads**, ce qui élide les checks dérivés et permet un `!range` sur le
-load.
+If *every* write to an array falls within an interval, that interval holds for
+the **loads**, which elides the derived checks and allows a `!range` on the load.
 
-**Benchs** : `nucleotides` — `seq` n'est écrit que masqué `& 3`, donc
-`seq[i] ∈ [0,3]`, donc `k = Σ seq[i]·cᵢ < 4^L = count.len` (les checks dérivés) ;
-`simd_sort` — `counts[key]` où `key = trunc(buf[i]) ∈ [0,2^20)` via FMA borné.
+**Benches**: `nucleotides` — `seq` is only written masked `& 3`, so
+`seq[i] ∈ [0,3]`, so `k = Σ seq[i]·cᵢ < 4^L = count.len` (the derived checks);
+`simd_sort` — `counts[key]` where `key = trunc(buf[i]) ∈ [0,2^20)` via a bounded FMA.
 
-**Établi pour les tables scellées** : `Interval::cell_contents` joint les valeurs
-stockées et l'initialiseur, et `hir_analyses/bounds/range/sealed_tables/` porte
-le résultat (test `test_element_ranges_element_literal_is_the_join_of_its_elements`).
+**Established for sealed tables**: `Interval::cell_contents` joins the stored
+values and the initialiser, and `hir_analyses/bounds/range/sealed_tables/`
+carries the result (test `test_element_ranges_element_literal_is_the_join_of_its_elements`).
 
-**Fait manquant (résidu)** : l'intervalle d'élément d'un tableau *modifiable*,
-sous deux conditions de soundness (aucun alias qui s'échappe, aucune écriture
-partielle), et son émission en `!range` sur les loads : aujourd'hui le seul
-`!range` d'élément est celui des `bool` et `char`
-(`optimization/metadata/range_md.rs`, `attach_for_hir_load`).
-**Où** : `hir_analyses/bounds/range/sealed_tables/` étendu aux tableaux non scellés.
-> **À reconfirmer :** la portée exacte de `sealed_tables` (quels tableaux il couvre
-> aujourd'hui) avant d'écrire la passe.
+**Missing fact (remainder)**: the element interval of a *modifiable* array, under
+two soundness conditions (no alias that escapes, no partial write), and its
+emission as `!range` on the loads: today the only element `!range` is the one for
+`bool` and `char` (`optimization/metadata/range_md.rs`, `attach_for_hir_load`).
+**Where**: `hir_analyses/bounds/range/sealed_tables/` extended to unsealed arrays.
+> **To reconfirm:** the exact scope of `sealed_tables` (which arrays it covers
+> today) before writing the pass.
 
-### 1.3 — Émettre la non-négativité déjà prouvée
+### 1.3 — Emit the non-negativity already proven
 
-`seed % C` sur un flux LCG garde une correction de signe morte
-(`sar 63; shr 63; add`) parce que le magic est **signé** : LLVM ne prouve pas
+`seed % C` on an LCG stream keeps a dead sign correction
+(`sar 63; shr 63; add`) because the magic is **signed**: LLVM does not prove
 `seed ≥ 0`.
 
-**Benchs** : `hashset` (`%2147483647`, `%800000`, le modulo sur un flux LCG),
-`hashmap`, `arraylist` (plus une branche negative-index morte et un `?? 0` cmov
-redondant), `strmap`.
+**Benches**: `hashset` (`%2147483647`, `%800000`, the modulo on an LCG stream),
+`hashmap`, `arraylist` (plus a dead negative-index branch and a redundant `?? 0`
+cmov), `strmap`.
 
-**Fait manquant** : rien à prouver — `range` prouve **déjà** `seed ≥ 0` (le
-clamp 0-seuil du fixpoint). Seule l'**émission** manque : stamper `!range` sur
-les valeurs prouvées non-négatives, et InstCombine choisit le magic non signé.
-C'est l'entrée la plus tractable de la section : la preuve existe, il manque le
-canal.
+**Missing fact**: nothing to prove — `range` **already** proves `seed ≥ 0` (the
+0-threshold clamp of the fixpoint). Only the **emission** is missing: stamp
+`!range` on the proven non-negative values, and InstCombine chooses the unsigned
+magic. It is the most tractable entry of the section: the proof exists, the
+channel is missing.
 
-Le canal est plus étroit que « les valeurs ». Sur un programme de compression
-d'image, le `!range` est stampé et ne survit pas jusqu'à l'IR final ; les lectures
-d'un `bool` / `char` ne l'obtiennent que sur une partie des chemins. La longueur
-d'en-tête porte déjà son `!range` (`array_length_range_ir`) ; ce sont les valeurs
-qui restent.
-> **À reconfirmer :** l'entrée supposait un unique producteur (`mem/index/read.rs`).
-> `optimization/metadata/range_md.rs::attach_for_hir_load` est désormais le point
-> de dispatch unique pour `Bool` et `Char` ; vérifier quels chemins de lecture
-> l'appellent avant de conclure où le canal se perd.
+The channel is narrower than "the values". On an image-compression program, the
+`!range` is stamped and does not survive to the final IR; the reads of a `bool` /
+`char` get it only on part of the paths. The header length already carries its
+`!range` (`array_length_range_ir`); it is the values that remain.
+> **To reconfirm:** the entry assumed a single producer (`mem/index/read.rs`).
+> `optimization/metadata/range_md.rs::attach_for_hir_load` is now the single
+> dispatch point for `Bool` and `Char`; check which read paths call it before
+> concluding where the channel is lost.
 
-### 1.4 — Guard-narrowing et inductions `while`
+### 1.4 — Guard-narrowing and `while` inductions
 
-Une garde de boucle `i < N` borne `i` par le haut ; une induction
-`j = i*i; j += i` (init non constante, réassignée dans un `while`) est
-prouvablement dans `[i*i, N)`.
+A loop guard `i < N` bounds `i` from above; an induction `j = i*i; j += i`
+(non-constant init, reassigned in a `while`) is provably within `[i*i, N)`.
 
-**Fait manquant** : (a) la condition d'un `while` borne l'induction, (b) les
-inductions à init non constante ou réassignées dans un `while`. Le premier
-volet est établi pour `for-of` : le graphe relationnel pose `lo <= v < hi` sur
-la garde vraie de l'en-tête (`hir_analyses/bounds/relational/graph/cfg/stmt.rs`,
+**Missing fact**: (a) the condition of a `while` bounds the induction, (b) the
+inductions with a non-constant init or reassigned in a `while`. The first part is
+established for `for-of`: the relational graph places `lo <= v < hi` on the true
+guard of the header (`hir_analyses/bounds/relational/graph/cfg/stmt.rs`,
 `range_guard`, test `test_cfg_forof_range_seeds_the_induction_bounds`).
 
-**Où** : `hir_analyses/bounds/relational/graph/cfg/stmt.rs` (écriture de la
-garde) et `hir_analyses/bounds/range` (intervalle de l'induction).
-> **À reconfirmer :** que la garde d'un `while` ne soit pas déjà consommée par
-> le même chemin `assume` ; le test ci-dessus ne couvre que `for-of`.
+**Where**: `hir_analyses/bounds/relational/graph/cfg/stmt.rs` (writing of the
+guard) and `hir_analyses/bounds/range` (interval of the induction).
+> **To reconfirm:** that the guard of a `while` is not already consumed by the
+> same `assume` path; the test above only covers `for-of`.
 
-**Ce qui bloque** : l'induction à init non constante n'a pas d'intervalle
-d'entrée, et le `while` n'a pas de forme d'en-tête reconnue par `range_guard`.
+**What blocks**: the induction with a non-constant init has no entry interval,
+and the `while` has no header shape recognised by `range_guard`.
 
-**Bench / repro** : `euler10` `sieve[j]` — la boucle la plus chaude, et le check y est
-**redondant avec la garde `j < N` elle-même** ; `arraylist` (LCG) ; `simd_sort`
+**Bench / repro**: `euler10` `sieve[j]` — the hottest loop, and the check there is
+**redundant with the guard `j < N` itself**; `arraylist` (LCG); `simd_sort`
 (`while (i < N)`).
-**Garde** : à écrire — un sample `compile_pass` où le check de `sieve[j]`
-disparaît sous `-O1`, et un contre-exemple où l'induction n'est pas bornée et le
-check reste.
-**Coût** : 🟡.
-**Dépendances** : aucune.
+**Guard**: to write — a `compile_pass` sample where the check of `sieve[j]`
+disappears under `-O1`, and a counter-example where the induction is not bounded
+and the check stays.
+**Cost**: 🟡.
+**Depends on**: none.
 
-### 1.5 — L'accumulateur saturant
+### 1.5 — The saturating accumulator
 
 ```
 acc += x;
 if (acc > 1e9) { acc -= 1e9; }
 ```
 
-Le `select` du clamp crée une dépendance portée par la boucle sur `acc`, et le
-cost model de LLVM refuse alors de vectoriser.
+The clamp's `select` creates a dependence carried by the loop on `acc`, and
+LLVM's cost model then refuses to vectorise.
 
-**Fait manquant** : prouver `acc + max_x < 2e9`, tenir l'accumulateur en `i64`
-dans la boucle et clamper une seule fois en sortie.
-**Où** : la preuve de borne vient de `hir_analyses/bounds/range` ; le
-réemballage est un transform sema, `hir_passes/loops/auto_vectorize/reduce.rs`
-(`analyze_reduction`) qui ne reconnaît aujourd'hui que l'accumulateur nu.
-**Ce qui bloque** : aucun intervalle n'est établi sur la somme portée par la
-boucle, et la forme avec clamp conditionnel est refusée comme corps non
-réduction.
-**Bench / repro** : la forme du corps ci-dessus (`acc += x` suivi d'un clamp).
-**Garde** : à écrire — un test de `reduce.rs` qui voit la réduction vectorisée
-sous la forme clampée, et qui échoue sans la preuve.
-**Coût** : 🔴.
-**Dépendances** : débloque §2.1 (la réduction vectorielle), le plus gros gain isolé
-du catalogue.
+**Missing fact**: prove `acc + max_x < 2e9`, hold the accumulator in `i64` within
+the loop and clamp only once at the exit.
+**Where**: the bound proof comes from `hir_analyses/bounds/range`; the repacking
+is a sema transform, `hir_passes/loops/auto_vectorize/reduce.rs`
+(`analyze_reduction`), which today only recognises the bare accumulator.
+**What blocks**: no interval is established on the sum carried by the loop, and
+the form with a conditional clamp is refused as a non-reduction body.
+**Bench / repro**: the body form above (`acc += x` followed by a clamp).
+**Guard**: to write — a test of `reduce.rs` that sees the reduction vectorised in
+the clamped form, and that fails without the proof.
+**Cost**: 🔴.
+**Depends on**: unblocks §2.1 (the vector reduction), the largest isolated gain of
+the catalogue.
 
-### 1.6 — Le plafond d'un paramètre de méthode de classe
+### 1.6 — The ceiling of a class method parameter
 
-`arr.size.ovf` a tout son mécanisme — `nonneg_values` porte l'intervalle,
-`read::program::proven_count_ceiling` le lit (`hir_codegen/read/program.rs`),
-`mem/array_size.rs` émet le produit nu — et il lui manque un plafond sur les
-comptes réels. Le `newCap` de `__rehashInto` / `__growTo` est un **paramètre**,
-et `nonneg_params` ne sème pas les méthodes de classe.
+`arr.size.ovf` has its whole mechanism — `nonneg_values` carries the interval,
+`read::program::proven_count_ceiling` reads it (`hir_codegen/read/program.rs`),
+`mem/array_size.rs` emits the bare product — and it lacks a ceiling on the real
+counts. The `newCap` of `__rehashInto` / `__growTo` is a **parameter**, and
+`nonneg_params` does not seed class methods.
 
-**Fait manquant** : un plafond fini, prouvé, sur le paramètre `newCap` d'une
-méthode de classe, pour que le produit `newCap × sizeof(elem) + header` tienne.
+**Missing fact**: a finite, proven ceiling on the `newCap` parameter of a class
+method, so that the product `newCap × sizeof(elem) + header` fits.
 
-**Où** : l'écriture est `hir_analyses/bounds/range` (sème `nonneg_params`) ; la
-lecture est `read/program.rs::proven_count_ceiling`, déjà en place.
-> **À reconfirmer :** le point exact où `nonneg_params` est semé, et qu'il
-> n'exclut que les méthodes de classe.
+**Where**: the write is `hir_analyses/bounds/range` (seeds `nonneg_params`); the
+read is `read/program.rs::proven_count_ceiling`, already in place.
+> **To reconfirm:** the exact point where `nonneg_params` is seeded, and that it
+> excludes only class methods.
 
-Le skip `carried_body` de `range` a été soupçonné puis **mesuré inerte** : levé,
-il ne change pas d'un caractère l'IR `-O0` de `hashmap_mixed`,
-`hashset_intensive` ni `strmap_intensive`.
+The `carried_body` skip of `range` was suspected and then **measured inert**:
+lifted, it does not change a single character of the `-O0` IR of
+`hashmap_mixed`, `hashset_intensive` or `strmap_intensive`.
 
-**Condition de soundness, sans exception** : `lo ≥ 0` prouvé, `hi` fini et
-convertible en `u64`, `hi × sizeof(elem) + header` en arithmétique vérifiée sur
-**le même** `elem_size` que la requête, et plancher et plafond issus du **même**
-intervalle convergé. Un plafond sans plancher retire les deux filets d'un coup.
+**Soundness condition, without exception**: `lo ≥ 0` proven, `hi` finite and
+convertible to `u64`, `hi × sizeof(elem) + header` in checked arithmetic over
+**the same** `elem_size` as the query, and floor and ceiling taken from the
+**same** converged interval. A ceiling without a floor removes both nets at once.
 
-**Ce qui bloque** : les méthodes de classe ne reçoivent pas de semis de
-paramètre non négatif, donc le plafond n'a rien à lire.
-**Bench / repro** : `hashmap_mixed`, `hashset_intensive`, `strmap_intensive`
-(les gardes de `malloc` de `arr.size.*`, voir §5.4).
-**Garde** : à écrire — un sample où le produit de `__growTo` passe en `mul`
-nue, et un contre-exemple sans plancher où la garde reste.
-**Coût** : 🟡.
-**Dépendances** : débloque §5.4.
+**What blocks**: class methods do not receive a seed of non-negative parameters,
+so the ceiling has nothing to read.
+**Bench / repro**: `hashmap_mixed`, `hashset_intensive`, `strmap_intensive` (the
+`malloc` guards of `arr.size.*`, see §5.4).
+**Guard**: to write — a sample where the product of `__growTo` becomes a bare
+`mul`, and a counter-example without a floor where the guard stays.
+**Cost**: 🟡.
+**Depends on**: unblocks §5.4.
 
-### 1.7 — La croissance calculée *dans* le helper
+### 1.7 — Growth computed *inside* the helper
 
-Le transfert de croissance prouve `cap' ≥ cap` en lisant le produit
-`self.cap * k` **au site d'appel** (`grow.rs` : `GrowHelper` exige que la valeur
-vienne d'un paramètre). Un conteneur qui calcule sa nouvelle capacité dans le
-helper est invisible à ce transfert. Deux formes coexistent dans la stdlib. `ArrayList.__growTo(self.cap * 2)` rend
-la croissance lisible au site d'appel, et `len ≤ data.length` se prouve ;
-`StringBuilder._reserve`, qui double en boucle, ne le permet pas.
+The growth transfer proves `cap' ≥ cap` by reading the product `self.cap * k`
+**at the call site** (`grow.rs`: `GrowHelper` requires that the value come from a
+parameter). A container that computes its new capacity inside the helper is
+invisible to this transfer. Two forms coexist in the stdlib. `ArrayList.__growTo(self.cap * 2)` makes the growth readable at the call site, and
+`len ≤ data.length` is proven; `StringBuilder._reserve`, which doubles in a loop,
+does not allow it.
 
-`len ≤ data.length` est ce qui borne `self.data[self.len]` — la source des
-`panic_oob` de `strmap_intensive`. **Aligner la stdlib n'est pas la sortie** :
-`_reserve` doit couvrir `need` d'un seul coup, et une boucle d'appels
-`__growTo` ferait un malloc + copie par doublement.
-**Fait manquant** : l'invariant de boucle monotone `newcap ≥ self.cap` à travers
-`while (newcap < need) { newcap = newcap * 2; }` — base et pas, la forme que le
-tier whole-program propose déjà et que le solve d'invariant de classe n'a pas.
+`len ≤ data.length` is what bounds `self.data[self.len]` — the source of the
+`panic_oob` of `strmap_intensive`. **Aligning the stdlib is not the way out**:
+`_reserve` must cover `need` in one go, and a loop of `__growTo` calls would do a
+malloc + copy per doubling.
+**Missing fact**: the monotone loop invariant `newcap ≥ self.cap` across
+`while (newcap < need) { newcap = newcap * 2; }` — base and step, the form that
+the whole-program tier already offers and that the class-invariant solve does
+not have.
 
-**Où** : `hir_analyses/bounds/relational/trace.rs::wp_loop_check` (forme base /
-pas, établie au tier whole-program) ; `grow.rs` (transfert de croissance, côté
-site d'appel).
-**Ce qui bloque** : le solve d'invariant de classe ne reconnaît pas la boucle de
-doublement comme un pas monotone.
-**Bench / repro** : `strmap_intensive` (`panic_oob` sur `self.data[self.len]`).
-**Garde** : à écrire — un sample `compile_pass` où `_reserve` ne laisse plus de
-garde sur `data[len]`, et un contre-exemple où `need` n'est pas borné.
-**Coût** : 🟡.
-**Dépendances** : aucune. Une correction par alignement de la stdlib est refusée
-(voir le texte ci-dessus).
+**Where**: `hir_analyses/bounds/relational/trace.rs::wp_loop_check` (base / step
+form, established at the whole-program tier); `grow.rs` (growth transfer, on the
+call-site side).
+**What blocks**: the class-invariant solve does not recognise the doubling loop
+as a monotone step.
+**Bench / repro**: `strmap_intensive` (`panic_oob` on `self.data[self.len]`).
+**Guard**: to write — a `compile_pass` sample where `_reserve` no longer leaves a
+guard on `data[len]`, and a counter-example where `need` is not bounded.
+**Cost**: 🟡.
+**Depends on**: none. A fix by aligning the stdlib is refused (see the text above).
 
-### 1.8 — Un terme d'interface pour un champ du receveur
+### 1.8 — An interface term for a field of the receiver
 
-Les 5 `panic_oob` de `strmap_intensive` sont dans `StringBuilder._writeI64` /
-`._reverseRange` (`text/text.axle`), pas dans le bench. La chaîne attendue est
-une postcondition de `_reserve` et une précondition de `_reverseRange` — **deux
-relations sur les champs du receveur**. `whole_program/keys.rs` n'énumère que
-`Term::Param(i)` et `Term::ContainerSize(Place::Param(i))`, et
-`TERMS_PER_PARAM = 3` : le fait ne peut être énoncé dans aucun des deux sens,
-alors que `terms::PlaceField` / `PlaceFieldLen` existent déjà.
+The 5 `panic_oob` of `strmap_intensive` are in `StringBuilder._writeI64` /
+`._reverseRange` (`text/text.axle`), not in the bench. The expected chain is a
+postcondition of `_reserve` and a precondition of `_reverseRange` — **two
+relations on the fields of the receiver**. `whole_program/keys.rs` only
+enumerates `Term::Param(i)` and `Term::ContainerSize(Place::Param(i))`, and
+`TERMS_PER_PARAM = 3`: the fact cannot be stated in either direction, whereas
+`terms::PlaceField` / `PlaceFieldLen` already exist.
 
-**Fait manquant** : énoncer, dans le domaine relationnel, une relation sur un
-champ du receveur (`PlaceField` / `PlaceFieldLen`) au lieu du seul paramètre.
-**Où** : `whole_program/keys.rs` (énumération des termes), `TERMS_PER_PARAM`.
-> **À reconfirmer :** le chemin exact de `whole_program/keys.rs` sous `hir_analyses/bounds/`.
-**Ce qui bloque** : `keys.rs` n'énumère que `Term::Param(i)` et
-`Term::ContainerSize(Place::Param(i))` ; le fait ne s'énonce dans aucun sens.
-**Bench / repro** : `strmap_intensive` (5 `panic_oob` dans
-`StringBuilder._writeI64` et `._reverseRange`, `text/text.axle`).
-**Garde** : à écrire — un sample où la postcondition de `_reserve` couvre
+**Missing fact**: state, in the relational domain, a relation on a field of the
+receiver (`PlaceField` / `PlaceFieldLen`) instead of the parameter alone.
+**Where**: `whole_program/keys.rs` (enumeration of the terms), `TERMS_PER_PARAM`.
+> **To reconfirm:** the exact path of `whole_program/keys.rs` under
+> `hir_analyses/bounds/`.
+**What blocks**: `keys.rs` only enumerates `Term::Param(i)` and
+`Term::ContainerSize(Place::Param(i))`; the fact is stated in neither direction.
+**Bench / repro**: `strmap_intensive` (5 `panic_oob` in `StringBuilder._writeI64`
+and `._reverseRange`, `text/text.axle`).
+**Guard**: to write — a sample where the postcondition of `_reserve` covers
 `_reverseRange`.
-**Coût** : 🟡.
-**Dépendances** : bloqué sur §1.12.
+**Cost**: 🟡.
+**Depends on**: blocked on §1.12.
 
-### 1.10 — La queue courte de la stdlib porte encore sa décision dans la source
+### 1.10 — The short tail of the stdlib still carries its decision in the source
 
-`trip_count` tourne avant `loop_unroll`, qui lit le compte stampé : une boucle
-prouvée sous `AUTOVEC_MIN_TRIP_COUNT` reçoit `NoVectorize`. Le mécanisme est en
-place. **Ce qui manque est la preuve** : `trip_count` ne prouve que la plage
-`for-of` littérale et le `while` qui double. Les queues de `text/hashing.axle`
-et `text/text.axle` sont des `while (j < rem)` à pas `+1` contre un local borné
-— donc `HirTripCount::Unknown`, et elles gardent leur `@vectorize(disable)`
-écrit dans la source.
+`trip_count` runs before `loop_unroll`, which reads the stamped count: a loop
+proven under `AUTOVEC_MIN_TRIP_COUNT` receives `NoVectorize`. The mechanism is in
+place. **What is missing is the proof**: `trip_count` only proves the literal
+`for-of` range and the doubling `while`. The tails of `text/hashing.axle` and
+`text/text.axle` are `while (j < rem)` loops with step `+1` against a bounded
+local — so `HirTripCount::Unknown`, and they keep their `@vectorize(disable)`
+written in the source.
 
-**Fait manquant** : « pas `+1`, départ constant, sortie contre un local
-d'intervalle connu ⟹ `AtMost(hi(rem))` ». `range` calcule cet intervalle
-(position 21, avant `trip_count`) mais ne le stocke que pour deux positions —
-arguments d'appel et opérandes de division. Il faut une troisième position
-stampée, ou que `trip_count` demande l'intervalle au moment où il en a besoin.
+**Missing fact**: "step `+1`, constant start, exit against a local of known
+interval ⟹ `AtMost(hi(rem))`". `range` computes this interval (position 21,
+before `trip_count`) but only stores it for two positions — call arguments and
+division operands. A third stamped position is needed, or `trip_count` must ask
+for the interval at the moment it needs it.
 
-**Où** : `hir_analyses/loops/trip_count.rs` (`record_trip`) et
-`hir_analyses/shared/mul_induction.rs::while_trip_count` (seul le `while` qui
-double y est prouvé) ; le verdict `HirTripCount` vit dans
+**Where**: `hir_analyses/loops/trip_count.rs` (`record_trip`) and
+`hir_analyses/shared/mul_induction.rs::while_trip_count` (only the doubling
+`while` is proven there); the `HirTripCount` verdict lives in
 `crates/0-base/axle_hir/src/stmt/trip_count.rs`.
-**Ce qui bloque** : `range` ne stocke l'intervalle de `rem` qu'à deux positions.
-**Bench / repro** : les queues de `text/hashing.axle` et `text/text.axle` (`while
-(j < rem)` à pas `+1`, `@vectorize(disable)` écrit dans la source).
-**Garde** : à écrire — un sample où la queue n'a plus de `@vectorize(disable)` et
-un test `trip_count` qui rend `AtMost`.
-**Coût** : 🟢.
-**Dépendances** : aucune.
+**What blocks**: `range` stores the interval of `rem` at only two positions.
+**Bench / repro**: the tails of `text/hashing.axle` and `text/text.axle` (`while
+(j < rem)` with step `+1`, `@vectorize(disable)` written in the source).
+**Guard**: to write — a sample where the tail no longer has `@vectorize(disable)`
+and a `trip_count` test that returns `AtMost`.
+**Cost**: 🟢.
+**Depends on**: none.
 
-### 1.11 — Une preuve de **largeur**, pas de valeur
+### 1.11 — A proof of **width**, not of value
 
-Établi : `HirCastExpr::narrowing_fit` (stampé par `hir_analyses/bounds/range/carry.rs`,
-lu par `expr/casts.rs::narrow`) fait émettre `trunc nsw` là où `range` prouve que
-l'opérande tient dans la cible. LLVM ne replie pas `sext (trunc nsw x)` à partir du
-drapeau : `narrowing_roundtrip` (sema) retire la paire de l'arbre.
-**Les sites que les revues d'IR citent n'en font pas partie** : `dijkstra_heap` (`ArrayList.get(i as i32)` dans
-les deux boucles de sift) et `graph_bfs_hashset` (`queue.size() as i64` par
-tour) gardent leurs comptes inchangés, parce que leurs valeurs viennent de la
-mémoire ou d'une taille de conteneur et qu'aucun intervalle ne les borne.
+Established: `HirCastExpr::narrowing_fit` (stamped by
+`hir_analyses/bounds/range/carry.rs`, read by `expr/casts.rs::narrow`) makes it
+emit `trunc nsw` where `range` proves that the operand fits the target. LLVM does
+not fold `sext (trunc nsw x)` from the flag: `narrowing_roundtrip` (sema) removes
+the pair from the tree.
+**The sites that IR reviews cite are not part of it**: `dijkstra_heap`
+(`ArrayList.get(i as i32)` in the two sift loops) and `graph_bfs_hashset`
+(`queue.size() as i64` per turn) keep their casts unchanged, because their values
+come from memory or from a container size, and no interval bounds them.
 
-**Fait manquant (résidu)** : une taille de conteneur rendue en `i32` ne dépasse
-pas `i32::MAX`. Le calcul de plafond existe pour les invariants de classe
-(`relational/interproc/size_ctx.rs`, `size_ceiling`) ; le rendre disponible au
-témoin de troncature couvrirait ces sites sans demander un intervalle à la valeur.
-> **À reconfirmer :** la ligne `size_ctx.rs:88` citée auparavant, et que
-> `size_ceiling` soit appelable depuis `narrowing_fit`.
+**Missing fact (remainder)**: a container size returned as `i32` does not exceed
+`i32::MAX`. The ceiling computation exists for class invariants
+(`relational/interproc/size_ctx.rs`, `size_ceiling`); making it available to the
+truncation witness would cover these sites without asking for an interval on the
+value.
+> **To reconfirm:** the line `size_ctx.rs:88` cited earlier, and that
+> `size_ceiling` can be called from `narrowing_fit`.
 
-### 1.12 — Les trois pièces interprocédurales
+### 1.12 — The three interprocedural pieces
 
-Documentées, non attaquées. Les deux premières ferment le gap de
-`dijkstra_heap` :
+Documented, not attacked. The first two close the gap of `dijkstra_heap`:
 
-- **Le join-recovery** intra `if (size < h.size()) set else add` (meet-drop ;
-  exige le sous-graphe `size` dans `close_over`).
-- **Le pont dataflow → `fault_lower`** pour l'idiome `recv.get(i)` /
-  `recv.set(i)` — `fault_lower` est un walk de garde syntaxique et ne lit pas
-  la dataflow.
-- **Le résumé interprocédural général** (`interface.rs`) : substrat testé, mort.
+- **The join-recovery** intra `if (size < h.size()) set else add` (meet-drop;
+  requires the `size` subgraph in `close_over`).
+- **The dataflow → `fault_lower` bridge** for the idiom `recv.get(i)` /
+  `recv.set(i)` — `fault_lower` is a syntactic guard walk and does not read the
+  dataflow.
+- **The general interprocedural summary** (`interface.rs`): tested substrate,
+  dead.
 
-**Fait manquant** : les trois faits ci-dessus, chacun une projection de l'état
-relationnel ou dataflow vers le site qui l'utilise.
-**Où** : `hir_analyses/bounds/relational/` (join-recovery, `close_over`) ;
-`fault_lower` (walk syntaxique de garde, sans lecture de la dataflow).
-> **À reconfirmer :** les chemins exacts de `fault_lower` et de `interface.rs`.
-**Ce qui bloque** : deux de ces pièces ne sont pas câblées ; la troisième n'a
-aucun appelant.
-**Bench / repro** : `dijkstra_heap` (`recv.get(i)` / `recv.set(i)` dans la boucle
-de sift).
-**Garde** : à écrire — un sample `dijkstra_heap`-like où le contrôle de borne
-disparaît sous `-O1`.
-**Coût** : 🟡.
-**Dépendances** : bloque §1.8 et §1.13.
+**Missing fact**: the three facts above, each a projection of the relational or
+dataflow state onto the site that uses it.
+**Where**: `hir_analyses/bounds/relational/` (join-recovery, `close_over`);
+`fault_lower` (syntactic guard walk, no reading of the dataflow).
+> **To reconfirm:** the exact paths of `fault_lower` and `interface.rs`.
+**What blocks**: two of these pieces are not wired; the third has no caller.
+**Bench / repro**: `dijkstra_heap` (`recv.get(i)` / `recv.set(i)` in the sift
+loop).
+**Guard**: to write — a `dijkstra_heap`-like sample where the bounds check
+disappears under `-O1`.
+**Cost**: 🟡.
+**Depends on**: blocks §1.8 and §1.13.
 
-### 1.13 — La postcondition d'un prédicat de fenêtre n'atteint pas les bornes
+### 1.13 — The postcondition of a window predicate does not reach the bounds
 
-`if (!spanFits(buf, offset, len)) { throw … }` établit, sur tout le reste du
-corps, `offset ≥ 0`, `len ≥ 0` et `offset + len ≤ buf.length`. Aucune analyse ne
-le sait : le tier 0 (`bounds::infer`) ne restreint qu'à partir d'une comparaison
-écrite (`.claude/docs/sema/typing/bounds-analysis.md`, table « Tier 0 »), et
-`relational` compose des gardes comparatives, pas le résultat d'un appel. Le
-prédicat est pourtant une conjonction de comparaisons sur ses paramètres et la
-longueur (`std/text` `spanFits`).
+`if (!spanFits(buf, offset, len)) { throw … }` establishes, over the whole rest of
+the body, `offset ≥ 0`, `len ≥ 0` and `offset + len ≤ buf.length`. No analysis
+knows it: tier 0 (`bounds::infer`) only narrows from a written comparison
+(`.claude/docs/sema/typing/bounds-analysis.md`, table "Tier 0"), and `relational`
+composes comparative guards, not the result of a call. Yet the predicate is a
+conjunction of comparisons on its parameters and the length (`std/text`
+`spanFits`).
 
-Trois sites d'un programme md5 le paient, chacun contourné dans la source :
+Three sites of an md5 program pay for it, each worked around in the source:
 
-| site | garde conservée | contournement |
+| site | guard kept | workaround |
 |---|---|---|
-| `tail[len - (len / 64) * 64]` sur un `i8[64]` | la borne : `len ≥ 0` inconnu, et l'identité `a - (a / b) * b ∈ [0, b)` n'est pas modélisée | `len & 63`, que la règle du masque borne |
-| un mot lu en quatre octets indexés `data[base + 64·blk + 4·k + j]` | quatre gardes contre la longueur d'en-tête par mot | une lecture typée par `ptr<u32>` dans un `unsafe` ; `getU32LE` en fait maintenant un accès vérifié, que le hissage des bornes couvre dans la boucle |
-| `self.block[self.blockLen] = 0x80` | `blockLen < block.length` : `update` écrit `blockLen = left` avec `left = len - (len / 64) * 64`, et l'invariant de classe ne se referme pas sans l'identité ci-dessus | aucun — une comparaison par `finish` |
+| `tail[len - (len / 64) * 64]` on an `i8[64]` | the bound: `len ≥ 0` unknown, and the identity `a - (a / b) * b ∈ [0, b)` is not modelled | `len & 63`, which the mask rule bounds |
+| a word read as four bytes indexed `data[base + 64·blk + 4·k + j]` | four guards against the header length per word | a read typed by `ptr<u32>` in an `unsafe`; `getU32LE` now makes it a checked access, which the bounds hoisting covers in the loop |
+| `self.block[self.blockLen] = 0x80` | `blockLen < block.length`: `update` writes `blockLen = left` with `left = len - (len / 64) * 64`, and the class invariant does not close without the identity above | none — one comparison per `finish` |
 
-`toHex` ajoute une variante : `out[2 * i]` avec `out.length == 2 * bytes.length`,
-une relation à coefficient que le domaine des différences n'exprime pas.
+`toHex` adds a variant: `out[2 * i]` with `out.length == 2 * bytes.length`, a
+coefficient relation that the difference domain does not express.
 
-Le même fait manque sous une autre forme dans un tampon d'écriture qui grandit :
-`putWord` appelle `reserve(4)` puis écrit un mot à `length`, et la garde
-d'étendue de l'écriture survit à chaque site (`length + 4` en `i32` peut boucler,
-et rien ne sait que `reserve` a établi `length + count ≤ bytes.length`). C'est une
-postcondition de méthode sur un champ, pas une comparaison écrite dans le corps
-appelant. Contourné dans la source : `reserve` compare en `i64`, et les écritures
-qui la suivent sont non vérifiées sous `unsafe`, justifiées par sa postcondition.
+The same fact is missing in another form in a growing write buffer: `putWord`
+calls `reserve(4)` then writes a word at `length`, and the write's extent guard
+survives at every site (`length + 4` in `i32` can wrap around, and nothing knows
+that `reserve` established `length + count ≤ bytes.length`). It is a method
+postcondition on a field, not a comparison written in the calling body. Worked
+around in the source: `reserve` compares in `i64`, and the writes that follow it
+are unchecked under `unsafe`, justified by its postcondition.
 
-**Fait manquant** : projeter au site `if (!f(args)) { sortie }` la postcondition
-d'un prédicat pur dont le corps est une conjonction de comparaisons ; et, dans
-`range`, l'intervalle `[0, b)` de `a - (a / b) * b` quand `a ≥ 0` et `b > 0` est
-constant ; et, pour le cas `reserve`, la postcondition d'une méthode projetée
-sur les champs de son receveur au site d'appel.
+**Missing fact**: project at the site `if (!f(args)) { exit }` the postcondition
+of a pure predicate whose body is a conjunction of comparisons; and, in `range`,
+the interval `[0, b)` of `a - (a / b) * b` is constant when `a ≥ 0` and `b > 0`;
+and, for the `reserve` case, the postcondition of a method projected onto the
+fields of its receiver at the call site.
 
-**Où** : la lecture de référence est `.claude/docs/sema/typing/bounds-analysis.md`
-(table « Tier 0 ») ; l'écriture serait dans `hir_analyses/bounds/range` pour la
-règle `a - (a / b) * b`, et dans `hir_analyses/bounds/relational` pour les deux
+**Where**: the reference reading is `.claude/docs/sema/typing/bounds-analysis.md`
+(table "Tier 0"); the write would be in `hir_analyses/bounds/range` for the rule
+`a - (a / b) * b`, and in `hir_analyses/bounds/relational` for the two
 projections.
-**Ce qui bloque** : les deux projections attendent §1.12 ; la règle de `range`
-ne dépend de rien et peut partir seule.
-**Bench / repro** : le programme `tests/programs/md5` (`tail[len - (len / 64) * 64]`,
-`self.block[self.blockLen] = 0x80`, `putWord` après `reserve(4)`).
-**Garde** : à écrire — une règle de `range` sur `a - (a / b) * b` et un sample
-qui ne garde plus `tail[…]`.
-**Coût** : 🟡.
-**Dépendances** : §1.12 pour les deux projections ; la règle de `range` est libre.
+**What blocks**: the two projections wait on §1.12; the `range` rule depends on
+nothing and can go on its own.
+**Bench / repro**: the program `tests/programs/md5` (`tail[len - (len / 64) * 64]`,
+`self.block[self.blockLen] = 0x80`, `putWord` after `reserve(4)`).
+**Guard**: to write — a `range` rule on `a - (a / b) * b` and a sample that no
+longer keeps `tail[…]`.
+**Cost**: 🟡.
+**Depends on**: §1.12 for the two projections; the `range` rule is free.
 
-### 1.14 — Un champ borné dont l'adresse est prise, et le bras mort de `r.inclusive`
+### 1.14 — A bounded field whose address is taken, and the dead arm of `r.inclusive`
 
-Deux restes de la lecture des fenêtres de champ et des ranges tenus. (1) Un champ borné dont l'adresse
-est prise (`&c.v`) se lit encore comme sa fenêtre, alors qu'une écriture par cette adresse saute la porte de
-stockage ; un paramètre a le même précédent, un local est empoisonné sur `&`. Il faut un ensemble
-`AddrOf(Field)` du programme entier. (2) `for (i of r)` sur un range tenu écrit deux boucles sous
-`if (r.inclusive)` ; le bras inclusif est mort à l'exécution quand le constructeur est un `lo..hi`, mais
-`0..=4` sur un `i32[4]` y garde son test. **Repro** : `let r = 0..4; for (i of r) { s += a[i]; }`, premier
-`Index` du HIR `Checked`. **Fait manquant** : la valeur de `r.inclusive` connue au constructeur et la notion
-de bras inatteignable dans l'interpréteur. **Garde** : à écrire. **Coût** : 🟡.
+Two remainders of the reading of field windows and held ranges. (1) A bounded field whose address is taken (`&c.v`) is still read as its window, whereas a write through that address skips the storage gate; a parameter has the same precedent, a local is poisoned on `&`. A whole-program `AddrOf(Field)` set is needed. (2) `for (i of r)` on a held range writes two loops under `if (r.inclusive)`; the inclusive arm is dead at runtime when the constructor is a `lo..hi`, but `0..=4` on an `i32[4]` keeps its test there. **Repro**: `let r = 0..4; for (i of r) { s += a[i]; }`, first `Index` of the HIR `Checked`. **Missing fact**: the value of `r.inclusive` known at the constructor, and the notion of an unreachable arm in the interpreter. **Guard**: to write. **Cost**: 🟡.
 
-### 1.15 — Les stamps de range arrivent après les transforms qui les liraient
+### 1.15 — Range stamps arrive after the transforms that would read them
 
-Ce que `range` prouve est un fait de flux, posé en phase 5 après `cse`, `licm` et `auto_vectorize` : ces trois
-rangées ne le voient pas (un diviseur borné seulement par `range`, comme l'induction de `for (d of 1..n)`,
-n'est ni hissé ni fusionné), et le plafond que `range` stampe sur un `for` (`range/counter.rs`) arrive après
-`loop_unroll` et `auto_vectorize/legality.rs`, donc il n'atteint que le poids `!prof`. `index_signedness` tourne
-avant `range` et ne lit pas ses intervalles : `seed & 255` reste `Signed` et un `lo..hi` borné par `range`
-reste `MixedSigned`. **Repro** : `let i : i32 = seed & 255; a[i]` attend un `zext` ; `for (i of 0..n)` avec
-`n` seulement borné par les sites d'appel garde son `loop_unroll` d'origine.
+What `range` proves is a flow fact, set in phase 5 after `cse`, `licm` and `auto_vectorize`: these three rows do not see it (a divisor bounded only by `range`, such as the induction of `for (d of 1..n)`, is neither hoisted nor merged), and the ceiling that `range` stamps on a `for` (`range/counter.rs`) arrives after `loop_unroll` and `auto_vectorize/legality.rs`, so it only reaches the `!prof` weight. `index_signedness` runs before `range` and does not read its intervals: `seed & 255` stays `Signed` and a `lo..hi` bounded by `range` stays `MixedSigned`. **Repro**: `let i : i32 = seed & 255; a[i]` expects a `zext`; `for (i of 0..n)` with `n` only bounded by the call sites keeps its original `loop_unroll`.
 
-**Ce qui est décidé.** Faire tourner `range` avant les mouvements est **faux** : un fait de flux est vrai à
-la position du nœud, et `licm` déplace un `let` vers un préheader de boucle qui peut ne jamais tourner (un
-diviseur `≥ 1` seulement sous `while (d > 0)`, hissé, devient un `sdiv` par 0). Tant que la dernière
-rangée de mouvement n'a pas tourné, le HIR ne porte que des faits **indépendants de la position** :
-littéraux, et fenêtres déclarées de slots que le corps n'écrit ni ne prend par adresse (`BoundedSlots`, qui
-alimente déjà `div_guard`, `trip_count`, `LaneSpan::is_profitable` et `window_seed`). Les faits de flux restent
-posés après les mouvements, sur le nœud, par `range`.
+**What is decided.** Running `range` before the movers is **wrong**: a flow fact is true at the node's position, and `licm` moves a `let` to a loop preheader that may never run (a divisor `≥ 1` only under `while (d > 0)`, once hoisted, becomes an `sdiv` by 0). Until the last movement row has run, the HIR carries only **position-independent** facts: literals, and declared windows of slots that the body neither writes nor takes by address (`BoundedSlots`, which already feeds `div_guard`, `trip_count`, `LaneSpan::is_profitable` and `window_seed`). Flow facts remain set after the movements, on the node, by `range`.
 
-**Ce qui reste (P, zéro interprétation de plus).** `range` relève sur le nœud, monotone et par une porte
-chacune : `idx_signedness` vers `KnownNonNeg` et `RangeBinary.signedness` vers `BothNonNeg`. Rejetés : une
-passe d'intervalles avant les transforms (non sûre), la même passe deux fois (double le coût de `range`), une
-pré-passe incrémentale (le `len_source` manque avant). **Garde** : à écrire, un test où `range` relève
-`idx_signedness` sans jamais l'abaisser. **Mesure avant de commencer** : temps de compilation sur
-`tests/programs/jpeg`, `md5`, `mario3d` (`axle build -O 2 --timings`, médiane de 5) et `--emit=decisions`
-avant/après. **Coût** : 🟡.
+**What remains (P, no further interpretation).** `range` raises, on the node, monotonically and through one gate each: `idx_signedness` towards `KnownNonNeg` and `RangeBinary.signedness` towards `BothNonNeg`. Rejected: an interval pass before the transforms (unsafe), the same pass twice (doubles the cost of `range`), an incremental pre-pass (the `len_source` is missing before). **Guard**: to write, a test where `range` raises `idx_signedness` without ever lowering it. **Measure before starting**: compile time on `tests/programs/jpeg`, `md5`, `mario3d` (`axle build -O 2 --timings`, median of 5) and `--emit=decisions` before/after. **Cost**: 🟡.
 
-### 1.16 — Ce que le plafond d'une boucle n'atteint toujours pas
+### 1.16 — What a loop's ceiling still does not reach
 
-Le `trip_count` est stampé depuis les intervalles pour un `for` (`range/counter.rs`), mais
-`short_trip` ne raffine que `while` ; `auto_vectorize/bounds.rs` (`owed_prechecks`) refuse un départ runtime
-même `i32<0..3>` et ne retire pas le precheck quand `n : i32<0..N>` couvre le buffer ; `array_move.rs` refuse
-tout memset/memmove à borne runtime ; `bind_induction_range` ne lie que des bornes littérales ;
-`mul_induction.rs` ignore la fenêtre de la variable ; `licm/load_hoist.rs` traite tout `Index` comme
-trappant même `Elided`. **Repro** : `for i of 0..n { t = t + a[i]; }` avec `n : i32<0..6>` puis `memmove`
-sur la même plage. **Fait manquant** : lire l'intervalle de `hi` dans chacun. **Piège** : `AtMost` est un
-majorant ; un range vide se clampe. **Coût** : 🟡.
+The `trip_count` is stamped from the intervals for a `for` (`range/counter.rs`), but
+`short_trip` only refines `while`; `auto_vectorize/bounds.rs` (`owed_prechecks`) refuses a runtime start even
+`i32<0..3>` and does not remove the precheck when `n : i32<0..N>` covers the buffer; `array_move.rs` refuses
+any memset/memmove with a runtime bound; `bind_induction_range` only binds literal bounds;
+`mul_induction.rs` ignores the window of the variable; `licm/load_hoist.rs` treats every `Index` as trapping
+even `Elided`. **Repro**: `for i of 0..n { t = t + a[i]; }` with `n : i32<0..6>` then `memmove`
+over the same range. **Missing fact**: read the interval of `hi` in each. **Trap**: `AtMost` is an upper bound;
+an empty range is clamped. **Cost**: 🟡.
 
-### 1.17 — La non-négativité est réécrite, et `range` n'alimente pas `index_signedness`
+### 1.17 — Non-negativity is rewritten, and `range` does not feed `index_signedness`
 
-`range` enregistre maintenant les indices et les bornes de boucle prouvés `≥ 0` dans `nonneg_values`, et une
-fenêtre `lo >= 0` sème `index_signedness` ; rien ne lit encore ces entrées. Restent : l'ordre
-(`index_signedness` tourne avant `range`, voir 1.15), et les lectures littérales seules de
-`strength_reduce.rs` (`dividend_is_nonneg`), `loop_bounds_hoist/exactness.rs` et `keys.rs`. **Repro** :
-`let i : i32 = seed & 255; a[i]` attend un `zext`. **Fait manquant** : que `index_signedness` lise le fait
-d'intervalle par la porte unique `nonneg_facts`. **Coût** : 🟡.
+`range` now records the indices and loop bounds proved `≥ 0` in `nonneg_values`, and a window `lo >= 0` seeds
+`index_signedness`; nothing reads these entries yet. What remains: the order (`index_signedness` runs before
+`range`, see 1.15), and the literal-only reads of `strength_reduce.rs` (`dividend_is_nonneg`),
+`loop_bounds_hoist/exactness.rs` and `keys.rs`. **Repro**: `let i : i32 = seed & 255; a[i]` expects a
+`zext`. **Missing fact**: that `index_signedness` reads the interval fact through the single gate
+`nonneg_facts`. **Cost**: 🟡.
 
-### 1.19 — Les faits que LLVM ne reçoit pas
+### 1.19 — The facts LLVM does not receive
 
-Trois restes. (1) `NarrowingFit` n'a pas de lecture non signée : un `UnsignedValue` donnerait `trunc nuw`
-quand l'intervalle de l'opérande tient dans `[0, 2^N − 1]`, quel que soit le signe du type source, et
-`range/carry.rs::narrowing_fit` (`settle_value_fit(fits: bool)`) est le seul écrivain, à étendre à trois
-verdicts ; `casts.rs::narrow` lirait la variante. **Repro** : `let b : u8 = (n & 255) as u8` avec `n : u64`
-sort `trunc` sans `nuw`. **Fait manquant** : la variante et son stamp, un opérande dont l'intervalle est
-non négatif étant le seul cas où la lecture non signée égale la lecture signée. (2) Un champ borné ne porte
-aucun `!range` à la lecture, délibérément : une écriture étrangère ou `unsafe`, et le zéro d'un objet neuf,
-fausseraient la promesse ; il dépend de §1.21. (3) La fenêtre n'est annoncée que sur une fonction que seuls
-des appels directs atteignent (`HirFunction::windows_are_kept`) : une valeur-fonction, une ligne de dispatch
-de trait ou une cible de `spawn` n'en reçoit pas, bien que leurs appelants passent par la même porte
-(`check_indirect_signature`, l'égalité exacte des signatures de trait et d'une valeur-fonction). **Repro** :
-`fn f(c : i32<0..28>) : i32 { … } let g = f; g(3)` — `f` sort sans `range`. **Fait manquant** : une preuve que
-chaque appelant émis hors du coercer d'arguments (la table de dispatch, le thunk de `spawn`, le pilote de
-coroutine) passe des valeurs déjà tenues à la fenêtre. **Coût** : 🟡.
+Three leftovers. (1) `NarrowingFit` has no unsigned read: an `UnsignedValue` would give `trunc nuw`
+when the operand's interval fits in `[0, 2^N − 1]`, whatever the sign of the source type, and
+`range/carry.rs::narrowing_fit` (`settle_value_fit(fits: bool)`) is the only writer, to be extended to three
+verdicts; `casts.rs::narrow` would read the variant. **Repro**: `let b : u8 = (n & 255) as u8` with `n : u64`
+emits `trunc` without `nuw`. **Missing fact**: the variant and its stamp, an operand whose interval is
+non-negative being the only case where the unsigned read equals the signed read. (2) A bounded field carries
+no `!range` at the read, deliberately: a foreign or `unsafe` write, and the zero of a new object, would
+falsify the promise; it depends on §1.21. (3) The window is announced only on a function that only direct
+calls reach (`HirFunction::windows_are_kept`): a function value, a trait dispatch entry or a `spawn` target
+receives none, although their callers pass through the same gate (`check_indirect_signature`, the exact
+equality of trait and function-value signatures). **Repro**: `fn f(c : i32<0..28>) : i32 { … } let g = f; g(3)`
+— `f` comes out without `range`. **Missing fact**: a proof that every caller emitted outside the argument
+coercer (the dispatch table, the `spawn` thunk, the coroutine driver) passes values already held to the
+window. **Cost**: 🟡.
 
-### 1.20 — Décisions de langage que les fenêtres rendent possibles
+### 1.20 — Language decisions that the windows make possible
 
-À ne pas décider seul. `match` sur `i32<0..2>` sans `_` (l'exhaustivité ne lit aucune fenêtre ; la couverture
-d'intervalles vit au kernel, `Window::declared`) ; `E::from(r)` avec `r` dans l'ensemble des discriminants
-(le `null` final est inatteignable) ; plafond d'un `new T[n]` connu (`CountCeiling`) pour choisir la pile
-(`alloc_routing` tourne avant `range`) ; champs bornés empaquetés (`i32<0..28>` en un octet, impact ABI
-`extern "C"`) ; `E0809` levé pour `i32<0..28>[]` et `Range<i32<0..28>>` ; surface stdlib en `Range<T>` (aucun
-`Range<` dans la stdlib). **Coût** : 🟠 par point.
+Not to be decided alone. `match` on `i32<0..2>` without `_` (exhaustiveness reads no window; interval
+coverage lives in the kernel, `Window::declared`); `E::from(r)` with `r` in the set of discriminants (the
+final `null` is unreachable); ceiling of a known `new T[n]` (`CountCeiling`) to choose the stack
+(`alloc_routing` runs before `range`); packed bounded fields (`i32<0..28>` in one byte, ABI impact on
+`extern "C"`); `E0809` raised for `i32<0..28>[]` and `Range<i32<0..28>>`; stdlib surface in `Range<T>` (no
+`Range<` in the stdlib). **Cost**: 🟠 per point.
 
-### 1.21 — Un champ borné dont la fenêtre exclut 0 n'est pas une prémisse
+### 1.21 — A bounded field whose window excludes 0 is not a premise
 
-Un objet naît à zéro : une classe sans constructeur qui l'affecte, ou `var s : S;` pour un struct laissé
-par défaut, écrit 0 dans le champ sans passer par la porte de stockage. Une fenêtre `[1, 5]` est donc fausse
-au premier instant, et `range` ne lit une fenêtre de champ que si elle contient 0. **Repro** :
-`class Cell { pub v : i32<1..5>; } … a[new Cell().v - 1]` indexait −1 quand le champ était lu `[1, 5]`.
-**Fait manquant** : exiger, pour un tel champ, une affectation à chaque constructeur (le contrôle d'E0740
-sur les champs dont le zéro est un propriétaire pendant, étendu au zéro hors fenêtre) ou une valeur par
-défaut, et refuser `var s : S;` d'un struct qui en porte un. Alors la fenêtre devient une prémisse pour tout
-champ. **Garde** : un `compile_fail` pour l'affectation manquante et l'échantillon
-`bounded_field_window_without_zero_stays_checked`. **Coût** : 🟡.
+An object is born at zero: a class without a constructor that assigns it, or `var s : S;` for a struct left
+at its default, writes 0 into the field without going through the storage gate. A window `[1, 5]` is therefore
+false at the first instant, and `range` reads a field window only if it contains 0. **Repro**:
+`class Cell { pub v : i32<1..5>; } … a[new Cell().v - 1]` indexed −1 when the field was read as `[1, 5]`.
+**Missing fact**: require, for such a field, an assignment in every constructor (the E0740 check on fields
+whose zero is a dangling owner, extended to zero outside the window) or a default value, and refuse
+`var s : S;` for a struct that carries one. Then the window becomes a premise for every field.
+**Guard**: a `compile_fail` for the missing assignment and the sample `bounded_field_window_without_zero_stays_checked`.
+**Cost**: 🟡.
 
-### 1.22 — Dettes de forme laissées par le travail sur les fenêtres
+### 1.22 — Shape debts left by the window work
 
-`range/eval.rs` est à 447 lignes de production (plafond 450) avec un `eval` d'environ 400 lignes : le
-couper par famille (arithmétique, conteneurs, contrôle, appels, champs). `HirUnaryExpr.exactness` n'a de
-sens que pour `Neg` entier mais chaque unaire le porte : une charge utile de négation. La signature
-exportée d'un module de la stdlib perd `Bounded` (`build_modules/metadata.rs`, `build/metadata.rs`) : un
-appelant lit le type de base et saute le contrôle sur lequel repose la prémisse du paramètre ; inerte tant
-qu'aucune source de la stdlib n'emploie de type borné, à refuser à la porte d'export le jour où une le
-fera. `tables/builtin_properties.rs::code_property` est une fonction libre (CONV-041). **Coût** : 🟢.
+`range/eval.rs` is 447 lines of production code (cap 450) with an `eval` of about 400 lines: cut it by family
+(arithmetic, containers, control, calls, fields). `HirUnaryExpr.exactness` only makes sense for integer `Neg`,
+but every unary carries it: a negation payload. The exported signature of a stdlib module loses `Bounded`
+(`build_modules/metadata.rs`, `build/metadata.rs`): a caller reads the base type and skips the check on which
+the parameter's premise rests; inert as long as no stdlib source uses a bounded type, to be refused at the
+export gate the day one does. `tables/builtin_properties.rs::code_property` is a free function (CONV-041).
+**Cost**: 🟢.
 
 ---
 
-## 2. La forme des boucles
+## 2. The shape of loops
 
-### 2.1 — La réduction **masquée** n'est pas vectorisée
+### 2.1 — The **masked** reduction is not vectorised
 
-`euler1` : `sum += i` gardé par `i%3==0 || i%5==0`, scalaire. LLVM
-dé-sélectionne même la forme branchless en branche. **Le plus gros gain isolé du
-catalogue** (chiffre dans le bench, non recopié ici).
+`euler1`: `sum += i` guarded by `i%3==0 || i%5==0`, scalar. LLVM
+turns even the branchless form back into a branch. **The largest isolated gain in the
+catalogue**
+(figure in the bench, not copied here).
 
-`auto_vectorize` **a** un chemin réduction (`hir_passes/loops/auto_vectorize/reduce.rs`,
-`ReducePlan`) ; ce
-qu'il ne fait pas est la réduction *masquée*, et son corps de boucle est un
-`Assign` sur un accumulateur vectoriel, pas un `VectorOp::Store` — d'où le fait
-que `loop_unroll::vector_main` l'ait longtemps ignoré.
+`auto_vectorize` **has** a reduction path (`hir_passes/loops/auto_vectorize/reduce.rs`,
+`ReducePlan`); what it does not do is the *masked* reduction, and its loop body is an
+`Assign` to a vector accumulator, not a `VectorOp::Store` — hence the fact that
+`loop_unroll::vector_main` ignored it for a long time.
 
-**Fait manquant** : reconnaître la réduction masquée, et prouver que l'accu i64
-ne déborde pas sur un pas vectoriel — **gaté sur §1.5**.
+**Missing fact**: recognise the masked reduction, and prove that the i64 accumulator does not overflow on a
+vector step — **gated on §1.5**.
 
-**Où** : `hir_passes/loops/auto_vectorize/reduce.rs` (`analyze_reduction`, qui
-refuse un corps qui n'est pas une seule affectation d'accumulateur).
-**Ce qui bloque** : le corps masqué n'est pas une affectation d'accumulateur nue,
-et la borne de débordement du pas vectoriel n'est pas prouvée (§1.5).
-**Bench / repro** : `euler1` (`sum += i` gardé par `i%3==0 || i%5==0`).
-**Garde** : à écrire — un test de `reduce.rs` où la réduction masquée est
-vectorisée, rouge sans la reconnaissance.
-**Coût** : 🔴.
-**Dépendances** : §1.5.
+**Where**: `hir_passes/loops/auto_vectorize/reduce.rs` (`analyze_reduction`, which refuses a body that is not
+a single accumulator assignment).
+**What blocks**: the masked body is not a bare accumulator assignment, and the overflow bound of the vector
+step is not proved (§1.5).
+**Bench / repro**: `euler1` (`sum += i` guarded by `i%3==0 || i%5==0`).
+**Guard**: to write — a test in `reduce.rs` where the masked reduction is vectorised, red without the recognition.
+**Cost**: 🔴.
+**Depends on**: §1.5.
 
-### 2.3 — Plafond d'unroll externe
+### 2.3 — External unroll ceiling
 
-`for pass of 0..5 { … }` autour d'une boucle chaude est entièrement déroulé :
-copies d'un corps déjà déroulé, sans gain.
+`for pass of 0..5 { … }` around a hot loop is fully unrolled:
+copies of an already unrolled body, with no gain.
 
-**Fait manquant** : un verdict « pas de déroulement » pour une boucle externe de
-petit compte (≤ 8) qui contient une boucle interne non triviale.
-**Où** : `hir_analyses/loops/loop_unroll/mod.rs` (stampe `LoopUnrollDirective` sur
-chaque boucle) ; le verdict est `crates/0-base/axle_hir/src/stmt/loop_unroll.rs`.
-> **À reconfirmer :** que l'heuristique de `loop_unroll` ne traite pas déjà ce
-> cas, avant d'écrire la règle.
-**Ce qui bloque** : aucun verdict n'existe pour « boucle externe de petit compte ».
-**Bench / repro** : la forme `for pass of 0..5` décrite ci-dessus, dans un bench
-à boucle interne chaude.
-**Garde** : à écrire — un test de `loop_unroll` qui voit `Disable` sur la boucle
-externe.
-**Coût** : 🟢 (gain en taille d'IR et de binaire, pas en temps d'exécution).
-**Dépendances** : aucune.
+**Missing fact**: a verdict "no unrolling" for a small-count outer loop (≤ 8) that contains a non-trivial inner loop.
+**Where**: `hir_analyses/loops/loop_unroll/mod.rs` (stamps `LoopUnrollDirective` on
+every loop); the verdict is `crates/0-base/axle_hir/src/stmt/loop_unroll.rs`.
+> **To reconfirm:** that the heuristic of `loop_unroll` does not already handle this case, before writing the rule.
+**What blocks**: no verdict exists for "small-count outer loop".
+**Bench / repro**: the `for pass of 0..5` form described above, in a bench with a hot inner loop.
+**Guard**: to write — a test of `loop_unroll` that sees `Disable` on the outer loop.
+**Cost**: 🟢 (gain in IR and binary size, not in run time).
+**Depends on**: none.
 
-**Mesure (blockland, 2026-11-12).** Le cas n'est pas traité, et il se compose : la directive est
-posée à **chaque niveau** d'un nid, donc les facteurs se multiplient. `McLight.copyNibble`
-(`ludax/games/blockland/src/render/render_light.axle`, 17 lignes : quatre boucles imbriquées
-`sec`, `ly`, `lz`, `lx`, les trois internes de compte 16, un corps de deux accès) sort de codegen
-en 194 lignes d'IR dont les quatre latches portent `!{!"llvm.loop.unroll.count", i32 8}`. Après
-`-O 3` : 284 527 lignes, 25 914 blocs, 8^4 = 4 096 copies du corps (8 194 gardes
-`axle_panic_oob`, 17 408 stores). C'est 36 % des lignes du module et, passé par `llc -O3`,
-1 501 793 octets de code sur les 3 285 653 du programme entier, soit 46 % du texte pour une
-fonction qui tourne deux fois par colonne éclairée. Même forme, plus petite : `pkShrink`
-(`ludax/src/render/pathlight/pathlight_post.axle`, deux latches stampés) passe de 184 à 15 632
-lignes et 100 Ko ; `McView.fillCache` (trois latches stampés) de 403 à 27 509 lignes. Relevé sur
-`axle 0.20.0-dev` (`cc52237` puis `9dff274`) et identique sur la release `0.20.0`. Le coût n'est
-donc pas que de la taille : le temps de build (`-O 3` : 59 s pour le binaire) et le cache
-d'instructions du fil qui exécute 1,5 Mo de code linéaire sont à mesurer, et la ligne **Coût**
-ci-dessus à relever en conséquence. Règle minimale que la mesure suggère : ne pas stamper un
-compte sur une boucle qui contient une boucle elle-même stampée.
+**Measurement (blockland, 2026-11-12).** The case is not handled, and it compounds: the directive is set at
+**each level** of a nest, so the factors multiply. `McLight.copyNibble`
+(`ludax/games/blockland/src/render/render_light.axle`, 17 lines: four nested loops
+`sec`, `ly`, `lz`, `lx`, the three inner ones with a count of 16, a body of two accesses) comes out of codegen
+as 194 lines of IR, of which the four latches carry `!{!"llvm.loop.unroll.count", i32 8}`. After
+`-O 3`: 284 527 lines, 25 914 blocks, 8^4 = 4 096 copies of the body (8 194 `axle_panic_oob`
+guards, 17 408 stores). That is 36 % of the module's lines and, passed through `llc -O3`,
+1 501 793 bytes of code out of the 3 285 653 of the whole program, that is 46 % of the text for a
+function that runs twice per lit column. Same shape, smaller: `pkShrink`
+(`ludax/src/render/pathlight/pathlight_post.axle`, two stamped latches) goes from 184 to 15 632
+lines and 100 KB; `McView.fillCache` (three stamped latches) from 403 to 27 509 lines. Measured on
+`axle 0.20.0-dev` (`cc52237` then `9dff274`) and identical on the `0.20.0` release. The cost is therefore
+not only size: build time (`-O 3`: 59 s for the binary) and the instruction cache of the thread that runs
+1.5 MB of linear code are to be measured, and the **Cost** line above is to be revised accordingly. Minimal
+rule the measurement suggests: do not stamp a count on a loop that contains a loop which is itself stamped.
 
-### 2.4 — Fusion de boucles
+### 2.4 — Loop fusion
 
-`nucleotides` relit `seq` dans chacune de ses boucles : une passe à
-fenêtre glissante diviserait le trafic par 5 (`seq` est immuable, les tables de
-comptage sont disjointes). Même forme, plus petite, sur `fill` puis `consume`
-du même tableau.
-**Fait manquant** : la preuve d'absence de dépendance entre les deux corps.
-**Où** : aucun fait de ce type n'est stampé aujourd'hui ; l'écriture serait une
-passe `hir_analyses/loops`, le verdict étant lu par `loop_unroll`.
-**Ce qui bloque** : il n'existe pas d'analyse de dépendance inter-boucles, et
-`seq` n'est pas identifié comme immuable à travers les deux boucles.
-**Bench / repro** : `nucleotides` (`seq` relu dans chaque boucle).
-**Garde** : à écrire — un sample où les deux boucles sont fusionnées, et un
-contre-exemple où un `seq` écrit entre elles interdit la fusion.
-**Coût** : 🟡.
-**Dépendances** : aucune.
+`nucleotides` re-reads `seq` in each of its loops: a single sliding-window pass would divide the traffic by 5
+(`seq` is immutable, the counting tables are disjoint). Same shape, smaller, on `fill` then `consume`
+of the same array.
+**Missing fact**: the proof that there is no dependence between the two bodies.
+**Where**: no fact of this kind is stamped today; the writing would be a pass in `hir_analyses/loops`, the
+verdict being read by `loop_unroll`.
+**What blocks**: there is no inter-loop dependence analysis, and `seq` is not identified as immutable across
+the two loops.
+**Bench / repro**: `nucleotides` (`seq` re-read in each loop).
+**Guard**: to write — a sample where the two loops are fused, and a counter-example where a `seq` written between
+them forbids the fusion.
+**Cost**: 🟡.
+**Depends on**: none.
 
-### 2.5 — Le quantiseur n'a aucune forme vectorisable : c'est une transposition
+### 2.5 — The quantiser has no vectorisable shape: it is a transposition
 
-`quantizeBatchScalar` n'est pas bloqué par un pas d'induction mais par la forme
-des données. Vectorisé sur `lane`, le store `coefficients[… + 64·lane + …]` est un
-scatter à pas 64 (la pire instruction de §2.7) ; vectorisé sur `position`, c'est
-la lecture `samples[16·position + lane]` qui devient un gather à pas 16. Aucun
-ordre de boucle n'est contigu aux deux bouts : le passage SoA → bloc est une
-transposition, et le noyau vectoriel la ferait en registres.
+`quantizeBatchScalar` is not blocked by an induction step but by the shape of the data. Vectorised on `lane`,
+the store `coefficients[… + 64·lane + …]` is a scatter with step 64 (the worst instruction of §2.7); vectorised
+on `position`, it is the read `samples[16·position + lane]` that becomes a gather with step 16. No loop order
+is contiguous at both ends: the SoA → block pass is a transposition, and the vector kernel would do it in registers.
 
-`auto_vectorize` refuse de plus, dans l'ordre où il les teste : l'index de
-destination non nu, la source déplacée (`16·position + lane`), le `Cast` et
-l'appel `quantizeWith` dans la valeur, les largeurs mixtes (i32 → i16), et un
-corps à ternaires, multiplications i64 et décalages variables une fois inliné.
-`pmullw` demanderait en outre une preuve d'intervalle 16 bits (§1) et l'idiome
-`(a*b)>>16`.
+`auto_vectorize` also refuses, in the order it tests them: the non-trivial destination index, the shifted source
+(`16·position + lane`), the `Cast` and the `quantizeWith` call in the value, the mixed widths (i32 → i16), and a
+body with ternaries, i64 multiplications and variable shifts once inlined. `pmullw` would further require a
+16-bit interval proof (§1) and the idiom `(a*b)>>16`.
 
-**Fait manquant** : une transposition en registres reconnue ou écrite en
-surface (`shuffle` sur des `Vec`), plutôt qu'un vectoriseur de boucle.
-Admettre la source déplacée `s[offset + i]` seule ne vectorise qu'une boucle
-froide d'un lecteur d'image (le parseur d'en-tête) et casse l'argument « même index » d'absence de
-dépendance du module : il faudrait `offset ≥ 0` ou deux tampons prouvés
-distincts.
+**Missing fact**: a transposition in registers, recognised or written at the surface (`shuffle` on `Vec`s),
+rather than a loop vectoriser. Admitting the shifted source `s[offset + i]` alone vectorises only a cold loop of
+an image reader (the header parser) and breaks the module's "same index" argument for absence of dependence: it
+would need `offset ≥ 0` or two buffers proved distinct.
 
-**Où** : `hir_passes/loops/auto_vectorize` (refus énumérés, dans l'ordre du
-test) ; la transposition en registres serait une écriture de surface (`shuffle`
-sur des `Vec`, `crates/0-base/axle_hir/src/expr/vector_op.rs`).
-**Ce qui bloque** : aucun `VectorOp` ne transpose, et la forme SoA → bloc n'est
-pas reconnue.
-**Bench / repro** : `quantizeBatchScalar`.
-**Garde** : à écrire — un sample `simd` qui transpose 16 lanes et compare au
-scalaire.
-**Coût** : 🟡.
-**Dépendances** : bloqué sur la forme des données, pas sur une passe ; §1.3 pour
-`pmullw` (preuve d'intervalle 16 bits, §1).
+**Where**: `hir_passes/loops/auto_vectorize` (refusals listed, in the order of the test); the transposition in
+registers would be a surface writing (`shuffle` on `Vec`s, `crates/0-base/axle_hir/src/expr/vector_op.rs`).
+**What blocks**: no `VectorOp` transposes, and the SoA → block shape is not recognised.
+**Bench / repro**: `quantizeBatchScalar`.
+**Guard**: to write — a `simd` sample that transposes 16 lanes and compares with the scalar version.
+**Cost**: 🟡.
+**Depends on**: blocked on the shape of the data, not on a pass; §1.3 for `pmullw` (16-bit interval proof, §1).
 
-### 2.7 — Le vectoriseur choisit la mauvaise boucle du nid
+### 2.7 — The vectoriser picks the wrong loop of the nest
 
-`BlockBatch.fill` remplit un tableau par blocs (`samples[p · 16 + b]`). À l'IR
-brut, la fonction ne contient **aucun** `masked.scatter` ; l'IR final en porte
-des `vpscatterqd`. C'est LLVM qui les a créés : devant un nid de trois
-boucles, il a vectorisé la boucle intérieure `x` (pas 16 en mémoire) au lieu de
-la boucle `lane` (pas 1), et une vectorisation à pas 16 est un scatter.
+`BlockBatch.fill` fills an array by blocks (`samples[p · 16 + b]`). At the raw IR, the function contains **no**
+`masked.scatter`; the final IR carries some `vpscatterqd`. It is LLVM that created them: facing a nest of three
+loops, it vectorised the inner loop `x` (step 16 in memory) instead of the loop `lane` (step 1), and a
+vectorisation with step 16 is a scatter.
 
-**Où** : `hir_analyses/loops/loop_unroll/strided.rs` (détecteur de scatter à pas
-non constant, qui stampe un directive) et `loop_unroll/mod.rs` (un
-`LoopUnrollDirective` par boucle, sans verdict sur l'ordre du nid).
-**Ce qui bloque** : aucun fait ne dit « cette boucle est la mauvaise » ; le
-détecteur ne regarde qu'une boucle à la fois.
-**Bench / repro** : `BlockBatch.fill` (remplissage par blocs de 16).
-**Garde** : à écrire — un test d'IR où la boucle `lane` porte le hint et la
-boucle `x` ne vectorise plus en scatter.
-**Coût** : 🔴.
-**Dépendances** : aucune.
-`vpscatterqd` est la pire instruction vectorielle de Zen — centré sur un
-`vpscatterqd` matériel, puis sur une boucle scalaire déroulée, pour un
-remplissage de huit octets.
+**Where**: `hir_analyses/loops/loop_unroll/strided.rs` (detector of a scatter with a non-constant step, which
+stamps a directive) and `loop_unroll/mod.rs` (one `LoopUnrollDirective` per loop, with no verdict on the order of
+the nest).
+**What blocks**: no fact says "this loop is the wrong one"; the detector looks at only one loop at a time.
+**Bench / repro**: `BlockBatch.fill` (fill by blocks of 16).
+**Guard**: to write — an IR test where the `lane` loop carries the hint and the `x` loop no longer vectorises into a scatter.
+**Cost**: 🔴.
+**Depends on**: none.
+`vpscatterqd` is the worst vector instruction on Zen — centred on a hardware `vpscatterqd`, then on an unrolled
+scalar loop, for an eight-byte fill.
 
-**Fait manquant** : un ordre d'échange (`llvm.loop.interleave` / l'échange du
-nid) — ou, côté Axle, la reconnaissance que la boucle contiguë du nid est
-l'extérieure et le stamp d'un hint en conséquence. `loop_unroll` stampe déjà un
-`LoopUnrollDirective` par boucle ; il n'a pas de verdict pour « cette boucle est
-la mauvaise ».
+**Missing fact**: an interchange order (`llvm.loop.interleave` / the swap of the nest) — or, on the Axle side, the
+recognition that the contiguous loop of the nest is the outer one, and the stamping of a hint accordingly.
+`loop_unroll` already stamps one `LoopUnrollDirective` per loop; it has no verdict for "this loop is the wrong one".
 
 ---
 
-### 2.8 — Un corps à plusieurs stores n'est pas vectorisé, et c'est la conversion couleur
+### 2.8 — A body with several stores is not vectorised, and that is the colour conversion
 
-`auto_vectorize` n'admet qu'un corps d'**une** écriture, indexée comme ses sources :
-« the body is not one `d[i] = <expression>` », 39 des 70 refus que le journal de
-décisions enregistre sur `tests/programs/jpeg` (22 autres tombent sur « a bound is not a
-literal », 2 sur « not a same-index rebuild »).
-La conversion RGB → YCbCr de `convertRowsScalar` est trois stores et trois lectures à
-pas 3 (`pixels[3x]`, `[3x+1]`, `[3x+2]`) : elle est refusée. À `-O3`, LLVM la vectorise
-lui-même — `<48 x i8>` chargé, trois `shufflevector` à pas 3, la multiplication fixe en
-`<16 x i32>`, lisible entre l'entrée et `convertRowsScalar.exit` de `transformMcuRow`.
-À `-O1`, où le vectoriseur de LLVM ne tourne pas (`vector.body` : zéro dans l'IR `-O1`
-de jpeg), elle reste scalaire.
+`auto_vectorize` only admits a body with **one** write, indexed like its sources:
+"the body is not one `d[i] = <expression>`", 39 of the 70 refusals that the decision journal records on
+`tests/programs/jpeg` (22 others fall on "a bound is not a literal", 2 on "not a same-index rebuild").
+The RGB → YCbCr conversion of `convertRowsScalar` is three stores and three reads at step 3
+(`pixels[3x]`, `[3x+1]`, `[3x+2]`): it is refused. At `-O3`, LLVM vectorises it itself — `<48 x i8>` loaded,
+three `shufflevector` at step 3, the fixed multiplication in `<16 x i32>`, readable between the entry and
+`convertRowsScalar.exit` of `transformMcuRow`. At `-O1`, where LLVM's vectoriser does not run (`vector.body`:
+zero in the `-O1` IR of jpeg), it stays scalar.
 
-**Mesure.** `tests/programs/jpeg`, kodim01, `-q 75 --sampling 420 --bench 7`, par
-duplication de l'appel (le second passage réécrit le même résultat) : l'étape couleur
-coûte 0,625 ms à `-O1` contre 0,220 ms à `-O3`, sur un encodage qui passe de 1,49 à
-0,90 ms. Deux tiers de l'écart `-O1` → `-O3` tiennent donc à cette seule boucle, et
-`-O1` est le niveau par défaut.
+**Measurement.** `tests/programs/jpeg`, kodim01, `-q 75 --sampling 420 --bench 7`, by duplicating the call (the
+second pass rewrites the same result): the colour step costs 0.625 ms at `-O1` against 0.220 ms at `-O3`, on an
+encoding that goes from 1.49 to 0.90 ms. Two thirds of the `-O1` → `-O3` gap therefore rest on this single loop,
+and `-O1` is the default level.
 
-**Fait manquant** : les deux faits que sema sait déjà énoncer séparément et n'emploie
-pas ensemble — la boucle a une borne commune aux trois stores, et les trois tableaux
-de destination ne s'aliassent pas (chacun est le champ d'un objet distinct). Le second
-est la preuve d'alias que §5.1 réclame.
+**Missing fact**: the two facts that sema already knows how to state separately but does not use together: the loop
+has a bound common to the three stores, and the three destination arrays do not alias (each is a field of a
+distinct object). The second is the alias proof that §5.1 calls for.
 
-**Où** : `hir_passes/loops/auto_vectorize/` (le refus « one store ») ; le cadre existe
-déjà (résidu scalaire, version de réduction).
-**Ce qui bloque** : admettre un corps multi-store demande une preuve de non-alias entre
-destinations, que le module ne sait pas lire (§5.1). La source déplacée `s[3·i + k]`
-est déjà reconnue par le vectoriseur de LLVM ; c'est l'alias qui manque.
-**Bench / repro** : `tests/programs/jpeg` (`bench/run_matrix.ps1`), l'oracle scalaire
-étant déjà écrit (`src/color/ycbcr_scalar.axle`).
-**Garde** : un sample qui compare la conversion vectorisée à l'oracle scalaire sur
-trois largeurs (multiple de 16, résidu, 1 pixel).
-**Coût** : 🟡.
-**Dépendances** : §5.1 (fait d'alias) ; §1.3 si la largeur 16 bits (`pmullw`) est
-visée.
+**Where**: `hir_passes/loops/auto_vectorize/` (the "one store" refusal); the framework already exists
+(scalar residue, reduction version).
+**What blocks**: admitting a multi-store body requires a non-alias proof between destinations, which the module
+cannot read (§5.1). The shifted source `s[3·i + k]` is already recognised by LLVM's vectoriser; it is the alias
+that is missing.
+**Bench / repro**: `tests/programs/jpeg` (`bench/run_matrix.ps1`), the scalar oracle already being written
+(`src/color/ycbcr_scalar.axle`).
+**Guard**: a sample that compares the vectorised conversion with the scalar oracle over three widths
+(a multiple of 16, a residue, 1 pixel).
+**Cost**: 🟡.
+**Depends on**: §5.1 (alias fact); §1.3 if the 16-bit width (`pmullw`) is the target.
 
 ---
 
-## 3. Les effets — ce qu'un appel ne fait pas
+## 3. The effects — what a call does not do
 
-### 3.4 — Le chemin froid d'un `catch` n'est pas marqué froid
+### 3.4 — The cold path of a `catch` is not marked cold
 
-Partiellement établi : `branch_weights.rs` porte un `BranchProfile::ExceptionUnwind`
-(`!prof`) sur la branche de levée après le poll `axle_has_exception`
-(`optimization/metadata.md`, section `!prof`). Restent deux points. Les points
-d'entrée du `try`/`catch` ne portent pas d'attributs. La table des classes
-d'exception est enregistrée une fois par processus dans tout programme qui
-contient un `try`, et ces appels survivent à `-O3`.
+Partly established: `branch_weights.rs` carries a `BranchProfile::ExceptionUnwind`
+(`!prof`) on the raise branch after the `axle_has_exception` poll
+(`optimization/metadata.md`, section `!prof`). Two points remain. The entry points of the
+`try`/`catch` carry no attributes. The table of exception classes is registered once per process in any program that
+contains a `try`, and these calls survive `-O3`.
 
-**Fait manquant (résidu)** : pour l'enregistrement, décider à l'émission si ce
-programme peut lever cette classe (la question que pose la section 7 pour
-l'appel de levée). Pour le `catch` lui-même, un `BranchProfile` sur le test du poll,
-à distinguer de `ExceptionUnwind`.
-> **À reconfirmer :** que la branche `catch` (et non seulement le chemin de
-> levée) reste non pondérée, et que l'enregistrement de la table soit émis
-> inconditionnellement.
+**Missing fact (residue)**: for the registration, decide at emission whether this program can raise this class
+(the question section 7 asks about the raising call). For the `catch` itself, a `BranchProfile` on the poll test,
+to be distinguished from `ExceptionUnwind`.
+> **To reconfirm:** that the `catch` branch (and not only the raise path) stays unweighted, and that the
+> registration of the table is emitted unconditionally.
 
 ---
 
-### 3.5 — Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing
+### 3.5 — A spawn with a boxed result pays an exception poll even when the target is proved non-throwing
 
-`widen_call_result` émet `axle_has_exception()` avant de boxer tout résultat
-composite (`Tuple`, `Array`, `User` non-handle), sans consulter le fait
-`may_throw` du callee — alors que le fid est disponible sur les deux formes
-(`ConstructorLaunch.ctor_fid`, `resolve_callee`). Tous les autres sites du
-fichier sanctionnent leur poll par le stamp ; la règle documentée dans
-`exceptions.md` (« codegen skips the check for calls proven non-throwing »)
-n'est pas suivie ici.
+`widen_call_result` emits `axle_has_exception()` before boxing any composite result (`Tuple`, `Array`, `User`
+that is not a handle), without consulting the `may_throw` fact of the callee — although the fid is available on
+both forms (`ConstructorLaunch.ctor_fid`, `resolve_callee`). Every other site in the file sanctions its poll by
+the stamp; the rule documented in `exceptions.md` ("codegen skips the check for calls proven non-throwing")
+is not followed here.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs` (`widen_call_result`).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs` (`widen_call_result`).
 
-**Docs** : `.claude/docs/codegen/lowering/exceptions.md`, `.claude/docs/codegen/lowering/concurrency.md`.
+**Docs**: `.claude/docs/codegen/lowering/exceptions.md`, `.claude/docs/codegen/lowering/concurrency.md`.
 
-**Ce qui manque** : rien — le fait existe (`callee_may_throw`), c'est la lecture
-qui n'est pas faite sur ce site. Le coût est un appel runtime non pliable par
-spawn à résultat composite non-throwing.
+**What is missing**: nothing — the fact exists (`callee_may_throw`); it is the read that is not done at this
+site. The cost is a runtime call that cannot be folded, per spawn with a non-throwing composite result.
 
-**Garde** : un test IR-text : un spawn d'une fonction prouvée non-throwing à
-résultat boxé n'émet pas `axle_has_exception`.
+**Guard**: an IR-text test: a spawn of a function proved non-throwing with a boxed result does not emit `axle_has_exception`.
 
-### 3.6 — La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause
+### 3.6 — The catch chain builds an `icmp eq`/`or` cascade of O(subclasses) per clause
 
-Chaque clause `catch` compare le type id de l'exception contre chaque
-sous-classe attrapable par une chaîne d'`icmp`/`or` — O(classes) par clause,
-O(clauses × classes) par site. Le même fichier sait faire autrement : le
-dispatch de trait construit déjà un `TagSwitch` en O(1) par bras.
+Each `catch` clause compares the exception's type id against each catchable subclass through a chain of
+`icmp`/`or` — O(classes) per clause, O(clauses × classes) per site. The same file knows another way: trait
+dispatch already builds a `TagSwitch` in O(1) per arm.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs` (chaîne de catch).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs` (catch chain).
 
-**Docs** : `.claude/docs/codegen/lowering/exceptions.md`.
+**Docs**: `.claude/docs/codegen/lowering/exceptions.md`.
 
-**Ce qui manque** : le switch sur les ids pour la chaîne de catch — la forme
-existe dans le fichier, la clause de catch ne l'utilise pas.
+**What is missing**: the switch on the ids for the catch chain — the form exists in the file, the catch clause
+does not use it.
 
-**Garde** : un test IR-text sur un catch multi-classes : le bras est un
-`switch`, pas une cascade d'`icmp`.
+**Guard**: an IR-text test on a multi-class catch: the arm is a `switch`, not a cascade of `icmp`.
 
-## 4. Les chaînes
+## 4. Strings
 
-Quatre leviers, un seul fait : la **longueur d'une chaîne** n'est pas un fait
-que sema porte.
+Four levers, one fact: the **length of a string** is not a fact that sema carries.
 
-- Le hash est en **deux passes** (scan du NUL pour la longueur, puis FNV) →
-  single-pass, hash jusqu'au NUL.
-- `.equals` compare octet par octet → `memcmp` (les longueurs sont déjà égales,
-  les buffers sont noalias).
-- `byte_len` invariant n'est pas hissé → `speculatable`.
-- La longueur devrait être matérialisée **une fois** et réutilisée par le hash
-  et par `equals`, au lieu d'un scan plus deux appels FFI.
+- The hash is in **two passes** (scan for the NUL for the length, then FNV) →
+  single-pass, hash up to the NUL.
+- `.equals` compares byte by byte → `memcmp` (the lengths are already equal,
+  the buffers are noalias).
+- The invariant `byte_len` is not hoisted → `speculatable`.
+- The length should be materialised **once** and reused by the hash and by `equals`,
+  instead of a scan plus two FFI calls.
 
-**Benchs** : `hashmap_string`, `strmap`.
+**Benchmarks**: `hashmap_string`, `strmap`.
 
-**Fait manquant** : une longueur de chaîne matérialisée une fois par sema et lue
-par le hash et par `equals`.
-**Où** : aucun stamp de longueur n'est trouvé ; le lowering des chaînes est
-`hir_codegen/` (à reconfirmer avant d'écrire la passe).
-> **À reconfirmer :** le chemin exact qui calcule aujourd'hui la longueur au
-> hash et à `equals`.
-**Ce qui bloque** : la longueur n'est pas un fait de `HirProgram` ; le hash
-rescanne le NUL.
-**Garde** : à écrire — un test d'IR sur le hash : un seul scan.
-**Coût** : 🟡.
-**Dépendances** : aucune.
+**Missing fact**: a string length materialised once by sema and read by the hash and by `equals`.
+**Where**: no length stamp is found; the lowering of strings is `hir_codegen/` (to reconfirm before writing the pass).
+> **To reconfirm:** the exact path that computes the length today at the hash and at `equals`.
+**What blocks**: the length is not a fact of `HirProgram`; the hash rescans the NUL.
+**Guard**: to write — an IR test on the hash: a single scan.
+**Cost**: 🟡.
+**Depends on**: none.
 
 ---
 
-## 5. La mémoire, et ce qu'on en dit à LLVM
+## 5. Memory, and what is said about it to LLVM
 
-### 5.1 — TBAA / noalias distincts pour tableaux parallèles
+### 5.1 — Distinct TBAA / noalias for parallel arrays
 
-`keys`/`vals`, `ctrl`/`data`, `states`/`values` : may-alias parasite entre des
-tableaux dont sema sait qu'ils sont disjoints.
+`keys`/`vals`, `ctrl`/`data`, `states`/`values`: spurious may-alias between arrays that sema knows are disjoint.
 
-**Fait manquant** : la disjonction de deux tableaux d'un même objet, stampée par
-sema, pour que codegen la transcrive en `noalias` ou en tag distinct.
-**Établi** : l'arbre TBAA struct-path existe (`tbaa/tree.rs::field_tag`, un tag
-`{struct, feuille, offset}` par champ) : deux **champs** d'un même type sont
-donc déjà distincts. Le résidu est le cas des tableaux parallèles, qui sont des
-pointeurs `T[]` de même élément, donc de même feuille.
-**Où** : l'écriture serait une passe `hir_analyses` (la disjonction), la lecture
-`hir_codegen/optimization/metadata/tbaa/`.
-> **À reconfirmer :** que la disjonction de `keys`/`vals` ne soit pas déjà
-> portée par l'`AliasMap`.
-**Ce qui bloque** : aucun fait de disjonction entre deux `T[]` d'un même objet.
-**Bench / repro** : les paires `keys`/`vals`, `ctrl`/`data`, `states`/`values`.
-**Garde** : à écrire — un test d'IR où deux loads de tableaux parallèles portent
-des tags distincts.
-**Coût** : 🟡.
-**Dépendances** : aucune.
+**Missing fact**: the disjointness of two arrays of the same object, stamped by sema, so that codegen
+transcribes it as `noalias` or as a distinct tag.
+**Established**: the struct-path TBAA tree exists (`tbaa/tree.rs::field_tag`, a tag `{struct, leaf, offset}`
+per field): two **fields** of the same type are therefore already distinct. The residue is the case of parallel
+arrays, which are `T[]` pointers to the same element, hence of the same leaf.
+**Where**: the writing would be a `hir_analyses` pass (the disjointness), the reading `hir_codegen/optimization/metadata/tbaa/`.
+> **To reconfirm:** that the disjointness of `keys`/`vals` is not already carried by the `AliasMap`.
+**What blocks**: no disjointness fact between two `T[]` of the same object.
+**Bench / repro**: the pairs `keys`/`vals`, `ctrl`/`data`, `states`/`values`.
+**Guard**: to write — an IR test where two loads from parallel arrays carry distinct tags.
+**Cost**: 🟡.
+**Depends on**: none.
 
-### 5.2 — L'alignement réel des grandes allocations
+### 5.2 — The real alignment of large allocations
 
-`huge_calloc` rend des pages ; les vecteurs sont stampés `align 8`, jamais 64.
-Le fait existe côté allocateur, il n'est pas stampé.
+`huge_calloc` returns pages; the vectors are stamped `align 8`, never 64.
+The fact exists on the allocator side; it is not stamped.
 
-Le défaut est plus large que les grandes allocations : **toute** allocation
-revendique l'alignement de l'**élément** et rien de plus — `align 1` sur un
-`u8[]`, `align 2` sur un `i16[]`, `align 4` sur un `i32[]` — alors que `malloc`
-garantit 16 et que la table de classes de l'allocateur en garantit davantage au
-palier suivant. Le module de `vector_builtins::memory` énonce la règle et la
-justifie (la borne basse est *sûre*, la borne haute serait fausse pour un `i`
-libre), donc le manque n'est pas dans la formule mais dans le **fait qui
-l'alimente** : `align(base)` vaut aujourd'hui « ce que l'allocation a revendiqué »
-et devrait valoir « ce que l'allocateur a promis à ce palier ». Un
-`load <16 x i32>` sur un `i32[]` sort à `align 4`.
+The defect is wider than large allocations: **every** allocation claims the alignment of the **element** and
+nothing more — `align 1` on a `u8[]`, `align 2` on an `i16[]`, `align 4` on an `i32[]` — whereas `malloc`
+guarantees 16 and the allocator's class table guarantees more at the next tier. The module of
+`vector_builtins::memory` states the rule and justifies it (the low bound is *safe*, the high bound would be
+false for a free `i`), so the gap is not in the formula but in the **fact that
+feeds it**: `align(base)` today
+means "what the allocation claimed" and should mean "what the allocator promised for this tier". A
+`load <16 x i32>` on an `i32[]` comes out at `align 4`.
 
-Et la formule elle-même est conservatrice sur un point que le DCT paie : elle
-calcule `gcd(align(base), sizeof(elem))`, correct pour un `i` **libre**, mais
-l'index d'une boucle DCT est `i ≡ 0 (mod 16)`. La garantie réelle est alors
-`min(align(base), align(elem) << ctz(i))` — le `gcd` ignore les bits bas nuls de
-l'index, qui sont exactement l'information disponible.
+And the formula itself is conservative on one point that the DCT pays for: it computes
+`gcd(align(base), sizeof(elem))`, correct for a **free** `i`, but the index of a DCT loop is `i ≡ 0 (mod 16)`.
+The real guarantee is then `min(align(base), align(elem) << ctz(i))` — the `gcd` ignores the zero low bits of
+the index, which are exactly the information available.
 
-**Fait manquant** : un stamp `AllocGuarantee` (ce que l'allocateur promet pour ce
-palier), lu par `lane_align` à la place de l'alignement revendiqué ; et le
-`ctz` de l'index quand il en a un. Même sujet que §6.0 (l'`align(n)` en position
-retour, bloqué côté kernel).
+**Missing fact**: an `AllocGuarantee` stamp (what the allocator promises for this tier), read by `lane_align`
+in place of the claimed alignment; and the `ctz` of the index when it has one. Same subject as §6.0 (the
+`align(n)` in return position, blocked on the kernel side).
 
-**Établi** : le transport d'un alignement prouvé existe (`ProvenAlignment` dans
-`axle_codegen_kernel/src/attributes/align.rs`, et `lane_align` dans
-`vector_builtins/memory.rs`, qui lit l'alignement de l'élément).
-**Où** : l'écriture serait un stamp `AllocGuarantee` côté `hir_analyses`, lu par
-`lane_align`.
-**Ce qui bloque** : aucun stamp ne porte ce que l'allocateur promet par palier.
-**Bench / repro** : un `load <16 x i32>` sur un `i32[]`, qui sort à `align 4`.
-**Garde** : à écrire — `tests/integration/vector_access_align_ir.rs` étendu au
-cas d'un palier, rouge sans le stamp.
-**Coût** : 🟡.
-**Dépendances** : §6.0 de `perf.md` (l'`align(n)` en retour, côté kernel).
+**Established**: the transport of a proven alignment exists (`ProvenAlignment` in
+`axle_codegen_kernel/src/attributes/align.rs`, and `lane_align` in `vector_builtins/memory.rs`, which reads the
+alignment of the element).
+**Where**: the writing would be an `AllocGuarantee` stamp on the `hir_analyses` side, read by `lane_align`.
+**What blocks**: no stamp carries what the allocator promises per tier.
+**Bench / repro**: a `load <16 x i32>` on an `i32[]`, which comes out at `align 4`.
+**Guard**: to write — `tests/integration/vector_access_align_ir.rs` extended to the tier case, red without the stamp.
+**Cost**: 🟡.
+**Depends on**: §6.0 of `perf.md` (the `align(n)` in return, on the kernel side).
 
-### 5.3 — `noalias` au **site d'appel** d'une allocation qui ne s'échappe pas
+### 5.3 — `noalias` at the **call site** of an allocation that does not escape
 
-La déclaration de `malloc` porte `noalias` en retour (catalogue d'attributs) ;
-ce qui manque est l'attribut au site, quand sema sait que le résultat ne
-s'échappe pas.
+The declaration of `malloc` carries `noalias` on return (attribute catalogue);
+what is missing is the attribute at the site, when sema knows that the result does not
+escape.
 
-**Établi** : le `noalias` de retour n'est posé que sur une allocation prouvée
-fraîche (`.claude/docs/codegen/optimization/attrs-param.md`, « noalias on the
-return » ; `axle_codegen_kernel/src/attr_plan.rs::allocator_plan`).
-**Fait manquant (résidu)** : le même attribut au site d'appel, quand l'objet ne
-s'échappe pas, décidé par sema et non au lowering.
-**Où** : l'écriture serait dans `hir_analyses/escape` ; la lecture au site
-d'appel dans `hir_codegen/mem/`.
-> **À reconfirmer :** le point exact du site d'appel où l'attribut serait posé.
-**Ce qui bloque** : l'escape analysis ne stampe pas un fait « non échappé » lisible
-au site.
-**Garde** : à écrire — un test d'IR sur un `malloc` non échappé qui porte
-`noalias` au site.
-**Coût** : 🟡.
-**Dépendances** : aucune.
+**Established**: the return `noalias` is only set on an allocation proved fresh
+(`.claude/docs/codegen/optimization/attrs-param.md`, "noalias on the return";
+`axle_codegen_kernel/src/attr_plan.rs::allocator_plan`).
+**Missing fact (residue)**: the same attribute at the call site, when the object does not escape, decided by
+sema and not at lowering.
+**Where**: the writing would be in `hir_analyses/escape`; the reading at the call site in `hir_codegen/mem/`.
+> **To reconfirm:** the exact point of the call site where the attribute would be set.
+**What blocks**: the escape analysis does not stamp a "not escaped" fact readable at the site.
+**Guard**: to write — an IR test on a non-escaping `malloc` that carries `noalias` at the site.
+**Cost**: 🟡.
+**Depends on**: none.
 
-### 5.4 — Les deux gardes de `malloc`, et ce qui les bloque
+### 5.4 — The two `malloc` guards, and what blocks them
 
-Deux motifs subsistent dans l'IR des benchs `collections/` : la garde de signe du
-compte (`arr.size.cmp`) et le produit de taille vérifié (`umul.with.overflow`).
-Les deux mécanismes sont en place et tirent dès qu'une borne existe :
-`array_count_check_downgrade` dégrade la garde de signe sur un compte que `range` a
-borné, et `proven_count_ceiling` + `array_total_bytes` émettent le produit nu
-quand `plafond × sizeof(elem) + header` tient. Les deux gardes restent
-**séparées** : la non-négativité est ce qui rend la lecture non signée du
-produit *signifiante*, elle ne peut pas décharger le débordement.
+Two patterns remain in the IR of the `collections/` benches: the sign guard of the count (`arr.size.cmp`) and
+the checked size product (`umul.with.overflow`). Both mechanisms are in place and fire as soon as a bound exists:
+`array_count_check_downgrade` downgrades the sign guard on a count that `range` has bounded, and
+`proven_count_ceiling` + `array_total_bytes` emit the bare product when `ceiling × sizeof(elem) + header` fits.
+The two guards remain **separate**: non-negativity is what makes the unsigned reading of the product
+*meaningful*; it cannot discharge the overflow.
 
-**Ce qui les bloque est §1.6** : sur les conteneurs l'argument est
-`self.cap * 2`, et le domaine d'intervalles ne borne pas la lecture d'un champ.
-Le fait `cap ≥ 1` existe, mais dans l'autre système (le moteur relationnel,
-comme invariant de classe). Deux voies : faire suivre les champs à `range`, ou
-exporter vers `nonneg_values` la précondition que `grow_precondition` calcule
-déjà. La seconde est plus petite et à moitié construite.
+**What blocks them is §1.6**: on containers the argument is `self.cap * 2`, and the interval domain does not
+bound the read of a field. The fact `cap ≥ 1` exists, but in the other system (the relational engine, as a
+class invariant). Two routes: make `range` follow the fields, or export to `nonneg_values` the precondition that
+`grow_precondition` already computes. The second is smaller and half-built.
 
-### 5.5 — La garde de nullité au teardown
+### 5.5 — The null guard at teardown
 
-`arr.free.guard.null` subsiste à chaque libération de champ tableau. Le fait « ce champ reçoit une
-allocation fraîche au constructeur et n'est jamais remis à null » n'est stampé
-nulle part, et ça touche `synth_dtor`.
+`arr.free.guard.null` remains at every release of an array field. The fact "this field receives a fresh
+allocation at the constructor and is never reset to null" is stamped nowhere, and it touches `synth_dtor`.
 
-**Où** : `hir_builder/synth_dtor/mod.rs` (le destructeur synthétisé, testé par
-`synthesises_dtor_for_owned_array_field`) ; la garde est émise par
-`hir_codegen/mem/`.
-**Ce qui bloque** : aucun fait « champ alloué au constructeur, jamais remis à
-null » n'est stampé ; le destructeur ne peut pas l'omettre.
-**Bench / repro** : `arr.free.guard.null` dans l'IR des benchs `collections/`.
-**Garde** : à écrire — un test d'IR où le destructeur d'un champ tableau
-n'émet plus la garde.
-**Coût** : 🟢.
-**Dépendances** : aucune.
+**Where**: `hir_builder/synth_dtor/mod.rs` (the synthesised destructor, tested by
+`synthesises_dtor_for_owned_array_field`); the guard is emitted by `hir_codegen/mem/`.
+**What blocks**: no fact "field allocated at the constructor, never reset to null" is stamped; the destructor
+cannot omit it.
+**Bench / repro**: `arr.free.guard.null` in the IR of the `collections/` benches.
+**Guard**: to write — an IR test where the destructor of an array field no longer emits the guard.
+**Cost**: 🟢.
+**Depends on**: none.
 
-### 5.6 — Ce qui ne concerne que le build debug
+### 5.6 — What only concerns the debug build
 
-Rassemblé ici pour ne pas polluer le reste, et nommé pour ce que c'est :
-l'émission **inconditionnelle** de codegen tourne à tous les niveaux, `-O0`
-compris, donc l'améliorer se voit uniquement là où rien d'autre ne tourne. Ce
-n'est pas un fait manquant, c'est du confort de build.
+Gathered here so as not to pollute the rest, and named for what it is: codegen's **unconditional** emission
+runs at every level, `-O0` included, so improving it is only visible where nothing else runs. This is not a
+missing fact, it is build comfort.
 
-- `const_div` gate le magic-multiply sur `width == 64`, donc un `% C` en i32 /
-  i16 / i8 reste un `srem` brut. L'étendre aux largeurs < 64.
-- Un `srem` à diviseur constant non-puissance-de-deux pourrait descendre en
-  séquence Granlund au niveau HIR.
+- `const_div` gates the magic-multiply on `width == 64`, so a `% C` in i32 /
+  i16 / i8 stays a raw `srem`. Extend it to the widths below 64.
+- A `srem` with a constant non-power-of-two divisor could be lowered to a Granlund sequence at HIR level.
 
-Le reste de ce que les audits classaient « -O0 only » — pas de mem2reg / LICM /
-CSE sur les field-loads, CSE inter-blocs, réductions scalaires, casts non-CSE'd
-— **n'est pas une entrée** : c'est la définition de `-O0`.
+The rest of what the audits classed as "-O0 only" — no mem2reg / LICM /
+CSE on field loads, inter-block CSE, scalar reductions, non-CSE'd casts —
+**is not an entry**: it is the definition of `-O0`.
 
-### 5.7 — Fast-math, en opt-in
+### 5.7 — Fast-math, opt-in
 
-`simd_sort` : `fdiv /1000` → multiplication par la réciproque (`arcp`) ; les
-fixups NaN de `fmax` → `nnan` ; `fptosi.sat` → `fptosi` quand l'opérande est
-borné et non-NaN (divise la chaîne de gardes par lane). Côté `math` :
-const-fold de `cbrt`/`hypot`, `round` → `@llvm.round`. Et `Math::sinCos` est **deux appels** (`sin` puis `cos`, pas de
-fusion `sincos`).
+`simd_sort`: `fdiv /1000` → multiplication by the reciprocal (`arcp`); the NaN fixups of `fmax` → `nnan`;
+`fptosi.sat` → `fptosi` when the operand is bounded and non-NaN (divides the guard chain per lane). On the
+`math` side: const-fold of `cbrt`/`hypot`, `round` → `@llvm.round`. And `Math::sinCos` is **two calls**
+(`sin` then `cos`, no `sincos` fusion).
 
-Les réductions **flottantes** ne sont pas ici : la réassociation est illégale
-sous `FpMode::Contract`, et c'est `@float(fast)` qui l'ouvre, à la seule source
-qui l'écrit.
+**Floating-point** reductions are not here: reassociation is illegal under `FpMode::Contract`, and it is
+`@float(fast)` that opens it, at the one source that writes it.
 
-**Établi** : `FpMode` (`crates/0-base/axle_hir/src/program/model/function.rs`) et
-le refus des sommes flottantes sans `FpMode::Fast` (`auto_vectorize/reduce.rs`).
-**Fait manquant** : les transformations ci-dessus, chacune sous un fait stampé
-par sema, pour qu'un `@float(fast)` ouvre la voie sans que codegen la redécide.
-**Où** : `hir_passes/` (le stamp) et `optimization/intrinsics/fast_math.rs`
-(la lecture, pilotée par `HirFunction.fp_mode`).
-**Ce qui bloque** : `arcp`, `nnan` et `fptosi.sat` ne sont pas stampés par sema.
-**Bench / repro** : `simd_sort` (`fdiv /1000`, fixups NaN de `fmax`) ; `math`
-(`cbrt`, `hypot`, `round`).
-**Garde** : à écrire — un test d'IR où `fdiv` par constante porte `arcp` sous
-`@float(fast)` seulement.
-**Coût** : 🟡.
-**Dépendances** : aucune.
+**Established**: `FpMode` (`crates/0-base/axle_hir/src/program/model/function.rs`) and the refusal of float sums
+without `FpMode::Fast` (`auto_vectorize/reduce.rs`).
+**Missing fact**: the transformations above, each under a fact stamped by sema, so that a `@float(fast)` opens
+the way without codegen deciding it again.
+**Where**: `hir_passes/` (the stamp) and `optimization/intrinsics/fast_math.rs` (the reading, driven by
+`HirFunction.fp_mode`).
+**What blocks**: `arcp`, `nnan` and `fptosi.sat` are not stamped by sema.
+**Bench / repro**: `simd_sort` (`fdiv /1000`, NaN fixups of `fmax`); `math` (`cbrt`, `hypot`, `round`).
+**Guard**: to write — an IR test where `fdiv` by a constant carries `arcp` only under `@float(fast)`.
+**Cost**: 🟡.
+**Depends on**: none.
 
 ---
 
-### 5.8 — Un tableau statique passé par une expression temporaire est copié à chaque site
+### 5.8 — A static array passed through a temporary expression is copied at each site
 
 `array_arg_pointer` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`)
-n'a d'adresse à passer que pour un `Local` ou un `Param`. Pour tout autre tableau
-statique — un littéral en argument, le résultat d'un appel — il lowere la valeur
-et la spille dans une alloca d'entrée, une fois par occurrence. Sémantiquement
-sain ; le reste est une copie du tableau par site d'appel.
+has an address to pass only for a `Local` or a `Param`. For any other static array — a literal as an argument,
+the result of a call — it lowers the value and spills it into an entry alloca, once per occurrence. Semantically
+sound; the rest is a copy of the array per call site.
 
-**Fait manquant** : que sema stampe, pour l'argument, qu'il est un tableau
-temporaire dont l'adresse peut être passée sans copie (ou qu'il est un `Local`
-après matérialisation). Aujourd'hui la décision se prend au lowering.
-**Où** : `expr/args.rs::array_arg_pointer` (lecture) ; l'écriture du stamp
-serait dans `hir_passes` / `hir_analyses`, selon CONV-001.
-**Bench / repro** : aucun site chaud connu ; à reprendre le jour où un site chaud
-passe des tableaux temporaires.
-**Garde** : `test_array_arg_pointer_spills_each_computed_argument_for_itself`
-(`expr/args.rs`) tient qu'une occurrence a sa propre spill ; à remplacer par le
-test du stamp quand il existe.
-**Coût** : 🟢.
-**Dépendances** : aucune.
+**Missing fact**: that sema stamps, for the argument, that it is a temporary array whose address can be passed
+without a copy (or that it is a `Local` after materialisation). Today the decision is taken at lowering.
+**Where**: `expr/args.rs::array_arg_pointer` (reading); the writing of the stamp would be in `hir_passes` / `hir_analyses`, per CONV-001.
+**Bench / repro**: no known hot site; to be taken up the day a hot site passes temporary arrays.
+**Guard**: `test_array_arg_pointer_spills_each_computed_argument_for_itself` (`expr/args.rs`) holds that an occurrence
+has its own spill; to be replaced by the test of the stamp once it exists.
+**Cost**: 🟢.
+**Depends on**: none.
 
 ---
 
-### 5.9 — Un récepteur de type valeur-tableau se répand dans une alloca d'entrée par site d'accès
+### 5.9 — An array-value receiver is spilled into an entry alloca at each access site
 
-Pour un récepteur de type valeur-tableau non-`Local`/`Param`, chaque accès
-`arr[i]` matérialise le récepteur dans sa propre alloca d'entrée (alloca +
-copie), sans CSE inter-sites : `arr[i]` et `arr[j]` sur la même expression
-calculée dupliquent le spill.
+For a non-`Local`/`Param` array-value receiver, each access `arr[i]` materialises the receiver in its own entry
+alloca (alloca + copy), with no CSE across sites: `arr[i]` and `arr[j]` on the same computed expression
+duplicate the spill.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs` (`entry_alloca_init` par site).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs` (`entry_alloca_init` per site).
 
-**Docs** : `.claude/docs/codegen/lowering/memory.md`.
+**Docs**: `.claude/docs/codegen/lowering/memory.md`.
 
-**Ce qui manque** : un fait « ce récepteur d'accès est déjà matérialisé dans ce
-bloc » (la famille de caches par bloc de `ctx/cache/` est la porte) ; le
-prérequis est de prouver que l'expression réceptrice est pure et sans effet de
-bord entre les deux sites — un fait que le decision journal pourrait porter.
+**What is missing**: a fact "this access receiver is already materialised in this block" (the family of per-block
+caches in `ctx/cache/` is the gate); the prerequisite is to prove that the receiver expression is pure and free of
+side effects between the two sites — a fact the decision journal could carry.
 
-**Garde** : un test IR-text : deux accès sur le même récepteur calculé partagent
-une alloca.
+**Guard**: an IR-text test: two accesses on the same computed receiver share one alloca.
 
-## 6. Le backend et l'éditeur de liens
+## 6. The backend and the linker
 
-| Item | Ce qui bloque |
+| Item | What blocks |
 |---|---|
-| `.eh_frame` / `.eh_frame_hdr` émis même pour un binaire 100 % `nounwind` | inkwell 0.9 n'expose aucun seam `TargetOptions` équivalent à `-fno-asynchronous-unwind-tables`. Le fait sema (`may_throw` vide) existe déjà ; seul le canal d'émission manque. |
-| `internal_linkage_default` à `false` pour les chemins d'émission hors CLI | Décision de politique (durcir le défaut, ou documenter que tout chemin produisant un exécutable autonome doit l'activer), pas encore prise. |
-| Le `.a` runtime est construit `target-cpu=generic`, jamais re-tuné `--native` | Réellement ouvert, mais seulement pour les appels qui restent hors-ligne (inline décliné, cross-compile, ou les exceptions documentées `axle_weak_decrement` / `axle_mutex_lock` / `_unlock`) — une feuille native-IR entièrement inlinée est codegen'd dans le corps host-tuné de son appelant, quels que soient ses propres attributs. Mineur. |
-| RELR (`-z pack-relative-relocs`) | Différé délibérément : exige un loader glibc ≥ 2.36, sous le plancher supporté. À revoir si ce plancher monte. |
+| `.eh_frame` / `.eh_frame_hdr` emitted even for a 100 % `nounwind` binary | inkwell 0.9 exposes no seam `TargetOptions` equivalent to `-fno-asynchronous-unwind-tables`. The sema fact (`may_throw` empty) already exists; only the emission channel is missing. |
+| `internal_linkage_default` set to `false` for emission paths outside the CLI | A policy decision (harden the default, or document that every path producing a standalone executable must enable it), not yet taken. |
+| The runtime `.a` is built `target-cpu=generic`, never re-tuned `--native` | Really open, but only for calls that stay out of line (inline declined, cross-compile, or the documented exceptions `axle_weak_decrement` / `axle_mutex_lock` / `_unlock`) — a fully inlined native-IR leaf is codegen'd into the host-tuned body of its caller, whatever its own attributes. Minor. |
+| RELR (`-z pack-relative-relocs`) | Deliberately deferred: requires a glibc loader ≥ 2.36, below the supported floor. To revisit if that floor rises. |
 
 ---
 
-## 7. Bloqué sur un prérequis absent
+## 7. Blocked on a missing prerequisite
 
-Ce qui est sorti des fiches sans être implémentable en l'état. Chaque entrée dit
-ce qui bloque, pas seulement ce qui manque.
+What has come out of the sheets without being implementable as it stands. Each entry says
+what blocks, not only what is missing.
 
-| Item | Prérequis absent |
+| Item | Missing prerequisite |
 |---|---|
-| CSE : élimination de load redondant (`Key::Field`) | Un fait d'aliasing stampé par une passe `hir_analyses::*`. Aucun n'existe. |
-| CSE / GVN inter-bloc (PRE) | Un arbre de dominateurs sur le HIR. Aucun n'existe ; seule brique : `axle_sema_kernel::cfg::CfgGraph` + `solve_forward`, utilisée par `drop_insertion` seul. |
-| LICM : hoisting de sous-expressions | Le vrai cœur LICM. Minter via `LocalMinter` (**pas** les internals privés de `cse.rs`, qui hardcodent `_cse`). |
-| LICM : appels purs invariants | La passe n'a pas accès au `HirProgram` ; la purité vit dans `HirProgram::purity`, **pas** sur `CallEffect`. |
-| Escape : fusionner les deux walkers | Le collecteur stack n'a pas le fixpoint « held-by-container » du walker arène. Gain structurel (arène → stack généralisé), risque de soundness élevé. |
-| `slot_class` : coalescing d'allocas | `HirLocal` n'a pas de `slot_group` ; exige une analyse de liveness plus une lecture codegen. |
-| `slot_class` : locals de lambda | `HirLambda` n'a **structurellement aucun** `locals: Vec` — les locals d'un corps de lambda n'ont aucune entrée `HirLocal` à annoter. |
-| memcpy param → param | Deux `T[]` params peuvent aliaser à l'appel : le memcpy serait UB. Exige un fait `own` / `noalias` stampé dans l'`AliasMap`. |
-| 2D fill/copy coalescé | Exige de détecter une paire de `ForOf` parfaitement imbriqués, de prouver l'indexation intérieure affine `row * stride + col` avec `stride` égal à la borne intérieure (contiguïté **prouvée**, pas supposée — Axle n'a pas de tableau 2D natif), et de généraliser `recognise_fill_or_copy` à deux niveaux. Passe dédiée, une fois qu'un sample isolant la forme existe. |
-| Gather vectoriel | Nouveau `VectorOp` : pas de `Gather` dans l'enum (`crates/0-base/axle_hir/src/expr/vector_op.rs`). |
-| Récursion mutuelle tail | Analyse de cycle d'appels tail et fusion multi-corps. |
+| CSE: redundant load elimination (`Key::Field`) | An aliasing fact stamped by an `hir_analyses::*` pass. None exists. |
+| Inter-block CSE / GVN (PRE) | A dominator tree over the HIR. None exists; the only building block is `axle_sema_kernel::cfg::CfgGraph` + `solve_forward`, used by `drop_insertion` alone. |
+| LICM: hoisting of sub-expressions | The real core of LICM. Mint via `LocalMinter` (**not** the private internals of `cse.rs`, which hardcode `_cse`). |
+| LICM: invariant pure calls | The pass has no access to the `HirProgram`; purity lives in `HirProgram::purity`, **not** on `CallEffect`. |
+| Escape: merge the two walkers | The stack collector does not have the "held-by-container" fixpoint of the arena walker. Structural gain (arena → generalised stack), high soundness risk. |
+| `slot_class`: coalescing of allocas | `HirLocal` has no `slot_group`; requires a liveness analysis plus a codegen read. |
+| `slot_class`: lambda locals | `HirLambda` has **structurally no** `locals: Vec` — the locals of a lambda body have no `HirLocal` entry to annotate. |
+| memcpy param → param | Two `T[]` params can alias at the call: the memcpy would be UB. Requires an `own` / `noalias` fact stamped in the `AliasMap`. |
+| Coalesced 2D fill/copy | Requires detecting a pair of perfectly nested `ForOf`, proving the affine inner indexing `row * stride + col` with `stride` equal to the inner bound (contiguity **proved**, not assumed — Axle has no native 2D array), and generalising `recognise_fill_or_copy` to two levels. A dedicated pass, once a sample isolating the shape exists. |
+| Vector gather | New `VectorOp`: no `Gather` in the enum (`crates/0-base/axle_hir/src/expr/vector_op.rs`). |
+| Mutual tail recursion | Analysis of tail-call cycles and multi-body fusion. |
 
 ---
 
-## 8. Explicitement refusés
+## 8. Explicitly refused
 
-Gardé pour que la raison ne soit pas redécouverte à chaque audit.
+Kept so that the reason is not rediscovered at every audit.
 
-| Item | Raison |
+| Item | Reason |
 |---|---|
-| `SharedAlloc` → `HeapOwned` | L'escape est function-local ; un alias hors-vue casserait le refcount (UAF / double-free). |
-| `NewArray` → tier arène, hors du cas confiné scalaire | Seul un `new T[n]` confiné à sa trame (`HirNewArray::lives_in_arena` : éléments scalaires, jamais agrandi, déclaré hors de toute boucle, taille hors du créneau de pile) va à l'arène ; tout autre garde libc. Une boucle est refusée parce que le rembobinage par itération est décidé après la libération ; des éléments qui se libèrent attendent un finaliseur par tableau (`§671`). `ArrayRepeat` reste refusé : `aggregates/array/repeat.rs` hard-error sur `ArenaBump` (verrouillé par test). |
-| `x * (2^k ± 1)` → shift+add | Exact sous wrap, mais le gain dépend de la cible : un `imul` pipeliné bat souvent shift+add sur un cœur OoO. À gater derrière un bench. |
-| Réductions flottantes | Réassociation illégale sous `FpMode::Contract` ; `@float(fast)` l'ouvre à la source qui l'écrit. |
-| `unzeroed_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
-| `monotonic_break` : ne tuer que le flag libre dans un corps de lambda | Précision résiduelle ; faible fréquence. |
-| Acquérir par *store* et non par *appel* | **Refusé.** L'acquisition au site d'appel copie à chaque appel ; le callee ne stockait qu'une fois par insertion. Sur `hashmap_string`, une part des copies est libérée aussitôt par le reclaim
-d'écrasement. Le coût est réel et sa mesure est dans le bench, non recopiée ici. Le récupérer demanderait que le callee sache si l'appelant garde la source : un second contrat de `put` (drapeau par appel, ou `putIfAbsent`), donc un chemin conditionnel — refusé par construction. Et ces copies ne sont pas un handicap *relatif* : le `HashMap<String, i64>` de Rust clone aussi à chaque insert (vérifié dans l'asm), et la charge reste **devant** lui malgré elles. Le vrai levier n'est pas un second contrat mais un `string` refcompté — un compteur dans l'en-tête, à l'offset où `Shared<T>` porte déjà le sien — qui remplace chaque copie par un inc. |
+| `SharedAlloc` → `HeapOwned` | The escape is function-local; an alias out of view would break the refcount (UAF / double-free). |
+| `NewArray` → arena tier, outside the scalar confined case | Only a `new T[n]` confined to its frame (`HirNewArray::lives_in_arena`: scalar elements, never grown, declared outside any loop, size outside the stack slot) goes to the arena; any other keeps libc. A loop is refused because the per-iteration rewind is decided after the release; elements that release themselves wait for a per-array finaliser (`§671`). `ArrayRepeat` stays refused: `aggregates/array/repeat.rs` hard-errors on `ArenaBump` (locked by a test). |
+| `x * (2^k ± 1)` → shift+add | Exact under wrap, but the gain depends on the target: a pipelined `imul` often beats shift+add on an OoO core. To gate behind a bench. |
+| Floating-point reductions | Reassociation is illegal under `FpMode::Contract`; `@float(fast)` opens it at the source that writes it. |
+| `unzeroed_alloc`: multi-store cover | The index-coverage proof is not worth its cost. |
+| `monotonic_break`: kill only the free flag in a lambda body | Residual precision; low frequency. |
+| Acquire on *store* and not on *call* | **Refused.** Acquisition at the call site copies on every call; the callee stored only once per insertion. On `hashmap_string`, part of the copies is released straight away by the
+overwrite reclaim. The cost is real and its measure is in the benchmark, not copied here. Recovering it would require the callee to know whether the caller keeps the source: a second contract for `put` (a flag per call, or `putIfAbsent`), hence a conditional path — refused by construction. And these copies are not a *relative* handicap: Rust's `HashMap<String, i64>` also clones on each insert (checked in the asm), and the load stays **ahead of** it despite them. The real lever is not a second contract but a refcounted `string` — a counter in the header, at the offset where `Shared<T>` already carries its own — which replaces each copy with an inc. |
 
 ---
 
-## 9. Ce que les benchs ne doivent pas faire
+## 9. What the benchmarks must not do
 
-Deux gestes qui rendraient des benchs plus rapides sont écartés.
+Two moves that would make benchmarks faster are ruled out.
 
-- **Masquer l'index k-mer** (`count8[k & 65535]`) supprime les bounds checks du
-  dump `-O3`, et le masque est un no-op sémantique. Mais en C et C++ il n'y a
-  aucun check à retirer : le masque y **ajoute** un `and`. Le geste transfère un
-  coût des langages checkés vers les autres. Et il effacerait le seul signal
-  end-to-end de §1.2, qui possède ce check comme chantier.
-- **La forme roulante du k-mer** (`k = ((k << 2) | seq[idx]) & mask`) est exacte
-  et plus rapide dans les quatre langages, mais elle supprime un axe que
-  l'en-tête du bench nomme — et elle ne le rend pas « plus bande passante » :
-  le débit de lecture reste loin d'un débit stream mono-cœur. Le
-  bench passerait de borné-ALU à borné-latence-de-récurrence. Si la forme est
-  voulue, c'est un bench **à côté**, pas une réécriture de celui-ci.
+- **Masking the k-mer index** (`count8[k & 65535]`) removes the bounds checks of the
+  `-O3` dump, and the mask is a semantic no-op. But in C and C++ there is no check to remove: the mask there
+  **adds** an `and`. The move transfers a cost from the checked languages to the others. And it would erase the
+  only end-to-end signal of §1.2, which owns that check as a workstream.
+- **The rolling form of the k-mer** (`k = ((k << 2) | seq[idx]) & mask`) is exact and faster in all four
+  languages, but it removes an axis that the benchmark's header names — and it does not make it "more
+  bandwidth-bound": the read throughput stays far from a single-core stream throughput. The benchmark
+  would move from ALU-bound to recurrence-latency-bound. If the form is wanted, it is a benchmark **beside**
+  this one, not a rewrite of this one.
 
 ---
 

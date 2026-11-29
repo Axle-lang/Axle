@@ -1,213 +1,213 @@
 # WebAssembly 🌐
 
-> Un chantier à part, comme [`cleanup.md`](cleanup.md). Les numéros `§N.M` sont des
-> **identifiants stables** ; la table qui dit dans quel fichier vit chaque id est dans
-> [`README.md`](README.md). Le chapeau de ce chantier est
-> [`§334`](tooling.md) (pas de playground, pas de cible wasm) : ici vit le détail de ce qu'il
-> faut pour que la cible existe.
+> A separate workstream, like [`cleanup.md`](cleanup.md). The `§N.M` numbers are
+> **stable identifiers**; the table that says which file each id lives in is in
+> [`README.md`](README.md). The umbrella of this workstream is
+> [`§334`](tooling.md) (no playground, no wasm target): the detail of what the target
+> needs in order to exist lives here.
 
-*Ce qu'il faut pour que `axle build --target wasm…` produise un module valide. Rien de ce
-qui suit n'est câblé : l'état décrit est celui du code au 12 novembre 2026, lu et non
-compilé vers wasm.*
+*What `axle build --target wasm…` needs in order to produce a valid module. Nothing
+below is wired up: the state described is that of the code as of 12 November 2026, read
+and not compiled to wasm.*
 
 ---
 
 ## Index
 
-| id | titre | coût | ce qui bloque |
+| id | Title | Cost | What blocks |
 |---|---|---|---|
-| `§585` | Le runtime refuse tout pointeur de 32 bits : choisir `wasm64` ou `wasm32` | L | tout le reste |
-| `§586` | Aucun back-end wasm : ni axe de cible, ni LLVM, ni éditeur de liens | M | §585 |
-| `§587` | Le runtime suppose un OS : allocateur, console, horloge, sortie | L | §585, §586 |
-| `§588` | Rien ne refuse `spawn`, le réseau ou le TLS en mode limité, avec un diagnostic nommé | L | §587 |
-| `§589` | Les `async fn` n'ont pas de boucle d'événements monothread | ? | §588 |
-| `§590` | La stdlib embarquée et les feuilles natives inlinées sont construites pour l'hôte seulement | M | §586 |
-| `§591` | La logique pure du runtime pourrait s'écrire en Axle, pour réduire la couture OS | M | un test d'une heure |
+| `§585` | The runtime refuses every 32-bit pointer: choose `wasm64` or `wasm32` | L | everything else |
+| `§586` | No wasm back-end: no target axis, no LLVM, no linker driver | M | §585 |
+| `§587` | The runtime assumes an OS: allocator, console, clock, exit | L | §585, §586 |
+| `§588` | Nothing refuses `spawn`, networking or TLS in limited mode, with a named diagnostic | L | §587 |
+| `§589` | `async fn` has no single-threaded event loop | ? | §588 |
+| `§590` | The embedded stdlib and the inlined native leaves are built for the host only | M | §586 |
+| `§591` | The runtime's pure logic could be written in Axle, to reduce the OS seam | M | a one-hour test |
 
-L'ordre de lecture est l'ordre des dépendances : §585 se tranche avant d'écrire une ligne.
+The reading order is the dependency order: §585 is settled before a single line is written.
 
 ---
 
-## §585 — Le runtime refuse tout pointeur de 32 bits : choisir `wasm64` ou `wasm32` 🟠
+## §585 — The runtime refuses every 32-bit pointer: choose `wasm64` or `wasm32` 🟠
 
-C'est le mur que le premier survol avait manqué. `crates/4-runtime/axle_runtime/src/exception/payload.rs`
-porte
+That is the wall the first survey had missed. `crates/4-runtime/axle_runtime/src/exception/payload.rs`
+carries
 
 ```rust
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("axle_runtime requires a 64-bit (LP64) target");
 ```
 
-Wasm32 est ILP32 : **le runtime ne compile pas pour lui, par construction**. Tout le layout
-suppose 64 bits :
+Wasm32 is ILP32: **the runtime does not compile for it, by construction**. The whole layout
+assumes 64 bits:
 
-- l'objet d'exception est `{ptr, i32}` aux offsets 0 et 8, verrouillé par des `assert!` sur
-  `offset_of!` ;
-- le contexte de tâche a des offsets figés (8, 16, 24, 32) dans
-  `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/context.rs` ;
-- les en-têtes de tableau et de refcount sont des constantes d'`axle_common`
-  (`crates/0-base/axle_common/src/limits.rs`, `ARRAY_CAP_OFFSET`, `ARRAY_HEADER_SIZE`…) que le
-  compilateur et le runtime lisent des deux côtés ;
-- une vingtaine de `offset_of!` répartis entre `axle_common` et le runtime tiennent ce layout.
+- the exception object is `{ptr, i32}` at offsets 0 and 8, locked by `assert!`s on
+  `offset_of!`;
+- the task context has fixed offsets (8, 16, 24, 32) in
+  `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/context.rs`;
+- the array and refcount headers are constants of `axle_common`
+  (`crates/0-base/axle_common/src/limits.rs`, `ARRAY_CAP_OFFSET`, `ARRAY_HEADER_SIZE`…) that the
+  compiler and the runtime both read;
+- about twenty `offset_of!` spread between `axle_common` and the runtime hold this layout.
 
-Le code généré et le runtime doivent s'accorder octet pour octet : passer en 32 bits touche le
-compilateur **et** le runtime ensemble.
+The generated code and the runtime must agree byte for byte: moving to 32 bits touches the
+compiler **and** the runtime together.
 
-**Deux voies, à trancher avant tout.**
+**Two routes, to be settled before anything else.**
 
-| Voie | Pour | Contre |
+| Route | For | Against |
 |---|---|---|
-| `wasm64` (mémoire 64 bits) | pointeurs à 64 bits : le layout ne change pas | support navigateur récent, **non vérifié** ; la cible Rust est de niveau 3 (`-Zbuild-std`) |
-| `wasm32` | la cible que tout navigateur exécute | ABI partagé compilateur/runtime à réécrire : tailles de pointeur, en-têtes, offsets, vtables, `i64` des longueurs |
+| `wasm64` (64-bit memory) | 64-bit pointers: the layout does not change | recent browser support, **not verified**; the Rust target is tier 3 (`-Zbuild-std`) |
+| `wasm32` | the target every browser runs | shared compiler/runtime ABI to rewrite: pointer sizes, headers, offsets, vtables, the `i64` lengths |
 
-**Ce qui bloque** : la décision, qui dépend du but (§334 : un playground peut se passer de
-wasm côté exécution en compilant sur un serveur).
+**What blocks**: the decision, which depends on the goal (§334: a playground can do without
+wasm on the execution side by compiling on a server).
 
-**Garde** : un test qui compile le runtime pour la cible choisie, et les `offset_of!` rouges sur
-l'autre largeur de pointeur tant que la voie n'est pas prise.
-
----
-
-## §586 — Aucun back-end wasm : ni axe de cible, ni LLVM, ni éditeur de liens 🟡
-
-- **Axes de cible.** `Platform` ne connaît que Windows, macOS et Linux, et `Arch` que x86_64 et
-  aarch64 (`crates/0-base/axle_common/src/target.rs`). `wasm32` n'apparaît que dans un commentaire
-  de `crates/3-codegen/axle_codegen/src/target.rs`. Le prédicat des ports (`os`, `arch`) devra
-  gagner une valeur, et `triple_for` / `axes_of_triple` une ligne.
-- **LLVM.** Seuls les back-ends x86 et aarch64 sont initialisés
-  (`crates/3-codegen/axle_codegen_kernel/src/target.rs`, autour de `Target::initialize_x86` et
-  `initialize_aarch64`). Un triple wasm échouerait en `UnknownTriple`.
-- **Éditeur de liens.** LLD est lié dans le compilateur (`lld_shim.cpp`). La bibliothèque LLVM 21
-  de la machine contient `liblldWasm.a`, **mais le pilote wasm n'est pas vérifié branché**.
-- **Outils Rust.** Aucune cible Rust wasm n'est installée sur la machine de développement : les
-  quatre archives (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) se reconstruisent
-  pour wasm avec la recette de `tools/build-libs.sh`.
-
-**Garde** : un échantillon `compile_pass` qui produit un module valide (`wasm-validate`).
+**Guard**: a test that compiles the runtime for the chosen target, and the `offset_of!` going red on
+the other pointer width until the route is taken.
 
 ---
 
-## §587 — Le runtime suppose un OS : allocateur, console, horloge, sortie 🟡
+## §586 — No wasm back-end: no target axis, no LLVM, no linker 🟡
 
-`axle_runtime` pèse environ 29 500 lignes de production (hors tests ; `axle_reactor` en ajoute 1 250). Où va chaque morceau :
+- **Target axes.** `Platform` only knows Windows, macOS and Linux, and `Arch` only x86_64 and
+  aarch64 (`crates/0-base/axle_common/src/target.rs`). `wasm32` appears only in a comment in
+  `crates/3-codegen/axle_codegen/src/target.rs`. The ports predicate (`os`, `arch`) will need to
+  gain a value, and `triple_for` / `axes_of_triple` a line.
+- **LLVM.** Only the x86 and aarch64 back-ends are initialised
+  (`crates/3-codegen/axle_codegen_kernel/src/target.rs`, around `Target::initialize_x86` and
+  `initialize_aarch64`). A wasm triple would fail with `UnknownTriple`.
+- **Linker.** LLD is linked into the compiler (`lld_shim.cpp`). The LLVM 21 library on the
+  machine contains `liblldWasm.a`, **but the wasm driver is not verified as wired in**.
+- **Rust tooling.** No Rust wasm target is installed on the development machine: the four
+  archives (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) would have to be rebuilt
+  for wasm with the recipe in `tools/build-libs.sh`.
 
-| Morceau | Lignes | Pour wasm |
+**Guard**: a `compile_pass` sample that produces a valid module (`wasm-validate`).
+
+---
+
+## §587 — The runtime assumes an OS: allocator, console, clock, exit 🟡
+
+`axle_runtime` weighs about 29 500 lines of production code (tests excluded; `axle_reactor` adds 1 250). Where each piece goes:
+
+| Piece | Lines | For wasm |
 |---|---|---|
-| `concurrency/` | 15 100 | **se coupe** : voir §588 |
-| `ffi/` (fichiers, env, temps, stdio) | 5 400 | en partie par WASI : `malloc`, `write`, `exit`, `clock_gettime`, `getenv`, `open` existent dans wasi-libc |
-| `mem/` (allocateur à niveaux) | 3 800 | le niveau « énorme » repose sur `mmap`, `mremap`, `madvise` (`mem/heap/memory.rs`, `huge_pages.rs`, `mmap_registry.rs`, `mapping_move.rs`) : à remplacer par `malloc` ; stack, arena, heap et `Shared` dépendent peu de l'OS |
-| `exception/` | 1 400 | **passe tel quel** : les exceptions sont un sondage après appel, sans `setjmp`, sans `invoke`, sans dépilement ; le slot thread-local devient une globale en monothread |
-| `simd_dispatch/`, `host/` | 1 840 | détection CPU et caches : à neutraliser |
-| `profile/` | 970 | à couper |
+| `concurrency/` | 15 100 | **gets cut**: see §588 |
+| `ffi/` (files, env, time, stdio) | 5 400 | partly through WASI: `malloc`, `write`, `exit`, `clock_gettime`, `getenv`, `open` exist in wasi-libc |
+| `mem/` (tiered allocator) | 3 800 | the "huge" tier relies on `mmap`, `mremap`, `madvise` (`mem/heap/memory.rs`, `huge_pages.rs`, `mmap_registry.rs`, `mapping_move.rs`): to be replaced by `malloc`; stack, arena, heap and `Shared` depend little on the OS |
+| `exception/` | 1 400 | **passes as is**: exceptions are a poll after each call, with no `setjmp`, no `invoke`, no unwinding; the thread-local slot becomes a global in single-threaded mode |
+| `simd_dispatch/`, `host/` | 1 840 | CPU detection and caches: to be neutralised |
+| `profile/` | 970 | to be cut |
 
-Les fonctions libc réellement appelées se répartissent en trois familles : ce que wasi-libc
-fournit (allocation, fichiers, horloge, `exit`), ce qui se remplace (`mmap` et ses voisins par
-`malloc`), et ce qui n'a pas d'équivalent (`sigaction`, `sigaltstack`, `pthread_*`, `futex`,
-affinité CPU), qui est le domaine de §588.
+The libc functions actually called fall into three families: what wasi-libc provides (allocation,
+files, clock, `exit`), what gets replaced (`mmap` and its neighbours, by
+`malloc`), and what has no equivalent (`sigaction`, `sigaltstack`, `pthread_*`, `futex`,
+CPU affinity), which is the domain of §588.
 
-**Où** : `crates/4-runtime/axle_runtime/src/mem/heap/`, `ffi/`, `host/`.
-**Docs** : `.claude/docs/overview/ports.md` (la couture par cible).
+**Where**: `crates/4-runtime/axle_runtime/src/mem/heap/`, `ffi/`, `host/`.
+**Docs**: `.claude/docs/overview/ports.md` (the per-target seam).
 
-**Garde** : un programme `fn main` qui alloue, écrit sur la console, lit l'horloge, puis sort
-par le code d'`exit` demandé.
-
----
-
-## §588 — Rien ne refuse `spawn`, le réseau ou le TLS en mode limité, avec un diagnostic nommé 🟡
-
-Ce qui n'a pas d'équivalent en wasm :
-
-- **Les tâches empilées (`spawn`).** Elles changent de pile par assembleur propre à chaque
-  architecture (`concurrency/stack/switch/` : `x86_64_unix.rs`, `x86_64_win64.rs`,
-  `aarch64_aapcs64.rs`, `aarch64_win64.rs`). Axle n'a pas d'`asm`, et wasm n'a pas de
-  changement de pile utilisable aujourd'hui. Les piles de tâche reposent aussi sur `mmap`,
-  `sigaltstack` et `SIGSEGV` pour détecter un débordement. **Verdict : refusé en mode limité.**
-- **Les threads** (`Thread`, `pthread_*`, `futex`, affinité) : refusés, sauf choix de mémoire
-  partagée et atomiques, hors périmètre ici.
-- **Le réseau et le TLS** : `axle_reactor` repose sur la crate `polling` ; `native/net/` pèse
-  environ 6 200 lignes ; `axle_tls` n'a pas de sens sans socket.
-- **La stdlib native** (environ 13 500 lignes) : `net/` et `concurrent/` à refuser (8 100
-  lignes), `sys/` (3 400) à trier, `text/`, `numeric/` et `system/` (environ 1 600)
-  probablement portables.
-
-Le ledger de §334 l'exige : le mode limité refuse par **une liste de diagnostics nommés**, pas
-par un échec au lien.
-
-**Garde** : un `compile_fail` par construction refusée.
+**Guard**: a `fn main` program that allocates, writes to the console, reads the clock, then exits
+with the requested `exit` code.
 
 ---
 
-## §589 — Les `async fn` n'ont pas de boucle d'événements monothread 🟡
+## §588 — Nothing refuses `spawn`, networking or TLS in limited mode, with a named diagnostic 🟡
 
-L'abaissement d'une `async fn` en machine à états est dans sema (`async_lowering`), donc
-plausible en wasm. Mais le runtime des coroutines suppose des threads porteurs
-(`crates/4-runtime/axle_runtime/src/concurrency/carrier/`, avec un pool, un registre et un
-ordonnanceur par thread) et un réacteur d'E/S. Il faudrait une boucle monothread qui reprend les
-tâches prêtes, et un réacteur réduit à l'horloge.
+What has no equivalent in wasm:
 
-**Ce qui bloque** : **je n'ai pas lu le runtime des coroutines**. C'est le plus gros inconnu côté
-concurrence. À lire avant d'estimer.
+- **Stacked tasks (`spawn`).** They switch stacks through an assembly routine specific to each
+  architecture (`concurrency/stack/switch/`: `x86_64_unix.rs`, `x86_64_win64.rs`,
+  `aarch64_aapcs64.rs`, `aarch64_win64.rs`). Axle has no `asm`, and wasm has no usable stack
+  switch today. Task stacks also rely on `mmap`, `sigaltstack` and `SIGSEGV` to detect an
+  overflow. **Verdict: refused in limited mode.**
+- **Threads** (`Thread`, `pthread_*`, `futex`, affinity): refused, unless a choice of shared memory
+  and atomics is made, which is outside the scope here.
+- **Networking and TLS**: `axle_reactor` relies on the `polling` crate; `native/net/` weighs
+  about 6 200 lines; `axle_tls` makes no sense without a socket.
+- **The native stdlib** (about 13 500 lines): `net/` and `concurrent/` to refuse (8 100
+  lines), `sys/` (3 400) to sort through, `text/`, `numeric/` and `system/` (about 1 600)
+  probably portable.
 
----
+The ledger of §334 requires it: limited mode refuses through **a list of named diagnostics**, not
+through a failure at link time.
 
-## §590 — La stdlib embarquée et les feuilles natives inlinées sont construites pour l'hôte seulement 🟡
-
-- Le compilateur embarque le bitcode de la stdlib, avec le triple et le data layout figés
-  (`crates/3-codegen/axle_codegen_kernel/src/link.rs`). Il faut le reconstruire **par cible**.
-  C'est le même constat que §204 pour les constructions croisées.
-- Les feuilles natives chaudes sont compilées en IR textuel par le `build.rs` du runtime
-  (`RUNTIME_NATIVE_IR`) et inlinées en `available_externally`, pour les **builds hôte seulement**.
-  En wasm elles disparaîtraient : pas de blocage, une perte de performance à mesurer.
-
-**Dépendances** : §204.
+**Guard**: a `compile_fail` per refused construction.
 
 ---
 
-## §591 — La logique pure du runtime pourrait s'écrire en Axle, pour réduire la couture OS 🟡
+## §589 — `async fn` has no single-threaded event loop 🟡
 
-Le précédent existe : la stdlib compte 54 modules `.axle` (environ 18 500 lignes) qui utilisent
-déjà `ptr<T>`, des blocs `unsafe` et la FFI, et le runtime a déjà `lang.axle` et `console.axle`
-(215 lignes, dans `crates/4-runtime/axle_runtime/axle/`). Du code Axle est compilé par le
-compilateur lui-même pour n'importe quel triple : ce qui s'y trouve est portable sans reconstruire
-une archive Rust. Il est aussi visible du LTO, là où l'archive du runtime est opaque.
+Lowering an `async fn` into a state machine is in sema (`async_lowering`), so it is plausible in wasm.
+But the coroutine runtime assumes carrier threads
+(`crates/4-runtime/axle_runtime/src/concurrency/carrier/`, with a pool, a registry and a scheduler per thread)
+and an I/O reactor.
+It would take a single-threaded loop that resumes the ready tasks, and a reactor reduced to the clock.
 
-**Ce qui s'y prête** : la logique d'allocation pure (arena bump, recycleur de blocs, en-têtes),
-`hash`, `strength_reduce`, `stackfmt`, le formatage.
+**What blocks**: **I have not read the coroutine runtime**. It is the largest unknown on the concurrency side.
+To be read before estimating.
 
-**Ce qui reste en Rust ou en couture** : le changement de pile (assembleur), les signaux,
+---
+
+## §590 — The embedded stdlib and the inlined native leaves are built for the host only 🟡
+
+- The compiler embeds the stdlib bitcode, with its triple and data layout frozen
+  (`crates/3-codegen/axle_codegen_kernel/src/link.rs`). It has to be rebuilt **per target**.
+  This is the same finding as §204 for cross builds.
+- The hot native leaves are compiled to textual IR by the runtime's `build.rs`
+  (`RUNTIME_NATIVE_IR`) and inlined as `available_externally`, for **host builds only**.
+  On wasm they would disappear: no blocker, a loss of performance to be measured.
+
+**Depends on**: §204.
+
+---
+
+## §591 — The runtime's pure logic could be written in Axle, to reduce the OS seam 🟡
+
+The precedent exists: the stdlib counts 54 `.axle` modules (about 18 500 lines) that already use
+`ptr<T>`, `unsafe` blocks and the FFI, and the runtime already has `lang.axle` and `console.axle`
+(215 lines, in `crates/4-runtime/axle_runtime/axle/`). Axle code is compiled by the compiler itself
+for any triple: what lives there is portable without rebuilding a Rust
+archive. It is also visible to LTO, where the runtime archive is opaque.
+
+**What fits**: the pure allocation logic (bump arena, block recycler, headers),
+`hash`, `strength_reduce`, `stackfmt`, formatting.
+
+**What stays in Rust or in the seam**: the stack switch (assembly), signals,
 `pthread`, `futex`, `mmap`.
 
-**Ce qui est incertain** (non vérifié) :
+**What is uncertain** (not verified):
 
-- **Les atomiques ordonnés.** `.claude/docs/stdlib/concurrent.md` dit que les variantes ordonnées
-  « stay native » : le refcount de `Shared` et les verrous en dépendent.
-- **L'allocateur de plus bas niveau est circulaire** : du code Axle qui alloue pour fonder
-  l'allocateur passerait par les passes d'ownership et de `drop` qui le supposent. Il faudrait un
-  mode « sans allocation » vérifié.
-- **Les thread-locals** : le slot d'exception en est un, et je ne sais pas si Axle sait en
-  déclarer.
-- **L'import d'une fonction hôte** (`memory.grow`, `fd_write`) : un équivalent d'`@import` n'est
-  pas vérifié.
-- **Ne règle pas §585** : les constantes de layout vivent dans `axle_common` et le compilateur.
+- **Ordered atomics.** `.claude/docs/stdlib/concurrent.md` says that the ordered variants
+  "stay native": the refcount of `Shared` and the locks depend on them.
+- **The lowest-level allocator is circular**: Axle code that allocates in order to found the allocator
+  would go through the ownership and `drop` passes that assume it. A verified "no allocation" mode
+  would be needed.
+- **Thread-locals**: the exception slot is one, and I do not know whether Axle can
+  declare them.
+- **Importing a host function** (`memory.grow`, `fd_write`): an equivalent of `@import` is
+  not verified.
+- **Does not settle §585**: the layout constants live in `axle_common` and in the compiler.
 
-**Détail de la conversion**, fichier par fichier : [`runtime-conversion.md`](runtime-conversion.md).
+**Detail of the conversion**, file by file: [`runtime-conversion.md`](runtime-conversion.md).
 
-**Premier test (environ une heure)** : écrire dans la stdlib un module « arena bump » en Axle pur
-(pointeurs et `unsafe`) et noter où le compilateur refuse. Ça mesure si Axle tient pour du code
-d'allocation.
+**First test (about an hour)**: write in the stdlib an "arena bump" module in pure Axle (pointers and `unsafe`)
+and note where the compiler refuses.
+That measures whether Axle holds up as allocation code.
 
 ---
 
-## Premier test à faire pour l'ensemble
+## First test for the whole workstream
 
-Forcer le triple `wasm64-unknown-unknown` sur `fn main() : i32 { return 0; }` et noter **où ça
-casse en premier**. Il remplace l'estimation par une mesure, et il dit si §586 est aussi petit
-qu'annoncé.
+Force the triple `wasm64-unknown-unknown` onto `fn main() : i32 { return 0; }` and note **where it
+breaks first**. It replaces the estimate with a measurement, and it says whether §586 is as small
+as announced.
 
-## Ce qui n'a pas été vérifié
+## What has not been verified
 
-- Qu'aucune compilation vers wasm n'a été essayée ; tout ce qui précède est lu dans le code.
-- Le pilote wasm de LLD embarqué.
-- Le support navigateur de `wasm64`.
-- Le runtime des coroutines (§589).
-- La faisabilité d'un allocateur en Axle (§591).
+- That no compilation to wasm has been attempted; everything above is read from the code.
+- The wasm driver of the embedded LLD.
+- Browser support for `wasm64`.
+- The coroutine runtime (§589).
+- The feasibility of an allocator in Axle (§591).

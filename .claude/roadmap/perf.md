@@ -1,951 +1,902 @@
 # Perf ⚡
 
-> Un des sept fichiers thématiques du ledger. Les numéros `§N.M` sont des
-> **identifiants stables** : ils ne suivent pas l'ordre du document et ne changent
-> pas quand une entrée bouge de fichier. La table qui dit dans quel fichier vit
-> chaque id est dans [`README.md`](README.md).
+> One of the seven thematic files of the ledger. The `§N.M` numbers are
+> **stable identifiers**: they do not follow the order of the document and do not change
+> when an entry moves file. The table that says which file each id lives in is in
+> [`README.md`](README.md).
 
-*Gains de débit ; sains par omission aujourd'hui (aucune régression de
-correction). Le catalogue par fait manquant, avec le prérequis qui bloque chaque
-levier, vit dans [`optimisations.md`](optimisations.md).*
+*Throughput gains; safe by omission today (no correctness regression). The catalogue by
+missing fact, with the prerequisite that blocks each lever, lives in [`optimisations.md`](optimisations.md).*
 
-Les entrées sont regroupées par nature du coût : valeurs et bornes, allocation
-et propriété, appels et attributs LLVM, boucles, runtime de concurrence, entrées
-et sorties, taille et temps de build. Chaque entrée porte **Coût** (🔴 chemin
-chaud, 🟡 occasionnel, 🟢 froid).
+Entries are grouped by the nature of their cost: values and bounds, allocation and
+ownership, calls and LLVM attributes, loops, concurrency runtime, inputs and outputs,
+size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasional, 🟢 cold).
 
 ## Index
 
-| id | Titre | Coût | Zone |
+| id | Title | Cost | Area |
 |---|---|---|---|
-| 306 | `floorDiv` garde un `sdiv` corrigé là où un `ashr` suffit | 🟡 | sema + codegen |
-| 308 | Un champ de `self` lu par pointeur brut est rechargé à chaque itération | 🔴 | codegen + sema |
-| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur (les appelés stables, directs ou par trait, sont livrés ; restent les appelés qui bouclent et les stockages non scalaires) | 🔴 | sema bornes + transforms |
-| 310 | `default<O3>` n'est pas à point fixe (la queue vectoriseur est livrée, reste la seconde passe) | 🟡 | pipeline LLVM |
-| 312 | `floorToInt() as i32` : conversion saturante 64 bits puis troncature | 🟡 | stdlib + codegen |
-| 315 | Indice `i64` vers `i32` : `shl 32` / `ashr` avant le `gep` | 🟢 | sema bornes |
-| 316 | Agrégats par valeur : `extractvalue` et bruit SLP | 🟡 | codegen ABI |
-| 317 | Bruit d'IR : `fadd contract 0.0`, `assume` à `-O3`, `vectorize.enable=false` à `-O1` | 🟢 | codegen |
-| 319 | `main` libère tout juste avant `__axle_exit(0)` | 🟢 | sema mémoire |
-| 322 | TBAA : un élément de tableau et un champ de même type partagent une feuille | 🟡 | codegen metadata |
-| 323 | Le niveau par défaut `-O1` laisse 1,1× à 2,7× sur le code numérique | 🟡 | pipeline LLVM |
-| 324 | `f64x8.fma` devient huit appels `fma` de la libm à la cible de base | 🟡 | simd + runtime |
-| 325 | `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée | 🟢 | stdlib + sema |
-| 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
-| 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
-| 395 | `ArrayList.removeAt` réalloue tout le tampon à chaque suppression | 🟡 | stdlib + sema |
-| 396 | `indexOf` / `lastIndexOf` sont des scans naïfs, et `charAt(i)` est O(n) | 🟡 | stdlib |
-| 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
-| 668 | L'arène : base de sûreté, trou des fermetures, dérives de doc | 🟡 | sema mémoire + docs |
-| 669 | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | 🔴 | sema mémoire |
-| 671 | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | 🟡 | sema + codegen + runtime |
-| 672 | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | 🟡 | sema mémoire |
-| 674 | Un petit objet rendu puis libéré par l'appelant passe par le tas | 🟡 | sema mémoire + codegen |
-| 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
-| 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
-| 360 | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | 🟡 | sema bornes |
-| 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
-| 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
-| 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
-| 528 | Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour | 🟡 | sema bornes |
-| 530 | Les faits de propriété sont reconstruits par chaque passe qui les lit | 🟡 | sema mémoire |
-| 640 | Un stencil d'image garde une trappe par charge : l'indice est une variable portée (`at = at + 3`) ou `base + clamp(k)`, pas le compteur | 🔴 | sema bornes |
-| 546 | `x as i32` sur un flottant borné juste avant par `min` / `max` reste un `fptosi.sat` | 🟡 | sema plages + codegen |
-| 547 | Un petit helper qui prend un struct par valeur n'est pas inliné dans la boucle par pixel qui l'appelle deux fois | 🟡 | inliner |
-| 565 | Un alias local d'un champ `Shared<T>` garde sa paire inc/dec atomique à chaque tour, alors que `self` tient l'objet | 🔴 | sema mémoire + codegen |
-| 566 | La charge de longueur d'un tableau reste dans la boucle derrière la première garde | 🟢 | codegen bornes |
-| 568 | À `-O0`, les gardes de bornes que sema a prouvées sont émises quand même | 🟢 | sema bornes + codegen |
-| 569 | Un indice masqué ou affine en deux compteurs garde sa garde jusqu'à `-O3` | 🟡 | sema plages |
-| 570 | `x.sqrt()` sur un `f32` passe par une fonction de la stdlib, sur un `f64` par l'intrinsèque | 🟢 | sema intrinsèques |
-| 571 | Un flottant prouvé positif ne donne pas un indice positif une fois converti | 🟡 | sema plages |
-| 574 | Une transcendante « vectorisée » retombe en appels libm scalaires : aucune bibliothèque mathématique vectorielle | 🔴 | runtime SIMD + codegen |
-| 575 | Des opérations à une instruction n'ont pas de nom dans le langage : `fma`, `copysign`, `clamp`, rotations, comptage de bits | 🟡 | stdlib math + langage |
-| 577 | `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division | 🟡 | codegen attributs |
-| 578 | `cbrt` est un appel libm scalaire qui bloque la vectorisation de sa boucle | 🟢 | stdlib math |
-| 643 | Un indice `base + i` dont `base` ne bouge pas dans la boucle est pris pour un accès dispersé et reçoit le déroulage ×8 | 🟡 | sema boucles |
-| 644 | Presque toutes les fonctions portent `inlinehint` : l'IR double à `-O2` par repli | 🟡 | sema inline |
-| 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
-| 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
-| 6.3 | `!dereferenceable` résiduel et `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
-| 6.2 | Sema → HIR : décisions encore dans codegen (`tbaa`, alignement) | 🟢 | sema/codegen |
-| 119 | `Shared<T>` local à un fil paie le chemin partagé (élision d'allocation perdue) | 🟡 | sema tier + codegen |
-| 271 | Compteurs atomiques dans du code confiné au fil | 🟡 | codegen |
-| 217 | Cinq gardes de refcount par itération, non éliminables | 🟡 | codegen + runtime |
-| 272 | Base de pointeur venue d'un `i64` : provenance perdue, `align 1` | 🟡 | codegen |
-| 185 | Tâche sans arène qui mint quand même son `ArenaSlot` | 🟡 | runtime |
-| 6.1 | Tier arène : promotion du graphe possédé à élargir | 🔴 | sema escape |
-| 6.1b | Tier arène : code ABI mort et deux curseurs sur les mêmes octets | 🟢 | runtime |
-| 6.11 | LTO inter-langage pour inliner le cache d'allocation | 🟡 | runtime + link |
-| 6.4 | Opt. d'IR longue traîne : LSR, tableau sur pile, DSE, CSE, LICM, réduction | 🔴 | sema transforms |
-| 5.8 | Suites des optimiseurs scalaires : TRE, LICM, CSE, peephole | 🟡 | sema transforms |
-| 15.9 | Catalogue d'opportunités (audit sprint-02) | 🟡 | référence |
-| 6.5 | Forme d'émission : agrégats, épilogue, `stamp_type_id`, payload d'enum, lifetime | 🟡 | codegen |
-| 6.10 | Densité d'une hiérarchie de classes | 🟢 | layout |
-| 186 | `build_by_trait` dérivé plusieurs fois par compilation | 🟢 | sema |
-| 269 | Rien ne dit qu'une fonction ne s'exécute qu'une fois | 🟡 | sema |
-| 125 | `Console::print*` : un appel natif par écriture, tampon non maîtrisé | 🔴 | runtime I/O |
-| 145 | L'injecteur est un `Mutex<VecDeque>` unique | 🔴 | concurrence |
-| 146 | Fin d'un job d'offload réveille tous les porteurs parqués | 🟡 | concurrence |
-| 148 | Un `spawn` réparti suivi d'un `await` coûte bien plus que le local | 🔴 | concurrence |
-| 149 | Le porteur qui boote ne court aucune des tâches qu'il lance | 🟡 | concurrence |
-| 168 | Équipe lancée en rafale : tassement sur un petit nombre de fils | 🟡 | concurrence |
-| 179 | Fin d'offload ne réveille pas un porteur parqué sur sa file d'événements | 🟡 | concurrence |
-| 180 | Échéance de tâche non retirée quand la tâche repart avant elle | 🟡 | concurrence |
-| 181 | `close()` diffuse l'abandon à tous les fils à boucle d'événements | 🟡 | réseau |
-| 182 | `accept()` bloquant garde un ouvrier d'offload et sonde | 🟡 | réseau |
-| 183 | Lecture/écriture bloquante prend toujours un ouvrier et une copie | 🟡 | réseau |
-| 184 | Résolution de nom bornée coûte un ouvrier, un fil et un canal | 🟢 | réseau |
-| 199 | Flux bloquant réveille son ouvrier à chaque tranche au repos | 🟡 | réseau |
-| 187 | Taille du pool de porteurs ignore le quota `cpu.max` d'un cgroup | 🟡 | host |
-| 208 | L'injecteur cherche la plus ancienne tâche d'un porteur en balayant | 🟡 | concurrence |
-| 95 | Aucune mesure de dérive du tas dans la durée | 🟢 | mesure |
-| 6.9 | Plancher d'un binaire : ce qui reste après le sevrage de `std` | 🟡 | runtime + link |
+| 306 | `floorDiv` keeps a corrected `sdiv` where an `ashr` suffices | 🟡 | sema + codegen |
+| 308 | A field of `self` read through a raw pointer is reloaded at every iteration | 🔴 | codegen + sema |
+| 309 | An `axle_panic_*` exit takes the loop out of the vectoriser (stable callees, direct or by trait, are delivered; the callees that loop and the non-scalar stores remain) | 🔴 | sema bounds + transforms |
+| 310 | `default<O3>` is not at a fixed point (the vectoriser tail is delivered, the second pass remains) | 🟡 | LLVM pipeline |
+| 312 | `floorToInt() as i32`: 64-bit saturating conversion then truncation | 🟡 | stdlib + codegen |
+| 315 | `i64` index to `i32`: `shl 32` / `ashr` before the `gep` | 🟢 | sema bounds |
+| 316 | By-value aggregates: `extractvalue` and SLP noise | 🟡 | codegen ABI |
+| 317 | IR noise: `fadd contract 0.0`, `assume` at `-O3`, `vectorize.enable=false` at `-O1` | 🟢 | codegen |
+| 319 | `main` frees just before `__axle_exit(0)` | 🟢 | sema memory |
+| 322 | TBAA: an array element and a field of the same type share a leaf | 🟡 | codegen metadata |
+| 323 | The default level `-O1` leaves 1.1× to 2.7× on numeric code | 🟡 | LLVM pipeline |
+| 324 | `f64x8.fma` becomes eight `fma` calls from libm at the baseline target | 🟡 | simd + runtime |
+| 325 | `StringBuilder._reserve` does not fold into `realloc` in the shipped stdlib | 🟢 | stdlib + sema |
+| 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
+| 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
+| 395 | `ArrayList.removeAt` reallocates the whole buffer at each removal | 🟡 | stdlib + sema |
+| 396 | `indexOf` / `lastIndexOf` are naive scans, and `charAt(i)` is O(n) | 🟡 | stdlib |
+| 356 | `huge_calloc` forcibly populates a mapping that `calloc` would leave lazy | 🟡 | runtime |
+| 668 | The arena: safety base, closure hole, doc drift | 🟡 | sema memory + docs |
+| 669 | An argument lent to a call disqualifies the arena loop and the frame array | 🔴 | sema memory |
+| 671 | An arena array whose elements are freed has no finaliser | 🟡 | sema + codegen + runtime |
+| 672 | The owned child of an arena container built by a call (not inlined) is forced onto the heap | 🟡 | sema memory |
+| 674 | A small object returned then freed by the caller goes through the heap | 🟡 | sema memory + codegen |
+| 358 | A frame buffer weighs on the stack of a recursive function | 🟢 | sema + codegen |
+| 359 | The `ArrayList` growth clones the guard of its copy in each inlined call | 🟡 | stdlib + sema |
+| 360 | The bounds of `main` in `dijkstra_heap` survive `-O3` | 🟡 | sema bounds |
+| 304 | At `-O1`, the inliner duplicates live bounds and nothing folds them | 🟡 | LLVM pipeline |
+| 213 | The difference kernel cannot state a product of two fields | 🟡 | sema bounds |
+| 212 | No "one field ≤ a constant" form in the class invariants | 🟡 | sema bounds |
+| 528 | The class invariants are checked by re-resolving each method at every round | 🟡 | sema bounds |
+| 530 | The ownership facts are rebuilt by each pass that reads them | 🟡 | sema memory |
+| 640 | An image stencil keeps a trap per load: the index is a carried variable (`at = at + 3`) or `base + clamp(k)`, not the counter | 🔴 | sema bounds |
+| 546 | `x as i32` on a float just bounded by `min` / `max` stays a `fptosi.sat` | 🟡 | sema ranges + codegen |
+| 547 | A small helper taking a struct by value is not inlined into the per-pixel loop that calls it twice | 🟡 | inliner |
+| 565 | A local alias of a `Shared<T>` field keeps its atomic inc/dec pair at every round, while `self` holds the object | 🔴 | sema memory + codegen |
+| 566 | The array length load stays in the loop behind the first guard | 🟢 | codegen bounds |
+| 568 | At `-O0`, the bounds guards that sema has proven are emitted anyway | 🟢 | sema bounds + codegen |
+| 569 | A masked or affine index in two counters keeps its guard up to `-O3` | 🟡 | sema ranges |
+| 570 | `x.sqrt()` on an `f32` goes through a stdlib function, on an `f64` through the intrinsic | 🟢 | sema intrinsics |
+| 571 | A float proven positive does not give a positive index once converted | 🟡 | sema ranges |
+| 574 | A "vectorised" transcendental falls back to scalar libm calls: no vector maths library | 🔴 | SIMD runtime + codegen |
+| 575 | One-instruction operations have no name in the language: `fma`, `copysign`, `clamp`, rotations, bit counting | 🟡 | maths stdlib + language |
+| 577 | `@float(fast)` does not enable reciprocal estimates: `x / sqrt(y)` stays a root and a division | 🟡 | codegen attributes |
+| 578 | `cbrt` is a scalar libm call that blocks the vectorisation of its loop | 🟢 | maths stdlib |
+| 643 | An index `base + i` whose `base` does not move in the loop is taken for a scattered access and gets ×8 unrolling | 🟡 | sema loops |
+| 644 | Almost all functions carry `inlinehint`: the IR doubles at `-O2` as a fallback | 🟡 | sema inline |
+| 6.8 | Build time is the backend, and the backend is the bounds | 🔴 | sema bounds → codegen |
+| 6.0 | LLVM metadata blocked on the engine side (`range`, `!range` enum) | 🔴 | kernel + codegen |
+| 6.3 | Residual `!dereferenceable` and `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
+| 6.2 | Sema → HIR: decisions still in codegen (`tbaa`, alignment) | 🟢 | sema/codegen |
+| 119 | A thread-local `Shared<T>` pays the shared path (allocation elision lost) | 🟡 | sema tier + codegen |
+| 271 | Atomic counters in thread-confined code | 🟡 | codegen |
+| 217 | Five refcount guards per iteration, not eliminable | 🟡 | codegen + runtime |
+| 272 | Pointer base from an `i64`: provenance lost, `align 1` | 🟡 | codegen |
+| 185 | Arena-less task that still mints its `ArenaSlot` | 🟡 | runtime |
+| 6.1 | Arena tier: promotion of the owned graph to widen | 🔴 | sema escape |
+| 6.1b | Arena tier: dead ABI code and two cursors over the same bytes | 🟢 | runtime |
+| 6.11 | Cross-language LTO to inline the allocation cache | 🟡 | runtime + link |
+| 6.4 | Long-tail IR optimisations: LSR, stack array, DSE, CSE, LICM, reduction | 🔴 | sema transforms |
+| 5.8 | Scalar optimiser follow-ups: TRE, LICM, CSE, peephole | 🟡 | sema transforms |
+| 15.9 | Catalogue of opportunities (sprint-02 audit) | 🟡 | reference |
+| 6.5 | Emission shape: aggregates, epilogue, `stamp_type_id`, enum payload, lifetime | 🟡 | codegen |
+| 6.10 | Density of a class hierarchy | 🟢 | layout |
+| 186 | `build_by_trait` derived several times per compilation | 🟢 | sema |
+| 269 | Nothing says that a function runs only once | 🟡 | sema |
+| 125 | `Console::print*`: one native call per write, buffer not controlled | 🔴 | runtime I/O |
+| 145 | The injector is a single `Mutex<VecDeque>` | 🔴 | concurrency |
+| 146 | The end of an offload job wakes all parked carriers | 🟡 | concurrency |
+| 148 | A distributed `spawn` followed by an `await` costs far more than the local one | 🔴 | concurrency |
+| 149 | The carrier that boots runs none of the tasks it launches | 🟡 | concurrency |
+| 168 | A team launched in a burst: clumping onto a small number of threads | 🟡 | concurrency |
+| 179 | The end of an offload does not wake a carrier parked on its event queue | 🟡 | concurrency |
+| 180 | A task deadline is not removed when the task resumes ahead of it | 🟡 | concurrency |
+| 181 | `close()` broadcasts the abandon to all event-loop threads | 🟡 | network |
+| 182 | A blocking `accept()` keeps an offload worker and polls | 🟡 | network |
+| 183 | A blocking read/write always takes a worker and a copy | 🟡 | network |
+| 184 | A bounded name resolution costs a worker, a thread and a channel | 🟢 | network |
+| 199 | A blocking stream wakes its worker at each idle slice | 🟡 | network |
+| 187 | The carrier pool size ignores a cgroup's `cpu.max` quota | 🟡 | host |
+| 208 | The injector looks for the oldest task of a carrier by scanning | 🟡 | concurrency |
+| 95 | No measure of heap drift over time | 🟢 | measurement |
+| 6.9 | Floor of a binary: what remains after weaning off `std` | 🟡 | runtime + link |
 
 ---
 
-## Valeurs et bornes
+## Values and bounds
 
-### 306. `floorDiv` garde un `sdiv` suivi de sa correction de signe là où un `ashr` suffit 🟡
+### 306. `floorDiv` keeps a `sdiv` followed by its sign correction where an `ashr` suffices 🟡
 
-**Coût** 🟡 (chemin le plus chaud d'un programme de voxel, par accès).
+**Cost** 🟡 (the hottest path of a voxel program, per access).
 
-**Le fait.** La division entière par le bas, écrite sans primitive
-(`q = a / b; if (a - q * b < 0) { q--; }`), produit un `sdiv` par puissance de deux
-suivi de sa correction, là où un `ashr` rend le même quotient. LLVM ne reconnaît pas
-l'idiome « tronqué puis corrigé » : `sdiv`, `shl`, `sub`, `ashr 31`, `add` au lieu
-d'un seul `ashr`.
+**The fact.** The floor division, written without a primitive
+(`q = a / b; if (a - q * b < 0) { q--; }`), produces, for a power-of-two divisor, an
+`sdiv` followed by its correction, where an `ashr` gives the same quotient. LLVM does not
+recognise the "truncated then corrected" idiom: `sdiv`, `shl`, `sub`, `ashr 31`, `add`
+instead of a single `ashr`.
 
-**Ce qui est fait.** Le pendant `wrap` (`m = v - (v / s) * s; if (m < 0) { m += s; }`)
-est borné à `[0, s - 1]` : `range` lit `x - (x / d) * d` comme `x % d`
-(`range/remainder.rs`) et raffine l'environnement par la condition sur chaque branche
-d'un `if` (`range/narrow.rs`). L'index d'anneau `wrap(cz) * 17 + wrap(cx)` vaut
-`[0, 288]` et perd sa trappe quand `wrap` est dans le corps de l'appelant. Gardes :
-`remainder_corrected_index_needs_no_trap.axle` contre
-`remainder_uncorrected_index_keeps_trap.axle`, lus par `remainder_index_ir.rs`.
+**What is done.** The counterpart `wrap` (`m = v - (v / s) * s; if (m < 0) { m += s; }`)
+is bounded to `[0, s - 1]`: `range` reads `x - (x / d) * d` as `x % d`
+(`range/remainder.rs`) and refines the environment by the condition on each branch of an
+`if` (`range/narrow.rs`). The ring index `wrap(cz) * 17 + wrap(cx)` is `[0, 288]` and loses
+its trap when `wrap` is in the body of the caller. Guards:
+`remainder_corrected_index_needs_no_trap.axle` against
+`remainder_uncorrected_index_keeps_trap.axle`, read by `remainder_index_ir.rs`.
 
-Le même bornage traverse un appel de méthode : `wrap` est une méthode de classe
-appelée par une liaison (`view.wrap(z)`), et `eval` lit le résumé de retour de la
-cible `Method`, que le producteur publie sans prémisse quand le corps borne son
-résultat quel que soit l'argument (`range/callees.rs`, `shared/return_summary.rs`).
-Gardes : `remainder_method_index_needs_no_trap.axle` contre
-`remainder_method_unbounded_index_keeps_trap.axle`, lus par `return_summary_ir.rs`.
-La lecture d'un paramètre réécrit par le corps ne sert plus sa graine d'entrée
-(`param_copy_rewritten_return_keeps_trap.axle`). Sur voxel à `-O3`, les appels
-`axle_panic_oob(i64 _, i64 289)` passent de 86 à 0. Une garde dont la longueur est un
-en-tête de tableau de tas n'est pas une constante pour `maybe_elide` : elle tombe par
-le `llvm.assume` posé sur l'argument d'un appel, que LLVM replie ensuite.
+The same bounding crosses a method call: `wrap` is a class method called through a binding
+(`view.wrap(z)`), and `eval` reads the return summary of the `Method` target, which the
+producer publishes without premise when the body bounds its result whatever the argument
+(`range/callees.rs`, `shared/return_summary.rs`). Guards:
+`remainder_method_index_needs_no_trap.axle` against
+`remainder_method_unbounded_index_keeps_trap.axle`, read by `return_summary_ir.rs`.
+Reading a parameter rewritten by the body no longer uses its input seed
+(`param_copy_rewritten_return_keeps_trap.axle`). On voxel at `-O3`, the calls
+`axle_panic_oob(i64 _, i64 289)` go from 86 to 0. A guard whose length is a heap array
+header is not a constant for `maybe_elide`: it goes through the `llvm.assume` placed on a
+call's argument, which LLVM then folds.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/` ;
-`crates/2-sema/axle_sema/src/hir_passes/numeric/` (où vivrait la réécriture).
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/` ;
+`crates/2-sema/axle_sema/src/hir_passes/numeric/` (where the rewrite would live).
 
 **Docs.** `.claude/docs/sema/analyses/value-range/range.md`,
 `.claude/docs/codegen/optimization/const-div.md`.
 
-**Fait manquant.**
+**Missing fact.**
 
-1. Le `ashr`. L'idiome est un couple de déclarations (`let q = a / B`, puis
-   `if (a - q * B < 0) { q-- }`) ; `abs_idiom` fournit le modèle d'une réécriture de
-   couple, mais la table de pré-vérification tourne **avant** `inline_trivial`. Dans
-   `floorDiv(self, a, b)` le diviseur est un paramètre : le littéral `16` n'existe
-   qu'une fois la fonction inlinée dans l'appelant, où aucune réécriture ne repasse.
-   Il faut soit une passe de forme après l'inlining (avec propagation de la
-   constante), soit une primitive de surface (`floorDiv` / `floorMod`, décision de
-   langage). Sans l'un des deux, pas de réécriture soutenable.
+1. The `ashr`. The idiom is a pair of declarations (`let q = a / B`, then
+   `if (a - q * B < 0) { q-- }`); `abs_idiom` provides the model for a pair rewrite, but the
+   pre-check table runs **before** `inline_trivial`. In `floorDiv(self, a, b)` the divisor is
+   a parameter: the literal `16` exists only once the function is inlined into the caller,
+   where no rewrite runs again. One needs either a shape pass after inlining (with constant
+   propagation), or a surface primitive (`floorDiv` / `floorMod`, a language decision).
+   Without one of the two, no rewrite is tenable.
 
-**Garde.** Pour le 1 : un échantillon `compile_pass` de `floorDiv` par 16 dont l'IR
-final ne contient plus de `sdiv` (test d'IR sur le modèle de `float_div_ieee_ir.rs`).
-Rouge aujourd'hui.
+**Guard.** For 1: a `compile_pass` sample of `floorDiv` by 16 whose final IR no longer
+contains an `sdiv` (IR test modelled on `float_div_ieee_ir.rs`). Red today.
 
-**Dépendances.** §6.8, §213.
+**Depends on.** §6.8, §213.
 
 ---
 
-### 304. À `-O1`, l'inliner duplique les bornes vives et rien ne les replie 🟡
+### 304. At `-O1`, the inliner duplicates live bounds and nothing folds them 🟡
 
-**Coût** 🟡 (taille de code et nombre de trappes dupliquées, pas le temps d'exécution
-direct).
+**Cost** 🟡 (code size and number of duplicated traps, not direct execution time).
 
-**Le fait.** Les `llvm.assume` que sema émet pour une garde élidée ne sont
-consommés par personne au niveau par défaut : la spec de `-O1`
-(`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) ne porte ni InstCombine,
-ni CVP, ni GVN. L'inliner à modèle de coût duplique donc chaque garde restante dans
-ses appelants. `-O2` en duplique moins, mais `-O3` en paie davantage qu'à `-O1`.
-Le motif de comptage `^ *call void @axle_panic_oob` ne voit pas les
-`tail call void @axle_panic_oob` que `-O2`/`-O3` posent : compter sans ancre.
+**The fact.** The `llvm.assume`s that sema emits for an elided guard are consumed by
+nothing at the default level: the `-O1` spec (`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`)
+carries neither InstCombine, nor CVP, nor GVN. The cost-model inliner therefore duplicates
+each remaining guard into its callers. `-O2` duplicates fewer, but `-O3` pays more than
+`-O1`. The count pattern `^ *call void @axle_panic_oob` does not see the
+`tail call void @axle_panic_oob` that `-O2`/`-O3` emit: count without an anchor.
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`
-(`announce_arg_range`, émission des `assume`) ; `hir_codegen/optimization/intrinsics/assume.rs`
-(l'helper `@llvm.assume`) ; la spec `-O1` est `OptLevel::pass_pipeline_spec` dans
-`crates/3-codegen/axle_codegen/src/config.rs`, exécutée par
-`axle_codegen_kernel/src/passes.rs`.
+**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`
+(`announce_arg_range`, emission of the `assume`s); `hir_codegen/optimization/intrinsics/assume.rs`
+(the `@llvm.assume` helper); the `-O1` spec is `OptLevel::pass_pipeline_spec` in
+`crates/3-codegen/axle_codegen/src/config.rs`, executed by `axle_codegen_kernel/src/passes.rs`.
 
 **Docs.** `.claude/docs/codegen/optimization/attrs-fn.md`,
 `.claude/docs/codegen/optimization/const-div.md`.
 
-**Repro.** Dans `voxel-axle` : `for O in 0 1 2 3; do axle build -O $O --emit=llvm
+**Repro.** In `voxel-axle`: `for O in 0 1 2 3; do axle build -O $O --emit=llvm
 -o <scratch>/v.ll; grep -cE 'call void @axle_panic_oob' <scratch>/v.ll; done`,
-sans ancre `^`.
+without the `^` anchor.
 
-**Fait manquant.** Les bornes que sema émet en `assume` auraient dû être prouvées
-par sema (§6.8) ; à défaut, aucune passe du niveau par défaut ne les consomme.
+**Missing fact.** The bounds that sema emits as `assume`s should have been proven by sema
+(§6.8); failing that, no pass at the default level consumes them.
 
-**Ce qui bloque.** Le choix d'ajouter une passe de simplification au niveau par
-défaut (décision de pipeline), ou la preuve côté sema (§6.8).
+**What blocks.** The choice to add a simplification pass at the default level (a pipeline
+decision), or the proof on the sema side (§6.8).
 
-**Garde.** Un relevé de trappes par niveau sur un programme réel, tail calls
-compris ; rouge si le total à `-O1` ou `-O3` se creuse devant celui de `-O2`.
+**Guard.** A count of traps per level on a real program, tail calls included; red if the
+total at `-O1` or `-O3` exceeds that of `-O2`.
 
-**Observations secondaires non conclues.** `VkLayout_verify` (smalt) pèse
-beaucoup plus que la fonction suivante en IR brut : forme du source ou gonflement
-d'émission, non tranché. Un `diff` brut entre `-O1` et un niveau ≥ 2 est dominé par
-la renumérotation des métadonnées `!tbaa` / `!prof` : le savoir évite une fausse
-régression.
+**Secondary observations, not concluded.** `VkLayout_verify` (smalt) weighs far more than
+the following function in raw IR: source shape or emission bloat, not settled. A raw `diff`
+between `-O1` and a level ≥ 2 is dominated by the renumbering of the `!tbaa` / `!prof`
+metadata: knowing this avoids a false regression.
 
-**Dépendances.** §6.8.
+**Depends on.** §6.8.
 
 ---
 
-### 213. Le noyau de différences ne sait pas énoncer un invariant de produit 🟡
+### 213. The difference kernel cannot state a product invariant 🟡
 
-**Coût** 🟡 (une garde par accès sur un tampon 2D).
+**Cost** 🟡 (one guard per access on a 2D buffer).
 
-**Le fait.** `RenderTarget.depthAt` lit `depth[(y as i64) * self.w + x]` sous un
-test explicite `x < w && y < h`. La borne disparaîtrait si le moteur tenait
-`depth.length == w * h`, ce que font les deux seuls sites qui allouent le tampon.
-Le domaine raisonne en différences et en égalités de longueur entre champs ; un
-produit de deux champs n'y est pas une forme qu'il sait écrire.
+**The fact.** `RenderTarget.depthAt` reads `depth[(y as i64) * self.w + x]` under an
+explicit test `x < w && y < h`. The bound would disappear if the engine held
+`depth.length == w * h`, which the only two sites that allocate the buffer do. The domain
+reasons in differences and in length equalities between fields; a product of two fields is
+not a form it knows how to write.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant_solve.rs`
-(`field_edges`) ; repro source dans `smalt/src/render/soft/target.axle` (dépôt
-externe).
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant_solve.rs`
+(`field_edges`); repro source in `smalt/src/render/soft/target.axle` (external repository).
 
 **Docs.** `.claude/docs/sema/analyses/relational/invariants.md` (section « Class invariants »).
 
-**Fait manquant.** Une forme produit dans le domaine, ou, moins ambitieux et
-peut-être suffisant : faire de `length` un champ du tampon écrit à chaque
-allocation, de sorte que la relation redevienne `len == champ`.
+**Missing fact.** A product form in the domain or, less ambitious and perhaps sufficient:
+make `length` a field of the buffer, written at each allocation, so that the relation becomes
+`len == field` again.
 
-**Ce qui bloque.** Une décision de forme du domaine relationnel (sema).
+**What blocks.** A shape decision for the relational domain (sema).
 
-**Garde.** Un test du domaine sur `len == w*h` sous `x < w && y < h`, plus un
-échantillon dont l'IR perd la borne. Le palier `hir_analyses::field_len`
-(`crates/6-tools/axle_cli/tests/integration/field_len_ir.rs`) tient déjà l'effectif
-d'un champ-tableau ; il reste à établir s'il couvre le produit `w*h`.
+**Guard.** A domain test on `len == w*h` under `x < w && y < h`, plus a sample whose IR loses
+the bound. The tier `hir_analyses::field_len`
+(`crates/6-tools/axle_cli/tests/integration/field_len_ir.rs`) already tracks the length of an
+array field; it remains to establish whether it covers the product `w*h`.
 
-**Dépendances.** §212, §306.
-
----
-
-### 212. Le moteur d'invariants n'a pas de forme « un champ ≤ une constante » 🟡
-
-**Coût** 🟡 (gardes de tableau à chaque accès par un champ de compte).
-
-**Le fait.** Le palier d'invariants de classe dérive et vérifie des relations entre
-deux champs (`len ≤ cap`, `cap == data.length`). Aucune forme ne représente un
-champ borné par une **constante** (`lampCount ≤ MAX_POINT_LIGHTS`,
-`lq` borné par `QUEUE_CAP`), alors que chaque site d'écriture garde ce champ.
-
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
-(`invariant_fields`, inférence) ; `invariant_solve.rs` (`field_edges`, à étendre
-d'une moitié « un seul champ ≤ constante »).
-
-**Docs.** `.claude/docs/sema/analyses/relational/invariants.md`. Le palier
-`invariant/static_lengths.rs` couvre déjà le tableau à longueur déclarée
-(`items : i32[8]`) ; le résidu est le champ-compte dont la borne est une constante
-posée à chaque écriture.
-
-**Repro.** Build Voxel `-O2` : deux sites `axle_panic_oob(…, 65536)` sur la pop
-d'une file bornée ; des littéraux `8|16|32` dans `smalt` (`Scene.lightAt`, `addLight`).
-
-**Fait manquant.** `champ ≤ constante` à tous les sites d'écriture, déjà garanti
-par la garde de chaque écriture.
-
-**Ce qui bloque.** Rien d'externe : l'extension de `field_edges`. Le plafond est un
-littéral ou une constante de classe, pas un autre champ.
-
-**Garde.** Un test unitaire sur la dérivation (un champ borné par une constante à
-tous ses sites d'écriture produit la relation) ; un échantillon dont l'IR perd la
-borne.
-
-**Dépendances.** §213, §306.
+**Depends on.** §212, §306.
 
 ---
 
-### 6.8 Le temps de build est le backend LLVM, et le backend est les bounds-checks 🔴
+### 212. The invariant engine has no "one field ≤ a constant" form 🟡
 
-**Coût** 🔴 (taille et temps de build ; les trappes sont sur le chemin chaud).
+**Cost** 🟡 (array guards at each access through a count field).
 
-**Le fait.** Sur un programme réel, l'émission (`obj-emit` → backend) porte la
-majorité du temps de build, le front-end environ un tiers, le linker une part
-faible. Le module est gros pour une raison identifiable : une part majeure des
-appels du programme sont des trappes `axle_panic_oob` ; chacune coûte un GEP
-d'en-tête, un `load`, un `icmp`, un branchement et un bloc dédié. Aucune passe LLVM
-ne se comporte mal : le coût suit le nombre d'instructions et de blocs.
+**The fact.** The class-invariant tier derives and checks relations between two fields
+(`len ≤ cap`, `cap == data.length`). No form represents a field bounded by a **constant**
+(`lampCount ≤ MAX_POINT_LIGHTS`, `lq` bounded by `QUEUE_CAP`), although each write site
+guards that field.
 
-**Pourquoi les bornes ne se déchargent pas.** Sur le cas idéal
-(`for (i of 0..n) a[i]` sur `new i64[n]`) les passes `bounds_dom`,
-`bounds_redundancy`, `range` en laissent une seule. Sur un vrai programme elles en
-laissent des centaines, et `-O2` n'en retire qu'une fraction supplémentaire.
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
+(`invariant_fields`, inference); `invariant_solve.rs` (`field_edges`, to be extended by a
+half "a single field ≤ constant").
 
-**La distribution (mécanisme).** `axle_why not:"bounds check"` dépose une
-`Decision` par passe de bornes ; `Declined(Blocker)` nomme la prémisse manquante.
-Le blocker dominant est `NoRecognisedLengthAccessor` : sema ne sait pas lire la
-longueur du receveur. Les autres blockers (`NoUpperRelation`, `LoopContainsCall`,
-`BoundNotLoopInvariant`, `ObligationNeverPosed`) désignent des prémisses distinctes.
+**Docs.** `.claude/docs/sema/analyses/relational/invariants.md`. The tier
+`invariant/static_lengths.rs` already covers the array with a declared length
+(`items : i32[8]`); the residue is the count field whose bound is a constant set at each write.
 
-**Quatre corrections à garder.**
-1. Un refus est filé par passe et par obligation : six passes posent la question
-   sur le même accès. Le nombre de refus surestime le nombre d'accès à traiter.
-2. Les sites HIR sont moins nombreux que les trappes émises : un site inliné est
-   émis une fois par copie.
-3. Un seul chantier (la lecture de la longueur du receveur) couvre la grande
-   majorité des sites refusés.
-4. Un verdict sans nœud (`len_source`, « aucun local ne porte un compte connu »)
-   se place par sa fonction ; `decision_json` imprime les deux localisateurs.
+**Repro.** Voxel build `-O2`: two sites `axle_panic_oob(…, 65536)` on the pop of a bounded
+queue; `8|16|32` literals in `smalt` (`Scene.lightAt`, `addLight`).
 
-**Parallélisme (acquis).** L'émission est parallélisée au niveau HIR
-(`ir-build`, `llvm-opt`, `obj-emit`) : le `Context` d'inkwell n'est pas `Send`.
-`hir_analyses::inline_decision` estampe le poids d'une fonction, puisque le corps
-HIR ne dit pas le coût de l'IR (l'expansion des callees `alwaysinline` décide). Le
-binaire construit d'abord le module whole-program, lit les symboles survivants, et
-ne partitionne que ceux-là. Deux globals sont de l'état (curseurs d'arène, clés de
-hash) : `hir_codegen/state/shared_state.rs` les tient en un seul exemplaire.
+**Missing fact.** `field ≤ constant` at all write sites, already guaranteed by the guard of
+each write.
 
-**Acquis sur la longueur.** `field_len` (analyse `Optimise`) prouve qu'un champ dont
-toute assignation alloue le même compte constant porte ce compte ; `bounds_dom`
-clé sur le prédicat émis plutôt que sur la forme du receveur ; `range` lit
-l'estampe au lieu de redériver la longueur (CONV-001).
+**What blocks.** Nothing external: the extension of `field_edges`. The ceiling is a literal
+or a class constant, not another field.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (passes de bornes,
-`range`, `relational`, `loop_bounds_hoist`) ; `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` ;
-`crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs` (la longueur lue par
-sema) ; `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/length.rs`
-(`emit_bounds_trap`) ; `crates/6-tools/axle_cli/tests/integration/field_len_ir.rs`.
+**Guard.** A unit test on the derivation (a field bounded by a constant at all its write
+sites produces the relation); a sample whose IR loses the bound.
 
-**Docs.** `.claude/docs/sema/analyses/` (bornes et `lowering-stamps.md`),
+**Depends on.** §213, §306.
+
+---
+
+### 6.8 Build time is the LLVM backend, and the backend is the bounds-checks 🔴
+
+**Cost** 🔴 (size and build time; the traps are on the hot path).
+
+**The fact.** On a real program, emission (`obj-emit` → backend) takes the majority of the
+build time, the front-end about a third, the linker a small share. The module is large for an
+identifiable reason: a major share of the program's calls are `axle_panic_oob` traps; each
+costs a header GEP, a `load`, an `icmp`, a branch and a dedicated block. No LLVM pass
+misbehaves: the cost follows the number of instructions and blocks.
+
+**Why the bounds are not discharged.** On the ideal case
+(`for (i of 0..n) a[i]` over `new i64[n]`) the passes `bounds_dom`, `bounds_redundancy`,
+`range` leave just one. On a real program they leave hundreds, and `-O2` removes only a
+further fraction.
+
+**The distribution (mechanism).** `axle_why not:"bounds check"` files a `Decision` per bounds
+pass; `Declined(Blocker)` names the missing premise. The dominant blocker is
+`NoRecognisedLengthAccessor`: sema cannot read the length of the receiver. The other blockers
+(`NoUpperRelation`, `LoopContainsCall`, `BoundNotLoopInvariant`, `ObligationNeverPosed`) name
+distinct premises.
+
+**Four corrections to keep.**
+
+1. A refusal is filed per pass and per obligation: six passes ask the question about the same
+   access. The number of refusals overestimates the number of accesses to handle.
+2. The HIR sites are fewer than the traps emitted: an inlined site is emitted once per copy.
+3. A single workstream (reading the length of the receiver) covers the large majority of the
+   refused sites.
+4. A verdict without a node (`len_source`, "no local carries a known count") is placed by its
+   function; `decision_json` prints both locators.
+
+**Parallelism (in place).** Emission is parallelised at the HIR level (`ir-build`, `llvm-opt`,
+`obj-emit`): inkwell's `Context` is not `Send`. `hir_analyses::inline_decision` stamps the
+weight of a function, since the HIR body does not say the cost of the IR (the expansion of
+`alwaysinline` callees decides). The binary first builds the whole-program module, reads the
+surviving symbols, and partitions only those. Two globals are state (arena cursors, hash
+keys): `hir_codegen/state/shared_state.rs` holds them as a single instance.
+
+**Already gained on the length.** `field_len` (an `Optimise` analysis) proves that a field
+whose every assignment allocates the same constant count carries that count; `bounds_dom` keys
+on the emitted predicate rather than on the shape of the receiver; `range` reads the stamp
+instead of re-deriving the length (CONV-001).
+
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (bounds passes, `range`,
+`relational`, `loop_bounds_hoist`); `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`;
+`crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs` (the length read by sema);
+`crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/length.rs` (`emit_bounds_trap`);
+`crates/6-tools/axle_cli/tests/integration/field_len_ir.rs`.
+
+**Docs.** `.claude/docs/sema/analyses/` (bounds and `lowering-stamps.md`),
 `.claude/docs/codegen/optimization/`.
 
-**Fait manquant.** La longueur du receveur, lue par sema, pour les accès
-`recv[i]` dont la longueur est un accesseur reconnu ; puis les invariants de classe
-(§212) pour les champs de compte.
+**Missing fact.** The length of the receiver, read by sema, for `recv[i]` accesses whose
+length is a recognised accessor; then the class invariants (§212) for the count fields.
 
-**Ce qui bloque.** `NoRecognisedLengthAccessor` : un accesseur de taille que
-l'analyse ne reconnaît pas encore. `axle_matrix` n'accepte que `inline` / `file` :
-il ne mesure pas un programme multi-crate, donc la comparaison HIR↔IR sur un vrai
-programme n'est pas accessible.
+**What blocks.** `NoRecognisedLengthAccessor`: a size accessor the analysis does not yet
+recognise. `axle_matrix` accepts only `inline` / `file`: it does not measure a multi-crate
+program, so the HIR↔IR comparison on a real program is not reachable.
 
-**Garde.** Relevé `axle_why` par blocker sur le programme de référence ; rouge si
-le blocker dominant ne baisse pas ; tests d'IR `field_len_ir.rs` et
-`relational_*_ir.rs`.
+**Guard.** `axle_why` measurement per blocker on the reference program; red if the dominant
+blocker does not drop; IR tests `field_len_ir.rs` and `relational_*_ir.rs`.
 
-**Dépendances.** §306, §212, §304, §6.9 (taille).
+**Depends on.** §306, §212, §304, §6.9 (size).
 
 ---
 
-### 6.0 Métadonnées LLVM — les leviers bloqués côté moteur 🔴
+### 6.0 LLVM metadata — the levers blocked on the engine side 🔴
 
-**Coût** 🔴 (un intervalle perdu se paie à chaque appel).
+**Cost** 🔴 (a lost interval is paid at each call).
 
-**Le fait.** Deux faits que `axle_sema` prouve déjà n'ont aucun véhicule LLVM
-atteignable depuis `axle_codegen`. Chacun est bloqué sur une primitive absente, pas
-sur une preuve absente.
+**The fact.** Two facts that `axle_sema` already proves have no LLVM vehicle reachable from
+`axle_codegen`. Each is blocked on a missing primitive, not on a missing proof.
 
-- **`range(iN lo, iN hi)` en attribut de paramètre de site d'appel (LLVM 19+).**
-  C'est le seul véhicule sain pour un intervalle flow-sensible : porté par l'appel,
-  donc il ne survit pas à un hoisting comme le ferait un `!range` sur un load. Le fait
-  existe (`CallEffect::arg_range`) ; aujourd'hui il est annoncé par des `assume`
-  (`expr::args::announce_arg_range`). **Bloqué** : c'est un attribut
-  ConstantRange, que inkwell n'expose pas (`create_enum_attribute`,
-  `create_type_attribute`, `create_string_attribute` seulement).
-- **`!range` sur un tag d'énumération.** Un enum se charge comme le struct complet
-  et le tag en sort par `extractvalue` ; LLVM n'accepte `!range` que sur un
-  `load` / `call` / `invoke`. Il faudrait charger le tag par un `struct_gep` + `load`
-  dédié.
+- **`range(iN lo, iN hi)` as a parameter attribute on a call site (LLVM 19+).** It is the only
+  sound vehicle for a flow-sensitive interval: carried by the call, so it does not survive a
+  hoisting as a `!range` on a load would. The fact exists (`CallEffect::arg_range`); today it is
+  announced by `assume`s (`expr::args::announce_arg_range`). **Blocked**: it is a ConstantRange
+  attribute, which inkwell does not expose (`create_enum_attribute`, `create_type_attribute`,
+  `create_string_attribute` only).
+- **`!range` on an enum tag.** An enum loads like the full struct and the tag comes out by
+  `extractvalue`; LLVM accepts `!range` only on a `load` / `call` / `invoke`. The tag would have
+  to be loaded by a dedicated `struct_gep` + `load`.
 
-**Volontairement non émis, et pourquoi.** `!alias.scope` / `!noalias` scopés et
-`!llvm.loop.parallel_accesses` (pas d'analyse de disjonction ni de dépendance : une
-assertion fausse est le pire miscompile du catalogue) ; `hot` (aucun écrivain) ;
-`!callees` (exige un ensemble de callees prouvé complet).
+**Deliberately not emitted, and why.** Scoped `!alias.scope` / `!noalias` and
+`!llvm.loop.parallel_accesses` (no disjointness or dependence analysis: a false assertion is the
+worst miscompile in the catalogue); `hot` (no writer); `!callees` (requires a proven complete set
+of callees).
 
-**Où.** `crates/0-base/axle_hir/src/expr/call_effect.rs` (`CallEffect::arg_range`) ;
-`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs` ;
-`crates/3-codegen/axle_codegen_kernel/` (primitive ConstantRange).
+**Where.** `crates/0-base/axle_hir/src/expr/call_effect.rs` (`CallEffect::arg_range`);
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`;
+`crates/3-codegen/axle_codegen_kernel/` (ConstantRange primitive).
 
 **Docs.** `.claude/docs/codegen/optimization/attrs-fn.md`,
 `.claude/docs/codegen/optimization/metadata.md` (`!range`, section « Limits / Uncabled »).
 
-**Fait manquant.** Pour `range` : rien côté sema (le fait existe). Pour
-`!range` enum : aucun fait, une représentation.
+**Missing fact.** For `range`: nothing on the sema side (the fact exists). For the enum
+`!range`: no fact, a representation.
 
-**Ce qui bloque.** Une primitive d'attribut ConstantRange dans inkwell / llvm-sys
-(côté kernel et llvm-sys) ; une forme de chargement du tag.
+**What blocks.** A ConstantRange attribute primitive in inkwell / llvm-sys (on the kernel and
+llvm-sys side); a form of loading the tag.
 
-**Garde.** Un test d'IR par attribut (`range` sur l'argument d'un appel, `!range`
-sur le tag) qui échoue sans l'émission.
+**Guard.** An IR test per attribute (`range` on a call's argument, `!range` on the tag) that
+fails without the emission.
 
-**Dépendances.** §6.3, §6.5 (enum).
+**Depends on.** §6.3, §6.5 (enum).
 
 ---
 
-### 6.3 Métadonnées LLVM — `!dereferenceable` et portées de bruit 🔴
+### 6.3 LLVM metadata — `!dereferenceable` and noalias scopes 🔴
 
-**Coût** 🔴 (charges de tableau dans les boucles).
+**Cost** 🔴 (array loads in loops).
 
-**Le fait.** `!align` est posé sur chaque `typed_load` de valeur pointeur ;
-`!dereferenceable` sur les chargements de champ de classe. Le résidu est le
-chargement d'élément d'indexation de tableau et la déréférence de paramètre, qui
-n'ont pas de `!dereferenceable`. Les portées `!alias.scope` / `!noalias` sur les
-résultats distincts de `calloc` / `arena_alloc` permettraient de vectoriser une
-boucle sur des tampons indépendants sans vérification à l'exécution.
+**The fact.** `!align` is set on each `typed_load` of a pointer value; `!dereferenceable` on
+the class field loads. The residue is the indexing element load of arrays and the parameter
+dereference, which have no `!dereferenceable`. The `!alias.scope` / `!noalias` scopes on the
+distinct results of `calloc` / `arena_alloc` would allow vectorising a loop over independent
+buffers without a runtime check.
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/`
-(`dereferenceable_md.rs`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/mem/field.rs`
-(`attach_dereferenceable`, chargements de champ) ; `…/metadata/tbaa/`.
+**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/`
+(`dereferenceable_md.rs`); `crates/3-codegen/axle_codegen/src/hir_codegen/mem/field.rs`
+(`attach_dereferenceable`, field loads); `…/metadata/tbaa/`.
 
 **Docs.** `.claude/docs/codegen/optimization/metadata.md`.
 
-**Fait manquant.** Pour `!dereferenceable` : la taille du pointé au site d'indexation
-(sema la connaît par le compte). Pour les portées : un oracle d'alias par pointeur,
-qui n'existe pas (provenance intra-fonction absente).
+**Missing fact.** For `!dereferenceable`: the size of the pointee at the indexing site (sema
+knows it through the count). For the scopes: a per-pointer alias oracle, which does not exist
+(intra-function provenance is absent).
 
-**Ce qui bloque.** Pour les portées : une assertion d'alias fausse est un
-miscompile que `module.verify` ne voit pas. Le sous-ensemble `noalias` de retour
-(propriété de possession) est livré ; la version scopée attend l'oracle.
+**What blocks.** For the scopes: a false alias assertion is a miscompile that `module.verify`
+does not see. The `noalias` subset on return (ownership property) is delivered; the scoped
+version awaits the oracle.
 
-**Garde.** Un test d'IR sur les charges d'indexation (`!dereferenceable` présent) ;
-pour les portées, un échantillon de deux tampons dont la boucle vectorise.
+**Guard.** An IR test on the indexing loads (`!dereferenceable` present); for the scopes, a
+sample of two buffers whose loop vectorises.
 
-**Dépendances.** §6.2, §272.
+**Depends on.** §6.2, §272.
 
 ---
 
-### 6.2 Sema → HIR : les décisions de forme restées dans codegen 🟢
+### 6.2 Sema → HIR: shape decisions left in codegen 🟢
 
-**Coût** 🟢 (le résidu n'a pas de second écrivain aujourd'hui).
+**Cost** 🟢 (the residue has no second writer today).
 
-**Le fait.** Le contrat « sema décide, codegen transcrit » tient pour les faits
-divergents (`nonnull`, vectorisation, `tail_position`). Les faits par callee
-(`purity`, `termination`, `arena_usage`, `throws`) sont des tables de programme.
-Le résidu — TBAA feuille, alignement de pointeur, plage Bool/Char — est une
-fonction totale du type : rien ne diverge aujourd'hui. Le TBAA par champ de
-structure est déjà codegen-local (`tbaa/plan.rs`), clé sur le module et le nom
-déclaré, jamais sur `TypeId`.
+**The fact.** The contract "sema decides, codegen transcribes" holds for the divergent facts
+(`nonnull`, vectorisation, `tail_position`). The per-callee facts (`purity`, `termination`,
+`arena_usage`, `throws`) are program tables. The residue — leaf TBAA, pointer alignment,
+Bool/Char range — is a total function of the type: nothing diverges today. The per-field TBAA
+of a struct is already codegen-local (`tbaa/plan.rs`), keyed on the module and the declared
+name, never on `TypeId`.
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/tbaa/plan.rs`.
+**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/tbaa/plan.rs`.
 
 **Docs.** `.claude/docs/codegen/optimization/metadata.md` (section `!tbaa`, « Struct-path
-fields ») ; `.claude/docs/sema/analyses/lowering-stamps.md`.
+fields »); `.claude/docs/sema/analyses/lowering-stamps.md`.
 
-**Fait manquant.** Un fait d'aliasage stampé par sema, qui deviendrait la
-condition de §6.3 (portées).
+**Missing fact.** An aliasing fact stamped by sema, which would become the condition of §6.3
+(scopes).
 
-**Ce qui bloque.** §6.3 (oracle d'alias). Rien d'autre à faire tant que le résidu
-est une fonction du type.
+**What blocks.** §6.3 (alias oracle). Nothing else to do while the residue is a function of
+the type.
 
-**Garde.** Le test de non-régression de l'unicité des nœuds TBAA par nom
+**Guard.** The non-regression test on the uniqueness of TBAA nodes per name
 (`check_no_local_id_in_metadata_label.sh`).
 
 ---
 
-### 470. Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` 🟡
+### 470. An access `get(i) ?? d` on a collection keeps its bound since `size()` is `i64` 🟡
 
-**Coût** 🟡 (chaque lecture chaude d'un `ArrayList` / `HashMap` : la longueur lue, une comparaison, sa branche et le ternaire qu'elle ouvre).
+**Cost** 🟡 (each hot read of an `ArrayList` / `HashMap`: the length read, a comparison, its
+branch and the ternary it opens).
 
-**Le fait.** `h.get(0) ?? 0` sortait en `load ptr; load i64` — l'appel replié sur la lecture, sa borne prouvée par le domaine relationnel. Depuis que les positions et `size()` sont `i64`, le plafond lu à travers l'accesseur est `i64::MAX` et la preuve ne ferme plus : le module émet le champ `len`, la comparaison et les blocs `ifx.then` / `ifx.merge` d'un `??`.
+**The fact.** `h.get(0) ?? 0` came out as `load ptr; load i64` — the call folded onto the read,
+its bound proven by the relational domain. Since the positions and `size()` are `i64`, the
+ceiling read through the accessor is `i64::MAX` and the proof no longer closes: the module
+emits the `len` field, the comparison and the `ifx.then` / `ifx.merge` blocks of a `??`.
 
-Même source, deux compilateurs : v0.18.3 donne `dijkstra_heap` O1 376 / O2 424 (le plancher) et **aucun** bloc `ifx.then` ; HEAD donne 478 / 490 et **32** blocs. `sort_int` O1 passe de 306 à 329. Les trappes ne bougent pas (8 / 6 et 3 / 2) : c'est du code émis en trop, pas une preuve de correction perdue.
+The same source, two compilers: v0.18.3 gives `dijkstra_heap` O1 376 / O2 424 (the floor) and
+**no** `ifx.then` block; HEAD gives 478 / 490 and **32** blocks. `sort_int` O1 goes from 306 to 329. The traps do not move (8 / 6 and 3 / 2): it is extra emitted code, not a proof of
+correctness lost.
 
-**Ce qui est fait.** `e18d09414` borne `size()` d'une classe stdlib par `STDLIB_CONTAINER_SIZE_MAX`, ce qui rouvre la porte produit `2*i+1` ; `sort_int` O2 est redescendu de 411 à 369. Les lectures d'indice simple (`get(0)`, `get(n)`, `get(smallest)`) restent gardées.
+**What is done.** `e18d09414` bounds the `size()` of a stdlib class by
+`STDLIB_CONTAINER_SIZE_MAX`, which reopens the product path `2*i+1`; `sort_int` O2 came back down
+from 411 to 369. Simple index reads (`get(0)`, `get(n)`, `get(smallest)`) remain guarded.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (repli de l'accesseur, relais relationnel) et son plafond de conteneur.
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (accessor fallback, relational
+relay) and its container ceiling.
 
-**Repro.** `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle` à `-O 1` : 32 `ifx.then`, 478 instructions ; le même fichier compilé par v0.18.3 en donne 0 et 376.
+**Repro.** `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle` at `-O 1`: 32 `ifx.then`,
+478 instructions; the same file compiled by v0.18.3 gives 0 and 376.
 
-**Garde.** Les deux lignes du plancher IR (`ir_floor_table.rs`) portent les chiffres courants ; quand la preuve revient, le ratchet à 5 % force à les baisser.
+**Guard.** The two lines of the IR floor (`ir_floor_table.rs`) carry the current figures; when
+the proof returns, the 5 % ratchet forces them down.
 
-**Sévérité** : 🟡 (le programme reste correct ; c'est du code en trop sur un chemin chaud).
+**Severity** : 🟡 (the program stays correct; it is extra code on a hot path).
 
-## Audit IR : voxel et le corpus de benchmarks
+## IR audit: voxel and the benchmark corpus
 
-Relevé du `.ll` de voxel à `-O0`…`-O3` puis des 49 benchmarks de `tests/bench/`
-aux quatre niveaux (texte IR, `opt -passes='print<loops>'`, remarques de
-`loop-vectorize`). Rien n'y est chronométré : ce sont des constats de forme, à
-mesurer avant de payer. La méthode est l'entrée §307 de
-[`tooling.md`](tooling.md). Chaque entrée dit ce qui retient la correction.
+Survey of the `.ll` of voxel at `-O0`…`-O3`, then of the 49 benchmarks of `tests/bench/`
+at the four levels (IR text, `opt -passes='print<loops>'`, `loop-vectorize` remarks).
+Nothing is timed here: these are findings of shape, to be measured before paying. The method
+is the entry §307 of [`tooling.md`](tooling.md). Each entry says what holds the correction in place.
 
-### 308. Un champ de `self` lu à travers un pointeur brut est rechargé à chaque itération 🔴
+### 308. A field of `self` read through a raw pointer is reloaded at each iteration 🔴
 
-**Coût** 🔴 (voxel : la boucle par pixel de `Bloom.compositeRows` relit trois champs de `self` par itération).
+**Cost** 🔴 (voxel: the per-pixel loop of `Bloom.compositeRows` rereads three fields of `self`
+per iteration).
 
-**Le fait.** Un accès par pointeur brut (`Mem::`, `i64` converti en `ptr`) est
-émis sans `!tbaa` et en `align 1` : c'est le remède du miscompile de punning
-d'octets (`codegen/optimization/metadata.md` §« When an access may carry a tag »).
-Tout store de cette forme dans une boucle peut donc aliaser n'importe quel load :
-LLVM ne hisse plus les loads à adresse invariante et ne dérive plus les bornes de
-tableau. À `-O3` sur voxel, les stores sans TBAA sont la majorité, une part
-importante des boucles internes en porte un, et `CantIdentifyArrayBounds` revient
-des dizaines de fois dans les remarques du vectoriseur.
+**The fact.** A raw-pointer access (`Mem::`, an `i64` converted to `ptr`) is emitted without
+`!tbaa` and at `align 1`: it is the remedy for the byte-punning miscompile
+(`codegen/optimization/metadata.md` §« When an access may carry a tag »). Any store of this form
+in a loop can therefore alias any load: LLVM no longer hoists the loads at an invariant address
+and no longer derives the array bounds. At `-O3` on voxel, stores without TBAA are the majority,
+a large share of the inner loops carry one, and `CantIdentifyArrayBounds` comes back dozens of
+times in the vectoriser's remarks.
 
-**Où.** `hir_codegen/read/` (verdict `AliasTag`), `hir_analyses::layout::access_bytes`
-(source du verdict), `.claude/docs/sema/analyses/lowering-stamps/abi.md` §`access_bytes`.
+**Where.** `hir_codegen/read/` (verdict `AliasTag`), `hir_analyses::layout::access_bytes`
+(source of the verdict), `.claude/docs/sema/analyses/lowering-stamps/abi.md` §`access_bytes`.
 
-**Fait manquant.** Une preuve que le pointeur brut ne touche pas les champs de
-`self` d'un objet vivant : soit une portée d'alias par tampon (`!alias.scope` /
-`!noalias`, voir §6.3), soit le hissage côté sema d'un champ non écrit dans la
-boucle (lu une fois avant elle).
+**Missing fact.** A proof that the raw pointer does not touch the fields of `self` of a live
+object: either an alias scope per buffer (`!alias.scope` / `!noalias`, see §6.3), or the
+sema-side hoisting of a field not written in the loop (read once before it).
 
-**Le hissage sema ne tient pas seul.** Hisser un champ « non écrit dans la boucle »
-n'est sain que si aucun store brut de la boucle ne peut l'atteindre ; or le verdict
-d'un pointeur brut est `Reinterpreted`, donc la seule preuve possible est « la boucle
-ne contient aucun store brut ». Une boucle sans store brut est déjà hissée par LLVM
-(les loads gardent leur `!tbaa`) : la preuve ne se déclenche que là où elle ne sert
-à rien, et jamais là où le coût existe. Le levier reste la portée d'alias par tampon.
+**Sema-side hoisting does not hold on its own.** Hoisting a field "not written in the loop" is
+sound only if no raw store of the loop can reach it; yet the verdict of a raw pointer is
+`Reinterpreted`, so the only possible proof is « the loop contains no raw store ». A loop without
+a raw store is already hoisted by LLVM (the loads keep their `!tbaa`): the proof only fires where
+it serves no purpose, and never where the cost exists. The lever remains the per-buffer alias scope.
 
-**Ce qui bloque.** Le verdict « n'affirme rien » est la correction du punning ;
-lui ajouter une portée d'alias demande de savoir que deux tampons sont disjoints,
-ce que ni sema ni le langage ne disent. Ne jamais re-baliser un accès brut : l'échec
-est un miscompile silencieux.
+**What blocks.** The verdict « asserts nothing » is what makes the punning correct; adding an
+alias scope to it requires knowing that two buffers are disjoint, which neither sema nor the
+language says. Never re-tag a raw access: the failure is a silent miscompile.
 
-**Ce qui est établi sur le cas voxel.** Dans `Bloom.compositeRows`
-(`src/engine/render/cpu/bloom.axle`), la base du store est `frame.pixels`, un `i64`
-reçu dans un `BloomFrame` passé par valeur à un `spawn` ; il vient du tampon de
-l'API de fenêtrage, pas d'une allocation du programme. Aucune provenance fraîche
-n'est donc présente dans la fonction ni chez son appelant direct, et rien dans le
-langage n'interdit que cet entier égale l'adresse d'un champ de `self`. Une portée
-d'alias par tampon ne serait saine que pour un pointeur dont la sema voit
-l'allocation (`new T[n]`, tableau local) jusqu'à l'accès, sans passage par un
-`i64` stocké ou transmis ; ce chemin n'existe pas dans les boucles mesurées, où le
-tampon traverse un champ ou un paramètre. Le levier réel est un type de pointeur
-qui porte la provenance (§272), pas un fait de plus sur l'`i64`.
+**What is established on the voxel case.** In `Bloom.compositeRows`
+(`src/engine/render/cpu/bloom.axle`), the base of the store is `frame.pixels`, an `i64` received
+in a `BloomFrame` passed by value to a `spawn`; it comes from the buffer of the windowing API, not
+from an allocation of the program. No fresh provenance is therefore present in the function nor in
+its direct caller, and nothing in the language forbids this integer from equalling the address of
+a field of `self`. A per-buffer alias scope would be sound only for a pointer whose allocation sema
+sees (`new T[n]`, local array) up to the access, without passing through a stored or transmitted
+`i64`; this path does not exist in the measured loops, where the buffer goes through a field or a
+parameter. The real lever is a pointer type that carries the provenance (§272), not one more fact
+on the `i64`.
 
-**Garde.** Un échantillon : boucle qui écrit via `ptr<i32>` dans un `i32[]` local
-en lisant un champ de `self`, dont l'IR n'a qu'un load du champ, avant la boucle.
-Le test de contraste de `raw_pointer_access_ir` doit rester rouge sans le remède
-d'origine.
+**Guard.** A sample: a loop that writes via `ptr<i32>` into a local `i32[]` while reading a field
+of `self`, whose IR has only one load of the field, before the loop. The contrast test of
+`raw_pointer_access_ir` must stay red without the original remedy.
 
-**Dépendances.** §272, §6.3, §6.8.
-
----
-
-### 309. Une sortie vers `axle_panic_*` suffit à écarter une boucle du vectoriseur 🔴
-
-**Coût** 🔴 (le plus gros écart entre « vectorisable par construction » et « vectorisé »).
-
-**Le fait.** Une boucle `for … of` à indice vérifié garde une branche vers
-`axle_panic_oob`. LLVM 21 refuse ces boucles : `TooManyUncountableEarlyExits`,
-`UnsupportedUncountableLoop`, `EarlyExitNotLatchPredecessor`,
-`PotentiallyFaultingEarlyExitLoop`. Sur voxel, près d'un tiers des boucles
-internes ont une telle sortie et une douzaine seulement sont vectorisées. Dans le
-corpus, des boucles courtes (`arraylist_intensive`, `sort_int`, `euler20/21/23/31`,
-`int_format`, `strmap`, `dijkstra`) ne tiennent que par une garde.
-
-**Où.** `hir_analyses/bounds/` (preuve), `hir_analyses/loops/loop_unroll/`
-(décision de boucle), `hir_analyses/loops/loop_bounds_hoist/` (la précondition
-hissée).
-
-**Ce qui existe déjà.** `loop_bounds_hoist` hisse une garde devant la boucle : pour
-un indice affine sur les compteurs d'une boucle comptée, il pose **une**
-`HirBoundsPrecheck` dans le préambule et passe les gardes du corps à `Elided`
-(`.claude/docs/sema/analyses/value-range.md` §« Complement »). Ce n'est pas du
-versionnage : un précheck qui échoue trappe avant la boucle, il n'y a pas de
-version de repli. Elle ne s'applique qu'à une boucle comptée dont les appels
-utilisateur sont tous stables (voir plus bas), dont la borne et le tableau sont invariants (les refus sont journalisés
-par `loop_declined` : `LoopContainsCall`, `BoundNotLoopInvariant`, …). La table
-`ir_floor_table.rs` montre le résultat sur `euler31` (une seule trappe à `-O2`).
-
-**Mesure sur `dijkstra_heap` (release `81948c6`, `-O3`).** La boucle de remontée de
-`heap_push` porte deux paires `shl i64 %x, 32` / `ashr exact 29` par tour (parent et
-courant), et `heap_pop` quatre. Avec le fait « indice dans `[0, 2^31)` » elles se
-réduiraient à un `shl 3` ; c'est une instruction de plus par accès dans une boucle de
-comparaisons dépendantes, et la cause la plus probable de l'écart restant avec Rust et
-C++ sur ce bench.
-
-**Recensement (voxel, `-O3`, `--emit=decisions`).** 392 verdicts de
-`loop_bounds_hoist` avant le correctif des méthodes : 14 hissés, 342 refusés par
-`LoopContainsCall` (« un appel qui peut libérer ou réallouer le tableau »), 23 par
-`NoUpperRelation`, 8 par un appel du runtime de tâches, 2 par un constructeur, 2 par
-`BoundNotLoopInvariant`. Dans les sources, 277 des 335 boucles `for … of` les plus
-internes contiennent un appel : des fabriques d'agrégats (`ivec3`, `vec3`, `make`),
-des accesseurs de tampon brut (`putWordOf`, `wordOf`, `floatOf`, `dwordAt`) et des
-méthodes de classe (`worldGet`, `update`, `put`, `columnHeight`, `setVoxel`…). La
-cause dominante est le refus par appel, pas la forme de la boucle ni la borne.
-
-**Fait.** La porte jugeait un appel de méthode toujours mobile : une cible `Method`
-n'a pas de `FunctionId` référençable, donc aucun tampon de pureté à lire. Une
-méthode de classe se résout statiquement (pas de vtable) ; `scan.rs` la résout
-désormais vers son corps et lit le même tampon qu'une fonction libre
-(`ProgramFacts::callee_of`). Gardes : `loop_hoist_method_call.axle` contre
-`loop_hoist_method_call_writes_keeps_guard.axle`, lus par
-`loop_hoist_method_call_ir.rs`.
-
-**Effet mesuré sur voxel avant le verdict d'appelé stable : aucun.** Après le
-correctif des méthodes, 350 verdicts `LoopContainsCall` (14 hissés) et
-`axle_panic_oob` reste à 784 à `-O3`. Les corps appelés ne sont pas plats :
-`ChunkManager.columnHeight` a un `if` et appelle des méthodes de `RingView`, donc
-le tampon de pureté le classe `Unknown`.
-
-**Fait (verdict d'appelé stable).** Le tampon de pureté sert les attributs
-`memory(...)` de LLVM et ne peut pas absorber un corps qui écrit ou qui peut
-avorter ; la porte de la boucle a besoin d'une propriété plus faible. Elle la
-dérive donc elle-même (`loops/loop_bounds_hoist/stable_callees.rs`, ni champ de
-`PurityInfo`, ni bump de schéma, ni ligne de passe) : un appelé est stable s'il
-retourne ou avorte (`will_return`), ne laisse sortir aucune exception, n'utilise
-pas l'arène, passe le scan de région comme corps (ni libération, ni destructeur,
-ni constructeur, ni écriture par pointeur, ni appel qui ne nomme pas un corps),
-ne stocke que des scalaires dans un champ d'objet de classe ou un élément de
-tableau, et n'appelle que des appelés stables (plus petit point fixe : un cycle
-n'entre jamais). Les champs qu'il écrit, transitivement, rejoignent les écritures
-de la boucle : une borne ou un indice qui les lit perd son invariance. L'argument
-est dans `.claude/docs/sema/analyses/effects.md` (*Stable callees of a hoisted
-loop*). Gardes : les tests unitaires de `stable_callees` et `callee_stores`,
-`src/tests/loop_hoist_purity.rs`, la paire `loop_hoist_callee_stores.axle` /
-`loop_hoist_method_call_writes_keeps_guard.axle` lue par
-`loop_hoist_method_call_ir.rs`.
-
-**Reste à faire.** (2) Un appelé qui contient une
-boucle n'a pas `will_return` ; il faut une preuve de terminaison de la boucle
-comptée. (3) Un stockage non scalaire (une structure, une chaîne) est refusé.
-(4) Un accesseur de tampon brut (`Mem::putDword`) peut écrire dans l'en-tête d'un
-tableau et reste refusé. (5) Les fabriques qui allouent (`new X()`) sont un
-constructeur et restent refusées. Un versionnage ne vaut que pour un corps à
-effets avant la trappe. Un assume ne retire pas la branche à `-O1` (§304) et, à
-`-O3`, ne la retire que parfois (§317).
-
-**Effet mesuré sur voxel (`-O3`, après le verdict d'appelé stable).** Les verdicts
-de `loop_bounds_hoist` passent de 350 `LoopContainsCall` à 288, et de 14 boucles
-hissées à 18 (`NoUpperRelation` : 23 → 40, `BoundNotLoopInvariant` : 2 → 6, des
-refus qui prenaient jusque-là la place du premier). Les appels `axle_panic_oob`
-passent de 784 à 694, dont une part vient de §306 (les 86 gardes contre `289`
-disparaissent). Les plus fortes baisses : `TerrainGen.genVoxels` 29 → 0,
-`Spawn.find` 20 → 6, `LightFlood.floodRemove` 13 → 1, `LightFlood.floodAdd`
-18 → 7. Les trappes restantes se lisent dans le module : 90 contre `9469952`
-(l'index voxel local) et 508 contre une longueur dynamique.
-
-**Garde.** Un `compile_pass` de `for (i of 0..n) c[i] = a[i] + b[i]` sur tableaux
-de longueur dynamique, dont l'IR `-O3` contient `<4 x i32>` et aucun
-`axle_panic_oob` dans la boucle vectorielle ; à voir rouge aujourd'hui.
-
-**Mesure (blockland, 2026-11-12).** `--emit decisions` à `-O 3` (compilateur de dev `cc52237`) sur
-le jeu `games/blockland` de Ludax : `loop_bounds_hoist` rend 725 `HoistedPrecheck`, 1 280
-`LoopContainsCall`, 692 `NoUpperRelation`, 52 `BoundNotLoopInvariant` ; `auto_vectorize` rend
-60 `LoopInvariantVerified` contre 2 162 `LoopShapeNotVectorisable`. Dans les flous de l'affichage
-(`pkBlurAcross`, `pkBlurDown` de `ludax/src/render/pathlight/pathlight_post.axle`), le corps par
-pixel garde 15 trappes (cinq prises par trois canaux, l'abscisse de chaque prise passant par un
-`clamp`) et aucune instruction vectorielle ; `pkFoldRows` en garde six. Ces corps n'ont aucun
-appel : seules les gardes les tiennent hors du vectoriseur.
-
-**Dépendances.** §304, §6.8, §306.
+**Depends on.** §272, §6.3, §6.8.
 
 ---
 
-### 310. `default<O3>` n'est pas à point fixe : une seconde passe replie encore des gardes 🟡
+### 309. An exit to `axle_panic_*` is enough to remove a loop from the vectoriser 🔴
 
-**Coût** 🟡 (gardes d'indice et code mort restants sur quelques programmes ; le gain d'exécution d'une seconde passe n'est pas mesuré).
+**Cost** 🔴 (the largest gap between « vectorisable by construction » and « vectorised »).
 
-**Le fait.** Relancer `default<O3>` sur la sortie `-O3` fait encore bouger le
-module. La part qui touchait la vectorisation est réglée : `-O3` ajoute désormais
-`function(loop-vectorize,instcombine,simplifycfg)` à sa spec (`OptLevel::pass_pipeline_tail`,
-`codegen/optimization/overview.md`). Reste la part « replier » :
+**The fact.** A `for … of` loop with a checked index keeps a branch to `axle_panic_oob`. LLVM 21
+refuses these loops: `TooManyUncountableEarlyExits`, `UnsupportedUncountableLoop`,
+`EarlyExitNotLatchPredecessor`, `PotentiallyFaultingEarlyExitLoop`. On voxel, close to a third of
+the inner loops have such an exit and only a dozen are vectorised. In the corpus, short loops
+(`arraylist_intensive`, `sort_int`, `euler20/21/23/31`, `int_format`, `strmap`, `dijkstra`) hold up
+only through a guard.
 
-| module `-O3` (corpus `tests/bench/` + voxel) | instructions | corps vectoriels | trappes `axle_panic_oob` |
+**Where.** `hir_analyses/bounds/` (proof), `hir_analyses/loops/loop_unroll/` (loop decision),
+`hir_analyses/loops/loop_bounds_hoist/` (the hoisted precondition).
+
+**What already exists.** `loop_bounds_hoist` hoists a guard in front of the loop: for an affine
+index on the counters of a counted loop, it places **one** `HirBoundsPrecheck` in the preamble and
+passes the guards of the body to `Elided` (`.claude/docs/sema/analyses/value-range.md` §« Complement »).
+This is not versioning: a precheck that fails traps before the loop, there is no fallback version.
+It applies only to a counted loop whose user calls are all stable (see below), whose bound and array
+are invariant (the refusals are logged by `loop_declined`: `LoopContainsCall`,
+`BoundNotLoopInvariant`, …). The table `ir_floor_table.rs` shows the result on `euler31` (a single
+trap at `-O2`).
+
+**Measurement on `dijkstra_heap` (release `81948c6`, `-O3`).** The `heap_push` sift-up loop carries
+two pairs `shl i64 %x, 32` / `ashr exact 29` per round (parent and current), and `heap_pop` four.
+With the fact "index in `[0, 2^31)`" they would reduce to a `shl 3`; that is one extra instruction
+per access in a loop of dependent comparisons, and the most probable cause of the remaining gap with
+Rust and C++ on this bench.
+
+**Census (voxel, `-O3`, `--emit=decisions`).** 392 verdicts of `loop_bounds_hoist` before the fix
+for methods: 14 hoisted, 342 refused by `LoopContainsCall` (« a call that may free or reallocate the
+array »), 23 by `NoUpperRelation`, 8 by a call of the task runtime, 2 by a constructor, 2 by
+`BoundNotLoopInvariant`. In the sources, 277 of the 335 innermost `for … of` loops contain a call:
+aggregate factories (`ivec3`, `vec3`, `make`), raw-buffer accessors (`putWordOf`, `wordOf`,
+`floatOf`, `dwordAt`) and class methods (`worldGet`, `update`, `put`, `columnHeight`, `setVoxel`…).
+The dominant cause is the refusal per call, not the shape of the loop nor the bound.
+
+**Done.** The gate judged a method call always mobile: a `Method` target has no referenceable
+`FunctionId`, so there is no purity buffer to read. A class method resolves statically (no vtable);
+`scan.rs` now resolves it to its body and reads the same buffer as a free function
+(`ProgramFacts::callee_of`). Guards: `loop_hoist_method_call.axle` against
+`loop_hoist_method_call_writes_keeps_guard.axle`, read by `loop_hoist_method_call_ir.rs`.
+
+**Measured effect on voxel before the stable-callee verdict: none.** After the method fix, 350
+`LoopContainsCall` verdicts (14 hoisted) and `axle_panic_oob` remains at 784 at `-O3`. The called
+bodies are not flat: `ChunkManager.columnHeight` has an `if` and calls methods of `RingView`, so
+the purity buffer classes it `Unknown`.
+
+**Done (stable callee verdict).** The purity buffer serves LLVM's `memory(...)` attributes and
+cannot absorb a body that writes or that may abort; the loop gate needs a weaker property. It
+therefore derives it itself (`loops/loop_bounds_hoist/stable_callees.rs`, neither a field of
+`PurityInfo`, nor a schema bump, nor a row in the pass table): a callee is stable if it returns or
+aborts (`will_return`), lets no exception out, does not use the arena, passes the region scan as a
+body (no release, no destructor, no constructor, no pointer write, no call that does not name a
+body), stores only scalars into a field of a class object or an array element, and calls only stable
+callees (smallest fixed point: a cycle never enters). The fields it writes, transitively, join the
+writes of the loop: a bound or index that reads them loses its invariance. The argument is in
+`.claude/docs/sema/analyses/effects.md` (*Stable callees of a hoisted loop*). Guards: the unit tests
+of `stable_callees` and `callee_stores`, `src/tests/loop_hoist_purity.rs`, the pair
+`loop_hoist_callee_stores.axle` / `loop_hoist_method_call_writes_keeps_guard.axle` read by
+`loop_hoist_method_call_ir.rs`.
+
+**Remaining work.** (2) A callee that contains a loop does not have `will_return`; it needs a proof
+that the counted loop terminates. (3) A non-scalar store (a struct, a string) is refused. (4) A
+raw-buffer accessor (`Mem::putDword`) may write into an array's header and remains refused. (5)
+Factories that allocate (`new X()`) are a constructor and remain refused. Versioning is worth it only
+for a body with effects before the trap. An assume does not remove the branch at `-O1` (§304) and,
+at `-O3`, removes it only sometimes (§317).
+
+**Measured effect on voxel (`-O3`, after the stable-callee verdict).** The `loop_bounds_hoist`
+verdicts go from 350 `LoopContainsCall` to 288, and from 14 hoisted loops to 18 (`NoUpperRelation`:
+23 → 40, `BoundNotLoopInvariant`: 2 → 6, refusals that until then took the place of the first). The
+`axle_panic_oob` calls go from 784 to 694, of which part comes from §306 (the 86 guards against `289`
+disappear). The largest drops: `TerrainGen.genVoxels` 29 → 0, `Spawn.find` 20 → 6,
+`LightFlood.floodRemove` 13 → 1, `LightFlood.floodAdd` 18 → 7. The remaining traps are read off the
+module: 90 against `9469952` (the local voxel index) and 508 against a dynamic length.
+
+**Guard.** A `compile_pass` of `for (i of 0..n) c[i] = a[i] + b[i]` over arrays of dynamic length,
+whose `-O3` IR contains `<4 x i32>` and no `axle_panic_oob` in the vector loop; to be seen red today.
+
+**Measurement (blockland, 2026-11-12).** `--emit decisions` at `-O 3` (dev compiler `cc52237`) on the
+`games/blockland` project from Ludax: `loop_bounds_hoist` returns 725 `HoistedPrecheck`, 1 280
+`LoopContainsCall`, 692 `NoUpperRelation`, 52 `BoundNotLoopInvariant`; `auto_vectorize` returns 60
+`LoopInvariantVerified` against 2 162 `LoopShapeNotVectorisable`. In the display blurs
+(`pkBlurAcross`, `pkBlurDown` of `ludax/src/render/pathlight/pathlight_post.axle`), the per-pixel body
+keeps 15 traps (five taps across three channels, the abscissa of each tap going through a `clamp`)
+and no vector instruction; `pkFoldRows` keeps six. These bodies have no call: only the guards keep
+them out of the vectoriser.
+
+**Depends on.** §304, §6.8, §306.
+
+---
+
+### 310. `default<O3>` is not at a fixed point: a second pass still folds guards 🟡
+
+**Cost** 🟡 (remaining index guards and dead code on a few programs; the execution gain of a second
+pass is not measured).
+
+**The fact.** Re-running `default<O3>` on the `-O3` output still moves the module. The part that
+touched vectorisation is settled: `-O3` now adds `function(loop-vectorize,instcombine,simplifycfg)`
+to its spec (`OptLevel::pass_pipeline_tail`, `codegen/optimization/overview.md`). What remains is the
+« folding » part:
+
+| module `-O3` (corpus `tests/bench/` + voxel) | instructions | vectorised bodies | `axle_panic_oob` traps |
 |---|---|---|---|
-| spec seule | 125 327 | 50 | 857 |
-| + queue vectoriseur (livrée) | 126 093 (+0,6 %) | 87 | 855 |
-| + seconde `default<O3>` entière | 130 389 (+4,0 %) | 86 | 863 |
+| spec alone | 125 327 | 50 | 857 |
+| + vectoriser tail (delivered) | 126 093 (+0.6 %) | 87 | 855 |
+| + second full `default<O3>` | 130 389 (+4.0 %) | 86 | 863 |
 
-Voxel seul (module brut `-O3`) : 102 099 instructions et 5 corps vectoriels pour la
-spec seule ; 103 368 et 42 avec la queue ; 107 954 et 42 avec une seconde passe
-entière, soit +5,7 % de taille et +49 % de temps de pipeline (la queue : +3 %).
-Une queue de nettoyage plus large (`instcombine`, `indvars`, `simplifycfg` avant le
-vectoriseur) ne vectorise rien de plus que la queue livrée.
+Voxel alone (raw `-O3` module): 102 099 instructions and 5 vectorised bodies for the spec alone;
+103 368 and 42 with the tail; 107 954 and 42 with a second full pass, that is +5.7 % in size and +49 %
+in pipeline time (the tail: +3 %). A wider cleanup tail (`instcombine`, `indvars`, `simplifycfg` before
+the vectoriser) vectorises nothing more than the delivered tail.
 
-**Ce qu'une seconde passe entière gagne et perd.** `dijkstra_heap` perd un cinquième
-de ses instructions et deux trappes d'indice, `euler31` sa garde `ways[amount - coin]`,
-`crew_fanout` un dixième ; mais `voxel`, `euler10` et `wake_hops` grossissent de 3 à
-7 %, et le temps de pipeline augmente de moitié sur voxel. Aucune
-queue courte ne retrouve les gardes sans la passe entière.
+**What a second full pass gains and loses.** `dijkstra_heap` loses a fifth of its instructions and two
+index traps, `euler31` its guard `ways[amount - coin]`, `crew_fanout` a tenth; but `voxel`, `euler10`
+and `wake_hops` grow by 3 to 7 %, and the pipeline time rises by half on voxel. No short tail recovers
+the guards without the full pass.
 
-**Où.** `OptLevel::pass_pipeline_spec` / `pass_pipeline_tail`
-(`crates/3-codegen/axle_codegen/src/config.rs`), exécuté par
+**Where.** `OptLevel::pass_pipeline_spec` / `pass_pipeline_tail`
+(`crates/3-codegen/axle_codegen/src/config.rs`), executed by
 `axle_codegen_kernel/src/passes.rs` (`PassPipeline::tail`).
 
-**Fait manquant.** Le temps d'exécution (`axle bench`) de la queue livrée sur le
-corpus, et de la seconde passe entière là où elle replie des gardes : sans lui, la
-seconde passe n'est qu'un bouton de plus. Pour la reproduire sans code : émettre
-`--emit=llvm-raw` à `-O3`, puis `opt -passes='default<O3>,default<O3>'`.
+**Missing fact.** The execution time (`axle bench`) of the delivered tail on the corpus, and of
+the second full pass where it folds guards: without it, the second pass is just one more knob. To
+reproduce it without code: emit `--emit=llvm-raw` at `-O3`, then
+`opt -passes='default<O3>,default<O3>'`.
 
-**Garde.** `rect_fill_revectorised_ir` (queue) ; le tableau ci-dessus pour la suite.
+**Guard.** `rect_fill_revectorised_ir` (tail); the table above for the rest.
 
-**Dépendances.** §6.8, §309.
-
----
-
-### 312. `floorToInt() as i32` paie une conversion saturante 64 bits suivie d'une troncature 🟡
-
-**Coût** 🟡 (chaque conversion de pixel : `fptosi.sat.i64` puis `trunc`).
-
-**Le fait.** `floorToInt`, `truncToInt`, `ceilToInt` et `round` rendent `i64` et
-passent par `llvm.fptosi.sat.i64` (`stdlib/numeric.md`). Sur voxel, presque tous
-les `fptosi.sat.i64` sont aussitôt tronqués en `i32`. La saturation sur 64 bits
-puis le rétrécissement empêchent aussi la vectorisation de plusieurs boucles de
-pixels.
-
-**Où.** `stdlib/numeric/math.axle` (`__floorToInt` & co), `hir_codegen/expr/casts`.
-
-**Fait manquant.** Une forme `f64 → i32` directe. Ce n'est **pas** une identité :
-saturer à 32 bits et tronquer la valeur saturée à 64 bits diffèrent hors de
-`[-2^31, 2^31)`. Il faut une décision de langage : un `floorToInt32()` explicite,
-ou un rétrécissement défini comme saturant.
-
-**Ce qui bloque.** La sémantique actuelle est observable pour les magnitudes hors
-`i32` ; changer le lowering sans la changer est un miscompile.
-
-**Garde.** Un échantillon qui fixe la valeur de `1e12.floorToInt() as i32`, vert
-avant et après la décision.
-
-**Mesure (blockland, 2026-11-12).** Faute de plancher `f32 → i32`, Ludax l'écrit à la main, quatre
-fois sous quatre noms (`mctFloor`, `mcfFloor`, `mcbFloor`, `lnFloor` :
-`let i = v as i32; if ((i as f32) > v) { return i - 1; } return i;`). Chaque site donne
-`fptosi.sat.i32.f32`, `sitofp`, `fcmp olt`, `sext`, `add` : trois à l'entrée de `McTracer.trace`,
-trois par saut de boîte, trois dans `McBake.sample`, deux dans `SkyGrid.look`. La cible de base
-(`x86-64-v2`) a `roundss` : un `llvm.floor` suivi d'un `fptosi` ferait deux instructions. La
-variante 64 bits de cette entrée est sur le même chemin : `sinD`, `cosD` et `lightExp2` de Ludax
-réduisent leur argument par `llvm.round.f64` puis `fptosi.sat.i64.f64` (64 `llvm.round.f64` et
-95 `fptosi.sat.i64.f64` dans le module à `-O 3`).
-
-**Dépendances.** §5.7 (`optimisations.md`).
+**Depends on.** §6.8, §309.
 
 ---
 
-### 315. L'indexation `i32` par un `i64` coûte `shl 32` / `ashr` avant le `gep` 🟢
+### 312. `floorToInt() as i32` pays a 64-bit saturating conversion followed by a truncation 🟡
 
-**Coût** 🟢 (visible dans chaque `heap_push` / `heap_pop` de `dijkstra_heap`, et dans
-16 sites de voxel).
+**Cost** 🟡 (each pixel conversion: `fptosi.sat.i64` then `trunc`).
 
-**Le fait.** `h.get(i as i32)` avec `i: i64` rétrécit puis ré-étend l'indice. Sans
-`nsw` sur le rétrécissement LLVM ne replie pas la paire. `width_stamp`
-(`sema/analyses/relational/dataflow.md` §« Width stamping ») ne la prouve que pour
-un indice relié à la taille du conteneur.
+**The fact.** `floorToInt`, `truncToInt`, `ceilToInt` and `round` return `i64` and go through
+`llvm.fptosi.sat.i64` (`stdlib/numeric.md`). On voxel, almost all the `fptosi.sat.i64` are
+immediately truncated to `i32`. The 64-bit saturation then the narrowing also prevent the
+vectorisation of several pixel loops.
 
-**Où.** `hir_codegen/expr/casts`, `relational::dataflow::width_stamp`,
+**Where.** `stdlib/numeric/math.axle` (`__floorToInt` & co), `hir_codegen/expr/casts`.
+
+**Missing fact.** A direct `f64 → i32` form. This is **not** an identity: saturating at 32 bits
+and truncating the value saturated at 64 bits differ outside `[-2^31, 2^31)`. A language decision
+is needed: an explicit `floorToInt32()`, or a narrowing defined as saturating.
+
+**What blocks.** The current semantics is observable for magnitudes outside `i32`; changing the
+lowering without changing the semantics is a miscompile.
+
+**Guard.** A sample that fixes the value of `1e12.floorToInt() as i32`, green before and after
+the decision.
+
+**Measurement (blockland, 2026-11-12).** For lack of an `f32 → i32` floor, Ludax writes it by
+hand, four times under four names (`mctFloor`, `mcfFloor`, `mcbFloor`, `lnFloor`:
+`let i = v as i32; if ((i as f32) > v) { return i - 1; } return i;`). Each site gives
+`fptosi.sat.i32.f32`, `sitofp`, `fcmp olt`, `sext`, `add`: three at the entry of `McTracer.trace`,
+three per box step, three in `McBake.sample`, two in `SkyGrid.look`. The baseline target
+(`x86-64-v2`) has `roundss`: a `llvm.floor` followed by an `fptosi` would make two instructions.
+The 64-bit variant of this entry is on the same path: `sinD`, `cosD` and `lightExp2` of Ludax
+reduce their argument by `llvm.round.f64` then `fptosi.sat.i64.f64` (64 `llvm.round.f64` and
+95 `fptosi.sat.i64.f64` in the module at `-O 3`).
+
+**Depends on.** §5.7 (`optimisations.md`).
+
+---
+
+### 315. `i32` indexing by an `i64` costs `shl 32` / `ashr` before the `gep` 🟢
+
+**Cost** 🟢 (visible in each `heap_push` / `heap_pop` of `dijkstra_heap`, and in 16 sites of voxel).
+
+**The fact.** `h.get(i as i32)` with `i: i64` narrows then re-extends the index. Without `nsw` on
+the narrowing LLVM does not fold the pair. `width_stamp`
+(`sema/analyses/relational/dataflow.md` §« Width stamping ») proves it only for an index tied to
+the size of the container.
+
+**Where.** `hir_codegen/expr/casts`, `relational::dataflow::width_stamp`,
 `hir_analyses/bounds/range/carry.rs` (`narrowing_fit`).
 
-**Ce qui existe déjà.** La moitié « intervalle » est faite : `range` écrit
-`NarrowingFit::SignedValue` (raison `OperandIntervalFitsTarget`) sur tout
-rétrécissement dont l'opérande tient dans la fenêtre de la cible, à chaque site où
-il évalue le `Cast`, pas seulement aux sites de garde. L'écriture passe par la porte
-`HirCastExpr::settle_value_fit` ; `width_stamp` ne fait que relever l'estampe par
+**What already exists.** The "interval" half is done: `range` writes `NarrowingFit::SignedValue`
+(reason `OperandIntervalFitsTarget`) on any narrowing whose operand fits within the window of the
+target, at each site where it evaluates the `Cast`, not only at the guard sites. The write goes
+through the door `HirCastExpr::settle_value_fit`; `width_stamp` only raises the stamp through
 `HirCastExpr::refine_width_fit`.
 
-**Recensement (voxel, `-O3`, `shl i64 %x, 32` suivi de `ashr exact`).** Seize sites,
-aucun prouvable avec ce que le domaine sait :
+**Census (voxel, `-O3`, `shl i64 %x, 32` followed by `ashr exact`).** Sixteen sites, none provable
+with what the domain knows:
 
-- neuf viennent d'un `fptosi.sat.i64` (`floorToInt()` & co, puis `as i32`) dans
-  `drawSky`, `Selection.selEdge`, `plantTorch`, `runFrameCheck` : la troncature est
-  réelle au-delà de `2^31` et le domaine d'intervalles n'a pas de flottants. C'est le
-  sujet de §312, pas un manque d'intervalle ;
-- quatre sont le quotient d'un `i64` par une constante (`runPhysicsCheck`), dont le
-  dividende est `base + compteur` avec une `base` `i64` sans borne ;
-- trois sont une somme `i64` (`scanShell`, `GpuBackend.draw`) dont un terme est un
-  `i64` sans borne supérieure.
+- nine come from a `fptosi.sat.i64` (`floorToInt()` & co, then `as i32`) in `drawSky`,
+  `Selection.selEdge`, `plantTorch`, `runFrameCheck`: the truncation is real beyond `2^31` and
+  the interval domain has no floats. This is the subject of §312, not a lack of interval;
+- four are the quotient of an `i64` by a constant (`runPhysicsCheck`), whose dividend is
+  `base + counter` with an unbounded `i64` `base`;
+- three are an `i64` sum (`scanShell`, `GpuBackend.draw`) one term of which is an `i64` without
+  an upper bound.
 
-Dans `heap_push` / `heap_pop` les opérandes (`size`, `size - 1`, `i`, `l = 2*i + 1`)
-sont de même des `i64` sans borne supérieure : `size` est un paramètre et `hsize` un
-compteur de boucle que le domaine élargit à `+inf`. Rétrécir y tronque réellement
-au-delà de `2^31`, donc un `nsw` serait faux.
+In `heap_push` / `heap_pop` the operands (`size`, `size - 1`, `i`, `l = 2*i + 1`) are likewise
+`i64`s with no upper bound: `size` is a parameter and `hsize` a loop counter that the domain widens
+to `+inf`. Narrowing there really truncates beyond `2^31`, so an `nsw` would be false.
 
-**Fait manquant.** Une borne sur l'opérande : le rapport à `h.size()` (la relation
-`size < h.size()` ne tient que dans une branche du `if` de `heap_push`), un plafond de
-`size` venu des appelants (`nonneg_params` ne porte que le signe et une borne que le
-site d'appel prouve), ou une borne sur la `base` des sommes de voxel.
+**Missing fact.** A bound on the operand: the relation to `h.size()` (the relation
+`size < h.size()` holds only in one branch of the `if` of `heap_push`), a ceiling on `size` coming
+from the callers (`nonneg_params` carries only the sign and a bound that the call site proves), or
+a bound on the `base` of the voxel sums.
 
-**Ce qui bloque.** Une preuve que l'indice reste sous `2^31`, que ni `range` ni
-`size_ctx` n'obtiennent sur ces fonctions. Ne pas stamper `SignedValue` sans elle.
+**What blocks.** A proof that the index stays under `2^31`, which neither `range` nor `size_ctx`
+obtains on these functions. Do not stamp `SignedValue` without it.
 
-**Garde.** `dijkstra_heap` à `-O3` : plus de `shl i64 %x, 32` dans `heap_push`.
+**Guard.** `dijkstra_heap` at `-O3`: no more `shl i64 %x, 32` in `heap_push`.
 
 ---
 
-### 316. Les agrégats passés par valeur multiplient les `extractvalue` et le bruit SLP 🟡
+### 316. Aggregates passed by value multiply the `extractvalue`s and the SLP noise 🟡
 
-**Coût** 🟡 (rasteriseur de voxel : `rasterTriTex` reçoit cinq structures par valeur).
+**Cost** 🟡 (voxel rasteriser: `rasterTriTex` receives five structures by value).
 
-**Le fait.** Une structure passée par valeur arrive en paramètre agrégat de
-première classe, et la fonction `internal fastcc` ne peut pas le recevoir autrement.
-`rasterTriTex` prend six agrégats (`FrameBuf`, `RasterTri`, `MipAtlas`, `Gamma`,
-`FogTable`, `Band`) : 52 `extractvalue` dans un corps de 711 lignes, dont SROA fait
-des `.fca.N.extract`. Ce ne sont pas des instructions qui coûtent à l'exécution, ce
-sont les scalaires que le prologue sépare, et que le SLP regroupe ensuite en
-`insertelement` / `shufflevector`. `bilinearLin` rend un `{double,double,double}` et
-n'est pas inliné dans la boucle de pixel.
+**The fact.** A structure passed by value arrives as a first-class aggregate parameter, and the
+`internal fastcc` function cannot receive it otherwise. `rasterTriTex` takes six aggregates
+(`FrameBuf`, `RasterTri`, `MipAtlas`, `Gamma`, `FogTable`, `Band`): 52 `extractvalue` in a body of
+711 lines, of which SROA turns into `.fca.N.extract`s. These are not instructions that cost at run
+time; they are the scalars that the prologue separates, and that SLP then regroups into
+`insertelement` / `shufflevector`. `bilinearLin` returns a `{double,double,double}` and is not
+inlined into the pixel loop.
 
-**Où.** `hir_codegen/functions/declare.rs` (paramètres), `abi_resolver.rs`, §6.5.
+**Where.** `hir_codegen/functions/declare.rs` (parameters), `abi_resolver.rs`, §6.5.
 
-**Fait manquant.** Un fait de sema « paramètre agrégat jamais écrit, et original
-non modifié pendant l'appel », posé sur `HirParameter`, puis le passage par
-pointeur `noalias readonly`. Rien de cela n'existe : `HirParameter` ne porte aucun
-fait d'écriture, et l'établir demande une analyse interprocédurale (le callee peut
-atteindre l'original par un champ, un `Shared`, un autre argument).
+**Missing fact.** A sema fact « aggregate parameter never written, and original not modified during
+the call », set on `HirParameter`, then passing by `noalias readonly` pointer. None of this exists:
+`HirParameter` carries no write fact, and establishing it requires an interprocedural analysis (the
+callee can reach the original through a field, a `Shared`, another argument).
 
-**Ce qui bloque.** `OwnershipKind::Borrowed` n'est pas « lecture seule » (la doc le
-dit mais rien ne l'impose) : ne jamais stamper `readonly` depuis `Borrowed`. Un
-paramètre agrégat est une copie ; le passer par pointeur n'est sain que si ni le
-callee ne l'écrit, ni l'appelant ne modifie l'original pendant l'appel. Il faut donc
-le fait de sema, puis un changement d'ABI sur chaque corps, chaque site d'appel
-direct, chaque appel indirect (valeur de fonction, méthode de trait, thunk de
-`spawn`, rappel FFI) : une fonction dont l'adresse est prise doit garder l'ancienne
-convention. Rien de petit, donc rien d'engagé à moitié.
+**What blocks.** `OwnershipKind::Borrowed` is not "read-only" (the doc says so but nothing enforces
+it): never stamp `readonly` from `Borrowed`. An aggregate parameter is a copy; passing it by pointer
+is sound only if neither the callee writes it nor the caller modifies the original during the call.
+The sema fact is therefore needed, then an ABI change on each body, each direct call site, each
+indirect call (function value, trait method, `spawn` thunk, FFI callback): a function whose address
+is taken must keep the old convention. Nothing small, so nothing is committed halfway.
 
-**Garde.** Un test d'IR : la fonction à cinq structures n'a plus d'`extractvalue`
-dans son prologue.
+**Guard.** An IR test: the function with five structures no longer has an `extractvalue` in its
+prologue.
 
-**Mesure (blockland, 2026-11-12).** `-O 3`, compilateur de dev (`9dff274`). `McTracer.trace` rend
-un `McHit` de seize champs dont un `Vec3` (`{ float, i32, i32, i32, i32, float, float, float,
-i32, i32, i32, i32, float, i32, %T.Vec3, i1 }`) : 112 `insertvalue` dans son corps, 31
-`extractvalue` chez `McPixelWorker.plain`, qui le range aussitôt dans un champ. `radianceOf`, qui
-reçoit ce `McHit` et deux `Vec3` par valeur, porte 224 `extractvalue` et 225 `insertvalue` pour
-1 585 lignes. `faceShare` passe le même `McHit` par valeur à `pointLight` à onze sites d'appel.
-Aucun de ces appels n'est inliné. Ce que cela coûte en instructions machine (retour par mémoire
-cachée, arguments sur la pile) n'a pas été mesuré ; le banc `hit_record` de la section du
-2026-11-11 dit que le retour seul n'est pas un coût.
+**Measurement (blockland, 2026-11-12).** `-O 3`, dev compiler (`9dff274`). `McTracer.trace` returns
+a `McHit` of sixteen fields including a `Vec3` (`{ float, i32, i32, i32, i32, float, float, float,
+i32, i32, i32, i32, float, i32, %T.Vec3, i1 }`): 112 `insertvalue` in its body, 31 `extractvalue` in
+`McPixelWorker.plain`, which immediately stores it into a field. `radianceOf`, which receives this
+`McHit` and two `Vec3` by value, carries 224 `extractvalue` and 225 `insertvalue` for 1 585 lines.
+`faceShare` passes the same `McHit` by value to `pointLight` at eleven call sites. None of these
+calls is inlined. What this costs in machine instructions (return through hidden memory, arguments
+on the stack) has not been measured; the `hit_record` bench of the section dated 2026-11-11 says
+the return alone is not a cost.
 
-**Dépendances.** §6.5.
+**Depends on.** §6.5.
 
 ---
 
-### 317. Du bruit d'IR que personne ne lit : `fadd contract x, 0.0`, `llvm.assume` à `-O3`, `vectorize.enable=false` à `-O1` 🟢
+### 317. IR noise nobody reads: `fadd contract x, 0.0`, `llvm.assume` at `-O3`, `vectorize.enable=false` at `-O1` 🟢
 
-**Coût** 🟢 (taille du module et temps de pipeline ; aucun effet d'exécution relevé).
+**Cost** 🟢 (module size and pipeline time; no run-time effect measured).
 
-**Le fait.**
-1. `fadd contract double %x, 0.0` reste : seul `contract` est posé, pas `nsz`, et `x + 0.0` ne se replie qu'avec `nsz`.
-2. `llvm.assume` : 152 sites à `-O3` contre 10 à `-O2` sur voxel.
-3. À `-O1`, de nombreuses boucles portent `llvm.loop.vectorize.enable=false` alors que la spec de `-O1` n'exécute pas le vectoriseur.
+**The fact.**
 
-**Où.** `hir_codegen/optimization/metadata/` (drapeaux fast-math), `hir_codegen/expr/args.rs`
+1. `fadd contract double %x, 0.0` remains: only `contract` is set, not `nsz`, and `x + 0.0` folds
+   only with `nsz`.
+2. `llvm.assume`: 152 sites at `-O3` against 10 at `-O2` on voxel.
+3. At `-O1`, many loops carry `llvm.loop.vectorize.enable=false` although the `-O1` spec does not
+   run the vectoriser.
+
+**Where.** `hir_codegen/optimization/metadata/` (fast-math flags), `hir_codegen/expr/args.rs`
 (`announce_arg_range`), `loop_unroll` (`NoVectorize`).
 
-**Fait manquant.** (1) Trancher si `nsz` est sain pour la sémantique flottante
-d'Axle (`-0.0 + 0.0` change de signe).
+**Missing fact.** (1) Settle whether `nsz` is sound for Axle's floating-point semantics
+(`-0.0 + 0.0` changes sign).
 
-**Établi pour (2).** Axle n'émet pas ces `assume` : le module brut `-O3` ne porte que des
-`assume` entiers (`idx.nonneg`, `idx.upper_bound`). Ce sont 144 `icmp ne ptr %x, null` + `llvm.assume` que SROA et
-`mem2reg` fabriquent à partir de nos `!nonnull` sur des chargements de pointeurs
-(`convertMetadataToAssumes`), puis que l'inliner et le déroulage dupliquent ; `-O2`
-les consomme, `-O3` en garde. `assume_utility` ne s'applique qu'aux bornes entières
-des arguments, donc ne peut pas les filtrer. Les retirer au prix de `!nonnull`
-perdrait le fait qui sert aux gardes de nullité en aval : rien à faire côté Axle.
+**Established for (2).** Axle does not emit these `assume`s: the raw `-O3` module carries only
+integer `assume`s (`idx.nonneg`, `idx.upper_bound`). These are 144 `icmp ne ptr %x, null` +
+`llvm.assume` that SROA and `mem2reg` manufacture from our `!nonnull` on pointer loads
+(`convertMetadataToAssumes`), which the inliner and unrolling then duplicate; `-O2` consumes them,
+`-O3` keeps them. `assume_utility` applies only to the integer bounds of arguments, so it cannot
+filter them. Removing them at the cost of `!nonnull` would lose the fact that serves the nullity
+guards downstream: nothing to do on the Axle side.
 
-**Établi pour (3).** Une seule métadonnée `vectorize.enable=false` est partagée par
-toutes les boucles concernées ; elle encode le verdict `NoVectorize` de sema. À `-O1`
-elle est inerte, mais `--emit=llvm` / `--emit=bitcode` produit à `-O1` peut être
-repassé dans un `opt` à `-O3`, qui doit la lire : la retirer du texte ne gagne que du
-texte et fait perdre ce verdict. Laissé en place.
+**Established for (3).** A single `vectorize.enable=false` metadata is shared by all the loops
+concerned; it encodes sema's `NoVectorize` verdict. At `-O1` it is inert, but `--emit=llvm` /
+`--emit=bitcode` produced at `-O1` can be fed back into an `opt` at `-O3`, which must read it:
+removing it from the text only gains text and loses that verdict. Left in place.
 
-**Ce qui bloque.** (1) Une décision de langage sur le signe de zéro.
+**What blocks.** (1) A language decision on the sign of zero.
 
-**Garde.** (1) Un échantillon qui fixe `(-0.0) + 0.0`.
+**Guard.** (1) A sample that fixes `(-0.0) + 0.0`.
 
-**Mesure (blockland, 2026-11-12).** Pour (1), la ligne « aucun effet d'exécution relevé » ne tient
-pas sur ce programme : 49 `fadd contract x, 0.0` dans le module à `-O 3` (`9dff274`), dont sept
-dans le corps de la boucle par pixel de `McFrame.fill`, exécutés dès que le premier coin sert. Ils viennent de l'accumulateur
-`var sum : Vec3 = Vec3::zero(); … sum = sum.plus(v.scale(w));` de `LumenSparse.blendNear` :
-le premier coin additionne à zéro, sur la chaîne de dépendance du résultat. Un compilateur C sans
-`-fno-signed-zeros` garde la même addition ; ce n'est donc un écart qu'avec la décision `nsz`.
+**Measurement (blockland, 2026-11-12).** For (1), the line « no run-time effect measured » does not
+hold on this program: 49 `fadd contract x, 0.0` in the module at `-O 3` (`9dff274`), of which seven
+in the body of the per-pixel loop of `McFrame.fill`, executed as soon as the first corner
+contributes. They come from the accumulator `var sum : Vec3 = Vec3::zero(); … sum = sum.plus(v.scale(w));`
+of `LumenSparse.blendNear`: the first corner adds to zero, on the dependency chain of the result.
+A C compiler without `-fno-signed-zeros` keeps the same addition; so this is a gap only with
+respect to the `nsz` decision.
 
-**Dépendances.** §304.
-
----
-
-### 319. `main` libère tout juste avant `__axle_exit(0)` 🟢
-
-**Coût** 🟢 (`dijkstra_heap` : plusieurs dizaines de Mo rendus par `__dtor`, `free` et `huge_free` inutiles juste avant la sortie du processus).
-
-**Le fait.** Le teardown de fin de `main` s'exécute alors que le processus va
-sortir. Les destructeurs à effet de bord (fichier, socket) doivent tourner ; les
-libérations pures (`free`, `munmap`) pas.
-
-**Où.** `drop_insertion` (placement), `hir_passes/memory/`.
-
-**Fait manquant.** Un stamp « libération pure : ne fait que rendre la mémoire » sur
-le nœud de drop, lu par le teardown de fin de `main` pour l'omettre.
-
-**Ce qui bloque.** Distinguer, depuis le `__dtor`, un destructeur sans effet d'un
-destructeur avec effet, et ne pas casser le détecteur de fuites de `--alloc-stats`,
-qui compte sur ces libérations.
-
-**Ce qui est établi.** Les sorties de `main` (chute du corps et `return`) passent
-toutes par `emit_valued_terminator` (`hir_codegen/exit/clean.rs`), qui appelle
-`__axle_exit` : une libération de mémoire pure placée sur ces arêtes est morte. Le
-chantier tient en quatre pièces, aucune petite : (1) un verdict de pureté par classe
-(aucun `drop()` explicite dans la chaîne, champs possédés = tableaux, chaînes,
-classes pures ; pas de `Shared<T>` ni `Weak<T>`), à stamper par une analyse sema ;
-(2) un fait sur les nœuds de libération de `main` (`Free`, `FreeArray`, `StringFree`,
-`DropArray`, `DropOwnedObject` de classe pure) en queue de bloc ou juste avant un
-`Return`, écrit après la dernière passe qui réécrit des nœuds (ids stables) ; (3) la
-lecture côté codegen, qui doit aussi lire l'option `--alloc-stats` pour garder les
-libérations (les échantillons `ALLOC_BALANCED` comptent dessus) ; (4) un champ
-sérialisable, donc un bump de `CURRENT_SCHEMA_VERSION`. Rien de cela n'est posé :
-le chantier traverse sema, `axle_hir`, le codegen et l'option CLI, et ne se
-vérifie que par compilation et exécution du corpus. Un `defer` entre deux
-libérations coupe la queue contiguë : seule la queue après le dernier `defer` est
-éligible.
-
-**Garde.** Un test d'IR : le `main` d'un programme sans destructeur à effet n'a
-plus de `free` avant `__axle_exit`.
-
-**Dépendances.** §95.
+**Depends on.** §304.
 
 ---
 
-### 322. Le TBAA donne la même feuille à un élément de tableau et à un champ de même type : le champ est rechargé après chaque store d'élément 🟡
+### 319. `main` frees just before `__axle_exit(0)` 🟢
 
-**Coût** 🟡 (une charge de `len` par `ArrayList.add`, et le drapeau `nuw nsw` perdu sur le
-`len + 1` ; invisible sur `arraylist_intensive` dont la boucle suit la latence du LCG, mais
-la forme est celle de tout `list.add(…)` et de tout `compteur++` après un store d'élément).
+**Cost** 🟢 (`dijkstra_heap`: several tens of MB released by `__dtor`, `free` and `huge_free`,
+useless just before the process exits).
 
-**Le fait.** À `-O2`/`-O3`, la boucle d'`add` contient `store <élément>` puis
-`load len` (`!tbaa` du champ) puis `add len, 1` sans `nuw nsw`. Le tag d'un élément est
-`{axle_i64, axle_i64, 0}` ; celui du champ est `{ArrayList, axle_i64, 8}` : le type d'accès
-est la même feuille, donc LLVM doit supposer que le store d'élément peut écraser `len`
-(« containment », voulu pour qu'un champ reste aliasable avec un scalaire simple).
-Le même IR brut repassé dans `opt -passes='default<O3>'` avec un type distinct
-`axle_elem_i64` pour les éléments perd la charge et gagne `nuw nsw` ; un second
-`default<O3>` sur le module actuel n'y change rien, ce n'est donc pas §310.
+**The fact.** The teardown at the end of `main` runs while the process is about to exit.
+Destructors with side effects (file, socket) must run; pure releases (`free`, `munmap`) need not.
 
-**Où.** `crates/0-base/axle_hir/src/ty/alias.rs` (`AliasClass`, `alias_class`) ;
+**Where.** `drop_insertion` (placement), `hir_passes/memory/`.
+
+**Missing fact.** A stamp « pure release: it only returns memory » on the drop node, read by the
+teardown at the end of `main` to omit it.
+
+**What blocks.** Distinguishing, from the `__dtor`, a destructor with no effect from a destructor
+with an effect, and not breaking the leak detector of `--alloc-stats`, which relies on these
+releases.
+
+**What is established.** The exits of `main` (fall-through of the body and `return`) all go through
+`emit_valued_terminator` (`hir_codegen/exit/clean.rs`), which calls `__axle_exit`: a pure memory
+release placed on these edges is dead. The workstream has four parts, none small: (1) a purity
+verdict per class (no explicit `drop()` in the chain, owned fields = arrays, strings, pure classes;
+no `Shared<T>` or `Weak<T>`), to be stamped by a sema analysis; (2) a fact on the releasing nodes of
+`main` (`Free`, `FreeArray`, `StringFree`, `DropArray`, `DropOwnedObject` of a pure class) at the tail
+of a block or just before a `Return`, written after the last pass that rewrites nodes (stable ids);
+(3) the read on the codegen side, which must also read the `--alloc-stats` option to keep the
+releases (the `ALLOC_BALANCED` samples count on them); (4) a serialisable field, hence a bump of
+`CURRENT_SCHEMA_VERSION`. None of this is in place: the workstream crosses sema, `axle_hir`, codegen
+and the CLI option, and is verified only by compiling and running the corpus. A `defer` between two
+releases cuts the contiguous tail: only the tail after the last `defer` is eligible.
+
+**Guard.** An IR test: the `main` of a program without a side-effecting destructor no longer has a
+`free` before `__axle_exit`.
+
+**Depends on.** §95.
+
+---
+
+### 322. TBAA gives the same leaf to an array element and to a field of the same type: the field is reloaded after each element store 🟡
+
+**Cost** 🟡 (a load of `len` per `ArrayList.add`, and the `nuw nsw` flag lost on the `len + 1`;
+invisible on `arraylist_intensive`, whose loop follows the latency of the LCG, but the shape is that
+of every `list.add(…)` and every `counter++` after an element store).
+
+**The fact.** At `-O2`/`-O3`, the `add` loop contains `store <element>` then `load len` (`!tbaa` of
+the field) then `add len, 1` without `nuw nsw`. The tag of an element is `{axle_i64, axle_i64, 0}`;
+that of the field is `{ArrayList, axle_i64, 8}`: the access type is the same leaf, so LLVM must
+assume the element store can overwrite `len` (« containment », intended so that a field stays
+aliasable with a simple scalar). The same raw IR re-run through `opt -passes='default<O3>'` with a
+distinct type `axle_elem_i64` for elements loses the load and gains `nuw nsw`; a second
+`default<O3>` on the current module changes nothing there, so this is not §310.
+
+**Where.** `crates/0-base/axle_hir/src/ty/alias.rs` (`AliasClass`, `alias_class`);
 `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/tbaa/{class,tree}.rs`
-(`leaf_label`, `attach_load`, `attach_store`, `attach_lane_access`,
-`attach_byte_buffer_word`) ; `crates/0-base/axle_common/src/abi/llvm_md.rs` (les noms de
-feuilles) ; `hir_codegen/ctx/llvm_helpers.rs` (`load_with`, `store_with`) ;
-`mem/index/read.rs` et `assignment/{assign,inc_dec}.rs` (les sites d'élément) ;
-`vector_builtins/memory.rs` et `builtins/word.rs`, qui doivent garder la même étiquette
-qu'un `buf[i]`.
+(`leaf_label`, `attach_load`, `attach_store`, `attach_lane_access`, `attach_byte_buffer_word`);
+`crates/0-base/axle_common/src/abi/llvm_md.rs` (the leaf names); `hir_codegen/ctx/llvm_helpers.rs`
+(`load_with`, `store_with`); `mem/index/read.rs` and `assignment/{assign,inc_dec}.rs` (the element
+sites); `vector_builtins/memory.rs` and `builtins/word.rs`, which must keep the same label as a
+`buf[i]`.
 
-**Docs.** `.claude/docs/codegen/optimization/metadata.md` (« Struct-path fields » :
-la feuille scalaire partagée y est présentée comme une propriété).
+**Docs.** `.claude/docs/codegen/optimization/metadata.md` (« Struct-path fields »: the shared scalar
+leaf is presented there as a property).
 
-**Repro.** `--emit=llvm-raw -O 3` sur `arraylist_intensive`, puis
-`opt -passes='default<O3>' -S` avant et après avoir remplacé le nœud `!{!"axle_i64", !root}`
-du tag d'élément par un nœud `axle_elem_i64` (le `.ll` modifié se relit sans autre édition).
+**Repro.** `--emit=llvm-raw -O 3` on `arraylist_intensive`, then `opt -passes='default<O3>' -S`
+before and after replacing the node `!{!"axle_i64", !root}` of the element tag by a node
+`axle_elem_i64` (the modified `.ll` re-reads without other editing).
 
-**Fait manquant.** Une feuille d'élément disjointe de la feuille des champs et des
-scalaires nommés, pour les seuls accès `FromType` à un élément de tableau dynamique ; les
-accès par pointeur brut restent sans tag, ce qui est ce qui rend la séparation saine.
+**Missing fact.** A leaf for elements, disjoint from the leaf of fields and named scalars, for the
+`FromType` accesses to a dynamic-array element alone; raw-pointer accesses stay untagged, which is
+what makes the separation sound.
 
-**Ce qui bloque.** Une preuve de solidité : aucun chemin du langage ne doit atteindre un
-champ par un élément typé (un `struct` en ligne dans un tableau garde le tag de champ ; un
-élément d'un `T[N]` en ligne reste `Unknown`). Les gardes existantes
-(`lane_access_alias_tag_ir`, `word_access_tbaa_ir`, `tbaa_tagless_class_ir`,
-`raw_pointer_access_ir`) doivent rester vertes.
+**What blocks.** A soundness proof: no path of the language must reach a field through a typed
+element (an inline `struct` in an array keeps the field tag; an element of an inline `T[N]` stays
+`Unknown`). The existing guards (`lane_access_alias_tag_ir`, `word_access_tbaa_ir`,
+`tbaa_tagless_class_ir`, `raw_pointer_access_ir`) must stay green.
 
-**Garde.** Un test d'IR qui compte les `load` de `len` dans la boucle d'`add` de
-`arraylist_intensive` à `-O3` (zéro après le store), avec en contre-épreuve un tableau
-atteint par `ptr<T>` qui conserve la recharge.
+**Guard.** An IR test that counts the `load`s of `len` in the `add` loop of `arraylist_intensive` at
+`-O3` (zero after the store), with, as counter-check, an array reached through `ptr<T>` that keeps
+the reload.
 
-**Mesure (blockland, 2026-11-12).** `-O 3`, compilateur de dev (`9dff274`). Deux sites sur le
-chemin du rayon et du pixel. Dans `McTracer.resolve`, `self.view.colTop[slot]` est lu, comparé,
-puis relu juste après le store d'un champ `i32` de `self` :
+**Measurement (blockland, 2026-11-12).** `-O 3`, dev compiler (`9dff274`). Two sites on the ray and
+pixel path. In `McTracer.resolve`, `self.view.colTop[slot]` is read, compared, then reread just after
+the store of an `i32` field of `self`:
 
 ```llvm
   %idx.load59 = load i32, ptr %idx58, align 4, !tbaa !29, !noundef !8
@@ -954,1861 +905,1476 @@ puis relu juste après le store d'un champ `i32` de `self` :
   %idx.load74 = load i32, ptr %idx58, align 4, !tbaa !29, !noundef !8
 ```
 
-Dans la boucle par pixel de `McFrame.fill`, qui écrit `self.sid[i]` (un `i32[]`), la borne
-`self.w` est rechargée au pied de chaque tour, et `self.sparse.stride`, `gw`, `gh` et `w` en tête :
-le diviseur des divisions entières du pixel (quatre `srem` et deux `sdiv` dans l'IR) n'est donc
-jamais invariant, et celles qui ne dépendent que de la ligne ne sortent pas de la boucle interne. Les appels non inlinés de la même
-boucle suffiraient à forcer ces recharges ; la part propre au TBAA n'a pas été isolée.
+In the per-pixel loop of `McFrame.fill`, which writes `self.sid[i]` (an `i32[]`), the bound `self.w`
+is reloaded at the foot of each round, and `self.sparse.stride`, `gw`, `gh` and `w` at the head: the
+divisor of the pixel's integer divisions (four `srem` and two `sdiv` in the IR) is therefore never
+invariant, and those that depend only on the row do not leave the inner loop. The non-inlined calls
+of the same loop would suffice to force these reloads; the part specific to TBAA has not been isolated.
 
-**Dépendances.** §6.2 (le TBAA y est déjà listé comme décision codegen résiduelle).
+**Depends on.** §6.2 (the TBAA is already listed there as a residual codegen decision).
 
 ---
 
-### 323. Le niveau par défaut, `-O1`, laisse 1,1× à 2,7× sur la table pour le code numérique 🟡
+### 323. The default level, `-O1`, leaves 1.1× to 2.7× on the table for numeric code 🟡
 
-**Coût** 🟡 (décision de politique, pas un défaut de pass).
+**Cost** 🟡 (a policy decision, not a pass defect).
 
-**Le fait.** Côté LLVM, le niveau par défaut n'exécute ni LICM, ni vectoriseur, ni
-déroulage de boucle : `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` (les
-transformations HIR de sema tournent, elles, dès `-O1`). Sur le corpus, l'écart
-`-O1` / `-O3` à l'exécution (médiane de cinq passes, `axle bench` sans `-O`) :
-`euler1` 2,68×, `nucleotides` 1,76×, `licm_hoist` 1,72×, `euler14` 1,62×, `euler23` 1,28×,
-`euler21` 1,25×, `euler31` 1,20×, `euler3`/`7`/`12`/`27` 1,13–1,14×, `shared_rc_micro` 1,12×.
-Les benchs à tables de hachage et à chaînes sont à moins de 10 % (le travail est dans la
-stdlib compilée et dans le HIR). Le surcoût de compilation de `-O3` sur `-O0` est de 6 à
-15 ms sur un programme court et de 30 à 70 ms sur un programme de hachage.
-Dans l'autre sens, `-O1` bat `-O3` sur `euler9` (6 %).
+**The fact.** On the LLVM side, the default level runs neither LICM, nor the vectorizer, nor loop unrolling: `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` (sema's HIR transforms do run from `-O1`). On the corpus, the gap between `-O1` and `-O3` at run time (median of five runs, `axle bench` without `-O`):
+`euler1` 2.68×, `nucleotides` 1.76×, `licm_hoist` 1.72×, `euler14` 1.62×, `euler23` 1.28×,
+`euler21` 1.25×, `euler31` 1.20×, `euler3`/`7`/`12`/`27` 1.13–1.14×, `shared_rc_micro` 1.12×.
+The benchmarks with hash tables and strings are under 10 % (the work is in the compiled stdlib and in the HIR). The compile-time overhead of `-O3` over `-O0` is 6 to 15 ms on a short program and 30 to 70 ms on a hash program.
+In the other direction, `-O1` beats `-O3` on `euler9` (6 %).
 
-**Où.** `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/config.rs`),
-`.claude/docs/codegen/optimization/overview.md` (table des niveaux).
+**Where.** `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/config.rs`),
+`.claude/docs/codegen/optimization/overview.md` (table of levels).
 
 **Docs.** `docs/src/toolchain/cli.md` (§ `-O`).
 
-**Fait manquant.** Une politique : `-O1` est le niveau de référence des gardes d'IR
-(le guide d'optimisation et le CHANGELOG 0.8.6 le disent), mais rien ne dit ce que ce
-choix coûte au code numérique d'un utilisateur. Trois pistes : défaut `-O2` (même spec que `-O3` sans la queue vectoriseur) ;
-ajouter `licm` et `loop-rotate` à la spec `-O1` ; ou garder `-O1` et le dire en tête de
+**Missing fact.** A policy: `-O1` is the reference level for the IR guards (the optimization guide and the CHANGELOG 0.8.6 say so), but nothing says what this choice costs the numeric code of a user. Three options: default to `-O2` (same spec as `-O3` without the vectorizer tail);
+add `licm` and `loop-rotate` to the `-O1` spec; or keep `-O1` and state it at the top of
 `docs/src/toolchain/cli.md`.
 
-**Ce qui bloque.** Une décision, et la mesure du temps de compilation sur les gros
-projets (smalt) avant de déplacer le défaut.
+**What blocks.** A decision, and the measurement of the compile time on large projects (smalt) before moving the default.
 
-**Garde.** `axle bench` sur `euler1`, `nucleotides`, `licm_hoist` : le rapport
-`-O1` / `-O3` publié ne dépasse pas le seuil choisi.
+**Guard.** `axle bench` on `euler1`, `nucleotides`, `licm_hoist`: the published `-O1` / `-O3` report does not exceed the chosen threshold.
 
-**Dépendances.** §304, §310.
+**Depends on.** §304, §310.
 
 ---
 
-### 324. `f64x8.fma` (et toute forme sans noyau runtime) devient huit appels `fma` de la libm à la cible de base 🟡
+### 324. `f64x8.fma` (and any form without a runtime kernel) becomes eight libm `fma` calls at the base target 🟡
 
-**Coût** 🟡 (`simd_sort` : ≈ 10 % ; une falaise sur un CPU sans FMA, où `fma` de la libm
-est logiciel).
+**Cost** 🟡 (`simd_sort`: ≈ 10 %; a cliff on a CPU without FMA, where libm's `fma` is software).
 
-**Le fait.** `RuntimeKernel::of` ne couvre que `f32x4`, `f32x8`, `f64x2`, `f64x4`. Toute
-autre forme, `f64x8` comprise, émet `llvm.fma.v8f64`. La cible par défaut est `x86-64-v2`,
-sans FMA3 : `llc -O3` sur le module de `simd_sort` produit **huit `callq fma` par
-chunk**, soit un million d'appels de libm pour 131 072 chunks. Avec
-`--target-features +fma`, zéro appel et des `vfmadd` ; le temps passe de 9,8 à 8,9 ms ici
-(l'écart est faible parce que ce CPU a le FMA). Le commentaire du bench dit « lowers inline as
-`llvm.fma.v8f64`, single-rounded », ce qui est vrai de l'IR et faux de l'exécutable.
+**The fact.** `RuntimeKernel::of` only covers `f32x4`, `f32x8`, `f64x2`, `f64x4`. Any other shape, `f64x8` included, emits `llvm.fma.v8f64`. The default target is `x86-64-v2`, without FMA3: `llc -O3` on the module of `simd_sort` produces **eight `callq fma` per
+chunk**, that is one million libm calls for 131,072 chunks. With `--target-features +fma`, zero calls and `vfmadd` instructions; the time goes from 9.8 to 8.9 ms here (the gap is small because this CPU has FMA). The bench comment says « lowers inline as
+`llvm.fma.v8f64`, single-rounded », which is true of the IR and false of the executable.
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/runtime_kernel.rs`
-(`RuntimeKernel::of`, `RuntimeKernel::for_fma`) et `…/fma.rs` (`lower_fma`, `emit_llvm_fma`) ;
+**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/runtime_kernel.rs`
+(`RuntimeKernel::of`, `RuntimeKernel::for_fma`) and `…/fma.rs` (`lower_fma`, `emit_llvm_fma`);
 `crates/4-runtime/axle_runtime/src/simd_dispatch/fma.rs` (`define_fma_shape!`).
 
-**Docs.** `.claude/docs/simd/cpu-dispatch.md` (§ « FMA dispatch »),
-`docs/src/vectorisation/simd-cpu-dispatch.md` (« Which shapes are dispatched »).
+**Docs.** `.claude/docs/simd/cpu-dispatch.md` (§ "FMA dispatch"),
+`docs/src/vectorisation/simd-cpu-dispatch.md` ("Which shapes are dispatched").
 
-**Repro.** `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm`, puis
-`llc -O3` sur le `.ll` : `grep -c "callq.*fma"`.
+**Repro.** `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm`, then `llc -O3` on the `.ll`: `grep -c "callq.*fma"`.
 
-**Fait manquant.** Du code compilé pour la cible, sur la cible par défaut : seule la multiversion
-de fonctions (§330) donne un `vfmadd` en ligne sans exiger une cible qui a FMA.
+**Missing fact.** Code compiled for the target, on the default target: only function multiversioning (§330) gives an inline `vfmadd` without requiring a target that has FMA.
 
-**Ce qui bloque.** §330. L'option « formes larges en deux appels du noyau `f64x4` » a été mesurée et
-écartée (ci-dessous).
+**What blocks.** §330. The option "wide shapes as two calls to the `f64x4` kernel" was measured and rejected (below).
 
-**Garde.** `simd_sort` avec `llc` sans `callq fma` sur la cible par défaut, une fois §330 livré.
+**Guard.** `simd_sort` with `llc` shows no `callq fma` on the default target, once §330 is delivered.
 
-**Dépendances.** §330.
+**Depends on.** §330.
 
-**Mesure (écarte l'option des deux noyaux).** 50 millions de `f64x8.fma`, `-O3`, cible par défaut : 370 ms
-(huit appels `fma` de la libm par pas, ≈ 0,9 ns chacun, car la libm de l'hôte utilise l'instruction
-matérielle). Le même travail écrit en deux `f64x4.fma` par pas, c'est-à-dire deux appels du noyau dispatché,
-prend 531 ms : un appel de trampoline coûte ≈ 5,3 ns (trois spills, un appel indirect, un rechargement).
-Avec `--target-cpu x86-64-v3` la même boucle tient en 40 ms. La forme large via deux noyaux est donc plus
-lente que l'état actuel et n'est pas appliquée. Le noyau de base est fusionné (§331 corrigé), ce qui garde
-tout résultat identique d'un CPU à l'autre ; le gain n'est atteignable que par du code compilé pour la
-cible, c'est-à-dire par la multiversion du §330.
+**Measurement (rules out the two-kernel option).** 50 million `f64x8.fma`, `-O3`, default target: 370 ms (eight libm `fma` calls per step, ≈ 0.9 ns each, because the host's libm uses the hardware instruction). The same work written as two `f64x4.fma` per step, that is two calls to the dispatched kernel, takes 531 ms: a trampoline call costs ≈ 5.3 ns (three spills, an indirect call, a reload). With `--target-cpu x86-64-v3` the same loop runs in 40 ms. The wide shape via two kernels is therefore slower than the current state and is not applied. The base kernel is merged (§331 corrected), which keeps any result identical from one CPU to another; the gain is only reachable through code compiled for the target, that is through the multiversioning of §330.
 
 ---
 
-### 325. `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée, contrairement à ce que dit sa source 🟢
+### 325. `StringBuilder._reserve` does not fall back to `realloc` in the shipped stdlib, contrary to what its source says 🟢
 
-**Coût** 🟢 (les doublements coûtent ≈ 2 ms sur 8 à `append`, mesuré en réservant tout le
-tampon d'avance ; ce qu'un `realloc` en récupérerait dépend de l'allocateur et du tier, à
-mesurer sur Linux).
+**Cost** 🟢 (the doublings cost ≈ 2 ms over 8 `append` calls, measured by reserving the whole buffer in advance; what a `realloc` would recover depends on the allocator and the tier, to be measured on Linux).
 
-**Le fait.** Le commentaire de `_reserve` affirme que `realloc_idiom` replie
-`alloc; copy; free; publish` en un seul `realloc` et nomme sa garde
-(`realloc_growth_published.axle`). Dans le module émis de `append`, `churn`, `int_format`
-et `strmap_intensive`, il n'y a aucun `__axle_runtime_buffer_realloc` :
-`StringBuilder__reserve$tail` contient un `malloc`, une boucle de copie vectorisée et un
-`huge_free`. La même fonction recopiée dans un programme
-utilisateur se replie (`buffer_realloc` présent). La garde n'exerce qu'un échantillon
-utilisateur, jamais la stdlib livrée.
+**The fact.** The comment of `_reserve` asserts that `realloc_idiom` folds `alloc; copy; free; publish` into a single `realloc` and names its guard (`realloc_growth_published.axle`). In the emitted module of `append`, `churn`, `int_format` and `strmap_intensive`, there is no `__axle_runtime_buffer_realloc`: `StringBuilder__reserve$tail` contains a `malloc`, a vectorized copy loop and a `huge_free`. The same function copied into a user program does fold (`buffer_realloc` present). The guard only exercises a user sample, never the shipped stdlib.
 
-**Où.** `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`_reserve`) ;
-`crates/5-stdlib/axle_stdlib/build.rs` (compilation du module) ;
-`crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom/` ;
+**Where.** `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`_reserve`);
+`crates/5-stdlib/axle_stdlib/build.rs` (compilation of the module);
+`crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom/`;
 `crates/6-tools/axle_cli/tests/integration/realloc_idiom_ir.rs`.
 
 **Docs.** `.claude/docs/sema/analyses/lowering-stamps/allocation.md` (§ `realloc_idiom`).
 
-**Repro.** `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm` :
-`grep -c buffer_realloc` rend 0.
+**Repro.** `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm`: `grep -c buffer_realloc` returns 0.
 
-**Fait manquant.** Savoir pourquoi la passe ne se déclenche pas à la construction de la
-stdlib, qui ne passe pas les mêmes options (`is_stdlib_build`, `AnalyzeOptions::for_stdlib`).
-Hypothèse à vérifier : le repli est refusé dans la stdlib pour la seule raison que la
-réécriture destructive ne doit pas atteindre une compilation qui attend la forme entière ;
-si c'est un choix, le commentaire doit le dire.
+**Missing fact.** Knowing why the pass does not fire when the stdlib is built, which does not pass the same options (`is_stdlib_build`, `AnalyzeOptions::for_stdlib`). Hypothesis to verify: the fallback is refused in the stdlib for the sole reason that the destructive rewrite must not reach a compilation that expects the whole form; if it is a choice, the comment must say so.
 
-**Ce qui bloque.** La réponse à la question ci-dessus.
+**What blocks.** The answer to the question above.
 
-**Garde.** Un test d'IR sur `append.axle` : soit `buffer_realloc` présent, soit le
-commentaire de `_reserve` corrigé et un test qui épingle l'absence.
+**Guard.** An IR test on `append.axle`: either `buffer_realloc` present, or the comment of `_reserve` corrected and a test that pins the absence.
 
-**État de la copie.** La copie livrée est un `for` compté sur un tampon frais, que
-`array_idioms` abaisse en un seul `memcpy` (épinglé par `string_builder_grow_ir`) au lieu
-d'une boucle d'éléments gardée par un contrôle de chevauchement à l'exécution. Ce qui reste
-ouvert est l'écart avec un `realloc` sous Linux, où glibc étend un gros bloc par `mremap`
-sans copier ni retoucher de pages ; à mesurer sur la VM de bench.
+**Status of the copy.** The shipped copy is a counted `for` over a fresh buffer, which `array_idioms` lowers to a single `memcpy` (pinned by `string_builder_grow_ir`) instead of an element loop guarded by a runtime overlap check. What remains open is the gap with a `realloc` on Linux, where glibc extends a large block by `mremap` without copying or touching pages; to be measured on the bench VM.
 
-**Instruction (relecture du code).** La question « pourquoi la passe ne se déclenche pas à
-la construction de la stdlib » est tranchée. `branch_outline` (transformation d'après
-vérification) passe avant la table d'analyses qui porte `realloc_idiom` ; il extrait la
-croissance de `_reserve` dans `StringBuilder._reserve$tail`, une fonction **libre** ;
-or `realloc_idiom` n'admet, à la construction de la stdlib, que les méthodes d'une classe
-concrète (`body_stays_in_this_compilation`). La copie explicite est donc livrée. Le
-commentaire de `_reserve` est corrigé et l'absence du repli est épinglée
-par `string_builder_grow_ir`.
+**Instruction (code re-read).** The question "why the pass does not fire when the stdlib is built" is settled. `branch_outline` (a transform run after verification) runs before the analysis table that carries `realloc_idiom`; it extracts the growth of `_reserve` into `StringBuilder._reserve$tail`, a **free** function; and `realloc_idiom` only admits, at stdlib construction, the methods of a concrete class (`body_stays_in_this_compilation`). The explicit copy is therefore shipped. The comment of `_reserve` is corrected and the absence of the fallback is pinned by `string_builder_grow_ir`.
 
 ---
 
-### 328. Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` 🟢
+### 328. A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` 🟢
 
-**Coût** 🟢 (`exception_chain` : 44 ms contre 33 ms pour Rust, 625 000 lancers sur dix
-millions d'appels ; la part du `calloc` n'est pas isolée).
+**Cost** 🟢 (`exception_chain`: 44 ms against 33 ms for Rust, 625,000 throws over ten million calls; the share of `calloc` is not isolated).
 
-**Le fait.** Chaque exception a une base (`RuntimeException`), donc `ctor_inits_all` reste
-`false` : l'analyse documente « class hierarchies (`base` set) stay `false` … a base class
-would require the base ctor to be total too, which this pass does not track ».
-`zero_init` en tire `requires_zero_init = true` (`ConstructorLeavesAFieldUnwritten`), et
-l'allocation devient `malloc` + `memset 0`, que LLVM fusionne en `calloc(1, 16)`, alors que
-`Odd(m)` ne fait que `super(m)` et que le constructeur de base écrit tous les champs. Le
-même coût s'applique à toute classe dérivée allouée sur le tas, pas seulement aux
-exceptions. Et l'objet d'exception est alloué sur le tas même quand le `catch` est dans
-l'appelant direct, sans que rien d'autre ne le voie.
+**The fact.** Every exception has a base (`RuntimeException`), so `ctor_inits_all` stays `false`: the analysis documents "class hierarchies (`base` set) stay `false` … a base class would require the base ctor to be total too, which this pass does not track". `zero_init` derives `requires_zero_init = true` from it (`ConstructorLeavesAFieldUnwritten`), and the allocation becomes `malloc` + `memset 0`, which LLVM merges into `calloc(1, 16)`, whereas `Odd(m)` only does `super(m)` and the base constructor writes every field. The same cost applies to any derived class allocated on the heap, not only to exceptions. And the exception object is allocated on the heap even when the `catch` is in the direct caller, without anything else seeing it.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/memory/ctor_init.rs` (l. 68, le refus
-`has_base`) ; `…/memory/zero_init.rs` ; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/policy.rs`
-(`needs_zero_init`) ; `…/alloc/heap.rs` (`construct_into`) ; libération :
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/memory/ctor_init.rs` (l. 68, the `has_base` refusal); `…/memory/zero_init.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/policy.rs`
+(`needs_zero_init`); `…/alloc/heap.rs` (`construct_into`); release:
 `crates/4-runtime/axle_runtime/src/exception/free.rs`.
 
 **Docs.** `.claude/docs/sema/analyses/lowering-stamps/allocation.md` (§ `zero_init`),
 `.claude/docs/codegen/lowering/exceptions.md` (« Catch-binding ownership »).
 
 **Repro.** `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3
---emit=llvm` : `calloc(i64 1, i64 16)` dans `leaf`, suivi des stores des deux champs.
+--emit=llvm`: `calloc(i64 1, i64 16)` in `leaf`, followed by the stores of the two fields.
 
-**Fait manquant.** (1) Une classe avec base est totale quand ses propres champs sont tous
-écrits et que son appel `super(…)` atteint un constructeur de base lui-même total (la chaîne
-se démontre de la base vers la classe) ; (2) un verdict « l'objet n'échappe pas au `catch`
-de l'appelant direct », donc une allocation de pile.
+**Missing fact.** (1) A class with a base is total when its own fields are all written and its `super(…)` call reaches a base constructor that is itself total (the chain is proven from the base down to the class); (2) a verdict "the object does not escape the `catch` of the direct caller", hence a stack allocation.
 
-**Ce qui bloque.** (1) Un `true` faux est le pire cas de ce fichier : un champ possédé non
-écrit se retrouve détruit comme un pointeur vif (double-free). La preuve doit couvrir
-`may_throw` de toute la chaîne et l'ordre d'écriture avant le premier `throw`. (2) L'objet
-traverse `__axle_throw` et la table de classes ; il faut un verdict sema que le runtime n'a
-pas.
+**What blocks.** (1) A false `true` is the worst case in this file: an owned field left unwritten gets destroyed like a live pointer (double-free). The proof must cover `may_throw` of the whole chain and the order of writes before the first `throw`. (2) The object goes through `__axle_throw` and the class table; a sema verdict that the runtime does not have is needed.
 
-**Garde.** `exception_chain` à `-O3` : plus de `calloc` dans `leaf` ; un `compile_pass`
-dont une classe dérivée oublie un champ possédé dans la base garde son `memset`
-(contre-épreuve de non-vacuité).
+**Guard.** `exception_chain` at `-O3`: no more `calloc` in `leaf`; a `compile_pass` whose derived class forgets an owned field in the base keeps its `memset` (non-vacuity counter-check).
 
-**Dépendances.** Aucune entrée ouverte.
+**Depends on.** No open entry.
 
 ---
 
-## Allocation et propriété
+## Allocation and ownership
 
-### 119. Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé 🟡
+### 119. A `Shared<T>` that crosses no thread still pays the shared path 🟡
 
-**Coût** 🟡 (allocation par itération dans une boucle locale).
+**Cost** 🟡 (an allocation per iteration in a local loop).
 
-**Le fait.** `share new Cell(i)` dont le `Shared<Cell>` ne quitte pas l'itération
-et ne franchit aucun fil est abaissé sur l'allocateur partagé
-(`axle_shared_alloc`, compteur à deux mots, paire inc/dec, libération à zéro).
-`hir_analyses::memory::thread_locality` prouve déjà par classe qu'aucune instance
-ne franchit un fil et en tire des compteurs non atomiques
-(`RefcountAtomicity::Plain`) ; ce fait n'atteint pas le choix de l'allocateur.
+**The fact.** `share new Cell(i)` whose `Shared<Cell>` does not leave the iteration and crosses no thread is lowered onto the shared allocator (`axle_shared_alloc`, two-word counter, inc/dec pair, release at zero). `hir_analyses::memory::thread_locality` already proves per class that no instance crosses a thread and derives non-atomic counters from it (`RefcountAtomicity::Plain`); this fact does not reach the choice of allocator.
 
-**Ce que LLVM en fait, et pourquoi ça ne suffit pas.** À `-O3` le cache de classes
-de taille est replié dans la boucle, mais l'allocation reste : l'allocateur partagé
-est un `declare` opaque, choisi pour être appelable depuis plusieurs fils. Le coût
-restant est l'élision d'allocation (le chemin possédé d'un `new T()` n'en paie
-aucune) plus deux stores atomiques par instance.
+**What LLVM does with it, and why it is not enough.** At `-O3` the sized class cache is folded into the loop, but the allocation remains: the shared allocator is an opaque `declare`, chosen so that it can be called from several threads. The remaining cost is the allocation elision (the owned path of a `new T()` pays none of it) plus two atomic stores per instance.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/stamp.rs`
-(`atomicity_for`) ; `crates/0-base/axle_hir/src/expr/signedness.rs`
-(`RefcountAtomicity`) ; le lowerer de `share new` côté codegen.
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/stamp.rs`
+(`atomicity_for`); `crates/0-base/axle_hir/src/expr/signedness.rs`
+(`RefcountAtomicity`); the lowerer of `share new` on the codegen side.
 
 **Docs.** `.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md`
 (section `thread_locality`), `.claude/docs/memory/tiers/shared-refcount.md`.
 
 **Repro.** `tests/samples/compile_pass/optimize/shared_rc_thread_local_no_spawn.axle`
-(lu par `crates/6-tools/axle_cli/tests/integration/thread_local_shared_rc.rs`) : la
-boucle de l'IR final porte encore l'allocation et la libération.
+(read by `crates/6-tools/axle_cli/tests/integration/thread_local_shared_rc.rs`): the loop of the final IR still carries the allocation and the release.
 
-**Fait manquant.** Un fait d'échappement inter-fils : ce `Shared<T>` atteint-il un
-`spawn`, un `await`, un champ lu par un autre fil, ou sort-il de la fonction ?
-`escape_promote` répond à une question voisine et est le bon endroit pour le
-verdict.
+**Missing fact.** A cross-thread escape fact: does this `Shared<T>` reach a `spawn`, an `await`, a field read by another thread, or does it leave the function? `escape_promote` answers a neighbouring question and is the right place for the verdict.
 
-**Ce qui bloque.** Rien d'externe. La correction n'est pas de changer d'allocateur
-mais de **changer le tier** d'un `Shared<T>` local : un fait stampé que le
-lowerer lit (CONV-001).
+**What blocks.** Nothing external. The fix is not to change the allocator but to **change the tier** of a local `Shared<T>`: a stamped fact that the lowerer reads (CONV-001).
 
-**Garde.** Le `compile_pass` ci-dessus, doublé d'un test d'IR : aucun
-`axle_shared_alloc` dans un module où aucun `Shared<T>` ne franchit un fil.
-`--alloc-stats` ne voit pas ce chemin (il instrumente le module utilisateur) : seule
-la moitié IR rougit.
+**Guard.** The `compile_pass` above, doubled by an IR test: no `axle_shared_alloc` in a module where no `Shared<T>` crosses a thread. `--alloc-stats` does not see this path (it instruments the user module): only the IR half turns red.
 
-**Dépendances.** §271, §6.11, §217.
+**Depends on.** §271, §6.11, §217.
 
 ---
 
-### 185. Une tâche qui n'alloue rien dans l'arène mint quand même son `ArenaSlot` 🟡
+### 185. A task that allocates nothing in the arena still mints its `ArenaSlot` 🟡
 
-**Coût** 🟡 (une allocation par tâche, dans un programme sans arène).
+**Cost** 🟡 (one allocation per task, in a program without an arena).
 
-**Le fait.** `slot_of` alloue un `Box<ArenaSlot>` à la première entrée de chaque
-tâche, que le programme utilise l'arène ou non. Les deux sites
-(`carrier/step.rs`, `task/side.rs`) passent son résultat à `switch_arena`. Il
-faudrait une variante « minter au premier usage » : `current_or_mint` mint déjà
-sans condition au premier switch, par un thread-local du porteur et non par la
-tâche.
+**The fact.** `slot_of` allocates a `Box<ArenaSlot>` at the first entry of each task, whether or not the program uses the arena. Both sites (`carrier/step.rs`, `task/side.rs`) pass its result to `switch_arena`. What is needed is a "mint on first use" variant: `current_or_mint` already mints unconditionally at the first switch, through a thread-local of the carrier and not of the task.
 
-**Où.** `crates/4-runtime/axle_runtime/src/mem/arena/slot.rs` (`slot_of`,
-`current_or_mint`) ; `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`
-(réexports) ; `concurrency/carrier/step.rs`, `concurrency/task/side.rs`.
+**Where.** `crates/4-runtime/axle_runtime/src/mem/arena/slot.rs` (`slot_of`,
+`current_or_mint`); `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`
+(re-exports); `concurrency/carrier/step.rs`, `concurrency/task/side.rs`.
 
-**Docs.** `.claude/docs/memory/tiers/arena.md` (section « Where each slot lives »).
+**Docs.** `.claude/docs/memory/tiers/arena.md` (section "Where each slot lives").
 
-**Repro.** N `spawn` dans un programme dont aucune `HirFunction::uses_arena` n'est vraie ;
-compter les allocations.
+**Repro.** N `spawn` in a program in which no `HirFunction::uses_arena` is true; count the allocations.
 
-**Ce qui bloque.** `CURRENT` doit suivre le contexte d'une tâche dont le slot est
-nul ; sinon `current_or_mint` rend le slot de la trame du porteur à une boucle
-imbriquée dans la tâche (corruption). Il faut une variante keyée sur l'adresse du
-champ de la tâche, à travers ces trois fichiers.
+**What blocks.** `CURRENT` must follow the context of a task whose slot is null; otherwise `current_or_mint` returns the carrier's frame slot to a loop nested in the task (corruption). A variant keyed on the address of the task's field is needed, across these three files.
 
-**Garde.** Les tests de bascule de `carrier/tests.rs` et un test de comptage sur
-`slot_of`.
+**Guard.** The switch tests of `carrier/tests.rs` and a counting test on `slot_of`.
 
 ---
 
-### 6.1 Tier arène — élargir la promotion du graphe possédé 🔴
+### 6.1 Arena tier: widen the promotion of the owned graph 🔴
 
-**Coût** 🔴 (allocation de conteneurs possédés dans une boucle).
+**Cost** 🔴 (allocation of owned containers in a loop).
 
-**Le fait.** Le cas dominant (conteneur inliné qui possède des enfants feuilles) est
-promu par inlining de constructeur, sur la pile (`owned_stack`) comme dans l'arène
-(`owned_arena`), sur le gate partagé `escape/owned_graph.rs`. Restent trois cas,
-chacun à mesurer isolément avant de garder :
-- **Transitivité.** Un enfant conteneur possédant est exclu par le gate
-  `ctor_inline` (il refuse un enfant à destructeur, promu en arène il fuirait ses
-  enfants). Inliner récursivement.
-- **Branches conditionnelles.** Chaque branche `if` / `match` échappe la frame
-  (`escape/arena`).
-- **Éléments de conteneurs** dont le type est une classe sans destructeur.
+**The fact.** The dominant case (an inlined container that owns leaf children) is promoted by constructor inlining, on the stack (`owned_stack`) as in the arena (`owned_arena`), on the shared gate `escape/owned_graph.rs`. Three cases remain, each to be measured in isolation before keeping it:
+- **Transitivity.** An owning container child is excluded by the `ctor_inline` gate (it refuses a child with a destructor, since promoted into the arena it would leak its children). Inline recursively.
+- **Conditional branches.** Each `if` / `match` branch escapes the frame (`escape/arena`).
+- **Container elements** whose type is a class without a destructor.
 
-**Hors périmètre, et pourquoi.** Une valeur qui échappe la frame ne peut jamais
-être arène (le rewind la libère) : `toString()`, concat, tout retour. Les
-collections natives sont des handles `i64` opaques à l'échappement (§3.1). Là où
-la pile suffit, la pile gagne.
+**Out of scope, and why.** A value that escapes the frame can never be arena (the rewind would free it): `toString()`, concat, any return. The native collections are opaque `i64` handles on escape (§3.1). Where the stack is enough, the stack wins.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/` (le gate du
-conteneur possédé, `ctor_inline`, est décrit dans
+**Where.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/` (the gate of the owned container, `ctor_inline`, is described in
 `.claude/docs/sema/transforms/escape-promote.md`).
 
-**Docs.** `.claude/docs/memory/tiers/arena.md` (section « The owned object graph »),
+**Docs.** `.claude/docs/memory/tiers/arena.md` (section "The owned object graph"),
 `.claude/docs/memory/tiers/overview.md`.
 
-**Fait manquant.** Pour la transitivité : le fait « l'enfant est lui-même possédé
-et sans destructeur ». Pour les branches : un échappement par chemin.
+**Missing fact.** For transitivity: the fact "the child is itself owned and has no destructor". For branches: an escape per path.
 
-**Ce qui bloque.** La preuve de fermeture d'un graphe (trop chère sans analyse
-dédiée) ; l'échappement par branche n'a pas de consommateur aujourd'hui.
+**What blocks.** The proof that a graph is closed (too costly without a dedicated analysis); the per-branch escape has no consumer today.
 
-**Garde.** Un test d'IR par cas (conteneur imbriqué possédé libéré par le rewind).
+**Guard.** An IR test per case (nested owned container released by the rewind).
 
-**Dépendances.** §6.1b.
+**Depends on.** §6.1b.
 
 ---
 
-### 6.1b Tier arène — dette résiduelle 🟢
+### 6.1b Arena tier: residual debt 🟢
 
-**Coût** 🟢 (code mort et piège armé, pas de chemin chaud).
+**Cost** 🟢 (dead code and an armed trap, no hot path).
 
-- **`axle_arena_reset` (free-all) est du code ABI mort.** La constante
-  `ARENA_RESET_TO_MARK` et la ré-export `axle_arena_reset` existent
+- **`axle_arena_reset` (free-all) is dead ABI code.** The constant
+  `ARENA_RESET_TO_MARK` and the re-export `axle_arena_reset` exist
   (`crates/0-base/axle_common/src/abi/symbol.rs`,
-  `crates/4-runtime/axle_runtime/src/ffi/ffi.rs`) ; seuls les tests et un fuzz
-  target l'appellent (`ARENA_RESET` documente que le codegen n'en émet aucun appel). Le retirer réordonne
-  `InternalRole`, qui est le format bincode de `stdlib_meta.bin` : bump de
-  `CURRENT_SCHEMA_VERSION` et régénération du blob. Hors du commit de sûreté.
-- **Deux curseurs sur les mêmes octets.** `ArenaChunk::legacy_cursor` sert
-  `axle_arena_allocate` ; le bump inline avance `@axle_arena_cursor` ;
-  `axle_arena_alloc_slow` remet `legacy_cursor` à zéro en donnant un chunk au chemin
-  inline. Mélanger les deux sur un même chunk aliase deux allocations.
-  Inatteignable aujourd'hui (aucun site codegen n'appelle `axle_arena_allocate`) ;
-  à traiter avec §3.2, qui veut exposer `axle_arena_allocate` au `.axle`.
+  `crates/4-runtime/axle_runtime/src/ffi/ffi.rs`); only the tests and a fuzz
+  target call it (`ARENA_RESET` documents that codegen emits no call to it). Removing it reorders
+  `InternalRole`, which is the bincode format of `stdlib_meta.bin`: bump of
+  `CURRENT_SCHEMA_VERSION` and regeneration of the blob. Outside the safety commit.
+- **Two cursors on the same bytes.** `ArenaChunk::legacy_cursor` serves
+  `axle_arena_allocate`; the inline bump advances `@axle_arena_cursor`;
+  `axle_arena_alloc_slow` resets `legacy_cursor` to zero when it hands a chunk to the inline path. Mixing the two on one chunk aliases two allocations.
+  Unreachable today (no codegen site calls `axle_arena_allocate`);
+  to be handled with §3.2, which wants to expose `axle_arena_allocate` to `.axle`.
 
-**Où.** `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs` (tests
+**Where.** `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs` (tests
 `legacy_allocate_and_reset_basic`).
 
-**Docs.** `.claude/docs/memory/tiers/arena.md` (chemin legacy, `ARENA_RESET`).
+**Docs.** `.claude/docs/memory/tiers/arena.md` (legacy path, `ARENA_RESET`).
 
-**Garde.** Un test qui échoue si deux chemins touchent le même chunk, ou la
-suppression de `axle_arena_reset` avec régénération du blob.
+**Guard.** A test that fails if two paths touch the same chunk, or the removal of `axle_arena_reset` with regeneration of the blob.
 
 ---
 
-### 271. Des comptes de références atomiques dans du code qui ne sort jamais du thread 🟡
+### 271. Atomic reference counts in code that never leaves the thread 🟡
 
-**Coût** 🟡 (chemins de vérification, pas le rendu chaud).
+**Cost** 🟡 (verification paths, not the hot rendering).
 
-**Le fait.** Des `atomicrmw` et des `fence` subsistent dans les chemins de
-vérification d'un programme qui lance un pool de tâches. `thread_locality` garde
-les compteurs atomiques parce que sa preuve de confinement est par classe, non par
-chemin.
+**The fact.** `atomicrmw` and `fence` instructions remain in the verification paths of a program that launches a task pool. `thread_locality` keeps the atomic counters because its confinement proof is per class, not per path.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/`.
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/`.
 
 **Docs.** `.claude/docs/memory/tiers/shared-refcount.md`.
 
-**Fait manquant.** Un confinement par chemin, ou une classe dont aucune instance ne
-franchit un `spawn` alors que le programme en lance un.
+**Missing fact.** A per-path confinement, or a class none of whose instances crosses a `spawn` while the program launches one.
 
-**Ce qui bloque.** La preuve par classe ; le passage à une preuve par chemin est un
-chantier d'analyse distinct.
+**What blocks.** The per-class proof; moving to a per-path proof is a separate analysis workstream.
 
-**Garde.** Un échantillon dont une classe `Shared` ne franchit jamais un `spawn`, et
-un test d'IR sur l'absence d'`atomicrmw` dans la fonction concernée.
+**Guard.** A sample in which a `Shared` class never crosses a `spawn`, and an IR test for the absence of `atomicrmw` in the function concerned.
 
-**Dépendances.** §119.
+**Depends on.** §119.
 
 ---
 
-### 217. Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde 🟡
+### 217. Five refcount guard branches per iteration, and why LLVM keeps them 🟡
 
-**Coût** 🟡 (le corps de boucle de l'allocation partagée).
+**Cost** 🟡 (the loop body of the shared allocation).
 
-**Le fait.** Le corps de boucle de `shared_rc_micro` porte deux vérifications de
-débordement (une par inc fusionné) et trois `switch` de sous-débordement, chacun
-avec un bras vers `axle_panic_msg`. Aucune n'est éliminable : `axle_shared_alloc`
-est un appel opaque, donc LLVM ignore que le bloc rendu a `strong == 1`.
+**The fact.** The loop body of `shared_rc_micro` carries two overflow checks (one per merged inc) and three underflow `switch` instructions, each with an arm to `axle_panic_msg`. None can be eliminated: `axle_shared_alloc` is an opaque call, so LLVM does not know that the returned block has `strong == 1`.
 
-Ce n'est pas un défaut : les gardes sont justes, pondérées froides, et bon marché
-devant l'allocation. C'est consigné parce que c'est la raison pour laquelle les
-comptes restent improuvables, et parce qu'il borne ce que la paire éliminée peut rapporter .
+This is not a defect: the guards are correct, weighted cold, and cheap next to the allocation. It is recorded because it is why the counts stay unprovable, and because it bounds what the removed pair can gain.
 
-**Où.** `crates/4-runtime/axle_runtime/src/mem/shared/shared_obj.rs` ;
-`crates/3-codegen/axle_codegen/src/hir_codegen/` (lowering des inc/dec).
+**Where.** `crates/4-runtime/axle_runtime/src/mem/shared/shared_obj.rs`;
+`crates/3-codegen/axle_codegen/src/hir_codegen/` (lowering of the inc/dec).
 
 **Docs.** `.claude/docs/runtime/modules/memory.md` (section `Shared<T>`),
 `.claude/docs/runtime/modules/native-ir-leaves.md`.
 
-**Fait manquant.** Une métadonnée `!range` sur la valeur rendue par l'allocation,
-ou une porte qui dise à LLVM le compte initial.
+**Missing fact.** A `!range` metadata on the value returned by the allocation, or a gate that tells LLVM the initial count.
 
-**Ce qui bloque.** `axle_shared_alloc` est délibérément hors du fold native-IR
-(son `thread_local!` ne franchit pas la frontière, voir §6.11).
+**What blocks.** `axle_shared_alloc` is deliberately outside the native-IR fold (its `thread_local!` does not cross the boundary, see §6.11).
 
-**Garde.** Compter les branches de garde par itération dans l'IR de `run`
-(`shared_alloc_fold_keeps_noalias_ir.rs` tient les attributs des appels de cache).
+**Guard.** Count the guard branches per iteration in the IR of `run` (`shared_alloc_fold_keeps_noalias_ir.rs` holds the attributes of the cache calls).
 
-**Dépendances.** §6.11, §119.
+**Depends on.** §6.11, §119.
 
 ---
 
-### 272. Une base de pointeur qui vient d'un `i64` perd la provenance, et ses accès sont `align 1` 🟡
+### 272. A pointer base that comes from an `i64` loses its provenance, and its accesses are `align 1` 🟡
 
-**Coût** 🟡 (accès aux tampons bruts dans les boucles numériques).
+**Cost** 🟡 (raw buffer accesses in numeric loops).
 
-**Le fait.** Un pointeur reconstruit par `inttoptr` depuis un entier est opaque à
-l'analyse d'alias. `ptr_offset` ramène `(p as i64 + k) as ptr<T>` à un
-`getelementptr inbounds`, visible à SCEV, mais la **base** vient toujours d'un
-`i64` (API `Raw` / `Mem.addressOf` de smalt), donc deux tampons restent
-indistinguables. Les accès bruts sont émis sans tag d'alias et en `align 1` : c'est
-le correctif volontaire d'un miscompile de punning (`metadata.md`, « Guards for raw-pointer accesses »).
+**The fact.** A pointer rebuilt by `inttoptr` from an integer is opaque to alias analysis. `ptr_offset` reduces `(p as i64 + k) as ptr<T>` to a `getelementptr inbounds`, visible to SCEV, but the **base** always comes from an `i64` (smalt's `Raw` / `Mem.addressOf` API), so two buffers remain indistinguishable. Raw accesses are emitted without an alias tag and at `align 1`: this is the deliberate fix of a punning miscompile (`metadata.md`, "Guards for raw-pointer accesses").
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/mem/` (`mem/` : le chemin
-d'émission) ; la fusion `(p as i64 + k) as ptr<T>` est
-`crates/2-sema/axle_sema/src/hir_passes/memory/ptr_offset.rs`, son garde IR
-`crates/3-codegen/axle_codegen/tests/ptr_offset_ir.rs`.
+**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/mem/` (`mem/`: the emission path); the fusion `(p as i64 + k) as ptr<T>` is `crates/2-sema/axle_sema/src/hir_passes/memory/ptr_offset.rs`, its IR guard `crates/3-codegen/axle_codegen/tests/ptr_offset_ir.rs`.
 
-**Docs.** `.claude/docs/codegen/optimization/metadata.md` (section « Guards for
-raw-pointer accesses »).
+**Docs.** `.claude/docs/codegen/optimization/metadata.md` (section "Guards for raw-pointer accesses").
 
-**Fait manquant.** Une provenance de base (le tampon d'origine) portée jusqu'au
-pointeur, ce que `i64` ne transporte pas.
+**Missing fact.** A base provenance (the original buffer) carried to the pointer, which `i64` does not transport.
 
-**Ce qui bloque.** Le modèle `Raw` lui-même (surface stdlib) ; la correction de
-l'`align 1` ne doit pas être défaite sans preuve de non-chevauchement.
+**What blocks.** The `Raw` model itself (stdlib surface); the `align 1` fix must not be undone without a proof of non-overlap.
 
-**Ce qui est établi.** Une provenance déduite par sema ne couvre que le cas où
-l'allocation et l'accès sont dans la même fonction sans `i64` intermédiaire stocké
-ou passé ; les boucles de voxel reçoivent leur base par un champ ou un paramètre
-`i64` (voir §308), hors de portée d'une telle preuve. Le chantier est donc un
-changement de modèle (un pointeur typé qui porte son tampon d'origine à travers
-champs et appels, avec émission `!alias.scope` par les portes du noyau
-`axle_codegen_kernel`), pas une passe.
+**What is established.** A provenance deduced by sema only covers the case where the allocation and the access are in the same function, without an intermediate `i64` stored or passed; the voxel loops receive their base through an `i64` field or parameter (see §308), out of reach of such a proof. The workstream is therefore a change of model (a typed pointer that carries its original buffer through fields and calls, with `!alias.scope` emission through the gates of `axle_codegen_kernel`), not a pass.
 
-**Garde.** Un échantillon de deux tampons `Raw` dont une boucle lit l'un et écrit
-l'autre, et un test d'IR sur l'absence d'`alias` ou de rechargement entre les deux.
+**Guard.** A sample of two `Raw` buffers where one loop reads one and writes the other, and an IR test for the absence of `alias` or reload between the two.
 
-**Dépendances.** §6.3.
+**Depends on.** §6.3.
 
 ---
 
-### 6.11 Le LTO inter-langage : inliner le cache d'allocation dans le code utilisateur 🟡
+### 6.11 Cross-language LTO: inline the allocation cache into user code 🟡
 
-Le cache d'allocation `Shared` reste un appel hors ligne dans le code utilisateur, et le gain du microbench est un plafond, pas un gain moyen.
+The `Shared` allocation cache remains an out-of-line call in user code, and the microbench gain is a ceiling, not an average gain.
 
-**Le fait.** `axle_runtime/build.rs` porte `NATIVE_IR_LEAVES` : chaque entrée est un
-fichier Rust compilé seul en IR, que `axle_codegen` replie dans le module utilisateur
-en `available_externally`. C'est par fonction, sans couplage de version LLVM. Le gate
-est `-O ≥ 2` (`runs_optimiser`), cible hôte et comptage d'allocations éteint
-(`compiler/fold.rs::import_native_ir`) : à `-O1`, `-O0`, en croisé ou sous
-`--alloc-stats`, les leaves restent des appels hors ligne.
+**The fact.** `axle_runtime/build.rs` carries `NATIVE_IR_LEAVES`: each entry is a Rust file compiled alone to IR, which `axle_codegen` folds into the user module as `available_externally`. It is per function, with no LLVM version coupling. The gate is `-O ≥ 2` (`runs_optimiser`), host target and allocation counting off (`compiler/fold.rs::import_native_ir`): at `-O1`, `-O0`, cross-compiled, or under `--alloc-stats`, the leaves remain out-of-line calls.
 
-La frontière : le cache thread-local de blocs ne peut pas être un leaf. Un
-`thread_local!` de crate porte un symbole mangué avec le hash du crate, donc un leaf
-compilé isolément en nommerait un autre que celui du staticlib lié. D'où deux
-symboles `#[no_mangle]` `axle_shared_cache_{alloc,free}` et un appel hors ligne.
+The boundary: the thread-local block cache cannot be a leaf. A crate's `thread_local!` carries a symbol mangled with the crate hash, so a leaf compiled in isolation would name a different one from the one in the linked staticlib. Hence two `#[no_mangle]` symbols `axle_shared_cache_{alloc,free}` and an out-of-line call.
 
-Le gain : un prototype manuel sur le microbench `Shared` saturé en allocation montre
-un gain net avec LTO, à sortie identique. Sur un vrai programme (voxel),
-`axle_shared_cache_*` n'apparaît pas parmi les symboles indéfinis : il n'alloue pas de
-`Shared` sur ses chemins chauds. Le gain du microbench est donc un plafond.
+The gain: a manual prototype on the `Shared` microbench, saturated in allocation, shows a net gain with LTO, with identical output. On a real program (voxel), `axle_shared_cache_*` does not appear among the undefined symbols: it allocates no `Shared` on its hot paths. The microbench gain is therefore a ceiling.
 
-Le motif : les appels restants les plus fréquents sont des trappes froides
-(`axle_panic_oob`, `axle_panic_msg`, coût de taille §6.8) puis
-`axle_string_pool_free`, `axle_has_exception`, `__axle_runtime_huge_free`. Les deux
-premiers passent par `CACHE.with(…)` et `CURRENT_EXCEPTION.with(…)` : ce qui reste
-chaud derrière la frontière l'est parce que c'est un cache ou un slot par thread, et
-le `thread_local` interdit précisément d'en faire un leaf. `__axle_runtime_huge_free`
-ne touche aucun TLS et pourrait être un leaf, mais son corps est trivial sous Windows
-et le profil instrumenté pose ses crochets sur les fonctions Axle : un troc à
-l'aveugle, à ne pas faire sans mesure qui le chiffre.
+The pattern: the most frequent remaining calls are cold traps (`axle_panic_oob`, `axle_panic_msg`, size cost §6.8), then `axle_string_pool_free`, `axle_has_exception`, `__axle_runtime_huge_free`. The first two go through `CACHE.with(…)` and `CURRENT_EXCEPTION.with(…)`: what remains hot behind the boundary is hot because it is a per-thread cache or slot, and the `thread_local` is precisely what forbids making it a leaf. `__axle_runtime_huge_free` touches no TLS and could be a leaf, but its body is trivial under Windows
+and the instrumented profile puts its hooks on Axle functions: a blind swap, not to be done without a measurement that quantifies it.
 
-Ce qui est en place : `import_ir_as_available_externally`
-(`crates/3-codegen/axle_codegen_kernel/src/link.rs`) plie un blob bitcode entier en
-`available_externally`, globales comprises. Ce choix est délibéré : internaliser
-donnerait au module utilisateur sa propre copie de l'état du runtime (et du
-thread-local du cache), et deux caches sur un fil migrent silencieusement les blocs.
-Le bitcode est délimité par sa longueur, aligné sur quatre octets : ne pas ajouter de
-terminateur.
+What is in place: `import_ir_as_available_externally`
+(`crates/3-codegen/axle_codegen_kernel/src/link.rs`) folds a whole bitcode blob into `available_externally`, globals included. This choice is deliberate: internalizing would give the user module its own copy of the runtime state (and of the cache thread-local), and two caches on one thread silently migrate blocks. The bitcode is delimited by its length, aligned to four bytes: do not add a terminator.
 
-**Où.** `crates/4-runtime/axle_runtime/build.rs` (`NATIVE_IR_LEAVES`) ;
-`crates/4-runtime/axle_runtime/src/mem/recycle/shared_cache.rs` (en-tête) ;
+**Where.** `crates/4-runtime/axle_runtime/build.rs` (`NATIVE_IR_LEAVES`);
+`crates/4-runtime/axle_runtime/src/mem/recycle/shared_cache.rs` (header);
 `crates/3-codegen/axle_codegen_kernel/src/link.rs`.
 
 **Docs.** `.claude/docs/runtime/modules/native-ir-leaves.md`.
 
-**Ce qui bloque.** Reste à construire : la source du bitcode (livrée à côté des
-archives, dans la même compilation), son chargement depuis `AXLE_LIB_DIR`, et l'appel
-dans `prepare_user_module`. Questions ouvertes : le coût de compilation de fusionner
-l'IR de la stdlib dans chaque module à `-O ≥ 2`, et l'effet sur un vrai programme.
-Outillage bloquant la deuxième mesure : `--emit bitcode` ne porte pas la stdlib Axle
-fusionnée : un programme appelant `std::sys::process::argc` échoue au lien sur
-`__axle_stdlib_process_argc`.
+**What blocks.** Still to build: the source of the bitcode (shipped next to the archives, in the same compilation), its loading from `AXLE_LIB_DIR`, and the call in `prepare_user_module`. Open questions: the compile cost of merging the stdlib IR into each module at `-O ≥ 2`, and the effect on a real program. Tooling blocking the second measurement: `--emit bitcode` does not carry the merged Axle stdlib: a program calling `std::sys::process::argc` fails to link on `__axle_stdlib_process_argc`.
 
-**Garde.** `shared_alloc_fold_keeps_noalias_ir.rs` (attributs des appels de cache) ;
-le bench `tests/bench/memory/shared_rc_micro` avec sortie identique. Un cinquième
-artefact livré sans le `.bc` compile, lie et tourne sans LTO, sans erreur :
-`check_staticlib_set_is_complete.sh` tient quatre stems, pas cinq.
+**Guard.** `shared_alloc_fold_keeps_noalias_ir.rs` (attributes of the cache calls);
+the bench `tests/bench/memory/shared_rc_micro` with identical output. A fifth artifact shipped without the `.bc` compiles, links and runs without LTO, without error: `check_staticlib_set_is_complete.sh` holds four stems, not five.
 
-**Coût** 🟡 (alloc-bound seulement ; un plafond, pas un gain moyen).
+**Cost** 🟡 (alloc-bound only; a ceiling, not an average gain).
 
-**Dépendances.** §119, §217, §6.8, §6.9.
+**Depends on.** §119, §217, §6.8, §6.9.
 
 ---
 
-### 6.10 La densité d'une hiérarchie de classes est laissée sur la table 🟢
+### 6.10 The density of a class hierarchy is left on the table 🟢
 
-**Coût** 🟢 (rembourrage des objets, pas de temps).
+**Cost** 🟢 (object padding, no time).
 
-**Le fait.** `field_layout` ne permute plus aucun des deux bouts d'une arête
-d'héritage : une méthode de base adresse ses champs via la disposition de la base
-et tourne sur une instance dérivée, donc deux permutations indépendantes plaçaient
-un champ hérité à deux offsets (miscompile silencieux, corrigé). Le prix est le
-rembourrage : toute classe d'une hiérarchie est disposée telle que déclarée.
+**The fact.** `field_layout` no longer permutes either end of an inheritance edge: a base method addresses its fields through the layout of the base and runs on a derived instance, so two independent permutations placed an inherited field at two offsets (a silent miscompile, fixed). The price is padding: every class in a hierarchy is laid out as declared.
 
-**Piste.** Permuter les champs propres de la dérivée en épinglant le préfixe hérité
-sur la disposition de la base. Cela demande que `slots_for` prenne un préfixe imposé
-et que la base soit traitée avant ses dérivées (tri topologique sur `base`).
+**Lead.** Permute the derived class's own fields while pinning the inherited prefix to the base's layout. This requires `slots_for` to take an imposed prefix and the base to be processed before its derived classes (topological sort on `base`).
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/mod.rs` (remplit
-`HirProgram::field_slots`) et `…/field_layout/slots.rs` (`slots_for`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/layout.rs` (seul lecteur de la
-table, gardé par `error/msg/invariants/types.rs`).
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/mod.rs` (fills `HirProgram::field_slots`) and `…/field_layout/slots.rs` (`slots_for`); `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/layout.rs` (the only reader of the table, guarded by `error/msg/invariants/types.rs`).
 
-**Garde.** `tests/samples/compile_pass/oop/inherited_field_write_survives_the_return.axle` :
-la permutation ne doit pas réintroduire l'offset double ; le test unitaire
-`test_run_leaves_both_ends_of_an_inheritance_edge_as_declared` tient le même invariant côté sema.
+**Guard.** `tests/samples/compile_pass/oop/inherited_field_write_survives_the_return.axle`:
+the permutation must not reintroduce the double offset; the unit test `test_run_leaves_both_ends_of_an_inheritance_edge_as_declared` holds the same invariant on the sema side.
 
 ---
 
-### 6.5 Forme d'émission : agrégats, épilogue, type-id, payload d'enum, marqueurs de durée de vie 🟡
+### 6.5 Emission shape: aggregates, epilogue, type-id, enum payload, lifetime markers 🟡
 
-**Coût** 🟡 (taille et forme du code ; le gain d'exécution est marginal).
+**Cost** 🟡 (size and shape of the code; the run-time gain is marginal).
 
-Chaque point change la forme de l'IR émise, sans changement de comportement de surface.
+Each point changes the shape of the emitted IR, without any change in surface behaviour.
 
-- **Agrégats par `insertvalue`.** Les initialisations de tuple, struct et tableau
-  de taille fixe émettent `alloca + memset + N stores`. Quand l'échappement prouve
-  l'absence de fuite d'adresse, les lower en chaîne `insertvalue` (ou constante
-  quand tout est littéral) pour que LLVM garde l'agrégat en registres.
-  **Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/` (`mod.rs` : les littéraux de tuple et de tableau, alloca en entrée puis stores).
-  **Fait manquant.** La preuve de non-échappement (sema, `escape`).
-- **Épilogue unifié.** Un seul bloc `epilogue` au lieu d'un `ret` par chemin de
-  sortie, en réutilisant `ctx/cleanup/steps`. Le thunk de `spawn`
-  (`concurrency/thunk.rs`) contourne la chaîne délibérément : toute implémentation
-  doit préserver cette échappatoire. Le déroulement (unwind) suit la même preuve et
-  ne doit pas être tenté à part (les arêtes d'unwind dupliquées sont portées par
-  `BranchProfile::ExceptionUnwind`). Le gain est la taille, pas le temps. Les trois
-  contraintes sont dans `.claude/docs/codegen/lowering/exceptions.md`.
-- **Type-id omis pour les classes jamais downcastées.** Ajouter
-  `has_dynamic_dispatch: bool` à `HirTypeDef::Class`, estampé par un scan sema ;
-  codegen élide le store du type-id à l'allocation quand il est faux. Le scan doit
-  aussi effacer toute classe que la machinerie d'exception type-vérifie (`catch (e : T)`
-  lit le type-id stocké) : il se fait avec le propriétaire de la dispatch
-  d'exception, pas isolément. **Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs`
-  (`stamp_type_id`, `construct_into`) ; `…/types/rtti_tag.rs`. **Docs.**
+- **Aggregates by `insertvalue`.** Initializations of fixed-size tuples, structs and arrays emit `alloca + memset + N stores`. When escape proves that no address leaks, lower them as a chain of `insertvalue` (or as a constant when everything is literal) so that LLVM keeps the aggregate in registers.
+  **Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/` (`mod.rs`: the tuple and array literals, alloca at entry then stores).
+  **Missing fact.** The non-escape proof (sema, `escape`).
+- **Unified epilogue.** A single `epilogue` block instead of a `ret` per exit path, reusing `ctx/cleanup/steps`. The `spawn` thunk (`concurrency/thunk.rs`) bypasses the chain deliberately: any implementation must preserve that escape hatch. Unwinding follows the same proof and must not be attempted separately (the duplicated unwind edges are carried by `BranchProfile::ExceptionUnwind`). The gain is size, not time. The three constraints are in `.claude/docs/codegen/lowering/exceptions.md`.
+- **Type-id omitted for classes never downcast.** Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, stamped by a sema scan; codegen elides the type-id store at allocation when it is false. The scan must also clear any class that the exception machinery type-checks (`catch (e : T)` reads the stored type-id): this is done with the owner of exception dispatch, not in isolation. **Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs`
+  (`stamp_type_id`, `construct_into`); `…/types/rtti_tag.rs`. **Docs.**
   `.claude/docs/codegen/types/type-mapping.md` (section `__type_id`).
-- **Lecture du payload d'enum par spill + GEP au lieu de `extractvalue`.**
+- **Reading the enum payload by spill + GEP instead of `extractvalue`.**
   `bind_enum_payload` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`)
-  spille l'enum entier dans un alloca, puis `struct_gep` + load pour chaque champ lié,
-  alors que la valeur est déjà un agrégat SSA et que chaque indice est constant.
-  `extractvalue` lit sans mémoire. Pas de nouveau fait sema, mais la
-  réinterprétation de la storage est un invariant d'alignement (`max_align`) à garder.
-  **Docs.** `.claude/docs/codegen/lowering/control-flow.md` (le `match` et `expr/match_enum.rs`).
-- **Marqueurs `llvm.lifetime` sur les allocas que `mem2reg` promeut.** Au niveau
-  `-O0` aucun n'est émis ; à `-O1` et au-delà, une paire `start`/`end` est posée sur
-  chaque alloca d'entrée, y compris les scalaires promus, où elle est morte.
-  `entry_slot` n'a pas la classe du slot en main : sauter ces slots demande que
-  l'appelant passe la classe stampée. Marginal (à confirmer).
-- **Une lecture de champ sur une struct passée par valeur copie la struct par lecture.**
+  spills the whole enum into an alloca, then `struct_gep` + load for each bound field, whereas the value is already an SSA aggregate and each index is constant.
+  `extractvalue` reads without memory. No new sema fact, but the reinterpretation of the storage is an alignment invariant (`max_align`) to keep.
+  **Docs.** `.claude/docs/codegen/lowering/control-flow.md` (the `match` and `expr/match_enum.rs`).
+- **`llvm.lifetime` markers on the allocas that `mem2reg` promotes.** At `-O0` none is emitted; at `-O1` and beyond, a `start`/`end` pair is placed on each entry alloca, including promoted scalars, where it is dead.
+  `entry_slot` does not have the slot's class at hand: skipping these slots requires the caller to pass the stamped class. Marginal (to be confirmed).
+- **A field read on a struct passed by value copies the struct on each read.**
   `field_read_base_ptr` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/field.rs`)
-  passe par `as_ptr_or_spill` (`crates/3-codegen/axle_codegen/src/hir_codegen/state/spill.rs`),
-  qui matérialise dans une alloca d'entrée toute valeur qui n'est pas déjà un pointeur :
-  un paramètre de type `struct`, déjà logé dans son slot d'entrée, est donc relu en
-  valeur puis recopié dans `recv.tmp`, une fois par champ lu. Compté dans l'IR brut à
-  `-O3` : 76 temporaires dans `md5sum` (380 références), 172 dans `jpeg` (860), pour des
-  structs de 16 à 120 octets. Le slot du paramètre existe déjà — `getelementptr` dedans.
-  **Fait manquant.** Aucun fait sema : c'est la lecture qui doit préférer le slot au
-  temporaire.
-- **Un `let` de type valeur passe par une alloca et est relu à chaque usage.** La fdct
-  de `tests/programs/jpeg` (`transformRowLineVector`) pose 32 allocas de `<16 x i32>`
-  par appel, y stocke ses arguments puis recharge `pair` deux fois
-  (`evenBytes` / `oddBytes`). Même famille : `addrs : i64[16]` dans `md5BatchInto`
-  garde son alloca à `-O3`, 16 stores + 16 loads par groupe de seize messages, parce
-  que la boucle de remplissage à index conditionnel empêche SROA — dérouler ses seize
-  tours, de borne littérale, suffit. Une valeur SSA quand l'initialiseur est pur et que
-  l'adresse n'est jamais prise retire l'aller-retour.
-- **Positive divisor avec dividende possiblement négatif** (E-4, moitié diviseur).
-  `positive_range` ne lit que les valeurs dans `nonneg_values`, que le moteur ne
-  remplit que si le dividende est aussi prouvé non négatif (`mark_nonneg` couple les
-  deux opérandes). Marquer le diviseur indépendamment dans `range/eval.rs` est
-  l'extension saine.
+  goes through `as_ptr_or_spill` (`crates/3-codegen/axle_codegen/src/hir_codegen/state/spill.rs`),
+  which materializes in an entry alloca any value that is not already a pointer: a parameter of type `struct`, already housed in its entry slot, is therefore re-read as a value then copied into `recv.tmp`, once per field read. Counted in the raw IR at `-O3`: 76 temporaries in `md5sum` (380 references), 172 in `jpeg` (860), for structs of 16 to 120 bytes. The parameter's slot already exists: `getelementptr` into it.
+  **Missing fact.** No sema fact: it is the read that must prefer the slot to the temporary.
+- **A value-typed `let` goes through an alloca and is re-read at each use.** The fdct of `tests/programs/jpeg` (`transformRowLineVector`) places 32 allocas of `<16 x i32>` per call, stores its arguments there, then reloads `pair` twice (`evenBytes` / `oddBytes`). Same family: `addrs : i64[16]` in `md5BatchInto` keeps its alloca at `-O3`, with 16 stores + 16 loads per group of sixteen messages, because the fill loop with a conditional index prevents SROA; unrolling its sixteen iterations, which have a literal bound, is enough. An SSA value, when the initializer is pure and the address is never taken, removes the round trip.
+- **Positive divisor with a possibly negative dividend** (E-4, divisor half).
+  `positive_range` only reads values in `nonneg_values`, which the engine only fills if the dividend is also proven non-negative (`mark_nonneg` couples the two operands). Marking the divisor independently in `range/eval.rs` is the sound extension.
   **Docs.** `.claude/docs/sema/analyses/value-range/div-guard.md`.
 
 ---
 
-### 6.4 Opt. d'IR de longue traîne : LSR, tableau sur pile, DSE, CSE, LICM, réduction 🔴
+### 6.4 Long-tail IR optimizations: LSR, stack array, DSE, CSE, LICM, reduction 🔴
 
-Plusieurs formes d'optimisation de longue traîne ne sont pas établies par sema : les boucles de calcul restent scalaires et leurs temporaires restent en mémoire.
+Several long-tail optimization forms are not established by sema: the compute loops remain scalar and their temporaries remain in memory.
 
-**Le fait.** Neuf chantiers, chacun avec son état :
+**The fact.** Nine workstreams, each with its own status:
 
-- **Loop strength reduction à la sema.** Détecter `(loop_var * const) + invariant`.
-  Gain attendu sur le calcul matriciel et les boucles de pas à `-O0`. Environ un jour
-  de travail de sema.
-- **Élargir la promotion de tableau sur pile.** Un `ArrayRepeat` à compte littéral est
-  déjà matérialisé en agrégat de pile, sous `STACK_ARRAY_MAX_COUNT` (64) et
-  `STACK_ARRAY_BYTES_THRESHOLD` (512), et seulement pour un remplissage sans effet de
-  bord d'un slot non `headered`. Deux seuils indépendants.
-- **Mem2reg côté sema.** Construction SSA par phi à l'en-tête de chaque boucle. C'est le
-  goulot principal à `-O0`. Multi-jours.
-- **Inlining non trivial.** Étendre `inline_trivial` aux corps de 2 à 3 instructions.
-  Multi-jours.
-- **Élimination de stores morts (DSE).** Supprimer les stores réécrits sans lecture
-  intermédiaire, en préservant un RHS à effet de bord. Gain faible. Le DCE ne retire
-  pas un store mort, et aucune passe DSE n'existe.
-- **CSE au-delà du bloc.** Le CSE intra-bloc des arithmétiques pures est livré
+- **Loop strength reduction in sema.** Detect `(loop_var * const) + invariant`.
+  Expected gain on matrix computation and stride loops at `-O0`. About one day
+  of sema work.
+- **Widen stack array promotion.** An `ArrayRepeat` with a literal count is already
+  materialized as a stack aggregate, under `STACK_ARRAY_MAX_COUNT` (64) and
+  `STACK_ARRAY_BYTES_THRESHOLD` (512), and only for a fill without side effect of a
+  slot that is not `headered`. Two independent thresholds.
+- **Mem2reg on the sema side.** SSA construction by phi at the header of each loop.
+  It is the main bottleneck at `-O0`. Multi-day.
+- **Non-trivial inlining.** Extend `inline_trivial` to bodies of 2 to 3 instructions.
+  Multi-day.
+- **Dead store elimination (DSE).** Remove stores that are rewritten without an
+  intermediate read, preserving a side-effecting RHS. Low gain. DCE does not remove
+  a dead store, and no DSE pass exists.
+- **CSE beyond the block.** Intra-block CSE of pure arithmetic is delivered
   (`hir_passes/redundancy/cse`).
-- **LICM au-delà des invariants de premier niveau.** Livrés : `let x = <invariant>`
-  au niveau supérieur, sous-expression invariante extraite par un temporaire de
-  préambule (`LocalMinter`), appel à une fonction prouvée pure (`memory(none)`) et non
-  lançante (`hir_passes/loops/licm`).
-- **Reconnaissance de réduction au-delà de `+`.** `auto_vectorize` reconnaît
-  l'accumulateur additif (`reduce.rs`). Tout autre opérateur (`max`, `min`, produit,
-  soustraction) laisse la boucle scalaire. Chaque opérateur demande sa graine
-  d'identité et sa réduction horizontale. Gain : vectorisation débloquée sur ces
-  boucles.
-- **Élimination des paires refcount inc/dec.** Quand un local est prouvé unique
-  possesseur (pas de lecture alias), la paire peut tomber. Gain faible.
+- **LICM beyond first-level invariants.** Delivered: `let x = <invariant>` at the
+  top level, invariant subexpression extracted by a preamble temporary
+  (`LocalMinter`), call to a function proven pure (`memory(none)`) and non-throwing
+  (`hir_passes/loops/licm`).
+- **Reduction recognition beyond `+`.** `auto_vectorize` recognizes the additive
+  accumulator (`reduce.rs`). Any other operator (`max`, `min`, product,
+  subtraction) leaves the loop scalar. Each operator needs its identity seed and its
+  horizontal reduction. Gain: vectorization unblocked on these loops.
+- **Elimination of refcount inc/dec pairs.** When a local is proven to be the sole
+  owner (no alias read), the pair can be dropped. Low gain.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs` (tableau sur
-pile) ; `crates/0-base/axle_common/src/limits.rs` (plafonds) ;
-`crates/2-sema/axle_sema/src/hir_passes/redundancy/dce.rs` ;
-`crates/2-sema/axle_sema/src/hir_passes/redundancy/cse` ;
-`crates/2-sema/axle_sema/src/hir_passes/loops/licm` ;
+**Where.** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs` (stack
+array); `crates/0-base/axle_common/src/limits.rs` (ceilings);
+`crates/2-sema/axle_sema/src/hir_passes/redundancy/dce.rs`;
+`crates/2-sema/axle_sema/src/hir_passes/redundancy/cse`;
+`crates/2-sema/axle_sema/src/hir_passes/loops/licm`;
 `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/reduce.rs`
-(`ArithOp::Add` seul, l. 123).
+(`ArithOp::Add` only, l. 123).
 
-**Docs.** `.claude/docs/memory/tiers/stack.md` (deux seuils indépendants) ;
-`.claude/docs/sema/transforms/structural.md` (ligne 35 : aucune passe DSE) ;
-`.claude/docs/sema/transforms/cse.md` ; `.claude/docs/sema/transforms/licm.md`.
+**Docs.** `.claude/docs/memory/tiers/stack.md` (two independent thresholds);
+`.claude/docs/sema/transforms/structural.md` (line 35: no DSE pass);
+`.claude/docs/sema/transforms/cse.md`; `.claude/docs/sema/transforms/licm.md`.
 
-**Ce qui bloque.** Pour le tableau sur pile : relever les plafonds vers
-`STACK_ALLOC_BYTES_MAX` exige une preuve d'échappement que le site de lowering n'a pas,
-car il décide avant `hir_passes::escape`. Pour le CSE : restent la lecture mémoire
-derrière une table d'invalidation, et le CSE inter-blocs (GVN), qui demande la vivacité
-aux frontières. Pour le LICM : restent `ForIn`, et l'invariance à travers les stores
-pointeur, bloquée par le veto grossier `body_writes_memory` (aucune analyse d'alias).
+**What blocks.** For the stack array: raising the ceilings towards
+`STACK_ALLOC_BYTES_MAX` requires an escape proof that the lowering site does not have,
+because it decides before `hir_passes::escape`. For CSE: remain the memory read behind
+an invalidation table, and the inter-block CSE (GVN), which requires liveness at the
+boundaries. For LICM: remain `ForIn`, and invariance across pointer stores, blocked by
+the coarse veto `body_writes_memory` (no alias analysis).
 
-**Coût** 🔴 (boucles de calcul ; certaines entrées sont multi-jours).
+**Cost** 🔴 (compute loops; some entries are multi-day).
 
-**Dépendances.** §119, §271.
+**Depends on.** §119, §271.
 
 ---
 
-### 5.8 Suites des optimiseurs scalaires : TRE, LICM, CSE, peephole 🟡
+### 5.8 Follow-ups of the scalar optimizers: TRE, LICM, CSE, peephole 🟡
 
-Les optimiseurs scalaires post-vérification (TRE, LICM, CSE, peephole) n'acceptent que leur cas de base : chacun est sûr par omission.
+The post-verification scalar optimizers (TRE, LICM, CSE, peephole) accept only their base case: each is safe by omission.
 
-**Le fait.** Les optimiseurs post-vérification (`self_tail_call`, `licm`, `cse`, peephole) sont
-livrés prudemment ; chacun laisse une arête « non branchée » documentée. Ce sont des
-gains de débit, pas des lacunes de correction : chacun est sûr par omission.
+**The fact.** The post-verification optimizers (`self_tail_call`, `licm`, `cse`, peephole) are delivered cautiously; each leaves a documented "unbranched" edge. These are throughput gains, not correctness gaps: each is safe by omission.
 
-- **TRE** : ne traite que l'auto-récursion directe avec des paramètres scalaires par
-  valeur. Restent la récursion terminale mutuelle (demande un SCC du graphe
-  d'appels), les appels récursifs non terminaux, et les paramètres non scalaires
-  (demandent que le drop et le refcount par itération soient rejouables).
-- **LICM** : voir §6.4 ; restent les invariants non scalaires (raisonnement sur
-  l'ordre des drops) et l'invariance à travers les stores pointeur (alias).
-- **CSE** : intra-bloc, arithmétique pure non piégeante. Restent le CSE à travers une
-  jointure de flot (vivacité inter-blocs) et les candidats div/mod (demandent une
-  analyse de position de piège).
-- **Peephole** : les réductions `x % 1` et `c ? x : x` sont gardées par la pureté
-  des feuilles littérales/locales. Reste à étendre l'oracle de pureté aux sous-arbres
-  prouvés purs (appel à une fonction stampée `nofree`/`readnone`).
+- **TRE**: handles only direct self-recursion with scalar parameters passed by value. Remain: mutual tail recursion (requires an SCC of the call graph), non-terminal recursive calls, and non-scalar parameters (which require the drop and the per-iteration refcount to be replayable).
+- **LICM**: see §6.4; remain the non-scalar invariants (reasoning about drop order) and invariance across pointer stores (aliasing).
+- **CSE**: intra-block, pure non-trapping arithmetic. Remain CSE across a control-flow join (inter-block liveness) and div/mod candidates (which require a trap-position analysis).
+- **Peephole**: the reductions `x % 1` and `c ? x : x` are guarded by the purity of literal/local leaves. Remains: extend the purity oracle to proven-pure subtrees (a call to a function stamped `nofree`/`readnone`).
 
-**Où.** `crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/`,
+**Where.** `crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/`,
 `hir_passes/loops/licm/`, `hir_passes/redundancy/cse/`, `hir_passes/numeric/peephole.rs`.
 
 **Docs.** `.claude/docs/sema/transforms/tail-call-tre.md`,
 `.claude/docs/sema/transforms/licm.md`, `.claude/docs/sema/transforms/cse.md`.
 
-**Coût** 🟡.
+**Cost** 🟡.
 
 ---
 
-### 15.9 Catalogue d'opportunités de perf (audit sprint-02) 🟡
+### 15.9 Catalogue of performance opportunities (sprint-02 audit) 🟡
 
-Une trentaine d'opportunités et d'attributs LLVM manquants n'ont pas de passe de suivi : leur longue traîne attend la reprise du niveau `-O0`.
+Some thirty opportunities and missing LLVM attributes have no follow-up pass: their long tail awaits the resumption of the `-O0` level.
 
-**Le fait.** Source : l'audit de performance du sprint 02 (historique git) : une trentaine
-d'opportunités et d'attributs LLVM manquants, classées par gain et coût. Les entrées
-de tête sont déjà ici. La longue traîne (escape vers TBAA, heuristiques
-de déroulage, inlining partiel, branchement guidé par profil) mérite une passe de
-suivi quand le travail sur le niveau `-O0` reprend.
+**The fact.** Source: the performance audit of sprint 02 (git history): some thirty opportunities and missing LLVM attributes, ranked by gain and cost. The head entries are already here. The long tail (escape to TBAA, unrolling heuristics, partial inlining, profile-guided branching) deserves a follow-up pass when the work on the `-O0` level resumes.
 
-**Docs.** `.claude/docs/codegen/optimization/` (dossier présent, `overview.md` et
-`attrs-fn.md` entre autres).
+**Docs.** `.claude/docs/codegen/optimization/` (folder present, `overview.md` and
+`attrs-fn.md` among others).
 
-**Garde.** Aucune garde propre : l'entrée est un index.
+**Guard.** No guard of its own: the entry is an index.
 
-**Coût** 🟡.
+**Cost** 🟡.
 
-**Dépendances.** §6.3, §6.4.
+**Depends on.** §6.3, §6.4.
 
 ---
 
-## Temps de compilation côté sema
+## Compile time on the sema side
 
-### 186. `build_by_trait` est dérivé trois fois par compilation 🟢
+### 186. `build_by_trait` is derived three times per compilation 🟢
 
-`build_by_trait` est re-dérivé à chaque appel, et trois sites le font par compilation.
+`build_by_trait` is re-derived at each call, and three sites do it per compilation.
 
-**Le fait.** `hir_checks/concurrency/async_check.rs` (l. 67) et
-`hir_analyses/effects/may_throw.rs` (l. 69) appellent chacun `build_by_trait`. Un
-troisième site, `trait_dispatch_rows::run` (l. 36), refait la dérivation par paire
-trait × classe (`build_table`, l. 53) et l'écrit dans `program.trait_dispatch_rows`.
-La fonction `build_by_trait` re-dérive donc `build_table` à chaque appel : la doc dit
-« re-keyed by **trait** », elle ne dit pas « une fois ».
+**The fact.** `hir_checks/concurrency/async_check.rs` (l. 67) and
+`hir_analyses/effects/may_throw.rs` (l. 69) each call `build_by_trait`. A third site,
+`trait_dispatch_rows::run` (l. 36), redoes the derivation per trait × class pair
+(`build_table`, l. 53) and writes it into `program.trait_dispatch_rows`. The function
+`build_by_trait` therefore re-derives `build_table` at each call: the doc says
+"re-keyed by **trait**", it does not say "once".
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/trait_dispatch_rows.rs`
-(`build_by_trait` l. 83) ; `hir_checks/concurrency/async_check.rs` (l. 67) ;
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/trait_dispatch_rows.rs`
+(`build_by_trait` l. 83); `hir_checks/concurrency/async_check.rs` (l. 67);
 `hir_analyses/effects/may_throw.rs` (l. 69).
 
-**Docs.** `.claude/docs/sema/analyses/effects.md` (dérivation des `throws`),
-`.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md` (table de dispatch).
+**Docs.** `.claude/docs/sema/analyses/effects.md` (derivation of the `throws`),
+`.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md` (dispatch table).
 
-**Ce qui bloque.** Le programme change entre les appels (transformations,
-`trait_box_synth`, instanciation) ; une valeur partagée n'est sûre que si chaque passe
-de l'intervalle laisse les tables de classes, de traits et de méthodes inchangées, ce
-qui est une décision d'ordonnancement.
+**What blocks.** The program changes between the calls (transformations,
+`trait_box_synth`, instantiation); a shared value is safe only if every pass in the
+interval leaves the class, trait and method tables unchanged, which is a scheduling
+decision.
 
-**Garde.** Un run `opt_floor_equivalence` et un test qui asserte
-`build_by_trait(avant) == build_by_trait(après)` sur l'intervalle.
+**Guard.** An `opt_floor_equivalence` run and a test asserting
+`build_by_trait(before) == build_by_trait(after)` over the interval.
 
-**Coût** 🟢 (temps de compilation, une fois par build).
+**Cost** 🟢 (compile time, once per build).
 
 ---
 
-### 528. Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour 🟡
+### 528. Class invariants are checked by re-resolving each method at every turn 🟡
 
-**Le fait.** Depuis que `reach` retire les corps que `main` n'atteint pas, `relational`
-ne travaille plus que sur le programme. Il reste sa plus grosse phase : la dérivation des
-invariants de classe, sur les classes réellement construites.
+**The fact.** Since `reach` removes the bodies that `main` does not reach, `relational`
+only works on the program. Its largest phase remains: the derivation of the class
+invariants, over the classes actually constructed.
 
-Mesure sur un gros programme (381 classes visitées, 215 vérifiées) :
+Measurement on a large program (381 classes visited, 215 verified):
 
-| Étape | Temps | Appels |
+| Step | Time | Calls |
 |---|---|---|
-| `verify` | ~200 ms | 435 tours |
-| dont `solve_body` | ~180 ms | 1219 résolutions |
+| `verify` | ~200 ms | 435 rounds |
+| of which `solve_body` | ~180 ms | 1219 resolutions |
 | `infer` | ~25 ms | 381 |
 
-`verify` est un plus grand point fixe : à chaque tour, `solve_body` relance le flot de
-données de chaque méthode qui réaffecte un champ, alors que seul l'ensemble supposé a
-changé d'un tour à l'autre.
+`verify` is a larger fixpoint: at each round, `solve_body` re-runs the data flow of each method that reassigns a field, whereas only the assumed set has changed from one round to the next.
 
-Le clonage du corps et la reconstruction du CFG ne pèsent presque rien (moins de 15 ms
-au total). Le coût est le flot de données lui-même, et dans celui-ci la fermeture des
-clés de champ à chaque nœud.
+Cloning the body and rebuilding the CFG weigh almost nothing (under 15 ms in total). The cost is the data flow itself, and within it the closure of the field keys at each node.
 
-**Repro.** `axle build --verbose` dans un projet qui dépend d'un crate bibliothèque : lire la
-ligne `relational`. Un `Instant` autour de `infer` et de `verify` dans `class_invariants`
-donne le découpage.
+**Repro.** `axle build --verbose` in a project that depends on a library crate: read the `relational` line. An `Instant` around `infer` and `verify` in `class_invariants` gives the breakdown.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
 (`class_invariants`, `verify`), `.../invariant/invariant_solve.rs` (`solve_body`).
 
-**Docs.** `.claude/docs/sema/analyses/` (bornes relationnelles),
+**Docs.** `.claude/docs/sema/analyses/` (relational bounds),
 `.claude/docs/sema/transforms/reach.md`.
 
-**Pistes.**
-1. Ne relancer à un tour que les méthodes dont l'ensemble supposé a perdu une arête
-   qu'elles nomment : les autres rendent le même verdict.
-2. Ne pas dériver pour une classe dont aucun terme candidat n'est une longueur de
-   tableau : un invariant entre deux champs scalaires ne décharge un accès que par
-   transitivité avec une longueur. À prouver avant de l'appliquer, sinon c'est une
-   élision perdue.
+**Leads.**
+1. Re-run at a round only the methods whose assumed set has lost an edge that they name: the others return the same verdict.
+2. Do not derive for a class none of whose candidate terms is an array length: an invariant between two scalar fields only discharges an access by transitivity with a length. To be proven before it is applied, otherwise it is a lost elision.
 
-**Essayé et retiré.** Interroger les méthodes une à une, en appliquant chaque retrait
-tout de suite et sans redemander à une méthode qui a déjà répondu sous l'ensemble final :
-`relational` gagne environ 9 %, mais le binaire d'un programme à trois crates change.
-La vérification dépend donc de l'ordre des questions : elle n'est pas monotone en
-l'ensemble supposé. Toute piste qui change cet ordre doit d'abord expliquer pourquoi.
+**Tried and removed.** Querying the methods one by one, applying each removal at once and without asking again a method that has already answered under the final set: `relational` gains about 9 %, but the binary of a three-crate program changes. The verification therefore depends on the order of the questions: it is not monotone in the assumed set. Any lead that changes this order must first explain why.
 
-**Garde.** `opt_floor_equivalence`, le corpus d'intégration et les planchers IR inchangés ;
-les tests de `relational_class_invariant_stamp.rs`.
+**Guard.** `opt_floor_equivalence`, the integration corpus and the IR floors unchanged; the tests of `relational_class_invariant_stamp.rs`.
 
-**Coût** 🟡 (de l'ordre de 15 % d'une compilation).
+**Cost** 🟡 (on the order of 15 % of a compilation).
 
 ---
 
-### 530. Les faits de propriété sont reconstruits par chaque passe qui les lit 🟡
+### 530. Ownership facts are rebuilt by each pass that reads them 🟡
 
-**Le fait.** `OwnershipFacts::build` est un instantané de tout le programme. Presque
-tout son coût est `store_away::build`, qui marche chaque corps pour savoir quel paramètre
-est gardé. Une compilation en construit quinze, une par passe qui en a besoin.
+**The fact.** `OwnershipFacts::build` is a snapshot of the whole program. Almost all of its cost is `store_away::build`, which walks each body to find out which parameter is guarded. A compilation builds fifteen of them, one per pass that needs it.
 
-Mesure sur un gros programme (9 449 fonctions) :
+Measurement on a large program (9,449 functions):
 
-| Dérivation | Appels | Temps cumulé |
+| Derivation | Calls | Cumulative time |
 |---|---|---|
 | `store_away::build` | 15 | ~230 ms |
 | `returns_fresh::compute` | 3 | ~70 ms |
-| graphe d'appels (`from_hir::build`) | 8 | ~60 ms |
+| call graph (`from_hir::build`) | 8 | ~60 ms |
 | `suspending::derive` | 1 | ~20 ms |
-| `EnumeratedCalls::build` | 4 | non mesuré |
+| `EnumeratedCalls::build` | 4 | not measured |
 
-| Passe | Où |
+| Pass | Where |
 |---|---|
-| vérification de propriété | `hir_checks/ownership/mod.rs` |
+| ownership check | `hir_checks/ownership/mod.rs` |
 | `async_check` | `hir_checks/concurrency/async_check.rs` |
-| échappement (deux fois) | `hir_passes/memory/escape/mod.rs` |
-| chaînes possédées | `hir_analyses/memory/ffi_string_ownership/facts.rs`, `returns_owned_string.rs` |
-| localité de fil | `hir_analyses/memory/thread_locality/run.rs`, `thread_result_release.rs` |
-| partage d'objets, liants de charge utile, acquisition de chaînes | `hir_passes/memory/object_sharing/mod.rs`, `payload_binder_move.rs`, `string_acquire/driver.rs` |
-| `synth_dtor`, `drop_insertion` | une fois chacune |
+| escape (twice) | `hir_passes/memory/escape/mod.rs` |
+| owned strings | `hir_analyses/memory/ffi_string_ownership/facts.rs`, `returns_owned_string.rs` |
+| thread locality | `hir_analyses/memory/thread_locality/run.rs`, `thread_result_release.rs` |
+| object sharing, payload binders, string acquisition | `hir_passes/memory/object_sharing/mod.rs`, `payload_binder_move.rs`, `string_acquire/driver.rs` |
+| `synth_dtor`, `drop_insertion` | once each |
 
-À l'intérieur d'une passe, l'instantané est partagé : `drop_insertion` et `synth_dtor`
-n'en construisent plus qu'un. Ce qui reste est le partage **entre** passes.
+Within a pass, the snapshot is shared: `drop_insertion` and `synth_dtor` now build only one. What remains is the sharing **between** passes.
 
-Dans `drop_insertion`, le reste du temps est ailleurs : la préparation par fonction
-(`Walker::for_function`, une vingtaine de marches du corps), `returns_fresh::compute`,
-la marche de disqualification de `FieldPlan::build` et l'estampillage des nettoyages
-de déroulement.
+In `drop_insertion`, the rest of the time is elsewhere: the per-function preparation (`Walker::for_function`, about twenty walks of the body), `returns_fresh::compute`, the disqualification walk of `FieldPlan::build`, and the stamping of unwind cleanups.
 
-**Repro.** `axle build --verbose` sur un gros programme, puis un `Instant` autour de
-chaque `OwnershipFacts::build`.
+**Repro.** `axle build --verbose` on a large program, then an `Instant` around each `OwnershipFacts::build`.
 
-**Où.** `crates/2-sema/axle_hir_facts/src/ownership/retention.rs`
+**Where.** `crates/2-sema/axle_hir_facts/src/ownership/retention.rs`
 (`OwnershipFacts::build`), `crates/2-sema/axle_hir_facts/src/ownership/param/store_away.rs`.
 
 **Docs.** `.claude/docs/sema/transforms/drop-insertion.md`.
 
-**Ce qui bloque.** Un cache entre passes n'est correct que si chaque passe qui change ce
-que l'instantané lit l'invalide, et il lit trois choses : les corps (`store_away`), les
-signatures, et des estampilles de paramètre (`body_keep`, `container_move`).
+**What blocks.** A cache between passes is correct only if each pass that changes what the snapshot reads invalidates it, and it reads three things: the bodies (`store_away`), the signatures, and the parameter stamps (`body_keep`, `container_move`).
 
-Le cas simple ne rapporte presque rien : deux passes de vérification consécutives, qui
-ne prennent le programme qu'en lecture, pourraient partager sans risque, mais presque
-tous les lecteurs sont des passes qui réécrivent ou estampillent.
+The simple case gains almost nothing: two consecutive check passes, which take the program only for reading, could share safely, but almost all the readers are passes that rewrite or stamp.
 
-Il faut donc une invalidation par dépendance : chaque passe déclare ce qu'elle change
-(corps, signatures, estampilles de paramètre), et l'instantané n'est refait que si une
-de ses trois sources a bougé. Un instantané périmé se paie en fuite ou en double
-libération.
+What is needed is dependency-based invalidation: each pass declares what it changes (bodies, signatures, parameter stamps), and the snapshot is rebuilt only if one of its three sources has moved. A stale snapshot costs a leak or a double release.
 
-**Deux pistes qui ne demandent pas de cache.**
+**Two leads that do not require a cache.**
 
-1. `store_away` relit encore un corps une seconde fois dès qu'il lie un paramètre à un
-   local. Un relevé en une marche (les liaisons et les stores comme des arêtes) suivi
-   d'une propagation donnerait la même table sans second tour : c'est la forme que
-   `nullability::body_reading` a prise.
-2. `returns_fresh::compute` réévalue toutes les fonctions à chaque tour. Seuls les
-   appelants d'une fonction dont le verdict a monté ont à être réévalués.
+1. `store_away` still re-reads a body a second time as soon as it binds a parameter to a local. A one-walk survey (bindings and stores as edges) followed by a propagation would give the same table without a second round: this is the form that `nullability::body_reading` took.
+2. `returns_fresh::compute` re-evaluates all functions at each round. Only the callers of a function whose verdict has risen need re-evaluation.
 
-**Garde.** Le corpus compile-et-exécute et `opt_floor_equivalence` inchangés ; un test
-qui, après chaque passe, compare l'instantané en cache à un instantané refait ; l'IR brut
-identique octet pour octet sur les benchs et `compile_pass`.
+**Guard.** The compile-and-run corpus and `opt_floor_equivalence` unchanged; a test that, after each pass, compares the cached snapshot to a rebuilt snapshot; the raw IR byte-for-byte identical on the benches and `compile_pass`.
 
-**Coût** 🟡 (temps de compilation, de l'ordre de 20 % de sema).
+**Cost** 🟡 (compile time, on the order of 20 % of sema).
 
 ---
 
-### 646. Une dizaine de vérifications font chacune leur marche de tout le programme 🟢
+### 646. About ten checks each walk the whole program on their own 🟢
 
-**Le fait.** Dans la table des vérifications bloquantes, une dizaine de lignes ne font
-presque rien d'autre que marcher chaque corps à la recherche d'une forme :
-`impl_unsupported_call`, `shared_value_type`, `unsupported_features`,
-`aggregate_equality`, `print_args`, `allocation_count`, `return_type`, `range_check`,
-`shared_trait_destroy`, `own_arg_temps`. Chacune coûte une marche complète, et elles
-coûtent toutes à peu près la même chose : le prix de la marche, pas celui de la règle.
+**The fact.** In the table of blocking checks, about ten lines do almost nothing other than walk each body looking for a shape: `impl_unsupported_call`, `shared_value_type`, `unsupported_features`, `aggregate_equality`, `print_args`, `allocation_count`, `return_type`, `range_check`, `shared_trait_destroy`, `own_arg_temps`. Each costs a complete walk, and they all cost about the same: the price of the walk, not that of the rule.
 
-**Repro.** `axle build --verbose` : les lignes citées sont au même temps à 20 % près.
+**Repro.** `axle build --verbose`: the cited lines are at the same time, within 20 %.
 
-**Fait manquant.** Une marche partagée : un visiteur qui porte plusieurs règles en
-lecture seule et les appelle toutes sur chaque nœud. Le noyau ordonne déjà les lignes
-`Verify` ; il lui manque de savoir en fusionner des consécutives.
+**Missing fact.** A shared walk: a visitor that carries several read-only rules and calls all of them on each node. The kernel already orders the `Verify` lines; it lacks the ability to merge consecutive ones.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_builder/pipeline/checks_schedule.rs`,
+**Where.** `crates/2-sema/axle_sema/src/hir_builder/pipeline/checks_schedule.rs`,
 `crates/2-sema/axle_sema_kernel/src/pass/`.
 
-**Garde.** Les échantillons `compile_fail` de chaque règle, et l'ordre des diagnostics
-inchangé (ils sont triés en sortie).
+**Guard.** The `compile_fail` samples of each rule, and the order of diagnostics unchanged (they are sorted on output).
 
-**Coût** 🟢 (quelques pour cent de sema).
+**Cost** 🟢 (a few percent of sema).
 
 ---
 
-### 647. Trois marches écrites à la main à côté d'une porte partagée 🟢
+### 647. Three walks written by hand next to a shared gate 🟢
 
-**Le fait.** Plusieurs passes refont, chacune avec son visiteur, une lecture qu'une autre
-possède déjà. Chaque copie est une marche de plus du programme, et une règle qui peut
-diverger.
+**The fact.** Several passes each redo, with its own visitor, a read that another already owns. Each copy is one more walk of the program, and a rule that can diverge.
 
-| Lecture | Copies | Porte à garder |
+| Reading | Copies | Gate to keep |
 |---|---|---|
-| les fonctions nommées comme valeur | `enumerated_calls::functions_used_as_values`, `memory::address_taken`, `reach::references` | une seule lecture, que les trois filtrent |
-| les appels directs groupés par appelé | `nonneg_params::CallSites`, `interproc_fault::collect_call_sites`, `nullability::body_reading` | une table d'appels dans `axle_hir_facts::call` |
-| les paramètres réécrits, plus les captures par emprunt | `bounds::range::collect::collect_rewritten_params` | `HirBlock::binding_writes`, une fois que `HirExprKind::write` sait classer une capture par emprunt |
+| functions named as values | `enumerated_calls::functions_used_as_values`, `memory::address_taken`, `reach::references` | a single reading, which the three filter |
+| direct calls grouped by callee | `nonneg_params::CallSites`, `interproc_fault::collect_call_sites`, `nullability::body_reading` | a call table in `axle_hir_facts::call` |
+| rewritten parameters, plus borrow captures | `bounds::range::collect::collect_rewritten_params` | `HirBlock::binding_writes`, once `HirExprKind::write` can classify a borrow capture |
 
-Le dernier cas tient à un trou : `CaptureMode::Borrow` existe, aucune passe ne le
-produit, et `HirExprKind::write` ne le compte pas comme une écriture. Le jour où un
-abaissement le produit, tous les lecteurs de `binding_writes` le manquent.
+The last case comes from a gap: `CaptureMode::Borrow` exists, no pass produces it, and `HirExprKind::write` does not count it as a write. The day a lowering produces it, all the readers of `binding_writes` will miss it.
 
-**Repro.** Lire les trois fichiers de chaque ligne : même visiteur, même condition.
+**Repro.** Read the three files of each row: same visitor, same condition.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/shared/enumerated_calls.rs`,
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/shared/enumerated_calls.rs`,
 `crates/2-sema/axle_sema/src/hir_analyses/memory/address_taken.rs`,
 `crates/2-sema/axle_sema/src/hir_passes/reach/references.rs`,
 `crates/2-sema/axle_sema/src/hir_analyses/arithmetic/nonneg_params/call_sites.rs`,
 `crates/0-base/axle_hir/src/expr/writes.rs`.
 
-**Garde.** L'IR brut identique sur les benchs et `compile_pass` ; pour la capture par
-emprunt, un test de `writes.rs` qui la classe.
+**Guard.** The raw IR identical on the benches and `compile_pass`; for the borrow capture, a test in `writes.rs` that classifies it.
 
-**Coût** 🟢 (quelques marches par compilation ; surtout un risque de divergence).
+**Cost** 🟢 (a few walks per compilation; above all a risk of divergence).
 
 ---
 
-## Appels, inlining et attributs
+## Calls, inlining and attributes
 
-### 269. Rien ne dit qu'une fonction ne s'exécute qu'une fois 🟡
+### 269. Nothing says that a function runs only once 🟡
 
-Un constructeur de singleton ou une fonction de démarrage, qui ne tourne qu'une fois, est replié en corps énormes par un `alwaysinline` forcé.
+A singleton constructor or a startup function, which runs only once, is folded into huge bodies by a forced `alwaysinline`.
 
-**Le fait.** Des constructeurs de singleton et des fonctions de démarrage ne tournent
-qu'une fois. Un `alwaysinline` forcé à tous les niveaux les replie en corps énormes
-(boucles de sondage de fichiers déroulées). Depuis, le coût est tenu par le modèle
-de coût de LLVM, qui ne sait pas non plus qu'un constructeur de singleton tourne une
-fois.
+**The fact.** Singleton constructors and startup functions run only once. A forced `alwaysinline` at all levels folds them into huge bodies (unrolled file-polling loops). Since then, the cost is governed by LLVM's cost model, which also does not know that a singleton constructor runs once.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` (le
-seul canal de fréquence est `f.heat == Heat::Cold`, l. 103 et 181, posé par l'annotation
-`@heat(cold)` de la source : aucun fait « appelée une fois » n'est calculé).
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` (the
+only frequency channel is `f.heat == Heat::Cold`, l. 103 and 181, set by the `@heat(cold)` annotation of the source: no "called once" fact is computed).
 
 **Docs.** `.claude/docs/sema/analyses/tail-call-inline.md`.
 
-**Fait manquant.** Un fait « appelée une fois » calculé depuis `main` et les
-constructeurs de singleton. Un indice de fréquence (`cold` / `optsize` sur le point
-d'entrée et ce que seul lui appelle) est un fait que sema pourrait établir (graphe
-d'appels depuis `main`, hors boucle) et que rien n'établit.
+**Missing fact.** A "called once" fact computed from `main` and the singleton constructors. A frequency hint (`cold` / `optsize` on the entry point and on what only it calls) is a fact that sema could establish (call graph from `main`, outside any loop) and that nothing establishes.
 
-**Ce qui bloque.** Une décision de la passe d'inlining qui consomme le fait.
+**What blocks.** A decision by the inlining pass that consumes the fact.
 
-**Garde.** Mesure de taille d'IR et de binaire d'un programme de référence à `-O2`,
-avant et après ; un test d'IR sur un constructeur appelé une fois qui porte
-l'attribut.
+**Guard.** An IR-size and binary-size measurement of a reference program at `-O2`, before and after; an IR test on a constructor called once that carries the attribute.
 
-**Coût** 🟡 (taille et compilation de code de démarrage ou de rendu).
+**Cost** 🟡 (size and compilation of startup or rendering code).
 
-**Dépendances.** aucune.
+**Depends on.** none.
 
 ---
 
-## Concurrence et ordonnancement
+## Concurrency and scheduling
 
-### 145. L'injecteur est un `Mutex<VecDeque>` unique, pris par chaque `spawn` de trame 🔴
+### 145. The injector is a single `Mutex<VecDeque>`, taken by each frame `spawn` 🔴
 
-Tout `spawn` réparti traverse un verrou unique, sans plafond mesuré à ce jour.
+Every distributed `spawn` goes through a single lock, with no ceiling measured to date.
 
-**Le fait.** `injector::publish` et `take` prennent un verrou unique (`Injector::queues`,
-un `Mutex<Queues>`) sur une file unique : c'est le point de passage de tout `spawn`
-réparti, traversé deux fois par tâche (publication du propriétaire, prise du preneur).
-Une longueur `queued` lue sans verrou évite le verrou quand la file est vide. Le
-verrou est correct, sa fenêtre est courte, et le réveil ciblé
-(`carrier::load::wake_a_taker`) empêche un porteur de tourner à vide.
+**The fact.** `injector::publish` and `take` take a single lock (`Injector::queues`,
+a `Mutex<Queues>`) on a single queue: it is the passage point of every distributed `spawn`, crossed twice per task (publication by the owner, taking by the taker). A `queued` length read without the lock avoids the lock when the queue is empty. The lock is correct, its window is short, and the targeted wake-up (`carrier::load::wake_a_taker`) prevents a carrier from spinning while idle.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/mod.rs` ;
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/mod.rs`;
 `concurrency/carrier/load.rs` (`wake_a_taker`).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` (section « The injector »,
-l. 663 ; le lot de réveil est `carrier/load.rs`).
+**Docs.** `.claude/docs/runtime/modules/concurrency.md` (section "The injector",
+l. 663; the wake-up batch is `carrier/load.rs`).
 
-**Fait manquant.** Le porteur qui publie ne sait pas quel pair prendra, donc il n'a
-personne à qui donner le bloc sans rendez-vous commun. Une mesure de scalabilité
-(`tests/bench/concurrency/fan_out_scaling`) n'a pas montré de plafond dû au verrou : la
-courbe suit le nombre d'ouvriers. L'entrée reste donc théorique.
+**Missing fact.** The carrier that publishes does not know which peer will take, so it has no one to hand the block to without a shared rendezvous. A scalability measurement (`tests/bench/concurrency/fan_out_scaling`) has shown no ceiling due to the lock: the curve follows the number of workers. The entry therefore remains theoretical.
 
-**Ce qui bloque.** Le remède : un injecteur par porteur cible (le propriétaire tire un
-pair et écrit dans sa file), ce qui suppose un compteur de profondeur par porteur et une
-politique de choix ; ou une file à verrou tournant par seau.
+**What blocks.** The remedy: an injector per target carrier (the owner draws a peer and writes into its queue), which assumes a depth counter per carrier and a choice policy; or a queue with a spin lock per bucket.
 
-**Garde.** `tests/bench/concurrency/fan_out_scaling` à `AXLE_CARRIERS` = 4 et 8, avec un
-plancher sur le rapport ; une courbe plate doit rougir. `spawn_burst` reste vert.
+**Guard.** `tests/bench/concurrency/fan_out_scaling` at `AXLE_CARRIERS` = 4 and 8, with a floor on the ratio; a flat curve must turn red. `spawn_burst` stays green.
 
-**Coût** 🔴 (chaque `spawn` réparti) — mais théorique à ce jour.
+**Cost** 🔴 (each distributed `spawn`), but theoretical to date.
 
-**Dépendances.** §208, §149.
+**Depends on.** §208, §149.
 
 ---
 
-### 146. La fin d'un job d'offload coroutine réveille tous les porteurs parqués sur sa condvar 🟡
+### 146. The end of a coroutine offload job wakes all the carriers parked on its condvar 🟡
 
-Chaque fin de job coroutine réveille tous les porteurs parqués sur la condvar d'offload.
+Each end of a coroutine job wakes all the carriers parked on the offload condvar.
 
-**Le fait.** `offload/pool.rs` signale la fin d'un job coroutine
-(`Completion::Broadcast`) par `notify_all()` sur un `Condvar` process-global, et
-`Pool::has_pending` lit un `in_flight` global : deux faits partagés par tous les
-porteurs parqués. Un job `Completion::Kick` ne réveille que la boîte du porteur qui
-l'a soumis et n'entre pas dans `in_flight`.
+**The fact.** `offload/pool.rs` signals the end of a coroutine job
+(`Completion::Broadcast`) by `notify_all()` on a process-global `Condvar`, and `Pool::has_pending` reads a global `in_flight`: two facts shared by all the parked carriers. A `Completion::Kick` job wakes only the mailbox of the carrier that submitted it and does not enter `in_flight`.
 
-Rien n'est faux : c'est le même partage que §139, vu par le coût. Élargir le pool
-sans toucher au `notify_all` déplace le coût.
+Nothing is wrong: it is the same sharing as §139, seen through its cost. Widening the pool without touching the `notify_all` moves the cost.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
-(`Completion`, `has_pending`) ; `concurrency/coro/offload/mod.rs`.
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
+(`Completion`, `has_pending`); `concurrency/coro/offload/mod.rs`.
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` (« One pool, two submit doors »).
+**Docs.** `.claude/docs/runtime/modules/concurrency.md` ("One pool, two submit doors").
 
-**Ce qui bloque.** Le remède : une file par ouvrier (work-stealing) et un compteur par
-seau, donc plus de réveil de masse : le même remède que §145.
+**What blocks.** The remedy: a queue per worker (work-stealing) and a counter per bucket, hence no mass wake-up: the same remedy as §145.
 
-**Garde.** Un test de `concurrency/coro/tests.rs` qui parque plusieurs porteurs sur
-l'attente d'offload, termine un seul job `Broadcast` et compte les réveils : un seul
-porteur repart. À mesurer : le banc de concurrence avec `OFFLOAD_POOL_SIZE` balayé en
-même temps que `AXLE_CARRIERS`.
+**Guard.** A test in `concurrency/coro/tests.rs` that parks several carriers on the offload wait, completes a single `Broadcast` job and counts the wake-ups: a single carrier resumes. To be measured: the concurrency bench with `OFFLOAD_POOL_SIZE` swept at the same time as `AXLE_CARRIERS`.
 
-**Coût** 🟡 (réveil de masse à chaque job terminé d'un client coroutine).
+**Cost** 🟡 (mass wake-up at each finished job of a coroutine client).
 
-**Dépendances.** §139, §145.
+**Depends on.** §139, §145.
 
 ---
 
-### 148. Un `spawn` réparti suivi d'un `await` coûte nettement plus que le même aller-retour local 🔴
+### 148. A distributed `spawn` followed by an `await` costs clearly more than the same local round trip 🔴
 
-Un `spawn` réparti suivi d'un `await` coûte nettement plus que le même aller-retour local, et le surcoût est dans le temps système.
+A distributed `spawn` followed by an `await` costs clearly more than the same local round trip, and the overhead lies in system time.
 
-**Le fait.** Une seule tâche en vol à la fois, corps de trois opérations : au porteur
-seul (local, sans franchissement) l'exécution est de l'ordre de la microseconde par
-aller-retour ; dès qu'un pair existe, le coût bascule vers le temps système, c'est le
-noyau qui est appelé, pas le programme qui calcule. Ce n'est pas une régression de
-`AXLE_CARRIERS` : le `spawn` d'une trame partait déjà chez un pair.
+**The fact.** A single task in flight at a time, with a body of three operations: on the carrier alone (local, with no crossing) execution is on the order of a microsecond per round trip; as soon as a peer exists, the cost shifts to system time: it is the kernel that is called, not the program computing. This is not a regression of `AXLE_CARRIERS`: the `spawn` of a frame already went to a peer.
 
-Le mécanisme : deux réveils croisés par aller-retour : la trame publie le bloc, se
-parke sur le handle ; un pair est réveillé sur l'injecteur, prend le bloc, l'exécute,
-poste le résultat dans l'inbox du propriétaire, puis se rendort, et le propriétaire
-doit être réveillé à son tour. Quatre objets de synchronisation pour trois additions.
+The mechanism: two cross wake-ups per round trip: the frame publishes the block, parks on the handle; a peer is woken on the injector, takes the block, runs it, posts the result into the owner's inbox, then goes back to sleep, and the owner must in turn be woken. Four synchronization objects for three additions.
 
-Mesure (50 000 allers-retours, poste à 24 CPU, `-O3`) : ≈ 284 ns par aller-retour à
-`AXLE_CARRIERS=1`, ≈ 550 ns à deux porteurs, ≈ 1 000 ns au défaut — un facteur 3,5 entre
-le local et le réparti.
+Measurement (50,000 round trips, on 24 CPUs, `-O3`): ≈ 284 ns per round trip at
+`AXLE_CARRIERS=1`, ≈ 550 ns with two carriers, ≈ 1,000 ns at the default: a factor of 3.5 between the local and the distributed.
 
-Piste déjà en place : un `await` sur un bloc qu'aucun pair n'a pris reprend ce bloc
-(`distribute/loan.rs::take_back`, l. 161) et l'exécute sur le porteur de l'attendant :
-le fait « le propriétaire va se parker » est donc partiellement établi au point de
-l'`await`. Reste le cas où un pair a déjà pris le bloc, et le réveil croisé qui s'en suit.
+A lead already in place: an `await` on a block that no peer has taken takes that block back (`distribute/loan.rs::take_back`, l. 161) and runs it on the carrier of the awaiter: the fact "the owner is going to park" is therefore partly established at the point of the `await`. What remains is the case where a peer has already taken the block, and the cross wake-up that follows.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/` ;
-`concurrency/distribute/loan.rs` ; `concurrency/task/side.rs` ; `concurrency/wait/drive.rs`.
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/`;
+`concurrency/distribute/loan.rs`; `concurrency/task/side.rs`; `concurrency/wait/drive.rs`.
 
 **Docs.** `.claude/docs/runtime/modules/concurrency.md`.
 
 **Repro.** `AXLE_CARRIERS=1 ./target/debug/axle bench
 tests/bench/concurrency/spawn_await_throughput/spawn_await_throughput.axle`
-contre le même sans la variable ; l'écart est dans la colonne `system`.
+against the same without the variable; the gap is in the `system` column.
 
-**Fait manquant.** Le fait manquant n'est pas « qui possède le handle » mais « la
-trame appelante va-t-elle se parker dessus ». `spawn` et `await` sont deux nœuds HIR
-séparés et rien ne les apparie.
+**Missing fact.** The missing fact is not "who owns the handle" but "will the calling frame park on it". `spawn` and `await` are two separate HIR nodes and nothing pairs them.
 
-**Ce qui bloque.** Le remède : garder local l'aller-retour quand la trame appelante va se
-parker sur le handle, ce qui suppose le fait ci-dessus. Piste sans ce fait : un `await`
-sur un handle dont le bloc est encore dans l'injecteur le retire au lieu de se parker
-(course avec `take` à trancher, mais supprime le réveil du pair).
+**What blocks.** The remedy: keep the round trip local when the calling frame is going to park on the handle, which assumes the fact above. Lead without this fact: an `await` on a handle whose block is still in the injector takes it back instead of parking (a race with `take` to be settled, but it removes the peer's wake-up).
 
-**Garde.** `spawn_await_throughput` avec un plafond sur le rapport entre le défaut et
-`AXLE_CARRIERS=1`, et une colonne `system` qui ne domine plus ; le banc à
-`AXLE_CARRIERS=1` inchangé.
+**Guard.** `spawn_await_throughput` with a ceiling on the ratio between the default and `AXLE_CARRIERS=1`, and a `system` column that no longer dominates; the bench at `AXLE_CARRIERS=1` unchanged.
 
-**Coût** 🔴 (chemin de rendez-vous `spawn`/`await` d'une trame).
+**Cost** 🔴 (the `spawn`/`await` rendezvous path of a frame).
 
-**Dépendances.** §145, §180.
+**Depends on.** §145, §180.
 
 ---
 
-### 149. Le porteur qui boote ne court aucune des tâches qu'il lance 🟡
+### 149. The carrier that boots runs none of the tasks it launches 🟡
 
-Le porteur qui boote ne court aucune des tâches qu'il lance, et le palier « N−1 ouvriers » n'est plus établi.
+The carrier that boots runs none of the tasks it launches, and the "N−1 workers" tier is no longer established.
 
-**Le fait.** `injector::takeable` refuse au propriétaire sa propre tâche, ce qui rend
-vraie la migration « au plus une fois, et seulement avant d'avoir tourné ». Le
-porteur 0 possède tout ce que `main` lance, donc il n'en prend aucune et attend. Un
-pool de N porteurs est un pool de N−1 ouvriers.
+**The fact.** `injector::takeable` refuses the owner its own task, which makes true the migration "at most once, and only before having run". Carrier 0 owns everything `main` launches, so it takes none of it and waits. A pool of N carriers is a pool of N−1 workers.
 
-À remesurer : le propriétaire reprend désormais une tâche qu'aucun pair n'a prise
-après `RECLAIM_AFTER` (`injector/route.rs::reclaim`, `carrier/load.rs::a_peer_may_take`). Une
-tâche qui n'a pas tourné ne lie aucun fil, donc la reprise ne touche pas la garantie
-qui tient `TASKS` sans verrou ; l'interdit est le vol d'une tâche **parquée**. Le
-palier « deux porteurs = un ouvrier » n'est donc plus établi.
+To be re-measured: the owner now takes back a task that no peer has taken after `RECLAIM_AFTER` (`injector/route.rs::reclaim`, `carrier/load.rs::a_peer_may_take`). A task that has not run binds no thread, so the take-back does not touch the guarantee that holds `TASKS` without a lock; the forbidden act is the theft of a **parked** task. The tier "two carriers = one worker" is therefore no longer established.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/route.rs`
-(`reclaimable`, `own_reclaim_in`) ; `concurrency/carrier/registry.rs` (`carrier_count`,
-l. 114).
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/route.rs`
+(`reclaimable`, `own_reclaim_in`); `concurrency/carrier/registry.rs` (`carrier_count`, l. 114).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` (« `take` skips a task this
-carrier owns »).
+**Docs.** `.claude/docs/runtime/modules/concurrency.md` ("`take` skips a task this carrier owns").
 
 **Repro.** `for n in 1 2 4 8 11 12; do AXLE_CARRIERS=$n ./target/debug/axle bench
 tests/bench/concurrency/fan_out_scaling/fan_out_scaling.axle; done`.
 
-**Ce qui bloque.** Si le palier subsiste, le remède est de retirer le porteur 0 du
-décompte. Mesuré sur ce banc seulement : sa trame `main` ne fait que lancer et attendre,
-ce qui maximise l'inactivité du porteur 0 ; une trame qui travaille ne le paie pas.
+**What blocks.** If the tier persists, the remedy is to remove carrier 0 from the count. Measured on this bench only: its `main` frame only spawns and waits, which maximizes the idleness of carrier 0; a frame that works does not pay for it.
 
-**Garde.** `fan_out_scaling` à `AXLE_CARRIERS=2` avec un rapport au porteur seul
-strictement au-dessus de 1 (le palier doit rougir) ; les tests de reprise de
-`distribute/injector/` toujours verts
+**Guard.** `fan_out_scaling` at `AXLE_CARRIERS=2` with a ratio for the lone carrier strictly above 1 (the tier must turn red); the take-back tests of `distribute/injector/` still green
 (`test_reclaimable_waits_out_the_grace_and_names_the_owner_only`).
 
-**Coût** 🟡 (parallélisme d'une équipe de tâches).
+**Cost** 🟡 (parallelism of a team of tasks).
 
-**Dépendances.** §145, §168, §187.
+**Depends on.** §145, §168, §187.
 
 ---
 
-### 168. Une équipe de tâches lancée en rafale se tasse, depuis la réservation des porteurs 🟡
+### 168. A team of tasks launched in a burst bunches up, since the carrier reservation 🟡
 
-Une équipe persistante lancée en rafale se tasse sur un petit nombre de fils, depuis la réservation des porteurs.
+A persistent team launched in a burst bunches up onto a small number of threads, since the carrier reservation.
 
-**Le fait.** Portée : une équipe persistante lancée par `spawn` en rafale, dont les N
-tâches se parquent aussitôt. Une rafale suivie d'`await` se répartit correctement.
-Régression introduite par la réservation des porteurs (`CarrierPhase::Claimed`,
-`AtomicPhase::claim`, le relais de `take_from`) : avant elle, toute l'équipe
-atteignait le nombre complet de fils.
+**The fact.** Scope: a persistent team launched by `spawn` in a burst, whose N tasks park immediately. A burst followed by `await` distributes correctly. Regression introduced by the carrier reservation (`CarrierPhase::Claimed`, `AtomicPhase::claim`, the relay of `take_from`): before it, the whole team reached the full number of threads.
 
-Mesure (mécanisme) : avec un pool au défaut, l'équipe n'atteint souvent qu'une partie
-des fils ; la passe chargée se dégrade. À nombre de porteurs égal à ouvriers + 1, le
-tassement est déterministe. Le fan-out vide baisse quand il y a plusieurs ouvriers par
-porteur : ce n'est pas un gain, c'est le symptôme.
+Measurement (mechanism): with a default pool, the team often reaches only part of the threads; the loaded run degrades. With a number of carriers equal to workers + 1, the bunching is deterministic. The empty fan-out drops when there are several workers per carrier: this is not a gain, it is the symptom.
 
-L'expérience qui localise : une attente active entre deux `spawn` de l'équipe supprime
-le tassement dès que les publications sont plus espacées que le temps d'un réveil de
-porteur. Le tassement est donc une course pendant la rafale de lancement.
+The experiment that localizes it: an active wait between two `spawn`s of the team removes the bunching as soon as the publications are further apart than the time of a carrier wake-up. The bunching is therefore a race during the launch burst.
 
-Ce que le code prévoit : `carrier/deference.rs`, `carrier/load.rs`,
-`distribute/injector/` : un porteur `Claimed` attire la déférence, `take_from`
-défère quand un pair tient moins de tâches. La mesure dit que ce n'est pas ce qui se
-passe ; la lecture seule ne suffit pas.
+What the code foresees: `carrier/deference.rs`, `carrier/load.rs`, `distribute/injector/`: a `Claimed` carrier attracts deference, and `take_from` defers when a peer holds fewer tasks. The measurement says that this is not what happens; reading alone is not enough.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/carrier/` (`deference.rs`,
-`load.rs`) ; `concurrency/distribute/injector/route.rs` (`take_from`, `pass_on_claim`).
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/carrier/` (`deference.rs`,
+`load.rs`); `concurrency/distribute/injector/route.rs` (`take_from`, `pass_on_claim`).
 
 **Docs.** `.claude/docs/runtime/modules/concurrency.md`.
 
-**Repro.** `crew_fanout task 0` sous le banc `tests/bench/concurrency/crew_fanout`
-(ligne « workers on N/11 OS threads ») ; `AXLE_CARRIERS=12 ./crew_fanout check`
-échoue aujourd'hui.
+**Repro.** `crew_fanout task 0` under the bench `tests/bench/concurrency/crew_fanout`
+(line "workers on N/11 OS threads"); `AXLE_CARRIERS=12 ./crew_fanout check` fails today.
 
-**Ce qui bloque.** Pistes : 1. Une réservation effacée par la sortie d'attente — *appliquée* : appelée
-en production depuis `carrier/load.rs` (l. 75, `row.phase.stop_waiting()`, méthode
-`AtomicPhase::stop_waiting` de `carrier/deference.rs`, l. 156). 2. Un `held` arrivé trop
-tard — *appliquée* : `carrier/load.rs::note_taken` (l. 29), appelée depuis les trois
-prises de `distribute/injector/route.rs` (l. 103, 129, 170), donc sous le verrou de la
-file. 3. `Starting` au démarrage du pool : à exclure en relançant après un premier
-fan-out. Piste 3 non vérifiée (aucune mesure dans ce passage).
+**What blocks.** Leads: 1. A reservation cleared by the exit of the wait — *applied*: called in production from `carrier/load.rs` (l. 75, `row.phase.stop_waiting()`, method `AtomicPhase::stop_waiting` of `carrier/deference.rs`, l. 156). 2. A `held` that arrives too late — *applied*: `carrier/load.rs::note_taken` (l. 29), called from the three takes of `distribute/injector/route.rs` (l. 103, 129, 170), hence under the lock of the queue. 3. `Starting` at pool start-up: to be excluded by relaunching after a first fan-out. Lead 3 is not verified (no measurement in this pass).
 
-**Garde.** `crates/6-tools/axle_cli/tests/task_crew_spread.rs` court le corpus sous
-le watchdog ; l'assertion de placement exact n'est armée que sous
-`AXLE_ASSERT_TASK_PLACEMENT`, non posée en CI : la fermeture de l'entrée est le jour
-où cette variable tourne en CI. Critère de fin : `crew_fanout check` vert au défaut et
-à `AXLE_CARRIERS=12`, sans écart entre les `spawn` ; `spawn_burst check` toujours vert ;
-voxel au niveau d'avant.
+**Guard.** `crates/6-tools/axle_cli/tests/task_crew_spread.rs` runs the corpus under the watchdog; the exact-placement assertion is armed only under `AXLE_ASSERT_TASK_PLACEMENT`, which is not set in CI: the entry closes the day this variable runs in CI. Exit criterion: `crew_fanout check` green at the default and at `AXLE_CARRIERS=12`, with no gap between the `spawn`s; `spawn_burst check` still green; voxel at its previous level.
 
-**Coût** 🟡 (équipe persistante lancée en rafale serrée ; pas les fork/join de trame).
+**Cost** 🟡 (a persistent team launched in tight bursts; not the frame fork/join).
 
-**Dépendances.** §149, §208.
+**Depends on.** §149, §208.
 
 ---
 
-### 179. La fin d'un job d'offload ne réveille pas un porteur parqué sur sa file d'événements 🟡
+### 179. The end of an offload job does not wake a carrier parked on its event queue 🟡
 
-Une tâche qui attend un job d'offload repart avec un retard pouvant atteindre `MAX_PARK` quand son porteur a un descripteur armé.
+A task waiting for an offload job resumes late, by up to `MAX_PARK`, when its carrier has an armed descriptor.
 
-**Le fait.** Une tâche qui attend un job d'offload est réveillée par le regard de
-chaque tour (`TaskTable::wake_due`), pas par l'ouvrier. Quand le porteur n'a rien
-d'armé, il attend sur la condvar d'offload (`ParkDoor::OffloadCompletion`) et la fin
-du job le réveille. Quand il a un descripteur armé, il attend sur la file d'événements,
-que la condvar ne notifie pas : la tâche repart avec un retard pouvant atteindre
+**The fact.** A task waiting for an offload job is woken by the look of each
+turn (`TaskTable::wake_due`), not by the worker. When the carrier has nothing
+armed, it waits on the offload condvar (`ParkDoor::OffloadCompletion`) and the end
+of the job wakes it. When it has an armed descriptor, it waits on the event queue,
+which the condvar does not notify: the task resumes late, by up to
 `MAX_PARK`.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/task/table_wake.rs` ;
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/task/table_wake.rs` ;
 `concurrency/coro/offload/` ; `concurrency/coro/idle_park.rs` (`park_idle`, `ParkDoor`).
 
 **Docs.** `.claude/docs/runtime/modules/concurrency.md`,
 `.claude/docs/concurrency/io-reactor.md`.
 
-**Repro.** Une tâche qui `await dnsResolveAsync("localhost")` sur un porteur qui garde
-un socket armé sans trafic ; mesurer l'écart entre la fin du job et la reprise.
+**Repro.** A task that does `await dnsResolveAsync("localhost")` on a carrier that keeps
+a socket armed with no traffic; measure the gap between the end of the job and the resumption.
 
-**Ce qui bloque.** Un réveil poussé à la fin du job demande un message de boîte neuf
-transporté avec le job ; `post_wake(handle)` réveille la tâche nommée, pas ceux qui la
-surveillent. Il ne peut que s'ajouter au regard de chaque tour, qui reste nécessaire
-contre la course publication-avant-inscription (`wake_when_settled`).
+**What blocks.** A wake pushed at the end of the job needs a new mailbox message
+carried with the job; `post_wake(handle)` wakes the named task, not those watching it. It can
+only be added to the look of each turn, which stays necessary
+against the publish-before-register race (`wake_when_settled`).
 
-**Garde.** Un test de porteur avec un descripteur armé et un offload rapide : le
-réveil doit tomber sous `MAX_PARK`.
+**Guard.** A carrier test with an armed descriptor and a fast offload: the
+wake must fall under `MAX_PARK`.
 
-**Coût** 🟡 (latence de reprise d'une tâche qui attend un job court).
+**Cost** 🟡 (resumption latency of a task waiting for a short job).
 
-**Dépendances.** §146, §182.
+**Depends on.** §146, §182.
 
 ---
 
-### 180. Une échéance de tâche n'est pas retirée quand la tâche repart avant elle 🟡
+### 180. A task deadline is not removed when the task resumes before it 🟡
 
-Une échéance de tâche survit au réveil par sa dépendance et rebascule la tâche plus tard, là où elle est parquée.
+A task deadline survives the wake-up by its dependency and switches the task later, where it is parked at that moment.
 
-**Le fait.** `task_deadlines` n'a de retrait que par `wake_due` (`task/table_wake.rs`) ;
-`park_until` (le `.timeout(ms)` d'une tâche) et le bras tâche de `wait_until_deadline`
-posent `TaskTable::wake_at(deadline, me)` à chaque tour et n'enlèvent jamais l'entrée
-quand le handle réveille la tâche d'abord. L'entrée restante réveille plus tard la
-tâche là où elle est parquée à ce moment-là. Les boucles d'attente revérifient leur
-prédicat : c'est une bascule perdue, jamais une mauvaise réponse.
+**The fact.** `task_deadlines` is only removed by `wake_due` (`task/table_wake.rs`) ;
+`park_until` (a task's `.timeout(ms)`) and the task arm of `wait_until_deadline`
+post `TaskTable::wake_at(deadline, me)` on each turn and never remove the entry
+when the handle wakes the task first. The remaining entry later wakes the
+task where it is parked at that moment. The wait loops re-check their
+predicate: it is a lost switch, never a wrong answer.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/task/side.rs` (`park_until`) ;
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/task/side.rs` (`park_until`) ;
 `concurrency/task/table_wake.rs` (`wake_at`) ;
 `concurrency/wait/drive.rs` (`wait_until_deadline`).
 
 **Docs.** `.claude/docs/concurrency/handle-space.md` (section `park`).
 
-**Repro.** Une tâche fait `f.timeout(10000)` sur un futur rapide, puis se parque sur un
-canal ; dix secondes plus tard elle est basculée une fois sans rien à lire.
+**Repro.** A task does `f.timeout(10000)` on a fast future, then parks on a
+channel; ten seconds later it is switched once with nothing to read.
 
-**Ce qui bloque.** Retirer l'entrée de `task_deadlines` au réveil par la dépendance, ou
-la garder sous une clé qui identifie l'attente, pas la tâche.
+**What blocks.** Removing the entry from `task_deadlines` when the dependency wakes the task, or
+keeping it under a key that identifies the wait, not the task.
 
-**Garde.** Un test de `task/table_wake.rs` : une tâche réveillée par sa dépendance
-n'est plus dans `task_deadlines`.
+**Guard.** A test in `task/table_wake.rs`: a task woken by its dependency
+is no longer in `task_deadlines`.
 
-**Coût** 🟡 (basculement parasite d'une tâche dans une autre attente ; `run_step` le
-compte comme progrès).
+**Cost** 🟡 (a spurious switch of a task into another wait; `run_step` counts
+it as progress).
 
-**Dépendances.** §148.
+**Depends on.** §148.
 
 ---
 
-### 208. L'injecteur cherche la plus ancienne tâche d'un porteur en balayant la file 🟡
+### 208. The injector looks for the oldest task of a carrier by scanning the queue 🟡
 
-Chaque parcage du porteur balaie toute la file de l'injecteur sous son verrou : O(N²) sur une rafale que les pairs ne prennent pas.
+Each park of the carrier scans the whole injector queue under its lock: O(N²) on a burst the peers do not take.
 
-**Le fait.** Trois regards de `concurrency/distribute/injector/route.rs` parcourent la
-file entière sous son verrou : `reclaim`, `own_reclaim_in` (l'échéance la plus proche
-parmi les siennes, à chaque parcage), et le balayage d'un `take` dont les entrées sont
-au fond. Le compteur par propriétaire (`Queues::owned`) rend exacte la sortie rapide
-« ce porteur n'a rien ici », mais pas le cas où il a des entrées derrière celles des
-autres : le balayage reste linéaire.
+**The fact.** Three looks in `concurrency/distribute/injector/route.rs` walk the
+whole queue under its lock: `reclaim`, `own_reclaim_in` (the nearest deadline
+among its own, on each park), and the scan of a `take` whose entries are
+at the back. The per-owner counter (`Queues::owned`) makes the fast exit
+"this carrier has nothing here" exact, but not the case where it has entries behind those of
+others: the scan stays linear.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/route.rs`
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/route.rs`
 (`own_reclaim_in`, `reclaimable`).
 
 **Docs.** `.claude/docs/runtime/modules/concurrency.md`.
 
-**Ce qui bloque.** Le remède : une file par propriétaire : le pair qui prend n'a qu'à
-choisir une file non vide, coût borné par le nombre de porteurs. Même forme que §145 ;
-les deux coûts se règlent ensemble.
+**What blocks.** The remedy: one queue per owner: the peer that takes only has to
+choose a non-empty queue, a cost bounded by the number of carriers. Same shape as §145 ;
+the two costs are settled together.
 
-**Garde.** Un test qui pousse N tâches d'un porteur derrière celles d'un autre et
-asserte que `own_reclaim_in` ne touche qu'un nombre borné d'entrées (sur le modèle de
-`test_churn_without_a_release_keeps_the_queue_bounded` dans `wait/list.rs`).
+**Guard.** A test that pushes N tasks of one carrier behind those of another and
+asserts that `own_reclaim_in` touches only a bounded number of entries (on the model of
+`test_churn_without_a_release_keeps_the_queue_bounded` in `wait/list.rs`).
 
-**Coût** 🟡 (chaque parcage du porteur ; O(N²) sur une rafale que les pairs ne prennent pas).
+**Cost** 🟡 (each park of the carrier; O(N²) on a burst the peers do not take).
 
-**Dépendances.** §145, §149.
-
----
-
-### 125. `Console::print*` paie un aller-retour natif par appel, et la moitié numérique ne flushe pas comme la moitié chaîne 🔴
-
-Chaque `Console::print` franchit la frontière native, et les deux moitiés (chaîne et numérique) ne flushent pas de la même façon.
-
-**Le fait.** Les écritures de `axle/console.axle` (`puts`, `fputs`, `fflush`) sont des
-appels natifs bloquants, un par `Console::print`. La moitié surface passe par deux
-chemins : `Console::println("x")` résout vers le `static fn` (franchit la frontière) ;
-`Console::println(42)` (et `i64`, `f64`, `bool`) passe par le builtin de codegen qui
-émet un appel direct à `axle_printf_*`. Les deux bloquent le porteur par deux chemins
-d'émission que rien ne réunit.
-
-Le coût est attribué à l'envers : le chemin numérique flushe à chaque appel
-(`write_stream` fait `fwrite` puis `fflush` sur stdout) ; le chemin chaîne se repose sur
-le tampon de libc, sans dimensionnement que le programme nomme. Le débit dépend d'un
-réglage non écrit.
-
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/` (`lower.rs`,
-`stream.rs` ; builtin numérique) ; `crates/4-runtime/axle_runtime/axle/console.axle` ;
-`crates/4-runtime/axle_runtime/src/ffi/printf.rs` (`write_stream` : `fwrite` puis
-`fflush` pour stdout, sur tout appel `axle_printf_*`).
-
-**Docs.** `.claude/docs/runtime/console.md` (section « Surface », l. 55).
-
-**Repro.** `Console::println(42)` en boucle dans une tâche pendant qu'une tâche sœur
-incrémente un compteur, puis le même avec `Console::println("x")` ; le comptage des
-appels natifs distingue les deux chemins.
-
-**Ce qui bloque.** Le remède : une écriture tamponnée pour les deux chemins : un
-`axle_print_flush` appelé quand le tampon se vide, plutôt qu'un appel natif par appel.
-Builtin et `static fn` doivent atterrir sur le même mécanisme.
-
-**Garde.** Un test d'IR sur `Console::println(42)` et `Console::println("x")` exigeant
-le même appel tamponné (ni `axle_printf_*` direct, ni `libc_puts`) ; un test de
-`ffi/printf.rs` qui compte les `fflush`.
-
-**Coût** 🔴 (appel de débogage le plus fréquent du langage).
+**Depends on.** §145, §149.
 
 ---
 
-### 199. Une lecture ou une écriture de flux bloquant réveille son ouvrier à chaque tranche au repos 🟡
+### 125. `Console::print*` pays one native round trip per call, and the numeric half does not flush like the string half 🔴
 
-Une connexion inactive immobilise un ouvrier d'offload qui se réveille par tranches, sur chaque flux bloquant.
+Each `Console::print` crosses the native boundary, and the two halves (string and numeric) do not flush in the same way.
 
-**Le fait.** Pour qu'un `close()` atteigne une lecture ou écriture bloquante sur toutes
-les plateformes, le worker attend la disponibilité par tranches de `POLL_SLICE_MILLIS`
-(`BlockingWait`, `native/net/sys/blocking_wait.rs`) au lieu d'un `recv` / `send` qui dort
-dans le noyau. Une connexion inactive immobilise donc un ouvrier qui se réveille
-périodiquement : même coût que §182, étendu à chaque flux bloquant.
+**The fact.** The writes of `axle/console.axle` (`puts`, `fputs`, `fflush`) are blocking
+native calls, one per `Console::print`. The surface half goes through two
+paths: `Console::println("x")` resolves to the `static fn` (crosses the boundary);
+`Console::println(42)` (and `i64`, `f64`, `bool`) goes through the codegen builtin which
+emits a direct call to `axle_printf_*`. Both block the carrier through two
+emission paths that nothing joins.
 
-**Où.** `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` (`POLL_SLICE_MILLIS`) ;
+The cost is attributed the wrong way round: the numeric path flushes on each call
+(`write_stream` does `fwrite` then `fflush` on stdout); the string path relies on
+the libc buffer, with no sizing that the program names. The throughput depends on
+an unwritten setting.
+
+**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/` (`lower.rs`,
+`stream.rs` ; numeric builtin) ; `crates/4-runtime/axle_runtime/axle/console.axle` ;
+`crates/4-runtime/axle_runtime/src/ffi/printf.rs` (`write_stream`: `fwrite` then
+`fflush` for stdout, on every `axle_printf_*` call).
+
+**Docs.** `.claude/docs/runtime/console.md` (section "Surface", l. 55).
+
+**Repro.** `Console::println(42)` in a loop within a task while a sibling task
+increments a counter, then the same with `Console::println("x")`; counting the
+native calls distinguishes the two paths.
+
+**What blocks.** The remedy: a buffered write for both paths: an
+`axle_print_flush` called when the buffer empties, rather than one native call per call.
+The builtin and the `static fn` must land on the same mechanism.
+
+**Guard.** An IR test on `Console::println(42)` and `Console::println("x")` requiring the
+same buffered call (neither a direct `axle_printf_*` nor `libc_puts`); a test of
+`ffi/printf.rs` that counts the `fflush` calls.
+
+**Cost** 🔴 (the most frequent debugging call in the language).
+
+---
+
+### 199. A blocking stream read or write wakes its carrier at each idle slice 🟡
+
+An inactive connection ties up an offload worker that wakes up by slices, on every blocking stream.
+
+**The fact.** So that a `close()` reaches a blocking read or write on all
+platforms, the worker waits for availability by slices of `POLL_SLICE_MILLIS`
+(`BlockingWait`, `native/net/sys/blocking_wait.rs`) instead of a `recv` / `send` that sleeps
+in the kernel. An inactive connection therefore ties up a worker that wakes up
+periodically: same cost as §182, extended to every blocking stream.
+
+**Where.** `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` (`POLL_SLICE_MILLIS`) ;
 `native/net/sys/blocking_wait.rs`.
 
-**Docs.** `.claude/docs/stdlib/net.md` (section « Blocking calls leave the carrier »).
+**Docs.** `.claude/docs/stdlib/net.md` (section "Blocking calls leave the carrier").
 
-**Ce qui bloque.** Le remède est ce que ferme §182 : une disponibilité attendue par le
-réacteur depuis le natif, réveillée par l'abandon du socket. La porte publique du
-runtime pour attendre un handle depuis Rust est absente (§182).
+**What blocks.** The remedy is what §182 closes: an availability awaited by the reactor from the native side,
+woken by the abandonment of the socket. The public runtime door for waiting on a handle from Rust
+is absent (§182).
 
-**Garde.** Un sample qui laisse une connexion inactive et lit le nombre de réveils de
-l'ouvrier pendant l'attente (même porte de lecture que §139).
+**Guard.** A sample that leaves an inactive connection and reads the number of wake-ups of
+the worker during the wait (same read door as §139).
 
-**Coût** 🟡 (un ouvrier d'offload immobilisé par connexion inactive).
+**Cost** 🟡 (an offload worker tied up by each inactive connection).
 
-**Dépendances.** §182, §183.
+**Depends on.** §182, §183.
 
 ---
 
-### 182. Un `ServerSocket.accept()` bloquant garde un ouvrier d'offload et se réveille par tranches 🟡
+### 182. A blocking `ServerSocket.accept()` holds an offload worker and wakes by slices 🟡
 
-Un `accept` synchrone immobilise un ouvrier d'offload pendant toute l'attente d'un client.
+A synchronous `accept` ties up an offload worker for the whole wait for a client.
 
-**Le fait.** L'`accept` synchrone part sur un ouvrier d'offload qui attend la
-disponibilité par tranches de `POLL_SLICE_MILLIS` (`native/net/sys/mod.rs`). Un serveur
-qui attend un client tient un ouvrier pendant toute l'attente. C'est aussi ce qui rend
-le plafond de §139 atteignable.
+**The fact.** The synchronous `accept` runs on an offload worker that waits for
+availability by slices of `POLL_SLICE_MILLIS` (`native/net/sys/mod.rs`). A server
+waiting for a client holds a worker for the whole wait. This is also what makes
+the ceiling of §139 reachable.
 
-**Où.** `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` (`POLL_SLICE_MILLIS`).
+**Where.** `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` (`POLL_SLICE_MILLIS`).
 
 **Docs.** `.claude/docs/stdlib/net.md`.
 
-**Ce qui bloque.** Le remède : `accept` comme futur du réacteur, attendu depuis le natif.
-Aucune porte publique du runtime pour attendre un handle depuis Rust
-(`carrier::axle_await` est interne au crate).
+**What blocks.** The remedy: `accept` as a future of the reactor, awaited from the native side.
+No public runtime door exists for waiting on a handle from Rust
+(`carrier::axle_await` is internal to the crate).
 
-**Garde.** Un sample `accept` qui lit l'occupation du pool pendant l'attente.
+**Guard.** An `accept` sample that reads the pool occupancy during the wait.
 
-**Coût** 🟡 (un serveur qui attend un client immobilise un ouvrier).
+**Cost** 🟡 (a server waiting for a client ties up a worker).
 
-**Dépendances.** §139, §199.
+**Depends on.** §139, §199.
 
 ---
 
-### 183. Une lecture ou une écriture sur un socket en mode bloquant prend toujours un ouvrier, un `Vec` et une copie 🟡
+### 183. A read or write on a socket in blocking mode always takes a worker, a `Vec` and a copy 🟡
 
-Une lecture ou écriture sur socket bloquant prend toujours un ouvrier, un tampon et une copie, même quand les octets sont déjà là.
+A read or write on a blocking socket always takes a worker, a buffer and a copy, even when the bytes are already there.
 
-**Le fait.** Un socket non bloquant tente d'abord sur place (`native/net/stream.rs`) ;
-un socket resté en mode bloquant passe à chaque appel par un ouvrier d'offload, un
-tampon alloué et une copie vers le tampon de l'appelant.
+**The fact.** A non-blocking socket first tries in place (`native/net/stream.rs`);
+a socket left in blocking mode goes on each call through an offload worker, an
+allocated buffer and a copy into the caller's buffer.
 
-**Où.** `crates/5-stdlib/axle_stdlib/native/net/stream.rs`.
+**Where.** `crates/5-stdlib/axle_stdlib/native/net/stream.rs`.
 
 **Docs.** `.claude/docs/stdlib/net.md`.
 
-**Ce qui bloque.** Un essai sur place demande un `recv` / `send` non bloquant par appel
-dans le seam (`MSG_DONTWAIT` ; sur Windows, `FIONREAD` ou un passage temporaire en
-non bloquant). La copie reste tant qu'une tâche démontée en pleine attente peut libérer
-le tampon de l'appelant sous l'ouvrier.
+**What blocks.** An in-place attempt needs a non-blocking `recv` / `send` per call
+in the seam (`MSG_DONTWAIT`; on Windows, `FIONREAD` or a temporary switch to
+non-blocking). The copy stays as long as a task torn down in the middle of a wait can free
+the caller's buffer under the worker.
 
-**Garde.** Un compteur d'appels d'offload par lecture, à zéro pour une lecture qui trouve
-déjà ses octets.
+**Guard.** A counter of offload calls per read, at zero for a read that finds
+its bytes already there.
 
-**Coût** 🟡.
+**Cost** 🟡.
 
-**Dépendances.** §199.
-
----
-
-### 184. Une résolution de nom bornée coûte un ouvrier, un fil détaché et un canal 🟢
-
-Une résolution de nom bornée coûte un ouvrier, un fil détaché, un canal et une allocation par recherche.
-
-**Le fait.** `timeout::resolve_with_timeout` (`native/net/timeout.rs`) borne une
-résolution en la confiant à un fil détaché attendu depuis un ouvrier avec un canal à un
-coup : deux fils et une allocation par recherche.
-
-**Où.** `crates/5-stdlib/axle_stdlib/native/net/timeout.rs`.
-
-**Docs.** `.claude/docs/stdlib/net.md` (section « std/net/dns »).
-
-**Ce qui bloque.** Un transfert runtime avec échéance (un job d'offload abandonnable à
-l'échéance) rendrait le fil détaché inutile.
-
-**Garde.** Un compteur de fils créés par `dnsResolve` sur un banc de recherches.
-
-**Coût** 🟢 (une résolution DNS avec délai).
+**Depends on.** §199.
 
 ---
 
-### 181. Un `close()` diffuse l'abandon à tous les fils qui ont une boucle d'événements 🟡
+### 184. A bounded name resolution costs a worker, a detached thread and a channel 🟢
 
-Un `close()` concurrent diffuse l'abandon à tous les fils à boucle d'événements, faute de savoir quel porteur a armé l'opération.
+A bounded name resolution costs a worker, a detached thread, a channel and an allocation per lookup.
 
-**Le fait.** Quand `close()` trouve le descripteur partagé par une opération en vol, il
-poste le socket à la boîte de chaque fil enregistré et réveille chaque réacteur
-(`concurrency/coro/io_abandon.rs`), faute de savoir quel porteur l'a armé. La purge de la
-dernière libération (`purge_retired`) passe par les mêmes boîtes.
+**The fact.** `timeout::resolve_with_timeout` (`native/net/timeout.rs`) bounds a
+resolution by entrusting it to a detached thread awaited from a worker with a one-shot
+channel: two threads and one allocation per lookup.
 
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/coro/io_abandon.rs` ;
+**Where.** `crates/5-stdlib/axle_stdlib/native/net/timeout.rs`.
+
+**Docs.** `.claude/docs/stdlib/net.md` (section "std/net/dns").
+
+**What blocks.** A runtime transfer with a deadline (an offload job that can be abandoned at
+the deadline) would make the detached thread unnecessary.
+
+**Guard.** A counter of threads created by `dnsResolve` over a bench of lookups.
+
+**Cost** 🟢 (a DNS resolution with a delay).
+
+---
+
+### 181. A `close()` broadcasts the abandonment to every thread that has an event loop 🟡
+
+A concurrent `close()` broadcasts the abandonment to every thread with an event loop, for lack of knowing which carrier armed the operation.
+
+**The fact.** When `close()` finds the descriptor shared by an operation in flight, it
+posts the socket to the mailbox of each registered thread and wakes each reactor
+(`concurrency/coro/io_abandon.rs`), for lack of knowing which carrier armed it. The purge of the
+last release (`purge_retired`) goes through the same mailboxes.
+
+**Where.** `crates/4-runtime/axle_runtime/src/concurrency/coro/io_abandon.rs` ;
 `crates/5-stdlib/axle_stdlib/native/net/sys/sock.rs` (`Sock::abandon`).
 
-**Docs.** `.claude/docs/concurrency/io-reactor.md` (section « A close from another thread »).
+**Docs.** `.claude/docs/concurrency/io-reactor.md` (section "A close from another thread").
 
-**Ce qui bloque.** Le remède : un enregistrement par socket du porteur qui l'a armé, côté
-réacteur, pour ne poster qu'à lui. Voir aussi §188 (index socket → clés, à côté de celui
-du réacteur).
+**What blocks.** The remedy: a per-socket record of the carrier that armed it, on the reactor side,
+so as to post only to it. See also §188 (socket index → keys, next to that
+of the reactor).
 
-**Garde.** Un compteur de réveils de réacteur par `close()`, lu par un test du contrat
-`io_poller`.
+**Guard.** A counter of reactor wake-ups per `close()`, read by a test of the `io_poller`
+contract.
 
-**Coût** 🟡 (une diffusion par `close()` concerné ; croît avec le nombre de porteurs).
+**Cost** 🟡 (one broadcast per `close()` concerned; grows with the number of carriers).
 
 ---
 
-### 187. La taille du pool de porteurs ignore le quota CPU d'un cgroup 🟡
+### 187. The carrier pool size ignores a cgroup CPU quota 🟡
 
-Le pool de porteurs dimensionne sur l'affinité du processus et ignore le quota `cpu.max` d'un cgroup.
+The carrier pool is sized on the process affinity and ignores a cgroup's `cpu.max` quota.
 
-**Le fait.** `host/cpu_count.rs` lit l'affinité du processus (`sched_getaffinity`,
-`GetProcessAffinityMask`) mais pas `cpu.max`. Dans un conteneur dont le quota est
-inférieur aux CPU visibles, le pool démarre plus de porteurs que le quota n'en fait
-tourner. Le plafond `MAX_CARRIER_COUNT` existe ; la règle de taille n'a pas de quota.
+**The fact.** `host/cpu_count.rs` reads the process affinity (`sched_getaffinity`,
+`GetProcessAffinityMask`) but not `cpu.max`. In a container whose quota is
+below the visible CPUs, the pool starts more carriers than the quota can run.
+The ceiling `MAX_CARRIER_COUNT` exists; the sizing rule has no quota.
 
-**Où.** `crates/4-runtime/axle_runtime/src/host/cpu_count.rs` ;
+**Where.** `crates/4-runtime/axle_runtime/src/host/cpu_count.rs` ;
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs` (`carrier_count`,
-seul lecteur du compte).
+the only reader of the count).
 
 **Docs.** `.claude/docs/runtime/modules/concurrency.md`.
 
-**Ce qui bloque.** Lire `cpu.max` depuis un module du runtime sans `std` à cet endroit :
-il faut une lecture de fichier sans `std` dans le seam hôte.
+**What blocks.** Reading `cpu.max` from a runtime module without `std` at that place:
+a `std`-less file read is needed in the host seam.
 
-**Garde.** Un test unitaire de l'analyse de `cpu.max` (`max 100000`, `200000 100000`),
-et la règle qui prend le minimum.
+**Guard.** A unit test of the `cpu.max` parsing (`max 100000`, `200000 100000`),
+and the rule that takes the minimum.
 
-**Coût** 🟡 (conteneurs à quota ; les porteurs se disputent les tranches).
-
----
-
-## Mémoire, mesure et binaire
-
-### 95. Aucune mesure de dérive du tas dans la durée 🟢
-
-Aucune mesure de dérive du tas dans la durée n'existe : seul un pic sur une course courte est lu.
-
-**Le fait.** Le slot `#[global_allocator]` est pris par `global_alloc::LibcAlloc`, pour
-qu'il n'y ait qu'un allocateur pour tout le processus (un bloc qui traverse la frontière
-FFI entre deux allocateurs est un free mal apparié). Les recycleurs (`string_cache`,
-`shared_cache`) changent la fréquence des appels à libc sans changer l'allocateur.
-Rien dans l'arbre n'enregistre le RSS dans la durée : `tests/http_server/` lit un pic
-sur une course courte, et un pic n'est pas une dérive.
-
-**Où.** `crates/4-runtime/axle_runtime/src/mem/heap/global_alloc.rs` (`LibcAlloc`,
-installé par `#[global_allocator]` dans `src/lib.rs`, l. 86).
-
-**Ce qui bloque.** Contrainte : toute réponse garde un seul allocateur pour le processus :
-poser jemalloc dans `#[global_allocator]` laisse le `malloc` émis par codegen sur libc et
-rouvre le free mal apparié.
-
-**Garde (à créer).** `crates/4-runtime/axle_runtime/tests/allocator_stability.rs` : une
-charge à distribution stable, RSS échantillonné dans la durée, plafond de dérive
-(le fichier n'existe pas dans l'arbre).
-
-**Coût** 🟢 (à mesurer ; pas de chemin chaud connu).
+**Cost** 🟡 (containers with a quota; the carriers compete for slices).
 
 ---
 
-### 6.9 Le plancher d'un binaire : ce qui reste après le sevrage de `std` 🟡
+## Memory, measurement and binary
 
-Le plancher d'un binaire tient à quelques arêtes vers `std` : rien ne bouge avant la dernière.
+### 95. No measurement of heap drift over time 🟢
 
-**Le fait.** Le plancher est tenu par `panic = "immediate-abort"` sur les quatre
-archives, qui retire le rapport de panique de `std`. La mesure se fait par **objet** et
-non par archive : `axle_stdlib` embarque `polling`, `ring`, `rustls` et `axle_reactor`,
-dont les arêtes vers `std` ne sont pas les siennes. Rien ne bouge avant la dernière
-arête : un correctif qui en retire quelques-unes se mesure sur la liste, pas sur la taille.
+No measurement of heap drift over time exists: only a peak on a short run is read.
 
-État par objet, **périmé au 20 novembre 2026** : il disait « `axle_runtime` a zéro arête vers
-`std`, `axle_stdlib` aussi ». Le relevé `nm -u` des archives de `target/release` en trouve
-(`std::thread::local::panic_access_error`, `std::panicking::panic_count`, et plus de cent arêtes
-vers `core::panicking` / `alloc::raw_vec`). Et le plancher des archives ordinaires a une racine
-qui n'est pas une arête de notre code : les `.eh_frame` de `std` / `core` / `alloc` gardent
-`rust_eh_personality`, qui ramène le rapporteur de panique. Mesures, bissection et plan :
+**The fact.** The `#[global_allocator]` slot is taken by `global_alloc::LibcAlloc`, so
+that there is only one allocator for the whole process (a block that crosses the
+FFI boundary between two allocators is a mismatched free). The recyclers (`string_cache`,
+`shared_cache`) change how often libc is called without changing the allocator.
+Nothing in the tree records the RSS over time: `tests/http_server/` reads a peak
+on a short run, and a peak is not a drift.
+
+**Where.** `crates/4-runtime/axle_runtime/src/mem/heap/global_alloc.rs` (`LibcAlloc`,
+installed by `#[global_allocator]` in `src/lib.rs`, l. 86).
+
+**What blocks.** Constraint: every answer keeps a single allocator for the process:
+placing jemalloc in `#[global_allocator]` leaves the `malloc` emitted by codegen on libc and
+reopens the mismatched free.
+
+**Guard (to create).** `crates/4-runtime/axle_runtime/tests/allocator_stability.rs`: a
+load with a stable distribution, RSS sampled over time, a drift ceiling
+(the file does not exist in the tree).
+
+**Cost** 🟢 (to measure; no known hot path).
+
+---
+
+### 6.9 The floor of a binary: what remains after weaning off `std` 🟡
+
+The floor of a binary rests on a few edges to `std`: nothing moves before the last one.
+
+**The fact.** The floor is held by `panic = "immediate-abort"` on the four
+archives, which removes the panic report from `std`. The measurement is done per **object** and
+not per archive: `axle_stdlib` embeds `polling`, `ring`, `rustls` and `axle_reactor`,
+whose edges to `std` are not its own. Nothing moves before the last
+edge: a fix that removes a few of them is measured on the list, not on the size.
+
+Status per object, **stale as of 20 November 2026**: it said "`axle_runtime` has zero edges to
+`std`, `axle_stdlib` too". The `nm -u` survey of the archives in `target/release` finds some
+(`std::thread::local::panic_access_error`, `std::panicking::panic_count`, and more than a hundred edges
+to `core::panicking` / `alloc::raw_vec`). And the floor of ordinary archives has a root
+that is not an edge of our code: the `.eh_frame` of `std` / `core` / `alloc` keep
+`rust_eh_personality`, which brings back the panic reporter. Measurements, bisection and plan:
 `runtime-conversion.md` §757.
-`axle_reactor`, `polling`, `axle_tls` / `rustls` portent les arêtes restantes. Le cliquet
-`std-in-runtime-leaf` tient le runtime, sans allowlist ; il viendra sur la stdlib quand
-la liste tombera.
+`axle_reactor`, `polling`, `axle_tls` / `rustls` carry the remaining edges. The ratchet
+`std-in-runtime-leaf` holds the runtime, without an allowlist; it will come to the stdlib when
+the list falls.
 
-Arêtes restantes côté `axle_runtime` : `alloc::{handle_alloc_error,
-raw_vec::handle_error, RawVec::grow_one}`, atteint depuis toute croissance de
-`Vec` / `String` / `HashMap`. Fermer demande des conteneurs `no_std` faillibles,
-concentrés dans `concurrency/`. Et `alloc::sync::Arc::drop_slow`, réellement partagé
-entre threads (`OffloadSlot`, `Pool`, `os_thread::Payload`).
+Remaining edges on the `axle_runtime` side: `alloc::{handle_alloc_error,
+raw_vec::handle_error, RawVec::grow_one}`, reached from any growth of
+`Vec` / `String` / `HashMap`. Closing it requires fallible `no_std` containers,
+concentrated in `concurrency/`. And `alloc::sync::Arc::drop_slow`, genuinely shared
+between threads (`OffloadSlot`, `Pool`, `os_thread::Payload`).
 
-Contrainte vivante : le `thread_local!` `const` sans destructeur (`TASKS` et
-consorts) est en stockage eager et son accesseur est infaillible. L'arête
-`std::thread::local::panic_access_error` se rouvre si le `R` d'un `LocalKey::with` porte
-une niche que l'optimiseur ne peut pas décharger. Sortie retenue : `Option<R>` à
-l'accesseur.
+Live constraint: the `const` `thread_local!` without a destructor (`TASKS` and
+the like) is in eager storage and its accessor is infallible. The edge
+`std::thread::local::panic_access_error` reopens if the `R` of a `LocalKey::with` carries a
+niche that the optimiser cannot discharge. Chosen exit: `Option<R>` at the
+accessor.
 
-Le reactor écrit à la main n'est pas un levier de taille : le retirer des archives
-laisse le binaire identique, son code est déjà jeté par `/OPT:REF`. Un epoll/IOCP
-`no_std` à la main est un prérequis lointain du `no_std`, jamais une réponse à la taille.
+The hand-written reactor is not a size lever: removing it from the archives
+leaves the binary identical, its code is already dropped by `/OPT:REF`. A hand-written
+`no_std` epoll/IOCP is a distant prerequisite of `no_std`, never an answer to size.
 
-**Où.** `tools/build-libs.sh` ; `tools/perf/std_edges.sh` ;
+**Where.** `tools/build-libs.sh` ; `tools/perf/std_edges.sh` ;
 `crates/7-dev/axle_internal_lint/src/passes/no_std_in_runtime_leaf.rs`.
 
-**Docs.** `.claude/docs/runtime/tree.md` (section « The `no_std` seam », l. 75).
+**Docs.** `.claude/docs/runtime/tree.md` (section "The `no_std` seam", l. 75).
 
-**Repro.** Reconstruire `-p axle_runtime` seul rend toute preuve par mutation
-silencieusement inopérante : le lien résout tout depuis `axle_stdlib.lib`, qui embarque
-sa propre copie de l'objet runtime. Le minimum est `-p axle_runtime -p axle_stdlib`.
+**Repro.** Rebuilding `-p axle_runtime` alone makes any mutation proof
+silently inoperative: the link resolves everything from `axle_stdlib.lib`, which embeds
+its own copy of the runtime object. The minimum is `-p axle_runtime -p axle_stdlib`.
 
-**Ce qui bloque.** Trois raisons de rester en Rust, sans lien avec la plateforme :
-- L'UTF-16 de Windows : `env` et `argv` gardent une couture Rust, Axle ne marshalle pas l'UTF-16.
-- L'agrégat de disposition C (`posix_spawn_file_actions_t`, `STARTUPINFOW`) : Axle ne
-  peut pas construire `char *const argv[]` ; c'est ce qui épingle le spawn en Rust.
-- L'état global mutable : le seuil de niveau de `system/log.rs`. Le langage n'a pas de
-  global écrivable (entrée ouverte de `features.md`).
+**What blocks.** Three reasons to stay in Rust, unrelated to the platform:
+- Windows UTF-16: `env` and `argv` keep a Rust seam; Axle does not marshal UTF-16.
+- The C layout aggregate (`posix_spawn_file_actions_t`, `STARTUPINFOW`): Axle cannot
+  build `char *const argv[]`; this is what pins the spawn in Rust.
+- Mutable global state: the level threshold of `system/log.rs`. The language has no
+  writable global (open entry of `features.md`).
 
-Deux côtés runtime signalés et non comblés : `register_io` n'a pas de spelling C-ABI
-(donc l'async de `net/` reste en Rust), et un `Future` calculé sur un worker d'offload
-ne peut pas produire sa valeur en Axle.
+Two runtime sides flagged and not filled: `register_io` has no C-ABI spelling
+(so the async of `net/` stays in Rust), and a `Future` computed on an offload worker
+cannot produce its value in Axle.
 
-`os_env` n'est pas la couture d'`env` : la couture est bornée à des noms ASCII lus
-avant qu'un second fil existe (`setenv` libère la chaîne qu'un lecteur tient ;
-`axle_internal_lint` `env-read-is-not-primed` tient la précondition). La surface
-`getProperty` / `setProperty` est arbitraire et porte un écrivain : elle demande sa
-propre couture, avec verrou ou modèle d'instantané documenté. Décision de conception.
+`os_env` is not the seam of `env`: the seam is bounded to ASCII names read
+before a second thread exists (`setenv` frees the string a reader holds;
+the `axle_internal_lint` `env-read-is-not-primed` holds the precondition). The
+`getProperty` / `setProperty` surface is arbitrary and carries a writer: it requires its
+own seam, with a lock or a documented snapshot model. Design decision.
 
-**Garde.** `check_staticlib_set_is_complete.sh` et le cliquet `std-in-runtime-leaf`.
-Seams vérifiés seulement à la compilation : `concurrency/sync/platform/unix.rs`,
-`ffi/fs_shims/`, `ffi/os_env.rs` : `check_platform_cross.sh` fait un `cargo check`, pas
-une exécution. Le repli unix-non-Linux n'est atteint par aucun gate.
+**Guard.** `check_staticlib_set_is_complete.sh` and the ratchet `std-in-runtime-leaf`.
+Seams verified only at compile time: `concurrency/sync/platform/unix.rs`,
+`ffi/fs_shims/`, `ffi/os_env.rs`: `check_platform_cross.sh` runs a `cargo check`, not
+an execution. The unix-non-Linux fallback is reached by no gate.
 
-**Coût** 🟡 (taille de binaire ; le temps d'exécution n'est pas en cause).
-
----
+**Cost** 🟡 (binary size; execution time is not at issue).
 
 ---
 
 ---
 
-### 356. `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse 🟡
+---
 
-**Coût** 🟡 (visible sur une VM, où chaque violation de table de pages imbriquée coûte cher).
+### 356. `huge_calloc` forcibly populates a mapping that `calloc` would leave lazy 🟡
 
-**Le fait.** `__axle_runtime_huge_alloc` et `__axle_runtime_huge_calloc` appliquent la
-même chaîne d'indices (`MADV_HUGEPAGE`, puis `MADV_POPULATE_WRITE`, puis un préchargement
-manuel). Pour `huge_calloc`, cela écrit d'avance les pages que le noyau aurait fournies à
-zéro à la première écriture : une table de 64 Mio dont on n'écrit qu'une part paie 64 Mio
-de pages et de RSS, là où le `calloc` de libc (ou le `vec![0; n]` de Rust) ne paie que ce
-qui est touché.
+**Cost** 🟡 (visible on a VM, where each nested page-table violation is expensive).
 
-**Où.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`mmap_aligned`) et
+**The fact.** `__axle_runtime_huge_alloc` and `__axle_runtime_huge_calloc` apply the
+same chain of hints (`MADV_HUGEPAGE`, then `MADV_POPULATE_WRITE`, then a manual
+prefault). For `huge_calloc`, this writes ahead the pages that the kernel would have supplied
+zeroed at the first write: a 64 MiB table of which only a part is written pays 64 MiB
+of pages and RSS, where libc's `calloc` (or Rust's `vec![0; n]`) pays only
+for what is touched.
+
+**Where.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`mmap_aligned`) and
 `crates/4-runtime/axle_runtime/src/mem/heap/huge_pages.rs` (`apply_huge_hints`).
 
 **Docs.** `.claude/docs/memory/tiers/huge-alloc.md`.
 
-**Ce qui bloque.** Une mesure sur la machine de bench (Debian, KVM, THP en `madvise`) : le
-choix actuel a été fait pour des programmes qui remplissent toute la table, et rien ici ne
-tourne hors de WSL, dont le noyau et la mémoire ne sont pas ceux de la VM. Repro à
-mesurer : `gather_sweep` (remplit tout) et un programme qui alloue 64 Mio avec `calloc` et
-n'en touche que 1 Mio, avec et sans `MADV_POPULATE_WRITE`, par `perf stat -e
+**What blocks.** A measurement on the bench machine (Debian, KVM, THP in `madvise`): the
+current choice was made for programs that fill the whole table, and nothing here
+runs outside WSL, whose kernel and memory are not those of the VM. Repro to
+measure: `gather_sweep` (fills everything) and a program that allocates 64 MiB with `calloc` and
+touches only 1 MiB of it, with and without `MADV_POPULATE_WRITE`, through `perf stat -e
 page-faults,task-clock`.
 
-**Garde.** À écrire — le bench Linux ci-dessus, avant de toucher à la politique.
+**Guard.** To write: the Linux bench above, before touching the policy.
 
-**Dépendances.** Aucune.
+**Depends on.** None.
 
 ---
 
-### 358. Un tampon de cadre pèse sur la pile d'une fonction récursive 🟢
+### 358. A frame buffer weighs on the stack of a recursive function 🟢
 
-**Coût** 🟢 (aucune régression de correction tant que la récursion reste peu profonde).
+**Cost** 🟢 (no correctness regression as long as the recursion stays shallow).
 
-**Le fait.** Un `new T[k]` confiné à son cadre prend jusqu'à `STACK_ALLOC_BYTES_MAX`
-(32 Kio) de pile par activation de la fonction, là où le bloc de tas n'en prenait aucune.
-Une fonction récursive qui tient un tel tampon consomme cette pile à chaque niveau ; sur un
-fil dont la pile est petite (une tâche sur pile poolée), la profondeur admissible baisse.
-Le plafond est celui que `T[N]` accepte déjà, mais un `malloc` écrit par l'auteur annonçait
-un bloc de tas.
+**The fact.** A `new T[k]` confined to its frame takes up to `STACK_ALLOC_BYTES_MAX`
+(32 KiB) of stack per activation of the function, where the heap block took none.
+A recursive function that holds such a buffer consumes that stack at each level; on a
+thread whose stack is small (a task on a pooled stack), the admissible depth drops.
+The ceiling is the one `T[N]` already accepts, but a `malloc` written by the author announced
+a heap block.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/frame_confinement.rs`
+**Where.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/frame_confinement.rs`
 (`stamp_frame_confinement`), `crates/0-base/axle_hir/src/expr/new_array.rs`
 (`HirNewArray::frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
 (`STACK_ALLOC_BYTES_MAX`).
 
-**Docs.** `.claude/docs/memory/tiers/dynamic-arrays.md` §« The frame-resident buffer ».
+**Docs.** `.claude/docs/memory/tiers/dynamic-arrays.md` §"The frame-resident buffer".
 
-**Ce qui bloque.** Un plafond propre à ce cas, plus bas que celui des tableaux, ou un
-refus dans une fonction qui s'appelle elle-même, demande une mesure de la profondeur
-réelle des programmes et un fait « cette fonction est récursive » que sema calcule déjà
-pour `self_tail_call`.
+**What blocks.** A ceiling specific to this case, lower than that of arrays, or a
+refusal in a function that calls itself, requires a measurement of the real depth of
+programs and a fact "this function is recursive" that sema already computes
+for `self_tail_call`.
 
-**Garde.** À écrire — un sample récursif de profondeur 10 000 dont le cadre tient un
-tampon de 32 Kio, qui doit rester vert.
+**Guard.** To write: a recursive sample of depth 10,000 whose frame holds a
+32 KiB buffer, which must stay green.
 
-**Dépendances.** Aucune.
+**Depends on.** None.
 
-### 359. La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné 🟡
+### 359. The growth of `ArrayList` clones the guard of its copy into each inlined call 🟡
 
-**Coût** 🟡 (un piège de bornes de plus par site inliné ; aucun effet sur la correction).
+**Cost** 🟡 (one more bounds trap per inlined site; no effect on correctness).
 
-**Le fait.** `ArrayList.__growTo` copie `self.len` éléments dans un tampon de `newCap`
-éléments ; `array_idioms` en fait un `memcpy` précédé d'un garde de plage (`bulk.shorter`)
-parce que nul fait ne borne `len` par `newCap`. Depuis que la croissance est inlinée dans
-`add` et `reserve`, ce garde existe dans chaque site inliné : `sort_int` O1 porte 3 pièges
-au lieu de 2, et `graph_bfs_hashset` en porte 7 à O2 contre 6 à O1 (LLVM inline `add` en
-plusieurs sites).
+**The fact.** `ArrayList.__growTo` copies `self.len` elements into a buffer of `newCap`
+elements; `array_idioms` turns it into a `memcpy` preceded by a range guard (`bulk.shorter`)
+because no fact bounds `len` by `newCap`. Since the growth is inlined into
+`add` and `reserve`, this guard exists in every inlined site: `sort_int` at O1 carries 3 traps
+instead of 2, and `graph_bfs_hashset` carries 7 at O2 against 6 at O1 (LLVM inlines `add` at
+several sites).
 
-À `-O3` le module de `dijkstra_heap` pèse 791 lignes contre 664 à `-O2` et porte 8
-pièges contre 6 : la même duplication, un site de plus.
+At `-O3` the module of `dijkstra_heap` weighs 791 lines against 664 at `-O2` and carries 8
+traps against 6: the same duplication, one site more.
 
-**Où.** `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`__growTo`),
+**Where.** `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`__growTo`),
 `crates/6-tools/axle_cli/tests/integration/ir_floor_table.rs`.
 
-**Docs.** `.claude/docs/stdlib/collections.md` §« Where growth lives ».
+**Docs.** `.claude/docs/stdlib/collections.md` §"Where growth lives".
 
 **Repro.** `axle build tests/bench/graphs/graph_bfs_hashset/graph_bfs_hashset.axle
---emit=llvm -O 2`, compter `@axle_panic_oob`.
+--emit=llvm -O 2`, count `@axle_panic_oob`.
 
-**Ce qui bloque.** Un fait « `len <= cap` » stampé sur les champs de la liste, ou une
-croissance écrite en `realloc`.
+**What blocks.** A fact "`len <= cap`" stamped on the fields of the list, or a
+growth written as `realloc`.
 
-**Garde.** `test_bench_ir_traps_never_grow_from_o1_to_o2` : retirer l'exemption de
-`graph_bfs_hashset` une fois le garde disparu.
+**Guard.** `test_bench_ir_traps_never_grow_from_o1_to_o2`: remove the exemption of
+`graph_bfs_hashset` once the guard is gone.
 
-**Dépendances.** Aucune entrée ouverte.
+**Depends on.** No open entry.
 
-### 360. Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` 🟡
+### 360. The bounds of `main` in `dijkstra_heap` survive `-O3` 🟡
 
-**Coût** 🟡 (six pièges `axle_panic_oob` restent dans la passe de construction du graphe,
-hors des boucles du tas).
+**Cost** 🟡 (six `axle_panic_oob` traps remain in the graph-building pass,
+outside the heap loops).
 
-**Le fait.** `off[u + 1]`, `adj[slot]`, `wgt[slot]` et `dist[node]` portent un garde de
-borne alors que `u` et `v` sont des restes `% N` d'un entier non signé (`urem i32 …
-500000` dans l'IR) et que les tableaux ont une taille constante. Le domaine d'intervalles
-connaît `[0, N)` pour le reste, mais ne relie pas `N` à la taille du tableau
-(`i32[500001]`) quand `N` est une variable locale initialisée à une constante.
-`slot = off[u] + cursor[u]` n'est borné par aucun fait : c'est une somme de deux
-lectures.
+**The fact.** `off[u + 1]`, `adj[slot]`, `wgt[slot]` and `dist[node]` carry a bounds guard
+although `u` and `v` are `% N` remainders of an unsigned integer (`urem i32 …
+500000` in the IR) and the arrays have a constant size. The interval domain
+knows `[0, N)` for the remainder, but does not link `N` to the size of the array
+(`i32[500001]`) when `N` is a local variable initialised to a constant.
+`slot = off[u] + cursor[u]` is bounded by no fact: it is a sum of two
+reads.
 
-**Où.** `hir_analyses/bounds/range` (propagation d'une constante locale vers la taille
-d'un tableau), `hir_analyses/bounds/relational` (le lien `slot < M`).
+**Where.** `hir_analyses/bounds/range` (propagation of a local constant to the size
+of an array), `hir_analyses/bounds/relational` (the link `slot < M`).
 
 **Docs.** `.claude/docs/sema/analyses/value-range.md`.
 
 **Repro.** `axle build tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle --emit=llvm
--O 3 -o out.ll`, compter `@axle_panic_oob` dans `main`.
+-O 3 -o out.ll`, count `@axle_panic_oob` in `main`.
 
-**Ce qui bloque.** `slot` demande l'invariant CSR (`off` croissant, `off[u] + cursor[u] <
-off[u + 1] <= M`), qu'aucun domaine n'exprime ; les gardes sur `u` demandent seulement
-que `N` soit propagé comme constante dans la taille.
+**What blocks.** `slot` requires the CSR invariant (`off` increasing, `off[u] + cursor[u] <
+off[u + 1] <= M`), which no domain expresses; the guards on `u` only require
+that `N` be propagated as a constant into the size.
 
-**Garde.** `dijkstra_heap` dans `ir_floor_table.rs` : le plancher de pièges baisse.
+**Guard.** `dijkstra_heap` in `ir_floor_table.rs`: the floor of traps goes down.
 
-**Dépendances.** §315, §273.
+**Depends on.** §315, §273.
 
-### 368. Un trait appliqué ou générique garde son `switch` par site 🟡
+### 368. A trait applied or generic keeps its `switch` per site 🟡
 
-Le dispatcher partagé couvre un trait **non appliqué** : `shared_trait_call`
-synthétise une fonction par `(trait, méthode)` et les sites l'appellent, donc le
-`switch` n'est émis qu'une fois. Restent deux formes, et un coût de forme :
+The shared dispatcher covers a **non-applied** trait: `shared_trait_call`
+synthesises one function per `(trait, method)` and the sites call it, so the
+`switch` is emitted only once. Two forms remain, and a cost of form:
 
-- **Trait appliqué** (`Source<i32>`) et **trait générique employé nu** : le
-  dispatcher devrait être clé par les arguments, car la signature de chaque bras
-  dépend de l'instanciation ; ces sites gardent le `switch` inline, à l'appel
-  comme à la libération.
-- **Le `switch` lui-même** : une fois par couple, il compare le tag à un
-  implémenteur à la fois. Sur un trait à une centaine de classes (`Widget`), un
-  appel indirect par une table dense remplacerait ces comparaisons et leur code,
-  au-delà d'un seuil (`axle_common::limits`).
+- **Applied trait** (`Source<i32>`) and **generic trait used bare**: the
+  dispatcher would have to be keyed by the arguments, since the signature of each arm
+  depends on the instantiation; these sites keep the `switch` inline, at the call
+  as at the release.
+- **The `switch` itself**: once per pair, it compares the tag against one
+  implementer at a time. On a trait with a hundred classes (`Widget`), an
+  indirect call through a dense table would replace these comparisons and their code,
+  beyond a threshold (`axle_common::limits`).
 
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs`,
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`.
 
-**Docs** : `.claude/docs/codegen/pipeline/dispatch/routing.md` (« One switch per
-`(trait, method)`, not per site »).
+**Docs**: `.claude/docs/codegen/pipeline/dispatch/routing.md` ("One switch per
+`(trait, method)`, not per site").
 
-**Garde** : à écrire — un test d'IR qui compte les labels `trait.case` d'une
-méthode appelée sur un trait appliqué (le `switch` doit rester unique par
-couple) et la taille du module sur netaudit ; un trait appliqué qui repasserait
-toutes ses méthodes en `switch` inline doit se lire dans `--emit=llvm`.
+**Guard**: to write: an IR test that counts the `trait.case` labels of a
+method called on an applied trait (the `switch` must stay unique per
+pair) and the module size on netaudit; an applied trait that would go back to
+inline `switch` for all its methods must be readable in `--emit=llvm`.
 
-**Coût** 🟡 (taille du module et temps de backend).
+**Cost** 🟡 (module size and backend time).
 
-**Dépendances** : §6.8.
+**Depends on**: §6.8.
 
-## Preuves et contexte
+## Evidence and context
 
-*Relevé du 2026-10-24, sur `target/debug/axle.exe` reconstruit après la refonte de
-sema et de codegen. Les chemins et identifiants de chaque entrée ont été relus contre
-l'arbre ; une mesure de temps ou de taille citée plus haut est un relevé daté, non
-rejoué ici, sauf ligne contraire du tableau « Rejoué ».*
+*Survey of 2026-10-24, on `target/debug/axle.exe` rebuilt after the rework of
+sema and codegen. The paths and identifiers of each entry were reread against
+the tree; a time or size measurement cited above is a dated survey, not
+replayed here, unless the "Replayed" table says otherwise.*
 
-### Rejoué sur l'IR ou sur la spec
+### Replayed on the IR or on the spec
 
-| id | Commande | Résultat |
+| id | Command | Result |
 |---|---|---|
-| `§323`, `§304` | `OptLevel::pass_pipeline_spec` (`config.rs:218`) | `-O1` = `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` ; test `pass_pipeline_spec_canonicalises_at_o1` présent |
-| `§310` | `OptLevel::pass_pipeline_tail` (`config.rs:237`) | `-O3` seul porte `REVECTORISE_TAIL` |
-| `§324` | `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm` | `llvm.fma.v8f64` présent (2 occurrences) : la forme large reste un `fma` générique |
-| `§325` | `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm` | 0 occurrence de `buffer_realloc` |
-| `§328` | `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3 --emit=llvm` | `tail call … @calloc(i64 1, i64 16)` dans `leaf` |
+| `§323`, `§304` | `OptLevel::pass_pipeline_spec` (`config.rs:218`) | `-O1` = `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` ; test `pass_pipeline_spec_canonicalises_at_o1` present |
+| `§310` | `OptLevel::pass_pipeline_tail` (`config.rs:237`) | `-O3` alone carries `REVECTORISE_TAIL` |
+| `§324` | `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm` | `llvm.fma.v8f64` present (2 occurrences): the wide form remains a generic `fma` |
+| `§325` | `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm` | 0 occurrences of `buffer_realloc` |
+| `§328` | `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3 --emit=llvm` | `tail call … @calloc(i64 1, i64 16)` in `leaf` |
 
-### Verdict par entrée
+### Verdict per entry
 
-Le verdict « confirmé dans le code » veut dire : le mécanisme décrit est lisible à
-l'endroit cité, les identifiants existent, et la garde nommée existe.
+The verdict "confirmed in the code" means: the described mechanism is readable at
+the place cited, the identifiers exist, and the named guard exists.
 
-| id | Verdict | Preuve |
+| id | Verdict | Evidence |
 |---|---|---|
-| `§306` | ouvert | `range/remainder.rs`, `range/narrow.rs`, `range/callees.rs` présents ; les quatre échantillons `remainder_*` et leurs lecteurs `remainder_index_ir.rs`, `return_summary_ir.rs` existent ; `abs_idiom` est dans `hir_passes/numeric/` ; aucune réécriture `ashr` de `floorDiv`. |
-| `§304` | ouvert | `announce_arg_range` (`expr/args.rs:141`) émet les `assume` ; la spec `-O1` n'a ni InstCombine, ni CVP, ni GVN. |
-| `§212`, `§213` | ouverts | `field_edges` (`invariant_solve.rs:123`) interroge « chaque paire ordonnée de termes de champ » : ni constante, ni produit. `invariant/static_lengths.rs` couvre le tableau à longueur déclarée. |
-| `§6.8` | ouvert | Les blockers `NoRecognisedLengthAccessor`, `NoUpperRelation`, `LoopContainsCall`, `BoundNotLoopInvariant`, `ObligationNeverPosed` existent (`bounds_redundancy/miss.rs`, `bounds_dom/sig.rs`, `range/place.rs`) ; `length/len_source.rs` et `length/field_len/` présents. |
-| `§6.0` | ouvert | `range` et `!range` manquent : les sources d'inkwell 0.10.0 ne contiennent aucun attribut `ConstantRange`. |
-| `§6.3` | ouvert | `optimization/metadata/dereferenceable_md.rs` ; `mem/field.rs::attach_dereferenceable`. |
-| `§6.2` | ouvert | `metadata/tbaa/plan.rs` ; `AliasTag::of` lit le verdict `AccessBytes` de sema (`tbaa/tree.rs:338`). |
-| `§308` | ouvert | `AccessBytes::Reinterpreted => AliasTag::None` (`tbaa/tree.rs`) ; `access_bytes` est dans `hir_analyses/layout/access_bytes.rs` ; `projected_from` renvoie `Reinterpreted` pour un récepteur pointeur brut. |
-| `§309` | ouvert, rétréci | `loop_bounds_hoist/stable_callees.rs`, `callee_stores.rs`, `run.rs::callee_of` ; échantillons `loop_hoist_method_call*.axle`, `loop_hoist_callee_stores.axle` et `loop_hoist_method_call_ir.rs` présents. Les cinq restes de la fiche tiennent. |
-| `§312` | ouvert | `float_to_int` (`expr/casts.rs:204`) émet `llvm.fptosi.sat.iN.fM` pour `floorToInt`, `truncToInt`, `ceilToInt`, `round`. |
-| `§315` | ouvert | `carry.rs::narrowing_fit` n'écrit `SignedValue` que si l'intervalle tient dans la fenêtre de la cible (`test_narrowing_fit_withdraws_its_own_stale_verdict`). |
-| `§316` | ouvert | Les paramètres agrégats arrivent en valeur de première classe (`functions/declare.rs`) ; `HirParameter` ne porte aucun fait d'écriture. |
-| `§317` | ouvert | `FpMode::Contract` ne pose que `contract` (`intrinsics/fast_math.rs:15-28`, doc de `flags_for`). |
-| `§319` | ouvert | Aucun stamp « libération pure » dans `axle_hir` ; `emit_valued_terminator` (`exit/clean.rs`) est l'unique sortie de `main`. |
-| `§322` | ouvert | `field_tag` : « le milieu est la feuille scalaire du champ, donc l'accès peut encore aliaser un accès scalaire du même type » (`tbaa/tree.rs:161-187`). |
-| `§324` | ouvert | `RuntimeKernel::of` (`vector_builtins/runtime_kernel.rs:28`) couvre quatre formes ; `lower_fma` appelle `RuntimeKernel::for_fma` (`fma.rs:72`). Mesure ci-dessus. |
-| `§325` | ouvert | Mesure ci-dessus ; `realloc_idiom/mod.rs:120` : `!program.is_stdlib_build \|\| body_stays_in_this_compilation(...)`. |
-| `§328` | ouvert | `ctor_init.rs:68` refuse `has_base` ; `read::class::needs_zero_init` (`policy.rs:37`) ; mesure ci-dessus. |
-| `§330` | ouvert | `simd_dispatch/cpu_features.rs` ne choisit que les noyaux explicites (`CpuLevel { Baseline, V2, V3, V4 }`) ; aucune multiversion de fonction. |
-| `§119` | ouvert | `RefcountAtomicity` (`axle_hir/src/expr/signedness.rs:158`) est lu pour les compteurs, pas pour le choix de l'allocateur ; échantillons `shared_rc_thread_local_no_spawn.axle` et `_spawn_escapes.axle`. |
-| `§185` | ouvert | `current_or_mint` mint « inconditionnellement au premier switch » (`mem/arena/slot.rs:191-205`) ; `slot_of` l. 217. |
-| `§6.1` | ouvert | `escape/owned_graph.rs` (gate partagé par `owned_stack` et `owned_arena`) : un enfant à destructeur bloque la promotion (`test_non_leaf_child_blocks_promotion`, `test_child_with_a_destructor_keeps_the_heap_and_the_finalizer`). |
-| `§672` | ouvert | `escape/owned_arena.rs` : seul un conteneur inliné (`CtorDisposition::InlinedAtSite`) est admis ; `test_unspliced_container_registers_its_destructor_and_keeps_its_child_on_the_heap`. |
-| `§6.1b` | ouvert | `ARENA_RESET_TO_MARK` cité par le codegen, `axle_arena_reset` sans appel ; `legacy_cursor` dans `mem/arena/chunk.rs:55`, remis à zéro par `bump.rs:209,283`. |
-| `§271` | ouvert | Preuve par classe (`thread_locality/`). |
-| `§217` | ouvert | `shared_alloc_fold_keeps_noalias_ir.rs` existe ; `axle_shared_alloc` reste hors du fold. |
-| `§272` | ouvert | `hir_passes/memory/ptr_offset.rs` et `axle_codegen/tests/ptr_offset_ir.rs` présents. |
-| `§6.11` | ouvert, gate corrigé | Le fold natif est gardé par `-O ≥ 2` (`runs_optimiser`), cible hôte et comptage d'allocations éteint (`compiler/fold.rs:71-75`) ; `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs:114`). |
-| `§6.4` | ouvert | `limits.rs:205,210` : `STACK_ARRAY_MAX_COUNT = 64`, `STACK_ARRAY_BYTES_THRESHOLD = 512` ; `reduce.rs` ne reconnaît que `Add` ; `structural.md:35` : aucune passe DSE. |
-| `§5.8` | ouvert | `self_tail_call/`, `licm/`, `redundancy/cse/`, `numeric/peephole.rs` présents. |
-| `§15.9` | ouvert | Index sans garde, comme dit. |
-| `§6.5` | ouvert | `construct_into` (`alloc/heap.rs:153`), `stamp_type_id` (l. 265), `bind_enum_payload` (`expr/match_enum.rs:71`), `entry_slot` (`alloc/stack.rs:27`). |
-| `§6.10` | ouvert | `slots_for` (`field_layout/slots.rs:123`) ; test `test_run_leaves_both_ends_of_an_inheritance_edge_as_declared` ; échantillon `inherited_field_write_survives_the_return.axle`. |
-| `§186` | ouvert | `build_by_trait` : deux appelants (`async_check.rs:67`, `may_throw.rs:69`) ; `trait_dispatch_rows::run` (l. 36) refait `build_table` (l. 53). Aucun cache. |
-| `§269` | ouvert | `inline_decision.rs:103,181` : le seul canal de fréquence est `Heat::Cold`. |
-| `§125` | ouvert | `write_stream` fait `fwrite` puis `fflush` pour stdout (`ffi/printf.rs:251-272`) ; `console.axle` lie `puts`, `fputs`, `fflush`. |
-| `§145` | ouvert | `Injector { queues: Mutex<Queues>, queued: AtomicUsize }` (`injector/mod.rs:190-198`). |
-| `§146` | ouvert | `Completion::Broadcast` → `notify_all` ; `Pool::has_pending` lit `in_flight` (`offload/pool.rs:53-96,236`). |
-| `§148` | ouvert | `loan.rs::take_back` (l. 161) ; mesures non rejouées. |
-| `§149` | ouvert | `route.rs::reclaimable` (l. 135), `own_reclaim_in` (l. 243), `carrier_count` (`registry.rs:114`) ; test `test_reclaimable_waits_out_the_grace_and_names_the_owner_only`. |
-| `§168` | ouvert | `AtomicPhase::stop_waiting` (`deference.rs:156`), `note_taken` (`load.rs:29`) ; `task_crew_spread.rs`. |
-| `§179` | ouvert | `table_wake.rs`, `idle_park.rs`, `offload/` présents. |
-| `§180` | ouvert | `TaskTable::wake_at` ne fait que `push` dans `task_deadlines` (`table_wake.rs:25-28`) ; `park_until` (`side.rs:141`). |
-| `§181` | ouvert | `io_abandon.rs` : le `close()` poste à chaque boîte de fil. |
-| `§182`, `§199` | ouverts | `POLL_SLICE_MILLIS = 50` (`net/sys/mod.rs:179`) ; `BlockingWait` (`sys/blocking_wait.rs`). |
-| `§183`, `§184` | ouverts | `net/stream.rs`, `net/timeout.rs` présents. |
-| `§187` | ouvert | `host/cpu_count.rs:158` : « A cgroup's CPU bandwidth quota is not read ». |
-| `§208` | ouvert | `route.rs::own_reclaim_in` (l. 243), `reclaimable_in` (l. 278). |
-| `§95` | ouvert | `#[global_allocator]` (`lib.rs:86`) ; `tests/allocator_stability.rs` n'existe pas, comme dit. |
-| `§6.9` | ouvert | `tools/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` présents. |
-| `§356` | ouvert | `__axle_runtime_huge_calloc` → `mmap_aligned(total, true)` → `apply_huge_hints` (`huge_pages.rs:34`), qui enchaîne `MADV_HUGEPAGE`, `MADV_POPULATE_WRITE`, préchargement manuel. |
-| `§358` | ouvert | `HirNewArray::frame_region_bytes` (`axle_hir/src/expr/new_array.rs:24`) ; `stamp_frame_confinement`. |
-| `§359` | ouvert | `__growTo` (`arraylist.axle:138`) ; budget `graph_bfs_hashset` : 6 pièges à `-O1`, 7 à `-O2` (`ir_floor_table.rs:54`). |
-| `§360` | ouvert | `dijkstra_heap` dans `ir_floor_table.rs` ; mesure non rejouée. |
-| `§361` | ouvert | `trait_dispatch::lower` (`expr/trait_dispatch.rs:43`) construit un `TagSwitch` par site ; mesure non rejouée. |
+| `§306` | open | `range/remainder.rs`, `range/narrow.rs`, `range/callees.rs` present; the four `remainder_*` samples and their readers `remainder_index_ir.rs`, `return_summary_ir.rs` exist; `abs_idiom` is in `hir_passes/numeric/`; no `ashr` rewrite of `floorDiv`. |
+| `§304` | open | `announce_arg_range` (`expr/args.rs:141`) emits the `assume`s; the `-O1` spec has no InstCombine, no CVP, no GVN. |
+| `§212`, `§213` | open | `field_edges` (`invariant_solve.rs:123`) queries "each ordered pair of field terms": neither constant nor product. `invariant/static_lengths.rs` covers the array with a declared length. |
+| `§6.8` | open | The blockers `NoRecognisedLengthAccessor`, `NoUpperRelation`, `LoopContainsCall`, `BoundNotLoopInvariant`, `ObligationNeverPosed` exist (`bounds_redundancy/miss.rs`, `bounds_dom/sig.rs`, `range/place.rs`); `length/len_source.rs` and `length/field_len/` present. |
+| `§6.0` | open | `range` and `!range` are missing: the inkwell 0.10.0 sources contain no `ConstantRange` attribute. |
+| `§6.3` | open | `optimization/metadata/dereferenceable_md.rs`; `mem/field.rs::attach_dereferenceable`. |
+| `§6.2` | open | `metadata/tbaa/plan.rs`; `AliasTag::of` reads sema's `AccessBytes` verdict (`tbaa/tree.rs:338`). |
+| `§308` | open | `AccessBytes::Reinterpreted => AliasTag::None` (`tbaa/tree.rs`); `access_bytes` is in `hir_analyses/layout/access_bytes.rs`; `projected_from` returns `Reinterpreted` for a raw-pointer receiver. |
+| `§309` | open, narrowed | `loop_bounds_hoist/stable_callees.rs`, `callee_stores.rs`, `run.rs::callee_of`; samples `loop_hoist_method_call*.axle`, `loop_hoist_callee_stores.axle` and `loop_hoist_method_call_ir.rs` present. The five remainders of the card hold. |
+| `§312` | open | `float_to_int` (`expr/casts.rs:204`) emits `llvm.fptosi.sat.iN.fM` for `floorToInt`, `truncToInt`, `ceilToInt`, `round`. |
+| `§315` | open | `carry.rs::narrowing_fit` writes `SignedValue` only if the interval fits in the window of the target (`test_narrowing_fit_withdraws_its_own_stale_verdict`). |
+| `§316` | open | The aggregate parameters arrive as a first-class value (`functions/declare.rs`); `HirParameter` carries no write fact. |
+| `§317` | open | `FpMode::Contract` sets only `contract` (`intrinsics/fast_math.rs:15-28`, doc of `flags_for`). |
+| `§319` | open | No "pure release" stamp in `axle_hir`; `emit_valued_terminator` (`exit/clean.rs`) is the sole exit of `main`. |
+| `§322` | open | `field_tag`: "the middle is the scalar leaf of the field, so the access can still alias a scalar access of the same type" (`tbaa/tree.rs:161-187`). |
+| `§324` | open | `RuntimeKernel::of` (`vector_builtins/runtime_kernel.rs:28`) covers four forms; `lower_fma` calls `RuntimeKernel::for_fma` (`fma.rs:72`). Measurement above. |
+| `§325` | open | Measurement above; `realloc_idiom/mod.rs:120`: `!program.is_stdlib_build \|\| body_stays_in_this_compilation(...)`. |
+| `§328` | open | `ctor_init.rs:68` refuses `has_base`; `read::class::needs_zero_init` (`policy.rs:37`); measurement above. |
+| `§330` | open | `simd_dispatch/cpu_features.rs` selects only the explicit kernels (`CpuLevel { Baseline, V2, V3, V4 }`); no function multiversioning. |
+| `§119` | open | `RefcountAtomicity` (`axle_hir/src/expr/signedness.rs:158`) is read for the counters, not for the choice of allocator; samples `shared_rc_thread_local_no_spawn.axle` and `_spawn_escapes.axle`. |
+| `§185` | open | `current_or_mint` mints "unconditionally at the first switch" (`mem/arena/slot.rs:191-205`); `slot_of` l. 217. |
+| `§6.1` | open | `escape/owned_graph.rs` (gate shared by `owned_stack` and `owned_arena`): a child with a destructor blocks promotion (`test_non_leaf_child_blocks_promotion`, `test_child_with_a_destructor_keeps_the_heap_and_the_finalizer`). |
+| `§672` | open | `escape/owned_arena.rs`: only an inlined container (`CtorDisposition::InlinedAtSite`) is admitted; `test_unspliced_container_registers_its_destructor_and_keeps_its_child_on_the_heap`. |
+| `§6.1b` | open | `ARENA_RESET_TO_MARK` cited by codegen, `axle_arena_reset` without a call; `legacy_cursor` in `mem/arena/chunk.rs:55`, reset to zero by `bump.rs:209,283`. |
+| `§271` | open | Proof by class (`thread_locality/`). |
+| `§217` | open | `shared_alloc_fold_keeps_noalias_ir.rs` exists; `axle_shared_alloc` stays outside the fold. |
+| `§272` | open | `hir_passes/memory/ptr_offset.rs` and `axle_codegen/tests/ptr_offset_ir.rs` present. |
+| `§6.11` | open, gate corrected | The native fold is guarded by `-O ≥ 2` (`runs_optimiser`), host target and allocation counting off (`compiler/fold.rs:71-75`); `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs:114`). |
+| `§6.4` | open | `limits.rs:205,210`: `STACK_ARRAY_MAX_COUNT = 64`, `STACK_ARRAY_BYTES_THRESHOLD = 512`; `reduce.rs` recognises only `Add`; `structural.md:35`: no DSE pass. |
+| `§5.8` | open | `self_tail_call/`, `licm/`, `redundancy/cse/`, `numeric/peephole.rs` present. |
+| `§15.9` | open | Unguarded index, as stated. |
+| `§6.5` | open | `construct_into` (`alloc/heap.rs:153`), `stamp_type_id` (l. 265), `bind_enum_payload` (`expr/match_enum.rs:71`), `entry_slot` (`alloc/stack.rs:27`). |
+| `§6.10` | open | `slots_for` (`field_layout/slots.rs:123`); test `test_run_leaves_both_ends_of_an_inheritance_edge_as_declared`; sample `inherited_field_write_survives_the_return.axle`. |
+| `§186` | open | `build_by_trait`: two callers (`async_check.rs:67`, `may_throw.rs:69`); `trait_dispatch_rows::run` (l. 36) rebuilds `build_table` (l. 53). No cache. |
+| `§269` | open | `inline_decision.rs:103,181`: the only frequency channel is `Heat::Cold`. |
+| `§125` | open | `write_stream` does `fwrite` then `fflush` for stdout (`ffi/printf.rs:251-272`); `console.axle` binds `puts`, `fputs`, `fflush`. |
+| `§145` | open | `Injector { queues: Mutex<Queues>, queued: AtomicUsize }` (`injector/mod.rs:190-198`). |
+| `§146` | open | `Completion::Broadcast` → `notify_all`; `Pool::has_pending` reads `in_flight` (`offload/pool.rs:53-96,236`). |
+| `§148` | open | `loan.rs::take_back` (l. 161); measurements not replayed. |
+| `§149` | open | `route.rs::reclaimable` (l. 135), `own_reclaim_in` (l. 243), `carrier_count` (`registry.rs:114`); test `test_reclaimable_waits_out_the_grace_and_names_the_owner_only`. |
+| `§168` | open | `AtomicPhase::stop_waiting` (`deference.rs:156`), `note_taken` (`load.rs:29`); `task_crew_spread.rs`. |
+| `§179` | open | `table_wake.rs`, `idle_park.rs`, `offload/` present. |
+| `§180` | open | `TaskTable::wake_at` only does a `push` into `task_deadlines` (`table_wake.rs:25-28`); `park_until` (`side.rs:141`). |
+| `§181` | open | `io_abandon.rs`: the `close()` posts to each thread mailbox. |
+| `§182`, `§199` | open | `POLL_SLICE_MILLIS = 50` (`net/sys/mod.rs:179`); `BlockingWait` (`sys/blocking_wait.rs`). |
+| `§183`, `§184` | open | `net/stream.rs`, `net/timeout.rs` present. |
+| `§187` | open | `host/cpu_count.rs:158`: "A cgroup's CPU bandwidth quota is not read". |
+| `§208` | open | `route.rs::own_reclaim_in` (l. 243), `reclaimable_in` (l. 278). |
+| `§95` | open | `#[global_allocator]` (`lib.rs:86`); `tests/allocator_stability.rs` does not exist, as stated. |
+| `§6.9` | open | `tools/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` present. |
+| `§356` | open | `__axle_runtime_huge_calloc` → `mmap_aligned(total, true)` → `apply_huge_hints` (`huge_pages.rs:34`), which chains `MADV_HUGEPAGE`, `MADV_POPULATE_WRITE`, manual prefault. |
+| `§358` | open | `HirNewArray::frame_region_bytes` (`axle_hir/src/expr/new_array.rs:24`); `stamp_frame_confinement`. |
+| `§359` | open | `__growTo` (`arraylist.axle:138`); budget `graph_bfs_hashset`: 6 traps at `-O1`, 7 at `-O2` (`ir_floor_table.rs:54`). |
+| `§360` | open | `dijkstra_heap` in `ir_floor_table.rs`; measurement not replayed. |
+| `§361` | open | `trait_dispatch::lower` (`expr/trait_dispatch.rs:43`) builds a `TagSwitch` per site; measurement not replayed. |
 
-### Contexte des déplacements
+### Context of the moves
 
-| Avant | Maintenant |
+| Before | Now |
 |---|---|
 | `hir_codegen/builtins/print.rs` | `hir_codegen/builtins/print/` (`lower.rs`, `stream.rs`, `coerce.rs`) |
-| `axle_codegen/src/labels.rs` | `axle_codegen/src/labels/` (une famille par fichier ; `LL_HASH_SEED_LO` dans `labels/aggregates.rs`) |
+| `axle_codegen/src/labels.rs` | `axle_codegen/src/labels/` (one family per file; `LL_HASH_SEED_LO` in `labels/aggregates.rs`) |
 | `has_runtime_kernel`, `fma_needs_runtime_kernel` | `RuntimeKernel::of`, `RuntimeKernel::for_fma` (`vector_builtins/runtime_kernel.rs`) |
 | `import_bitcode_as_available_externally` | `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs`) |
-| `apply_huge_hints` dans `memory.rs` | `mem/heap/huge_pages.rs` |
+| `apply_huge_hints` in `memory.rs` | `mem/heap/huge_pages.rs` |
 | `field_layout/mod.rs::slots_for` | `field_layout/slots.rs::slots_for` |
-| `HirCastExpr::set_narrowing_fit` (public) | portes `settle_value_fit` (`range`) et `refine_width_fit` (`width_stamp`) |
+| `HirCastExpr::set_narrowing_fit` (public) | doors `settle_value_fit` (`range`) and `refine_width_fit` (`width_stamp`) |
 
-La ligne d'index de `§326` n'avait plus de section : elle a été retirée.
+The index line for `§326` no longer had a section: it has been removed.
 
-## Stdlib — algorithmes et surface
+## Stdlib — algorithms and surface
 
-### 395 — `ArrayList.removeAt` réalloue tout le tampon à chaque suppression
+### 395 — `ArrayList.removeAt` reallocates the whole buffer on every removal
 
-Chaque `removeAt` fait `new T[self.cap]` (zéro-initialisation de tout le
-tampon) + copie des `len` éléments + abandon de l'ancien tampon. Une boucle de
-suppression pendant parcours paie n allocations et n copies — O(n²) là où un
-shift gauche en place est O(n) au total. Le commentaire justifie la copie par
-le risque de double-déblocage du dernier élément, mais le remède in-place
-existe déjà dans la même stdlib : `HashMap.remove` / `HashSet.remove` décalent
-la responsabilité au slot avec `unsafe { releaseSlot(self.keys, slot) }`. Un
-shift gauche + `releaseSlot(self.data, self.len - 1)` sur le slot vacé donne la
-même unicité de référence sans allocation.
+Each `removeAt` does `new T[self.cap]` (zero-initialising the whole buffer) + copies the `len` elements + abandons the old buffer. A removal loop during traversal pays n allocations and n copies — O(n²) where an in-place left shift is O(n) in total. The comment justifies the copy by the risk of double-releasing the last element, but the in-place remedy already exists in the same stdlib: `HashMap.remove` / `HashSet.remove` hand the responsibility to the slot with `unsafe { releaseSlot(self.keys, slot) }`. A left shift + `releaseSlot(self.data, self.len - 1)` on the vacated slot gives the same reference uniqueness without allocation.
 
-**Où** : `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`removeAt`).
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`removeAt`).
 
-**Docs** : `.claude/docs/stdlib/collections.md`.
+**Docs**: `.claude/docs/stdlib/collections.md`.
 
-**Repro** : 100 000 éléments, `while (list.size() > 0) { list.removeAt(0); }` —
-100 000 allocations de `cap` slots au lieu d'un seul tampon.
+**Repro**: 100,000 elements, `while (list.size() > 0) { list.removeAt(0); }` —
+100,000 allocations of `cap` slots instead of a single buffer.
 
-**Coût** : 🟡 occasionnel (la suppression en masse est le cas d'usage du
-filtre).
+**Cost**: 🟡 occasional (bulk removal is the filter's use case).
 
-**Dépendances** : le pattern `releaseSlot` est déjà consommé en Axle pur dans
-les deux autres collections — aucune retouche sema attendue, à confirmer en
-écrivant le shift.
+**Depends on**: the `releaseSlot` pattern is already consumed in pure Axle in the two other collections — no sema change expected, to confirm when writing the shift.
 
 ---
 
-### 396 — `indexOf` / `lastIndexOf` sont des scans naïfs O(n·m), et `charAt(i)` est O(n)
+### 396 — `indexOf` / `lastIndexOf` are naive O(n·m) scans, and `charAt(i)` is O(n)
 
-`__byteIndexOf`, `__stringLastIndexOf`, `contains` et `replace` scanment octet
-par octet sans heuristique de saut : le pire cas (`s = "aaa…b"`, `sub =
-"aaab"`) est O(n·m). Et `__charByteIndex` re-marche la chaîne depuis l'octet 0
-pour localiser le i-ème caractère : une boucle de `charAt(i)` est O(n²). Le
-runtime expose déjà un décompte de préfixe O(1) par appel ; il manque un
-équivalent « curseur » côté surface pour les parcours de caractères.
+`__byteIndexOf`, `__stringLastIndexOf`, `contains` and `replace` scan byte by byte without a skip heuristic: the worst case (`s = "aaa…b"`, `sub =
+"aaab"`) is O(n·m). And `__charByteIndex` re-walks the string from byte 0 to locate the i-th character: a `charAt(i)` loop is O(n²). The runtime already exposes an O(1) prefix count per call; what is missing is a "cursor" equivalent on the surface for character traversals.
 
-**Où** : `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__byteIndexOf`, `__stringLastIndexOf`, `__charByteIndex`).
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__byteIndexOf`, `__stringLastIndexOf`, `__charByteIndex`).
 
-**Docs** : `.claude/docs/stdlib/text.md`.
+**Docs**: `.claude/docs/stdlib/text.md`.
 
-**Coût** : 🟡 occasionnel (les corpus de tests sont petits ; le coût apparaît
-sur les textes longs).
+**Cost**: 🟡 occasional (test corpora are small; the cost shows up on long texts).
 
-**Dépendances** : une table de sauts (bad-character) est écrivable en Axle pur
-(un `i32[]` de 256) ; le curseur de parcours demande une décision de surface
-(une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
-existante).
+**Depends on**: a skip table (bad-character) can be written in pure Axle (an `i32[]` of 256); the traversal cursor needs a surface decision (a `CharCursor` class, or a raw index already returned by an existing method).
 
 ---
 
-## Audit : le rendu logiciel de Ludax (2026-11-11)
+## Audit: Ludax software rendering (2026-11-11)
 
-Relevé en optimisant le traceur et l'affichage du jeu `games/blockland` de Ludax
-(`ludax`), avec `axle 0.20.0` (la release du PATH, `-O 3
---codegen-units 1`). Chaque entrée a son banc dans `tests/bench/game_numerics/`, en quatre langages
-à sortie identique.
+Noted while optimising the tracer and the display of the `games/blockland` game of Ludax (`ludax`), with `axle 0.20.0` (the release on the PATH, `-O 3
+--codegen-units 1`). Each entry has its bench in `tests/bench/game_numerics/`, in four languages with identical output.
 
-> **À reconfirmer :** l'IR citée est celle de la release 0.20.0 ; aucune de ces entrées n'a été
-> relue sur le compilateur de dev.
+> **To reconfirm:** the IR cited is that of release 0.20.0; none of these entries has been re-read on the dev compiler.
 
-Temps des cinq bancs ajoutés ce jour-là (meilleur de 5, ms, Ryzen 9 9900X) :
+Times of the five benches added that day (best of 5, ms, Ryzen 9 9900X):
 
-| Banc | Axle | C | C++ | Rust | Axle / C |
+| Bench | Axle | C | C++ | Rust | Axle / C |
 |---|---|---|---|---|---|
 | `display_compose` | 561 | 410 | 405 | 595 | 1,37 |
 | `sparse_fill` | 353 | 279 | 278 | 373 | 1,27 |
@@ -2816,251 +2382,132 @@ Temps des cinq bancs ajoutés ce jour-là (meilleur de 5, ms, Ryzen 9 9900X) :
 | `shaft_march` | 643 | 682 | 681 | 695 | 0,94 |
 | `hit_record` | 441 | 495 | 495 | 496 | 0,89 |
 
-Ce que la table dit : là où Axle perd, Rust perd autant (les deux vérifient leurs indices) ; le
-retour par valeur d'un enregistrement de 72 octets (`hit_record`) n'est **pas** un coût, Axle y est
-devant.
+What the table says: where Axle loses, Rust loses as much (both check their indices); returning a 72-byte record by value (`hit_record`) is **not** a cost, Axle is ahead there.
 
-### 640. Un stencil d'image garde une trappe par charge quand l'indice n'est pas le compteur 🔴
+### 640. An image stencil keeps a trap per load when the index is not the counter 🔴
 
-**Coût** 🔴 (la boucle d'affichage de Ludax : 21 charges par pixel, 921 600 pixels, chaque image).
+**Cost** 🔴 (Ludax's display loop: 21 loads per pixel, 921,600 pixels, every frame).
 
-**Le fait.** `LumenPost.composeWords` (`ludax/src/render/pathlight/pathlight_post.axle`) lit, par
-pixel, quinze flottants de l'image (`hdr[at]`, `hdr[at ± 3]`, `hdr[at ± row]`, et leurs deux
-voisins de canal) et six du niveau de bloom (`lv1[rowA + k]`, `lv1[rowB + k]`). `at` est une
-variable portée (`at = at + 3` en fin de tour), `row`, `rowA`, `rowB` sont invariants de la boucle
-interne, `k` vaut `clamp((x >> 1) + 1, hw) * 3`. Aucun de ces indices n'est le compteur `x` : chacun
-garde son `icmp ult` + `br` vers `axle_panic_oob`. L'ancienne forme, un helper bilinéaire
-(`pkAcross`), en montrait douze à la suite dans son IR, une par charge, toutes contre la même
-longueur invariante.
+**The fact.** `LumenPost.composeWords` (`ludax/src/render/pathlight/pathlight_post.axle`) reads, per pixel, fifteen floats of the image (`hdr[at]`, `hdr[at ± 3]`, `hdr[at ± row]`, and their two channel neighbours) and six of the bloom level (`lv1[rowA + k]`, `lv1[rowB + k]`). `at` is a carried variable (`at = at + 3` at the end of the turn), `row`, `rowA`, `rowB` are invariant over the inner loop, `k` is `clamp((x >> 1) + 1, hw) * 3`. None of these indices is the counter `x`: each keeps its `icmp ult` + `br` to `axle_panic_oob`. The older form, a bilinear helper (`pkAcross`), showed twelve of them in a row in its IR, one per load, all against the same invariant length.
 
-**Mesure.** `tests/bench/game_numerics/display_compose` : 561 ms contre 405 ms en C (1,37×), 595 ms
-en Rust. `sparse_fill` (interpolation à quatre coins, mêmes indices calculés) : 353 contre 279.
-`bicubic_sample` et `probe_trilinear` sont de la même famille.
+**Measure.** `tests/bench/game_numerics/display_compose`: 561 ms against 405 ms in C (1,37×), 595 ms in Rust. `sparse_fill` (four-corner interpolation, same computed indices): 353 against 279. `bicubic_sample` and `probe_trilinear` are of the same family.
 
-**Fait manquant.** (1) Reconnaître une variable d'induction écrite à la main (`at = at0 + 3 * x`)
-comme affine sur le compteur, pour que `loop_bounds_hoist` (§309) pose sa précondition sur
-`at ± c` ; (2) borner `base + clamp(e, n) * c` par `base + (n - 1) * c` sans regarder `e` ; (3)
-regrouper les gardes d'un même tableau dans un même tour en une seule sur le plus grand indice.
+**Missing fact.** (1) Recognise a hand-written induction variable (`at = at0 + 3 * x`) as affine in the counter, so that `loop_bounds_hoist` (§309) can set its precondition on `at ± c`; (2) bound `base + clamp(e, n) * c` by `base + (n - 1) * c` without looking at `e`; (3) group the guards on one array within one iteration into a single guard on the largest index.
 
-(2) est livré pour la forme que le langage écrit : `e.min(hi).max(lo)` (ou l'ordre inverse) sur
-`i32` / `i64` porte un fait d'extremum sur l'appel, que l'analyse de plages et le relationnel
-lisent. L'indice est alors borné par `hi` dès qu'une garde dominante relie `hi` à la longueur
-(`relational_min_bound_covered.axle`, lu par `relational_bound_ir.rs`). Reste pour (2) : un
-`clamp` écrit comme helper utilisateur (le `clamp(e, hw)` de Ludax) ne porte pas le fait tant
-qu'il n'est pas écrit en `min` / `max`, et un `min` / `max` d'un corps stdlib embarqué non plus
-(le fait n'est pas sérialisé dans les métadonnées).
+(2) is delivered for the form the language writes: `e.min(hi).max(lo)` (or the reverse order) on `i32` / `i64` carries an extremum fact on the call, which the range analysis and the relational analysis read. The index is then bounded by `hi` as soon as a dominating guard links `hi` to the length (`relational_min_bound_covered.axle`, read by `relational_bound_ir.rs`). Remaining for (2): a `clamp` written as a user helper (Ludax's `clamp(e, hw)`) does not carry the fact until it is written as `min` / `max`, and neither does a `min` / `max` in an embedded stdlib body (the fact is not serialised in the metadata).
 
-**Ce qui bloque.** (1) demande une analyse des récurrences (la variable est assignée, pas déclarée
-par la boucle) ; (3) change l'indice rapporté par la trappe, donc le message.
+**What blocks.** (1) requires an analysis of recurrences (the variable is assigned, not declared by the loop); (3) changes the index reported by the trap, hence the message.
 
-**Garde.** Un test d'IR sur `display_compose.axle` : la boucle interne n'a plus d'appel à
-`axle_panic_oob`.
+**Guard.** An IR test on `display_compose.axle`: the inner loop no longer has a call to `axle_panic_oob`.
 
-**Mesure (blockland, 2026-11-12).** Relu sur le compilateur de dev (`0.20.0-dev`, `cc52237` puis
-`9dff274`, `-O 3 --codegen-units 1`) ; la réserve « à reconfirmer » de l'en-tête de section tombe
-pour cette entrée. `composeWords` : 34 gardes à `-O0` comme dans l'IR brut `-O3` (sema n'en retire
-aucune), 26 dans le corps de la boucle interne après le pipeline. `SkyGrid.look` : 24 charges,
-24 gardes à `-O0`, dans l'IR brut et après le pipeline. Corps de la boucle par pixel de
-`McFrame.fill` : 104 gardes, dont 40 dans `LumenSparse.blendNear` replié (par coin : `keys[g]`,
-puis trois sur `place`, trois sur `light`, trois sur `fog`). `McTracer.trace` : 12 gardes en
-propre, 41 après inlining, 37 dans la boucle de marche ; un pas dans une section en cache en paie
-trois (`gaps[base + i]`, `cache[base + i]`, `kinds[s]`), et `McTracer.resolve`, appelé à chaque
-section traversée, sept sur sept tableaux (quatre indexés par le même `slot`, trois par le même
-`at`). `McAtlas.texel` : sept, dont quatre sur `texRect[r]`, `[r + 1]`, `[r + 2]`, `[r + 3]`.
+**Measure (blockland, 2026-11-12).** Re-read on the dev compiler (`0.20.0-dev`, `cc52237` then `9dff274`, `-O 3 --codegen-units 1`); the "to reconfirm" caveat of the section header does not apply to this entry. `composeWords`: 34 guards at `-O0` as in the raw `-O3` IR (sema does not remove any
+of them), 26 in the body of the inner loop after the pipeline. `SkyGrid.look`: 24 loads, 24 guards at `-O0`, in the raw IR and after the pipeline. Loop body per pixel of `McFrame.fill`: 104 guards, including 40 in the inlined `LumenSparse.blendNear` (per corner: `keys[g]`, then three on `place`, three on `light`, three on `fog`). `McTracer.trace`: 12 guards of its own, 41 after inlining, 37 in the marching loop; a step through a cached section pays three of them (`gaps[base + i]`, `cache[base + i]`, `kinds[s]`), and `McTracer.resolve`, called at each section crossed, seven out of seven arrays (four indexed by the same `slot`, three by the same `at`). `McAtlas.texel`: seven, including four on `texRect[r]`, `[r + 1]`, `[r + 2]`, `[r + 3]`.
 
-La forme dominante est le triplet d'un `Vec3` rangé à plat : `a[3g]`, `a[3g + 1]`, `a[3g + 2]`,
-trois gardes contre la même longueur. Les indices portent déjà `mul nuw nsw` et `add nuw nsw` ;
-LLVM ne les replie pas parce qu'elles sont émises dans l'ordre croissant, où aucune garde ne
-domine une garde qui l'implique. Expérience (`9dff274`, `-O 3`) : la même lecture écrite dans
-l'ordre décroissant (`a[3g + 2]` d'abord), après une garde qui borne `g` par zéro, garde **une**
-trappe au lieu de trois. Le point (3) du fait manquant se réduit donc, pour un bloc de lectures
-sans effet entre elles, à un ordre d'émission : la garde du plus grand indice en premier. Sans
-borne inférieure sur `g` (un `i64` quelconque), l'ordre ne suffit pas : `3g + 2 < len` n'exclut
-pas `3g` négatif aux yeux de LLVM.
+The dominant form is the triplet of a `Vec3` stored flat: `a[3g]`, `a[3g + 1]`, `a[3g + 2]`, three guards against the same length. The indices already carry `mul nuw nsw` and `add nuw nsw`; LLVM does not fold them away because they are emitted in increasing order, where no guard dominates a guard that implies it. Experiment (`9dff274`, `-O 3`): the same reading written in decreasing order (`a[3g + 2]` first), after a guard that bounds `g` by zero, keeps **one** trap instead of three. Point (3) of the missing fact therefore reduces, for a block of reads with no effect between them, to an emission order: the guard of the largest index first. Without a lower bound on `g` (an arbitrary `i64`), the order is not enough: `3g + 2 < len` does not exclude `3g` being negative in LLVM's eyes.
 
-**Dépendances.** §309, §6.8, §566.
+**Depends on.** §309, §6.8, §566.
 
-### 546. `x as i32` sur un flottant borné reste un `fptosi.sat` 🟡
+### 546. `x as i32` on a bounded float stays a `fptosi.sat` 🟡
 
-**Coût** 🟡 (sept conversions par pixel dans l'affichage, trois par pas dans un parcours de rayon).
+**Cost** 🟡 (seven conversions per pixel in the display, three per step in a ray traversal).
 
-**Le fait.** `(min(max(x, 0.0), 1.0) * 65536.0 + 0.5) as i32` émet `llvm.fptosi.sat.i32.f32` : la
-conversion, une comparaison non ordonnée et une sélection pour le NaN et le dépassement, alors que
-l'opérande est dans `[0,5 ; 65536,5]` par construction. Le plancher écrit à la main
-(`let i = v as i32; if ((i as f32) > v) { i - 1 }`) paie la même chose avant sa propre
-comparaison. `§312` décrit la variante 64 bits de `floorToInt()` ; `optimisations.md` note que
-`fptosi.sat` n'est pas rabaissé en `fptosi` « quand l'opérande est borné » sans dire qui le borne.
+**The fact.** `(min(max(x, 0.0), 1.0) * 65536.0 + 0.5) as i32` emits `llvm.fptosi.sat.i32.f32`: the conversion, an unordered comparison and a select for NaN and overflow, whereas the operand is in `[0,5 ; 65536,5]` by construction. The floor written by hand (`let i = v as i32; if ((i as f32) > v) { i - 1 }`) pays the same before its own comparison. `§312` describes the 64-bit variant of `floorToInt()`; `optimisations.md` notes that `fptosi.sat` is not lowered to `fptosi` "when the operand is bounded" without saying who bounds it.
 
-**Fait manquant.** Une plage flottante sur le résultat de `min` / `max` / `saturate` / `clamp` à
-bornes constantes, propagée par `*` et `+` de constantes, qui autorise `fptosi` nu.
+**Missing fact.** A float range on the result of `min` / `max` / `saturate` / `clamp` with constant bounds, propagated through `*` and `+` by constants, which allows a bare `fptosi`.
 
-**Garde.** Un test d'IR : `(saturate(x) * 255.0 + 0.5) as i32` ne contient pas `fptosi.sat`.
+**Guard.** An IR test: `(saturate(x) * 255.0 + 0.5) as i32` does not contain `fptosi.sat`.
 
-**Mesure (blockland, 2026-11-12).** Relu sur le compilateur de dev (`9dff274`, `-O 3`). Le module
-ne contient aucun `fptosi` nu : 123 `fptosi.sat.i32.f32`, 181 `fptosi.sat.i32.f64`,
-95 `fptosi.sat.i64.f64`, 12 `fptosi.sat.i64.f32`. Par pixel affiché, `composeWords` en garde
-quatre (l'indice de la table de ton, borné par `max(…, 0.0)` et un seuil, et les trois indices
-de `pkWordIndex`, bornés par `min(max(x, 0.0), 1.0)`). Par rayon, `McTracer.trace` en porte dix :
-trois à l'entrée, trois dans le saut de boîte de la boucle de marche (le plancher écrit à la main,
-voir §312), quatre dans la boucle des éléments de modèle ; `McAtlas.texel` deux
-(`(u / 16 * w) as i32`, borné ensuite par deux comparaisons). Par pixel tramé, `LumenRng.next` paie un `fptosi.sat.i64.f64`
-suivi d'un `sitofp` pour la partie fractionnaire d'un `f64` qui vaut
-`(u >>> 11) * 2^-53 + frame * pas`, donc positif et petit par construction : deux fois par pixel
-dans `fill`, quatre dans `trace`.
+**Measure (blockland, 2026-11-12).** Re-read on the dev compiler (`9dff274`, `-O 3`). The module contains no bare `fptosi`: 123 `fptosi.sat.i32.f32`, 181 `fptosi.sat.i32.f64`, 95 `fptosi.sat.i64.f64`, 12 `fptosi.sat.i64.f32`. Per displayed pixel, `composeWords` keeps four of them (the tone-table index, bounded by `max(…, 0.0)` and a threshold, and the three indices of `pkWordIndex`, bounded by `min(max(x, 0.0), 1.0)`). Per ray, `McTracer.trace` carries ten: three at entry, three in the box skip of the marching loop (the floor written by hand, see §312), four in the model-element loop; `McAtlas.texel` two (`(u / 16 * w) as i32`, bounded afterwards by two comparisons). Per dithered pixel, `LumenRng.next` pays one `fptosi.sat.i64.f64` followed by a `sitofp` for the fractional part of an `f64` which equals `(u >>> 11) * 2^-53 + frame * step`, hence positive and small by construction: twice per pixel in `fill`, four times in `trace`.
 
-**Dépendances.** §312.
+**Depends on.** §312.
 
-### 547. Un helper à struct par valeur n'est pas inliné dans la boucle par pixel 🟡
+### 547. A by-value struct helper is not inlined in the per-pixel loop 🟡
 
-**Coût** 🟡 (deux appels par pixel).
+**Cost** 🟡 (two calls per pixel).
 
-**Le fait.** `pkAcross(buf : f32[], w : i32, rows : PostRows, u : f32) : Vec3` (trois champs dans
-`PostRows`, corps d'une quarantaine de lignes, douze charges) était appelé deux fois par pixel
-depuis `composeWords` et restait un `call fastcc` dans l'IR `-O 3` : l'agrégat `%T.PostRows`
-passait par valeur, le résultat `{ float, float, float }` revenait par `extractvalue`. La boucle
-réécrite sans le helper (colonnes portées le long de la ligne) est passée de 39 ms à 17 ms par
-image avec les autres changements du même lot ; la part de l'appel n'a pas été isolée.
+**The fact.** `pkAcross(buf : f32[], w : i32, rows : PostRows, u : f32) : Vec3` (three fields in `PostRows`, a body of about forty lines, twelve loads) was called twice per pixel from `composeWords` and remained a `call fastcc` in the `-O 3` IR: the aggregate `%T.PostRows` was passed by value, the `{ float, float, float }` result came back through `extractvalue`. The loop rewritten without the helper (columns carried along the row) went from 39 ms to 17 ms per frame together with the other changes of the same batch; the share of the call was not isolated.
 
-**Fait manquant.** Le coût d'inlining d'un corps dominé par des gardes de bornes est gonflé par ces
-gardes (§6.8) : un helper de douze charges « pèse » plus de vingt-quatre blocs. Soit le coût ignore
-les blocs de trappe, soit une annotation dit au site que la boucle est chaude.
+**Missing fact.** The inlining cost of a body dominated by bounds guards is inflated by those guards (§6.8): a helper of twelve loads "weighs" more than twenty-four blocks. Either the cost ignores the trap blocks, or an annotation says at the site that the loop is hot.
 
-**Garde.** Un test d'IR sur un helper bilinéaire appelé deux fois dans une boucle : pas de `call`
-dans la boucle à `-O 3`.
+**Guard.** An IR test on a bilinear helper called twice in a loop: no `call` in the loop at `-O 3`.
 
-**Mesure (blockland, 2026-11-12).** Relu sur le compilateur de dev (`9dff274`, `-O 3
---codegen-units 1`). Restent des `call fastcc` dans des boucles chaudes : `McTracer.resolve`
-(262 lignes d'IR dont sept blocs de trappe, aucun agrégat en paramètre) est appelé depuis la
-boucle de marche de `McTracer.trace` à chaque section traversée, donc presque à chaque tour d'un
-rayon de ciel, et rend ses six résultats par des champs de `self` que l'appelant relit aussitôt
-(cinq `load` après l'appel) ; `McAtlas.texel` (139 lignes, sept blocs de trappe) a trois sites
-dans `trace` ; `pkBilinear` (douze blocs de trappe) reste un appel dans deux boucles de
-l'affichage (le chemin général, pas `composeWords`) ; `McFrame.waterBlend` (19 blocs de trappe)
-reçoit un `SparseCorners` de douze champs par valeur, deux fois par pixel non plan. Le cas de
-`resolve` montre que le struct par valeur n'est pas nécessaire au refus : un corps de cinquante
-lignes de source, sans agrégat, reste un appel.
+**Measure (blockland, 2026-11-12).** Re-read on the dev compiler (`9dff274`, `-O 3
+--codegen-units 1`). `call fastcc`s remain in hot loops: `McTracer.resolve` (262 lines of IR including seven trap blocks, no aggregate parameter) is called from the marching loop of `McTracer.trace` at each section crossed, so almost at each turn of a sky ray, and returns its six results through fields of `self` that the caller reads back straight away (five `load` after the call); `McAtlas.texel` (139 lines, seven trap blocks) has three sites in `trace`; `pkBilinear` (twelve trap blocks) remains a call in two loops of the display (the general path, not `composeWords`); `McFrame.waterBlend` (19 trap blocks) receives a `SparseCorners` of twelve fields by value, twice per non-flat pixel. The case of `resolve` shows that the by-value struct is not necessary for the refusal: a body of fifty source lines, with no aggregate, remains a call.
 
-> **À reconfirmer :** la raison que donne l'inliner de LLVM pour `resolve` et `texel` (coût au
-> seuil, ou taille de l'appelant) n'a pas été lue dans ses remarques.
+> **To reconfirm:** the reason LLVM's inliner gives for `resolve` and `texel` (cost at the threshold, or size of the caller) was not read in its remarks.
 
-Le langage a déjà la moitié « annotation » du fait manquant : `@inline(always)`
-(`.claude/docs/language/declarations.md`), que le journal de sema propose lui-même
-(« mark the function `inline` to ask anyway »). Ludax ne l'écrit nulle part ; son effet sur ces
-quatre fonctions n'a pas été essayé. Ce qui reste propre à cette entrée est le coût gonflé par
-les blocs de trappe.
+The language already has the "annotation" half of the missing fact: `@inline(always)` (`.claude/docs/language/declarations.md`), which sema's journal itself proposes ("mark the function `inline` to ask anyway"). Ludax does not write it anywhere; its effect on these four functions has not been tried. What remains specific to this entry is the cost inflated by the trap blocks.
 
-**Dépendances.** §316, §6.8.
+**Depends on.** §316, §6.8.
 
-## Empreinte mémoire du compilateur
+## Memory footprint of the compiler
 
-### §561 — Un `Statement` de l'AST pèse 384 octets et un `ExpressionKind` 112 : chaque nœud paie sa plus grosse variante 🟡
+### §561 — An AST `Statement` weighs 384 bytes and an `ExpressionKind` 112: every node pays for its largest variant 🟡
 
-**Le fait.** Les nœuds de l'AST sont des énumérations dont les variantes sont stockées en
-ligne. Un `Statement` a la taille de sa variante la plus large, un `ExpressionKind` aussi,
-et tous les nœuds — un `break`, un littéral — paient ce maximum. Sur un projet de trois
-crates, le parse est le premier poste de mémoire avant sema, et l'arbre reste alloué
-jusqu'à la fin de l'analyse.
+**The fact.** AST nodes are enums whose variants are stored inline. A `Statement` has the size of its widest variant, and so does an `ExpressionKind`, and every node — a `break`, a literal — pays that maximum. On a project of three crates, parsing is the largest memory consumer before sema, and the tree stays allocated until the end of the analysis.
 
-**Repro.** `mem::size_of::<Statement>()` et `mem::size_of::<ExpressionKind>()` dans un test
-de `axle_ast` ; `axle build --verbose` sur un projet à dépendances, lignes `parse`.
+**Repro.** `mem::size_of::<Statement>()` and `mem::size_of::<ExpressionKind>()` in a test of `axle_ast`; `axle build --verbose` on a project with dependencies, `parse` lines.
 
-**Où.** `crates/0-base/axle_ast/src/statement.rs` (`StatementKind`),
-`crates/0-base/axle_ast/src/expression/mod.rs` (`ExpressionKind`).
+**Where.** `crates/0-base/axle_ast/src/statement.rs` (`StatementKind`), `crates/0-base/axle_ast/src/expression/mod.rs` (`ExpressionKind`).
 
-**Pistes.**
-1. Mettre derrière un `Box` le payload des variantes larges et rares (`TryCatch`, `ForLoop`,
-   `Match`, `Lambda`, `New`), pour que le nœud courant tombe à la taille d'un pointeur plus
-   son étiquette.
-2. Mesurer la variante dominante avant de choisir : une variante large et fréquente se
-   découpe, elle ne se boxe pas.
+**Leads.**
+1. Put behind a `Box` the payload of the wide and rare variants (`TryCatch`, `ForLoop`, `Match`, `Lambda`, `New`), so that the current node falls to the size of a pointer plus its tag.
+2. Measure the dominant variant before choosing: a wide and frequent variant is split, it is not boxed.
 
-**Garde.** `test_expression_node_stays_within_its_size_ceiling` existe pour `Expression` ;
-le même plafond pour `Statement`, abaissé par le changement. Les tests du parseur et du
-formateur inchangés.
+**Guard.** `test_expression_node_stays_within_its_size_ceiling` exists for `Expression`; the same ceiling for `Statement`, lowered by the change. The parser and formatter tests are unchanged.
 
-**Coût** 🟡 (mémoire seulement ; le parse lui-même est court).
+**Cost** 🟡 (memory only; parsing itself is short).
 
 ---
 
-### §562 — Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build 🟡
+### §562 — Each codegen unit adds about thirty MB to the peak of a build 🟡
 
-**Le fait.** Un build découpé lance une unité par cœur disponible. Chaque unité a son
-contexte LLVM, son module et sa copie des corps de la stdlib qu'elle atteint. Mesuré sur un
-jeu à trois crates : une unité, 365 Mo de pic et 5,1 s ; deux, 378 Mo et 4,2 s ; quatre,
-440 Mo et 3,5 s ; huit, 578 Mo et 2,9 s. Le temps suit le nombre d'unités, la mémoire aussi.
+**The fact.** A split build launches one unit per available core. Each unit has its own LLVM context, its module and its copy of the stdlib bodies it reaches. Measured on a set of three crates: one unit, 365 MB peak and 5,1 s; two, 378 MB and 4,2 s; four, 440 MB and 3,5 s; eight, 578 MB and 2,9 s. Time follows the number of units, and so does memory.
 
-**Repro.** `axle build --verbose --codegen-units N` pour N dans 1, 2, 4, 8 : lire la ligne
-`emit+link` et `total`.
+**Repro.** `axle build --verbose --codegen-units N` for N in 1, 2, 4, 8: read the `emit+link` and `total` lines.
 
-**Où.** `crates/3-codegen/axle_codegen/src/units.rs` (`unit_count_for`),
+**Where.** `crates/3-codegen/axle_codegen/src/units.rs` (`unit_count_for`),
 `crates/3-codegen/axle_codegen/src/compiler/emit.rs` (`emit_split_binary`).
 
 **Docs.** `.claude/docs/codegen/binary/codegen-units.md` (« The stdlib merge is paid per
 unit »).
 
-**Pistes.**
-1. Un réglage de manifeste ou une variable qui borne les unités sur une machine à peu de
-   mémoire ; le défaut actuel choisit le temps.
-2. Réduire le coût fixe d'une unité : savoir ce qui, des trente Mo, est le module replié de
-   la stdlib et ce qui est l'état du backend, avant de toucher à quoi que ce soit.
+**Leads.**
+1. A manifest setting or a variable that bounds the units on a machine with little memory; the current default chooses time.
+2. Reduce the fixed cost of a unit: know which part of the thirty MB is the folded stdlib module and which is backend state, before touching anything.
 
-**Garde.** Le corpus exécuté à plusieurs nombres d'unités (balayage `--ignored`).
+**Guard.** The corpus run at several unit counts (`--ignored` sweep).
 
-**Coût** 🟡 (un arbitrage, pas un défaut : à décider par l'utilisateur).
+**Cost** 🟡 (a trade-off, not a defect: for the user to decide).
 
 ---
 
-## Audit IR : blockland, boucle de rendu (2026-11-12)
+## IR audit: blockland, render loop (2026-11-12)
 
-Lecture de l'IR LLVM que le compilateur produit pour le jeu `games/blockland` de Ludax
-(`ludax`), fonction par fonction, sur les boucles qui portent
-l'image : le parcours de rayon (`McTracer.trace`, `resolve`, `McAtlas.texel`), le remplissage par
-pixel (`McFrame.fill` et `trace`, repliés dans `McFrame.runRange`), les ouvriers
-(`McPixelWorker.*`), la lumière cuite (`McBake.sample`), l'affichage (`LumenPost.composeWords`) et
-le ciel (`SkyGrid.look`). Rien n'y est chronométré : ce sont des constats de forme, comptés dans
-l'IR.
+Reading of the LLVM IR that the compiler produces for Ludax's `games/blockland` game (`ludax`), function by function, over the loops that carry the image: the ray traversal (`McTracer.trace`, `resolve`, `McAtlas.texel`), the per-pixel fill (`McFrame.fill` and `trace`, inlined into `McFrame.runRange`), the workers (`McPixelWorker.*`), the baked light (`McBake.sample`), the display (`LumenPost.composeWords`) and the sky (`SkyGrid.look`). Nothing there is timed: these are findings of shape, counted in the IR.
 
-**Compilateur.** `axle 0.20.0-dev (cc52237)` pour la première émission (`target/debug/axle.exe`),
-puis `axle 0.20.0-dev (9dff274)` après une reconstruction du compilateur en cours de séance : les
-comptes ci-dessous ont été relus sur la seconde. La release `axle 0.20.0` du PATH donne les mêmes
-formes pour tout ce qui est cité (mêmes 41 trappes dans `McTracer.trace`, mêmes 5 `atomicrmw` dans
-`McBake.sample`, même taille de `McLight.copyNibble`).
+**Compiler.** `axle 0.20.0-dev (cc52237)` for the first emission (`target/debug/axle.exe`), then `axle 0.20.0-dev (9dff274)` after a rebuild of the compiler during the session: the counts below were re-read on the second. The `axle 0.20.0` release on the PATH gives the same shapes for everything cited (the same 41 traps in `McTracer.trace`, the same 5 `atomicrmw` in `McBake.sample`, the same size of `McLight.copyNibble`).
 
-**Commandes**, depuis `games/blockland` :
+**Commands**, from `games/blockland`:
 
 ```sh
-axle build -O 3 --codegen-units 1 --emit llvm     -o o3.ll     # 59 Mo, 21 à 27 s
-axle build -O 3 --codegen-units 1 --emit llvm-raw -o o3raw.ll  # 13 Mo, 8 s
-axle build -O 0 --codegen-units 1 --emit llvm     -o o0.ll     # 15 Mo, 4 s
+axle build -O 3 --codegen-units 1 --emit llvm     -o o3.ll     # 59 MB, 21 to 27 s
+axle build -O 3 --codegen-units 1 --emit llvm-raw -o o3raw.ll  # 13 MB, 8 s
+axle build -O 0 --codegen-units 1 --emit llvm     -o o0.ll     # 15 MB, 4 s
 axle build -O 3 --codegen-units 1 --emit decisions -o o3.decisions
 ```
 
-puis `llvm-extract --func=…` et `opt -passes='print<loops>'` (LLVM 21) pour compter par boucle.
+then `llvm-extract --func=…` and `opt -passes='print<loops>'` (LLVM 21) to count per loop.
 
-**Le module en chiffres.** Appels à `axle_panic_oob` : 3 663 à `-O0`, 3 179 dans l'IR brut `-O3`
-(sema en retire 13 %), 5 212 après le pipeline (l'inlining les recopie). 485 fonctions survivent à
-`-O3`. Aucun `fptosi` nu dans le module : 123 `fptosi.sat.i32.f32`, 181 `fptosi.sat.i32.f64`,
-95 `fptosi.sat.i64.f64`. Aucune garde de division flottante. Aucun compte de références dans le
-parcours de rayon ni dans la boucle par pixel elle-même.
+**The module in numbers.** Calls to `axle_panic_oob`: 3 663 at `-O0`, 3 179 in the raw `-O3` IR (sema removes 13 % of them), 5 212 after the pipeline (inlining copies them). 485 functions survive `-O3`. No bare `fptosi` in the module: 123 `fptosi.sat.i32.f32`, 181 `fptosi.sat.i32.f64`, 95 `fptosi.sat.i64.f64`. No floating division guard. No reference-count operation in the ray traversal nor in the per-pixel loop itself.
 
-**Classement par coût estimé.** (1) §565, la paire atomique d'un alias `Shared` dans la lumière
-cuite : seize opérations verrouillées par échantillon sur un mot que douze fils écrivent. (2) La
-mesure ajoutée à `optimisations.md` §2.3 : `unroll.count 8` posé à chaque niveau d'un nid de
-quatre boucles fait de `McLight.copyNibble` (17 lignes de source) 1,5 Mo de code, 46 % du texte
-du programme. (3) Les mesures ajoutées à §640 : 104 gardes dans le corps de la boucle par pixel,
-dont 85 sont un membre d'un triplet `a[3g]`, `a[3g + 1]`, `a[3g + 2]`. (4) Les mesures ajoutées
-à §546 et §312 (conversions saturantes), §547 et §316 (appels et agrégats), §322 (recharges de
-champs `i32`). (5) §566, la charge de longueur qui reste dans la boucle.
+**Ranking by estimated cost.** (1) §565, the atomic pair of a `Shared` alias in the baked light: sixteen locked operations per sample on a word that twelve threads write. (2) The measurement added to `optimisations.md` §2.3: `unroll.count 8` set at each level of a nest of four loops makes `McLight.copyNibble` (17 lines of source) 1,5 MB of code, 46 % of the program's text. (3) The measurements added to §640: 104 guards in the per-pixel loop body, of which 85 are a member of a triplet `a[3g]`, `a[3g + 1]`, `a[3g + 2]`. (4) The measurements added to §546 and §312 (saturating conversions), §547 and §316 (calls and aggregates), §322 (reloads of `i32` fields). (5) §566, the length load that remains in the loop.
 
-### 565. Un alias local d'un champ `Shared<T>` garde sa paire inc/dec atomique à chaque tour, alors que `self` tient l'objet 🔴
+### 565. A local alias of a `Shared<T>` field keeps its atomic inc/dec pair at every turn, although `self` holds the object 🔴
 
-**Coût** 🔴 (lumière cuite du jeu : huit paires par échantillon, sur un compteur que tous les fils
-de rendu écrivent ; non chronométré).
+**Cost** 🔴 (the game's baked light: eight pairs per sample, on a counter that all the render threads write; not timed).
 
-**Le fait.** `McBake.cellAt` (`ludax/games/blockland/src/render/render_bake.axle`) commence par
-`let v : Shared<McView> = self.view;` puis lit cinq champs de `v`. La méthode est `self` (pas
-`mut self`), ne stocke `v` nulle part et ne le passe à aucun appel qui le retienne. Inlinée dans
-la boucle à huit tours de `McBake.sample`, elle donne par tour :
+**The fact.** `McBake.cellAt` (`ludax/games/blockland/src/render/render_bake.axle`) begins with `let v : Shared<McView> = self.view;` then reads five fields of `v`. The method is `self` (not `mut self`), stores `v` nowhere and passes it to no call that retains it. Inlined into the eight-turn loop of `McBake.sample`, it gives per turn:
 
 ```llvm
   %f.load.i = load ptr, ptr %0, align 8, !tbaa !19, !align !96, !noundef !8
@@ -3072,30 +2519,19 @@ rc.inc.do.i:
   %rc.inc.ovf.i = icmp eq i32 %rc.inc.i, -1
   br i1 %rc.inc.ovf.i, label %rc.inc.ovf.panic.i, label %rc.inc.do.rc.inc.cont_crit_edge.i
 rc.inc.do.rc.inc.cont_crit_edge.i:
-  %f.load1.pre.i = load ptr, ptr %0, align 8, !tbaa !19      ; le champ est relu après l'inc
+  %f.load1.pre.i = load ptr, ptr %0, align 8, !tbaa !19      ; the field is reloaded after the inc
   …
   %rc.dec.i = atomicrmw sub ptr %rc.strong.gep27.i, i32 1 release, align 4
   %rc.dec.at_most_last.i = icmp ult i32 %rc.dec.i, 2
 ```
 
-soit un `atomicrmw add` et un `atomicrmw sub` (quatre sites de sortie), un test de nullité, un test
-de débordement, un test « dernier détenteur », un test de sous-débordement, et le chemin de
-destruction (`McView::__dtor`, `axle_shared_cache_free`) replié dans la boucle. Seize opérations
-verrouillées par appel de `sample`. Le mot compté est à `-16` du pointeur d'objet, donc à moins de
-64 octets de ses premiers champs : chaque fil qui lit `view.colCx`, `view.colCz`, `view.colLive`
-(à `+24`, `+32`, `+40`, lus par `McTracer.resolve` à chaque section traversée) partage
-vraisemblablement la ligne de cache que la paire écrit.
+that is one `atomicrmw add` and one `atomicrmw sub` (four exit sites), a null test, an overflow test, a "last holder" test, an underflow test, and the destruction path (`McView::__dtor`, `axle_shared_cache_free`) inlined into the loop. Sixteen locked operations per call of `sample`. The counted word is at `-16` from the object pointer, so less than 64 bytes from its first fields: each thread that reads `view.colCx`, `view.colCz`, `view.colLive` (at `+24`, `+32`, `+40`, read by `McTracer.resolve` at each section crossed) probably shares the cache line that the pair writes.
 
-> **À reconfirmer :** l'alignement du bloc partagé, donc si le compteur et les premiers champs
-> sont sur la même ligne de cache ; et la fréquence réelle de `sample` par image (il est appelé par
-> point de face recalculé, une ou neuf fois par face, pas par pixel).
+> **To reconfirm:** the alignment of the shared block, hence whether the counter and the first fields are on the same cache line; and the actual frequency of `sample` per frame (it is called per recomputed face point, once or nine times per face, not per pixel).
 
-La forme directe (`self.view.colLive[slot]`, sans local) ne prend aucun compte : `McTracer.resolve`,
-qui lit les mêmes champs par `self.view.…`, n'a pas un seul `atomicrmw`. `McBakeKernel.runRange`
-porte deux `atomicrmw` dans une boucle de profondeur 4 ; `render_bake.axle` écrit le même alias
-dans six méthodes, mais laquelle s'y replie n'a pas été remontée.
+The direct form (`self.view.colLive[slot]`, without a local) takes no such count: `McTracer.resolve`, which reads the same fields through `self.view.…`, has not a single `atomicrmw`. `McBakeKernel.runRange` carries two `atomicrmw` in a loop of depth 4; `render_bake.axle` writes the same alias in six methods, but which of them is inlined into it has not been traced back.
 
-**Repro.** Deux fils, une classe atteinte par les deux, une méthode `self` :
+**Repro.** Two threads, one class reached by both, a `self` method:
 
 ```axle
 class Bake {
@@ -3108,46 +2544,23 @@ class Bake {
 }
 ```
 
-appelée dans une boucle de `worker(bake : Bake, n : i32)` lancé par `Thread::run` et par `main`.
-`-O 3 --emit llvm` : trois `atomicrmw` dans la boucle de `worker`. Avec
-`if (x >= self.view.side) { return -1; } return self.view.cells[x];` : aucun. Avec l'alias lu une
-seule fois (`let v = self.view; return v.cells[x];`) : deux, alors que `features.md` §508 dit que
-`refcount_pair_is_net_zero` retire la paire d'un alias lu exactement une fois.
+called in a loop of `worker(bake : Bake, n : i32)` launched by `Thread::run` and by `main`. `-O 3 --emit llvm`: three `atomicrmw` in the loop of `worker`. With `if (x >= self.view.side) { return -1; } return self.view.cells[x];`: none. With the alias read once only (`let v = self.view; return v.cells[x];`): two, whereas `features.md` §508 says that `refcount_pair_is_net_zero` removes the pair of an alias read exactly once.
 
-**Fait manquant.** « La place source de l'alias est stable pendant la vie de l'alias » : `self`
-non `mut`, champ que la portée ne réassigne pas, aucun appel qui reçoive `self` en `mut`. Sous ce
-fait l'alias est un emprunt et ne compte pas. C'est le fait local que §508 a déjà décidé pour le
-côté site d'appel d'un paramètre `Shared` (« argument stable pendant l'appel : un local, un
-paramètre ou `self` »).
+**Missing fact.** "The source place of the alias is stable for the lifetime of the alias": `self` not `mut`, a field that the scope does not reassign, no call that receives `self` as `mut`. Under this fact the alias is a borrow and does not count. It is the local fact that §508 has already decided for the
+call-site side of a `Shared` parameter (« argument stable during the call: a local, a
+parameter or `self` »).
 
-**Ce qui bloque.** La règle actuelle compte les lectures de l'alias au lieu de prouver la
-stabilité de sa source, et le journal `--emit decisions` ne porte aucun verdict sur cette paire
-(§567) : on ne lit pas pourquoi elle reste. Un autre fil peut réassigner le champ pendant la vie
-de l'alias ; la forme directe a exactement la même exposition et le compilateur l'émet déjà sans
-compte, donc l'alias n'a pas à être plus prudent qu'elle, mais l'argument est à écrire avant de
-retirer la paire.
+**What blocks.** The current rule counts the reads of the alias instead of proving the stability of its source, and the `--emit decisions` journal carries no verdict on this pair (§567): one cannot read why it stays. Another thread may reassign the field during the life of the alias; the direct form has exactly the same exposure and the compiler already emits it without a count, so the alias need not be more careful than it, but the argument has to be written before the pair is removed.
 
-**Garde.** Le repro en `compile_pass`, lu par un test d'IR : aucun `atomicrmw` dans la boucle de
-`worker`. En contre-épreuve, le même corps où le champ est réassigné entre l'alias et sa dernière
-lecture garde sa paire.
+**Guard.** The repro as `compile_pass`, read by an IR test: no `atomicrmw` in the loop of `worker`. As a control, the same body where the field is reassigned between the alias and its last read keeps its pair.
 
-**Dépendances.** `features.md` §508, §6.4 (qui note cette élimination « gain faible »), §271, §217.
+**Depends on.** `features.md` §508, §6.4 (which notes this elimination as "low gain"), §271, §217.
 
-### 566. La charge de longueur d'un tableau reste dans la boucle derrière la première garde 🟢
+### 566. The length load of an array stays in the loop behind the first guard 🟢
 
-**Coût** 🟢 (une charge par garde, fondue dans la comparaison ; non mesuré).
+**Cost** 🟢 (one load per guard, folded into the comparison; not measured).
 
-**Le fait.** Une garde d'indice compare à `load i64, ptr %arr - 8`, sans `!invariant.load` : l'en-tête
-est écrit après l'allocation, et la marque laissait LLVM propager le zéro de `calloc` sur ses
-écritures. Quand le tableau est invariant dans la boucle, cette charge ne sort de la boucle que
-si elle s'exécute à coup sûr à chaque tour, et tout store qu'LLVM ne prouve pas disjoint la
-recharge. Or toute garde qui la précède dans le corps est une sortie (`br` vers
-`axle_panic_oob`), et le pointeur de données n'est pas `dereferenceable` à `-8` : LICM ne peut ni
-la prouver exécutée, ni la spéculer. Dans la boucle interne de `LumenPost.composeWords`, où les
-cinq tableaux sont des locaux liés avant la boucle, la longueur de `hdr` est hissée (son premier
-accès ouvre le corps) et celles de `lv1`, `tone`, `grain`, `out` et `word` sont rechargées à chaque
-pixel. Dans la boucle de marche de `McTracer.trace`, trois par pas (`gaps`, `cache`, `kinds`, tous
-trois des locaux liés avant la boucle) :
+**The fact.** An index guard compares against `load i64, ptr %arr - 8`, without `!invariant.load`: the header is written after the allocation, and the marking would have let LLVM propagate the zero of `calloc` across its writes. When the array is invariant in the loop, this load leaves the loop only if it is certain to run at each turn, and any store that LLVM does not prove disjoint forces a reload. Now every guard that precedes it in the body is an exit (`br` to `axle_panic_oob`), and the data pointer is not `dereferenceable` at `-8`: LICM can neither prove it executed, nor speculate it. In the inner loop of `LumenPost.composeWords`, where the five arrays are locals bound before the loop, the length of `hdr` is hoisted (its first access opens the body) and those of `lv1`, `tone`, `grain`, `out` and `word` are reloaded at each pixel. In the marching loop of `McTracer.trace`, three per step (`gaps`, `cache`, `kinds`, all three locals bound before the loop):
 
 ```llvm
 if.then524:
@@ -3157,35 +2570,25 @@ if.then524:
   br i1 %idx.bounds.cmp543.not, label %idx.bounds.ok545, label %idx.bounds.panic544, !prof !18
 ```
 
-Dans le corps de la boucle par pixel de `McFrame.fill` : 35 charges de longueur pour 104 gardes.
+In the body of the per-pixel loop of `McFrame.fill`: 35 length loads for 104 guards.
 
-**Fait manquant.** La longueur d'un tableau tenu par un local ou un paramètre est une valeur de
-la liaison : la charger une fois là où la liaison domine la boucle, et comparer à cette valeur.
+**Missing fact.** The length of an array held by a local or a parameter is a value of the binding: load it once where the binding dominates the loop, and compare against that value.
 
-**Ce qui bloque.** L'en-tête vit à un décalage négatif du pointeur de données, ce que
-`dereferenceable` n'exprime pas ; et la charge anticipée lit l'en-tête d'un tableau auquel la
-boucle n'accédera peut-être jamais.
+**What blocks.** The header lives at a negative offset from the data pointer, which `dereferenceable` does not express; and the early load reads the header of an array that the loop may never access.
 
-> **À reconfirmer :** qu'un tableau nul soit une valeur légale d'un local de type `T[]` (les
-> charges de champ de tableau portent `!noundef` sans `!nonnull`) ; si oui, la charge anticipée
-> demande une preuve de non-nullité.
+> **To reconfirm:** that a null array is a legal value of a local of type `T[]` (the array field loads carry `!noundef` without `!nonnull`); if so, the early load requires a proof of non-nullness.
 
-**Garde.** Un test d'IR : une boucle qui lit deux tableaux locaux par des indices calculés n'a
-aucun `load` d'en-tête dans son corps.
+**Guard.** An IR test: a loop that reads two local arrays through computed indices has no header `load` in its body.
 
-**Dépendances.** §640, §6.3.
+**Depends on.** §640, §6.3.
 
-## Audit IR : le groupe `game_numerics` à `-O0`, `-O1` et `-O3` (2026-11-12)
+## IR audit: the `game_numerics` group at `-O0`, `-O1` and `-O3` (2026-11-12)
 
-Lecture de l'IR LLVM des dix-neuf bancs de `tests/bench/game_numerics/`, émise par le compilateur
-de dev (`0.21.0-dev`, branche `fixeThings`, `--emit=llvm --codegen-units 1`, cible par défaut
-`x86-64-v2`) aux trois niveaux, plus l'IR brute de `-O3` (`--emit=llvm-raw`) pour séparer ce que
-sema retire de ce que LLVM retire. Aucun temps n'a été pris dans cette passe : les comptes sont
-des comptes d'instructions et de sites.
+Reading of the LLVM IR of the nineteen benches of `tests/bench/game_numerics/`, emitted by the dev compiler (`0.21.0-dev`, branch `fixeThings`, `--emit=llvm --codegen-units 1`, default target `x86-64-v2`) at the three levels, plus the raw `-O3` IR (`--emit=llvm-raw`) to separate what sema removes from what LLVM removes. No timing was taken in this pass: the counts are counts of instructions and sites.
 
-Sites d'appel à `axle_panic_oob` (une garde de bornes qui a survécu) :
+Call sites to `axle_panic_oob` (a bounds guard that survived):
 
-| Banc | `-O0` | brut `-O3` | `-O1` | `-O3` |
+| Bench | `-O0` | raw `-O3` | `-O1` | `-O3` |
 |---|---|---|---|---|
 | `astar_grid` | 45 | 16 | 13 | 10 |
 | `bicubic_sample` | 2 | 1 | 8 | 0 |
@@ -3203,301 +2606,178 @@ Sites d'appel à `axle_panic_oob` (une garde de bornes qui a survécu) :
 | `voxel_dda` | 2 | 1 | 1 | 1 |
 | **total** | **322** | **150** | **146** | **72** |
 
-`fbm_noise`, `hit_record`, `mat4_chain`, `quat_slerp` et `trig_poly` n'indexent aucun tableau dans
-leur boucle : zéro garde à tous les niveaux.
+`fbm_noise`, `hit_record`, `mat4_chain`, `quat_slerp` and `trig_poly` index no array in their loop: zero guards at all levels.
 
-Ce que la table dit : sema retire 172 gardes sur 322, `-O0` ne profite d'aucune (§568), le
-pipeline `-O1` n'en retire presque aucune de plus (quatre), et `-O3` en retire encore 78 que sema
-aurait pu prouver (§569).
+What the table says: sema removes 172 guards out of 322, `-O0` benefits from none of them (§568), the `-O1` pipeline removes almost no more (four), and `-O3` removes a further 78 that sema could have proved (§569).
 
-**Ce que l'audit confirme, sans entrée nouvelle.**
+**What the audit confirms, without a new entry.**
 
-- **§640, gardes d'un stencil.** `gap_dda` : `boxSum` lit huit éléments d'une table de préfixes
-  par des indices `(y * 129 + z) * 129 + x` ; la boucle déroulée par quatre porte 32 gardes et
-  32 `sext`, une par charge. `sh9_irradiance` : `shBasis` écrit `b[0]` à `b[8]` dans un `f32[]`
-  reçu en paramètre, neuf gardes dans l'ordre croissant, donc aucune n'en domine une autre.
-  `shaft_march` : les quatre préconditions hissées d'un bloc déroulé comparent le même compteur à
-  720, 718, 716 puis 714, de la plus lâche à la plus stricte ; la dernière seule suffirait.
-- **§546, `fptosi.sat`.** Aucun `fptosi` nu dans les 19 modules : 29 `fptosi.sat.i32.f32`,
-  61 `fptosi.sat.i64.f32` et 6 `fptosi.sat.i64.f64` à `-O3`. `particles_grid` en porte 72 dans un
-  seul bloc (la somme de contrôle déroulée par huit, neuf conversions par particule) ; cette
-  boucle reste scalaire. Le plancher écrit à la main (`ifloor`) coûte cinq instructions par appel
-  (`fptosi.sat`, `sitofp`, `fcmp`, `sext`, `add`) dans `fbm_noise`, `trig_poly`, `bicubic_sample`.
-- **§547, helpers non inlinés.** À `-O3` restent quatre appels dans des boucles chaudes :
-  `trilinear` (`probe_trilinear`, trois appels par tour avec les mêmes sept arguments sauf le
-  canal, huit charges et trois gardes chacun), `shBasis` (`sh9_irradiance`, deux sites),
-  `pickOpen` (`astar_grid`), `Walker.walk` (`gap_dda`). Aucun ne prend d'agrégat par valeur. À
-  `-O1` s'y ajoutent `row4` (`bicubic_sample`, quatre appels), `M4.mul` (`mat4_chain`, trois),
-  `Quat.nlerp` (`quat_slerp`, trois), `Frame.kin` (`sparse_fill`, quatre) et `Tracer.plain`
-  (`hit_record`, deux).
-- **§309, sortie de trappe et vectoriseur.** Les boucles par pixel qui gardent une trappe
-  restent scalaires : `display_compose` (15 branches de trappe dans la boucle interne),
-  `particles_grid` (20), `voxel_dda` (8), `astar_grid` (10).
-- **§315, indice `i32`.** Un indice `i32` calculé est étendu par `sext` avant chaque `gep` :
-  42 dans `gap_dda` à `-O3`, 20 dans `particles_grid`, 14 dans `astar_grid`. Après une garde
-  réussie l'indice est positif, mais le `sext` est calculé avant la branche parce que la trappe
-  le prend en argument.
-- **§317, drapeaux flottants.** Les 1 928 opérations flottantes des modules `-O3` portent
-  `contract` et rien d'autre. Aucune ne devient un `fmuladd` : la cible de base n'a pas de FMA
-  (§330). Les réductions flottantes (`sum += amp * noise` dans `fbm_noise`, l'accumulation
-  par paire de `nbody_f64`) restent scalaires, ce qui est la sémantique voulue.
-- **§330, cible de base.** Tout le code vectoriel est en 128 bits (`<4 x float>`,
-  `<2 x double>`, `<2 x i64>`). `shaft_march` construit ses vecteurs à partir de 264 charges
-  scalaires et 264 `insertelement` (pas de `gather` à ce niveau) : le module passe de 431
-  instructions à `-O1` à 1 523 à `-O3`.
+- **§640, stencil guards.** `gap_dda`: `boxSum` reads eight elements of a prefix table through indices `(y * 129 + z) * 129 + x`; the loop unrolled by four carries 32 guards and 32 `sext`, one per load. `sh9_irradiance`: `shBasis` writes `b[0]` to `b[8]` in an `f32[]` received as a parameter, nine guards in increasing order, so none dominates another. `shaft_march`: the four preconditions hoisted from an unrolled block compare the same counter to 720, 718, 716 then 714, from the loosest to the strictest; the last alone would suffice.
+- **§546, `fptosi.sat`.** No bare `fptosi` in the 19 modules: 29 `fptosi.sat.i32.f32`, 61 `fptosi.sat.i64.f32` and 6 `fptosi.sat.i64.f64` at `-O3`. `particles_grid` carries 72 of them in a single block (the checksum unrolled by eight, nine conversions per particle); this loop remains scalar. The floor written by hand (`ifloor`) costs five instructions per call (`fptosi.sat`, `sitofp`, `fcmp`, `sext`, `add`) in `fbm_noise`, `trig_poly`, `bicubic_sample`.
+- **§547, helpers not inlined.** At `-O3` four calls remain in hot loops: `trilinear` (`probe_trilinear`, three calls per turn with the same seven arguments except the channel, eight loads and three guards each), `shBasis` (`sh9_irradiance`, two sites), `pickOpen` (`astar_grid`), `Walker.walk` (`gap_dda`). None takes an aggregate by value. At `-O1` these are joined by `row4` (`bicubic_sample`, four calls), `M4.mul` (`mat4_chain`, three), `Quat.nlerp` (`quat_slerp`, three), `Frame.kin` (`sparse_fill`, four) and `Tracer.plain` (`hit_record`, two).
+- **§309, trap exit and vectoriser.** Per-pixel loops that keep a trap remain scalar: `display_compose` (15 trap branches in the inner loop), `particles_grid` (20), `voxel_dda` (8), `astar_grid` (10).
+- **§315, `i32` index.** A computed `i32` index is extended by `sext` before each `gep`: 42 in `gap_dda` at `-O3`, 20 in `particles_grid`, 14 in `astar_grid`. After a successful guard the index is positive, but the `sext` is computed before the branch because the trap takes it as an argument.
+- **§317, floating flags.** The 1 928 floating operations of the `-O3` modules carry `contract` and nothing else. None becomes a `fmuladd`: the base target has no FMA (§330). The floating reductions (`sum += amp * noise` in `fbm_noise`, the pairwise accumulation of `nbody_f64`) remain scalar, which is the intended semantics.
+- **§330, base target.** All the vector code is 128-bit (`<4 x float>`, `<2 x double>`, `<2 x i64>`). `shaft_march` builds its vectors from 264 scalar loads and 264 `insertelement` (no `gather` at this level): the module goes from 431 instructions at `-O1` to 1 523 at `-O3`.
 
-**À parité, rien à corriger côté compilateur.** `fbm_noise`, `trig_poly`, `pcg_montecarlo`,
-`hit_record`, `mat4_chain` et `quat_slerp` sont entièrement inlinés dans `main` à `-O3`, sans
-garde ni appel ; ce qui y reste scalaire l'est par la sémantique flottante.
+**At parity, nothing to fix on the compiler side.** `fbm_noise`, `trig_poly`, `pcg_montecarlo`, `hit_record`, `mat4_chain` and `quat_slerp` are fully inlined into `main` at `-O3`, without guard or call; what remains scalar there is so by floating-point semantics.
 
-### 568. À `-O0`, les gardes de bornes que sema a prouvées sont émises quand même 🟢
+### 568. At `-O0`, the bounds guards that sema proved are emitted anyway 🟢
 
-**Coût** 🟢 (les builds de développement ; aucun effet à `-O1` et au-delà).
+**Cost** 🟢 (development builds; no effect at `-O1` and above).
 
-**Le fait.** `nbody_f64` indexe dix tableaux de 1 024 éléments par des compteurs `for (i of 0..N)`
-avec `N = 1024`. Le journal de sema dit `range applied(StaticRangeBelowLength)` pour les 39
-accès, et l'IR brute de `-O3` ne contient aucune garde. L'IR de `-O0` en contient 39 :
-`icmp uge i64 %zext, 1024` puis une branche vers `axle_panic_oob`, pour un indice que la boucle
-borne à la ligne précédente. Sur le groupe, 172 des 322 gardes de `-O0` sont dans ce cas
-(`particles_grid` 64 contre 12, `astar_grid` 45 contre 16, `tonemap_srgb` 5 contre 0).
+**The fact.** `nbody_f64` indexes ten arrays of 1,024 elements through counters `for (i of 0..N)` with `N = 1024`. The sema journal says `range applied(StaticRangeBelowLength)` for the 39 accesses, and the raw `-O3` IR contains no guard. The `-O0` IR contains 39: `icmp uge i64 %zext, 1024` then a branch to `axle_panic_oob`, for an index that the loop bounds on the previous line. Across the group, 172 of the 322 `-O0` guards are in this case (`particles_grid` 64 against 12, `astar_grid` 45 against 16, `tonemap_srgb` 5 against 0).
 
-> **À reconfirmer :** le relevé ne dit pas si les analyses de bornes ne tournent pas à `-O0` ou
-> si le verdict est calculé et ignoré à l'émission.
+> **To reconfirm:** the survey does not say whether the bounds analyses are not running at `-O0`, or whether the verdict is computed and ignored at emission.
 
-**Fait manquant.** Le verdict d'une garde prouvée par un intervalle statique est une preuve, pas
-une optimisation : l'accès ne peut pas sortir du tableau, à aucun niveau.
+**Missing fact.** The verdict of a guard proved by a static interval is a proof, not an optimisation: the access cannot leave the array, at any level.
 
-**Ce qui bloque.** Si les analyses sont rangées `Optimise`, les faire tourner à `-O0` allonge le
-build de développement ; il faut mesurer ce que coûte la seule passe `range`.
+**What blocks.** If the analyses are classed `Optimise`, running them at `-O0` lengthens the development build; one must measure what the `range` pass alone costs.
 
-**Garde.** Un test d'IR : `nbody_f64.axle` à `-O0` ne contient aucun appel à `axle_panic_oob`.
+**Guard.** An IR test: `nbody_f64.axle` at `-O0` contains no call to `axle_panic_oob`.
 
-### 569. Un indice masqué ou affine en deux compteurs garde sa garde jusqu'à `-O3` 🟡
+### 569. A masked or affine index in two counters keeps its guard up to `-O3` 🟡
 
-**Coût** 🟡 (78 gardes sur le groupe, payées à `-O1` et dans tout build où le pipeline ne
-duplique pas la boucle).
+**Cost** 🟡 (78 guards across the group, paid at `-O1` and in any build where the pipeline does not duplicate the loop).
 
-**Le fait.** `ggx_brdf` garde dix gardes dans l'IR brute, neuf à `-O1`, zéro à `-O3`. Les trois
-formes :
+**The fact.** `ggx_brdf` keeps ten guards in the raw IR, nine at `-O1`, zero at `-O3`. The three forms:
 
 ```axle
-vecs[i * 9 + m * 3 + 2]          // i dans 0..SETS, m dans 0..3, vecs de longueur SETS * 9
+vecs[i * 9 + m * 3 + 2]          // i in 0..SETS, m in 0..3, vecs of length SETS * 9
 vecs[s * 9 + 8]                  // s = i & 4095
-rough[((i >> 12) & 15) as i32]   // rough de longueur 16
+rough[((i >> 12) & 15) as i32]   // rough of length 16
 ```
 
-Les trois sont des intervalles à bornes constantes : un produit et une somme de compteurs bornés,
-un masque. LLVM les prouve à `-O3`, donc l'information est dans le programme ; sema ne la suit
-pas, et `-O1` ne la retrouve pas. Même écart sur `sparse_fill` (31 gardes brutes, 27 à `-O1`,
-5 à `-O3`), `display_compose` (34, 34, 15) et `particles_grid` (12, 9, 6).
+All three are intervals with constant bounds: a product and a sum of bounded counters, a mask. LLVM proves them at `-O3`, so the information is in the program; sema does not follow it, and `-O1` does not recover it. The same gap on `sparse_fill` (31 raw guards, 27 at `-O1`, 5 at `-O3`), `display_compose` (34, 34, 15) and `particles_grid` (12, 9, 6).
 
-**Fait manquant.** L'intervalle d'un `x & c` (`[0, c]` pour `c` positif), et celui d'une
-combinaison affine de plusieurs compteurs de boucle à bornes constantes, propagés jusqu'à
-l'indice.
+**Missing fact.** The interval of an `x & c` (`[0, c]` for positive `c`), and that of an affine combination of several loop counters with constant bounds, propagated to the index.
 
-**Garde.** Un test d'IR : `ggx_brdf.axle` en IR brute (`--emit=llvm-raw`) ne contient aucun appel
-à `axle_panic_oob`.
+**Guard.** An IR test: `ggx_brdf.axle` in raw IR (`--emit=llvm-raw`) contains no call to `axle_panic_oob`.
 
-**Dépendances.** §640, §309.
+**Depends on.** §640, §309.
 
-### 570. `x.sqrt()` sur un `f32` passe par une fonction de la stdlib, sur un `f64` par l'intrinsèque 🟢
+### 570. `x.sqrt()` on an `f32` goes through a stdlib function, on an `f64` through the intrinsic 🟢
 
-**Coût** 🟢 (un appel par racine à `-O0` ; à `-O1` et au-delà l'inliner le replie).
+**Cost** 🟢 (one call per root at `-O0`; at `-O1` and above the inliner folds it).
 
-**Le fait.** À `-O0`, onze bancs appellent `__axle_stdlib_math___f32Sqrt` (17 sites sur le
-groupe : `display_compose` 3, `tonemap_srgb` 3, `ggx_brdf` 2, `quat_slerp` 2, `sh9_irradiance` 2,
-`sparse_fill` 2, et un dans `particles_grid`, `shaft_march`, `voxel_dda`), une fonction dont le
-corps est `llvm.sqrt.f32`. `nbody_f64` et `pcg_montecarlo`, qui prennent la racine d'un `f64`,
-appellent `llvm.sqrt.f64` directement. Deux abaissements pour une même méthode selon la largeur.
+**The fact.** At `-O0`, eleven benches call `__axle_stdlib_math___f32Sqrt` (17 sites across the group: `display_compose` 3, `tonemap_srgb` 3, `ggx_brdf` 2, `quat_slerp` 2, `sh9_irradiance` 2, `sparse_fill` 2, and one in `particles_grid`, `shaft_march`, `voxel_dda`), a function whose body is `llvm.sqrt.f32`. `nbody_f64` and `pcg_montecarlo`, which take the root of an `f64`, call `llvm.sqrt.f64` directly. Two lowerings for one method, depending on the width.
 
-**Fait manquant.** L'abaissement en intrinsèque de `sqrt` pour `f32`, là où il existe pour `f64`.
+**Missing fact.** The lowering of `sqrt` to an intrinsic for `f32`, where it exists for `f64`.
 
-**Garde.** Un test d'IR : un programme qui appelle `x.sqrt()` sur un `f32` à `-O0` contient
-`llvm.sqrt.f32` et aucun appel à `__axle_stdlib_math___f32Sqrt`.
+**Guard.** An IR test: a program that calls `x.sqrt()` on an `f32` at `-O0` contains `llvm.sqrt.f32` and no call to `__axle_stdlib_math___f32Sqrt`.
 
-### 571. Un flottant prouvé positif ne donne pas un indice positif une fois converti 🟡
+### 571. A float proved positive does not give a positive index once converted 🟡
 
-**Coût** 🟡 (`probe_trilinear` : trois gardes par appel de `trilinear`, neuf par échantillon,
-quarante millions d'échantillons).
+**Cost** 🟡 (`probe_trilinear`: three guards per call of `trilinear`, nine per sample, forty million samples).
 
-**Le fait.** `x = unit(h) * 47.0` avec `unit(h) = ((h >> 8) as f32) * 2^-24` est positif par
-construction : l'IR le dit elle-même (`uitofp nneg`). `cell(x)` le convertit et le borne par le
-haut, et l'IR `-O3` annote le résultat `range(i32 -2147483648, 47)` : la borne haute est connue,
-la borne basse ne l'est pas. Les huit gardes de `probe_trilinear` survivent à tous les niveaux
-(8 en IR brute, 8 à `-O1`, 8 à `-O3`) alors que l'indice `((iz * 48 + iy) * 48 + ix) * 3` est dans
-`[0, 331 775]`.
+**The fact.** `x = unit(h) * 47.0` with `unit(h) = ((h >> 8) as f32) * 2^-24` is positive by construction: the IR says so itself (`uitofp nneg`). `cell(x)` converts it and bounds it from above, and the `-O3` IR annotates the result `range(i32 -2147483648, 47)`: the upper bound is known, the lower bound is not. The eight guards of `probe_trilinear` survive at every level (8 in raw IR, 8 at `-O1`, 8 at `-O3`) although the index `((iz * 48 + iy) * 48 + ix) * 3` lies in `[0, 331 775]`.
 
-**Fait manquant.** Le signe d'un flottant (une conversion d'un entier non signé, un produit par
-une constante positive, un `max(x, 0.0)`) reporté sur le résultat de `as i32`. C'est le même
-domaine d'intervalles flottants que §546, lu par les bornes au lieu de la conversion.
+**Missing fact.** The sign of a float (a conversion from an unsigned integer, a product by a positive constant, a `max(x, 0.0)`) carried over to the result of `as i32`. This is the same float interval domain as §546, read through the bounds instead of the conversion.
 
-**Garde.** Un test d'IR : `probe_trilinear.axle` à `-O3` ne contient aucun appel à
-`axle_panic_oob`.
+**Guard.** An IR test: `probe_trilinear.axle` at `-O3` contains no call to `axle_panic_oob`.
 
-**Dépendances.** §546, §640.
+**Depends on.** §546, §640.
 
-### Ce que la surface mathématique devient (même audit, 2026-11-12)
+### What the mathematical surface becomes (same audit, 2026-11-12)
 
-Les bancs de `game_numerics` écrivent leurs transcendantes à la main (c'est leur règle), donc
-ils ne montrent pas ce que `x.sin()` coûte. Relevé à part : 54 programmes sonde, un par méthode
-de `std::numeric::math` et par largeur (`f32`, `f64`), chacun appliquant la méthode à un tableau
-de 4 096 éléments dans une boucle, compilés à `-O 3 --codegen-units 1` sur la cible par défaut,
-IR et assembleur lus.
+The `game_numerics` benches write their transcendentals by hand (it is their rule), so they do not show what `x.sin()` costs. Surveyed separately: 54 probe programs, one per method of `std::numeric::math` and per width (`f32`, `f64`), each applying the method to an array of 4 096 elements in a loop, compiled at `-O 3 --codegen-units 1` on the default target, IR and assembly read.
 
-| Famille | `f64` | `f32` |
+| Family | `f64` | `f32` |
 |---|---|---|
-| `sqrt`, `abs`, `floor`, `ceil`, `trunc` | intrinsèque, vectorisé (`<2 x double>`) | intrinsèque, vectorisé (`<4 x float>`, `sqrtps`) |
-| `min`, `max`, `sign` | `fcmp` + `select`, vectorisé | idem |
-| `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `exp` `ln` `log2` `log10` `pow` | `llvm.<op>.v2f64`, puis deux appels libm par vecteur | `llvm.<op>.v4f64` : quatre appels `sinf` par vecteur depuis que les méthodes `f32` lient la routine simple précision |
-| `cbrt` | appel `cbrt`, boucle scalaire | appel `cbrt` double, boucle scalaire |
-| `round`, `floorToInt`, `ceilToInt`, `truncToInt` | `fptosi.sat.i64.f64`, boucle scalaire | `fpext` puis `fptosi.sat.i64.f64`, boucle scalaire |
+| `sqrt`, `abs`, `floor`, `ceil`, `trunc` | intrinsic, vectorised (`<2 x double>`) | intrinsic, vectorised (`<4 x float>`, `sqrtps`) |
+| `min`, `max`, `sign` | `fcmp` + `select`, vectorised | same |
+| `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `exp` `ln` `log2` `log10` `pow` | `llvm.<op>.v2f64`, then two libm calls per vector | `llvm.<op>.v4f64`: four `sinf` calls per vector since the `f32` methods bind the single-precision routine |
+| `cbrt` | `cbrt` call, scalar loop | double `cbrt` call, scalar loop |
+| `round`, `floorToInt`, `ceilToInt`, `truncToInt` | `fptosi.sat.i64.f64`, scalar loop | `fpext` then `fptosi.sat.i64.f64`, scalar loop |
 
-Ce qui marche déjà : LLVM reconnaît les symboles libm et les transforme en intrinsèques, et les
-cinq opérations exactes (`sqrt`, `fabs`, `floor`, `ceil`, `trunc`) donnent une instruction par
-vecteur aux deux largeurs. Tout le reste est ci-dessous.
+What already works: LLVM recognises the libm symbols and turns them into intrinsics, and the five exact operations (`sqrt`, `fabs`, `floor`, `ceil`, `trunc`) give one instruction per vector at both widths. Everything else is below.
 
-### 574. Une transcendante « vectorisée » retombe en appels libm scalaires : aucune bibliothèque mathématique vectorielle 🔴
+### 574. A "vectorised" transcendental falls back to scalar libm calls: no vector maths library 🔴
 
-**Coût** 🔴 (toute boucle de trigonométrie, d'exponentielle ou de logarithme : le vectoriseur
-dit oui, la machine exécute un appel par voie, plus les extractions et insertions).
+**Cost** 🔴 (any loop of trigonometry, exponential or logarithm: the vectoriser says yes, the machine executes one call per lane, plus the extractions and insertions).
 
-**Le fait.** La sonde `a[i].sin()` sur un `f64[]` produit `llvm.sin.v2f64` dans une boucle marquée
-vectorisée. L'assembleur de cette boucle contient quatre `call sin` (deux vecteurs par tour,
-deux voies chacun) : faute de routine vectorielle, le générateur de code défait le vecteur,
-appelle la libm scalaire voie par voie et le refait. Même constat pour les quatorze méthodes
-transcendantes. Le gain de la vectorisation est nul et son coût réel (les `insertelement` et
-`extractelement`, les registres sauvés autour des appels) est payé.
+**The fact.** The probe `a[i].sin()` on an `f64[]` produces `llvm.sin.v2f64` in a loop marked vectorised. The assembly of this loop contains four `call sin` (two vectors per turn, two lanes each): for lack of a vector routine, the code generator undoes the vector, calls the scalar libm lane by lane and rebuilds it. The same finding for the fourteen transcendental methods. The gain from vectorisation is nil and its real cost (the `insertelement` and `extractelement`, the registers saved around the calls) is paid.
 
-**Fait manquant.** Des noyaux vectoriels pour `sin`, `cos`, `tan`, `exp`, `ln`, `log2`, `pow`,
-`atan` (quatre voies `f32`, deux voies `f64`, et les variantes larges que le dispatch CPU du
-runtime choisit déjà pour ses noyaux SIMD), et leur déclaration à LLVM comme variantes
-vectorielles des fonctions scalaires, pour que le vectoriseur appelle le noyau au lieu de
-fabriquer un vecteur qu'il défera. `tests/bench/game_numerics/trig_poly` contient déjà les
-polynômes (Cephes, réduction de Cody-Waite) écrits en Axle.
+**Missing fact.** Vector kernels for `sin`, `cos`, `tan`, `exp`, `ln`, `log2`, `pow`, `atan` (four `f32` lanes, two `f64` lanes, and the wide variants that the runtime's CPU dispatch already selects for its SIMD kernels), and their declaration to LLVM as vector variants of the scalar functions, so that the vectoriser calls the kernel instead of building a vector it will undo. `tests/bench/game_numerics/trig_poly` already contains the polynomials (Cephes, Cody-Waite reduction) written in Axle.
 
-**Ce qui existe.** Le chemin complet pour `sin` et `cos` sur quatre voies `f32`
-(`.claude/docs/simd/cpu-dispatch.md`, « How a loop reaches a kernel ») : sema estampille
-l'appel de méthode, codegen appelle la routine avec la liste de ses noyaux dans une fonction
-`@float(fast)`, le compilateur replie les noyaux dans le module, le vectoriseur de LLVM les
-appelle et la queue du pipeline les fond dans la boucle. Gardes :
-`test_fast_f32_sine_loop_holds_the_vector_kernel_inline` et son témoin dans
-`crates/6-tools/axle_cli/tests/codegen_emission_guards.rs`, et
+**What exists.** The full path for `sin` and `cos` on four `f32` lanes (`.claude/docs/simd/cpu-dispatch.md`, "How a loop reaches a kernel"): sema stamps the method call, codegen calls the routine with the list of its kernels in an `@float(fast)` function, the compiler folds the kernels into the module, LLVM's vectoriser calls them and the tail of the pipeline merges them into the loop. Guards:
+`test_fast_f32_sine_loop_holds_the_vector_kernel_inline` and its witness in
+`crates/6-tools/axle_cli/tests/codegen_emission_guards.rs`, and
 `tests/samples/compile_pass/simd/float_fast_vector_sine.axle`.
 
-**Ce qui reste.**
+**What remains.**
 
-- **Dès `-O1`, par la réécriture sema.** Le chemin ci-dessus dépend du vectoriseur de LLVM,
-  donc de `-O2`. La passe `hir_passes::loops::auto_vectorize` doit accepter `a[i].sin()`
-  comme feuille de `d[i] = <expr>` (fonction `@float(fast)`, nombre de voies plafonné à celles
-  qu'un noyau couvre), l'émettre comme opération vectorielle du HIR, et codegen la transcrire
-  en appel direct du noyau. Le repli des noyaux (`Compiler::vector_kernels`) est aujourd'hui
-  conditionné à `runs_optimiser` : à ouvrir à `-O1`, où `always-inline` est déjà dans le
-  pipeline. Garde : la même boucle, lue à `-O1`, contient l'arithmétique vectorielle.
-- **Le reste de la famille** : `tan`, `asin`, `acos`, `atan`, `exp`, `ln`, `log2`, `log10`,
-  `pow`, `sinh`, `cosh`, `tanh`, `cbrt`. Une ligne dans `axle_hir::VectorMath` et un noyau
-  dans `vmath.rs` chacun.
-- **Les autres formes** : deux voies `f64`, puis huit voies `f32` et quatre voies `f64` sur
-  une cible AVX2 (le lowerer filtre déjà les voies par `SimdCapabilities::max_lane_bits`).
-- **Un appel direct à `libm::sinf`** ne reçoit pas de noyau : l'estampille est posée à la
-  résolution de la méthode, pas sur la liaison.
-- **Hors `@float(fast)`** rien ne change : la précision d'un noyau n'est pas celle de la libm,
-  et une boucle calculerait ses tours vectoriels et son reste scalaire à deux arrondis.
+- **From `-O1`, via the sema rewrite.** The path above depends on LLVM's vectoriser, hence on `-O2`. The pass `hir_passes::loops::auto_vectorize` must accept `a[i].sin()` as a leaf of `d[i] = <expr>` (function `@float(fast)`, lane count capped at those a kernel covers), emit it as a vector operation of the HIR, and codegen transcribes it into a direct call of the kernel. The folding of the kernels (`Compiler::vector_kernels`) is today conditioned on `runs_optimiser`: to be opened at `-O1`, where `always-inline` is already in the pipeline. Guard: the same loop, read at `-O1`, contains the vector arithmetic.
+- **The rest of the family**: `tan`, `asin`, `acos`, `atan`, `exp`, `ln`, `log2`, `log10`, `pow`, `sinh`, `cosh`, `tanh`, `cbrt`. One line in `axle_hir::VectorMath` and one kernel in `vmath.rs` each.
+- **The other forms**: two `f64` lanes, then eight `f32` lanes and four `f64` lanes on an AVX2 target (the lowerer already filters the lanes by `SimdCapabilities::max_lane_bits`).
+- **A direct call to `libm::sinf`** receives no kernel: the stamp is set at method resolution, not on the binding.
+- **Outside `@float(fast)`** nothing changes: the precision of a kernel is not that of libm, and a loop would compute its vector turns and its scalar remainder with two roundings.
 
-**Dépendances.** §330, §324.
+**Depends on.** §330, §324.
 
-### 575. Des opérations à une instruction n'ont pas de nom dans le langage : `fma`, `copysign`, `clamp`, rotations, comptage de bits 🟡
+### 575. Single-instruction operations have no name in the language: `fma`, `copysign`, `clamp`, rotations, bit counting 🟡
 
-**Coût** 🟡 (ce qu'un programme écrit à la main à la place : des comparaisons, des boucles de
-décalage, une multiplication et une addition séparées).
+**Cost** 🟡 (what a program writes by hand instead: comparisons, shift loops, a separate multiplication and addition).
 
-**Le fait.** La table des méthodes de primitives
-(`crates/0-base/axle_hir/src/tables/primitive_methods.rs`) offre, pour les nombres : `sqrt`,
-`cbrt`, `pow`, `exp`, les logarithmes, la trigonométrie, `floor`, `ceil`, `trunc`, `round`,
-les trois conversions `…ToInt`, `abs`, `sign`, `min`, `max`, et les prédicats `isNaN`,
-`isFinite`, `isInfinite`. Elle n'a pas :
+**The fact.** The table of primitive methods (`crates/0-base/axle_hir/src/tables/primitive_methods.rs`) offers, for numbers: `sqrt`, `cbrt`, `pow`, `exp`, the logarithms, the trigonometry, `floor`, `ceil`, `trunc`, `round`, the three `…ToInt` conversions, `abs`, `sign`, `min`, `max`, and the predicates `isNaN`, `isFinite`, `isInfinite`. It does not have:
 
-| Manque | Intrinsèque LLVM | Instruction x86 |
+| Missing | LLVM intrinsic | x86 instruction |
 |---|---|---|
-| `a.mulAdd(b, c)` / `fma` | `llvm.fmuladd`, `llvm.fma` | `vfmadd` (niveau v3) |
+| `a.mulAdd(b, c)` / `fma` | `llvm.fmuladd`, `llvm.fma` | `vfmadd` (v3 level) |
 | `x.copySign(y)` | `llvm.copysign` | `andps` / `orps` |
 | `x.clamp(lo, hi)`, `saturate` | `llvm.maxnum` + `llvm.minnum` | `maxss` + `minss` |
 | `x.fract()`, `x.mod(y)` | `llvm.floor`, `frem` | `roundss` + `subss` |
-| `x.powi(n)` | `llvm.powi` | des multiplications |
-| `x.exp2()`, `hypot` en méthode | `llvm.exp2` | |
+| `x.powi(n)` | `llvm.powi` | multiplications |
+| `x.exp2()`, `hypot` as a method | `llvm.exp2` | |
 | `n.countOnes()` | `llvm.ctpop` | `popcnt` |
 | `n.leadingZeros()`, `trailingZeros()` | `llvm.ctlz`, `llvm.cttz` | `lzcnt`, `tzcnt` |
 | `n.rotateLeft(k)`, `rotateRight(k)` | `llvm.fshl`, `llvm.fshr` | `rol`, `ror` |
 | `n.byteSwap()` | `llvm.bswap` | `bswap` |
-| `a.addSaturating(b)`, `subSaturating` | `llvm.sadd.sat`, `llvm.uadd.sat` | `paddsw` en vecteur |
+| `a.addSaturating(b)`, `subSaturating` | `llvm.sadd.sat`, `llvm.uadd.sat` | `paddsw` on a vector |
 
-Les bancs le montrent en creux : `minf`, `maxf`, `clampi`, `lerp`, `ifloor` y sont des fonctions
-utilisateur, et `ifloor` coûte cinq instructions là où `x.floor()` suivi d'une conversion en
-coûte deux. LLVM reconnaît parfois l'idiome (15 `llvm.umin`, 12 `llvm.smax`, 10 `llvm.abs`,
-4 `llvm.ctpop` apparaissent à `-O3`), pas toujours, et jamais à `-O0`.
+The benches show it implicitly: `minf`, `maxf`, `clampi`, `lerp`, `ifloor` are user functions there, and `ifloor` costs five instructions where `x.floor()` followed by a conversion costs two. LLVM sometimes recognises the idiom (15 `llvm.umin`, 12 `llvm.smax`, 10 `llvm.abs`, 4 `llvm.ctpop` appear at `-O3`), not always, and never at `-O0`.
 
-**Fait manquant.** Les méthodes, abaissées en intrinsèques par la table de sema
-(`IntrinsicLowering`), avec une plage sur le résultat de `clamp` / `saturate` (ce que demande
-§546).
+**Missing fact.** The methods, lowered to intrinsics by sema's table (`IntrinsicLowering`), with a range on the result of `clamp` / `saturate` (what §546 requires).
 
-**Garde.** Un test d'IR par méthode : l'intrinsèque attendue est dans le module, à `-O0` compris.
+**Guard.** One IR test per method: the expected intrinsic is in the module, at `-O0` included.
 
-**Dépendances.** §546, §570.
+**Depends on.** §546, §570.
 
-### 577. `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division 🟡
+### 577. `@float(fast)` does not enable reciprocal estimates: `x / sqrt(y)` stays a root and a division 🟡
 
-**Coût** 🟡 (la normalisation d'un vecteur ou d'un quaternion, par élément).
+**Cost** 🟡 (the normalisation of a vector or a quaternion, per element).
 
-**Le fait.** Une fonction annotée `@float(fast)` reçoit bien les drapeaux `fast` (une réduction
-`s = s + a[i] * a[i]` y est vectorisée, ce qu'elle n'est pas sous `contract`). Mais
-`b[i] = a[i] / (a[i] * a[i] + 1.0).sqrt()` garde `llvm.sqrt.f32` suivi d'un `fdiv fast` : la
-fonction ne porte pas l'attribut `reciprocal-estimates`, sans lequel LLVM n'emploie ni
-`rsqrtps` ni `rcpps` avec leur pas de Newton, même quand les drapeaux l'y autorisent.
+**The fact.** A function annotated `@float(fast)` does receive the `fast` flags (a reduction `s = s + a[i] * a[i]` is vectorised there, which it is not under `contract`). But `b[i] = a[i] / (a[i] * a[i] + 1.0).sqrt()` keeps `llvm.sqrt.f32` followed by a `fdiv fast`: the function does not carry the `reciprocal-estimates` attribute, without which LLVM uses neither `rsqrtps` nor `rcpps` with their Newton step, even when the flags allow it there.
 
-Second écart dans la même boucle : l'appel porte `contract`, pas `fast`
-(`tail call contract float @llvm.sqrt.f32`). La méthode vient de la stdlib, compilée sous
-`contract`, et garde ses drapeaux une fois repliée dans un appelant `fast`. La boucle de
-normalisation n'est d'ailleurs pas vectorisée (trois `llvm.sqrt.f32` scalaires).
+A second gap in the same loop: the call carries `contract`, not `fast` (`tail call contract float @llvm.sqrt.f32`). The method comes from the stdlib, compiled under `contract`, and keeps its flags once folded into a `fast` caller. The normalisation loop is moreover not vectorised (three scalar `llvm.sqrt.f32`).
 
-**Fait manquant.** (1) L'attribut de fonction qui autorise les estimations (racine inverse et
-division, scalaire et vectoriel) sur une fonction `@float(fast)` ; (2) les drapeaux de
-l'appelant sur une méthode mathématique abaissée en intrinsèque, au lieu de ceux du module qui
-la définit.
+**Missing fact.** (1) The function attribute that allows the estimates (reciprocal square root and division, scalar and vector) on a `@float(fast)` function; (2) the caller's flags on a mathematical method lowered to an intrinsic, instead of those of the module that defines it.
 
-**Ce qui bloque.** L'estimation suivie d'un pas de Newton n'est pas correctement arrondie ; c'est
-exactement ce que `@float(fast)` annonce, mais il faut le dire dans sa page.
+**What blocks.** The estimate followed by a Newton step is not correctly rounded; this is exactly what `@float(fast)` announces, but it has to be said on its page.
 
-**Garde.** Un test d'assembleur : la boucle de normalisation sous `@float(fast)` contient
-`rsqrtps` et aucun `sqrtps` ni `divps`.
+**Guard.** An assembler test: the normalisation loop under `@float(fast)` contains `rsqrtps` and no `sqrtps` nor `divps`.
 
-**Dépendances.** §317.
+**Depends on.** §317.
 
-### 578. `cbrt` est un appel libm scalaire qui bloque la vectorisation de sa boucle 🟢
+### 578. `cbrt` is a scalar libm call that blocks the vectorisation of its loop 🟢
 
-**Coût** 🟢 (rare en pratique ; le coût est celui de la boucle entière qui reste scalaire).
+**Cost** 🟢 (rare in practice; the cost is that of the whole loop, which stays scalar).
 
-**Le fait.** La sonde `a[i].cbrt()` garde un `call cbrt` (ou `cbrtf`) dans une boucle scalaire
-aux deux largeurs. LLVM n'a pas d'intrinsèque pour
-la racine cubique, donc rien ne la vectorise. `math::sinCos` reste deux appels (`sin` puis
-`cos`), ce que `optimisations.md` 5.7 note déjà.
+**The fact.** The probe `a[i].cbrt()` keeps a `call cbrt` (or `cbrtf`) in a scalar loop at both widths. LLVM has no intrinsic for the cube root, so nothing vectorises it. `math::sinCos` remains two calls (`sin` then `cos`), which `optimisations.md` 5.7 already notes.
 
-**Fait manquant.** Un noyau `cbrt` (scalaire et vectoriel) dans la famille de §574, et
-`llvm.sincos` pour la paire.
+**Missing fact.** A `cbrt` kernel (scalar and vector) in the family of §574, and `llvm.sincos` for the pair.
 
-**Garde.** Un test d'IR : la boucle de `a[i].cbrt()` est vectorisée.
+**Guard.** An IR test: the loop of `a[i].cbrt()` is vectorised.
 
-**Dépendances.** §574.
+**Depends on.** §574.
 
 ---
 
-### 643. Un indice `base + i` dont `base` ne bouge pas dans la boucle est pris pour un accès dispersé 🟡
+### 643. An index `base + i` whose `base` does not move in the loop is taken for a scattered access 🟡
 
-**Coût** 🟡 (taille de code et temps de compilation ; aucune erreur de résultat).
+**Cost** 🟡 (code size and compile time; no wrong result).
 
-**Le fait.** `axle_hir_facts::place::index::classify` répond `Scattered` pour tout local
-qui n'est pas le compteur. Un local déclaré avant la boucle et jamais écrit dedans ne
-bouge pourtant pas : `level[row + lx]` avec `row` calculé au-dessus est un parcours
-séquentiel. La boucle reçoit `Boost(RANDOM_ACCESS_UNROLL_FACTOR)` alors que rien n'est
-dispersé.
+**The fact.** `axle_hir_facts::place::index::classify` answers `Scattered` for any local that is not the counter. A local declared before the loop and never written inside it does not move, however: `level[row + lx]` with `row` computed above is a sequential traversal. The loop receives `Boost(RANDOM_ACCESS_UNROLL_FACTOR)` although nothing is scattered.
 
 ```axle
 let row : i32 = base * 16;
@@ -3506,112 +2786,93 @@ for (lx of 0..16) {
 }
 ```
 
-**Repro.** `axle build f.axle -O1 --emit=llvm-raw` : la boucle porte
-`llvm.loop.unroll.count`, `i32 8`.
+**Repro.** `axle build f.axle -O1 --emit=llvm-raw`: the loop carries `llvm.loop.unroll.count`, `i32 8`.
 
-**Fait manquant.** L'ensemble des locaux que le corps écrit ou déclare. Un local hors de
-cet ensemble est `Invariant`. `hir_passes/loops/licm/invariance.rs` (`LoopDeps`) et
-`hir_analyses/arithmetic/loop_invariant_divisor.rs` (`assigned_locals`) calculent déjà
-cet ensemble, chacun pour soi.
+**Missing fact.** The set of locals that the body writes or declares. A local outside this set is `Invariant`. `hir_passes/loops/licm/invariance.rs` (`LoopDeps`) and `hir_analyses/arithmetic/loop_invariant_divisor.rs` (`assigned_locals`) already compute this set, each on its own.
 
-**Où.** `crates/2-sema/axle_hir_facts/src/place/index.rs`, lu par
-`hir_analyses/loops/loop_unroll/random_access.rs` et
+**Where.** `crates/2-sema/axle_hir_facts/src/place/index.rs`, read by
+`hir_analyses/loops/loop_unroll/random_access.rs` and
 `hir_passes/loops/gather_prefetch/recognise.rs`.
 
-**Garde.** Un test d'IR à côté de `gather_unroll_boost_ir.rs` : une boucle `base + i`
-ne porte pas le facteur, et la boucle d'histogramme le garde.
+**Guard.** An IR test next to `gather_unroll_boost_ir.rs`: a loop `base + i` does not carry the factor, and the histogram loop keeps it.
 
 ---
 
-### 644. Presque toutes les fonctions portent `inlinehint` : l'IR double à `-O2` par repli 🟡
+### 644. Almost all functions carry `inlinehint`: the IR doubles at `-O2` through folding 🟡
 
-**Coût** 🟡 (temps de `llvm-opt` et d'`obj-emit`, taille du binaire).
+**Cost** 🟡 (time of `llvm-opt` and `obj-emit`, binary size).
 
-**Le fait.** Sur un gros programme, 2149 fonctions sur 2529 portent `inlinehint` dans
-l'IR brut. Le seuil `INLINE_HINT_STMT_THRESHOLD` (taille étendue d'au plus 32
-instructions) couvre la quasi-totalité des fonctions, donc l'indication ne distingue
-plus rien : elle relève le seuil de l'inliner de LLVM partout.
+**The fact.** On a large program, 2149 functions out of 2529 carry `inlinehint` in the raw IR. The threshold `INLINE_HINT_STMT_THRESHOLD` (extended size of at most 32 instructions) covers almost all functions, so the hint no longer distinguishes anything: it raises LLVM's inliner threshold everywhere.
 
-| | Fonctions | Instructions |
+| | Functions | Instructions |
 |---|---|---|
-| IR brut | 2529 | ~179 000 |
-| IR après `-O2` | 529 | ~203 000 |
+| Raw IR | 2529 | ~179 000 |
+| IR after `-O2` | 529 | ~203 000 |
 
-Les plus gros corps après repli sont des constructeurs et des routines de démarrage de
-4 000 à 8 000 instructions.
+The largest bodies after folding are constructors and start-up routines of 4 000 to 8 000 instructions.
 
-**Repro.** `axle build -O2 --emit=llvm-raw` puis compter les `attributes` qui portent
-`inlinehint` ; `--emit=llvm` et trier les fonctions par nombre d'instructions.
+**Repro.** `axle build -O2 --emit=llvm-raw`, then count the `attributes` that carry `inlinehint`; `--emit=llvm` and sort the functions by number of instructions.
 
-**Fait manquant.** Une indication réservée aux corps qui gagnent à être repliés (petits,
-ou appelés d'un seul site), et rien sur les autres. À mesurer sur les benchs avant de
-changer le seuil : le repli est aussi ce qui fait disparaître les accesseurs.
+**Missing fact.** An indication reserved for the bodies that gain from being folded (small ones, or called from a single site), and nothing on the others. To be measured on the benches before changing the threshold: folding is also what makes the accessors disappear.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`,
+**Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`,
 `axle_common::limits::INLINE_HINT_STMT_THRESHOLD`.
 
 **Docs.** `.claude/docs/sema/analyses/tail-call-inline.md`.
 
-**Garde.** Les planchers de `ir_floor_table.rs` et les temps d'exécution des benchs.
+**Guard.** The floors of `ir_floor_table.rs` and the run times of the benches.
 
-## §668 à §672 — L'arène dès qu'elle est sûre
+## §668 to §672 — The arena as soon as it is safe
 
-Un jeu entier (`ludax/games/blockland`) n'émet aucune allocation d'arène à `-O1` ni à
-`-O3`. La conception, les règles à relâcher, celles à garder et la preuve de chaque phase
-sont dans [`audit/proposals/memory/arena-placement.md`](../audit/proposals/memory/arena-placement.md).
+A whole game (`ludax/games/blockland`) emits no arena allocation at `-O1` nor at `-O3`. The design, the rules to relax, those to keep and the proof of each phase are in [`audit/proposals/memory/arena-placement.md`](../audit/proposals/memory/arena-placement.md).
 
-| id | Phase | Garde |
+| id | Phase | Guard |
 |---|---|---|
-| `§668` | base : un local d'arène ne reçoit aucune libération ; une fermeture qui capture un local d'arène le fait fuir ; dérives de doc | test sema de la libération, échantillon de la capture |
-| `§669` | la position d'appel qui prête (`OwnershipFacts::lends_arg`) ne disqualifie ni une boucle d'arène, ni un tableau de trame | tests `loop_arena_scope` et `frame_confinement`, chacun avec son contrôle qui garde |
-| `§671` | un finaliseur par tableau d'arène dont les éléments se libèrent ; il copie le parcours de libération des éléments (case écrasée, `dyn Trait[]`), et `element_reclaim` / `reclaim_proof` refusent un tampon d'arène | échantillon qui compte les `drop()` des éléments |
-| `§672` | un conteneur d'arène construit par un appel de constructeur (ni inliné ni à enfants feuilles) garde ses enfants possédés dans l'arène ; le cas inliné est fait (`escape/owned_arena.rs`) | test `escape/owned_arena`, échantillon équilibré |
+| `§668` | base: an arena local receives no release; a closure that captures an arena local makes it escape; doc drifts | sema test of the release, sample of the capture |
+| `§669` | the call position that lends (`OwnershipFacts::lends_arg`) disqualifies neither an arena loop nor a frame array | tests `loop_arena_scope` and `frame_confinement`, each with its control that keeps the guard |
+| `§671` | a finalizer per arena array whose elements are released; it copies the release walk of the elements (overwritten slot, `dyn Trait[]`), and `element_reclaim` / `reclaim_proof` refuse an arena buffer | sample that counts the `drop()` calls of the elements |
+| `§672` | an arena container built by a constructor call (neither inlined nor with leaf children) keeps its children owned in the arena; the inlined case is done (`escape/owned_arena.rs`) | test `escape/owned_arena`, balanced sample |
 
-**Coût** : 🔴 sur tout code qui alloue des temporaires dans une boucle.
+**Cost**: 🔴 on any code that allocates temporaries in a loop.
 
-## §674 — Un petit objet rendu puis libéré par l'appelant passe par le tas
+## §674 — A small object returned then released by the caller goes through the heap
 
-`McWorld.update` (`ludax/games/blockland`) rend un `McStreamReport` frais que l'appelant lit puis
-libère : un `malloc` et un `free` par image. Ce n'est pas de l'arène, la valeur sort de la
-fonction qui la crée ; c'est un placement dans la trame de l'appelant (case de retour, `sret`).
+`McWorld.update` (`ludax/games/blockland`) returns a fresh `McStreamReport` that the caller reads then releases: one `malloc` and one `free` per frame. This is not the arena: the value leaves the function that creates it; it is a placement in the caller's frame (return slot, `sret`).
 
-**Garde** : un test IR où l'appel n'émet ni `malloc` ni `free` pour le résultat, et un échantillon
-équilibré.
+**Guard**: an IR test where the call emits neither `malloc` nor `free` for the result, and a balanced sample.
 
-**Coût** : 🟡 par appel dans une boucle d'image.
+**Cost**: 🟡 per call in a frame loop.
 
-## §798 à §803 — Ce que la lecture HIR/IR de blockland a laissé après l'élargissement de `factory_inline`
+## §798 to §803 — What the HIR/IR reading of blockland left after the widening of `factory_inline`
 
-Relevé sur `ludax/games/blockland` à `-O0`, `-O1` et `-O3`. Chaque ligne a son essai de reproduction
-et la garde qui la tiendrait ; aucune n'est corrigée.
+Surveyed on `ludax/games/blockland` at `-O0`, `-O1` and `-O3`. Each line has its reproduction attempt and the guard that would hold it; none is fixed.
 
-| id | Sujet | Reproduction | Garde |
+| id | Subject | Reproduction | Guard |
 |---|---|---|---|
-| `§798` | `-O1` n'exécute pas `default<O1>` : `OptLevel::pass_pipeline_spec` (`axle_codegen/src/config.rs`) est une liste de six passes (`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) sans passe de boucle ni `instcombine` après l'inlining. La paire `malloc` / `free` d'une usine appelée en boucle y survit, que `opt -passes='default<O1>'` retire. Le spec sert d'instrument de mesure aux gardes de sema : l'élargir, ou le remplacer, redéfinit ce qu'elles prouvent. | une boucle `let g = factory.at(x, y, z)` dont l'objet ne s'échappe pas, construite à `-O1` : un `call @malloc` reste | un plancher IR `-O1` sans `call @malloc` pour cette boucle, relu après chaque changement du spec |
-| `§799` | Les chargements de l'en-tête de longueur d'un tableau (`idx.len`, `mem/index/length.rs`) ne portent aucun `!tbaa` : le chargement tagué ne peut pas être déplacé au-dessus des écritures d'éléments, et l'optimiseur versionne la boucle à l'exécution (`vector.memcheck`). Chaque écriture de l'en-tête (`new_array`, `resize`, la copie du `realloc`) doit recevoir le même tag, sinon le tag est un miscompile. | une boucle d'écriture `u16[]` qui relit sa longueur : un bloc `vector.memcheck` au `-O3` | un test IR sans `vector.memcheck` sur cette boucle, plus un échantillon qui agrandit un tableau et relit l'en-tête |
-| `§800` | Toute libération d'un tableau dynamique passe par `__axle_runtime_huge_free` (`alloc/array_free.rs`, `free_dynamic_array_buffer`), parce qu'un tampon peut migrer vers un mapping par `__axle_runtime_buffer_realloc`. Un local indexé seulement, jamais ré-lié ni agrandi, ne change pas de palier et appellerait `free`. À confirmer d'abord qu'aucun `new T[n]` à compte non constant ne prend `HugeAlloc` à l'exécution. | `new i8[n]` libéré en fin de portée : `call @__axle_runtime_huge_free` | un test sur `classify_constant_libc_buffer` pour le compte dynamique avec `index_only`, et un échantillon qui agrandit le tampon et garde la voie par type |
-| `§801` | La preuve `unzeroed_alloc` atteint-elle `DataText.fromBytes` (`new i8[n]` rempli par `raw[i] = b.get(from + i) as i8`) ? La valeur de remplissage est un appel et un cast. Non vérifié. | `for (i of 0..n) raw[i] = g(i) as i8;` après `new i8[n]` : le `calloc` garde-t-il son zéro ? | un test `unzeroed_alloc` sur ce remplissage |
-| `§802` | Un appel dont le résultat n'est pas lié par un `let` (`f(..).m()`, un argument, un receveur) n'est pas ouvert par `factory_inline` : il faut un temporaire où poser l'objet, et l'ordre d'évaluation des autres opérandes de l'instruction doit être prouvé. | `let n = Maker::fresh(3).v;` : l'appel reste | un test sema où l'appel devient un `StackAlloc` lié à un temporaire |
-| `§803` | `McWorld.update` rend un rapport que `settle` écarte : une usine ne s'ouvre pas (corps de dix-neuf instructions, objet passé `mut` à trois appels). Il faut un emplacement de retour fourni par l'appelant : un stamp `returns_into_slot` sur la fonction (seul échappement du local possédé : `return local`, autres emplois prêtés), l'appelant alloue en `StackAlloc` et passe l'adresse en paramètre caché, `return local` devient un stockage. L'ABI change dans la `FunctionSig` stampée. À vérifier : qu'aucun appel du corps ne lève, sinon l'emplacement se libère sur l'arête d'exception. Prolonge `§674`. | `let _ = world.update(..)` en boucle : un `malloc(160)` par appel | un test IR sans `malloc` pour le résultat et un échantillon équilibré (`--alloc-stats`) |
+| `§798` | `-O1` does not run `default<O1>`: `OptLevel::pass_pipeline_spec` (`axle_codegen/src/config.rs`) is a list of six passes (`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) with no loop pass nor `instcombine` after inlining. The `malloc` / `free` pair of a factory called in a loop survives there, which `opt -passes='default<O1>'` removes. The spec serves as the measuring instrument for sema's guards: widening it, or replacing it, redefines what they prove. | a loop `let g = factory.at(x, y, z)` whose object does not escape, built at `-O1`: a `call @malloc` remains | an IR floor at `-O1` without `call @malloc` for this loop, re-read after each change of the spec |
+| `§799` | The loads of an array's length header (`idx.len`, `mem/index/length.rs`) carry no `!tbaa`: the tagged load cannot be moved above the element writes, and the optimiser versions the loop at run time (`vector.memcheck`). Each write of the header (`new_array`, `resize`, the copy of the `realloc`) must receive the same tag, otherwise the tag is a miscompile. | a `u16[]` write loop which re-reads its length: a `vector.memcheck` block at `-O3` | an IR test without `vector.memcheck` on this loop, plus a sample that grows an array and re-reads the header |
+| `§800` | Any release of a dynamic array goes through `__axle_runtime_huge_free` (`alloc/array_free.rs`, `free_dynamic_array_buffer`), because a buffer may migrate to a mapping through `__axle_runtime_buffer_realloc`. A local that is only indexed, never re-bound nor grown, does not change tier and would call `free`. To confirm first that no `new T[n]` with a non-constant count takes `HugeAlloc` at run time. | `new i8[n]` released at end of scope: `call @__axle_runtime_huge_free` | a test on `classify_constant_libc_buffer` for the dynamic count with `index_only`, and a sample that grows the buffer and keeps the by-type path |
+| `§801` | Does the proof `unzeroed_alloc` reach `DataText.fromBytes` (`new i8[n]` filled by `raw[i] = b.get(from + i) as i8`)? The fill value is a call and a cast. Not verified. | `for (i of 0..n) raw[i] = g(i) as i8;` after `new i8[n]`: does the `calloc` keep its zero? | a test `unzeroed_alloc` on this fill |
+| `§802` | A call whose result is not bound by a `let` (`f(..).m()`, an argument, a receiver) is not opened by `factory_inline`: a temporary is needed to place the object, and the evaluation order of the other operands of the instruction must be proven. | `let n = Maker::fresh(3).v;`: the call remains | a sema test where the call becomes a `StackAlloc` bound to a temporary |
+| `§803` | `McWorld.update` returns a report that `settle` discards: a factory does not open (body of nineteen instructions, object passed `mut` to three calls). A return slot provided by the caller is needed: a stamp `returns_into_slot` on the function (the only escape of the owned local: `return local`, other uses borrowed), the caller allocates in `StackAlloc` and passes the address as a hidden parameter, `return local` becomes a store. The ABI changes in the stamped `FunctionSig`. To verify: that no call in the body throws; otherwise the slot is released on the exception edge. Extends `§674`. | `let _ = world.update(..)` in a loop: one `malloc(160)` per call | an IR test without `malloc` for the result, and a balanced sample (`--alloc-stats`) |
 
-## §804 à §817 — Ce que la lecture IR des benchs a laissé
+## §804 to §817 — What the IR reading of the benches left
 
-Relevé sur les 68 benchs de `tests/bench/` à `-O0`, `-O1` et `-O3`, avec l'inventaire `--emit=checks` de
-chacun. Chaque ligne a sa reproduction et la garde qui la tiendrait ; aucune n'est corrigée.
+Surveyed on the 68 benches of `tests/bench/` at `-O0`, `-O1` and `-O3`, with the `--emit=checks` inventory of each. Each line has its reproduction and the guard that would hold it; none is fixed.
 
-| id | Sujet | Reproduction | Garde |
+| id | Subject | Reproduction | Guard |
 |---|---|---|---|
-| `§804` | La valeur d'un élément n'a pas d'intervalle à la lecture : un tableau local dont chaque écriture range une valeur bornée (`adj[k] = seed % N`, `iters[i] = n` avec `n ≤ 50`) est relu comme ⊤, et l'accès indexé par cette lecture garde sa borne. Il faut un résumé du contenu par tableau non aliasé (union des valeurs rangées, plus `0` s'il est remis à zéro). | `dijkstra_heap` `dist[v]`, `word_freq_topk`, `lru_cache`, `euler23` `reachable[sum]`, `mandelbrot` `hist[iters[idx]]` : chacun dans `## kept` de son `.checks` | l'entrée disparaît de l'inventaire du bench ; un test `range` sur un tableau rempli de `x & 3` puis relu en index |
-| `§805` | Un fait de l'appelant n'atteint pas l'appelé quand il n'est ni une longueur ni un littéral passé en argument : la garde `x - n >= 0 && x + n <= 127` qui précède `boxSum` (l'index est un produit `(y * 129 + z) * 129 + x`, hors de la forme affine), la précondition `a.length >= n` de `sortInPlace`. Les gardes ne tombent qu'après inlining au `-O3`. | `gap_dda` `boxSum` (8), `wake_hops` `sortInPlace` : chacun dans `## kept` de son `.checks` | les entrées de ces fonctions quittent `## kept` ; un test d'interprocédural par forme |
-| `§806` | Les tableaux portés par un champ n'ont pas de longueur relue : `self.data` de `StringBuilder` garde un check par chiffre écrit alors que `_reserve(20)` garantit la place (`text.axle` `_writeI64`), et les accès `self.states[i]` de `strmap_intensive` ne posent aucune obligation (`ObligationNeverPosed`). | `int_format` (garde par chiffre au `-O3`) ; `strmap_intensive.checks` : `0 kept` alors que l'IR `-O1` garde 4 traps | un postcondition de `_reserve` lue par `relational` ; l'inventaire compte aussi les gardes de copie (voir `§816`) |
-| `§807` | Relations perdues par `relational` : un compteur borné par la garde de sa propre écriture (`na ≤ 26000` dans `euler23`), `left ≤ right` d'une fenêtre glissante, un fait porté par un `let inner : bool = y > 0 && y < H - 1` relu dans une condition, une borne de boucle portée par la sortie `break` (`voxel_dda`). | `euler23` `abundant[a]` (1e8 tours), `sliding_window_distinct` `data[left]`, `display_compose` (12 lectures par pixel), `voxel_dda` `grid[...]` | chaque entrée quitte `## kept` ; un test `relational` par forme |
-| `§808` | `srem` reste au `-O1` sur un dividende masqué `& 0x7fffffff`, que le masque rend non négatif. Il faut un stamp de signe sur `ArithBinary` lu par `ops::arith`. | `arraylist_intensive` (3 `srem` au `-O1`) | un test IR `-O1` : `urem` à la place de `srem` |
-| `§809` | `-O1` n'ouvre pas les petites fonctions `fastcc` appelées plusieurs fois dans une boucle chaude (`trilinear`, `shBasis`, `Quat.nlerp`) ; leurs gardes et l'appel par valeur restent. Lié à `§798`. | `probe_trilinear` (8 gardes par appel, 6 appels par échantillon), `quat_slerp` | un plancher IR `-O1` sans `call` vers ces fonctions |
-| `§810` | `unzeroed_alloc` garde le zéro d'un tampon écrit par un remplissage conditionnel (`iters`), par la table `Entry` fusionnée du rehash de `HashMap` (l'attribut `unzeroed` perdu), par `adj` / `wgt` de `dijkstra_heap`. | `mandelbrot` (51,8 Mo), `hashmap_int` (rehash), `dijkstra_heap` | un test `unzeroed_alloc` par forme et le `memset` / `calloc` absent de l'IR `-O1` |
-| `§811` | `HashSet<i64>.add` n'est pas ouvert (`BodyTooLarge`, 47 instructions) dans les boucles chaudes ; `hashStringSeeded` est appelé deux fois par tour pour la même clé (`getOrDefault` puis `put`), son attribut `memory(argmem: read)` empêchant le CSE à travers les écritures. | `set_jaccard` (3 M appels), `graph_bfs_hashset`, `word_freq_topk` | un plancher IR sans `call` vers `add` dans la boucle ; un hash par tour |
-| `§812` | `HashMap.put` clone la clé empruntée avant de sonder, et la voie d'écrasement libère la copie aussitôt : une allocation et une copie par `put` sur une clé déjà présente. | `word_freq_topk` (2,8 M écrasements sur 3 M `put`), `hashmap_string` | `--alloc-stats` : allocations égales aux insertions, pas aux appels |
-| `§816` | Les gardes des corps précompilés de la stdlib n'entrent pas dans `--emit=checks` : sema ne voit pas ces corps, qui arrivent par le bitcode embarqué, et leurs traps apparaissent dans l'IR de l'appelant après inlining. Les gardes hors `Index` du programme (copie, copie en bloc, precheck, accès mot) y figurent déjà. | `strmap_intensive` : plancher `-O1` de 5 traps, inventaire `0 kept, 0 other guards` ; 4 traps dans `main` viennent de `StringBuilder.appendI32`, le cinquième est `_reserve$tail` | l'inventaire nomme les gardes de la stdlib qu'un bench atteint, et le total rejoint le plancher IR |
-| `§817` | Un index prouvé par `relational` ne porte pas les drapeaux d'exactitude qu'un index couvert par un precheck reçoit : `a[i + 1]` dans `for (i of 0..n)` émet `add nuw nsw` quand la boucle a son precheck, et `add` nu quand la longueur et `n` traversent l'appel et prouvent l'accès sans precheck. Le stamp d'exactitude ne lit que la couverture du precheck. | `loop_hoist_index_operand_signs.axle` avec des comptes littéraux au site d'appel (`shifted(a, 15)`) : `%add = add i32 %loop.i.load, 1` au `-O1` brut | `index_exactness_ir` sur une variante dont les comptes sont des littéraux |
+| `§804` | An element's value has no interval on read: a local array whose every write stores a bounded value (`adj[k] = seed % N`, `iters[i] = n` with `n ≤ 50`) is read back as ⊤, and the indexed access by this read keeps its bound. A summary of the contents per unaliased array is needed (union of the values stored, plus `0` if it is reset to zero). | `dijkstra_heap` `dist[v]`, `word_freq_topk`, `lru_cache`, `euler23` `reachable[sum]`, `mandelbrot` `hist[iters[idx]]`: each in the `## kept` section of its `.checks` | the entry disappears from the bench's inventory; a `range` test on an array filled with `x & 3` then read back as an index |
+| `§805` | A fact of the caller does not reach the callee when it is neither a length nor a literal passed as an argument: the guard `x - n >= 0 && x + n <= 127` that precedes `boxSum` (the index is a product `(y * 129 + z) * 129 + x`, outside the affine form), the precondition `a.length >= n` of `sortInPlace`. The guards only drop after inlining at `-O3`. | `gap_dda` `boxSum` (8), `wake_hops` `sortInPlace`: each in `## kept` of its `.checks` | the entries of these functions leave `## kept`; an interprocedural test per form |
+| `§806` | Arrays carried by a field have no re-read length: `self.data` of `StringBuilder` keeps a check per written digit although `_reserve(20)` guarantees the room (`text.axle` `_writeI64`), and the accesses `self.states[i]` of `strmap_intensive` post no obligation (`ObligationNeverPosed`). | `int_format` (guard per digit at `-O3`); `strmap_intensive.checks`: `0 kept` whereas the `-O1` IR keeps 4 traps | a postcondition of `_reserve` read by `relational`; the inventory also counts the copy guards (see `§816`) |
+| `§807` | Relations lost by `relational`: a counter bounded by the guard of its own write (`na ≤ 26000` in `euler23`), `left ≤ right` of a sliding window, a fact carried by a `let inner : bool = y > 0 && y < H - 1` read back in a condition, a loop bound carried by the `break` exit (`voxel_dda`). | `euler23` `abundant[a]` (1e8 turns), `sliding_window_distinct` `data[left]`, `display_compose` (12 reads per pixel), `voxel_dda` `grid[...]` | each entry leaves `## kept`; a `relational` test per form |
+| `§808` | `srem` remains at `-O1` on a dividend masked by `& 0x7fffffff`, which the mask makes non-negative. A sign stamp on `ArithBinary` read by `ops::arith` is needed. | `arraylist_intensive` (3 `srem` at `-O1`) | an IR test at `-O1`: `urem` in place of `srem` |
+| `§809` | `-O1` does not open the small `fastcc` functions called several times in a hot loop (`trilinear`, `shBasis`, `Quat.nlerp`); their guards and the by-value call remain. Linked to `§798`. | `probe_trilinear` (8 guards per call, 6 calls per sample), `quat_slerp` | an `-O1` IR floor without `call` to these functions |
+| `§810` | `unzeroed_alloc` keeps the zero of a buffer written by a conditional fill (`iters`), by the `Entry` table merged by the `HashMap` rehash (the `unzeroed` attribute lost), by `adj` / `wgt` of `dijkstra_heap`. | `mandelbrot` (51,8 MB), `hashmap_int` (rehash), `dijkstra_heap` | an `unzeroed_alloc` test per form and the `memset` / `calloc` absent from the `-O1` IR |
+| `§811` | `HashSet<i64>.add` is not opened (`BodyTooLarge`, 47 instructions) in hot loops; `hashStringSeeded` is called twice per turn for the same key (`getOrDefault` then `put`), its attribute `memory(argmem: read)` preventing the CSE across the writes. | `set_jaccard` (3 M calls), `graph_bfs_hashset`, `word_freq_topk` | an IR floor with no `call` to `add` in the loop; one hash per turn |
+| `§812` | `HashMap.put` clones the borrowed key before probing, and the overwrite path releases the copy at once: one allocation and one copy per `put` on a key already present. | `word_freq_topk` (2,8 M overwrites out of 3 M `put`), `hashmap_string` | `--alloc-stats`: allocations equal to insertions, not to calls |
+| `§816` | The guards of the precompiled stdlib bodies do not enter `--emit=checks`: sema does not see these bodies, which arrive through the embedded bitcode, and their traps appear in the caller's IR after inlining. The guards other than `Index` in the program (copy, block copy, precheck, word access) already appear there. | `strmap_intensive`: `-O1` floor of 5 traps, inventory `0 kept, 0 other guards`; 4 traps in `main` come from `StringBuilder.appendI32`, the fifth is `_reserve$tail` | the inventory names the stdlib guards a bench reaches, and the total joins the IR floor |
+| `§817` | An index proven by `relational` does not carry the exactness flags that an index covered by a precheck receives: `a[i + 1]` in `for (i of 0..n)` emits `add nuw nsw` when the loop has its precheck, and a bare `add` when the length and `n` cross the call and prove the access without a precheck. The exactness stamp reads only the coverage of the precheck. | `loop_hoist_index_operand_signs.axle` with literal counts at the call site (`shifted(a, 15)`): `%add = add i32 %loop.i.load, 1` at raw `-O1` | `index_exactness_ir` on a variant whose counts are literals |
 
 ---
 

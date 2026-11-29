@@ -1,166 +1,164 @@
 # Documentation 📚
 
-> Un des sept fichiers thématiques du ledger. Les numéros `§N.M` sont des
-> **identifiants stables** : ils ne suivent pas l'ordre du document et ne changent
-> pas quand une entrée bouge de fichier. La table qui dit dans quel fichier vit
-> chaque id est dans [`README.md`](README.md).
+> One of the seven thematic files of the ledger. The `§N.M` numbers are
+> **stable identifiers**: they do not follow the order of the document and do not change
+> when an entry moves to another file. The table that says which file each id lives in is in
+> [`README.md`](README.md).
 
-*Dette documentaire interne restante.*
+*Remaining internal documentation debt.*
 
 ---
 
 ### 17. Documentation debt
 
-Les liens, ancres, chemins cités et références `fichier.rs:120` sont gardés par
-`cargo run -p axle_doccheck` sur `.claude/docs/`, `docs/`, les READMEs de crate,
-`CONVENTIONS.md`, les quatre pages racine et les commentaires Rust. Ce qui reste
-est du contenu, pas de l'intégrité. `.claude/roadmap/` est **hors** des racines du
-gate : rien ne vérifie les citations de ce ledger.
+The links, anchors, cited paths and `file.rs:120` references are guarded by
+`cargo run -p axle_doccheck` over `.claude/docs/`, `docs/`, the crate READMEs,
+`CONVENTIONS.md`, the four root pages and the Rust comments. What remains
+is content, not integrity. `.claude/roadmap/` is **outside** the roots of the
+gate: nothing verifies the citations of this ledger.
 
-**Fermé depuis le dernier audit** (ne pas rouvrir sans nouveau fait) :
+**Closed since the last audit** (do not reopen without a new fact):
 
-- **Opérateur ternaire** : enseigné dans `docs/src/language/tour.md:441`.
-- **Deux `ErrorCode`** : il n'existe plus qu'un `pub enum ErrorCode`
-  (`crates/2-sema/axle_sema/src/error/code.rs`) ; `W0101` n'apparaît ni dans
-  `crates/`, ni dans `docs/`, ni dans `.claude/docs/`.
+- **Ternary operator**: taught in `docs/src/language/tour.md:441`.
+- **Two `ErrorCode`**: there is now only one `pub enum ErrorCode`
+  (`crates/2-sema/axle_sema/src/error/code.rs`); `W0101` appears neither in
+  `crates/`, nor in `docs/`, nor in `.claude/docs/`.
 
-**Shipped with no page of its own.** Chacun existe et est testé ; aucune page de
-`docs/` ne l'enseigne.
+**Shipped with no page of its own.** Each one exists and is tested; no page of
+`docs/` teaches it.
 
-- **`p[i]` through a `ptr<T>`** a sa propre lowering, gardée `unsafe` par E0707,
-  et figure au CHANGELOG. La page FFI n'enseigne que la forme `index × sizeof(T)`
-  octets (`docs/src/interop/ffi.md:436`).
-  - **Où** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs`
-    (`index_access`, lecture) ; l'écriture est donnée à `access_grp/lvalue.rs`,
-    **chemin absent de l'arbre** (`> **À reconfirmer :** ` son nouvel emplacement).
-  - **Ce qui bloque** : une section de page sur le sucre `p[i]` à `ptr<T>`.
-  - **Garde** : aucune ; un `compile_pass` qui l'utilise tiendrait la forme.
-- **Static class vs free function** : `docs/src/language/conventions.md` répond
-  au cas `Shared<T>` (état derrière les champs, opérations en fonctions libres).
-  - **Où** `docs/src/language/conventions.md`.
-  - **Ce qui bloque** : la règle générale n'est écrite nulle part ; la réponse
-    n'est dérivable d'aucune des deux pages.
-  - **Garde** : aucune.
-- **Modèle d'erreur hybride et `expr!`** : le modèle `! E` / `?` / `catch` est dans
-  `docs/src/language/`. La capture `expr!` vers un `Result` est une surface réservée.
-  - **Où** `.claude/docs/north-star.md:77` (« Reserved surface »).
-  - **Ce qui bloque** : `expr!` n'est pas implémenté ; la sous-section attendrait
-    son implémentation. > **À reconfirmer :** la référence « §15.1 » ne résout
-    dans aucune page de `.claude/docs/` ni de `docs/`.
-  - **Garde** : aucune.
-- **Formes documentées qui ne parsent pas, et contradiction sur le tier `Shared`** :
-  `.claude/docs/memory/ownership/transitions.md:17-26` écrit `let buf : own Buffer`
-  et `Nullable<own T>` ; aucune branche de `parse_type` ne consomme `Token::Own`
-  (il n'est accepté qu'en préfixe de paramètre et en qualificatif de champ, §476).
-  La surface réelle d'un local possédé est `Buffer` (un local est possédé), et une
-  absence est `T | null`, jamais `Nullable<T>`.
-  `.claude/docs/memory/memory.md:118` affirme qu'un slot `Shared<T>` suffit à choisir
-  le tier partagé, alors que `docs/src/memory/shared.md:164-173` et **E0034** disent
-  que c'est `share new T(…)` qui compte (`let p : Shared<Cell> = new Cell()` est
-  refusé).
-  - **Où** : `.claude/docs/memory/ownership/transitions.md`, `.claude/docs/memory/memory.md`.
-  - **Ce qui bloque** : réécrire les deux pages ; `axle_doccheck` vérifie les liens et
-    les chemins, pas la sémantique des exemples.
-  - **Garde** : aucune ; un `compile_pass` sur la forme correcte et un `compile_fail`
-    sur `let x : own T` fixeraient la surface.
+- **`p[i]` through a `ptr<T>`** has its own lowering, guarded `unsafe` by E0707,
+  and appears in the CHANGELOG. The FFI page only teaches the form `index × sizeof(T)`
+  bytes (`docs/src/interop/ffi.md:436`).
+  - **Where** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs`
+    (`index_access`, read); the write is given to `access_grp/lvalue.rs`,
+    **a path absent from the tree** (`> **To reconfirm:** ` its new location).
+  - **What blocks**: a page section on the `p[i]` sugar at `ptr<T>`.
+  - **Guard**: none; a `compile_pass` that uses it would hold the form.
+- **Static class vs free function**: `docs/src/language/conventions.md` answers
+  the `Shared<T>` case (state behind the fields, operations as free functions).
+  - **Where** `docs/src/language/conventions.md`.
+  - **What blocks**: the general rule is written nowhere; the answer
+    cannot be derived from either page.
+  - **Guard**: none.
+- **Hybrid error model and `expr!`**: the `! E` / `?` / `catch` model is in
+  `docs/src/language/`. The `expr!` capture into a `Result` is a reserved surface.
+  - **Where** `.claude/docs/north-star.md:77` («Reserved surface»).
+  - **What blocks**: `expr!` is not implemented; the subsection would wait for its implementation.
+    > **To reconfirm:** the reference «§15.1» resolves in no page of `.claude/docs/` nor of `docs/`.
+  - **Guard**: none.
+- **Documented forms that do not parse, and a contradiction on the `Shared` tier**:
+  `.claude/docs/memory/ownership/transitions.md:17-26` writes `let buf : own Buffer`
+  and `Nullable<own T>`; no branch of `parse_type` consumes `Token::Own`
+  (it is accepted only as a parameter prefix and as a field qualifier, §476).
+  The real surface of an owned local is `Buffer` (a local is owned), and an absence is `T | null`, never `Nullable<T>`.
+  `.claude/docs/memory/memory.md:118` asserts that a `Shared<T>` slot is enough to choose
+  the shared tier, whereas `docs/src/memory/shared.md:164-173` and **E0034** say that
+  it is `share new T(…)` that counts (`let p : Shared<Cell> = new Cell()` is
+  refused).
+  - **Where**: `.claude/docs/memory/ownership/transitions.md`, `.claude/docs/memory/memory.md`.
+  - **What blocks**: rewriting the two pages; `axle_doccheck` checks links and
+    paths, not the semantics of the examples.
+  - **Guard**: none; a `compile_pass` on the correct form and a `compile_fail`
+    on `let x : own T` would fix the surface.
 
-### §514 — Des règles du langage que la doc n'écrit pas
+### §514 — Language rules that the docs do not write
 
-Quatre règles que le code applique et qu'aucune page ne dit, relevées par les revues de novembre :
+Four rules that the code applies and that no page states, noted by the November reviews:
 
-- **`mut` n'est pas exclusif** : deux paramètres `mut` peuvent désigner le même objet
-  (`f(c, c)` compile et s'exécute). Le compilateur ne s'appuie pas sur leur absence (`noalias` n'est
-  émis que pour un `own` seul), donc pas de miscompilation ; mais un lecteur venu de Rust croit à un
-  `&mut` exclusif. La page doit dire « `mut` = accès en écriture, pas exclusivité », et les docs
-  internes parler de `MutBorrow` plutôt que de « mutable borrow ».
-- **L'ordre de sortie de portée** est décrit par paragraphes dispersés
-  (`docs/src/errors/error-handling.md`, `docs/src/memory/memory.md`) : `defer` d'abord, puis `finally`, le
-  destructeur après le `defer` écrit sous la déclaration, le destructeur d'arène au rewind. Un seul
-  tableau d'ordre (LIFO sur tous les enregistrements) manque.
-- **L'analyse d'atomicité ne lit pas les globales** : aujourd'hui inatteignable (aucun global
-  mutable n'existe, un `static` est une constante, `E0720`), donc une hypothèse latente et non un
-  piège. À inscrire dans `reference.md` avec son déclencheur : le jour où un global mutable existe,
-  l'analyse doit le lire (voir `§38`).
-- **`E0504` sur `own self` appelé à travers un `Shared<T>`** : le message doit dire la séquence
-  exécutable (`let u = unshare c; if (u != null) { u.consume(); }`).
+- **`mut` is not exclusive**: two `mut` parameters can designate the same object
+  (`f(c, c)` compiles and runs). The compiler does not rely on their absence (`noalias` is
+  emitted only for a lone `own`), so there is no miscompilation; but a reader coming from Rust believes in an
+  exclusive `&mut`. The page must say «`mut` = write access, not exclusivity», and the internal docs
+  must speak of `MutBorrow` rather than «mutable borrow».
+- **The scope-exit order** is described by scattered paragraphs
+  (`docs/src/errors/error-handling.md`, `docs/src/memory/memory.md`): `defer` first, then `finally`, the
+  destructor after the `defer` written under the declaration, the arena destructor at the rewind. A single
+  order table (LIFO over all the records) is missing.
+- **The atomicity analysis does not read globals**: today unreachable (no mutable global
+  exists, a `static` is a constant, `E0720`), so a latent assumption and not a trap. To be written in `reference.md` with its trigger: the day a mutable global exists,
+  the analysis must read it (see `§38`).
+- **`E0504` on `own self` called through a `Shared<T>`**: the message must state the
+  executable sequence (`let u = unshare c; if (u != null) { u.consume(); }`).
 
-**Garde** : `axle_doccheck` pour les liens ; un `compile_fail` qui fixe le texte de `E0504`.
+**Guard**: `axle_doccheck` for the links; a `compile_fail` that fixes the text of `E0504`.
 
-**Où** : `docs/src/language/tour.md`, `docs/src/memory/`, `.claude/docs/memory/philosophy.md`,
+**Where**: `docs/src/language/tour.md`, `docs/src/memory/`, `.claude/docs/memory/philosophy.md`,
 `.claude/roadmap/reference.md`.
-**Taille** : S.
+**Size**: S.
 
-### §657 — Commentaires signalés douteux par la passe d'unification, non vérifiés 🟡
+---
 
-La passe sur les commentaires de la branche n'a rien modifié sur un simple
-soupçon : chaque ligne ci-dessous est un commentaire qu'un relecteur a signalé et
-que personne n'a encore comparé au code. Un chemin court peut être une
-ré-exportation valide ; un nom introuvable peut être celui d'un mécanisme disparu,
-et la phrase autour est alors fausse au-delà du nom.
+### §657 — Comments flagged as doubtful by the unification pass, not verified 🟡
 
-**Noms de fonctions ou de modules qui n'existent pas**
+The pass over the comments of the branch changed nothing on a mere suspicion:
+each line below is a comment that a reviewer flagged and that nobody has yet
+compared with the code. A short path may be a valid re-export; a name that cannot be found may be
+that of a vanished mechanism, and the sentence around it is then wrong beyond the name.
 
-| Nom cité | Où | Ce qui existe |
+**Function or module names that do not exist**
+
+| Name cited | Where | What exists |
 |---|---|---|
-| `invoke_ctor`, `lower_alloc` | neuf commentaires : `hir_builder/expr/mem/ctor_check.rs`, `stdlib_class/ctor_shape.rs`, `handle_verdict.rs`, `register.rs`, `trait_box/synth.rs`, et `axle_codegen/.../alloc/tests.rs` | `resolve_ctor` et `call_ctor` dans `alloc/heap.rs` ; à vérifier : codegen marche-t-il encore la chaîne de bases ? |
+| `invoke_ctor`, `lower_alloc` | nine comments: `hir_builder/expr/mem/ctor_check.rs`, `stdlib_class/ctor_shape.rs`, `handle_verdict.rs`, `register.rs`, `trait_box/synth.rs`, and `axle_codegen/.../alloc/tests.rs` | `resolve_ctor` and `call_ctor` in `alloc/heap.rs`; to verify: does codegen still walk the chain of bases? |
 | `synthesize_destructors` | `synth_dtor/field_cleanup.rs`, `pipeline/exports.rs` | `synth_dtor::run` |
-| `renumber_in_place`, `rewrite_params_in_place` | `hir_passes/dispatch/inline_trivial/mod.rs`, `axle_hir/src/expr/predicates.rs` | rien de ce nom |
-| `callee_ownership` | doc de `collect_moved_out`, `drop_insertion/bindings/moved_out.rs` | rien de ce nom |
-| `entries_to_emit` | doc de `mark_release_order`, `drop_insertion/ledger/release_order.rs` | rien de ce nom |
-| `super::consume` | doc de module de `hir_checks/ownership/flow/mod.rs` (E0501) | rien de ce nom |
-| `close_fields` | un commentaire de test de `axle_sema_kernel/src/relational/summary.rs`, `axle_sema/tests/relational_invariant.rs` | rien de ce nom |
-| `Machine::write_to_file` | doc de module de `axle_codegen/src/binary/object/machine.rs` | rien de ce nom |
-| `link_in_module` | deux docs de `axle_codegen/src/compiler/mod.rs` | peut-être `internalize_post_link` |
-| `emit_null_guard(cg, ptr)` | `mem/array_alloc_guards.rs` | rien de ce nom ; peut-être une hypothèse |
-| `init` (en lien) | `axle_runtime/src/simd_dispatch/mod.rs` | `__axle_simd_init` |
-| `runtime_meta` | doc de `transitive_extends`, `axle_stdlib/build_modules/metadata.rs` | `runtime_metadata()`, `RUNTIME_METADATA` |
-| `mem::block_cache` | doc de `frame_pool`, `axle_runtime/src/lib.rs` | `block_cache` à la racine du crate |
-| une mutabilité `Const` | quatre commentaires de `hir_builder/scope.rs` | `Mutability::{Mutable, Immutable}` |
+| `renumber_in_place`, `rewrite_params_in_place` | `hir_passes/dispatch/inline_trivial/mod.rs`, `axle_hir/src/expr/predicates.rs` | nothing of that name |
+| `callee_ownership` | doc of `collect_moved_out`, `drop_insertion/bindings/moved_out.rs` | nothing of that name |
+| `entries_to_emit` | doc of `mark_release_order`, `drop_insertion/ledger/release_order.rs` | nothing of that name |
+| `super::consume` | module doc of `hir_checks/ownership/flow/mod.rs` (E0501) | nothing of that name |
+| `close_fields` | a test comment of `axle_sema_kernel/src/relational/summary.rs`, `axle_sema/tests/relational_invariant.rs` | nothing of that name |
+| `Machine::write_to_file` | module doc of `axle_codegen/src/binary/object/machine.rs` | nothing of that name |
+| `link_in_module` | two docs of `axle_codegen/src/compiler/mod.rs` | perhaps `internalize_post_link` |
+| `emit_null_guard(cg, ptr)` | `mem/array_alloc_guards.rs` | nothing of that name; perhaps an assumption |
+| `init` (in a link) | `axle_runtime/src/simd_dispatch/mod.rs` | `__axle_simd_init` |
+| `runtime_meta` | doc of `transitive_extends`, `axle_stdlib/build_modules/metadata.rs` | `runtime_metadata()`, `RUNTIME_METADATA` |
+| `mem::block_cache` | doc of `frame_pool`, `axle_runtime/src/lib.rs` | `block_cache` at the crate root |
+| a `Const` mutability | four comments of `hir_builder/scope.rs` | `Mutability::{Mutable, Immutable}` |
 
-**Chemins courts à confirmer** (peut-être des ré-exportations)
+**Short paths to confirm** (perhaps re-exports)
 
-| Chemin cité | Où | Emplacement du fichier |
+| Path cited | Where | Location of the file |
 |---|---|---|
 | `hir_passes::string_acquire` | `synth_dtor/owned_string_fields.rs`, `axle_codegen/.../builtins/string_clone.rs` | `hir_passes/memory/string_acquire` |
 | `hir_passes::payload_binder_move` | `hir_checks/ownership/flow/transfers.rs` | `hir_passes/memory/payload_binder_move.rs` |
-| `crate::hir_codegen::functions::bind_params` | `axle_codegen/.../read/function.rs` | la fonction est `bind_parameters`, dans un module privé |
-| `crate::hir_codegen::mem::array_size` comme lecteur du plafond | doc de `proven_count_ceiling`, `read/program.rs` | le lecteur serait `mem::new_array` |
+| `crate::hir_codegen::functions::bind_params` | `axle_codegen/.../read/function.rs` | the function is `bind_parameters`, in a private module |
+| `crate::hir_codegen::mem::array_size` as the reader of the ceiling | doc of `proven_count_ceiling`, `read/program.rs` | the reader would be `mem::new_array` |
 
-**Phrases dont le sens est en doute**
+**Sentences whose meaning is in doubt**
 
-| Phrase | Où | Le doute |
+| Sentence | Where | The doubt |
 |---|---|---|
-| la garde de `?.` est posée « par une passe ultérieure » | doc de module de `hir_builder/expr/access_grp/access.rs` | la doc de `safe_field_access`, même fichier, dit codegen ou `safe_nav::guard_null` sur place |
-| remplissage « zéro / `false` / `null` » | `parse_typed_array_constructor`, `axle_parser/src/expressions/prefix.rs` | chaîne vide pour `string` et `'\0'` pour `char`, d'après un relecteur |
-| la doc décrit une fonction qui « répond `false` en silence » | sur `enum Adoption`, `hir_builder/expr/thin_fn.rs` | elle semble appartenir à `adopt_thin_fn_type`, qui n'a pas de doc |
-| « n'émet aucun flot de contrôle » | doc de module de `axle_codegen/.../expr/match_pattern.rs` | `match_or` construit ses blocs |
-| l'édition de liens est « un sous-processus » | doc de `emit_and_link`, `binary/object/compose.rs` | elle est dans le processus sous Windows |
-| la garde est « la région que l'incrément ouvre » | doc de `emit_dec_is_last`, `alloc/refcount/dec.rs` | la fonction décrémente |
-| `Withheld` : « trois faits, pas un » | `drop_insertion/ledger/release/vocab.rs` | l'énumération a six variantes |
-| `r == 0` | doc de `int_signed_div`, `axle_codegen_kernel/src/builder/arith.rs` | le paramètre est `rhs` |
+| the guard of `?.` is placed « by a later pass » | module doc of `hir_builder/expr/access_grp/access.rs` | the doc of `safe_field_access`, same file, says codegen or `safe_nav::guard_null` in place |
+| filling with « zero / `false` / `null` » | `parse_typed_array_constructor`, `axle_parser/src/expressions/prefix.rs` | empty string for `string` and `'\0'` for `char`, according to a reviewer |
+| the doc describes a function that « silently answers `false` » | on `enum Adoption`, `hir_builder/expr/thin_fn.rs` | it seems to belong to `adopt_thin_fn_type`, which has no doc |
+| « emits no control flow » | module doc of `axle_codegen/.../expr/match_pattern.rs` | `match_or` builds its blocks |
+| the link step is « a subprocess » | doc of `emit_and_link`, `binary/object/compose.rs` | it runs in the process under Windows |
+| the guard is « the region that the increment opens » | doc of `emit_dec_is_last`, `alloc/refcount/dec.rs` | the function decrements |
+| `Withheld`: « three facts, not one » | `drop_insertion/ledger/release/vocab.rs` | the enumeration has six variants |
+| `r == 0` | doc of `int_signed_div`, `axle_codegen_kernel/src/builder/arith.rs` | the parameter is `rhs` |
 
-**Contre les conventions de commentaire**
+**Against the comment conventions**
 
-| Constat | Où |
+| Finding | Where |
 |---|---|
-| un chiffre qui a l'air mesuré : un dump `Debug` « dix fois plus long » | `pretty/hir_dump/mod.rs` |
-| une narration d'historique : « how one call site got it and the other did not » | doc de `global_string_ptr`, `axle_codegen_kernel/src/builder/memory.rs` |
+| a figure that looks measured: a `Debug` dump « ten times longer » | `pretty/hir_dump/mod.rs` |
+| a history narration: « how one call site got it and the other did not » | doc of `global_string_ptr`, `axle_codegen_kernel/src/builder/memory.rs` |
 
-**Liens que rustdoc ne vérifie jamais** : les scripts de build
-(`axle_runtime/build/*.rs`, `axle_stdlib/build.rs`) lient `collect_trait_throws`,
-`generate_native_ir_registry`, `run_pipeline` et un module `build_modules` (avec
-`::metadata`, `::native_scan`, `::native_raise`) qui n'existe pas sous ce nom.
+**Links that rustdoc never checks**: the build scripts
+(`axle_runtime/build/*.rs`, `axle_stdlib/build.rs`) link `collect_trait_throws`,
+`generate_native_ir_registry`, `run_pipeline` and a module `build_modules` (with
+`::metadata`, `::native_scan`, `::native_raise`) that does not exist under that name.
 
-**Garde** : `cargo doc --document-private-items` sans avertissement pour les liens ;
-rien de mécanique pour les noms en simples backticks ni pour le sens.
+**Guard**: `cargo doc --document-private-items` without warning for the links;
+nothing mechanical for names in plain backticks nor for meaning.
 
-**Taille** : S par ligne, une fois le code lu.
+**Size**: S per line, once the code has been read.
 
 ---
 
 ## Open items consolidated from the audits
 
-Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
+Open findings that the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
 code when they were moved here. Each entry names the guard that keeps it fixed.
 
 ### §908 — Record the `===` decision in the decisions register (review D8 is superseded by §582) 🟢
