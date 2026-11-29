@@ -196,3 +196,25 @@ fn test_symbols_class_method_not_duplicated_as_top_level_function() {
         "the method must be nested exactly once under Point"
     );
 }
+
+const GENERIC_BOX: &str = "class Box<T> {
+    pub v : T;
+    constructor(v : T) { self.v = v; }
+    pub fn get(self) : T { return self.v; }
+}
+fn main() : i32 {
+    let a : Box<i32> = new Box<i32>(7);
+    let b : Box<i64> = new Box<i64>(8);
+    return a.get() + 0;
+}
+";
+
+/// The outline lists a generic class once, however many instances the program
+/// holds: the instances share the declaration's span.
+#[test]
+fn test_symbols_generic_class_instances_appear_once() {
+    let syms = symbols(&doc_with(GENERIC_BOX));
+    let names: Vec<_> = syms.iter().map(|s| s.name.as_str()).collect();
+    let boxes = names.iter().filter(|n| n.starts_with("Box")).count();
+    assert_eq!(boxes, 1, "outline: {names:?}");
+}

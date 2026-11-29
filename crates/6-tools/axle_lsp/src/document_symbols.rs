@@ -4,7 +4,11 @@
 //! `Vec<DocumentSymbol>`. Classes nest their methods and fields;
 //! everything else (top-level functions, structs, enums,
 //! traits, aliases) appears at the root. Symbols defined in
-//! anonymous source ids (synthetic ctors, etc.) are skipped.
+//! anonymous source ids (synthetic ctors, etc.) are skipped. A generic
+//! appears once: its instantiated types are records the compiler made, and its
+//! instantiated functions carry the template's span.
+
+use std::collections::HashSet;
 
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
@@ -34,6 +38,9 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
     let mut out = Vec::new();
     // Types first — classes, structs, enums, traits.
     for (tid, def) in &analysis.hir.types {
+        if def.instantiated_from().is_some() {
+            continue;
+        }
         if analysis.hir.type_def_span(*tid).map(|s| s.source()) != Some(source) {
             continue;
         }
@@ -43,11 +50,12 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
     }
     // Top-level functions: a method, constructor or destructor of any type —
     // a class, a struct, an enum, a synthesised `E::from` — belongs to it.
+    let mut seen_functions: HashSet<(u32, u32)> = HashSet::new();
     for f in &analysis.hir.functions {
         if f.kind.class().is_some() {
             continue;
         }
-        if f.span.source() != source {
+        if f.span.source() != source || !seen_functions.insert((f.span.start(), f.span.end())) {
             continue;
         }
         if let Some(sym) =

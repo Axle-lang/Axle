@@ -119,3 +119,43 @@ fn test_code_lens_far_method_anchors_on_its_own_line() {
         "method refs lenses must not stack on the class line"
     );
 }
+
+const GENERIC_BOX: &str = "class Box<T> {
+    pub v : T;
+    constructor(v : T) { self.v = v; }
+    pub fn get(self) : T { return self.v; }
+}
+fn main() : i32 {
+    let a : Box<i32> = new Box<i32>(7);
+    let b : Box<i64> = new Box<i64>(8);
+    return a.get() + 0;
+}
+";
+
+/// A generic class instantiated twice holds its methods and itself once per
+/// instance, all on the declaration's span: the editor must still show one lens
+/// of each kind over each declaration, not one per instance.
+#[test]
+fn test_code_lens_generic_instances_share_one_lens_per_declaration() {
+    let doc = doc_with(GENERIC_BOX);
+    let lenses = code_lens::code_lens(&doc, &uri());
+    let mut per_site = std::collections::HashMap::new();
+    for lens in &lenses {
+        let kind = lens
+            .data
+            .as_ref()
+            .and_then(|d| d.get("k"))
+            .and_then(|k| k.as_str())
+            .unwrap_or("?")
+            .to_string();
+        *per_site
+            .entry((kind, lens.range.start.line, lens.range.start.character))
+            .or_insert(0u32) += 1;
+    }
+    assert!(!per_site.is_empty(), "expected lenses");
+    let crowded: Vec<_> = per_site.iter().filter(|(_, n)| **n > 1).collect();
+    assert!(
+        crowded.is_empty(),
+        "a declaration carries one lens per kind, found {crowded:?}"
+    );
+}

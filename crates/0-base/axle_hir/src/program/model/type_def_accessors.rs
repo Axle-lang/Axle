@@ -28,6 +28,24 @@ impl HirTypeDef {
         }
     }
 
+    /// The generic template this definition instantiates, `None` for a template,
+    /// for a non-generic type and for every shape that cannot be generic.
+    ///
+    /// An instance is a record the compiler makes for each distinct argument list
+    /// (`Box<i32>`); the author wrote only the template, so a tool that lists what
+    /// was written skips the instances.
+    pub fn instantiated_from(&self) -> Option<TypeId> {
+        match self {
+            HirTypeDef::Struct { template_id, .. } | HirTypeDef::Class { template_id, .. } => {
+                *template_id
+            }
+            HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
     /// The empty definition pass 1 reserves for a declaration of `kind`.
     ///
     /// **Kind-correct on purpose.** A reservation that claimed to be a struct
@@ -192,5 +210,40 @@ impl HirTypeDef {
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEMPLATE: TypeId = TypeId(4);
+
+    fn struct_instance_of(template_id: Option<TypeId>) -> HirTypeDef {
+        HirTypeDef::Struct {
+            name: "Pair<i32>".into(),
+            fields: Vec::new(),
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id,
+            span: Span::dummy(),
+        }
+    }
+
+    #[test]
+    fn test_instantiated_from_names_the_template_of_an_instance() {
+        assert_eq!(
+            struct_instance_of(Some(TEMPLATE)).instantiated_from(),
+            Some(TEMPLATE)
+        );
+    }
+
+    #[test]
+    fn test_instantiated_from_is_none_for_what_the_author_wrote() {
+        assert_eq!(struct_instance_of(None).instantiated_from(), None);
+        let reserved = HirTypeDef::reserved(DeclaredKind::Class, "Box", Span::dummy());
+        assert_eq!(reserved.instantiated_from(), None);
     }
 }

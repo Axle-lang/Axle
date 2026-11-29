@@ -6,6 +6,8 @@
 //! belonging to no open project are not indexed — that needs a persistent
 //! file-crawler, which is not part of this crate.
 
+use std::collections::HashSet;
+
 use dashmap::DashMap;
 use tower_lsp::lsp_types::{Location, SymbolInformation, SymbolKind, Url};
 
@@ -46,6 +48,9 @@ fn collect_symbols(
     needle: &str,
     out: &mut Vec<SymbolInformation>,
 ) {
+    // A generic function's instances share the template's span: one symbol per
+    // name and place, not one per instance.
+    let mut seen: HashSet<(String, String, u32, u32)> = HashSet::new();
     for f in &hir.functions {
         if f.span.source().is_anonymous() {
             continue;
@@ -57,6 +62,9 @@ fn collect_symbols(
             continue;
         }
         if let Some(loc) = location_from_span(uri, f.span, source_map) {
+            if !seen.insert(symbol_site(&f.name, &loc)) {
+                continue;
+            }
             out.push(SymbolInformation {
                 name: f.name.clone(),
                 kind: SymbolKind::FUNCTION,
@@ -68,6 +76,10 @@ fn collect_symbols(
         }
     }
     for (tid, def) in &hir.types {
+        // An instantiated type is a record the compiler made, not a declaration.
+        if def.instantiated_from().is_some() {
+            continue;
+        }
         // Type aliases are transparent name shortcuts — not surfaced as
         // their own symbol (matching the document outline).
         let (name, kind) = match def {
@@ -98,6 +110,16 @@ fn collect_symbols(
             });
         }
     }
+}
+
+/// What a symbol sits on: its name and where it starts.
+fn symbol_site(name: &str, loc: &Location) -> (String, String, u32, u32) {
+    (
+        name.to_string(),
+        loc.uri.to_string(),
+        loc.range.start.line,
+        loc.range.start.character,
+    )
 }
 
 fn name_matches(name: &str, needle: &str) -> bool {

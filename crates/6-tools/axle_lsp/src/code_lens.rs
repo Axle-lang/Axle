@@ -7,8 +7,15 @@
 //! O(uses) walk runs once per *visible* lens, not for the whole file up
 //! front. Clicking a lens runs VS Code's `editor.action.showReferences`
 //! with the collected locations.
+//!
+//! A generic's instantiations are separate records of the program. The author
+//! wrote one declaration, so an instantiated type carries no lens, and the
+//! methods of every instance — which all carry the template's span — share one,
+//! keyed by what it sits on.
 
-use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
+use std::collections::HashSet;
+
+use tower_lsp::lsp_types::{CodeLens, Command, Location, Range, Url};
 
 use axle_hir::{naming, FunctionId, HirFunctionKind, HirProgram, HirTypeDef, MethodId, TypeId};
 
@@ -19,6 +26,18 @@ use crate::type_nav;
 
 const KIND_REFS: &str = "refs";
 const KIND_IMPLS: &str = "impls";
+
+/// What a function lens sits on: the four coordinates of its range.
+type LensSite = (u32, u32, u32, u32);
+
+fn lens_site(range: Range) -> LensSite {
+    (
+        range.start.line,
+        range.start.character,
+        range.end.line,
+        range.end.character,
+    )
+}
 
 /// Emit an unresolved lens for every user function and class/trait in
 /// the active file. The body counts come later, in [`resolve`].
@@ -31,6 +50,7 @@ pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
     };
     let hir = &analysis.hir;
     let mut out = Vec::new();
+    let mut seen: HashSet<LensSite> = HashSet::new();
 
     for f in &hir.functions {
         if naming::is_synthetic_function(&f.name) || f.span.source() != report.source_id {
@@ -47,6 +67,9 @@ pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
         else {
             continue;
         };
+        if !seen.insert(lens_site(range)) {
+            continue;
+        }
         out.push(CodeLens {
             range,
             command: None,
@@ -58,7 +81,8 @@ pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
         if !matches!(
             def,
             HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } | HirTypeDef::Trait { .. }
-        ) {
+        ) || def.instantiated_from().is_some()
+        {
             continue;
         }
         let tid = TypeId::new(idx as u32);

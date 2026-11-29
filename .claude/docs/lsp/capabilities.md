@@ -52,8 +52,8 @@ means it has no use case.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/documentSymbol` | Implemented | Classes / structs / enums / traits nest their children. The type's range + selection range come from `HirProgram::type_def_span` (the declaration head), so **member-less types appear in the outline too**; each child uses its own span. Alias types are omitted from the outline. |
-| `workspace/symbol` | Partial | Case-insensitive substring match, capped at 200 results. Because each document is analysed as its whole project unit, results span the project's files once any of them is open. Files belonging to no open project are not indexed (needs a persistent index). |
+| `textDocument/documentSymbol` | Implemented | Classes / structs / enums / traits nest their children. The type's range + selection range come from `HirProgram::type_def_span` (the declaration head), so **member-less types appear in the outline too**; each child uses its own span. Alias types are omitted from the outline. Generic instantiations (the records the compiler makes per argument list) are skipped, and a function appears once even though its instances share its span. |
+| `workspace/symbol` | Partial | Case-insensitive substring match, capped at 200 results. Because each document is analysed as its whole project unit, results span the project's files once any of them is open. Files belonging to no open project are not indexed (needs a persistent index). Generic instantiations are skipped, and a function is listed once per name and place. |
 
 ## Editing
 
@@ -109,7 +109,7 @@ means it has no use case.
 |---|---|---|
 | `textDocument/linkedEditingRange` | Not planned | Low priority. |
 | `textDocument/documentLink` | Implemented (`document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
-| `textDocument/codeLens` | Implemented (`code_lens.rs`) | An "N references" lens above every user function and an "N implementors" lens above every user class / trait. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
+| `textDocument/codeLens` | Implemented (`code_lens.rs`) | An "N references" lens above every user function and an "N implementors" lens above every user class / trait. A generic instantiation gets no lens; its methods share the template's lens. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
 | `textDocument/moniker` | Not planned | Out of scope. |
 | `textDocument/inlineValue` | Not planned | Debugger scope. |
 
