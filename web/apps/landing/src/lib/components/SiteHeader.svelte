@@ -1,13 +1,13 @@
-<script>
+<script lang="ts">
   // Landing top bar. Composed in-app from the design-system atoms so the
   // marketing site can carry its own call-to-action set — notably the
-  // Download button, which the generic @axle-lang/ui header does not ship.
+  // Download button, which the generic @axle/ui header does not ship.
   // Labels come from i18n; version + cross-domain links from the site context.
-  import { Logo, Badge, Button, Icon, SearchButton, ThemeToggle, getSite, K } from '@axle-lang/ui';
-  import { K as PageK } from '$lib/messages.js';
+  import { Logo, Badge, Button, Icon, SearchButton, ThemeToggle, getSite, K } from '@axle/ui';
+  import { K as PageK } from '$lib/messages';
   import { t } from 'svelte-i18n';
 
-  let { onsearch } = $props();
+  let { onsearch }: { onsearch?: () => void } = $props();
 
   const { route, version } = getSite();
   const links = $derived([

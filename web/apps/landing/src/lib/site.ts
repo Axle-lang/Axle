@@ -1,8 +1,8 @@
 // Landing-app site config. Domains + version come from PUBLIC_* env
-// (per Cloudflare project), with production defaults in @axle-lang/ui.
+// (per Cloudflare project), with production defaults in @axle/ui.
 import { env } from '$env/dynamic/public';
-import { buildSite } from '@axle-lang/ui';
-import { VERSION } from './version.js';
+import { buildSite } from '@axle/ui';
+import { VERSION } from './version';
 
 const site = buildSite(env, 'landing');
 export const { origin, route } = site;

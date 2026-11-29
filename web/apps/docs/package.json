@@ -7,10 +7,11 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "prepare": "svelte-kit sync || echo ''"
+    "prepare": "svelte-kit sync || echo ''",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@axle-lang/ui": "^0.1.3",
+    "@axle/ui": "workspace:*",
     "svelte-i18n": "^4.0.1"
   },
   "devDependencies": {
@@ -19,11 +20,14 @@
     "@sveltejs/vite-plugin-svelte": "^7.1.2",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.1",
+    "@types/node": "^24.0.0",
     "mdsvex": "^0.12.7",
     "rehype-slug": "^6.0.0",
     "remark-gfm": "^4.0.1",
     "svelte": "^5.56.3",
+    "svelte-check": "^4.3.0",
     "tailwindcss": "^4.3.1",
+    "typescript": "^5.9.0",
     "vite": "^8.0.16"
   }
 }

@@ -1,6 +1,17 @@
+import type { MdsvexOptions } from 'mdsvex';
 import remarkGfm from 'remark-gfm';
 import rehypeSlug from 'rehype-slug';
-import { highlight } from '@axle-lang/ui/tokenizer';
+import { highlight } from '@axle/ui/tokenizer';
+
+// The mdast/hast fields the transforms below read and write. Typed here rather
+// than through @types/mdast and @types/hast, which this app does not depend on.
+interface TreeNode {
+  type: string;
+  tagName?: string;
+  url?: string;
+  properties?: Record<string, unknown>;
+  children?: TreeNode[];
+}
 
 // Code blocks: the shared tokenizer highlights Axle, the comparison
 // languages (C/C++/Rust/Go/Java) and shell. Curly braces are
@@ -8,8 +19,10 @@ import { highlight } from '@axle-lang/ui/tokenizer';
 const PRE_CLASS =
   'not-prose overflow-x-auto rounded-lg border border-line bg-surface my-5 px-5 py-4 font-mono text-[13px] leading-relaxed';
 
-function highlighter(code, lang) {
-  const safe = highlight(code, lang).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
+function highlighter(code: string, lang: string | null | undefined): string {
+  const safe = highlight(code, lang ?? undefined)
+    .replace(/\{/g, '&#123;')
+    .replace(/\}/g, '&#125;');
   return `<pre class="${PRE_CLASS}"><code class="text-fg">${safe}</code></pre>`;
 }
 
@@ -19,7 +32,7 @@ function highlighter(code, lang) {
 // the table keeps `width: 100%`, so it still fills the column when it fits
 // and overflows into the scroll only when its content outgrows it.
 function rehypeScrollableTables() {
-  const wrap = (node) => {
+  const wrap = (node: TreeNode): TreeNode => {
     if (node.tagName === 'table') {
       return {
         type: 'element',
@@ -31,13 +44,13 @@ function rehypeScrollableTables() {
     if (node.children) node.children = node.children.map(wrap);
     return node;
   };
-  return (tree) => {
-    tree.children = tree.children.map(wrap);
+  return (tree: TreeNode) => {
+    tree.children = tree.children?.map(wrap);
   };
 }
 
 // Map a docs/src-relative path to a docs-site route (mirrors gen-nav).
-function toHref(p) {
+function toHref(p: string): string {
   if (p === 'introduction.md') return '/';
   if (p === 'stdlib/reference/README.md') return '/reference';
   if (p.startsWith('stdlib/reference/'))
@@ -45,8 +58,8 @@ function toHref(p) {
   return '/' + p.replace(/\.md$/, '');
 }
 
-function posixResolve(dir, rel) {
-  const out = [];
+function posixResolve(dir: string, rel: string): string {
+  const out: string[] = [];
   for (const seg of (dir ? dir.split('/') : []).concat(rel.split('/'))) {
     if (seg === '' || seg === '.') continue;
     if (seg === '..') out.pop();
@@ -58,13 +71,13 @@ function posixResolve(dir, rel) {
 // Rewrite in-page Markdown links to .md docs into their site routes,
 // resolved relative to the current page's location.
 function remarkRewriteLinks() {
-  return (tree, file) => {
+  return (tree: TreeNode, file: { filename?: string; path?: string }) => {
     const fname = (file.filename || file.path || '').replace(/\\/g, '/');
     const m = fname.match(/\/content\/prose\/(.*)$/);
     const fromRel = m ? m[1] : '';
     const fromDir = fromRel.includes('/') ? fromRel.slice(0, fromRel.lastIndexOf('/')) : '';
 
-    const rewrite = (url) => {
+    const rewrite = (url: string): string => {
       if (/^[a-z]+:/i.test(url) || url.startsWith('/') || url.startsWith('#')) return url;
       const hash = url.indexOf('#');
       const frag = hash >= 0 ? url.slice(hash) : '';
@@ -73,7 +86,7 @@ function remarkRewriteLinks() {
       return toHref(posixResolve(fromDir, p)) + frag;
     };
 
-    const walk = (node) => {
+    const walk = (node: TreeNode): void => {
       if (node.type === 'link' && typeof node.url === 'string') node.url = rewrite(node.url);
       if (node.children) for (const c of node.children) walk(c);
     };
@@ -81,9 +94,15 @@ function remarkRewriteLinks() {
   };
 }
 
-export const mdsvexOptions = {
+type MdsvexPlugin = NonNullable<MdsvexOptions['rehypePlugins']>[number];
+
+// rehype-slug types its tree against a newer @types/unist than the one mdsvex's
+// Plugin type resolves to; the plugin is the same function at runtime.
+const rehypeSlugPlugin = rehypeSlug as unknown as MdsvexPlugin;
+
+export const mdsvexOptions: MdsvexOptions = {
   extensions: ['.svx', '.md'],
   highlight: { highlighter },
   remarkPlugins: [remarkGfm, remarkRewriteLinks],
-  rehypePlugins: [rehypeSlug, rehypeScrollableTables]
+  rehypePlugins: [rehypeSlugPlugin, rehypeScrollableTables]
 };

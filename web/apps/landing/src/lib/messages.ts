@@ -1,8 +1,8 @@
-// Page-level copy for the landing app. The design system (@axle-lang/ui)
+// Page-level copy for the landing app. The design system (@axle/ui)
 // holds only chrome; product page copy lives here, merged into the same
 // locale. Call sites use `K` (never raw string keys): $t(K.page.benchmarks.title).
 import { addMessages } from 'svelte-i18n';
-import { keysOf } from '@axle-lang/ui';
+import { keysOf } from '@axle/ui';
 
 const messages = {
   action: {
@@ -14,7 +14,7 @@ const messages = {
   nav: {
     download: 'Download'
   },
-  // Overrides for the @axle-lang/ui footer chrome, merged into the same
+  // Overrides for the @axle/ui footer chrome, merged into the same
   // locale so the footer speaks the product's own language rather than the
   // design system's generic defaults.
   footer: {

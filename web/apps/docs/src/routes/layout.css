@@ -1,15 +1,14 @@
 /* Tailwind + the Axle design system (tokens, primitives) — one import. */
-@import '@axle-lang/ui/app.css';
+@import '@axle/ui/app.css';
 @plugin '@tailwindcss/typography';
 
-/* Scan the design-system components for Tailwind utilities. @axle-lang/ui
-   ships its .svelte sources in dist/; point Tailwind at the installed
-   package (it follows the pnpm symlink into node_modules). */
-@source '../../node_modules/@axle-lang/ui/dist';
+/* Scan the design-system components for Tailwind utilities: the package is
+   workspace source, outside this app's root. */
+@source '../../../../packages/ui/src';
 
 /* The mdsvex highlighter writes Tailwind classes into the <pre> HTML in
-   vite.config.js — scan it so those utilities are generated. */
-@source '../../vite.config.js';
+   mdsvex.config.ts — scan it so those utilities are generated. */
+@source '../../mdsvex.config.ts';
 
 /* Tailwind Typography wraps inline `<code>` in literal backtick glyphs
    via ::before/::after. The rendered <code> already conveys it, so drop

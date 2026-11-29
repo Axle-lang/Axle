@@ -3,20 +3,22 @@
 // component, keyed by slug. Per-page SEO metadata is taken from
 // frontmatter (title / description / tags) when present, otherwise
 // derived from the first heading + first paragraph.
-const mods = import.meta.glob('../content/prose/**/*.md', { eager: true });
-const raws = import.meta.glob('../content/prose/**/*.md', {
+import type { ProseModule, ProsePage } from './types';
+
+const mods = import.meta.glob<ProseModule>('../content/prose/**/*.md', { eager: true });
+const raws = import.meta.glob<string>('../content/prose/**/*.md', {
   query: '?raw',
   import: 'default',
   eager: true
 });
 
-function firstHeading(md) {
+function firstHeading(md: string): string | null {
   const m = md.match(/^#\s+(.+?)\s*$/m);
   return m ? m[1].trim().replace(/[`*_]/g, '') : null;
 }
 
-function firstParagraph(md) {
-  const buf = [];
+function firstParagraph(md: string): string {
+  const buf: string[] = [];
   for (const line of md.split('\n')) {
     const t = line.trim();
     const skip = !t || /^(#|```|\||[-*>]\s|<!--)/.test(t);
@@ -34,8 +36,7 @@ function firstParagraph(md) {
   return s.length > 200 ? s.slice(0, 197).trimEnd() + '…' : s;
 }
 
-/** @type {Record<string, { Component: any, title: string, description: string, tags: string[] }>} */
-export const pages = {};
+export const pages: Record<string, ProsePage> = {};
 for (const [path, mod] of Object.entries(mods)) {
   const slug = path.replace(/^.*\/content\/prose\//, '').replace(/\.md$/, '');
   const fm = mod.metadata ?? {};

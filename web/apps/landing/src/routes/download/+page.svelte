@@ -1,15 +1,24 @@
-<script>
+<script lang="ts">
   // Download page — links straight to the latest release artifacts hosted on
   // the public R2 bucket (stable `latest/*` keys, overwritten each tag by the
   // release CI). Static like the rest of the landing app; no version logic
   // beyond the build-time site version, which tracks the same tag.
-  import { Seo, Eyebrow, Button, Icon } from '@axle-lang/ui';
+  import { Seo, Eyebrow, Button, Icon, type IconName } from '@axle/ui';
   import Shell from '$lib/components/Shell.svelte';
-  import { K } from '$lib/messages.js';
-  import { downloads, artifacts, version, route } from '$lib/site.js';
+  import { K } from '$lib/messages';
+  import { downloads, artifacts, version, route } from '$lib/site';
   import { t } from 'svelte-i18n';
 
-  const platforms = [
+  interface Platform {
+    name: string;
+    kind: string;
+    desc: string;
+    cta: string;
+    href: string;
+    icon: IconName;
+  }
+
+  const platforms: Platform[] = [
     {
       name: K.page.download.linuxName,
       kind: K.page.download.linuxKind,

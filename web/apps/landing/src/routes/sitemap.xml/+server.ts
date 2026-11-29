@@ -1,22 +1,16 @@
+import type { RequestHandler } from './$types';
 import { env } from '$env/dynamic/public';
-import { DEFAULT_DOMAINS } from '@axle-lang/ui';
-import { pages } from '$lib/prose.js';
-import { moduleList } from '$lib/reference.js';
+import { DEFAULT_DOMAINS } from '@axle/ui';
 
 export const prerender = true;
 
-export function GET() {
-  const origin = env.PUBLIC_DOCS_DOMAIN || DEFAULT_DOMAINS.docs;
-  const paths = [
-    '/',
-    '/reference',
-    ...Object.keys(pages).map((s) => '/' + s),
-    ...moduleList.map((m) => '/reference/' + m.slug)
-  ];
+export const GET: RequestHandler = () => {
+  const origin = env.PUBLIC_LANDING_DOMAIN || DEFAULT_DOMAINS.landing;
+  const paths = ['/', '/benchmarks'];
   const body =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     paths.map((p) => `  <url><loc>${origin}${p}</loc></url>`).join('\n') +
     `\n</urlset>\n`;
   return new Response(body, { headers: { 'content-type': 'application/xml' } });
-}
+};

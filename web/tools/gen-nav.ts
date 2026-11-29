@@ -6,12 +6,23 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, basename } from 'node:path';
 
+interface NavItem {
+  label: string;
+  href: string;
+  indent: boolean;
+}
+
+interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
 const here = dirname(fileURLToPath(import.meta.url)); // web/tools
 const repoRoot = resolve(here, '..', '..');
 const summary = readFileSync(resolve(repoRoot, 'docs/src/SUMMARY.md'), 'utf8');
 
 // Map a SUMMARY.md link target to a docs-site route.
-function toHref(target) {
+function toHref(target: string): string {
   const p = target.replace(/^\.\//, '').replace(/\\/g, '/');
   if (p === 'introduction.md') return '/';
   if (p === 'stdlib/reference/README.md') return '/reference';
@@ -21,14 +32,15 @@ function toHref(target) {
 
 const LINK = /^(\s*)(?:-\s*)?\[([^\]]+)\]\(([^)]+)\)/;
 
-const sections = [];
-let current = null;
+const sections: NavSection[] = [];
+let current: NavSection | null = null;
 
 for (const raw of summary.split('\n')) {
   const header = /^#\s+(.+?)\s*$/.exec(raw);
   if (header) {
-    if (header[1].toLowerCase() === 'summary') continue; // SUMMARY.md title, not a section
-    current = { title: header[1], items: [] };
+    const title = header[1];
+    if (title.toLowerCase() === 'summary') continue; // SUMMARY.md title, not a section
+    current = { title, items: [] };
     sections.push(current);
     continue;
   }

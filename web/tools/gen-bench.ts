@@ -11,6 +11,56 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join, basename, extname } from 'node:path';
 
+// The shape the landing app's benchmarks.json carries (apps/landing/src/lib/types.ts).
+interface Metric {
+  key: string;
+  label: string;
+  unit: string;
+  group: string;
+  lowerBetter: boolean;
+}
+
+interface BenchResult {
+  lang: string;
+  opt: string;
+  runMs: number;
+  runRssKb: number;
+  compileMs: number;
+  compileRssKb: number;
+  binaryBytes: number;
+}
+
+interface BenchProgram {
+  name: string;
+  blurb: string;
+  sources: Record<string, string>;
+  results: BenchResult[];
+}
+
+interface BenchCategory {
+  name: string;
+  programs: BenchProgram[];
+}
+
+// The `axle bench --format json` report, as far as this generator reads it.
+interface BenchVariant {
+  language: string;
+  opt_level: number;
+  exec?: { mean_ms?: number; peak_max_rss_kb?: number };
+  compile?: { mean_ms?: number; peak_max_rss_kb?: number };
+  binary_size_bytes?: number;
+}
+
+interface BenchReport {
+  input?: string;
+  variants?: BenchVariant[];
+}
+
+interface ProgramManifestEntry {
+  category?: string;
+  blurb?: string;
+}
+
 const here = dirname(fileURLToPath(import.meta.url)); // web/tools
 const repoRoot = resolve(here, '..', '..');
 const inputDir = process.argv[2] || resolve(repoRoot, 'web/bench-input');
@@ -21,7 +71,7 @@ const out = resolve(here, '..', 'apps/landing/src/lib/data/benchmarks.json');
 // like gen-version; null if it cannot be parsed (the badge then falls
 // back to the live site version).
 const cargoToml = readFileSync(resolve(repoRoot, 'Cargo.toml'), 'utf8');
-const version =
+const version: string | null =
   cargoToml.match(/\[workspace\.package\][\s\S]*?\bversion\s*=\s*"([^"]+)"/)?.[1] ?? null;
 
 // One time column per group, not two. On a single-threaded program the CPU
@@ -29,15 +79,15 @@ const version =
 // reads as the same number twice; the wall clock is the one a user waits for
 // and the one the rows are sorted by. The only programs that separate the two
 // are the concurrent ones, where `axle bench` reports the split locally.
-const METRICS = [
+const METRICS: Metric[] = [
   { key: 'runMs', label: 'Run time', unit: 'ms', group: 'Run', lowerBetter: true },
   { key: 'runRssKb', label: 'RAM', unit: 'KB', group: 'Run', lowerBetter: true },
   { key: 'compileMs', label: 'Compile time', unit: 'ms', group: 'Compile', lowerBetter: true },
   { key: 'compileRssKb', label: 'RAM', unit: 'KB', group: 'Compile', lowerBetter: true },
   { key: 'binaryBytes', label: 'Binary', unit: 'B', group: 'Output', lowerBetter: true }
 ];
-const LANG = { axle: 'Axle', cpp: 'C++', rust: 'Rust' };
-const EXT = { '.axle': 'Axle', '.cpp': 'C++', '.cc': 'C++', '.rs': 'Rust' };
+const LANG: Record<string, string | undefined> = { axle: 'Axle', cpp: 'C++', rust: 'Rust' };
+const EXT: Record<string, string> = { '.axle': 'Axle', '.cpp': 'C++', '.cc': 'C++', '.rs': 'Rust' };
 
 if (!existsSync(inputDir)) {
   console.warn(`gen-bench: no bench input at ${inputDir} — keeping the committed sample.`);
@@ -49,13 +99,21 @@ if (files.length === 0) {
   process.exit(0);
 }
 
+// JSON is the trust boundary here: the reports come from `axle bench` and the
+// manifest is hand-written; the shapes above are the contract they must meet.
+function readJson<T>(path: string): T {
+  return JSON.parse(readFileSync(path, 'utf8')) as T;
+}
+
 const manifestPath = resolve(repoRoot, 'tests/bench/manifest.json');
-const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
+const manifest: Record<string, ProgramManifestEntry | undefined> = existsSync(manifestPath)
+  ? readJson<Record<string, ProgramManifestEntry>>(manifestPath)
+  : {};
 
-const langs = new Set();
+const langs = new Set<string>();
 
-function readSources(inputPath) {
-  const sources = {};
+function readSources(inputPath: string | undefined): Record<string, string> {
+  const sources: Record<string, string> = {};
   if (!inputPath) return sources;
   const abs = resolve(repoRoot, inputPath);
   const dir = dirname(abs);
@@ -68,9 +126,9 @@ function readSources(inputPath) {
 }
 
 const programs = files.map((f) => {
-  const report = JSON.parse(readFileSync(join(inputDir, f), 'utf8'));
+  const report = readJson<BenchReport>(join(inputDir, f));
   const name = basename(report.input ?? f, extname(report.input ?? f));
-  const results = (report.variants ?? []).map((v) => {
+  const results: BenchResult[] = (report.variants ?? []).map((v) => {
     const lang = LANG[v.language] ?? v.language;
     langs.add(lang);
     return {
@@ -93,14 +151,13 @@ const programs = files.map((f) => {
 });
 
 // Group into categories, preserving first-seen order.
-const byCat = new Map();
+const byCat = new Map<string, BenchProgram[]>();
 for (const p of programs) {
-  if (!byCat.has(p.category)) byCat.set(p.category, []);
-  byCat
-    .get(p.category)
-    .push({ name: p.name, blurb: p.blurb, sources: p.sources, results: p.results });
+  const bucket = byCat.get(p.category) ?? [];
+  bucket.push({ name: p.name, blurb: p.blurb, sources: p.sources, results: p.results });
+  byCat.set(p.category, bucket);
 }
-const categories = [...byCat].map(([name, programs]) => ({ name, programs }));
+const categories: BenchCategory[] = [...byCat].map(([name, programs]) => ({ name, programs }));
 
 writeFileSync(
   out,

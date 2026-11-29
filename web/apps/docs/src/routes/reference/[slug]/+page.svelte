@@ -1,10 +1,12 @@
-<script>
+<script lang="ts">
   // Generic stdlib reference page, fed by axle_doc JSON (data.mod).
-  import { DocLayout, MethodSummary, MethodDetail, CodeChip, Seo, Tag } from '@axle-lang/ui';
-  import { K } from '$lib/messages.js';
+  import type { ReferenceClass, ReferenceTrait } from '$lib/types';
+  import type { PageProps } from './$types';
+  import { DocLayout, MethodSummary, MethodDetail, CodeChip, Seo, Tag } from '@axle/ui';
+  import { K } from '$lib/messages';
   import { t } from 'svelte-i18n';
 
-  let { data } = $props();
+  let { data }: PageProps = $props();
   const mod = $derived(data.mod);
   // The description is inline HTML (axle_doc renders the doc-comment
   // Markdown); strip tags for the plain-text SEO meta description.
@@ -15,16 +17,15 @@
       .slice(0, 180)
   );
 
-  const classId = (c) => 'class-' + c.name.toLowerCase();
-  const traitId = (i) => 'trait-' + i.name.toLowerCase();
+  const classId = (c: ReferenceClass) => 'class-' + c.name.toLowerCase();
+  const traitId = (i: ReferenceTrait) => 'trait-' + i.name.toLowerCase();
 
   const toc = $derived.by(() => {
-    const items = [];
+    const items: { id: string; label: string }[] = [];
     if (mod.freeFunctions?.length)
       items.push({ id: 'free-functions', label: $t(K.page.module.freeFunctions) });
     for (const c of mod.classes ?? []) items.push({ id: classId(c), label: 'class ' + c.name });
-    for (const i of mod.traits ?? [])
-      items.push({ id: traitId(i), label: 'trait ' + i.name });
+    for (const i of mod.traits ?? []) items.push({ id: traitId(i), label: 'trait ' + i.name });
     return items;
   });
 </script>
@@ -37,7 +38,9 @@
     {mod.label}
   </h1>
   {#if mod.description}
-    <p class="mt-4 text-[15px] leading-[1.7] text-muted whitespace-pre-line">{@html mod.description}</p>
+    <p class="mt-4 text-[15px] leading-[1.7] text-muted whitespace-pre-line">
+      {@html mod.description}
+    </p>
   {/if}
 
   {#if mod.freeFunctions?.length}
@@ -60,7 +63,9 @@
       class <span class="font-mono">{c.name}{c.generics}</span>
     </h2>
     {#if c.description}
-      <p class="mt-3 text-[15px] leading-[1.7] text-muted whitespace-pre-line">{@html c.description}</p>
+      <p class="mt-3 text-[15px] leading-[1.7] text-muted whitespace-pre-line">
+        {@html c.description}
+      </p>
     {/if}
     {#if c.instantiations?.length}
       <div class="mt-4 flex items-center gap-2 flex-wrap">
@@ -96,7 +101,9 @@
       trait <span class="font-mono">{i.name}{i.generics}</span>
     </h2>
     {#if i.description}
-      <p class="mt-3 text-[15px] leading-[1.7] text-muted whitespace-pre-line">{@html i.description}</p>
+      <p class="mt-3 text-[15px] leading-[1.7] text-muted whitespace-pre-line">
+        {@html i.description}
+      </p>
     {/if}
     {#if i.methods?.length}
       <div class="mt-3"><MethodSummary methods={i.methods} /></div>

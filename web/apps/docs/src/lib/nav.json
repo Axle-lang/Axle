@@ -73,6 +73,11 @@
         "indent": false
       },
       {
+        "label": "Structs: copy and own",
+        "href": "/memory/structs-copy-and-own",
+        "indent": false
+      },
+      {
         "label": "Shared<T> reference counting",
         "href": "/memory/shared",
         "indent": false
@@ -138,6 +143,11 @@
         "indent": false
       },
       {
+        "label": "Atomic cells lower to one instruction",
+        "href": "/optimisations/atomics",
+        "indent": false
+      },
+      {
         "label": "What the compiler tells LLVM",
         "href": "/optimisations/llvm-attributes",
         "indent": false
@@ -148,12 +158,22 @@
     "title": "Concurrency",
     "items": [
       {
-        "label": "Multithreading and async",
-        "href": "/concurrency/multithreading",
+        "label": "Tasks and async",
+        "href": "/concurrency/tasks-and-async",
         "indent": false
       },
       {
-        "label": "Async I/O — sockets, files, HTTP",
+        "label": "The task world",
+        "href": "/concurrency/tasks",
+        "indent": false
+      },
+      {
+        "label": "The async world",
+        "href": "/concurrency/async",
+        "indent": false
+      },
+      {
+        "label": "Async I/O — sockets and HTTP",
         "href": "/concurrency/async-io",
         "indent": false
       },

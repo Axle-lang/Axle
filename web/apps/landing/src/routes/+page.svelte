@@ -1,6 +1,7 @@
-<script>
+<script lang="ts">
   // Landing page — all copy lives in content/*.md, parsed at build
-  // (see +page.server.js). Library components are content-agnostic shells.
+  // (see +page.server.ts). Library components are content-agnostic shells.
+  import type { PageProps } from './$types';
   import {
     Hero,
     RecipeDeck,
@@ -17,13 +18,13 @@
     Icon,
     CopyCommand,
     Seo
-  } from '@axle-lang/ui';
+  } from '@axle/ui';
   import Shell from '$lib/components/Shell.svelte';
-  import { K } from '$lib/messages.js';
-  import { docsOrigin, route, version as siteVersion } from '$lib/site.js';
+  import { K } from '$lib/messages';
+  import { docsOrigin, route, version as siteVersion } from '$lib/site';
   import { t } from 'svelte-i18n';
 
-  let { data } = $props();
+  let { data }: PageProps = $props();
   const L = data.landing;
 
   // The landing teaser shows one representative program per category in the

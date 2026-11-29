@@ -2,7 +2,7 @@
 // Runs axle_doc (lexer-only, no LLVM) and writes one {slug}.json per
 // module plus index.json into apps/docs/src/content/reference.
 //
-// Usage: node web/tools/gen-reference.mjs   (run from anywhere)
+// Usage: node web/tools/gen-reference.ts   (run from anywhere)
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';

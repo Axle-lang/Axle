@@ -1,10 +1,11 @@
-<script>
+<script lang="ts">
   // Stdlib API reference index — one card per module, fed by axle_doc.
-  import { DocLayout, Tag, Seo } from '@axle-lang/ui';
-  import { K } from '$lib/messages.js';
+  import type { PageProps } from './$types';
+  import { DocLayout, Tag, Seo } from '@axle/ui';
+  import { K } from '$lib/messages';
   import { t } from 'svelte-i18n';
 
-  let { data } = $props();
+  let { data }: PageProps = $props();
   const modules = $derived(data.modules);
 
   const toc = [{ id: 'modules', label: $t(K.page.reference.modules) }];

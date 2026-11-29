@@ -1,11 +1,12 @@
-<script>
-  import { BenchExplorer, Seo, Eyebrow } from '@axle-lang/ui';
+<script lang="ts">
+  import type { PageProps } from './$types';
+  import { BenchExplorer, Seo, Eyebrow } from '@axle/ui';
   import Shell from '$lib/components/Shell.svelte';
-  import { K } from '$lib/messages.js';
-  import { version as siteVersion } from '$lib/site.js';
+  import { K } from '$lib/messages';
+  import { version as siteVersion } from '$lib/site';
   import { t } from 'svelte-i18n';
 
-  let { data } = $props();
+  let { data }: PageProps = $props();
 
   // The benchmark set is stamped with the compiler version it was run
   // against; until CI produces real data it falls back to the live site
