@@ -278,6 +278,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
+| `§878` | Coloration sémantique : `defaultLibrary` sans fait d'origine, ni opérateurs, ni `full/delta`, ni mots-clés quand l'analyse échoue | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
 | `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | [`tooling.md`](tooling.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
@@ -508,6 +509,131 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§875` | Méthodes sur la valeur lue dans `hir_analyses/bounds/range` | [`features.md`](features.md) |
 | `§876` | Les bras `HirType::Bounded { .. }` ajoutés à la main | [`features.md`](features.md) |
 | `§877` | `test_find_axle_lib_exhausted_search_reports_every_step` dépend de l'état de `target/` | [`tooling.md`](tooling.md) |
+| `§880` | Informational wording-conformance report for the sema diagnostic factories | [`tooling.md`](tooling.md) |
+| `§881` | Several folders of `hir_builder` and `hir_codegen` are named for a mix of subjects, and `hir_builder/expr` holds 110 files | [`refactor.md`](refactor.md) |
+| `§882` | `HirStmt` has no identity, and desugared statements keep no origin mark | [`refactor.md`](refactor.md) |
+| `§883` | Final Linux executables bind external calls lazily: no opt-in `-z now`, `-fno-plt`, or explicit RELRO | [`optimisations.md`](optimisations.md) |
+| `§884` | The ICF section partitioning is gated on Linux, while the `--icf` flag is passed on every non-macOS ELF | [`perf.md`](perf.md) |
+| `§885` | Read-only constants are not partitioned, so dead stdlib constants survive `--gc-sections` | [`perf.md`](perf.md) |
+| `§886` | `main` keeps default visibility, so it is exported in `.dynsym` | [`perf.md`](perf.md) |
+| `§887` | The Rust staticlibs rely on rustc's default function and data sections | [`perf.md`](perf.md) |
+| `§888` | No observability for what `--gc-sections` removes | [`perf.md`](perf.md) |
+| `§889` | The internalisation knob is off by default: a binary path that forgets it emits external user functions | [`refactor.md`](refactor.md) |
+| `§890` | A `match` over dense integers or enum tags lowers to a compare cascade, not to an LLVM `switch` | [`optimisations.md`](optimisations.md) |
+| `§891` | A `match` arm carries no branch weight, so its cold arms are laid out as likely | [`perf.md`](perf.md) |
+| `§892` | The refcount null-skip branch is not weighted | [`perf.md`](perf.md) |
+| `§893` | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | [`perf.md`](perf.md) |
+| `§894` | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | [`perf.md`](perf.md) |
+| `§895` | Indirect calls in tail position are never marked `tail` | [`perf.md`](perf.md) |
+| `§896` | The `Stack` closure tier is safe only if the escape analysis is complete; two escape routes have no sample | [`refactor.md`](refactor.md) |
+| `§897` | The enum discriminant is not cross-checked against the payload variant in codegen, and the union alignment coupling is implicit | [`refactor.md`](refactor.md) |
+| `§898` | A user downcast (`as`) is trusted at run time: no compile_fail sample holds the reassignment between the `is` proof and the cast | [`refactor.md`](refactor.md) |
+| `§899` | The tier of a stack-promoted value is pinned only by a comment; no single `tier_of(alloc_expr)` door guards it against `type_tier()` | [`refactor.md`](refactor.md) |
+| `§900` | "Can this operand be duplicated, reordered or dropped?" is answered by six local deciders that accept different shapes | [`refactor.md`](refactor.md) |
+| `§901` | `ctor_inline` decides on a pre-splice escape verdict that the post-splice run may reverse | [`refactor.md`](refactor.md) |
+| `§902` | A float→integer refusal has the dedicated text only at call arguments and `return` | [`bugs.md`](bugs.md) |
+| `§903` | The `DefScan` write scan classifies writes by hand instead of `ExprWrite` | [`refactor.md`](refactor.md) |
+| `§904` | The `synchronized` monitor exclusion keys its sets on bare `u32` ids | [`refactor.md`](refactor.md) |
+| `§907` | Primary constructor in the class header (`class Point(pub x : i32)`) | [`features.md`](features.md) |
+| `§908` | Record the `===` decision in the decisions register (review D8 is superseded by §582) | [`docs.md`](docs.md) |
+| `§909` | Read-only handle: `Shared<readonly T>` (write through a shared handle is unchecked) | [`features.md`](features.md) |
+| `§910` | `--emit=ownership` flow view and the `strict-ownership` lint (move and tier visibility) | [`tooling.md`](tooling.md) |
+| `§911` | One copy verb `copy x` for every copyable type (class, array, `Shared`, `string`) | [`features.md`](features.md) |
+| `§912` | Rounding family: one name per op (`round`, `floor`, `ceil`, `trunc`) instead of `floorToInt` / `ceilToInt` / `truncToInt` | [`features.md`](features.md) |
+| `§913` | `const` as a local binding (`const x : T = v;` inside a body is refused) | [`features.md`](features.md) |
+| `§914` | Parser scoria: nested type declarations (E0705), or-pattern bindings (E0001), `>>>=` lexed | [`features.md`](features.md) |
+| `§915` | A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it | [`bugs.md`](bugs.md) |
+| `§916` | An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` | [`bugs.md`](bugs.md) |
+| `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | [`bugs.md`](bugs.md) |
+| `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | [`bugs.md`](bugs.md) |
+| `§919` | The ownership decision centre's planned guards are not written, and the Counted balance has no pinned relation to the decision table | [`refactor.md`](refactor.md) |
+| `§920` | A `match` on an enum is a chain of tests, not a jump table | [`optimisations.md`](optimisations.md) |
+| `§921` | No devirtualisation on sealed classes | [`optimisations.md`](optimisations.md) |
+| `§922` | No profile-guided optimisation (PGO) input is consumed | [`optimisations.md`](optimisations.md) |
+| `§923` | The perf/debug guide does not describe the introspection surface | [`docs.md`](docs.md) |
+| `§930` | Inline: a purity gate on the arguments of a substituted call | [`perf.md`](perf.md) |
+| `§931` | Auto-vectorisation: strided and gather accesses need a gather vector op | [`perf.md`](perf.md) |
+| `§932` | Auto-vectorisation: widening lane-wise conversions need a conversion vector op | [`perf.md`](perf.md) |
+| `§933` | Array fill: the `ArrayFill` statement has no `lower_mode`, so every fill lowers the same way | [`perf.md`](perf.md) |
+| `§934` | Array copy: a parameter-to-parameter copy is never `memcpy`, because the alias map does not read the `noalias` fact | [`perf.md`](perf.md) |
+| `§935` | Allocation tiers: an arena allocation whose container is stack-promotable never reaches the stack | [`perf.md`](perf.md) |
+| `§936` | Allocation tiers: `ArrayRepeat` with a non-byte-replicable fill cannot take the stack path | [`perf.md`](perf.md) |
+| `§937` | Allocation tiers: the arena pass skips lambda bodies because their capture set is opaque | [`perf.md`](perf.md) |
+| `§938` | Trait dispatch: a `switch` over the receiver's type tag where a per-trait vtable array would do | [`perf.md`](perf.md) |
+| `§939` | For-of over a nullable range is rejected by a shape test that peels nothing | [`perf.md`](perf.md) |
+| `§940` | Array element storage: a debug-only guard that the storage type agrees with the HIR mapping | [`perf.md`](perf.md) |
+| `§941` | Loop exits re-emit the unwind steps by hand instead of reading the function-exit list | [`refactor.md`](refactor.md) |
+| `§942` | `PipelineConfig::diagnostics` (`DiagnosticToggle`) is written and never read in production | [`refactor.md`](refactor.md) |
+| `§943` | String-free calls are repeated in five codegen sites instead of one helper | [`refactor.md`](refactor.md) |
+| `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | [`bugs.md`](bugs.md) |
+| `§945` | Two codegen watchdogs guard the single unwind chain and the single refcount release | [`tooling.md`](tooling.md) |
+| `§946` | `LoopShape` stamped by sema: affine, strided, random-access or generic loops | [`refactor.md`](refactor.md) |
+| `§947` | Files over the 450-line guideline in codegen are split for readability, not for a gate | [`refactor.md`](refactor.md) |
+| `§948` | Field and class annotations are parsed and dropped: no ORM, no reflection by annotation | [`features.md`](features.md) |
+| `§949` | `analyses_run` is an untyped bit: "not yet analysed" reads as "analysed and negative" | [`refactor.md`](refactor.md) |
+| `§950` | `@vectorize` / `@unroll` still travel as a type copied through 23 files, outside the annotation engine | [`refactor.md`](refactor.md) |
+| `§951` | Annotation names of the statement parser are literals outside the annotation table | [`refactor.md`](refactor.md) |
+| `§952` | Compiler facts are read through dedicated fields, not through one uniform attribute access | [`refactor.md`](refactor.md) |
+| `§953` | Arena chunks have a fixed 64 KiB size: a scope above it makes a cascade of chunk allocations | [`perf.md`](perf.md) |
+| `§954` | The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration | [`perf.md`](perf.md) |
+| `§955` | The arena aligns every object to 16 bytes: a per-type alignment needs a sema fact, which does not exist | [`perf.md`](perf.md) |
+| `§956` | `synchronized` re-entrance pays the registry round trip; the lock word should live in the object | [`perf.md`](perf.md) |
+| `§957` | `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor | [`perf.md`](perf.md) |
+| `§958` | The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing | [`perf.md`](perf.md) |
+| `§959` | A new `HashMap` allocates three arrays at construction, even when it stays empty | [`perf.md`](perf.md) |
+| `§960` | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | [`perf.md`](perf.md) |
+| `§961` | The MCP envelope publishes no deterministic fingerprint, so the anti-loop guard and the content-addressed cache cannot exist | [`tooling.md`](tooling.md) |
+| `§962` | The MCP read parameters `format`, `select`, `cursor`, `depth` are not implemented | [`tooling.md`](tooling.md) |
+| `§963` | `axle check` has no `--format json`; only `axle bench` does | [`tooling.md`](tooling.md) |
+| `§964` | `fuzz_sema` reproducer for a duplicate `HirNodeId` (I-SEMA-5) is not minted | [`bugs.md`](bugs.md) |
+| `§965` | The three `fuzz_runtime_*` targets are not wired into a CI job | [`tooling.md`](tooling.md) |
+| `§966` | The LSP lists the loop hints `vectorize` / `unroll` a second time, beside the parser's literals | [`refactor.md`](refactor.md) |
+| `§967` | `AnalysesRun` still declares one hand-written bit per analysis beside the schedule table | [`refactor.md`](refactor.md) |
+| `§970` | The concurrency join and channel surface is not built: `TaskGroup`, `Task` combinators, generic `Chan<T>` with sender counting | [`features.md`](features.md) |
+| `§971` | No supervisor for a blocking FFI call, no FFI stack switch, no user-level cancellation | [`features.md`](features.md) |
+| `§972` | `synchronized (a, b)` is refused; the shipped `Thread` lacks the spec's surface (priority, pin, name) | [`features.md`](features.md) |
+| `§973` | Design targets without a measurement: per-task memory ceiling, carrier local queues | [`perf.md`](perf.md) |
+| `§974` | The agent-tooling programme is unbuilt: doc generation, scaffolding, the project graph and the Architecture Guard exist only in draft specs | [`tooling.md`](tooling.md) |
+| `§975` | Function ids and string ids are not stable across edits | [`refactor.md`](refactor.md) |
+| `§976` | `LowerCtx` is passed whole to every lowering function | [`refactor.md`](refactor.md) |
+| `§977` | Codegen is split per unit, not per function, and `mcg.functions` is keyed by index | [`tooling.md`](tooling.md) |
+| `§978` | Inputs of the query system are not fingerprintable: options, handle classes, no `StableHash` | [`refactor.md`](refactor.md) |
+| `§979` | The driver owns process-wide and per-call state the cache would have to share | [`refactor.md`](refactor.md) |
+| `§980` | Inline LLVM IR block `llvm<T>(…) { … }` inside `unsafe` | [`features.md`](features.md) |
+| `§981` | A `class` override is silently bypassed when the receiver is statically typed as the base | [`bugs.md`](bugs.md) |
+| `§982` | A class store into a nullable field leaves the source readable, a store into a non-null field moves it | [`bugs.md`](bugs.md) |
+| `§983` | The E0501 raised by a store says "consumed by an `own` argument" | [`bugs.md`](bugs.md) |
+| `§984` | `T[]` aliases on assignment while `T[N]` copies: one rule, or a documented split | [`features.md`](features.md) |
+| `§985` | A read-only struct parameter is passed by value, with no inferred address-passing | [`perf.md`](perf.md) |
+| `§986` | A mutable global imported from a dependency is not refused as a constant | [`bugs.md`](bugs.md) |
+| `§987` | A user function that wraps `panicMsg` is not known never to return | [`bugs.md`](bugs.md) |
+| `§988` | `AXLE_SAMPLE_FILTER` filters nothing in the integration suite | [`tooling.md`](tooling.md) |
+| `§989` | Six `control_flow/` samples have no `EXPECTED_EXIT`, so their exit code is not held | [`tooling.md`](tooling.md) |
+| `§990` | `axle_fmt::bin_sym` duplicates `BinaryOp::symbol` | [`refactor.md`](refactor.md) |
+| `§991` | `use` gives a module and a symbol the same syntax; the reader needs the module list to tell them apart | [`features.md`](features.md) |
+| `§992` | `Console::println` duplicates the prelude `println` | [`features.md`](features.md) |
+| `§993` | Annotation pages do not say what happens when the annotation is left out | [`features.md`](features.md) |
+| `§994` | `s.length` counts code points and `s.byteLength` counts bytes: the short word is the surprising one | [`features.md`](features.md) |
+| `§995` | File-level `const` is a synonym of `let` at the same level: remove `const` | [`features.md`](features.md) |
+| `§996` | `Random`, `Async`, `Float`, `Char`, `Console` are namespaces dressed as classes | [`features.md`](features.md) |
+| `§997` | `i64` has no octal rendering, while `i32` has `toHex`, `toBin` and `toOct` | [`features.md`](features.md) |
+| `§998` | Collections name the same act differently: `length` property against `size()` method, and `dispose()` meaning a logical clear | [`features.md`](features.md) |
+| `§999` | `ArrayList`, `HashMap`, `HashSet` and `Path` need an import in every file, while `Future` is in the prelude | [`features.md`](features.md) |
+| `§1000` | Declarative refinement contracts (`@requires`, `@ensures`, `@non_null_when`) checked by the flow engine | [`features.md`](features.md) |
+| `§1001` | An array literal does not coerce into a `T[]` parameter, so `takes([1, 2, 3])` fails while `let t : i32[] = [1, 2, 3]; takes(t);` works | [`features.md`](features.md) |
+| `§1002` | Type aliases are not transparent: `type UserId = i64;` builds a one-field struct | [`features.md`](features.md) |
+| `§1003` | `@derive` is refused on a `struct`, so value types such as `Vec3`, `Mat4` and `Rect` get no derived `equals` | [`features.md`](features.md) |
+| `§1004` | Failure channels and mutation return conventions are not one rule: an index fails four ways, and containers return four kinds of result | [`features.md`](features.md) |
+| `§1005` | Several grammars say the same thing differently | [`features.md`](features.md) |
+| `§1006` | A `use` is valid only while the last segment of its path is unique in the whole library | [`features.md`](features.md) |
+| `§1007` | `mut` on several parameters does not promise exclusive writes, while the name reads as Rust's `&mut` | [`features.md`](features.md) |
+| `§1008` | `join()` on a valid thread handle raises a checked exception on the happy path | [`features.md`](features.md) |
+| `§1009` | `E0001` is used for eight unrelated diagnostics, so no editor or team can cite one | [`features.md`](features.md) |
+| `§1010` | Writing to the console has four entry points for one verb, with no rule for choosing | [`features.md`](features.md) |
+| `§1011` | `preserves_caller_locals` keeps the codegen caches across a scalar-argument call without proving that no global reaches a caller local | [`bugs.md`](bugs.md) |
+| `§1012` | Four cleanup mechanisms with four scopes: `defer` per block, `finally` per construction, scope destructor, arena rewind | [`refactor.md`](refactor.md) |
+| `§1013` | The out-of-memory policy differs by tier | [`bugs.md`](bugs.md) |
+| `§1014` | `synchronized` on a `Shared<T>` locks the object's identity, not the type | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 

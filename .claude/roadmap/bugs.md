@@ -1645,3 +1645,181 @@ colonne tranche ; une sonde verte devient un échantillon.
 Les chemins sont sous `crates/2-sema/axle_sema/src/` sauf `hir_codegen` (`crates/3-codegen/axle_codegen/src/`).
 
 **Taille** : S par sonde.
+
+---
+
+## Open items consolidated from the audits
+
+Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
+code when they were moved here. Each entry names the guard that keeps it fixed.
+
+### §902 — A float→integer refusal has the dedicated text only at call arguments and `return` 🟢
+
+A float passed where an integer is expected is refused with the dedicated factory `implicit_float_to_int_forbidden` (hint: `x as T`) only at a call argument (`hir_builder/ctx/diagnostics.rs:84`) and at a `return` (`hir_checks/types/return_type.rs:86`). A `let`, a plain assignment, a compound assignment and `++` / `--` reach the generic mismatch through `check_assignability`, so the same refusal reads differently by its form. Found by reading (2026-11-29): the slot door `slot_fit::fit_to_declared_slot` (`hir_builder/expr/coerce/slot_fit.rs:67`) is called at every slot site and does not carry the float→int branch.
+
+Repro (by reading, not run):
+
+```axle
+fn main() : i32 {
+    let n : i32 = 1.5;
+    return n;
+}
+```
+
+expected: the dedicated `implicit_float_to_int_forbidden` text with the `x as i32` hint, as the `return` form gives. Actual: the generic mismatch.
+
+**Guard**: one `compile_fail` sample per door (`let`, assignment, call argument, `return`) that pins the dedicated text; red today for `let` and assignment.
+**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/coerce/slot_fit.rs`, `crates/2-sema/axle_sema/src/hir_builder/ctx/diagnostics.rs`, `crates/2-sema/axle_sema/src/hir_checks/types/return_type.rs`, `crates/2-sema/axle_sema/src/error/msg/types.rs:168`.
+**Size**: S
+**Source**: `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`, Limits table (F3).
+
+### §915 — A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it 🟡
+
+REPRO (not re-probed at `HEAD`; the record reports it, and the ledger entry that named it, §482, was deleted as fixed by `6ef83fe0a` before this pass): a local that a later statement reassigns, released by a `drop` inside a `defer` or `finally`; and an object `share`d under an `if` whose other branch skips it. Build each with `axle build <file> -O 0 --alloc-stats`, run it, and compare the counts: `allocs > frees` is the leak. Which of the two still leaks is not known.
+
+**Guard**: a `compile_pass` sample per form, with `ALLOC_UNBALANCED` marked for any form that still leaks, and the `alloc_balanced` sweep.
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/flagged_stores.rs`, `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/`.
+**Size**: M
+**Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0 (remaining table), §0.B item 4; `git show 6ef83fe0a` (deleted §482).
+
+### §916 — An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` 🟡
+
+REPRO: an element of an `own` array of objects (`Node[]`) passed to an `async fn`; the caller overwrites that element before the `await` runs. Today the program is correct and alloc-balanced, so no fault is shown; the open point is which rule protects the element. The element reclaim reads the sync `retains_arg` (`elem_disqualifier`, `reclaim_lends`) where an `async` callee keeps the argument until its `await` (`retains_arg_async`). Check with `axle build <file> -O 0 --alloc-stats` after reverting the overwrite to after the `await`.
+
+**Guard**: a `compile_pass` sample with an `await` between the call and the overwrite, alloc-balanced; a unit test that forces the async answer in the element disqualifier and sees it red.
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`, `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/reclaim_lends.rs`, the `retains_arg_async` reader in `axle_hir_facts/src/ownership/retention/kept.rs`.
+**Size**: S
+**Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.B "Open doubt", §4 row 5, §2 q1 table.
+
+### §917 — A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field 🟠
+
+REPRO (not run): a class holding an owning class-typed field; `let v = h.f;`, then the holder is released (`drop h`, or `h` passed as an `own` argument), then `v` is read. The field must stay disqualified and nothing may be freed twice. Whether `FieldWriters` counts the holder's release while a view lives is not settled by reading the code. Check with `axle build <file> -O 0 --alloc-stats` and by reading the field's disqualifier verdict.
+
+**Guard**: a `compile_pass` sample of that shape, balanced or declared, and a unit test in `fields/field_writers` that is red when the holder's release is not counted.
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_writers.rs`, `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/disqualifier.rs`.
+**Size**: S
+**Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.G.2 (b), step G2a.
+
+### §918 — A copy inside a carried generic body may not be counted as a holder by the field plan 🟢
+
+REPRO (not run): a generic class with an owning field, instantiated; a carried generic body stores one of the element values into a second holder. Whether the field-plan solve includes carried bodies (`iter_user_functions`) decides whether that copy counts. Not read at 2026-11-17; still unread at `HEAD` on 2026-11-29. Check with `axle build <file> -O 0 --alloc-stats` and by reading the plan's solve inputs.
+
+**Guard**: a `compile_pass` generic-holder sample, alloc-balanced, and a corpus assertion that the carried holder is in the solve.
+**Where**: `crates/0-base/axle_hir/src/program/query/function_scan.rs` (`iter_user_functions`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs`.
+**Size**: S
+**Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.D.7.
+
+### §944 — A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected 🟡
+
+The plan asks for a probe: `let a : T[] = param;` is either rejected by the ownership checker (E0504, a covered case) or accepted. If accepted, the alias gets a cleanup, and a free of the parameter buffer by the caller and by the alias is a double-free across the call boundary. The probe is not run yet; nothing in the tree pins the answer.
+
+Repro: `fn f(p : i32[]) { let a : i32[] = p; }` — the expected answer is a compile_fail with E0504; the probe must confirm it.
+
+**Guard**: `tests/samples/compile_fail/ownership/alias_param_array.axle` (`// EXPECT_ERROR: E0504`) if rejected; otherwise a `compile_pass` sample that frees exactly once.
+
+**Where**: `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` (the E0504 check); `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (the alias cleanup, if accepted).
+
+**Size**: S (probe), M (fix if accepted)
+
+**Source**: `.claude/audit/proposals/codegen/codegen-unwind-consolidation.md` (step 3).
+
+### §964 — `fuzz_sema` reproducer for a duplicate `HirNodeId` (I-SEMA-5) is not minted 🟠
+
+A parse-clean source whose lowering mints two expression nodes with the same
+`HirNodeId` is known to the fuzzer but is not committed: no minimised input is
+under `crates/axle_fuzz/regression/fuzz_sema/`, so the stable mirror
+`hir_well_formed` does not hold it. The missing fact is the reproducer itself: a
+fuzz run must produce the crash, then the minimised input is dropped there and
+replayed by the mirror, which must fail before the root-cause fix and pass after.
+
+**Guard**: `crates/6-tools/axle_cli/tests/integration/hir_well_formed.rs`, replaying the input dropped under `regression/fuzz_sema/`.
+**Where**: `crates/axle_fuzz/regression/fuzz_sema/` (new `.axle` file); `crates/axle_fuzz/fuzz_targets/invariants.rs` (the oracle that fires).
+**Size**: S (one reproducer, then the fix it reveals).
+**Source**: `crates/axle_fuzz/regression/README.md:L50-L60` ("Pending reproducers"); `.claude/audit/proposals/build-and-testing/FUZZING_18_05_2026.md`, Limits table.
+
+### §981 — A `class` override is silently bypassed when the receiver is statically typed as the base 🟡
+
+`class Chien : Animal` with an `override` method compiles and runs, but a receiver statically typed as `Animal` calls the base's method, with no diagnostic and no warning. The method is resolved statically in this case (no vtable), so the override is silently ignored. The review that found it did not replay the probe on the binary (its probe was badly written), so the exact behaviour must be re-measured first.
+
+MINIMAL REPRO (to re-run on the binary, not yet verified): `class Animal { fn speak() : i32 { return 1; } }`, `class Chien : Animal { override fn speak() : i32 { return 2; } }`, then `let a : Animal = new Chien(); return a.speak();`. Expected exit 2; if the base method runs, exit 1.
+
+MISSING FACT: whether the dispatch is meant to be static (a design decision) or dynamic. Either way, the minimum is a warning when an override is reached through a base-typed receiver; the choice of vtables is a separate decision.
+
+**Guard**: a `compile_pass` sample that pins the exit code of the override call through a base-typed receiver, plus a `compile_fail` or warning fixture once the decision is taken.
+**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/` (the method call path) and the `override` check.
+**Size**: M
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md` (C5)
+
+### §982 — A class store into a nullable field leaves the source readable, a store into a non-null field moves it 🟡
+
+Two field shapes of the same store disagree on whether the value moves. `h.n = a;` into a `Node | null` field leaves `a` readable (refcount 7 in the 2026-11-09 measurement); the same store into a `Node` field makes the next read of `a` an E0501. Where the store does not move while the other side owns the value, a release can happen twice.
+
+MINIMAL REPRO: `class Node { x : i32 }`, `class Holder { n : Node | null }`, then `let a = new Node(); h.n = a; return a.x;`. Expected: one rule. Observed: readable. With `n : Node` (non-null): E0501. Re-measure on the binary before fixing.
+
+MISSING FACT: the store must stamp, once, whether it moves the source, for both field shapes.
+
+**Guard**: a `compile_pass` for the nullable field and a `compile_fail` E0501 for the non-null field, each with `EXPECTED_EXIT`; the allocation-balance sweep on both.
+**Where**: `crates/2-sema/axle_sema/src/hir_checks/ownership/` (the E0501 flow rules and the store move).
+**Size**: M
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 1)
+
+### §983 — The E0501 raised by a store says "consumed by an `own` argument" 🟢
+
+The message names an `own` argument, but a store has none.
+
+MINIMAL REPRO: `h.n = a; return a.x;` with a non-null field of a class: E0501 with the argument wording.
+
+**Guard**: a `compile_fail` sample whose message is checked (or a unit test on the factory) for the store wording.
+**Where**: `crates/2-sema/axle_sema/src/error/msg/` (the E0501 factories) and the store path of `hir_checks/ownership/`.
+**Size**: S
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 2)
+
+### §986 — A mutable global imported from a dependency is not refused as a constant 🟡
+
+The same file refuses a mutable global read as a constant, but a `pub var` of a dependency crate is accepted. `HirGlobal` carries no mutability, so the check cannot see it. The prerequisite (reading a dependency's `pub const` in pass 1) holds by construction but has no multi-crate sample.
+
+MINIMAL REPRO: crate A `pub var COUNT : i32 = 0;`; crate B `const X = A::COUNT;`. Expected: refused. Observed: accepted (re-measure).
+
+MISSING FACT: the mutability of a global on `HirGlobal`.
+
+**Guard**: a multi-crate `compile_fail` sample (crate A with the mutable global, crate B reading it as a constant).
+**Where**: `crates/0-base/axle_hir` (`HirGlobal`), the constant check in `crates/2-sema/axle_sema/src/hir_checks/`.
+**Size**: S
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§2, §7 item 5)
+
+### §987 — A user function that wraps `panicMsg` is not known never to return 🟡
+
+Only symbols of `NEVER_RETURNS` (`crates/0-base/axle_common/src/abi/runtime_fn/mod.rs:100`) count, so `fn die(m : string) { panicMsg(m); }` does not end the path: a later `x.value` after `die(...)` is refused. A user function named `exit` is refused too (E0003, reserved prelude name). The fix needs an explicit mark (an annotation or a `Never` return type, see §472).
+
+MINIMAL REPRO: `fn die(m : string) { panicMsg(m); }` then `fn f(x : Point | null) : i32 { if (x == null) { die("no"); } return x.value; }`. Observed: refused. Expected: accepted once `die` is marked never-returning.
+
+MISSING FACT: an explicit never-return mark on a user function, read by the flow checks.
+
+**Guard**: a `compile_pass` with the marked wrapper; a `compile_fail` for a wrapper whose body can return.
+**Where**: the flow checks of `crates/2-sema/axle_sema/src/hir_checks/` (the call-never-returns test), fed by the mark.
+**Size**: M
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§2, §7 item 6)
+
+### §1011 — `preserves_caller_locals` keeps the codegen caches across a scalar-argument call without proving that no global reaches a caller local 🟠
+
+`preserves_caller_locals` answers true for a callee that does not throw and whose arguments are all scalars, so codegen keeps its load and heap-pointer caches across the call. That holds only if no frame-local handle is reachable through a global. The question was not proved, and no repro was found. A program that publishes a local's handle in a global, then calls a scalar-argument callee that writes through that global, would read a stale cache: a silent miscompile.
+
+MINIMAL REPRO (to build, not yet written): `var g : i32[];` a global; `fn poke(n : i32) : i32 { g[0] = n; return 0; }`; `fn f() : i32 { let a : i32[] = new i32[4]; g = a; a[0] = 1; poke(2); return a[0]; }`. Expected 2 (the callee writes the caller's buffer through the global); if a stale cached load is kept, the program returns 1. Re-measure on the binary first.
+
+MISSING FACT: a proof (or a stamp) that a local's storage is not reachable from any global once the callee is called, or the refusal of the scalar-argument rule when a global of a matching type exists.
+
+**Guard**: a `compile_pass` with the repro above and its `EXPECTED_EXIT` (2), kept red on the current rule if the repro is confirmed; the rule narrowed or proven in the same commit.
+**Where**: `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs` (`preserves_caller_locals`), `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (the cache clear).
+**Size**: M
+**Source**: `.claude/audit/proposals/sema-analyses/2026-11-18-callee-writes-and-schema-bundle.md` (Open questions, last item)
+
+### §1013 — The out-of-memory policy differs by tier 🟡
+
+The review notes that a failed allocation is handled differently per tier: the arena slow path, the heap, the huge tier and the shared allocator do not share one behaviour (abort, null, or an exception). A program therefore cannot know from its source what an allocation failure does. Not verified in depth: the review lists the sites from the code of the day.
+
+MISSING FACT: the policy per tier, written as one rule, and the decision whether an allocation failure is a diagnostic, an abort, or a catchable error.
+
+**Guard**: a runtime test per tier that forces the failure path (the allocator returning null) and pins the chosen behaviour.
+**Where**: `crates/4-runtime/axle_runtime/src/mem/` (the arena slow path, the heap, the huge allocator, `Shared`), `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/`.
+**Size**: S
+**Source**: `.claude/audit/reviews/axle-surface-syntax-review-2026-11.md` (X-04)

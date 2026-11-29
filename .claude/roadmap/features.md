@@ -3812,3 +3812,416 @@ Une douzaine de listes exhaustives (`layout_query.rs`, `shared_array.rs`, `value
 `copy_shape.rs`, `slot_ownership.rs`, `subst.rs`, `field_cleanup.rs`, `reclaimable_ty.rs`,
 `bounds/mod.rs`) portent un bras `Bounded` propre : à remplacer par un `peel_bounds()` à l'entrée là où
 les bras sont identiques. **Garde** : les tests de ces modules. **Taille** : M.
+
+---
+
+## Open items consolidated from the audits
+
+Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
+code when they were moved here. Each entry names the guard that keeps it fixed.
+
+### §907 — Primary constructor in the class header (`class Point(pub x : i32)`) 🟡
+
+REPRO: `class Point(pub x : i32, pub y : i32) { … }` is not parsed: the class header takes only `extends` and the `:` trait list, and the fields must be declared in the body with an explicit `constructor(…)` assigning each `self.x = x`. The LSP test `crates/6-tools/axle_lsp/tests/code_actions_gen.rs:L88-L105` still builds `class Point { x : i32 y : i32 }` with no header parameters.
+
+**Needs explicit user approval before any work: new syntax (rule: never add syntax without approval).** The review proposes it (D7, §3.13); the decision is open.
+
+**Guard**: a `compile_fail` sample on the current refusal, then a `compile_pass` sample for `class Point(pub x : i32)` with `Point(1, 2)` once approved; the sample pair must go red before the parser change.
+
+**Where**: `crates/1-frontend/axle_parser/src/declarations/structs/class.rs` (class header), a synthesised constructor in sema (`hir_builder` class lowering), the formatter arm in `crates/1-frontend/axle_fmt`, docs `docs/src/recipes/oop.md` and `.claude/docs/language/` after approval.
+
+**Size**: M
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, D7 (section 3.13 and the synthesis table). Not in the ledger before this entry.
+
+### §909 — Read-only handle: `Shared<readonly T>` (write through a shared handle is unchecked) 🟡
+
+REPRO (the review's claim, NOT reproduced in this lot: no build is run here, to be confirmed by running the sample): `class Cache { pub hits : i32; fn record(mut self) : void { … } }` with `let c : Shared<Cache> = share new Cache();`: `c.hits = 1` and `c.record()` compile through the handle; no `Shared<readonly T>` form exists (`grep Shared<readonly` in `.claude/roadmap`, `docs/src`, `.claude/docs` is empty; `readonly` is a field modifier only, `crates/1-frontend/axle_parser/src/declarations/structs/class.rs:241`). Two tasks writing one field through the handle are a race that the compiler does not detect.
+
+**Needs explicit user approval before any work: new syntax (`share readonly x`, `Shared<readonly T>`).** The review's D6 second half (§3.4 fuite 4).
+
+**Guard**: a `compile_fail` sample `readonly_shared_handle_field_write.axle` (pair with the existing `tests/samples/compile_fail/ownership/readonly_shared_param_field_write.axle` for the parameter case), red before the change.
+
+**Where**: `crates/1-frontend/axle_parser/src/expressions/ownership_verb.rs` (verb), the type in `crates/0-base/axle_ast` and the readonly check in `hir_checks/ownership/receiver_mut.rs`.
+
+**Size**: M
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, section 3.4 (fuite 4, remedy 4) and D6. Not in the ledger before this entry.
+
+### §911 — One copy verb `copy x` for every copyable type (class, array, `Shared`, `string`) 🟢
+
+REPRO: today `copy` works on structs; an array copies through `[...xs]`, a class through its own `clone()` method, a `Shared` through an implicit ref-bump; `copy h` on a class is not a uniform protocol. Grep: `[...` spread in `crates/1-frontend/axle_parser`, `clone()` in `.claude/roadmap/features.md:3328-3351`. The review asks `copy x` as the universal gesture, with `[...xs]` deprecated as sugar.
+
+**Decision to take first** (semantic change of the copy verb; syntax change needs approval).
+
+**Guard**: a `compile_pass` sample that copies each of the four kinds through `copy x` and checks the copy is independent, plus a `compile_fail` for an uncopyable type.
+
+**Where**: `crates/1-frontend/axle_parser/src/expressions/ownership_verb.rs`, the copy lowering in `crates/2-sema/axle_sema/src/hir_builder/expr/mem/`.
+
+**Size**: L
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, section 3.4 (remedy 5).
+
+### §912 — Rounding family: one name per op (`round`, `floor`, `ceil`, `trunc`) instead of `floorToInt` / `ceilToInt` / `truncToInt` 🟢
+
+REPRO: `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle:368-383` defines `x.truncToInt()`, `x.floorToInt()`, `x.ceilToInt()` next to `x.round() : i64`: two families of names for four siblings. Not in the ledger (grep `floorToInt` in `.claude/roadmap/`: no hit); §512 covers the size/length naming, not this family.
+
+**Needs a decision and a deprecation path first (public stdlib name, user-visible).**
+
+**Guard**: a `compile_pass` sample calling each of `round`, `floor`, `ceil`, `trunc` on a negative and a boundary value (saturation), and the deprecated `floorToInt` form still accepted with a warning until the rename lands.
+
+**Where**: `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle`, the native half in `crates/5-stdlib/axle_stdlib/native/`, the public page `docs/src/` numeric reference (generated; do not hand-edit).
+
+**Size**: S
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, section 3.14 (Rounding row).
+
+### §913 — `const` as a local binding (`const x : T = v;` inside a body is refused) 🟢
+
+REPRO: `fn f() : i32 { const k : i32 = 3; return k; }` is refused: the refusal `ERR_CONST_LOCAL_IS_LET` (`crates/1-frontend/axle_parser/src/messages.rs:383`, per the review's D1 table; `statements/mod.rs`). Not in the ledger (grep `const local` in `.claude/roadmap/`: no hit). The review proposes folding it like file-scope constants for layout temporaries.
+
+**Decision first**: the keyword exists; the change is its scope (semantics), not a new spelling.
+
+**Guard**: a `compile_pass` sample with a local `const` folded at compile time (an `i32` used as an array length), and the current refusal kept as a `compile_fail` for a non-constant initialiser.
+
+**Where**: `crates/1-frontend/axle_parser/src/statements/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/stmt/var_decl.rs` (the binding), const folding in `hir_builder/passes/`.
+
+**Size**: S
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, section 3.15 (item 2) and D1 table row 3.1.
+
+### §914 — Parser scoria: nested type declarations (E0705), or-pattern bindings (E0001), `>>>=` lexed 🟢
+
+REPRO (three items, grouped; each is a separate fix): (a) a `class` or `struct` declared inside a function or class body is refused with E0705 (`crates/2-sema/axle_sema/src/error/msg/unsupported.rs:96,103`); (b) `Some(x) | None` is refused with E0001 (`or_pattern_binding`, `crates/2-sema/axle_sema/src/error/msg/flow.rs:284`) even though a Rust-style rule ("every branch binds the same names and types") would accept it; (c) `>>>=` still lexes as a compound token (`crates/1-frontend/axle_lexer/src/token.rs:282`), which the review asks to refuse with a hint. None is in the ledger (grep `E0705`, `or-pattern`, `>>>=` in `.claude/roadmap/`: no hit).
+
+**Guard**: per item, a `compile_pass` (nested class in a function body; or-pattern with the same bindings) or a `compile_fail` with the hint (`>>>=`), each red before its fix.
+
+**Where**: (a) `crates/2-sema/axle_sema/src/hir_builder/`, the type-declaration lowering; (b) `crates/2-sema/axle_sema/src/error/msg/flow.rs:284` (the refusal site; the binding check that raises it is to be located with findery); (c) `crates/1-frontend/axle_lexer/src/token.rs`.
+
+**Size**: M (a and b), S (c)
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, section 3.15 (items 3, 5, 18), and the decisions register P2-3, P2-5, P2-18.
+
+### §948 — Field and class annotations are parsed and dropped: no ORM, no reflection by annotation 🟡
+
+`HirField` and `HirTypeDef::Class` carry no attribute list, while the AST keeps `Annotation`s on `StructField` and `Declaration`. Any annotation on a field (`@Column("user_id") id : i64`) is validated by no one and lost at lowering, so no feature that reads annotations per field (an ORM mapping, a reflection table) can be written. The design is in `.claude/audit/proposals/annotations/04-reflexion.md`; the decision to build it is a language decision, not a consolidation one (see `annotations/README.md`).
+
+Repro: `class User { @Column("user_id") pub id : i64; }` compiles and the annotation is gone at HIR level (no field in `HirField` to read it from).
+
+**Guard**: a sema test that reads the annotation of a field back from the HIR once the field carries it, and a `compile_fail` sample for an unknown annotation on a field (refused, not dropped).
+
+**Where**: `crates/0-base/axle_hir/src/program/model/` (`HirField`, `HirTypeDef::Class`); `crates/2-sema/axle_sema/src/hir_builder/annotation/` (the site table).
+
+**Size**: L
+
+**Source**: `.claude/audit/proposals/annotations/01-etat-actuel.md` (mechanism C, I-5).
+
+### §970 — The concurrency join and channel surface is not built: `TaskGroup`, `Task` combinators, generic `Chan<T>` with sender counting 🟠
+
+The design's joining and channel surface is missing. `TaskGroup` does not exist in any crate; `Task::any`, `Task::race` and `Task::settled` do not exist; only `await all` / `Async::all` (a `Future<T[]>`) is shipped. The shipped channel is `Channel` with `UnboundedChannel` and `BoundedChannel`, and carries only `i32`; there is no sender count, so a channel never closes on its own and every producer must send a sentinel.
+
+- **Repro (absent)**: `let g = new TaskGroup();` is an unknown class name. `new Chan<string>()` is an unknown class name.
+- **Repro (channel)**: `concurrent.axle` has `class UnboundedChannel : Channel` (line 183) and `class BoundedChannel : Channel` (line 224); `__axle_stdlib_concurrent_UnboundedChannel_send(handle: i64, value: i32, …)` (`native/concurrent/channels.rs:242-249`). A channel of strings cannot be written.
+- **Missing facts**: (1) a group that owns its spawned tasks and is `Closeable`, so that dropping it without `await` or `cancel` is E0511; (2) `new Chan<T>()` starts with zero senders; `sender()` / `clone()` increment, disposal decrements, and reaching zero closes the channel and wakes the readers; (3) a cancelled `recv()` consumes nothing (the registration and the take are one atomic step, or the deregistration precedes any take); (4) the loser of `Task::any` is cancelled.
+- **Guard**: a `compile_fail` sample for E0511 on an unawaited `TaskGroup`; a `compile_pass` sample `concurrency/task_group_join.axle` that awaits 3 tasks in array order; `compile_pass/concurrency/chan_closes_on_last_sender.axle` (a `for (x of ch)` loop ends after 3 producers are disposed); a unit test that a cancelled `recv` leaves the queue length unchanged.
+- **Where**: `crates/5-stdlib/axle_stdlib/axle/concurrent/concurrent.axle`, `crates/5-stdlib/axle_stdlib/native/concurrent/`, `crates/4-runtime/axle_runtime/src/concurrency/coro/join.rs`, `axle_runtime/src/channel`.
+- **Size**: L.
+- **Source**: `.claude/audit/proposals/concurrency/axle-concurrence-spec.md` §5.2, §6, §7, §10 R1, §15.7, §16.
+
+### §971 — No supervisor for a blocking FFI call, no FFI stack switch, no user-level cancellation 🟠
+
+Three runtime pieces of the spec are absent: the supervisor that replaces a carrier stuck in an `extern "C"` call (case C), the switch to a system stack at that boundary, and `cancel()` with `CancelledException` observed at suspension points.
+
+- **Repro**: a `spawn` task that calls a 200 ms blocking `extern "C"` call occupies its carrier for the whole call; a second spawned task scheduled on the same carrier waits for it. Nothing samples the carrier.
+- **Missing facts**: a per-carrier "inside an external call" flag and progress counter set at the `extern "C"` boundary; a supervisor that creates a replacement carrier past the threshold (10 ms default, kept until measured); a cancellation flag checked at each suspension point, raising `CancelledException`.
+- **Guard**: `compile_pass/concurrency/blocking_ffi_does_not_freeze_peers.axle` (two spawned tasks, one blocked in FFI, the other finishes within its deadline) and a `cancel()` sample where a cancelled `recv` raises.
+- **Where**: `crates/4-runtime/axle_runtime/src/concurrency/carrier/`, `concurrency/stack/`, and the `extern "C"` lowering in `crates/3-codegen/axle_codegen/`.
+- **Size**: L.
+- **Source**: `.claude/audit/proposals/concurrency/axle-concurrence-spec.md` §2.2, §10 R3, §15.4, §15.5, §15.6, §18 b.
+
+### §972 — `synchronized (a, b)` is refused; the shipped `Thread` lacks the spec's surface (priority, pin, name) 🟡
+
+- **Repro**: `synchronized (from, to) { }` is a parse error at the comma: `parse_synchronized` (`crates/1-frontend/axle_parser/src/statements/jumps.rs:62-81`) takes one lock expression.
+- **Second fact**: the spec puts `Thread` in `std::sys`; the shipped `class Thread` (`axle/concurrent/concurrent.axle:59`) has `run` / `create` / `join` and no `priority`, `pin` or `name`. The E0722 call-chain diagnostic of §11.2 is not verified in the current message.
+- **Decision recorded**: priorities are a property of the task at launch, not a second type (spec §18 f). Deferred.
+- **Guard**: a `compile_pass` sample `concurrency/synchronized_two_locks.axle` taking `(a, b)` in both argument orders without deadlock under 2 threads; a `compile_fail` parser sample for the refusal.
+- **Where**: `crates/1-frontend/axle_parser/src/statements/jumps.rs`, `crates/2-sema/axle_sema/src/hir_builder/stmt/synchronized.rs`, `axle/concurrent/concurrent.axle`.
+- **Size**: M.
+- **Source**: `.claude/audit/proposals/concurrency/axle-concurrence-spec.md` §8.1, §9.2, §11.2, §18 f.
+
+### §980 — Inline LLVM IR block `llvm<T>(…) { … }` inside `unsafe` 🟠
+
+The stdlib routes some functions through libm or FFI where an LLVM intrinsic would be faster, and a developer has no escape hatch for hand-tuned IR. The construct is absent from the tree: no `llvm` token, no `ExpressionKind::LlvmInlineIr`, no `HirExprKind::InlineLlvm`, no codegen lowerer.
+
+The decided design splits it. Sema types the boundary (named inputs, one blittable result type, an `unsafe` gate that reuses `ctx.in_unsafe()`), stamps `result_ty`, and never reads the body. Codegen wraps the verbatim body in a synthetic `alwaysinline nounwind` function, parses and verifies it through `axle_codegen_kernel`, links it and calls it. A malformed body must end as a typed `CodegenError`, never a panic. The v1 charset limit (no `#`, `$`, `\` in the body) is part of the design.
+
+MINIMAL REPRO: `unsafe { llvm<f64>(x: f64, y: f64) { %s = fadd double %x, %y  ret double %s } }` is not accepted, because `llvm` lexes as an identifier and no form matches it. The same block outside `unsafe` gets no dedicated diagnostic.
+
+MISSING FACT: the unsafe-gate `E0xxx` code is not allocated; the body-verifier diagnostic has no `error::msg` factory yet; the new HIR variant is a positional-bincode schema change (`CURRENT_SCHEMA_VERSION` bump and its `METADATA_VERSIONS.md` entry).
+
+**Guard**: a `compile_pass` sample whose `fadd` block result is checked end to end in the run corpus; `compile_fail` samples for a block outside `unsafe`, an input type mismatch, a non-blittable result and a malformed body.
+**Where**: `crates/1-frontend/axle_lexer/src/token.rs`, `keywords.rs`; `crates/1-frontend/axle_parser/src/expressions/prefix.rs`; `crates/0-base/axle_ast/src/expression/mod.rs`; `crates/0-base/axle_hir/src/expr/mod.rs`; `crates/2-sema/axle_sema/src/hir_builder/expr/inline_llvm.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/inline_llvm/mod.rs`; `crates/3-codegen/axle_codegen_kernel` (link entry).
+**Size**: L
+**Source**: `.claude/audit/proposals/language/inline-llvm-block.md`
+
+### §984 — `T[]` aliases on assignment while `T[N]` copies: one rule, or a documented split 🟡
+
+`let mut b = a; b[0] = 9; return a[0];` aliases on `i32[]` (refcount 9) and copies on `i32[4]` (refcount 1). The spelling decides today, and a large `T[N]` copied at assignment sits on the stack. A decision of language semantics comes first.
+
+MISSING FACT: the decision (unify, or document the split), then the stamp of the copy-or-alias choice that codegen reads.
+
+**Guard**: a `compile_pass` per shape with the observed value, and the docs page updated in the same commit.
+**Where**: the assignment lowering in `crates/2-sema/axle_sema/src/hir_builder/` and the aggregate copy in codegen.
+**Size**: M
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 3)
+
+### §991 — `use` gives a module and a symbol the same syntax; the reader needs the module list to tell them apart 🟡
+
+`use std::io;` (module) and `use std::io::File;` (symbol) share one syntax, so the reader cannot tell which one a line imports without the list of library modules. The concept index needs two entries to explain it. The review's verdict: make the rule that already holds in practice (import a module for its free functions, a symbol for a type) the syntax itself, for example `use module std::text;` and `use type ArrayList;`.
+
+MISSING FACT: a language decision between a keyword-marked form and the current one; then the parser and the resolution of the two forms.
+
+**Guard**: a `compile_pass` for each form, a `compile_fail` for a `use` of a module written in the type form, and the docs page of the imports updated in the same commit.
+**Where**: `crates/1-frontend/axle_parser/` (`use` declarations) and `crates/2-sema/axle_sema/` (name resolution of imports).
+**Size**: M
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_04_VERBOSITE_2026-10-14.md` (section "Le `use` qui est un symbole ou un module")
+
+### §992 — `Console::println` duplicates the prelude `println` 🟢
+
+Two spellings of one builtin: the scaffold of `axle new` writes `Console::println(…)`, the quick-start recommends `println(…)`. The review's verdict: keep `println` alone, or give `Console` members that the builtin does not have (for example `Console::read`, `Console::readLine`, a terminal width). A class that only duplicates a prelude word teaches the reader there are two things where there is one.
+
+MISSING FACT: the decision (remove the class, or give it members the prelude lacks).
+
+**Guard**: a sample that calls the surviving spelling, and the scaffold template of `axle new` updated to match.
+**Where**: the prelude (`prelude.toml` policy), the `Console` declaration in the stdlib, and the `axle new` scaffold.
+**Size**: S
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_04_VERBOSITE_2026-10-14.md` (section "Les redondances")
+
+### §993 — Annotation pages do not say what happens when the annotation is left out 🟢
+
+The review asks, for each performance annotation (`@vectorize`, `@unroll`, `@float(fast)`, `@inline`, `@heat`), to write what happens if it is not written: the only information that lets a developer decide when to reach for it. Today the tour lists them under "Performance hints" at the end of the page.
+
+MISSING FACT: the per-annotation text (the default behaviour without it), written for each annotation.
+
+**Guard**: the docs page of the annotations carries the default-behaviour line for each annotation (checked by the doc check on that page).
+**Where**: `docs/src/` (the performance hints section of the language tour) and `.claude/docs/language/` (annotations).
+**Size**: S
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_04_VERBOSITE_2026-10-14.md` (section "Les annotations")
+
+### §994 — `s.length` counts code points and `s.byteLength` counts bytes: the short word is the surprising one 🟢
+
+The property that counts code points is named `length`, the one that counts bytes is `byteLength`. The review asks for `charCount` / `byteCount`, which says what each one counts. This is a breaking rename, to be done in a batch with its aliases.
+
+MINIMAL REPRO: `let s : string = "é"; return s.length;` (expected 1 code point), `s.byteLength` (2 bytes). Re-measure on the binary before renaming.
+
+MISSING FACT: the batch and the alias policy (the stem of a stdlib method is the mangling key, so the rename changes symbols).
+
+**Guard**: a `compile_pass` on both properties with the new names, the old names kept as deprecated aliases for one version.
+**Where**: `crates/2-sema/axle_sema/src/hir_builder/` builtin properties (`builtin_properties.rs`), the stdlib text documentation.
+**Size**: S
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (point 2, summary 6)
+
+### §995 — File-level `const` is a synonym of `let` at the same level: remove `const` 🟢
+
+The review says the two spellings are synonyms "there and nowhere else" and asks to remove the older one. Keeping both gives the reader two words for one concept.
+
+MISSING FACT: the decision (which spelling survives; the review proposes `let`).
+
+**Guard**: a `compile_fail` sample for the removed spelling with its diagnostic, and a `compile_pass` on the surviving one.
+**Where**: the keyword table (`crates/1-frontend/axle_lexer/src/keywords.rs`) and the file-level declaration parser.
+**Size**: S
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (keywords table, summary 5); also `LANGUAGE_REVIEW_04_VERBOSITE_2026-10-14.md`
+
+### §996 — `Random`, `Async`, `Float`, `Char`, `Console` are namespaces dressed as classes 🟡
+
+They are classes with no user state that carry only `static fn` members. The convention document calls them a deliberate exception. The primitive receiver gate now admits `f32`, `char` and the unsigned widths, so `Float` and `Char` remain only for the producers (`Float::parse`, `Char::fromI32`). The review's verdict: keep them only where they earn their own members; otherwise a namespace or a free function is simpler, and `Console` duplicates `println`.
+
+MISSING FACT: the decision per class (namespace, free function, or class with members); the producers of `Float` and `Char` need a home.
+
+**Guard**: each class that is kept keeps a `compile_pass`; each one removed keeps the prelude word with a `compile_fail` for the old form.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/prelude.toml` (`builtin_classes`), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (`class Float`, `class Char`).
+**Size**: M
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (point 6, section "Les fausses classes")
+
+### §997 — `i64` has no octal rendering, while `i32` has `toHex`, `toBin` and `toOct` 🟢
+
+The radix wrappers exist for `i32` and the unsigned widths, but `i64` has none for octal. The source comment states that none was added because the migrated facade never had one.
+
+MINIMAL REPRO: `let n : i64 = 8; return n.toOct();` is refused (no such method on `i64`), while `let n : i32 = 8; n.toOct();` compiles (re-measure).
+
+**Guard**: a `compile_pass` sample calling `toOct` on an `i64` with its expected text.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (the `i32` / `i64` radix section) and `axle_hir::primitive_methods`.
+**Size**: S
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (point 7)
+
+### §998 — Collections name the same act differently: `length` property against `size()` method, and `dispose()` meaning a logical clear 🟡
+
+`string.length` and `arr.length` are properties while `ArrayList.size()` is a method, so the reader must know the type of the receiver before knowing whether there are parentheses. `StringBuilder.dispose()` is documented as "logical clear — the buffer is not released", while the word means release everywhere else; the resource vocabulary has four verbs for releasing.
+
+MISSING FACT: the surface decision (one spelling for the length of a collection, one meaning for `dispose`), then the rename with its aliases.
+
+**Guard**: a `compile_pass` per collection kind with the chosen spelling; the stdlib documentation pages updated in the same commit.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`dispose`), `axle/collections/` (`size`), `builtin_properties.rs` (`length`).
+**Size**: M
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (points 1 and 5)
+
+### §999 — `ArrayList`, `HashMap`, `HashSet` and `Path` need an import in every file, while `Future` is in the prelude 🟢
+
+§300 covers `Thread` alone. The review's counter-argument: the language already keeps `sqrt`, `round`, `pow` out of the prelude because a program may define them; that argument does not apply to `HashMap` or `Thread`, and only marginally to `ArrayList` and `Path`. The review asks to measure the import cost (in smalt, `use` opens almost every file) before deciding.
+
+MISSING FACT: the decision on the prelude policy for collections and `Path`, and the measure of the import cost on a real library.
+
+**Guard**: a `compile_pass` program using each name with no `use` line, once the decision admits it; a `compile_fail` for the names kept out.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/prelude.toml`.
+**Size**: S
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (section "Le prelude")
+
+### §1000 — Declarative refinement contracts (`@requires`, `@ensures`, `@non_null_when`) checked by the flow engine 🟠
+
+No contract surface exists in the tree: the lexer, parser, AST and HIR have no `@requires`, `@ensures`, `@effect` or `@non_null_when`, and there is no `ContractSet` or `RefinementEnv`. The inference half of the same machinery exists (the difference-bound domain, the interval domain, the obligation store, the flow-sensitive consumer in `hir_analyses/bounds/relational/`), so the declarative layer is what is missing: a contract the compiler checks, instead of a fact it must rediscover.
+
+MINIMAL REPRO: `l.get(i)` returns `T | null` even when `i >= 0 && i < l.size()` is proven at the call site; the caller pays the tagged representation and the `??` branch. Expected once `@non_null_when(index >= 0 && index < self.size())` exists: the call is refined, the tag is dropped.
+
+MISSING FACT: the normalised `Contract` IR on `HirFunction`, the `refined` stamps read by codegen (`proven_non_null`, `bounds_proven`, `divisor_nonzero`), and the schema bump of the stdlib blob for the new field.
+
+Staged in three paliers (2 to 4, each shippable on its own, each only narrowing): palier 2 is the intra-procedural non-null refinement with `@non_null_when` and `removeAt` invalidating the fact; palier 3 is the general attribute surface with `@requires`, `@ensures`, `@effect`, `@transitions`, the watchdog and the verification of contracts; palier 4 is inter-procedural propagation of `@ensures`. §485 (range types) mentions the same plan (its §4.4) but does not own it.
+
+**Guard**: `compile_pass` samples of the refined `get` that run and return the right value; `compile_fail` for an unmet `@requires` (E0xxx to allocate); a cross-pass invariant "a removeAt between proof and use drops the fact"; a discharge fuzz target against a brute-force oracle on small integer domains.
+**Where**: `crates/1-frontend/axle_lexer/src/token.rs` (`Token::At`), `crates/1-frontend/axle_parser/src/declarations/derive/` (attribute parser), `crates/0-base/axle_hir/src/program/model/function.rs` (`HirFunction`), `crates/2-sema/axle_sema/src/hir_analyses/` (a `refinement` pass row), `crates/3-codegen/axle_codegen/` (the stamp reads).
+**Size**: L
+**Source**: `.claude/audit/proposals/types-and-contracts/refinement-contracts.md`
+
+### §1001 — An array literal does not coerce into a `T[]` parameter, so `takes([1, 2, 3])` fails while `let t : i32[] = [1, 2, 3]; takes(t);` works 🟡
+
+The literal has type `T[N]` and the parameter wants `T[]`: the compiler already performs this « unsizing » at `let` and at `return`, but not at an argument. The review notes that smalt republished its glyph tables as functions to work round it (LIMITATIONS §2.15 of smalt).
+
+MINIMAL REPRO: `fn takes(xs : i32[]) : i32 { return xs.length; }` then `return takes([1, 2, 3]);` (refused with E0001); the same through a `let` compiles.
+
+MISSING FACT: the coercion rule at the argument door, which must be the same door as `let` and `return` (one rule, three doors).
+
+**Guard**: a `compile_pass` calling a `T[]` parameter with a literal (exit code = length), and a `compile_fail` where the literal element types do not match.
+**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/calls/` (argument conversion) and the array literal lowering.
+**Size**: S
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md` (section "Types")
+
+### §1002 — Type aliases are not transparent: `type UserId = i64;` builds a one-field struct 🟡
+
+`type UserId = i64;` creates its own `TypeId` and codegen materialises a struct with one field that wraps the target. It is neither a zero-cost synonym (which everyone expects from the word « alias ») nor a named newtype. The review's verdict: make the alias transparent, or name it `newtype`, which is what it is.
+
+MISSING FACT: the surface decision (alias transparent, or the word `newtype` for the wrapper); then the lowering of `type` accordingly.
+
+**Guard**: a `compile_pass` where an alias is passed to a function taking the target type, with the exit value pinned; a `compile_fail` for a newtype passed where its target is expected.
+**Where**: `crates/2-sema/axle_sema/src/hir_builder/` (type alias lowering), `crates/3-codegen/axle_codegen/src/hir_codegen/types.rs` (the one-field struct).
+**Size**: M
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md` (section "Types")
+
+### §1003 — `@derive` is refused on a `struct`, so value types such as `Vec3`, `Mat4` and `Rect` get no derived `equals` 🟡
+
+`@derive` applies only to a concrete class: E0012 refuses it on a `struct`, an `enum`, a `fn`, an `exception` and a generic class. The diagnostic is clean; the missing capability is real: value types have to write `equals` by hand or do without it.
+
+MISSING FACT: the decision to allow `@derive` on value types (`struct`, `enum`) with the same derivation rules, or to keep the refusal and document the manual form.
+
+**Guard**: a `compile_pass` with `@derive(Eq)` on a `struct` and a `compile_fail` on an unsupported kind (the E0012 path kept).
+**Where**: `crates/1-frontend/axle_parser/src/declarations/derive/` and the derive rules in sema.
+**Size**: M
+**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md` (section "Traits et génériques")
+
+### §1004 — Failure channels and mutation return conventions are not one rule: an index fails four ways, and containers return four kinds of result 🟡
+
+The same out-of-bounds index crosses the library through four channels: `xs[3]` aborts the process (uncatchable), `xs.get(3)` returns `null`, `xs.set(3, 7)` returns `false` and writes nothing, `xs.removeAt(3)` throws a checked `IndexOutOfBoundsException`. Container mutations also differ: `add` returns a `bool` that cannot be false, `put` returns nothing, `pop` a nullable, `removeAt` an exception. `??` and `getOrDefault` coexist on every read. The review's rule: absence = nullable, bug = abort, recoverable condition = `!`; one intention, one channel.
+
+MINIMAL REPRO: `let xs : ArrayList<i32> = new ArrayList<i32>(); xs.add(10); let a = xs[3];` (abort), `let d = xs.removeAt(3);` (checked throw), `let b = xs.get(3);` (null).
+
+MISSING FACT: the surface rule (which family owns which channel), then the renames with their aliases (for example `at` / `removeAtChecked` for the checked access).
+
+**Guard**: a `compile_pass` per channel with the expected result; one `compile_fail` where a checked access is used without `!`.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/` (`arraylist.axle`, `hashmap.axle`), `crates/5-stdlib/axle_stdlib/axle/text/` (conversions).
+**Size**: M
+**Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-14, API-41, API-42, API-43)
+
+### §1005 — Several grammars say the same thing differently 🟢
+
+Each is a small surface inconsistency, reported by example: a `;` after the handler's last expression changes it from a value to a statement (E0001, the catch-all diagnostic); `throw NotFound(path)` works while `throw new NotFound(path)` is refused; `if 1 < 2` and `if (1 < 2)` both parse, and the formatter normalises one; a variant is written bare inside `match` and qualified elsewhere; `!` separates error types by comma, while `catch` and `| null` use a pipe; `@derive(...)` is positional, `@vectorize(width: 4)` uses a colon, `@link(symbol = ...)` uses equals; the enum backing sits in the supertype list (`enum Level : i8, Area`).
+
+MISSING FACT: one accepted form per construct, decided item by item. The review's targets: the pipe for every union, `key: value` for named `@` arguments, and `enum Level(i8) : Area`.
+
+**Guard**: a `compile_fail` per refused duplicate with its message, and a `compile_pass` per kept form; the formatter test for the normalised forms.
+**Where**: `crates/1-frontend/axle_parser/` (expression and declaration parsers), `crates/6-tools/axle_fmt/` (normalisation).
+**Size**: S
+**Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-15, API-16, API-24, API-28, API-32, API-34, API-36)
+
+### §1006 — A `use` is valid only while the last segment of its path is unique in the whole library 🟡
+
+`use std::math;` works while `math` is unique in the stdlib; a second `math` module in a dependency makes the same line fail (E0014) without any local line having changed. The validity of an import depends on global state, which is the non-locality the module system exists to prevent. The review's target: the full path only.
+
+MINIMAL REPRO: a second module whose last segment is `math` next to `std/numeric/math`; `use std::math;` then fails.
+
+MISSING FACT: the decision to drop short-path resolution, or to make the ambiguity an explicit error at the import site.
+
+**Guard**: a multi-crate `compile_fail` where two modules share a last segment and the short `use` is refused with a message naming both paths.
+**Where**: the `use` resolution in `crates/2-sema/axle_sema/` (module lookup) and the stdlib module table.
+**Size**: S
+**Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-33); `.claude/audit/reviews/LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md` (Modules and FFI)
+
+### §1007 — `mut` on several parameters does not promise exclusive writes, while the name reads as Rust's `&mut` 🟡
+
+`fn f(mut a : C, mut b : C)` called as `f(c, c)` compiles and writes through both names. The code is conservative (no `noalias` without a sole `own`), so there is no miscompile, but the word `mut` lies about its contract for a reader from Rust. The review offers two targets: write it down, or name the exclusivity (`unique a : C`, proven, versus `mut`, non-exclusive).
+
+MINIMAL REPRO: `class C { pub n : i32; constructor() { self.n = 0; } }`, `fn f(mut a : C, mut b : C) : void { a.n = 1; b.n = 2; }`, `let c = new C(); f(c, c); return c.n;` (returns 2).
+
+MISSING FACT: the decision (document the non-exclusive `mut`, or add a `unique` qualifier and its proof).
+
+**Guard**: a `compile_pass` pinning the observed result; the docs page of parameters states the contract in the same commit.
+**Where**: parameter prefixes in `crates/1-frontend/axle_parser/` and the ownership facts in `crates/2-sema/axle_hir_facts/`.
+**Size**: S
+**Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-09)
+
+### §1008 — `join()` on a valid thread handle raises a checked exception on the happy path 🟡
+
+`t.join()` is refused without `! IllegalStateException` or a `try` (E0005), although a join on a valid handle succeeds. The exception is meant for a double join. The review's target: `join` infallible on a valid handle, and the throw reserved for the double join with a distinct error type.
+
+MINIMAL REPRO: `let t : Thread = Thread::run(work); t.join(); return 0;` (E0005 on `join`, may raise `IllegalStateException`).
+
+MISSING FACT: the decision on the double-join error type, then the signature change of `join`.
+
+**Guard**: a `compile_pass` that joins once without a declaration; a `compile_fail` for a double join with the distinct error.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/concurrent/` (`Thread`), the thread runtime join.
+**Size**: S
+**Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-19)
+
+### §1009 — `E0001` is used for eight unrelated diagnostics, so no editor or team can cite one 🟡
+
+A non-exhaustive `match`, a struct payload refused in an `enum`, a range with mixed kinds of bounds, a `catch` handler with no value: all report `E0001`. The review's target: one code per diagnostic (the format `E0501-use-after-move` shows it is feasible).
+
+MINIMAL REPRO: `match c { SPACE => 1 }` (E0001, non-exhaustive); `enum E { P(S) }` with a struct `S` (E0001); `match c { 'a'..9 => 1 }` (E0001); `let x = parse(t) catch e { print("x"); };` (E0001).
+
+MISSING FACT: the code allocation for each cause (the catalogue of `E0xxx` codes), and the migration of the messages.
+
+**Guard**: a `compile_fail` sample per cause, each pinning its own code.
+**Where**: `crates/2-sema/axle_sema/src/error/` (the code catalogue) and the sites that raise `E0001` for these causes.
+**Size**: M
+**Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-35)
+
+### §1010 — Writing to the console has four entry points for one verb, with no rule for choosing 🟢
+
+`print` and `println` are pre-imported builtins, `Console::print` and `Console::println` are runtime-class members, and `w.print` is a stream method. A beginner does not know which is « the right one ». The review's target: one entry point per intention (`println` for the console, a `Console.errorln` for errors, a `w.println` for a stream).
+
+MINIMAL REPRO: the four lines `print("a"); println("b"); Console::print("c"); w.print("e");` all compile.
+
+MISSING FACT: the decision on the console surface (see also §992 for `Console::println` alone).
+
+**Guard**: a `compile_pass` for each kept entry point; the tour page lists them with one rule.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/` (prelude and `Console`), `docs/src/` (the console page).
+**Size**: S
+**Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-39)
+
+### §1014 — `synchronized` on a `Shared<T>` locks the object's identity, not the type 🟢
+
+`synchronized` on a `Shared<T>` takes the lock of the object the handle designates, so two handles to the same object share one lock, and a handle that is not the designated object shares nothing with it. The review asks for the rule to be written in the surface (the lock is the identity of the object), and checked on a sample.
+
+MISSING FACT: the decision that the monitor belongs to the object (not to the handle or the type), and a sample that shows two handles contending for one lock.
+
+**Guard**: a `compile_pass` where two `Shared<T>` handles to one object enter `synchronized` in turn, with the exit code pinned; the docs page of `synchronized` states the rule.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/` (the `synchronized` lowering), `crates/6-tools/axle_cli/tests/integration/synchronized_monitor_ir.rs` (existing IR test).
+**Size**: S
+**Source**: `.claude/audit/reviews/axle-surface-syntax-review-2026-11.md` (A-05)

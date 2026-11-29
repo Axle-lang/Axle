@@ -156,3 +156,32 @@ rien de mécanique pour les noms en simples backticks ni pour le sens.
 
 **Taille** : S par ligne, une fois le code lu.
 
+---
+
+## Open items consolidated from the audits
+
+Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
+code when they were moved here. Each entry names the guard that keeps it fixed.
+
+### §908 — Record the `===` decision in the decisions register (review D8 is superseded by §582) 🟢
+
+REPRO: the review's D8 asks for one strict `==` and the removal of `===` with E0772. The ledger decision §582 (`.claude/roadmap/features.md:3295-3323`) keeps `==` as content equality and `===` / `!==` as identity, and lists them as delivered. E0772 is still emitted for `===` on a value (`.claude/docs/errors/codes/types-and-members.md`). The register `.claude/audit/decisions/README.md` has no row for D8.
+
+The `@derive(Eq, Hashable)` half of D8 is delivered (`crates/1-frontend/axle_parser/src/declarations/derive/value.rs`, struct and enum): nothing open there.
+
+**Guard**: a row in `.claude/audit/decisions/README.md` that cites §582 as the decision and marks D8 rejected; `cargo run -p axle_doccheck` green.
+
+**Where**: `.claude/audit/decisions/README.md`; the operator table in `.claude/docs/language/expressions-and-control-flow.md` already names `===`.
+
+**Size**: S
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, D8 (section 3.6). The ledger has no D8 entry: the decision lives only in §582.
+
+### §923 — The perf/debug guide does not describe the introspection surface 🟡
+
+REPRO: `grep axle_why .claude/audit/AXLE_PERF_DEBUG_GUIDE.md` returns nothing, while `--emit=decisions`, `--emit=checks`, `axle_why`, `axle_matrix`, `axle_trace` and `axle_own` exist (`.claude/docs/overview/introspection.md`, `crates/6-tools/axle_cli/src/cli_args.rs:23-51`).
+
+**Guard**: review (`axle_doccheck` cannot decide completeness); the guide must name these tools in §1, §5 and §16.
+**Where**: `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` (§1 flags, §5 HIR, §16 verification).
+**Size**: S.
+**Source**: `.claude/docs/overview/introspection.md`; lot 1e check.

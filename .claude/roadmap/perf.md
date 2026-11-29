@@ -3612,3 +3612,414 @@ chacun. Chaque ligne a sa reproduction et la garde qui la tiendrait ; aucune n'e
 | `§812` | `HashMap.put` clone la clé empruntée avant de sonder, et la voie d'écrasement libère la copie aussitôt : une allocation et une copie par `put` sur une clé déjà présente. | `word_freq_topk` (2,8 M écrasements sur 3 M `put`), `hashmap_string` | `--alloc-stats` : allocations égales aux insertions, pas aux appels |
 | `§816` | Les gardes des corps précompilés de la stdlib n'entrent pas dans `--emit=checks` : sema ne voit pas ces corps, qui arrivent par le bitcode embarqué, et leurs traps apparaissent dans l'IR de l'appelant après inlining. Les gardes hors `Index` du programme (copie, copie en bloc, precheck, accès mot) y figurent déjà. | `strmap_intensive` : plancher `-O1` de 5 traps, inventaire `0 kept, 0 other guards` ; 4 traps dans `main` viennent de `StringBuilder.appendI32`, le cinquième est `_reserve$tail` | l'inventaire nomme les gardes de la stdlib qu'un bench atteint, et le total rejoint le plancher IR |
 | `§817` | Un index prouvé par `relational` ne porte pas les drapeaux d'exactitude qu'un index couvert par un precheck reçoit : `a[i + 1]` dans `for (i of 0..n)` émet `add nuw nsw` quand la boucle a son precheck, et `add` nu quand la longueur et `n` traversent l'appel et prouvent l'accès sans precheck. Le stamp d'exactitude ne lit que la couverture du precheck. | `loop_hoist_index_operand_signs.axle` avec des comptes littéraux au site d'appel (`shifted(a, 15)`) : `%add = add i32 %loop.i.load, 1` au `-O1` brut | `index_exactness_ir` sur une variante dont les comptes sont des littéraux |
+
+---
+
+## Open items consolidated from the audits
+
+Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
+code when they were moved here. Each entry names the guard that keeps it fixed.
+
+### §884 — The ICF section partitioning is gated on Linux, while the `--icf` flag is passed on every non-macOS ELF 🟢
+
+`--icf=safe` (and `--gc-sections`) is emitted for every non-macOS ELF target (`crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`), but the `.text.<name>` section partitioning that ICF and `--gc-sections` need runs only when `effective_target().is_linux()` (`crates/3-codegen/axle_codegen/src/compiler/pipeline.rs:131`). On a non-Linux ELF (FreeBSD, for instance) the user's monomorphised functions stay in one merged `.text`, so ICF folds only what the precompiled stdlib/runtime archives already put in their own sections.
+
+Repro: build a program that instantiates one generic twice for two element types with the same body shape, cross-compile to a non-Linux ELF target, and compare the symbol count with the Linux build.
+
+MISSING FACT: the partitioning is safe on any ELF (it touches functions, never the TLS globals; `post_link.rs` `apply_section_partitioning`), so the gate should be `is_unix() && !is_macos()` (the same set as the flag), or the flag should be restricted to Linux. Either alignment closes the gap.
+
+**Guard**: a link-argv and partitioning test for a non-Linux ELF target, asserting that a per-function section exists whenever `--icf` is passed.
+**Where**: `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` (partitioning gate, `apply_section_partitioning` call), `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` (`--icf=safe`, `--gc-sections`), `crates/3-codegen/axle_codegen/src/post_link.rs`.
+**Size**: S
+**Source**: `.claude/audit/perf/linker/PERF_LINKER_ICF_2026-07-13.md` (S3 gate mismatch) and `.claude/audit/perf/linker/PERF_LINKER_GC_SECTIONS_2026-07-13.md` (the same gate, for `--gc-sections`).
+
+### §885 — Read-only constants are not partitioned, so dead stdlib constants survive `--gc-sections` 🟡
+
+`apply_section_partitioning` (`crates/3-codegen/axle_codegen/src/post_link.rs`, `apply_section_partitioning`) gives each defined function its own `.text.<name>` section but leaves every global in the aggregated `.rodata`/`.data`/`.bss`. `--gc-sections` works at section granularity, so an unreferenced constant (a lookup table, a literal of a migrated stdlib module) that shares its `.rodata` with a live constant survives. Partitioning the data by name is not done because a thread-local global (`axle_arena_cursor`, `SHF_TLS`) merged into `.data` with incompatible flags breaks the link (`post_link.rs`, the comment at the partitioning, and its test `post_link.rs` lines 209-244).
+
+Repro: link a program that calls no function of a stdlib module with a constant table; the table is still present in `.rodata` of the executable.
+
+MISSING FACT: partitioning only the read-only, non-thread-local globals (`is_constant()` and not TLS) into `.rodata.<name>`; `.data`, `.bss` and every TLS global stay as they are. Read-only constants never carry `SHF_TLS`, so the hazard does not reach them.
+
+**Guard**: a `post_link` test that a non-TLS constant is placed in `.rodata.<name>` while the TLS cursor stays out of it; a link test that the unreferenced stdlib table is absent from the executable's sections.
+**Where**: `crates/3-codegen/axle_codegen/src/post_link.rs` (`apply_section_partitioning`, its test module).
+**Size**: M
+**Source**: `.claude/audit/perf/linker/PERF_LINKER_GC_SECTIONS_2026-07-13.md` (S2 "no data-section").
+
+### §886 — `main` keeps default visibility, so it is exported in `.dynsym` 🟢
+
+`main` is excluded from internalisation (`post_link.rs`, `internalize_post_link`, and `is_program_entry` in `crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs`), which is correct because the C runtime start-up resolves it. But nothing sets its visibility: no `set_visibility` call exists in `crates/3-codegen`, so the entry point stays in the executable's dynamic symbol table, where only the local `crt` refers to it.
+
+Repro: `readelf --dyn-syms` on a linked executable lists `main`.
+
+MISSING FACT: a `Hidden` visibility on the entry point (`GlobalValue::set_visibility`), which keeps it `External` for the `crt` relocation while removing the dynamic export.
+
+**Guard**: a link test that the executable's `.dynsym` does not contain `main`, and that the object still defines it for the `crt`.
+**Where**: `crates/3-codegen/axle_codegen/src/post_link.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs` (`is_program_entry`).
+**Size**: S
+**Source**: `.claude/audit/perf/linker/PERF_LINKER_SYMBOL_VISIBILITY_2026-07-13.md` (S3).
+
+### §887 — The Rust staticlibs rely on rustc's default function and data sections 🟢
+
+The dead native kernels of `axle_runtime`/`axle_stdlib` (refcount, arena, string) are collected by `--gc-sections` only if rustc emits one section per function and per datum for these crates. Neither `.cargo/config.toml` (only the alias and the `x86_64-pc-windows-msvc` rustflags) nor the root `Cargo.toml` profiles (`lto`, `codegen-units`, `opt-level`) pin `-C function-sections=yes` or `-C data-sections=yes`. A future default change would make the dead native code uncollectable without any signal.
+
+MISSING FACT: the flags pinned explicitly for the four staticlib builds (`.cargo/config.toml` or `RUSTFLAGS` of `crates/4-runtime/axle_runtime` and `crates/5-stdlib/axle_stdlib`), or the dependency documented in the codegen doc.
+
+**Guard**: a watchdog (`tools/watchdogs/check_*.sh`) that fails when a staticlib build loses `function-sections`, with a fixture that omits the flag and must be rejected.
+**Where**: `.cargo/config.toml`, `Cargo.toml` (profiles), `crates/4-runtime/axle_runtime/Cargo.toml` (`crate-type`).
+**Size**: S
+**Source**: `.claude/audit/perf/linker/PERF_LINKER_GC_SECTIONS_2026-07-13.md` (S3 native dependence).
+
+### §888 — No observability for what `--gc-sections` removes 🟢
+
+Nothing lets an auditor see which sections the linker drops: there is no switch that adds `-Wl,--print-gc-sections`, while the environment sentinel `AXLE_DEBUG_INFO` (`crates/3-codegen/axle_codegen/src/binary/linker/flags.rs`, read by `crates/3-codegen/axle_codegen/src/binary/linker.rs`) already switches link options for debugging. Without it, a size gain is measured only by diffing binary sizes.
+
+MISSING FACT: an environment sentinel (for example `AXLE_PRINT_GC_SECTIONS`) that adds `-Wl,--print-gc-sections` to the link argv, off by default.
+
+**Guard**: an argv unit test that the sentinel adds the flag and that the default argv is unchanged.
+**Where**: `crates/3-codegen/axle_codegen/src/binary/linker/flags.rs`, `crates/3-codegen/axle_codegen/src/binary/linker.rs`.
+**Size**: S
+**Source**: `.claude/audit/perf/linker/PERF_LINKER_GC_SECTIONS_2026-07-13.md` (S4 observability).
+
+### §891 — A `match` arm carries no branch weight, so its cold arms are laid out as likely 🟡
+
+`match_expr` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs`) emits each arm's test as a plain `cond_br` (`cond_br(matches, on_match_bb, next_bb)`, and a second one for a guard), and the file does not import `branch_weights`. An `if` already gets `UserColdArm` from the `cold_if_arms` set that sema stamps (`crates/3-codegen/axle_codegen/src/hir_codegen/stmt/if_stmt.rs`); no stamp reaches a `match` arm, because `cold_if_arms` is keyed on `if` statement ids. A `match` with a dominant arm and rare error arms (token dispatch, an enum with an error variant) therefore lays out each test as 50/50.
+
+Repro: a `match tok { Number => …, Identifier => …, Error => throw … }` in a loop; `axle build --emit=llvm` shows no `!prof` on the `cond_br` of the `Error` arm.
+
+MISSING FACT: a sema bit "this arm is cold" (an arm that throws, or calls a `cold` function on every path), keyed by the arm rather than by the `if` statement id, which codegen reads to call `attach(UserColdArm)`. As a stop-gap, a non-exhaustive guard arm is cold by construction.
+
+**Guard**: an IR test that a `match` arm which throws carries `!prof` with the cold weight, and that a non-cold arm carries none.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs`, `crates/3-codegen/axle_codegen/src/optimization/metadata/branch_weights.rs` (`BranchProfile::UserColdArm`), `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/if_stmt.rs` (the pattern to copy), `crates/2-sema/axle_sema` (the stamp, beside `cold_if_arms`).
+**Size**: M
+**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S2).
+
+### §892 — The refcount null-skip branch is not weighted 🟢
+
+`emit_refcount_inc_ptr` and its decrement twin (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/refcount/mod.rs`) emit `cond_br(is_null, cont_bb, do_bb)` for a `MaybeNull` pointer without a `NullCheck` profile; the field read (`mem/field.rs`) and the control-flow narrowing (`expr/control.rs`) already attach the same predicate with `attach_flipped(NullCheck)`. Shared pointers that are not proven non-null therefore keep an equiprobable skip branch on their hot clone and drop path.
+
+MISSING FACT: none: the predicate and the helper exist. The change is one `attach_flipped(cg.context, br, NullCheck)` on each of the two branches.
+
+**Guard**: an IR test that the refcount null-skip carries the `NullCheck` profile, and that a `NonNull` pointer still emits no branch.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/refcount/mod.rs` (`emit_refcount_inc_ptr`, the decrement), `crates/3-codegen/axle_codegen/src/optimization/metadata/branch_weights.rs`.
+**Size**: S
+**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S3 refcount).
+
+### §893 — The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) 🟢
+
+The two `switch` instructions that LLVM receives (`stmt/drop_enum.rs` and `expr/trait_dispatch.rs`) carry no profile, and `branch_weights` has no helper for a `switch`. A default block that is almost always unreachable, or an enum whose first variant dominates, lays out the rare cases as likely. Weighting them needs a per-variant frequency that sema does not compute yet.
+
+**Guard**: an IR test of the weighted `switch` once a frequency fact exists.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/drop_enum.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`, `crates/3-codegen/axle_codegen/src/optimization/metadata/branch_weights.rs`.
+**Size**: M
+**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S3 switch, deferred).
+
+### §894 — A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level 🟠
+
+Direct calls in tail position are marked `tail` from the sema stamp (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs`, `set_tail_call(true)` when `effect.tail_position` is `Tail`). LLVM honours the `tail` marker only for sibling calls (same prototype and types); a call between functions of different signatures (mutual recursion `f`→`g`→`f` with distinct arities) keeps its frame at every level. `musttail` appears only in a comment in the same file ("the strict `musttail` form is left for a later pass that can verify ABI match"), and the middle-end `tailcallelim` is not in the `-O0`/`-O1` pipeline (`crates/3-codegen/axle_codegen/src/config.rs`, `OptLevel::pass_pipeline_spec`).
+
+Repro: `fn even(n : i64) : bool { if n == 0 { return true; } return odd(n - 1); }` with `odd` the mirror; at depth 10^7 the program overflows its stack under `-O0`/`-O1`, and the audit states that it passes at `-O2`, which was not re-run here (to be confirmed by running it).
+
+MISSING FACT: a sema fact "the callee's ABI is compatible with the caller's for `musttail`" (same return and argument types and calling convention), which codegen reads to emit `musttail` (or enables `tailcallopt` on the target machine for the internal functions that are already `fastcc`).
+
+**Guard**: a `compile_pass` sample whose mutual recursion runs at depth 10^7 at `-O0` and `-O1` (exits with the expected value, no stack overflow); an IR test that a `musttail` call is emitted for a compatible pair and that an incompatible pair is refused.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (the `tail` marking), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/call_conv.rs` (`fastcc`), `crates/3-codegen/axle_codegen/src/config.rs` (pass spec), `crates/2-sema/axle_sema/src/hir_analyses/call_effects.rs` (the new fact).
+**Size**: L
+**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 `musttail`, S3 `tailcallelim`). Adjacent: perf §5.8 covers the HIR-side self/mutual TRE, a different mechanism.
+
+### §895 — Indirect calls in tail position are never marked `tail` 🟢
+
+`lower_indirect_call` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs`) reads the call's `CallEffect` only for the argument proofs and the post-call unwind check; the call site it builds never consults `tail_position`, whereas the direct path sets `tail`. A call through a function value or a closure in tail position therefore always keeps its frame, even when it is a sibling call LLVM could eliminate. The fact already exists on the node, so the change is pure application parity with the direct path.
+
+MISSING FACT: none (the `tail_position` stamp exists); the change reads it on the indirect path and calls `set_tail_call(true)` on the indirect call site.
+
+**Guard**: an IR test that a tail-position closure call carries `tail` and that a non-tail one does not.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (`lower_indirect_call`, the direct path for comparison).
+**Size**: S
+**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 indirect calls).
+
+### §930 — Inline: a purity gate on the arguments of a substituted call 🟡
+
+The HIR inliner (`inline_trivial`) splices a callee's single return expression only when every argument is a pure arithmetic leaf. The open part is the finer gate: a read-only argument that is used once could be substituted without a temporary, which the current check refuses. The gain is sema-upstream only, because LLVM's `AlwaysInliner` already inlines the small bodies from `-O1`, so the benefit lies in making the inlined form visible to `licm`, `cse` and `peephole_cleanup`.
+
+There is no wrong result to reproduce. The repro is a measurement: a getter-heavy loop built with `--emit=llvm` and `axle bench`, before and after the change. The change must be measured before it is kept.
+
+**Guard**: an `inline_trivial` unit test asserting that a read-only, single-use argument is substituted, next to the existing negative half `test_inline_trivial_struct_reader_with_impure_argument_keeps_its_call`, which must stay green.
+
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/inline_trivial/mod.rs` (`try_inline_call`, the argument check); `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`.
+
+**Size**: M
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_INLINE_TRE_2026-07-10.md` (finding P2-c).
+
+### §931 — Auto-vectorisation: strided and gather accesses need a gather vector op 🟠
+
+Loops whose accesses are strided (`samples[16 * position + lane]`) or indirect (an index array) are refused by `auto_vectorize`, because `VectorOp` has no gather, and `build_vec` has no arm for a non-unit stride. The refusal is correct; the missing piece is the operation, not the legality.
+
+Repro: a loop reading `a[idx[i]]` (or `a[16 * i]`) and summing into an integer accumulator stays scalar under `axle build --emit=llvm`, while the same loop over `a[i]` is vectorised.
+
+**Guard**: an IR test in `axle_cli` (or a sema test of `auto_vectorize`) asserting the gather loop vectorises once the op exists, and an `axle_sema` test asserting the index-bounds precondition is still required on the index vector.
+
+**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs` (`VectorOp`); `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality.rs`); the codegen lowering of `VectorOp` under `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+
+**Size**: L
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_AUTOVEC_2026-07-10.md` (finding P3-b).
+
+### §932 — Auto-vectorisation: widening lane-wise conversions need a conversion vector op 🟠
+
+A map whose lanes change width (`i8` to `i32`, `f32` to `f64`) is refused by `auto_vectorize`, since no `VectorOp` converts lanes. Refusing is correct; the operation is missing.
+
+Repro: `for (i of 0..n) out[i] = src[i] as i32;` over an `i8` array stays scalar under `--emit=llvm`.
+
+**Guard**: an IR test asserting the widening map vectorises once the conversion exists, and a legality test asserting the lane count follows `select_lanes` for the widened element.
+
+**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs`; `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality::select_lanes`); the codegen lowering under `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+
+**Size**: L
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_AUTOVEC_2026-07-10.md` (finding P3-c).
+
+### §933 — Array fill: the `ArrayFill` statement has no `lower_mode`, so every fill lowers the same way 🟢
+
+`HirArrayCopyStmt` carries `lower_mode: ArrayBulkMode` (the choice between the runtime intrinsic and an inline form), but `HirArrayFillStmt` does not. Every `ArrayFill` therefore lowers through the same codegen path, and a fill cannot ask for the inline `memset` form that a small constant count would prefer.
+
+Repro: a constant-count fill (`for (i of 0..16) buf[i] = 0;` over a byte array) emits the same call to the runtime `memset` as a runtime-count fill; no inline form is available to choose.
+
+**Guard**: a sema test asserting `HirArrayFillStmt` carries the mode chosen by `pick_bulk_mode` as it does for `HirArrayCopyStmt`, and an IR test asserting the constant-count fill lowers inline.
+
+**Where**: `crates/0-base/axle_hir/src/stmt/payloads/arrays.rs` (`HirArrayFillStmt`); `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/recognise.rs` (`pick_bulk_mode`); `crates/3-codegen/axle_codegen/src/hir_codegen/loops/idiom.rs` (the fill lowering).
+
+**Size**: S
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_ARRAY_IDIOMS_2026-07-10.md` (finding P3-b).
+
+### §934 — Array copy: a parameter-to-parameter copy is never `memcpy`, because the alias map does not read the `noalias` fact 🟡
+
+`array_idioms` emits `memcpy` only on a proven non-overlap. Two array parameters are classified `Origin::Unknown` in `AliasMap`, so `provably_distinct` returns `false` and the copy stays a loop, even when both parameters carry the `noalias` fact that sema stamps on parameters (`binding.rs:126-150`). The guard is right; the read is missing.
+
+Repro: `fn f(dst : i32[], src : i32[], n : i32) { for (i of 0..n) dst[i] = src[i]; }` keeps the element loop under `--emit=llvm`; a call site that proves distinct buffers does not change this.
+
+**Guard**: a sema test of `array_idioms` asserting that two parameters carrying the `noalias` fact are provably distinct and yield `ArrayCopy`; the existing `ArrayCopy`-refusal test for two possibly aliased parameters must stay green.
+
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/alias.rs` (`Origin`, `AliasMap`, `provably_distinct`); the parameter fact in `crates/0-base/axle_hir/src/program/model/binding.rs`.
+
+**Size**: M
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_ARRAY_IDIOMS_2026-07-10.md` (finding P1-c).
+
+### §935 — Allocation tiers: an arena allocation whose container is stack-promotable never reaches the stack 🟠
+
+The stack collector (`EscapeCollector`) marks every value entering an aggregate as escaping, with no tracking of the container's lifetime. The arena walker (`FrameWalker`) tracks it through `held_by_alloc` and `held_by_local`. The stack pass runs before the arena pass, so an allocation owned by a stack-promotable container is placed at best in the arena. A literal merge of the two escape fixpoints was refused (NO-GO in `.claude/ideas/alloc-routing-f2-unify-design.md`); the bounded alternative keeps the two fixpoints and generalises `owned_stack` to read `held_by_alloc` read-only.
+
+Repro: a container built in a frame and holding a `new Child(...)` that is not returned: the child stays on the arena tier, where the same child owned by a stack-promotable inlined container should be a stack slot.
+
+**Guard**: a sema test in `escape/` asserting that an owned child of an inlined stack container is promoted to the stack, and the existing test that keeps the child of an escaping container on the heap must stay green.
+
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_stack.rs`; `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/walker.rs` (`held_by_alloc`, read-only); `crates/2-sema/axle_sema/src/hir_passes/memory/escape/mod.rs` (the stage order).
+
+**Size**: L
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_ALLOC_ROUTING_2026-07-10.md` (finding F2).
+
+### §936 — Allocation tiers: `ArrayRepeat` with a non-byte-replicable fill cannot take the stack path 🟡
+
+The stack path of an array repeat only emits a `memset`, so a fill whose value is not byte-replicable (an `i32` filled with `42`) keeps the heap tier. Sema can stamp `StackAlloca` on such a fill only once the array lowering can fill another way; the guard `byte_replicable_fill_byte` exists so that sema and codegen agree on it.
+
+Repro: `let a = i32[16]` filled with `42` through a repeat literal stays on the heap under `axle build --alloc-stats`, while the same count filled with `0` is a stack slot.
+
+**Guard**: a sema test asserting the non-byte-replicable repeat is routed to the stack once the lowering exists, and the existing test that refuses the stack for a non-byte-replicable value must stay green until then.
+
+**Where**: `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`byte_replicable_fill_byte`, `decide_new_array`); `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/repeat.rs`.
+
+**Size**: M
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_ALLOC_ROUTING_2026-07-10.md` (finding F6).
+
+### §937 — Allocation tiers: the arena pass skips lambda bodies because their capture set is opaque 🟡
+
+A lambda is an opaque value: its body lives outside the frame, so any value that may be captured must stay on the heap. Promoting an allocation captured by a lambda needs a real capture analysis of the lambda body (`HirLambda`), which does not exist today; the arena pass therefore refuses every lambda-captured allocation.
+
+Repro: `let p = new Point(1, 2); let f = |x| p.x + x;` keeps `p` on the heap under `--alloc-stats`, although `p` never leaves the frame.
+
+**Guard**: a sema test that promotes `p` once the capture analysis exists, and the existing test that keeps a value captured by an escaping closure on the heap must stay green.
+
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/` (the walker and its capture handling); `crates/0-base/axle_hir/src/program/model/lambda.rs` (the lambda body).
+
+**Size**: M
+
+**Source**: `.claude/audit/perf/sema-hir/PERF_HIR_ALLOC_ROUTING_2026-07-10.md` (finding F8).
+
+### §938 — Trait dispatch: a `switch` over the receiver's type tag where a per-trait vtable array would do 🟢
+
+Trait dispatch is a `switch` on the `__type_id` word of the receiver, emitted once per `(trait, method)` in the synthesised dispatcher. The rows it switches on (`HirProgram::trait_dispatch_rows`) already carry the concrete function per `(trait, class)` and method. A constant global `[fn-ptr × M]` per `(trait, class)` would replace the comparisons; the gain is bounded (the cost grows with implementers × methods, not with call sites). The tag is a sparse 32-bit FNV hash, so a tag-indexed array has no size: the keying must be chosen first (a probe, or a vtable pointer in the object header, which is an ABI change). The plan is in `.claude/audit/proposals/codegen/trait-global-vtables.md` (commit A emits the globals unused, commit B switches the dispatcher to them).
+
+Repro: none needed for correctness; a measurement is the first step: a method call through a trait with many implementers in a hot loop, `--emit=llvm` before and after commit B.
+
+**Guard**: `crates/6-tools/axle_cli/tests/integration/trait_dispatch_poll_ir.rs` (the IR-text guard on this path) and the samples `tests/samples/compile_pass/generics/dyn_trait_dispatch.axle` and `dyn_trait_array_dispatch.axle`, which keep their exit codes; an unknown tag and a null slot must still take the `axle_panic_msg` abort.
+
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`; a new `crates/3-codegen/axle_codegen/src/hir_codegen/vtables.rs`; the rows of `crates/2-sema/axle_sema/src/hir_analyses/dispatch/trait_dispatch_rows.rs`.
+
+**Size**: M
+
+**Source**: `.claude/audit/proposals/codegen/trait-global-vtables.md`.
+
+### §939 — For-of over a nullable range is rejected by a shape test that peels nothing 🟢
+
+`check_for_of_iterable` matches the iterable's type against `HirType::Range` directly, so a `Nullable<Range<T>>` iterable is refused with `for_of_non_range_iterable` (E0517), while the other checks peel `Nullable` first. The fix peels the wrapper with `HirType::peel_nullable()`, but only if the null case is proven unreachable downstream: if the range is not null-checked independently, the reject must stay. This is the lowest-priority hardening of its plan.
+
+Repro: `let r : Range<i32>? = …; for (i of r) { … }` is refused with E0517 although the null-narrowing rules would let the body run.
+
+**Guard**: a sema test beside `for_of_range_iterable_is_silent` (`hir_checks/types/range_check.rs`) with a `Nullable(Range(I32))` iterable asserting the chosen behaviour, and a `compile_fail` sample that keeps the reject when no narrowing proof exists.
+
+**Where**: `crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs` (`check_for_of_iterable`); `crates/0-base/axle_hir/src/ty/peel.rs` (`peel_nullable`).
+
+**Size**: S
+
+**Source**: `.claude/audit/proposals/codegen/coverage-gap-hardening.md` (item B2).
+
+### §940 — Array element storage: a debug-only guard that the storage type agrees with the HIR mapping 🟢
+
+`narrow_to_hir` and `widen_to_storage` special-case only `Bool` and pass every other type through, assuming the element storage type equals the natural HIR mapping. This holds today (`Char` is stored as `i32`), but a future narrowing (for example `Char` to `i16`) would corrupt array element reads and writes silently. A `debug_assert!` in the non-`Bool` branch, comparing `array_elem_storage_type(target)` with `map(target)`, turns that into a loud failure in debug builds and tests, at no cost in release.
+
+Repro: change the storage of one element type in `array_elem_storage_type` without the HIR mapping: no test fails today, and the element reads are corrupted.
+
+**Guard**: a debug test that makes the assertion fire for a deliberately mismatched storage type, red until the assertion is written.
+
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/types/array_storage.rs` (`narrow_to_hir`, `widen_to_storage`); `crates/3-codegen/axle_codegen/src/hir_codegen/types/table.rs` (`array_elem_storage_type`).
+
+**Size**: S
+
+**Source**: `.claude/audit/proposals/codegen/coverage-gap-hardening.md` (item B3).
+
+### §953 — Arena chunks have a fixed 64 KiB size: a scope above it makes a cascade of chunk allocations 🟡
+
+Every arena chunk is `CHUNK_SIZE = 64 KiB`, so a scope whose live data exceeds that makes one slow-path round and one system allocation per 64 KiB, with no geometric growth. The number of allocation calls is linear in the scope's working set, where a doubling chunk size would make it logarithmic. The tail left unused at each chunk join is also abandoned (up to nearly 64 KiB), which compounds the cost. The obstacle is in the runtime: `axle_arena_mark` does not encode the active chunk's size, and `CHUNK_SIZE` is written into `*out_end` in the slow path and in `reset_to_mark`.
+
+Repro: a loop building a request-scoped graph of about 512 KiB of small objects in an arena scope, timed under `axle bench` with the allocation counter (`--alloc-stats`): the number of chunk allocations grows with the size rather than with its logarithm.
+
+**Guard**: the existing arena tests (`mem/arena/tests/chunks.rs`, `marks.rs`) and `test_reset_to_mark_writes_offset_end_not_address` (`mem/arena/mod.rs`) stay green; a new test that a chunk allocated after the first one has the doubled size, and that a mark taken on a large chunk resets to the right end.
+
+**Where**: `crates/4-runtime/axle_runtime/src/mem/arena/bump.rs` (`axle_arena_alloc_slow`); `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs` (`axle_arena_mark`, `reset_to_mark`); `crates/4-runtime/axle_runtime/src/mem/arena/chunk.rs`.
+
+**Size**: M
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_ARENA_GROWTH_2026-07-13.md` (finding S2, and the join-tail lever of S3).
+
+### §954 — The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration 🟢
+
+`MAX_FREELIST_CHUNKS = 8` protects against an unbounded freelist (an anti-leak choice documented in the runtime). A scope with more than 512 KiB live that is reset in a tight loop therefore returns the excess chunks to the system and re-allocates them at the next iteration. The cap could be adaptive: a high-water mark of the recent peak, with a higher absolute ceiling, so that a stable scope recycles its whole working set without pinning a one-off peak.
+
+Repro: a loop `arena { … 700 KiB … } reset` run under `axle bench`: the chunk allocations per iteration are about the excess over 8 chunks, not zero.
+
+**Guard**: a runtime test asserting that after a reset the freelist holds the peak of the last iteration up to the ceiling, and that a single large peak does not stay pinned beyond it.
+
+**Where**: `crates/4-runtime/axle_runtime/src/mem/arena/chunk.rs` (`MAX_FREELIST_CHUNKS`); `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs` (`axle_arena_reset`, `axle_arena_reset_to_mark`).
+
+**Size**: S
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_ARENA_GROWTH_2026-07-13.md` (finding S3, freelist cap).
+
+### §955 — The arena aligns every object to 16 bytes: a per-type alignment needs a sema fact, which does not exist 🟢
+
+`ALIGN = 16` is applied to every arena allocation, so a one-byte object consumes sixteen bytes of cursor. A per-type alignment (`align_of<T>`) would be the clean fix, but the alignment of each object must be stamped on the HIR and read by codegen to emit the right mask; today the mask is a constant in the inlined fast path. Cost and benefit are unfavourable for the common case, which is why this is a lead, not a fix.
+
+Repro: a scope allocating a flood of `{tag: i8}` nodes: each node occupies 16 bytes of the chunk; the same scope with a 1-byte alignment would fit sixteen times as many nodes per chunk.
+
+**Guard**: the existing `abi_align_matches` test pins the runtime constant to `axle_common::abi::symbol::ARENA_ALIGN` and must stay green until the sema fact replaces it; a sema test asserting the stamp once it exists.
+
+**Where**: `crates/4-runtime/axle_runtime/src/mem/arena/chunk.rs` (`ALIGN`, `align_up`); `crates/0-base/axle_hir/src/` (the alignment stamp to add); the codegen mask in `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+
+**Size**: M
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_ARENA_GROWTH_2026-07-13.md` (finding S3, `ALIGN = 16`).
+
+### §956 — `synchronized` re-entrance pays the registry round trip; the lock word should live in the object 🟡
+
+The runtime `synchronized` found by the mutex sheet (2026-07-13) takes the key's shard lock and an `Arc` clone before it tests re-entrance, so a recursive `synchronized` call pays a shared lock for a thread-local operation, and an uncontended lock costs about five or six atomics where a bare futex costs one. The sheet proposes the lock word stored in the object (a fact the sema stamps and codegen reads), or a thread-local cache of the last monitor held. The sheet's file and symbols moved; the cost has not been re-measured on the current implementation (`concurrency/synchronized.rs`, `concurrency/sync/primitives/mutex.rs`).
+
+Repro: a recursive function whose body is `synchronized (m) { … recurse … }`, run under `axle bench` with a depth of about 10^6 calls: the time per level is the cost of the registry round trip, to be compared with an unsynchronised version.
+
+**Guard**: a benchmark gate on the recursive case (no regression on `RawMutex`); a runtime test that re-entrance keeps its counters and evicts at the last unlock.
+
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs`; `crates/4-runtime/axle_runtime/src/concurrency/sync/primitives/mutex.rs`; the lock-word fact would be a sema stamp under `crates/2-sema/axle_sema/src/hir_analyses/`.
+
+**Size**: M (measure first; L if the lock word moves into the object)
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_MUTEX_2026-07-13.md` (S2, S3, S4). The sheet's design is not re-verified; see its status note.
+
+### §957 — `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor 🟡
+
+Four costs of the Axle-written `StringBuilder` (`crates/5-stdlib/axle_stdlib/axle/text/text.axle`). `appendF64` builds a complete string with `__f64ToString` and then copies its bytes into the buffer; `appendBool` materialises `"true"` / `"false"` as strings (two allocations) to copy four or five constant bytes; the only constructor allocates 16 bytes, so a build of known size goes through every doubling (the copy cost is about twice the final size); `appendChar` calls `_reserve(1)` once per UTF-8 byte. The first and the third are the largest: a native shim that formats the float in place (`__writeF64Into`, one copy, no allocation) and a public capacity constructor fix them without changing any observable result.
+
+Repro: `var sb = new StringBuilder(); for (i of 0..1000000) sb.appendF64(i as f64 * 0.5);` under `--alloc-stats`: about one allocation per iteration from `__f64ToString` plus the two copies; the same loop with `appendI64` allocates nothing in the builder.
+
+**Guard**: a test on `appendF64` and `appendBool` that the allocation counter does not move during the append (the `alloc_balanced` sweep stays balanced); the existing `realloc_growth_published.axle` sample stays green after the constructor change.
+
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`appendF64`, `appendBool`, `appendChar`, `_reserve`, the constructor); `crates/4-runtime/axle_runtime/src/` and `crates/5-stdlib/axle_stdlib/native/text/text.rs` (the `__writeF64Into` shim, beside `__f64ToString`).
+
+**Size**: S (for `appendBool`, `appendChar`, constructor); M (for the `__writeF64Into` shim)
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_STRING_BUILDER_2026-07-13.md` (S2 and the three S3/S4 items).
+
+### §958 — The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing 🟡
+
+`put` in `axle/collections/hashmap.axle` tests the load factor and rehashes before it probes for the key. A `put` of an existing key is an overwrite, which adds no entry, yet at the 7/8 threshold it triggers a rehash that doubles or quadruples the table (×4 below `FAST_GROWTH_LIMIT`). A workload that rewrites the same keys in a full table (counters, `map[k] = f(map[k])`) pays an O(capacity) rehash per crossing for an operation that should be an in-place store. The fix probes for the overwrite first and runs the growth check only on the real insertion path, re-probing after a rehash if one happened.
+
+Repro: a map filled to the threshold, then a loop `m.put(k, m.getOrDefault(k, 0) + 1)` over existing keys: the capacity grows once at the threshold although `len` never changes.
+
+**Guard**: a test that a put of an existing key at the threshold leaves `cap` and the allocation count unchanged; the existing tombstone test of the map stays green.
+
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (`put`, the growth block before the probe loop).
+
+**Size**: S
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_HASHMAP_2026-07-13.md` (finding S2 overwrite).
+
+### §959 — A new `HashMap` allocates three arrays at construction, even when it stays empty 🟢
+
+The constructor of `axle/collections/hashmap.axle` allocates the metabytes, the keys and the values at once and splats the sentinels, so every empty or single-entry map (transient maps, maps of maps, a map per loop iteration) pays three `malloc` and the init loop. The usual remedy is a lazy first allocation (capacity zero, a branch on zero in the hot accessors, the first `put` performing the initial rehash), with `clear()` made consistent with that state.
+
+Repro: `for (i of 0..1000000) { var m = new HashMap<i64,i64>(); }` under `--alloc-stats`: three allocations per iteration, none of which is ever filled.
+
+**Guard**: a test that `new HashMap()` followed by no insertion performs no allocation, and that the first insertion performs exactly the initial one.
+
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (constructor, `clear`, the accessors' zero branch).
+
+**Size**: S
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_HASHMAP_2026-07-13.md` (finding S3, eager construction).
+
+### §960 — The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule 🟢
+
+The probe loop is written out in `put`, `__insertRaw`, `containsKey`, `get`, `getOrDefault`, `__locate` and `remove`. An improvement to the probe must be applied seven times, and a divergence is a silent bug. A helper `__probe(key) : i64` would be the form, but a method that calls a helper leaks a key buffer per call under the rule of `hir_analyses/memory/ffi_string_ownership/`, which is why the copies exist.
+
+Repro: none; the cost is the copies themselves.
+
+**Guard**: lift the constraint on the `ffi_string_ownership` side first; then a test that every accessor returns the same slot for the same key through the helper.
+
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (the seven sites); `crates/2-sema/axle_sema/src/hir_analyses/memory/ffi_string_ownership/` (the constraint).
+
+**Size**: M
+
+**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_HASHMAP_2026-07-13.md` (finding S4).
+
+### §973 — Design targets without a measurement: per-task memory ceiling, carrier local queues 🟢
+
+- **Memory ceiling**: 40 MB for 10,000 tasks is a target, not measured. Repro to measure: 10,000 `spawn`ed tasks parked on one `Semaphore`, resident memory read at steady state.
+- **Scheduler**: a per-carrier local queue with work stealing and wake-to-waker placement (spec §15.2) is not found; the shipped injector queue with peer takes is in `axle_runtime/src/concurrency/distribute/injector/`.
+- **Guard**: a bench under `crates/6-tools/axle_bench` with the memory figure.
+- **Where**: `crates/4-runtime/axle_runtime/src/concurrency/distribute/`.
+- **Size**: M.
+- **Source**: `.claude/audit/proposals/concurrency/axle-concurrence-spec.md` §15.2, §18 c.
+
+### §985 — A read-only struct parameter is passed by value, with no inferred address-passing 🟡
+
+A struct parameter that the function only reads, never writes or stores, is passed as an aggregate. The address-passing that the ABI could use is not inferred, so a big struct is copied at every call. The only written ways out today are `mut` (which allows writes) or a `class`.
+
+MISSING FACT: a stamp "read-only and not stored" on the parameter, read by the parameter ABI.
+
+**Guard**: an IR floor sample whose parameter is a pointer, and the same output with the sample run.
+**Where**: `crates/2-sema/axle_sema/src/hir_analyses/abi/` (`param_abi_attrs.rs`, `param_ref_attrs.rs`).
+**Size**: M
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 4)

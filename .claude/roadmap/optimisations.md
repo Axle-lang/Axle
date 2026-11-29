@@ -1092,3 +1092,63 @@ Deux gestes qui rendraient des benchs plus rapides sont écartés.
   le débit de lecture reste loin d'un débit stream mono-cœur. Le
   bench passerait de borné-ALU à borné-latence-de-récurrence. Si la forme est
   voulue, c'est un bench **à côté**, pas une réécriture de celui-ci.
+
+---
+
+## Open items consolidated from the audits
+
+Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
+code when they were moved here. Each entry names the guard that keeps it fixed.
+
+### §883 — Final Linux executables bind external calls lazily: no opt-in `-z now`, `-fno-plt`, or explicit RELRO 🟡
+
+The final ELF executable is linked non-PIE (`RelocMode::Static`, `-no-pie`; `crates/3-codegen/axle_codegen/src/compiler/mod.rs`), and libc/libm/pthread stay dynamic. The Unix link argv (`crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`) passes no `-z now`, no `-fno-plt`, and no RELRO directive (the only `-z` is `noexecstack`). Each external call of a hot loop (libm `sin`/`cos`/`pow`) therefore goes through a PLT stub and lazy resolution, and the RELRO level is whatever the local driver defaults to, so two build machines can differ.
+
+Repro: a loop of one million `pow` calls in an `axle bench` program; compare its `nm`/`objdump` output (a PLT call, lazy binding) with a link that adds `-Wl,-z,relro,-z,now -fno-plt`.
+
+MISSING FACT: a performance mode, opt-in and measured, that adds `-Wl,-z,relro,-z,now` and `-fno-plt` on the Linux executable path, and an explicit RELRO level chosen by the mode rather than by the distribution. The `pin_reloc_flags` guard (module flags follow the `RelocMode`) must not change.
+
+**Guard**: a link-argv test that the opt-in mode emits `-z now` and `-fno-plt` and that the default mode does not change its argv; a bench that shows the gain on a libm-heavy program.
+**Where**: `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_kernel/src/target.rs` (`pin_reloc_flags`), `.claude/docs/codegen/binary/linker.md`.
+**Size**: S
+**Source**: `.claude/audit/perf/linker/PERF_LINKER_PIE_RELRO_2026-07-13.md` (S3 lazy binding, S3 RELRO).
+
+### §890 — A `match` over dense integers or enum tags lowers to a compare cascade, not to an LLVM `switch` 🟠
+
+`match_expr` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs`) tests the arms one by one: each arm emits an `icmp eq` and a `cond_br` to the next arm, so a `match` over 32 opcodes costs 32 comparisons for its last arm. `SimplifyCFG` rebuilds a `switch` only from a chain of equality tests on one value with no binding, guard or composite pattern; the arms of `match_expr` carry those forms (binders, guards, or-patterns, ranges, struct patterns), so the cascade stays. The `switch` primitive already exists (`FnBuilder::switch` in `crates/3-codegen/axle_codegen_kernel/src/builder/ops.rs`) and serves the enum drop (`stmt/drop_enum.rs`) and the trait dispatch (`expr/trait_dispatch.rs`), but no sema pass stamps a "dense dispatch" fact that a `match` could read; a search of `crates/2-sema` finds no such fact.
+
+Repro: a `match op { 0 => …, …, 31 => … }` in a bytecode loop; `axle build --emit=llvm` shows a chain of 32 `icmp`/`br` instead of one `switch`.
+
+MISSING FACT: a sema stamp on the `Match` node, "every arm is a single distinct discriminant without guard" (integer literal, bool, char, enum tag without binding), read by codegen, which then emits `cg.ir().switch(...)` with one block per arm; arms with a payload keep their destructuring inside their own block. The same stamp covers the enum match (which today does not share the enum drop's `switch`) and lets the merge be a `phi` instead of the per-match merge slot.
+
+**Guard**: a sample whose IR shows one `switch` for a dense opcode `match` (IR test), and a `compile_pass` sample where a guard or a binding in one arm keeps the cascade (no behaviour change, the non-dense case).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`, `crates/3-codegen/axle_codegen_kernel/src/builder/ops.rs` (`switch`), `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/mod.rs` (the stamp).
+**Size**: L
+**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_SWITCH_TABLE_2026-07-13.md` (S1, S3, S3; the audit names S1 "the highest-value codegen item of the campaign").
+
+### §920 — A `match` on an enum is a chain of tests, not a jump table 🟠
+
+REPRO (read in the code, not run): `hir_codegen/expr/match_enum.rs` and `match_expr.rs` emit one `cond_br` per arm; a `switch` is built only in `drop_enum` and `trait_dispatch`. No density fact is stamped by sema.
+
+**Guard**: an IR-text test on a dense six-variant `match`: the arm selection is a `switch`, not a cascade of `icmp`.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`, `match_expr.rs`; the fact is stamped in sema (`hir_analyses`).
+**Size**: L.
+**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_SWITCH_TABLE_2026-07-13.md`; `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` §21 (lever "dense match as a jump table").
+
+### §921 — No devirtualisation on sealed classes 🟡
+
+REPRO (hypothesis, to be confirmed by running it): a trait call on a receiver whose class has no descendant keeps the `switch` over `__type_id`. `hir_passes/dispatch/sole_class_bodies.rs` removes that `switch` only when every descendant shares one body.
+
+**Guard**: an IR-text test: a call on a class with no descendant is a direct call; a test that adding an override brings the `switch` back.
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/sole_class_bodies.rs` (the fact); read on the codegen side.
+**Size**: M.
+**Source**: `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` §21 (lever "devirtualisation on sealed types").
+
+### §922 — No profile-guided optimisation (PGO) input is consumed 🟢
+
+REPRO (searched, not run): `grep -ri "pgo\|profile-guided"` over `crates/` and `.claude/roadmap/` returns no entry; the pipeline reads no profile.
+
+**Guard**: a build flag that reads a profile, and an IR-text test that a hot arm receives a branch weight taken from it.
+**Where**: `crates/6-tools/axle_cli/src/pipeline/`, `crates/3-codegen/axle_codegen/src/config.rs` (the pass spec).
+**Size**: L.
+**Source**: `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` §21 (lever "Profile-Guided Optimization").

@@ -46,7 +46,6 @@
 | `§18.4` | Dashboard residuals | — | Benchmarks et mesure |
 | `§18.5` | Long-tail | — | Benchmarks et mesure |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | — | Benchmarks et mesure |
-| `§489` | `axle profile --features` est accepté, affiché, et jamais appliqué | 🟠 | Benchmarks et mesure |
 | `§492` | Aucun outil MCP de profil : un agent lit un rapport de terminal | 🟡 | Benchmarks et mesure |
 | `§493` | Ce que l'arbre instrumenté ne voit pas | 🟡 | Benchmarks et mesure |
 | `§494` | `axle profile --sample` : Windows ignore `--frequency` et `--timeout`, les autres plateformes n'ont rien | 🟢 | Benchmarks et mesure |
@@ -102,6 +101,7 @@
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | — | Gates de documentation et de lint |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | 🟢 | Tests, fuzzing et CI |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | 🟢 | Serveur de langage et éditeur |
+| `§878` | Coloration sémantique : `defaultLibrary` sans fait d'origine, ni opérateurs, ni `full/delta`, ni mots-clés quand l'analyse échoue | 🟡 | Serveur de langage et éditeur |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | 🟠 | CLI, projet et chaîne de build |
 | `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | 🟡 | Tests, fuzzing et CI |
 | `§634` | Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts | 🟢 | Tests, fuzzing et CI |
@@ -220,7 +220,7 @@ de diagnostics nommés, pas un échec au lien.
 
 ### §335 — La doc n'est ni embarquée dans le compilateur, ni versionnée, ni servie en `.md` aux agents 🟡
 
-`docs/src/` est la source, rendue par `web/apps/docs` (`web/tools/gen-docs.mjs` la régénère au
+`docs/src/` est la source, rendue par `web/apps/docs` (`web/tools/gen-docs.ts` la régénère au
 `prebuild`). Rien ne la met dans le binaire, rien n'en garde une version par release, et un agent
 sans accès au site n'a que le dépôt. Trois demandes, un même manque :
 
@@ -234,7 +234,7 @@ MCP. Le piège est celui de §210 et §255 : une doc embarquée qui ne dit pas s
 artefact qui ne dit pas son âge.
 
 **Où** : `crates/6-tools/axle_cli/src/cli_args.rs` (sous-commande), `docs/src/`,
-`web/tools/gen-docs.mjs`, `crates/6-tools/axle_stdlib_drift/` (l'empreinte à réutiliser).
+`web/tools/gen-docs.ts`, `crates/6-tools/axle_stdlib_drift/` (l'empreinte à réutiliser).
 **Docs** : `.claude/docs/overview/doc-integrity.md` ; `docs/src/toolchain/cli.md`.
 **Taille** : M (embarquée), M (versionnée). **Dépendances** : §X14, §X11, §X2 (l'en-tête de version).
 
@@ -273,7 +273,7 @@ la commande à lancer.
 `web/apps/landing/src/routes/` ni de `web/apps/docs` ne le rend. Il doit être **généré** depuis
 le fichier, jamais recopié (§209) : une page par version, l'ancre stable.
 
-**Où** : `CHANGELOG.md`, `web/apps/landing/src/routes/`, `web/tools/gen-docs.mjs`.
+**Où** : `CHANGELOG.md`, `web/apps/landing/src/routes/`, `web/tools/gen-docs.ts`.
 **Docs** : aucune.
 **Taille** : S. **Dépendances** : aucune.
 
@@ -1968,6 +1968,28 @@ obligatoire, ou son palier est-il faux ?
 
 **Garde** : le test du repro. **Taille** : S.
 
+### §878 — Coloration sémantique : quatre manques connus 🟡
+
+La légende annonce le modificateur `defaultLibrary` et le serveur ne l'émet jamais. Les trois
+autres manques :
+
+- **`defaultLibrary`** : sema ne stampe une origine que pour une classe
+  (`ClassFacts.origin`, `StdlibValue` / `StdlibHandle`). Un trait, une énumération, un
+  struct et une fonction de la bibliothèque standard n'en portent aucune ; en déduire une
+  de la source du span serait une heuristique, pas un fait. **Repro** : survoler `ArrayList`
+  (classe) puis un trait de la stdlib, et lire ce que chacun dit de son origine.
+- **Opérateurs** : aucun token pour `+`, `==`, `?.`, `=>`, `::` ; la grammaire TextMate les
+  colore seule. Le lexeur les sépare déjà, il manque la décision de légende (`operator`).
+- **`semanticTokens/full/delta`** : non servi, le vecteur complet part à chaque frappe.
+- **Analyse absente** : quand `report.analysis` est `None`, `semantic_tokens::build` rend un
+  vecteur vide, donc plus aucun mot-clé coloré alors que la couche lexicale n'a besoin que du
+  texte. **Repro** : un fichier dont une déclaration échoue avant que sema ne rende un HIR.
+
+**Où** : `crates/6-tools/axle_lsp/src/semantic_tokens/` (`mod.rs`, `lexical.rs`, `legend.rs`).
+**Docs** : `.claude/docs/lsp/semantic-tokens.md`.
+**Garde** : pour le dernier point, un test qui demande les tokens d'un document sans analyse
+et attend ses mots-clés. **Taille** : M.
+
 ### §X3 — Deux couches Salsa prévues, une de trop ? (§7 et §15.2) 🟡
 
 §15.2 dit : « Distinct from LSP Phase 5 (LSP has its own Salsa layer) ». Deux
@@ -3215,3 +3237,151 @@ chacun, puis rendre le test à tous les hôtes.
 **Garde** : le test O2 sans son `#[cfg(windows)]`, vert sur la CI Linux et sous Windows.
 
 **Taille** : S.
+
+---
+
+## Open items consolidated from the audits
+
+Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
+code when they were moved here. Each entry names the guard that keeps it fixed.
+
+### §880 — Informational wording-conformance report for the sema diagnostic factories 🟢
+
+The sema factories (`SemanticError::*`, minted by `def_error!`) phrase their messages in several ways: "cannot X", "X is not allowed", "X rejected", with or without a subject, with different final punctuation. The style guide in `.claude/docs/errors/README.md` states the pattern, but nothing reports the messages that deviate from it. The message-construction rules (CONV-008, CONV-009) are checked by `axle_internal_lint` (`diag-message-inline`), not the wording.
+
+Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
+
+MISSING FACT: a listing of the factories whose wording deviates from the style guide. It is informational: no CI gate, and no mass rewrite is asked for.
+
+**Guard**: a fixture pair for the report script (a deviating message is listed, a conforming one is not), and the report exits 0 in CI.
+**Where**: `crates/2-sema/axle_sema/src/error/msg/*.rs`, `crates/2-sema/axle_sema/src/error/diag.rs` (`def_error!`), `.claude/docs/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
+**Size**: S
+**Source**: `.claude/audit/diagnostics/AXLE_DIAGNOSTICS_QUALITY_ERRORCODE_COVERAGE_2026-06-19.md`, section 1.
+
+### §910 — `--emit=ownership` flow view and the `strict-ownership` lint (move and tier visibility) 🟡
+
+REPRO: a class moved into an `own` parameter or a field (`h.w = mine;`) gives `mine`'s buffer away silently; the move is reported only at the next use as E0501, on the later line. No emit kind shows the transfer lines or the tier of each allocation: `grep 'emit=ownership'` finds nothing in `crates/` and `.claude/roadmap/`; the `--emit` kinds are the ones of `CLAUDE.md` §4 (`ast, hir, llvm, …`). The lint `strict-ownership` (per-file, `axle.toml`) does not exist (grep `strict-ownership` in `crates/`: empty).
+
+**Guard**: an `axle build --emit=ownership` golden on a two-line move sample (the output names both the move line and the use line), and an E0501 diagnostic that points at both lines; red before the emit kind is added.
+
+**Where**: `crates/6-tools/axle_cli/src/commands/` (emit kinds), `crates/2-sema/axle_sema` ownership flow (E0501 labels), `crates/6-tools/axle_cli` manifest for the lint.
+
+**Size**: M
+
+**Source**: `.claude/audit/decisions/2026-11-23-syntax-review-v0.23.md`, section 3.4 (fuites 2 and 3, remedies 2 and 3). The `--emit=ownership` view is cited by the review's section 0 row 5.
+
+### §945 — Two codegen watchdogs guard the single unwind chain and the single refcount release 🟢
+
+Nothing forces `return`, `throw` and loop exits to read the same cleanup chain, nor forces the last-drop diamond (`icmp eq …, 1` + `SHARED_FREE`) to be produced by `alloc/refcount/dec.rs::emit_refcount_dec_with_drop` alone. The plan proposes `check_single_unwind_chain.sh` and `check_refcount_release_single.sh`, each with a reject and an accept fixture under `tools/watchdogs/fixtures/<gate>/`, wired into `test_watchdogs.sh`.
+
+Repro: a second copy of the diamond written in `alloc/array_free.rs` would pass every test today.
+
+**Guard**: the two gates themselves, each proven red on its reject fixture before being trusted.
+
+**Where**: `tools/watchdogs/check_single_unwind_chain.sh` and `tools/watchdogs/check_refcount_release_single.sh` (new); `tools/watchdogs/lib/test_boundary.sh`; `tools/watchdogs/test_watchdogs.sh`.
+
+**Size**: S
+
+**Source**: `.claude/audit/proposals/codegen/codegen-unwind-consolidation.md` (new watchdogs).
+
+### §961 — The MCP envelope publishes no deterministic fingerprint, so the anti-loop guard and the content-addressed cache cannot exist 🟡
+
+The envelope carries `verdict`, `summary` and `truncated` but no fingerprint of `(normalised input + compiler version)`. Three things depend on it: `flow.guard` (detecting an agent that re-emits the same call), a content-addressed cache whose invalidation is `compiler_version = hash(binary + stdlib metadata)`, and the conditional write `expect_fingerprint` on mutating tools. The building block already exists: the stdlib content stamp `STDLIB_SOURCE_FINGERPRINT`, checked at CLI startup and used by the build cache (`crates/6-tools/axle_cli/src/build_cache.rs`); it is not wired into the MCP envelope.
+
+Repro: two identical `axle_check` calls in one session return two envelopes with no common key, so no guard can say they are the same call.
+
+**Guard**: a test that the same input gives the same fingerprint across two runs and changes when the compiler version changes; a test that `expect_fingerprint` refuses a stale write.
+
+**Where**: `crates/7-dev/axle_mcp/src/` (the envelope and the tools that mutate); `crates/6-tools/axle_cli/src/build_cache.rs` (the stamp to reuse).
+
+**Size**: M
+
+**Source**: `.claude/audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md` (§1).
+
+### §962 — The MCP read parameters `format`, `select`, `cursor`, `depth` are not implemented 🟢
+
+Only `budget` exists on some tools. Without `select` an introspection tool returns either too much or too little, and without `format` the verdict cannot be asked alone (axiom A1: verdict first, data on demand).
+
+Repro: `axle_hir` returns the whole dump of a function; there is no argument to project a field or to paginate it.
+
+**Guard**: a test per parameter on one introspection tool, asserting that the default answer is the verdict only and that `select` returns exactly the requested fields.
+
+**Where**: `crates/7-dev/axle_mcp/src/tools/` and the argument types of the handlers.
+
+**Size**: M
+
+**Source**: `.claude/audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md` (§2).
+
+### §963 — `axle check` has no `--format json`; only `axle bench` does 🟢
+
+The spec asked for `axle --format=json` (diagnostics and `--emit` in JSON) as the reliability condition of the tooling. The CLI does not have it: `axle check` takes only `input`, `--target`, `--features`. The MCP server does not need it (it links the compiler in-process), so the beneficiary is scripting, editor and CI integration.
+
+Repro: `axle check file.axle --format json` is refused by the argument parser.
+
+**Guard**: a CLI integration test that `axle check --format json` prints one JSON diagnostic per error and nothing else on stdout.
+
+**Where**: `crates/6-tools/axle_cli/src/cli_args.rs`; the command `crates/6-tools/axle_cli/src/commands/`.
+
+**Size**: S
+
+**Source**: `.claude/audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md` (§4).
+
+### §965 — The three `fuzz_runtime_*` targets are not wired into a CI job 🟢
+
+`fuzz_runtime_arena`, `fuzz_runtime_refcount` and `fuzz_runtime_exception` build
+and run locally, but `.gitlab/ci/fuzz.yml` defines jobs only for the front-end
+targets (`fuzz:lexer`, `fuzz:parse`, `fuzz:sema`, `fuzz:codegen`,
+`fuzz:hir_meta_roundtrip`). The missing fact is a job per runtime target, gated
+like the others (`$CI_PIPELINE_SOURCE == "schedule"` or `$RUN_FUZZ == "true"`),
+so an arena or refcount regression is seen by the scheduled run.
+
+**Guard**: a scheduled `fuzz:runtime_*` job that goes red on an injected arena or refcount fault.
+**Where**: `.gitlab/ci/fuzz.yml`.
+**Size**: S.
+**Source**: `crates/axle_fuzz/README.md:L100-L104` ("The three `fuzz_runtime_*` targets are buildable locally but not wired into a CI job yet").
+
+### §974 — The agent-tooling programme is unbuilt: doc generation, scaffolding, the project graph and the Architecture Guard exist only in draft specs 🟡
+
+`axle doc-gen` (six subcommands) and `axle scaffold` (five subcommands, plus `status`) are not built: there is no `UnimplementedError`, no `SCAFFOLD` marker and no `doc-gen` string in `crates/`, `docs/` or `.claude/docs/`. Their design lives only in `AXLE_LLM_TOOLING_SPEC.md` §6 and §7. The subcommand-family question is ledger §234 (its arbitration), not this entry.
+
+- **Repro (absent)**: `axle doc-gen plan src/` and `axle scaffold --from x.scaffold.tree` are unknown subcommands (the binary exposes `new`, `build`, `run`, `check`, `ports`, `fmt`, `bench`, `profile`).
+- **Guardrails to keep (the design, in order)**: `--dry-run` by default, `--write` explicit; an `anchor_hash` check between `pack` and `apply`, mismatch skips with `!`; re-parse of the file in memory before writing, a failing patch is rejected; per-file atomicity; a backup under a timestamped folder with `rollback`; refusal on files not under version control (`--force` overrides); a size limit on an inserted doc (default 30 lines); idempotence of a second `apply`.
+- **Scaffold grammar to keep**: the kinds `fn`, `field`, `const`, `let`, `class`, `struct`, `enum`, `trait`, `exception`, `import`, `constructor` (mandatory, not inferred); inheritance inline on the class line; enum variants inline when they fit in 80 columns, a tree otherwise; `*.scaffold.tree` file conventions; stubs `throw UnimplementedError(...)` so that `axle build` succeeds at once; the `// SCAFFOLD: implement this` marker read by `axle status`.
+- **Open decisions of the draft (not settled)**: D4 file order in a scaffold (declared order or alphabetical); D6 where a serialised HIR per commit is stored (`.axle/cache/hir/<sha>.bin`) and how it is evicted; D7 whether `project_style` comes from `.axle/docstyle.toml`, statistics, or both.
+- **Project-intelligence items, not started (`AXLE_PROJECT_INTELLIGENCE_SPEC.md`)**: a compiler export of facts with a schema version and provenance (§5.2); an Architecture Guard reading a declared `[architecture.layers]` table with `may_depend_on` rules and `ARCH-*` diagnostics (§4.1, §4.2) — the internal `tools/watchdogs/check_layers.sh` checks the compiler's own crates, not a user project; a relational graph store with edges carrying provenance and resolution status (§3, §6.4); snapshots and symbol identity across renamings (§11, §18.1); `what-if`, semantic diff and hotzones over HIR snapshots (§7.4, §14).
+- **Repro (absent)**: `graph_query`, `analyze_architecture` and `project_overview` are not MCP tools; the MCP registry (`crates/7-dev/axle_mcp/src/tools/mod.rs`) holds `health`, `sandbox`, `compile`, `ir`, `axle_facts`, `axle_verify`, `axle_matrix`.
+- **Guard**: a test that `axle scaffold --dry-run` on the example tree lists the 8 files and 23 entities; a test that `apply` refuses on an `anchor_hash` mismatch; for the Architecture Guard, a fixture where a layer-0 module imports a layer-3 symbol must produce one `ARCH-*` diagnostic and a fixture that respects the layers must produce none.
+- **Where**: `crates/6-tools/axle_cli/src/cli_args.rs`, `crates/6-tools/axle_cli/src/commands/` (no file yet); manifest reading in `crates/6-tools/axle_project/src/manifest.rs`.
+- **Size**: L.
+- **Source**: `.claude/audit/proposals/agent-tooling/AXLE_LLM_TOOLING_SPEC.md` §6.6, §7.2, §7.3, §9.3 (D4, D6, D7); `.claude/audit/proposals/agent-tooling/AXLE_PROJECT_INTELLIGENCE_SPEC.md` §3 to §7, §11, §14, §18.
+
+### §977 — Codegen is split per unit, not per function, and `mcg.functions` is keyed by index 🟡
+
+Missing fact: the bitcode of one function cannot be cached, because `emit_body` writes into the module of its unit, and `ModuleCg::functions` is indexed by `FunctionId.0`. The unit split (`axle_codegen/src/units.rs`, `compiler/parallel.rs`, `--codegen-units`) already gives one LLVM context per unit; it is not the per-function granularity the cache needs.
+Static reading (not run): `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/module_cg.rs` (private `functions: Vec<Function<'ctx>>`, written only by `declare_function`, frozen after pass 2); `hir_codegen/functions/emit_body.rs`.
+Minimal repro to write: a build with `--codegen-units 2` whose unit boundary moves when one body grows; the object of the other unit must be byte-identical (to check).
+
+**Guard**: the byte-identity test `crates/6-tools/axle_cli/tests/integration/codegen_unit_equivalence.rs` stays green; a new test checks that a per-function bitcode is identical across two builds of an untouched function (to write).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/{module_cg,program_codegen}.rs`, `hir_codegen/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen/src/units.rs`.
+**Size**: L (the most invasive of the blockers; depends on §975 for stable keys).
+**Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-05, B-09; see also `.claude/roadmap/tooling.md` §15.2.
+
+### §988 — `AXLE_SAMPLE_FILTER` filters nothing in the integration suite 🟡
+
+`AXLE_SAMPLE_FILTER=globals cargo test -p axle_cli --test integration` ran 544 tests: no filter applied. The non-vacuity guard described in the session memory did not show.
+
+MINIMAL REPRO: the command above, counting the tests run.
+
+**Guard**: the integration harness asserts that a non-empty filter selects at least one sample and fewer than all.
+**Where**: `crates/6-tools/axle_cli/tests/integration/` (the sample filter).
+**Size**: S
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§6, §7 item 7)
+
+### §989 — Six `control_flow/` samples have no `EXPECTED_EXIT`, so their exit code is not held 🟡
+
+`defer_println`, `defer_with_throw`, `synchronized_body`, `synchronized_early_return`, `try_catch_basic` and `try_catch_polymorphic_runtime` run without a declared exit code.
+
+**Guard**: the watchdog (or the harness) rejects a sample that carries no `EXPECTED_EXIT`, with a fixture it must reject.
+**Where**: `tests/samples/control_flow/`, `tools/watchdogs/` (fixtures).
+**Size**: S
+**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§6, §7 item 7)
