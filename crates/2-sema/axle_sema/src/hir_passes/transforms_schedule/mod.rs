@@ -37,6 +37,7 @@ use super::{
     param_passing, peephole, ptr_offset, result_alias, retention, safe_field_narrow,
     self_tail_call, slot_class, strength_reduce, unzeroed_alloc,
 };
+use crate::hir_analyses::div_guard;
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
 use crate::pass::watch;
@@ -374,6 +375,7 @@ mod tests {
                 "const_fold_cleanup",
                 "peephole_cleanup",
                 "safe_field_narrow",
+                "div_guard",
                 "licm",
                 "cse",
                 "dce",

@@ -133,14 +133,15 @@ pattern for a saved instruction. Associativity is never normalised, for any type
 `hir_passes/transforms_schedule/post_check.rs`), `PassTier::Optimise`:
 
 ```text
-  … peephole_cleanup ──► licm ──► cse ──► dce ──► … auto_vectorize
-                                                        │
-                                                        ▼
-                                     gather_prefetch, strength_reduce
+  … peephole_cleanup ──► div_guard ──► licm ──► cse ──► dce ──► … auto_vectorize
+                                                                       │
+                                                                       ▼
+                                                    gather_prefetch, strength_reduce
 ```
 
 | Neighbour | Relation |
 |---|---|
+| `div_guard` | `cse` `requires` it: the stamp is what `division_cannot_trap` reads, so a division by a literal or by a bounded slot whose window floor is `>= 1` is keyed and shared like any other arithmetic. A divisor proved only by `range` is stamped after `cse` and is not shared here |
 | `licm` | `cse` `requires` it: a licm-hoisted invariant is itself a candidate |
 | `dce` | `requires` `cse`: the single-use temporary `cse` may leave is cleaned up there |
 | `strength_reduce` | runs later, after `auto_vectorize`, so it canonicalises the shapes `cse` leaves, and not the reverse |

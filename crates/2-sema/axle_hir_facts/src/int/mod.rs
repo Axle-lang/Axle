@@ -17,6 +17,9 @@
 //!   it: a wrapped product has a value, and the interval that bounds it is ⊤.
 //!   The two answer different questions, which is why both exist.
 //!
+//! - [`bounded_slots`] — the declared windows of the slots a body never writes:
+//!   the one kind of integer fact that is true wherever a read is moved to.
+//!
 //! # Which way it errs
 //!
 //! Widening a proven interval only declines an elision. **Narrowing** one past
@@ -33,6 +36,7 @@
 //! transfers' refusal to wrap would report "no number" for an expression that
 //! has one, which is the same disagreement at the other end.
 
+pub mod bounded_slots;
 pub mod const_eval;
 pub mod transfers;
 pub mod ty_range;

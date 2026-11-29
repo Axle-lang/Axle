@@ -37,8 +37,7 @@ use axle_sema_kernel::relational::{Dbc, SENTINEL_KEY};
 pub(crate) const SRC_RANGE: SourceTag = SourceTag(1);
 
 /// The deposit tag of [`crate::hir_analyses::index_signedness`] — a literal-`>= 0` seed that
-/// no write in the function disturbs, or the window a bounded slot declares when no
-/// write touches the slot either.
+/// no write in the function disturbs.
 pub(crate) const SRC_INDEX_SIGNEDNESS: SourceTag = SourceTag(2);
 
 /// The deposit tag of a syntactic integer literal — the narrowest source there
@@ -48,6 +47,11 @@ pub(crate) const SRC_LITERAL: SourceTag = SourceTag(3);
 /// The deposit tag of [`crate::hir_analyses::relational::dataflow::nonneg`] — an interval computed from
 /// the shared operator table over the locals a least fixpoint already proved.
 pub(crate) const SRC_RELATIONAL: SourceTag = SourceTag(4);
+
+/// The deposit tag of the window a bounded slot declares when nothing in the
+/// function writes the slot or takes its address — the premise of
+/// `axle_hir_facts::int::bounded_slots::BoundedSlots`, true at every position.
+pub(crate) const SRC_DECLARED_WINDOW: SourceTag = SourceTag(5);
 
 /// The reader's transitive-composition budget.
 ///

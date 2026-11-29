@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// The divisor's window `0..9` contains `0`, and the loop runs `n` times with
+// `n == 0`, so the division never executes. Lifting `let q = x / d` into the
+// loop's preheader would execute it once anyway, and divide by zero: a division
+// that can trap must stay where the loop's own test guards it.
+//
+// A divisor whose window floor is `1` is the other case and may be lifted, since
+// it cannot trap anywhere.
+fn guarded(x : i32, d : i32<0..9>, n : i32) : i32 {
+    var acc : i32 = 0;
+    for (i of 0..n) {
+        let q : i32 = x / d;
+        acc = acc + q + i;
+    }
+    return acc;
+}
+
+fn lifted(x : i32, d : i32<1..9>, n : i32) : i32 {
+    var acc : i32 = 0;
+    for (i of 0..n) {
+        let q : i32 = x / d;
+        acc = acc + q + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let xs : i32[] = [0, 100];
+    let z : i32 = xs[0];
+    if (z < 0 || z >= 9) { return 5; }
+    let d : i32<0..9> = z;
+    if (guarded(xs[1], d, xs[0]) != 0) { return 1; }
+    // The same shape with a window that cannot hold zero still sums correctly:
+    // 33 + 34 + 35 (each `q` is 33, `i` is 0, 1, 2).
+    if (lifted(100, 3, 3) != 102) { return 2; }
+    // And never running it is still a sum of nothing.
+    if (lifted(100, 3, xs[0]) != 0) { return 3; }
+    return 0;
+}

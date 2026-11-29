@@ -127,8 +127,6 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // Signedness of every scalar op. Mandatory: the `Signed` default is the
         // wrong instruction for an unsigned operand, in well-formed IR.
         analysis!("scalar_signedness", scalar_signedness::run),
-        // Div/mod guard elision on a divisor proven `>= 1`; unstamped keeps it.
-        optional(analysis!("div_guard", div_guard::compute)),
     ];
     rows.extend(bounds_rows());
     rows.extend(vec![
@@ -148,11 +146,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
     ]);
     rows.extend(fault_rows());
     rows.extend(vec![
-        // Div guard elision for a variable divisor `range` proved `>= 1`.
+        // Div guard elision for a variable divisor `range` proved `>= 1`. Folds into
+        // the plan the `div_guard` transform row wrote, which ran in an earlier
+        // phase and so cannot be named in a `requires`; the whole-pipeline order
+        // test pins that position.
         optional(analysis!(
             "positive_range",
             positive_range::run,
-            requires = &["div_guard", "range"]
+            requires = &["range"]
         )),
         // Magic-multiply for a loop-invariant divisor; a profitability gate only.
         optional(analysis!(
@@ -469,7 +470,6 @@ mod tests {
         "field_len",
         "index_signedness",
         "scalar_signedness",
-        "div_guard",
         "range",
         "bounds_dom",
         "bounds_redundancy",

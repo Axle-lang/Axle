@@ -172,10 +172,11 @@ impl Vectorizer<'_> {
         if elem.is_float() && self.fp_mode != FpMode::Fast {
             return Err(shape_refusal(FLOAT_SUM_REASSOCIATES_WITHOUT_FAST));
         }
-        let lanes = select_lanes(self.caps, elem, LaneSpan::of_range(range)).ok_or(Refusal {
-            blocker: Blocker::TripCountBelowVectorFloor,
-            detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
-        })?;
+        let lanes =
+            select_lanes(self.lane_target(), elem, LaneSpan::of_range(range)).ok_or(Refusal {
+                blocker: Blocker::TripCountBelowVectorFloor,
+                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+            })?;
         let shape = VectorShape::new(elem, lanes);
         // Verify the addend vectorises into `Vec<elem, lanes>`. `iv ==
         // induction` is a discardable placeholder — only the `Some`/`None`
@@ -445,6 +446,7 @@ mod tests {
         AccessBytes, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr,
         HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator, Stamped,
     };
+    use axle_hir_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
 
     use super::*;
@@ -472,6 +474,7 @@ mod tests {
             // Hand-built receivers with no `HirLocal` table behind them, so no
             // count is ever consulted.
             counts: HashMap::new(),
+            slots: BoundedSlots::default(),
             next_local: 100,
             caps: SimdCapabilities::baseline(),
             fp_mode,

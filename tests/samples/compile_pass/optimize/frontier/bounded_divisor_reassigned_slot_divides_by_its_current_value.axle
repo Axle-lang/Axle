@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A bounded slot the body writes is not a premise: its window still holds, but
+// the value it holds changes, and a pass that read the declared window as the
+// value, or fused a division across the store, would divide by the old one.
+// Turn 0 divides by 5, turns 1 and 2 by the stored 4.
+fn reassigned(x : i32, k : i32) : i32 {
+    if (k < 1 || k >= 9) { return -1; }
+    var d : i32<1..9> = 5;
+    var acc : i32 = 0;
+    for (i of 0..3) {
+        acc = acc + x / d + x / d;
+        d = k;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // (20 + 20) + (25 + 25) + (25 + 25)
+    if (reassigned(100, 4) != 140) { return 1; }
+    return 0;
+}

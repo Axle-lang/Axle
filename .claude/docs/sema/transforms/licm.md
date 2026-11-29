@@ -175,7 +175,12 @@ at the end of this page.
 ## Pipeline placement
 
 The row runs in `run_post_check` **after `peephole_cleanup`**, so it hoists the
-canonicalised shape. It runs **before `cse` and `dce`**: a hoisted invariant is
+canonicalised shape, and **after `div_guard`**, which it `requires`: a division is
+liftable ahead of a loop that may run zero times only when
+`HirArithBinary::division_cannot_trap` holds, and that reads the stamp. The stamp
+is a literal divisor or a bounded slot with a window floor `>= 1`; a divisor that is
+`>= 1` only under the loop's own test is a flow fact, stamped later, and stays put.
+It runs **before `cse` and `dce`**: a hoisted invariant is
 itself a `cse` candidate, and a hoisted value that ends up dead is removed by
 `dce`. `strength_reduce` runs later still, after `auto_vectorize`.
 

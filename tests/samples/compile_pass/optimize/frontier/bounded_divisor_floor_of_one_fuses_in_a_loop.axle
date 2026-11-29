@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A parameter typed `i32<1..9>` holds `1` through `8` at every read, so a division
+// by it can neither divide by zero nor overflow. That is stated in the program
+// and holds wherever a later rewrite moves the division, so the two `x / d` of
+// the loop body are one value and the guard on them is dead.
+//
+// What this pins is the value: the fused division must still compute what the
+// two separate ones did, for a positive dividend, a negative one (truncating
+// toward zero) and one smaller than the divisor.
+fn repeated(x : i32, d : i32<1..9>) : i32 {
+    var acc : i32 = 0;
+    for (i of 0..4) {
+        acc = acc + x / d + x / d + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // 33 + 33 per turn over four turns, plus 0 + 1 + 2 + 3.
+    if (repeated(100, 3) != 270) { return 1; }
+    // -33 + -33 per turn: the quotient truncates toward zero.
+    if (repeated(-100, 3) != -258) { return 2; }
+    // 7 / 8 is zero, so only the induction sum is left.
+    if (repeated(7, 8) != 6) { return 3; }
+    return 0;
+}

@@ -9,11 +9,16 @@
 //!
 //! # What is proven, and what is not
 //!
-//! Two shapes are proven, one per kind of induction:
+//! Three shapes are proven, one per kind of induction:
 //!
 //! - **Additive** — `for x of lo..hi` with two integer-literal bounds,
 //!   whose iteration count is the span itself. That count is exact, so the
 //!   weight derived from it is exact too.
+//! - **Bounded** — the same range where a bound is a read of a bounded slot
+//!   ([`BoundedSlots`]): `for x of 0..d` with `d : i32<0..9>`. The slot's declared
+//!   window gives a ceiling, never a count — the stamp is an upper bound and an
+//!   empty range clamps to one header visit. Only a window is read, never a flow
+//!   fact, so the answer holds wherever a transform moves the loop.
 //! - **Multiplicative** — `while (cap < need) { cap = cap * 2 }`, bounded
 //!   by how many times the entry value can be doubled inside its own
 //!   integer type. That bound is loose, not exact, and
@@ -41,6 +46,9 @@ use axle_hir::{
     HirType, InclusiveStep, LocalId, Reason,
 };
 
+use axle_hir_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_kernel::interval::{trip_ceiling, RangeInclusion};
+
 use crate::hir_analyses::mul_induction;
 
 /// Walk every function body and stamp `meta.trip_count` on each loop
@@ -52,13 +60,15 @@ pub(crate) fn run(program: &mut HirProgram) {
         // place that carries it.
         let local_tys: HashMap<LocalId, HirType> =
             f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
-        let mut annotator = TripCountAnnotator { local_tys };
+        let slots = BoundedSlots::of(f);
+        let mut annotator = TripCountAnnotator { local_tys, slots };
         annotator.visit_block(&mut f.body);
     }
 }
 
 struct TripCountAnnotator {
     local_tys: HashMap<LocalId, HirType>,
+    slots: BoundedSlots,
 }
 
 impl HirVisitMut for TripCountAnnotator {
@@ -98,8 +108,8 @@ impl HirVisitMut for TripCountAnnotator {
         // Writing the default back would obscure that they are unclassified.
         if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
             fo.meta
-                .set_trip_count(literal_range_trip_count(&fo.iterable));
-            record_trip(fo.iterable.id, fo.meta.trip_count, "literal range");
+                .set_trip_count(range_trip_count(&fo.iterable, &self.slots));
+            record_trip(fo.iterable.id, fo.meta.trip_count, "range");
             fo.meta.set_inclusive_step(inclusive_step_of(&fo.iterable));
         }
     }
@@ -134,6 +144,43 @@ fn record_trip(node: HirNodeId, count: HirTripCount, shape: &'static str) {
     });
 }
 
+/// The bound on `for x of lo..hi`: the exact span for two literal bounds, else
+/// the ceiling a bounded slot's window gives, else nothing.
+fn range_trip_count(iterable: &HirExpr, slots: &BoundedSlots) -> HirTripCount {
+    match literal_range_trip_count(iterable) {
+        HirTripCount::Unknown => bounded_range_trip_count(iterable, slots),
+        known @ HirTripCount::AtMost(_) => known,
+    }
+}
+
+/// The most iterations `for x of lo..hi` / `lo..=hi` can run when each bound is a
+/// literal or a read of a bounded slot.
+///
+/// The ceiling is the highest `hi` the window allows minus the lowest `lo`, so it
+/// holds for every value the slots take; it is stated as [`HirTripCount::AtMost`]
+/// and never as a count, and an unreachable or reversed range clamps to the one
+/// header visit the literal path also gives it. A bound with no window, or a
+/// ceiling past `u32`, leaves the loop unclassified.
+fn bounded_range_trip_count(iterable: &HirExpr, slots: &BoundedSlots) -> HirTripCount {
+    let HirExprKind::RangeBinary(range) = &iterable.kind else {
+        return HirTripCount::Unknown;
+    };
+    let (Some(lo), Some(hi)) = (slots.value_of(&range.lo), slots.value_of(&range.hi)) else {
+        return HirTripCount::Unknown;
+    };
+    let inclusion = match range.inclusive {
+        true => RangeInclusion::Inclusive,
+        false => RangeInclusion::Exclusive,
+    };
+    let Some(ceiling) = trip_ceiling(lo, hi, inclusion) else {
+        return HirTripCount::Unknown;
+    };
+    let Ok(ceiling) = u32::try_from(ceiling) else {
+        return HirTripCount::Unknown;
+    };
+    HirTripCount::AtMost(NonZeroU32::new(ceiling).unwrap_or(NonZeroU32::MIN))
+}
+
 /// The iteration count of `for x of lo..hi` / `lo..=hi` when both bounds
 /// are integer literals. Anything else — a runtime bound, a non-range
 /// iterable — is [`HirTripCount::Unknown`].
@@ -159,8 +206,8 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirForOfStmt, HirForPattern, HirNodeId, HirRangeBinary, HirType, HirWhileStmt,
-        LocalId,
+        BoundedWindow, HirAssignExpr, HirBlock, HirForOfStmt, HirForPattern, HirFunction,
+        HirLValue, HirLocal, HirNodeId, HirRangeBinary, HirType, HirWhileStmt, LocalId,
     };
 
     use super::*;
@@ -208,12 +255,20 @@ mod tests {
         )
     }
 
-    /// Run the annotator over one statement and read the stamp back.
-    fn stamped(mut stmt: HirStmt) -> HirTripCount {
-        let mut annotator = TripCountAnnotator {
+    fn annotator(slots: BoundedSlots) -> TripCountAnnotator {
+        TripCountAnnotator {
             local_tys: HashMap::new(),
-        };
-        annotator.visit_stmt(&mut stmt);
+            slots,
+        }
+    }
+
+    /// Run the annotator over one statement and read the stamp back.
+    fn stamped(stmt: HirStmt) -> HirTripCount {
+        stamped_with(stmt, BoundedSlots::default())
+    }
+
+    fn stamped_with(mut stmt: HirStmt, slots: BoundedSlots) -> HirTripCount {
+        annotator(slots).visit_stmt(&mut stmt);
         match &stmt.kind {
             HirStmtKind::ForOf(fo) => fo.meta.trip_count,
             HirStmtKind::While(w) => w.meta.trip_count,
@@ -263,10 +318,7 @@ mod tests {
 
     /// Run the annotator over one statement and read the inclusive-step stamp.
     fn stamped_step(mut stmt: HirStmt) -> InclusiveStep {
-        let mut annotator = TripCountAnnotator {
-            local_tys: HashMap::new(),
-        };
-        annotator.visit_stmt(&mut stmt);
+        annotator(BoundedSlots::default()).visit_stmt(&mut stmt);
         match &stmt.kind {
             HirStmtKind::ForOf(fo) => fo.meta.inclusive_step,
             _ => panic!("the test helper is only handed a ForOf"),
@@ -331,10 +383,7 @@ mod tests {
         if let HirStmtKind::ForOf(fo) = &mut outer.kind {
             fo.body = block(vec![inner]);
         }
-        let mut annotator = TripCountAnnotator {
-            local_tys: HashMap::new(),
-        };
-        annotator.visit_stmt(&mut outer);
+        annotator(BoundedSlots::default()).visit_stmt(&mut outer);
         let HirStmtKind::ForOf(outer_fo) = &outer.kind else {
             panic!("expected outer ForOf");
         };
@@ -382,6 +431,130 @@ mod tests {
         assert_eq!(
             stamped(for_of(range(lit(5), lit(3), true))),
             HirTripCount::AtMost(NonZeroU32::MIN)
+        );
+    }
+
+    /// The id of the slot [`runtime_bound`] reads.
+    const BOUND_SLOT: u32 = 9;
+
+    /// The premises of a function whose slot [`BOUND_SLOT`] is a local typed
+    /// `i64<lo..=hi>` and whose body runs `stmts`.
+    fn slots_with_window(lo: i128, hi: i128, stmts: Vec<HirStmt>) -> BoundedSlots {
+        BoundedSlots::of(&HirFunction {
+            locals: vec![HirLocal {
+                id: LocalId::new(BOUND_SLOT),
+                name: "n".into(),
+                ty: HirType::bounded(HirType::I64, BoundedWindow { lo, hi }),
+                ..Default::default()
+            }],
+            body: block(stmts),
+            ..Default::default()
+        })
+    }
+
+    fn at_most(n: u32) -> HirTripCount {
+        HirTripCount::AtMost(NonZeroU32::new(n).expect("the fixture count is non-zero"))
+    }
+
+    #[test]
+    fn test_trip_count_bounded_upper_bound_gives_its_ceiling() {
+        // `for i of 0..n` with `n` in `0..=8` runs at most 8 times.
+        let slots = slots_with_window(0, 8, Vec::new());
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), runtime_bound(), false)), slots),
+            at_most(8)
+        );
+    }
+
+    #[test]
+    fn test_trip_count_bounded_inclusive_range_counts_the_endpoint() {
+        let slots = slots_with_window(0, 8, Vec::new());
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), runtime_bound(), true)), slots),
+            at_most(9)
+        );
+    }
+
+    #[test]
+    fn test_trip_count_bounded_lower_bound_uses_the_window_floor() {
+        // `n..10` runs most when `n` is lowest.
+        let slots = slots_with_window(2, 4, Vec::new());
+        assert_eq!(
+            stamped_with(for_of(range(runtime_bound(), lit(10), false)), slots),
+            at_most(8)
+        );
+    }
+
+    /// A ceiling is never an exact count: a window containing zero admits the
+    /// empty range, and the stamp still says `AtMost`, not the span.
+    #[test]
+    fn test_trip_count_bounded_window_containing_zero_stays_an_upper_bound() {
+        let slots = slots_with_window(0, 0, Vec::new());
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), runtime_bound(), false)), slots),
+            HirTripCount::AtMost(NonZeroU32::MIN)
+        );
+    }
+
+    #[test]
+    fn test_trip_count_bounded_reversed_window_clamps_to_one() {
+        let slots = slots_with_window(-5, -1, Vec::new());
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), runtime_bound(), false)), slots),
+            HirTripCount::AtMost(NonZeroU32::MIN)
+        );
+    }
+
+    /// A slot the body writes is not a premise, so its window states nothing
+    /// about the value the loop reads.
+    #[test]
+    fn test_trip_count_bounded_slot_the_body_writes_stays_unknown() {
+        let write = HirStmt::new(
+            HirStmtKind::Expression(expr(
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(BOUND_SLOT)),
+                    value: Box::new(lit(3)),
+                }),
+            )),
+            Span::dummy(),
+        );
+        let slots = slots_with_window(0, 8, vec![write]);
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), runtime_bound(), false)), slots),
+            HirTripCount::Unknown
+        );
+    }
+
+    #[test]
+    fn test_trip_count_bound_without_a_window_stays_unknown() {
+        let slots = slots_with_window(0, 8, Vec::new());
+        let other = expr(
+            HirType::I64,
+            HirExprKind::Local(LocalId::new(BOUND_SLOT + 1)),
+        );
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), other, false)), slots),
+            HirTripCount::Unknown
+        );
+    }
+
+    #[test]
+    fn test_trip_count_bounded_ceiling_past_u32_stays_unknown() {
+        let slots = slots_with_window(0, i128::from(u32::MAX) + 1, Vec::new());
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), runtime_bound(), false)), slots),
+            HirTripCount::Unknown
+        );
+    }
+
+    /// Two literals keep their exact count whatever premises the function has.
+    #[test]
+    fn test_trip_count_literal_range_is_unchanged_by_the_premises() {
+        let slots = slots_with_window(0, 8, Vec::new());
+        assert_eq!(
+            stamped_with(for_of(range(lit(0), lit(4), false)), slots),
+            at_most(4)
         );
     }
 

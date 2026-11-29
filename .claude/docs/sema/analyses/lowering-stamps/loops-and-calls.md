@@ -86,8 +86,9 @@ A plain store target (`a[v] = x`) does not count, because nothing is loaded thro
 
 ### Short loops bounded by an interval: `short_trip`
 
-`trip_count` proves a bound for a literal range and for a doubling `while`, and runs
-before the interval analyses exist. A loop such as
+`trip_count` proves a bound for a literal range, for a `for` range whose bound is a
+read of a bounded slot the function never writes (`AtMost` the window's ceiling, through
+`BoundedSlots`) and for a doubling `while`, and runs before the interval analyses exist. A loop such as
 `while (i <= n) { …; i = i + 1 }` whose `n` is a parameter every call site keeps in
 `[0, 9]` stays `Unknown` there, and LLVM wraps its handful of iterations in a minimum
 trip-count check, a vector body, a reduction and a scalar epilogue.

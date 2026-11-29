@@ -11,32 +11,42 @@
 //!
 //! # Proof rule (sound, intentionally narrow)
 //!
-//! The divisor of a signed `Div` / `Mod` is accepted as `>= 1` only when
-//! it is a **positive integer literal** (`>= 1`). That is the sole shape
-//! whose value is fixed at compile time and cannot wrap.
+//! The divisor of a signed `Div` / `Mod` is accepted as `>= 1` in two shapes,
+//! both of which state their value in the program and so hold wherever a
+//! later transform moves the division:
+//!
+//! - a **positive integer literal**;
+//! - a read of a **bounded slot** whose declared window has a floor of `>= 1`
+//!   ([`BoundedSlots`]), a local or parameter the body never writes and never
+//!   takes the address of.
 //!
 //! A *variable* divisor proven `>= 1` by arithmetic reasoning is NOT accepted
-//! **by this stamp**: it reads the literal shape alone. Axle integers wrap in
-//! two's complement, so a "monotone" local (`let d = 1; d += C`) can wrap past
-//! `INT_MAX` back to `0` / `-1`, at which point the elided guard would have
-//! been the only thing standing between the program and a `SIGFPE` / an
-//! `INT_MIN / -1` overflow.
+//! **by this stamp**. Axle integers wrap in two's complement, so a "monotone"
+//! local (`let d = 1; d += C`) can wrap past `INT_MAX` back to `0` / `-1`, at
+//! which point the elided guard would have been the only thing standing between
+//! the program and a `SIGFPE` / an `INT_MIN / -1` overflow. A flow fact is also
+//! true only at the position it was computed at, and `licm` moves a divisor's
+//! `let` into the preheader of a loop that may never run.
 //!
 //! That case is recovered soundly by [`super::positive_range`], which reads the
 //! divisor's two's-complement-aware interval out of `range`'s
-//! [`HirProgram::nonneg_values`] and raises the same `ProvenPositiveDivisor`
-//! half when the interval excludes both `0` and `-1`.
+//! [`HirProgram::nonneg_values`] after every motion has run, and raises the same
+//! `ProvenPositiveDivisor` half when the interval excludes both `0` and `-1`.
 //!
-//! [`super::positive_range`] runs **after** this stamp — the schedule's
-//! `requires` names `div_guard` first — and folds its verdict into what this
-//! stamp wrote rather than assigning over it, so the literal proof and the
-//! interval proof coexist on one node.
+//! # Ordering
+//!
+//! A transform row, directly before `licm`, which `requires` it along with `cse`
+//! and `auto_vectorize`: `HirArithBinary::division_cannot_trap` reads the stamp,
+//! and a division the stamp proves cannot trap is the one those rows may hoist,
+//! share or widen. [`super::positive_range`] runs in the analyses phase, after
+//! every transform, and folds its verdict into what this stamp wrote rather than
+//! assigning over it, so the two proofs coexist on one node.
 //!
 //! Absence of proof keeps the guard: an un-run pass leaves the set empty
 //! and every guard is emitted, which is correct (just unoptimised).
 //!
 //! Note a literal divisor is usually strength-reduced to a magic multiply by
-//! `codegen::ops::const_div` (no guard at all), so this stamp is the
+//! `codegen::ops::const_div` (no guard at all), so the literal half is the
 //! belt-and-braces path for the residual literal `idiv` sites.
 
 use std::collections::HashSet;
@@ -45,7 +55,11 @@ use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram, Reason};
 
+use axle_hir_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_kernel::interval::Interval;
+
 use crate::hir_analyses::div_facts;
+use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_DECLARED_WINDOW};
 
 /// Entry point — stamp each `Div` / `Mod` node's own `DivGuard`. Idempotent:
 /// the node's plan is rebuilt from scratch each run, which is why the write is
@@ -54,7 +68,11 @@ use crate::hir_analyses::div_facts;
 pub(crate) fn compute(program: &mut HirProgram) {
     let mut safe: HashSet<HirNodeId> = HashSet::new();
     for f in program.iter_user_functions() {
-        let mut stamper = DivGuardStamper { safe: &mut safe };
+        let slots = BoundedSlots::of(f);
+        let mut stamper = DivGuardStamper {
+            safe: &mut safe,
+            slots: &slots,
+        };
         stamper.visit_block(&f.body);
     }
     div_facts::stamp_proven_positive(program, &safe);
@@ -65,14 +83,26 @@ pub(crate) fn compute(program: &mut HirProgram) {
 enum Divisor {
     Positive(i128),
     NonPositive(i128),
+    /// A read of a bounded slot whose window has a floor of `>= 1`.
+    PositiveWindow(Interval),
+    /// A read of a bounded slot whose window admits `0` or a negative value.
+    UnprovenWindow(Interval),
     Computed,
 }
 
 impl Divisor {
-    fn of(rhs: &HirExpr) -> Self {
-        match rhs.as_int_literal() {
-            Some(n) if n >= 1 => Self::Positive(n),
-            Some(n) => Self::NonPositive(n),
+    fn of(rhs: &HirExpr, slots: &BoundedSlots) -> Self {
+        if let Some(n) = rhs.as_int_literal() {
+            return match n >= 1 {
+                true => Self::Positive(n),
+                false => Self::NonPositive(n),
+            };
+        }
+        match slots.read(rhs) {
+            Some(window) if interval_proves_positive(window, SRC_DECLARED_WINDOW) => {
+                Self::PositiveWindow(window)
+            }
+            Some(window) => Self::UnprovenWindow(window),
             None => Self::Computed,
         }
     }
@@ -90,9 +120,17 @@ impl Divisor {
                 Outcome::Declined(Blocker::DivisorNotProvenPositive),
                 format!("divisor literal {n}"),
             ),
+            Self::PositiveWindow(window) => (
+                Outcome::Applied(Reason::ProvenPositiveDivisorRange),
+                format!("divisor window {window:?}"),
+            ),
+            Self::UnprovenWindow(window) => (
+                Outcome::Declined(Blocker::DivisorNotProvenPositive),
+                format!("divisor window {window:?}"),
+            ),
             Self::Computed => (
                 Outcome::Declined(Blocker::DivisorNotLiteral),
-                "divisor is not a literal".to_string(),
+                "divisor is neither a literal nor a bounded slot".to_string(),
             ),
         };
         record(move || Decision {
@@ -106,10 +144,11 @@ impl Divisor {
     }
 }
 
-/// Stamp every signed `Div` / `Mod` node whose divisor is a positive
-/// integer literal.
+/// Stamp every signed `Div` / `Mod` node whose divisor is a positive integer
+/// literal or a read of a bounded slot whose window floor is `>= 1`.
 struct DivGuardStamper<'a> {
     safe: &'a mut HashSet<HirNodeId>,
+    slots: &'a BoundedSlots,
 }
 
 impl HirVisit for DivGuardStamper<'_> {
@@ -118,8 +157,8 @@ impl HirVisit for DivGuardStamper<'_> {
             // The signed UB guard only fires on integer `Div` / `Mod`; `expr.ty`
             // is the result type.
             if matches!(a.op, ArithOp::Div | ArithOp::Mod) && expr.ty.is_integer() {
-                let divisor = Divisor::of(&a.rhs);
-                if matches!(divisor, Divisor::Positive(_)) {
+                let divisor = Divisor::of(&a.rhs, self.slots);
+                if matches!(divisor, Divisor::Positive(_) | Divisor::PositiveWindow(_)) {
                     self.safe.insert(expr.id);
                 }
                 divisor.record_for(expr.id);
@@ -134,9 +173,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CompoundOp, DivGuard, FunctionId, HirArithBinary, HirBlock, HirCallTarget, HirCompoundExpr,
-        HirExpr, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-        LocalId, ParamId, ScalarSignedness,
+        BoundedWindow, CompoundOp, DivGuard, FunctionId, HirArithBinary, HirAssignExpr, HirBlock,
+        HirCallTarget, HirCompoundExpr, HirExpr, HirFunction, HirLValue, HirLocal, HirNodeId,
+        HirParameter, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
+        ScalarSignedness,
     };
 
     use super::*;
@@ -620,6 +660,187 @@ mod tests {
         assert_eq!(decided.len(), 1, "one division, one verdict: {log:?}");
         assert_eq!(
             decided[0].outcome,
+            Outcome::Declined(Blocker::DivisorNotProvenPositive)
+        );
+    }
+
+    const SLOT: u32 = 0;
+    const DIVISION: u32 = 10;
+
+    fn window(lo: i128, hi: i128) -> HirType {
+        HirType::bounded(HirType::I64, BoundedWindow { lo, hi })
+    }
+
+    /// `100 / <slot read>` returned, in a function whose slot 0 is a local of
+    /// type `ty` and whose body also runs `extra` first.
+    fn divide_by_local(ty: HirType, extra: Vec<HirStmt>) -> HirFunction {
+        let div = div_mod(DIVISION, ArithOp::Div, int_lit(1, 100), local_i64(3, SLOT));
+        let mut stmts = extra;
+        stmts.push(ret(div));
+        HirFunction {
+            locals: vec![HirLocal {
+                id: LocalId::new(SLOT),
+                name: "d".into(),
+                ty,
+                ..Default::default()
+            }],
+            ..fn_with(stmts)
+        }
+    }
+
+    fn divide_by_param(ty: HirType) -> HirFunction {
+        let p = node(3, HirType::I64, HirExprKind::Param(ParamId::new(SLOT)));
+        let div = div_mod(DIVISION, ArithOp::Div, int_lit(1, 100), p);
+        HirFunction {
+            params: vec![HirParameter {
+                id: ParamId::new(SLOT),
+                name: "d".into(),
+                ty,
+                ..Default::default()
+            }],
+            ..fn_with(vec![ret(div)])
+        }
+    }
+
+    fn proven(f: HirFunction) -> bool {
+        run(f).contains(&HirNodeId::new(DIVISION))
+    }
+
+    fn reassign_local() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(node(
+                21,
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(SLOT)),
+                    value: Box::new(int_lit(22, 3)),
+                }),
+            )),
+            Span::dummy(),
+        )
+    }
+
+    fn take_address_of_local() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(node(
+                23,
+                HirType::I64,
+                HirExprKind::AddrOf(Box::new(local_i64(24, SLOT))),
+            )),
+            Span::dummy(),
+        )
+    }
+
+    #[test]
+    fn test_div_guard_bounded_local_with_a_floor_of_one_is_stamped() {
+        assert!(proven(divide_by_local(window(1, 8), Vec::new())));
+    }
+
+    #[test]
+    fn test_div_guard_bounded_param_with_a_floor_of_one_is_stamped() {
+        assert!(proven(divide_by_param(window(1, 8))));
+    }
+
+    #[test]
+    fn test_div_guard_bounded_local_mod_is_stamped_like_div() {
+        let m = div_mod(DIVISION, ArithOp::Mod, int_lit(1, 100), local_i64(3, SLOT));
+        let f = HirFunction {
+            locals: divide_by_local(window(1, 8), Vec::new()).locals,
+            ..fn_with(vec![ret(m)])
+        };
+        assert!(proven(f));
+    }
+
+    /// A window that contains `0` leaves the zero trap reachable.
+    #[test]
+    fn test_div_guard_window_containing_zero_is_not_stamped() {
+        assert!(!proven(divide_by_local(window(0, 8), Vec::new())));
+        assert!(!proven(divide_by_param(window(0, 8))));
+    }
+
+    /// A floor below zero admits `0` and `-1`: both trap inputs.
+    #[test]
+    fn test_div_guard_negative_window_is_not_stamped() {
+        assert!(!proven(divide_by_local(window(-3, 8), Vec::new())));
+    }
+
+    /// A window that is entirely negative excludes zero and still admits `-1`.
+    #[test]
+    fn test_div_guard_all_negative_window_is_not_stamped() {
+        assert!(!proven(divide_by_local(window(-8, -1), Vec::new())));
+    }
+
+    /// The tightest window the rule accepts and the widest it must not.
+    #[test]
+    fn test_div_guard_window_frontier_is_exactly_a_floor_of_one() {
+        assert!(proven(divide_by_local(window(1, 1), Vec::new())));
+        assert!(!proven(divide_by_local(window(0, 0), Vec::new())));
+    }
+
+    /// A reassigned slot is not a premise: the store check holds the window, but
+    /// the write set cannot tell a store from an address, so it refuses both.
+    #[test]
+    fn test_div_guard_reassigned_bounded_local_is_not_stamped() {
+        assert!(!proven(divide_by_local(
+            window(1, 8),
+            vec![reassign_local()]
+        )));
+    }
+
+    /// An address skips the store check, so the slot may hold any value.
+    #[test]
+    fn test_div_guard_address_taken_bounded_local_is_not_stamped() {
+        assert!(!proven(divide_by_local(
+            window(1, 8),
+            vec![take_address_of_local()]
+        )));
+    }
+
+    #[test]
+    fn test_div_guard_inverted_window_is_not_stamped() {
+        assert!(!proven(divide_by_local(window(8, 1), Vec::new())));
+    }
+
+    /// The control: an unbounded integer slot proves nothing, whatever it holds.
+    #[test]
+    fn test_div_guard_unbounded_local_is_not_stamped() {
+        assert!(!proven(divide_by_local(HirType::I64, Vec::new())));
+    }
+
+    /// A slot with no entry in the function's tables states no premise: the id
+    /// space has holes and a read of an unknown id must not borrow another's.
+    #[test]
+    fn test_div_guard_read_of_an_undeclared_slot_is_not_stamped() {
+        let div = div_mod(DIVISION, ArithOp::Div, int_lit(1, 100), local_i64(3, 7));
+        let f = HirFunction {
+            locals: divide_by_local(window(1, 8), Vec::new()).locals,
+            ..fn_with(vec![ret(div)])
+        };
+        assert!(!proven(f));
+    }
+
+    /// The window case is journalled on both paths, with the missing premise
+    /// named when it declines.
+    #[test]
+    fn test_run_records_a_window_divisor_on_both_paths() {
+        use axle_hir::decision::{recorder, Blocker, Decision, Outcome};
+
+        /// The verdicts one run files. The recorder is held for the run alone,
+        /// so a second call finds it free.
+        fn journal_of(f: HirFunction) -> Vec<Decision> {
+            let r = recorder().expect("nothing else is recording");
+            let _ = run(f);
+            r.take()
+        }
+
+        let applied = journal_of(divide_by_local(window(1, 8), Vec::new()));
+        assert_eq!(applied.len(), 1, "{applied:?}");
+        assert!(applied[0].outcome.applied());
+
+        let declined = journal_of(divide_by_local(window(0, 8), Vec::new()));
+        assert_eq!(declined.len(), 1, "{declined:?}");
+        assert_eq!(
+            declined[0].outcome,
             Outcome::Declined(Blocker::DivisorNotProvenPositive)
         );
     }

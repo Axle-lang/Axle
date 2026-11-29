@@ -132,7 +132,7 @@ Detail on the less obvious rows:
 HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_passes/transforms_schedule/` (entry points `run_pre_check` / `run_post_check`; the toggle table + presets stay in `hir_passes/pipeline.rs`).
 
 - **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
-- **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
+- **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `div_guard` (the body lives in `hir_analyses/arithmetic/div_guard.rs`), `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
 - **Analyses-phase rewrite:** `numeric/mersenne_modulo/` is the body of the `mersenne_modulo` row of the analyses table (it reads `range`'s intervals, which no transform row can).
 - **Check-interleaved:** `window_proof` (the proof of a bounded slot's stores, run by `hir_analyses/bounds/range`; its verifier is `hir_checks::window_contract`), `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
 - **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded past every id the function has ever minted, not one past the current maximum, since `locals` carries holes; used by `licm`, `self_tail_call`, `drop_insertion`, `upsert_idiom` and async lowering).
@@ -141,7 +141,7 @@ HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_pa
 
 Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table (its row type, run context, `optional` marker and the `analysis!` / `rewrite!` macros that write a row live in `hir_analyses/schedule_row.rs`, so the table file holds only the ordered rows; the bounds-family rows — `range` / `bounds_dom` / `bounds_redundancy`, then the relational-fault group through the three `*_post_fault` rows — are split out into `hir_analyses/schedule_bounds.rs` and spliced back at their two points, `template_body` / `realloc_idiom` sitting between them).
 
-**Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `callee_writes`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `tail_call_post_fault`, `call_effects_post_fault`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `callee_writes_final`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `abandoned_release`, `address_taken`, `call_convention`, `failure_record`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `array_count_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `field_receiver`, `monitor_exclusion`, `hash_key_usage`.
+**Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `field_len`, `index_signedness/`, `scalar_signedness`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `callee_writes`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `tail_call_post_fault`, `call_effects_post_fault`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `callee_writes_final`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `abandoned_release`, `address_taken`, `call_convention`, `failure_record`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `array_count_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `field_receiver`, `monitor_exclusion`, `hash_key_usage`.
 
 **Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/clean_program.rs` because they need a pre-rewrite HIR shape. `returns_owned_string` runs twice: before `string_acquire`, which consults it, and again after it, so a view the transform wrapped in `__string_clone` is seen as the caller's to free.
 
@@ -156,7 +156,7 @@ Rows with no `flips` entry are the ones whose stamp is default-safe, most of the
 | `nofree` | only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched |
 | `callee_writes` / `callee_writes_final` | an unstamped function reads `Anything`, so every reader keeps its cache, relation and guard |
 | `len_source` / `field_len` | only ever move a length stamp towards a constant |
-| `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `accessor_coalesce` / `positive_range` / `loop_invariant_divisor` | an un-run pass keeps every guard and every faulting call |
+| `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `accessor_coalesce` / `positive_range` / `loop_invariant_divisor` (and the `div_guard` transform row) | an un-run pass keeps every guard and every faulting call |
 | `thread_locality` | an un-run pass, or a program with no `Shared<T>`, keeps every class on the atomic refcount path |
 | `trait_box_synth` | verified through the dispatch it emits |
 | `loop_bounds_hoist` | an un-run pass keeps every per-iteration guard |
@@ -230,8 +230,10 @@ answers. The rows, then :
   `ULT` vs `SLT`. The known-nonneg local set is private to the pass, not
   mirrored onto `HirLocal`.
 - **`div_guard`** / **`range`** — guard-elision analyses (see
-  [`analyses/value-range.md`](analyses/value-range.md)). `div_guard`
-  drops the signed `div`/`mod` UB guard on a positive-literal divisor;
+  [`analyses/value-range.md`](analyses/value-range.md)). `div_guard` is a row
+  of the post-check transform table, ahead of `licm`: it drops the signed
+  `div`/`mod` UB guard on a positive-literal divisor or a bounded slot whose
+  window floor is `>= 1`;
   `range` is a forward interval analysis (over the kernel lattice, with
   loop threshold-widening) that stamps `BoundsCheckPolicy::Elided` on
   every array index proven within `[0, N)` of the constant length stamped on

@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 1
+// A divisor typed `i32<0..9>` may be `0`: the window says so. The same loop as a
+// `1..9` window, with the same repeated `x / d`, must keep its zero guard, so a
+// zero that reaches it traps (exit 1) instead of reaching the hardware divide.
+//
+// Reaching `return` below with a different code means the guard was dropped on a
+// premise the window does not state.
+fn quotient_sum(x : i32, d : i32<0..9>) : i32 {
+    var acc : i32 = 0;
+    for (i of 0..3) {
+        acc = acc + x / d + x / d;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let xs : i32[] = [0, 100];
+    let z : i32 = xs[0];
+    if (z < 0 || z >= 9) { return 5; }
+    let d : i32<0..9> = z;
+    return quotient_sum(xs[1], d);
+}

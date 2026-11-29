@@ -105,17 +105,18 @@ exhausts the stack, so it runs at `-O0` too.
 | 11 | `const_fold_cleanup` | `numeric/const_fold.rs` | The pre-check fold, run again: `inline_trivial` substitutes arguments verbatim, so it creates new `x + 0` and `2 + 3` shapes. |
 | 12 | `peephole_cleanup` | `numeric/peephole.rs` | The pre-check peephole, run again, to fold the identities the inliner exposed. Runs before the `scalar_signedness` analysis. **Skipped by LSP** |
 | 13 | `safe_field_narrow` | `nullability/safe_field_narrow.rs` | `obj?.field` becomes `obj.field` when the receiver's static type is a non-null pointer wrapper. The result type is kept. **Skipped by LSP** |
-| 14 | `licm` | `loops/licm/` | Hoists loop-invariant `let`s into the pre-header. See [`licm.md`](licm.md). **Skipped by LSP** |
-| 15 | `cse` | `redundancy/cse/` | Folds a repeated pure-arithmetic subexpression into one temporary. See [`cse.md`](cse.md). **Skipped by LSP** |
-| 16 | `dce` | `redundancy/dce.rs` | Drops unused `let` bindings and unreachable statements. **Skipped by LSP** |
-| 17 | `branch_outline` | `branch_outline/` | Moves the heavy branch of a small function (a growth path's allocation and copy loop) into `<name>$tail`. `inline_decision` keeps that tail out of line, so each caller folds the test and not the loop. See [`branch-outline.md`](branch-outline.md). **Skipped by LSP** |
-| 18 | `unzeroed_alloc` | `memory/unzeroed_alloc/` | Skips the zero-fill of `let arr = T[N]` and `let arr = new T[n]` when a following loop overwrites every element; codegen then uses `malloc` (or the uninitialised huge allocator). See [`structural.md`](structural.md). |
-| 19 | `monotonic_break` | `loops/monotonic_break/` | Rewrites `for { if !flag { ... flag = true on cond ... } }` as `for { if flag break; ... }`, for a `for-of` and for a C-style `for` whose header owns its induction. See [`monotonic-break.md`](monotonic-break.md). |
-| 20 | `auto_vectorize` | `loops/auto_vectorize/` | Affine element-wise loops become a SIMD main loop plus a scalar tail. See [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
-| 21 | `gather_prefetch` | `loops/gather_prefetch/` | Prepends a clamped-lookahead `Prefetch` to a loop body that holds `table[index[i]]`. See [`gather-prefetch.md`](gather-prefetch.md). **Skipped by LSP** |
-| 22 | `strength_reduce` | `numeric/strength_reduce.rs` | `x * 2^k` becomes `x << k`. `Div` and `Mod` by `2^k` become a shift and a mask **only** on a dividend proven non-negative (`relational::proven_nonneg_locals` under `NonnegPremise::ValuesOnly`: the literal seeds and the value proofs, never the counter self-induction, whose premise a wrapped counter breaks). Runs after `auto_vectorize`, because a shifted body has no vector arm. **Skipped by LSP** |
-| 23 | `ptr_offset` | `memory/ptr_offset.rs` | Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP, so codegen emits `getelementptr inbounds i8` instead of an `inttoptr` round trip that loses provenance. Carries no fact. **Skipped by LSP** |
-| 24 | `slot_class` | `memory/slot_class/` | Final storage-class annotation per binding. Runs last. See [`slot-class.md`](slot-class.md). |
+| 14 | `div_guard` | `crates/2-sema/axle_sema/src/hir_analyses/arithmetic/div_guard.rs` | Stamps `DivGuard::ProvenPositiveDivisor` on a signed `Div` / `Mod` whose divisor is a positive literal or a read of a bounded slot the body never writes, whose declared window has a floor `>= 1` (`BoundedSlots`). Stamps nothing the program does not state, because the three rows after it move code: a flow fact true at one position is false where `licm` puts the node. They `require` it, so `HirArithBinary::division_cannot_trap` lets them lift, share and widen the division. See [`../analyses/value-range/div-guard.md`](../analyses/value-range/div-guard.md). |
+| 15 | `licm` | `loops/licm/` | Hoists loop-invariant `let`s into the pre-header. See [`licm.md`](licm.md). **Skipped by LSP** |
+| 16 | `cse` | `redundancy/cse/` | Folds a repeated pure-arithmetic subexpression into one temporary. See [`cse.md`](cse.md). **Skipped by LSP** |
+| 17 | `dce` | `redundancy/dce.rs` | Drops unused `let` bindings and unreachable statements. **Skipped by LSP** |
+| 18 | `branch_outline` | `branch_outline/` | Moves the heavy branch of a small function (a growth path's allocation and copy loop) into `<name>$tail`. `inline_decision` keeps that tail out of line, so each caller folds the test and not the loop. See [`branch-outline.md`](branch-outline.md). **Skipped by LSP** |
+| 19 | `unzeroed_alloc` | `memory/unzeroed_alloc/` | Skips the zero-fill of `let arr = T[N]` and `let arr = new T[n]` when a following loop overwrites every element; codegen then uses `malloc` (or the uninitialised huge allocator). See [`structural.md`](structural.md). |
+| 20 | `monotonic_break` | `loops/monotonic_break/` | Rewrites `for { if !flag { ... flag = true on cond ... } }` as `for { if flag break; ... }`, for a `for-of` and for a C-style `for` whose header owns its induction. See [`monotonic-break.md`](monotonic-break.md). |
+| 21 | `auto_vectorize` | `loops/auto_vectorize/` | Affine element-wise loops become a SIMD main loop plus a scalar tail. See [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
+| 22 | `gather_prefetch` | `loops/gather_prefetch/` | Prepends a clamped-lookahead `Prefetch` to a loop body that holds `table[index[i]]`. See [`gather-prefetch.md`](gather-prefetch.md). **Skipped by LSP** |
+| 23 | `strength_reduce` | `numeric/strength_reduce.rs` | `x * 2^k` becomes `x << k`. `Div` and `Mod` by `2^k` become a shift and a mask **only** on a dividend proven non-negative (`relational::proven_nonneg_locals` under `NonnegPremise::ValuesOnly`: the literal seeds and the value proofs, never the counter self-induction, whose premise a wrapped counter breaks). Runs after `auto_vectorize`, because a shifted body has no vector arm. **Skipped by LSP** |
+| 24 | `ptr_offset` | `memory/ptr_offset.rs` | Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP, so codegen emits `getelementptr inbounds i8` instead of an `inttoptr` round trip that loses provenance. Carries no fact. **Skipped by LSP** |
+| 25 | `slot_class` | `memory/slot_class/` | Final storage-class annotation per binding. Runs last. See [`slot-class.md`](slot-class.md). |
 
 Per-row constraints beyond the table:
 
@@ -125,17 +126,23 @@ Per-row constraints beyond the table:
   spliced in is about another program), `escape_promote` requires
   `escape_analyse`.
 - Post-check: `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`;
-  `peephole_cleanup` requires `const_fold_cleanup`; `licm` requires
-  `peephole_cleanup`; `cse` requires `licm`; `dce` requires `licm` and `cse`;
+  `peephole_cleanup` requires `const_fold_cleanup`; `div_guard` requires
+  `peephole_cleanup`; `licm` requires `peephole_cleanup` and `div_guard`; `cse`
+  requires `licm` and `div_guard`; `dce` requires `licm` and `cse`;
   `branch_outline` and `unzeroed_alloc` require `dce`; `monotonic_break` requires
-  `inline_trivial` and `dce`; `auto_vectorize` requires `dce` and
-  `monotonic_break`; `gather_prefetch` and `strength_reduce` require
+  `inline_trivial` and `dce`; `auto_vectorize` requires `dce`, `monotonic_break`
+  and `div_guard`; `gather_prefetch` and `strength_reduce` require
   `auto_vectorize`; `slot_class` requires `self_tail_call` and `auto_vectorize`.
 - Some positions are authored order with no `requires` edge, because a
   mandatory row may not require an optional one: `self_tail_call` runs after
   `inline_trivial`, `gather_prefetch` runs before `strength_reduce`, and
   `ptr_offset` runs before `slot_class`, the last row. A test pins the authored
   order.
+- This half may carry only facts that hold at every position: a literal, or the
+  declared window of a slot the body never writes (`BoundedSlots`). A flow fact is
+  true at the position of its node and the rows `licm`, `cse` and `auto_vectorize`
+  move positions, so every flow-fact writer (`range` and what reads it) runs in the
+  analyses phase after them; `whole_order` holds that order.
 - A rewrite that needs a proof from the analyses phase cannot be a row of this
   table: `range` has not run yet. `mersenne_modulo` (`x % (2^k - 1)` on a
   dividend proven inside `[0, 2^(2k) - 2]`) is a `rewrite!` row of the analyses

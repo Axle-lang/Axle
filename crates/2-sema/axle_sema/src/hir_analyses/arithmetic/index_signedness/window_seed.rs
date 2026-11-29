@@ -6,17 +6,19 @@
 //! non-negative for the same reason a literal is: it is stated in the program.
 //!
 //! This is a **depositor**, like the literal seed: the claim is the window, the
-//! verdict is the one reader's ([`crate::hir_analyses::nonneg_facts`]). A slot
-//! the body writes or takes the address of is left out. The window survives a
-//! plain store, but an address is the one channel that skips the store check, and
-//! this pass cannot tell it from a store; refusing both costs only the proof for a
-//! slot that is reassigned.
+//! verdict is the one reader's ([`crate::hir_analyses::nonneg_facts`]). Which
+//! slots state a premise at all — never written, never address-taken, a window
+//! that is not inverted — is [`BoundedSlots`]'s answer alone, so this pass and
+//! every other reader of declared windows agree on it.
 
 use std::collections::HashSet;
 
-use axle_hir::{HirFunction, HirType, LocalId, ParamId};
+use axle_hir::{HirFunction, LocalId, ParamId};
 
-use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
+use axle_hir_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_kernel::interval::Interval;
+
+use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_DECLARED_WINDOW};
 
 /// The locals and parameters of one function whose window floor is `>= 0` and
 /// that the body never writes.
@@ -29,40 +31,40 @@ pub(super) struct WindowNonneg {
 impl WindowNonneg {
     /// The bounded slots of `function` that prove non-negative.
     pub(super) fn of(function: &HirFunction) -> Self {
-        let written = function.body.binding_writes();
+        let slots = BoundedSlots::of(function);
         let locals = function
             .locals
             .iter()
-            .filter(|local| !written.locals.contains(&local.id))
-            .filter(|local| window_proves_nonneg(&local.ty, local.id.0))
+            .filter(|local| {
+                slots
+                    .local(local.id)
+                    .is_some_and(|window| window_proves_nonneg(window, local.id.0))
+            })
             .map(|local| local.id)
             .collect();
         let params = function
             .params
             .iter()
-            .filter(|param| !written.params.contains(&param.id))
-            .filter(|param| window_proves_nonneg(&param.ty, param.id.0))
+            .filter(|param| {
+                slots
+                    .param(param.id)
+                    .is_some_and(|window| window_proves_nonneg(window, param.id.0))
+            })
             .map(|param| param.id)
             .collect();
         Self { locals, params }
     }
 }
 
-/// Deposit the window `slot_ty` declares for the slot numbered `slot` and read
-/// the verdict back. A slot with no window, an inverted one, or a number the key
-/// space has no room for deposits nothing, which reads as unproven.
-fn window_proves_nonneg(slot_ty: &HirType, slot: u32) -> bool {
-    let Some(window) = slot_ty
-        .declared_window()
-        .and_then(|declared| declared.window())
-    else {
-        return false;
-    };
+/// Deposit `window` for the slot numbered `slot` and read the verdict back. A
+/// number the key space has no room for deposits nothing, which reads as
+/// unproven.
+fn window_proves_nonneg(window: Interval, slot: u32) -> bool {
     let Some(key) = term_key(slot) else {
         return false;
     };
     let mut facts = NonNegFacts::new();
-    facts.deposit(key, window.interval(), SRC_INDEX_SIGNEDNESS);
+    facts.deposit(key, window, SRC_DECLARED_WINDOW);
     facts.proves_nonneg(key)
 }
 
@@ -72,7 +74,7 @@ mod tests {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{
         BoundedWindow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId,
-        HirParameter, HirStmt, HirStmtKind, IndexSignedness,
+        HirParameter, HirStmt, HirStmtKind, HirType, IndexSignedness,
     };
 
     use super::*;

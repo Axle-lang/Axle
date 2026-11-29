@@ -4,6 +4,12 @@
 `ArithBinary` `Div` / `Mod` node whose divisor is provably `>= 1`. Codegen
 (`ops/div_guard.rs`, reached from `ops/arith.rs`) drops the whole signed UB guard for a node carrying that plan.
 
+It runs as a **row of the post-check transform table**, directly before `licm`, and `licm`,
+`cse` and `auto_vectorize` each `requires` it: `HirArithBinary::division_cannot_trap` reads the
+stamp, and a division it proves cannot trap is the one those rows may lift, share or widen.
+The row is `Optimise` tier (`Transform::DivGuard`): without it every division keeps its guard,
+which is correct and slower.
+
 ## Why `>= 1` kills the whole guard
 
 A signed `div`/`mod` traps in two shapes, and a positive divisor makes
@@ -24,31 +30,44 @@ lifts the `idiv`'s panic edge off the loop's critical path — unblocking
 LLVM loop scheduling.
 
 ```text
-  x / 4          literal 4 >= 1            stamped by div_guard
-  x / d          d in [1, 100]             stamped by positive_range
-  x / d          d in [-1, 100]            guard kept (-1 is still possible)
+  x / 4          literal 4 >= 1                    stamped by div_guard
+  x / d          d : i32<1..9>, never written      stamped by div_guard
+  x / d          d : i32<0..9>                     guard kept (0 is a value of the window)
+  x / d          d : i32<-3..9>                    guard kept (0 and -1)
+  x / d          d in [1, 100] by range            stamped by positive_range
+  x / d          d in [-1, 100] by range           guard kept (-1 is still possible)
 ```
 
 ## Where the stamp comes from
 
 ```text
-  range ──fills──► HirProgram::nonneg_values  (node id -> Interval)
-                          │
-                          ▼ reads
-  div_guard ──► positive_range
-  (literal)     (interval >= 1)
-       │               │
-       └──────► plan on the Div / Mod node
-                          │
-                          ▼ read by
-            codegen ops/div_guard.rs  (from ops/arith.rs)
+  literal ─────────────┐
+  BoundedSlots window ─┤──► div_guard (transform row, before licm) ──┐
+  (floor >= 1)         │                                             │
+                                                                     ▼
+  range ──fills──► HirProgram::nonneg_values              plan on the Div / Mod node
+                          │                                          ▲
+                          ▼ reads                                    │
+                   positive_range (analysis, after every motion) ────┘ folds in
+                                                                     │
+                                                                     ▼ read by
+                                                   codegen ops/div_guard.rs  (from ops/arith.rs)
 ```
 
 ## Proof rule — sound, intentionally narrow
 
-The divisor is accepted as `>= 1` **only when it is a positive integer
-literal** (`>= 1`). That is the sole shape whose value is fixed at compile
-time and cannot wrap.
+The divisor is accepted as `>= 1` in two shapes, **both stated by the program** and so true
+wherever a later transform moves the division:
+
+- a **positive integer literal** (`>= 1`), whose value is fixed at compile time and cannot wrap;
+- a **read of a bounded slot** whose declared window has a floor `>= 1`
+  (`axle_hir_facts::int::bounded_slots::BoundedSlots`): a local or parameter the body neither
+  writes nor takes the address of. Every store into such a slot went through the window check, so
+  the window is a premise, and an address is the one channel that skips the check, which is why a
+  slot whose address is taken is refused along with one that is reassigned. A window that
+  contains `0` or a negative value proves nothing, so `i32<0..9>` and `i32<-3..9>` keep the guard,
+  and a read of a slot that is not in the function's tables (an id with a hole, or declared twice)
+  is not a premise either.
 
 A **variable** divisor proven `>= 1` by *arithmetic reasoning over the
 surface syntax* is refused here. Axle integers wrap in two's complement, so a
@@ -62,8 +81,9 @@ and a `SIGFPE` / an `INT_MIN / -1` overflow. This is exactly the wrap trap
 ## `positive_range` — the sound recovery of the variable-divisor case
 
 The variable divisor is recovered by a sibling pass rather than by relaxing
-the rule above. `hir_analyses::positive_range` (`requires = ["div_guard",
-"range"]`) reads the divisor's **converged interval** out of
+the rule above. `hir_analyses::positive_range` (`requires = ["range"]`; it runs in the analyses
+phase, so after the `div_guard` transform row and after every motion row, an order the
+whole-pipeline order tests pin because no `requires` can name a row of another table) reads the divisor's **converged interval** out of
 `HirProgram::nonneg_values`, the map `range` fills (`set_nonneg_values`) with
 the node ids it proved `>= 0`, each with its interval. It stamps the node's
 plan when `interval_proves_positive` (`hir_analyses/shared/nonneg_facts.rs`)
@@ -84,9 +104,14 @@ off the `idiv`'s critical path; the codegen read is the node's `DivGuard`,
 which either pass's proof lands on.
 
 `positive_range` only ever *folds a `>= 1` proof into* the node's plan, so an
-un-run pass leaves the strict literal-divisor classification of `div_guard`
+un-run pass leaves the strict literal / window classification of `div_guard`
 untouched — the same default-safe direction, and the reason it too carries no
 `analyses_run` bit.
+
+Why `range` may not simply run first: an interval is true at the position of the node it
+describes, and `licm` lifts a `let x / d` into the preheader of a loop that may never run. A divisor
+`>= 1` only under `while (d > 0)` would then divide by zero at the preheader. A window is true at
+every position, a flow fact is not, so the flow facts wait until the last motion row has run.
 
 ### The operand signs, stated one side at a time
 
@@ -137,3 +162,5 @@ call, and requires its bare `fdiv` / `frem`.
 | Bodies carried from the stdlib build (generic) and async frame bodies | Not re-interpreted by `range`; their decisions were frozen earlier | The skip in `bounds/range/driver.rs` (`run`) |
 | Product of non-zero floats, float narrowing (`FloatTruncation`) | Refused by design: the cast can underflow or flush to zero | Would need a float interval domain; the kernel carries integers only |
 | Integer variable divisor proven by surface arithmetic (`let d = 1; d += C`) | Refused by design: `+` wraps, so only `range`'s clamped intervals count | Not wired, and must stay so; the proof has to come from `range` |
+| A bounded divisor read through a widening cast (`x : i64 / d : i32<1..9>`) | Not read: the divisor node is the cast, not the slot | `Divisor::of` in `div_guard.rs`, peeling a value-preserving cast |
+| A bounded parameter of an exported or `extern` function | Read like any other: the window is the store check's premise, and a caller that is not Axle skips the check | Excluding C-callable entry points, the same exclusion any declared-window consumer needs |
