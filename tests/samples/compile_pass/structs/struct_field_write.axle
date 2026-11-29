@@ -18,7 +18,7 @@ struct Point {
 }
 
 fn main() : i32 {
-    let mut p : Point = Point { x: 1, y: 2 };
+    var p : Point = Point { x: 1, y: 2 };
 
     p.x = 42;
     if (p.x != 42) { exit(101); } // write persisted
@@ -28,7 +28,7 @@ fn main() : i32 {
     if (p.y != 9) { exit(103); }  // second field write persisted
     if (p.x != 42) { exit(101); } // x still holds its write
 
-    let mut q : Point = p; // value copy
+    var q : Point = copy p; // value copy
     q.x = 7;
     if (p.x != 42) { exit(104); } // mutating the copy must not touch p
     if (q.x != 7) { exit(105); }  // copy received its own write

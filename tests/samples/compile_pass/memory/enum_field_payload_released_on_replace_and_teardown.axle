@@ -27,7 +27,7 @@ class Holder {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     let first : i32 = h.peek();
     h.s = Slot::Full(new Node(2, log));
     h.s = Slot::Full(new Node(3, log));

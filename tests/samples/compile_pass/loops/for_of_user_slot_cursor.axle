@@ -18,7 +18,7 @@ class Sparse : Iterable<i32> {
 
     constructor() {
         self.cells = new i32[6];
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < 6) {
             self.cells[i] = 0;
             i = i + 1;
@@ -28,7 +28,7 @@ class Sparse : Iterable<i32> {
         self.cells[slot] = value;
     }
     pub fn nextSlot(self, start : i64) : i64 {
-        let mut slot : i64 = start;
+        var slot : i64 = start;
         while (slot < 6) {
             if (self.cells[slot] != 0) {
                 return slot;
@@ -44,7 +44,7 @@ class Sparse : Iterable<i32> {
 
 fn main() : i32 {
     let empty : Sparse = new Sparse();
-    let mut none : i32 = 0;
+    var none : i32 = 0;
     for (v of empty) {
         none = none + 1;
     }
@@ -55,27 +55,27 @@ fn main() : i32 {
     s.put(3, 20);
     s.put(4, 30);
 
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (v of s) {
         total = total + v;
     }
     if (total != 60) { return 2; }
 
-    let mut beforeBreak : i32 = 0;
+    var beforeBreak : i32 = 0;
     for (v of s) {
         if (v == 30) { break; }
         beforeBreak = beforeBreak + v;
     }
     if (beforeBreak != 30) { return 3; }
 
-    let mut skipped : i32 = 0;
+    var skipped : i32 = 0;
     for (v of s) {
         if (v == 20) { continue; }
         skipped = skipped + v;
     }
     if (skipped != 40) { return 4; }
 
-    let mut pairs : i32 = 0;
+    var pairs : i32 = 0;
     for (a of s) {
         for (b of s) {
             pairs = pairs + 1 + (a - a) + (b - b);

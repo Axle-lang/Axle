@@ -14,8 +14,8 @@ exception ProbeError {
 }
 
 fn probe(mut v : ArrayList<i64>) : i64 {
-    let mut total : i64 = 0;
-    let mut j : i32 = 0;
+    var total : i64 = 0;
+    var j : i32 = 0;
     while (j < 2) {
         if (j < v.size()) {
             try {
@@ -35,5 +35,5 @@ fn main() : i32 {
     v.add(5);
     v.add(7);
     v.add(9);
-    return probe(v) as i32;
+    return probe(mut v) as i32;
 }

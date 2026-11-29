@@ -46,11 +46,11 @@ fn main() : i32 ! InterruptedException {
     let gate : UnboundedChannel = new UnboundedChannel();
     let inside : AtomicI32 = new AtomicI32(0);
     let overlap : AtomicI32 = new AtomicI32(0);
-    let slow : Future<i32> = spawn slowBump(c, gate, inside);
+    let slow : Future<i32> = spawn slowBump(mut c, gate, inside);
     while (inside.get() == 0) {
         await Async::sleep(1);
     }
-    let fast : Future<i32> = spawn fastBump(c, inside, overlap);
+    let fast : Future<i32> = spawn fastBump(mut c, inside, overlap);
     await Async::sleep(20);
     gate.send(41);
     await slow;

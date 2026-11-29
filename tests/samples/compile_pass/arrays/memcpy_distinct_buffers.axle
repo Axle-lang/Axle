@@ -2,8 +2,8 @@
 // `dst[i] = src[i]` over distinct heap buffers → llvm.memcpy.
 // Verify every element transferred and src untouched.
 fn main() : i32 {
-    let mut src : i32[128] = i32[128];
-    let mut dst : i32[128] = i32[128];
+    var src : i32[128] = i32[128];
+    var dst : i32[128] = i32[128];
     for (i of 0..128) {
         src[i] = i * 7 + 3;
     }

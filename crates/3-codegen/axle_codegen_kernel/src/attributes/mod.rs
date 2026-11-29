@@ -14,8 +14,8 @@
 //! summary, [`align`] the domain of an alignment operand, [`alloc_kind`] the
 //! role flags of an allocator, [`declare`] the attachment (and removal,
 //! [`remove_fn_attr`]) on a declaration, [`call_site`] the attachment on a
-//! call and [`vector_variant`] the vector routines a call names for the loop
-//! vectoriser.
+//! call, [`value_range`] the `range` attribute a bounded integer earns, and
+//! [`vector_variant`] the vector routines a call names for the loop vectoriser.
 
 mod align;
 mod alloc_kind;
@@ -24,6 +24,7 @@ mod declare;
 mod effects;
 mod kind;
 mod labels;
+mod value_range;
 mod vector_variant;
 
 #[cfg(test)]
@@ -37,11 +38,13 @@ pub use declare::remove_fn_attr;
 pub(crate) use declare::{
     apply_fn_alloc_kind, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
     apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
-    apply_return_align, apply_return_attr, apply_return_dereferenceable, set_call_conv,
+    apply_param_range, apply_return_align, apply_return_attr, apply_return_dereferenceable,
+    apply_return_range, set_call_conv,
 };
 pub use effects::{Access, MemoryEffectSpec};
 pub(crate) use kind::enum_kind_id;
 pub use kind::AttrKind;
+pub use value_range::ValueRange;
 pub use vector_variant::{name_vector_variants, VectorVariant};
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use std::sys::process::argc;
 
 fn main() : i32 {
     let n : i32 = 1000 * argc();
-    let mut xs : ArrayList<i32> = new ArrayList<i32>();
+    var xs : ArrayList<i32> = new ArrayList<i32>();
     for (i of 0..n) {
         xs.add(i);
     }

@@ -133,6 +133,7 @@ fn test_enum_decl() {
         ],
         methods: vec![],
         implements: vec![],
+        raw_conversion: RawConversion::NotOffered,
     };
     assert_eq!(enm.name, "Status");
     assert_eq!(enm.variants.len(), 2);

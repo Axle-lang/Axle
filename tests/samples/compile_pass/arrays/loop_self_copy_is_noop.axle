@@ -3,7 +3,7 @@
 // rejects same-SSA-buffer memcpy (UB on overlap) and emits no IR for
 // the loop body — values must remain unchanged.
 fn main() : i32 {
-    let mut arr : i32[16] = i32[16];
+    var arr : i32[16] = i32[16];
     for (i of 0..16) {
         arr[i] = i + 1000;
     }

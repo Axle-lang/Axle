@@ -143,7 +143,11 @@ impl HirLoopMeta {
         self.arena_finalizers_per_iteration = arena_finalizers_per_iteration;
     }
 
-    /// Stamp [`Self::trip_count`]; `hir_analyses::trip_count` alone concludes it.
+    /// Stamp [`Self::trip_count`]; an unconditional write, so the order of the
+    /// writers is the rule. `hir_analyses::trip_count` assigns first (the
+    /// schedule runs it before the range pass) with the exact count of a literal
+    /// range, and the range interpreter writes after it only when the ceiling
+    /// its intervals give is tighter than the stamp already there.
     pub fn set_trip_count(&mut self, trip_count: HirTripCount) {
         self.trip_count = trip_count;
     }

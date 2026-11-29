@@ -48,6 +48,11 @@ pub(crate) const SRC_LITERAL: SourceTag = SourceTag(3);
 /// the shared operator table over the locals a least fixpoint already proved.
 pub(crate) const SRC_RELATIONAL: SourceTag = SourceTag(4);
 
+/// The deposit tag of the window a bounded slot declares when nothing in the
+/// function writes the slot or takes its address — the premise of
+/// `axle_hir_facts::int::bounded_slots::BoundedSlots`, true at every position.
+pub(crate) const SRC_DECLARED_WINDOW: SourceTag = SourceTag(5);
+
 /// The reader's transitive-composition budget.
 ///
 /// A deposit is restated as one κ0 edge, so a term's own floor is one hop away

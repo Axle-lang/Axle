@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // `i32[N] = 0` is byte-replicable (0x00000000) → memset.
 fn main() : i32 {
-    let mut arr : i32[64] = i32[64](42); // pre-fill non-zero
+    var arr : i32[64] = i32[64](42); // pre-fill non-zero
     for (i of 0..64) {
         arr[i] = 0;
     }

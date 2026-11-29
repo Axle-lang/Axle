@@ -5,34 +5,34 @@
 // little-endian decimal big-integer.
 
 fn main() : void {
-    let mut cur : i32[64] = i32[64];
-    let mut tmp : i32[64] = i32[64];
-    let mut count : i32 = 0;
+    var cur : i32[64] = i32[64];
+    var tmp : i32[64] = i32[64];
+    var count : i32 = 0;
 
-    let mut n : i32 = 1;
+    var n : i32 = 1;
     while (n < 10000) {
         // Load n, least-significant digit first.
-        let mut len : i32 = 0;
-        let mut x : i32 = n;
+        var len : i32 = 0;
+        var x : i32 = n;
         while (x > 0) {
             cur[len] = x % 10;
             len = len + 1;
             x = x / 10;
         }
 
-        let mut is_lychrel : bool = true;
-        let mut iter : i32 = 0;
+        var is_lychrel : bool = true;
+        var iter : i32 = 0;
         while (iter < 50) {
             // tmp = cur + reverse(cur)
-            let mut carry : i32 = 0;
-            let mut i : i32 = 0;
+            var carry : i32 = 0;
+            var i : i32 = 0;
             while (i < len) {
                 let v : i32 = cur[i] + cur[len - 1 - i] + carry;
                 tmp[i] = v % 10;
                 carry = v / 10;
                 i = i + 1;
             }
-            let mut tlen : i32 = len;
+            var tlen : i32 = len;
             while (carry > 0) {
                 tmp[tlen] = carry % 10;
                 carry = carry / 10;
@@ -46,7 +46,7 @@ fn main() : void {
             }
             len = tlen;
             // Palindrome?
-            let mut palindrome : bool = true;
+            var palindrome : bool = true;
             i = 0;
             while (i < len / 2) {
                 if (cur[i] != cur[len - 1 - i]) {

@@ -36,7 +36,8 @@ class Scalars {
 
     /** An owned `string` the caller receives and releases. */
     pub static fn label(n : i64) : string {
-        return "n=" + n.toString();
+        var curN = n;
+        return "n=" + curN.toString();
     }
 
     /** The static's own symbol, reached from its own body. */

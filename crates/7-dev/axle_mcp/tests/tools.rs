@@ -368,13 +368,13 @@ struct Point {
 
 fn compute(n : i32) : i32 {
     let base : i32 = n + 1;
-    let mut total : i32 = n;
+    var total : i32 = n;
     total = total + base;
     return total + base;
 }
 
 fn main() : i32 {
-    let mut p : Point = Point { x: 1, y: 2 };
+    var p : Point = Point { x: 1, y: 2 };
     return compute(p.sum()) + K;
 }
 "#;
@@ -485,7 +485,7 @@ fn test_ast_summary_reports_const_mutability() {
 const SPY_PROG: &str = r#"
 fn compute(n : i32) : i32 {
     let base : i32 = n + 1;
-    let mut total : i32 = n;
+    var total : i32 = n;
     total = total + base;
     return total + base;
 }
@@ -766,12 +766,12 @@ fn test_why_not_names_the_missing_premise_and_the_fix() {
 fn test_why_not_names_the_loop_the_hoist_abandoned() {
     // `scale` carries a loop, so `inline_trivial` leaves the call standing.
     const CALL_IN_BODY: &str = "fn scale(v : i32, f : i32) : i32 {\n\
-                                \x20   let mut acc : i32 = 0;\n\
-                                \x20   for (let mut k : i32 = 0; k < f; k = k + 1) { acc = acc + v; }\n\
+                                \x20   var acc : i32 = 0;\n\
+                                \x20   for (var k : i32 = 0; k < f; k = k + 1) { acc = acc + v; }\n\
                                 \x20   return acc;\n\
                                 }\n\
                                 fn main() : i32 {\n\
-                                \x20   let mut a : i32[] = [0, 0, 0, 0];\n\
+                                \x20   var a : i32[] = [0, 0, 0, 0];\n\
                                 \x20   let f : i32 = 2;\n\
                                 \x20   for (i of 0..4) { a[i] = scale(3, f); }\n\
                                 \x20   return a[3];\n\
@@ -812,8 +812,8 @@ fn test_why_not_names_the_loop_the_hoist_abandoned() {
     const NO_CALL_IN_BODY: &str = "use std::sys::process::argc;\n\
                                    fn main() : i32 {\n\
                                    \x20   let n : i64 = (argc() as i64) + 4;\n\
-                                   \x20   let mut a : i32[] = new i32[n];\n\
-                                   \x20   let mut s : i32 = 0;\n\
+                                   \x20   var a : i32[] = new i32[n];\n\
+                                   \x20   var s : i32 = 0;\n\
                                    \x20   for (i of 0..4) { a[i] = 3; s = s + a[i]; }\n\
                                    \x20   return s;\n\
                                    }\n";
@@ -847,7 +847,7 @@ fn test_why_not_groups_every_refusal_by_blocker_past_the_display_cap() {
                        \x20   return a[i] + a[j];\n\
                        }\n\
                        fn main() : i32 ! IndexOutOfBoundsException {\n\
-                       \x20   let mut a : i32[] = [1, 2, 3, 4];\n\
+                       \x20   var a : i32[] = [1, 2, 3, 4];\n\
                        \x20   return pick(a, 0, 1);\n\
                        }\n";
     let r = axle_mcp::call_tool(
@@ -957,8 +957,8 @@ fn test_why_summary_counts_both_outcomes() {
 #[test]
 fn test_matrix_reports_only_what_differs() {
     const SRC: &str = "fn q(n : i64) : i64 {\n\
-                       \x20   let mut acc : i64 = 0;\n\
-                       \x20   let mut i : i64 = 0;\n\
+                       \x20   var acc : i64 = 0;\n\
+                       \x20   var i : i64 = 0;\n\
                        \x20   while (i < n) { acc = acc + (n * 4); i = i + 1; }\n\
                        \x20   return acc;\n\
                        }\n\
@@ -1172,8 +1172,8 @@ fn down(a : i32[], i : i64) : i32 ! IndexOutOfBoundsException {
 }
 
 fn main() : i32 ! IndexOutOfBoundsException {
-    let mut a : i32[] = [10, 20, 30, 40];
-    let mut i : i64 = (now() % 3) + 1;
+    var a : i32[] = [10, 20, 30, 40];
+    var i : i64 = (now() % 3) + 1;
     return down(a, i);
 }
 "#;
@@ -1277,8 +1277,8 @@ fn test_matrix_llvm_stage_counts_an_event_at_its_call_site_not_its_declaration()
     // so the level a measurement like this one is taken at decides what it
     // measures.
     const ONE_ALLOC_NO_TRAP: &str = "fn main() : i32 {\n\
-                                     \x20   let mut a : i32[] = [1, 2, 3, 4];\n\
-                                     \x20   let mut s : i32 = 0;\n\
+                                     \x20   var a : i32[] = [1, 2, 3, 4];\n\
+                                     \x20   var s : i32 = 0;\n\
                                      \x20   for (i of 0..4) { s = s + a[i]; }\n\
                                      \x20   return s;\n\
                                      }\n";
@@ -1311,7 +1311,7 @@ fn test_matrix_hir_stage_sees_a_transform_the_llvm_stage_cannot() {
     // reading that makes a working toggle look broken, so both stages are
     // asserted here together: HIR moves, LLVM does not.
     const FOLDABLE: &str = "fn main() : i32 {\n\
-                            \x20   let mut a : i64 = 2 + 3 * 4;\n\
+                            \x20   var a : i64 = 2 + 3 * 4;\n\
                             \x20   return a as i32;\n\
                             }\n";
     let grid = |stage: &str| {
@@ -1549,14 +1549,14 @@ class Point {
 }
 
 fn confined() : i64 {
-    let mut p : Point = new Point();
+    var p : Point = new Point();
     p.x = 3;
     p.y = 4;
     return p.x + p.y;
 }
 
 fn escaping() : Point {
-    let mut q : Point = new Point();
+    var q : Point = new Point();
     q.x = 1;
     return q;
 }
@@ -1717,7 +1717,7 @@ fn trace_effect(trace: &Value, pass: &str) -> String {
 fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
     const OWNS_HEAP: &str = "class Bag { pub(file) items : i64[]; \
                              constructor() { self.items = new i64[4]; } }\n\
-                             fn main() : i32 { let mut b : Bag = new Bag(); \
+                             fn main() : i32 { var b : Bag = new Bag(); \
                              return b.items.length as i32; }";
     const NOTHING_TO_FREE: &str = "fn main() : i32 { return 0; }";
 
@@ -1761,8 +1761,8 @@ fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
 fn test_why_fn_reports_the_relational_verdict_at_the_access_it_is_about() {
     const TWO_FNS: &str = "fn first(a : i64, b : i64) : i64 { return a + b; }\n\
                            fn second(xs : i64[], n : i64) : i64 {\n\
-                           \x20   let mut t : i64 = 0;\n\
-                           \x20   let mut i : i64 = 0;\n\
+                           \x20   var t : i64 = 0;\n\
+                           \x20   var i : i64 = 0;\n\
                            \x20   while (i < n) { t = t + xs[i]; i = i + 1; }\n\
                            \x20   return t;\n\
                            }\n\
@@ -1814,13 +1814,13 @@ fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
     // `new T[n]` buffer (malloc) and a zero-filled `T[N](0)` (calloc). A
     // metric blind to one of them reports 1.
     const TWO_ENTRIES: &str = "fn main() : i32 {\n\
-                               \x20   let mut n : i64 = 0;\n\
+                               \x20   var n : i64 = 0;\n\
                                \x20   for (i of 0..70000) { n = n + 1; }\n\
-                               \x20   let mut big : i64[] = new i64[n];\n\
+                               \x20   var big : i64[] = new i64[n];\n\
                                \x20   big[3] = 7;\n\
                                \x20   let v : i64 = big[3];\n\
                                \x20   drop big;\n\
-                               \x20   let mut z : i64[70000] = i64[70000](0);\n\
+                               \x20   var z : i64[70000] = i64[70000](0);\n\
                                \x20   z[5] = 1;\n\
                                \x20   if (v + z[5] != 8) { return 1; }\n\
                                \x20   return 0;\n\
@@ -1908,7 +1908,7 @@ class Node {\n\
 \n\
 fn label(n : i32) : i32 {\n\
     let owned : Node = new Node(n);\n\
-    let mut buf : i32[4] = [1, 2, 3, 4];\n\
+    var buf : i32[4] = [1, 2, 3, 4];\n\
     return owned.v + buf[0];\n\
 }\n\
 \n\
@@ -1934,8 +1934,8 @@ fn test_own_unreleased_filter_is_empty_when_every_release_is_stamped_or_emitted(
 /// small plain-scalar buffer routed to a frame slot owns none.
 const OWN_BUFFERS: &str = "\
 fn main() : i32 {\n\
-    let mut big : i32[] = new i32[100000];\n\
-    let mut small : i32[] = new i32[4];\n\
+    var big : i32[] = new i32[100000];\n\
+    var small : i32[] = new i32[4];\n\
     big[0] = 1;\n\
     small[0] = 2;\n\
     return big[0] + small[0];\n\

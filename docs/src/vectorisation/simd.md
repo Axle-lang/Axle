@@ -474,7 +474,7 @@ with a horizontal `sum()` after the loop.
 
 ```axle
 fn sumInts(a : i32[], n : i32) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) {
         acc = acc + a[i];
     }
@@ -483,7 +483,7 @@ fn sumInts(a : i32[], n : i32) : i32 {
 
 @float(fast)
 fn sumFloats(a : f64[], n : i32) : f64 {
-    let mut acc : f64 = 0.0;
+    var acc : f64 = 0.0;
     for (i of 0..n) {
         acc = acc + a[i];
     }
@@ -587,7 +587,7 @@ names the output and does not raise the cap.
 
 ```axle
 fn fold(table : i32[], n : i32) : i32 {
-    let mut state : i32 = 0;
+    var state : i32 = 0;
     @vectorize(disable)
     for (i of 0..n) {
         // A tight scalar dependency: vectorising would scatter through
@@ -605,7 +605,7 @@ or gather code that runs slower than the plain form.
 
 ```axle
 fn total(values : i32[], count : i32) : i32 {
-    let mut accum : i32 = 0;
+    var accum : i32 = 0;
     @unroll(4)
     for (i of 0..count) {
         accum = accum + values[i];

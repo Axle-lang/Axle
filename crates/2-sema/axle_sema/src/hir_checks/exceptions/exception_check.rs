@@ -428,7 +428,7 @@ mod tests {
     #[test]
     fn test_exception_check_try_around_the_await_covers_a_spawned_throw() {
         let body = "fn main() : i32 {\n\
-                        let mut f : Future<i32> = spawn boom(1);\n\
+                        var f : Future<i32> = spawn boom(1);\n\
                         try { return await f; } catch e : IllegalStateException { return 0; }\n\
                     }\n";
         assert_eq!(e0005_count(body), 0);
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn test_exception_check_await_outside_the_launching_try_emits_e0005() {
         let body = "fn main() : i32 {\n\
-                        let mut f : Future<i32>;\n\
+                        var f : Future<i32>;\n\
                         try { f = spawn boom(0); } catch e : IllegalStateException { f = spawn boom(-1); }\n\
                         return await f;\n\
                     }\n";
@@ -452,12 +452,12 @@ mod tests {
     #[test]
     fn test_exception_check_handle_returned_out_of_its_try_emits_e0005() {
         let body = "fn task() : Future<i32> {\n\
-                        try { let mut f : Future<i32> = spawn boom(1); return f; }\n\
+                        try { var f : Future<i32> = spawn boom(1); return f; }\n\
                         catch e : IllegalStateException { }\n\
                         return spawn boom(0);\n\
                     }\n\
                     fn machine() : Future<i32> {\n\
-                        try { let mut f : Future<i32> = later(1); return f; }\n\
+                        try { var f : Future<i32> = later(1); return f; }\n\
                         catch e : IllegalStateException { }\n\
                         return later(0);\n\
                     }\n\
@@ -591,7 +591,7 @@ fn main() : i32 {
 
     /// A catch of an unrelated class leaves the checked throw uncovered.
     const CHECKED_CALL_CAUGHT_BY_THE_WRONG_CLASS: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -612,7 +612,7 @@ fn main() : i32 {
     /// `wrap` declares `Boom`, so the `IOException` escaping `read_it` is not in
     /// its declared set and `main` catches what `wrap` does declare.
     const CHECKED_THROW_OUTSIDE_THE_DECLARED_SET: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -778,7 +778,7 @@ fn main() : i32 {
     #[test]
     fn test_exception_check_subclass_caught_by_its_parent_is_accepted() {
         const SUBCLASS_CAUGHT_BY_PARENT: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -807,12 +807,12 @@ fn main() : i32 {
     #[test]
     fn test_exception_check_sibling_catch_does_not_cover_a_thrown_class_is_e0005() {
         const SIBLING_CATCH: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
 }
-exception Other : RuntimeException {
+exception Other extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -837,7 +837,7 @@ fn main() : i32 {
     #[test]
     fn test_exception_check_subclass_catch_does_not_cover_a_parent_throw_is_e0005() {
         const SUBCLASS_CATCH_FOR_PARENT_THROW: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -885,7 +885,7 @@ fn main() : i32 {
     #[test]
     fn test_exception_check_inner_miss_covered_by_outer_catch_is_accepted() {
         const INNER_MISS_OUTER_CATCH: &str = r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -978,7 +978,7 @@ fn work() : i32 ! IOException {
     throw IOException("io");
 }
 fn pick(c : bool) : i32 {
-    let mut f : Future<i32> = spawn quiet();
+    var f : Future<i32> = spawn quiet();
     if (c) {
         f = spawn work();
     }
@@ -1001,7 +1001,7 @@ fn quiet() : i32 {
     return 1;
 }
 fn pick(c : bool) : i32 {
-    let mut f : Future<i32> = spawn quiet();
+    var f : Future<i32> = spawn quiet();
     if (c) {
         f = spawn quiet();
     }

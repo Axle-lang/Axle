@@ -69,14 +69,14 @@ fn assert_node_ids_unique(what: &str, src: &str) {
 /// lowering-time collision, not a cloning one.
 const STRAIGHT_LINE: &str = r#"
     fn shift(x : i64, by : i64) : i64 {
-        let mut acc : i64 = x;
+        var acc : i64 = x;
         acc = acc + by;
         return acc;
     }
 
     fn main() : i32 {
-        let mut a : i64 = 7;
-        let mut b : i64 = shift(a, 3) * 2;
+        var a : i64 = 7;
+        var b : i64 = shift(a, 3) * 2;
         return (b - b) as i32;
     }
 "#;
@@ -91,8 +91,8 @@ const TRIVIAL_INLINING: &str = r#"
     }
 
     fn main() : i32 {
-        let mut a : i64 = 3;
-        let mut b : i64 = twice(a) + twice(a + 1);
+        var a : i64 = 3;
+        var b : i64 = twice(a) + twice(a + 1);
         return (b - b) as i32;
     }
 "#;
@@ -109,9 +109,42 @@ const GENERIC_STDLIB_CLASS: &str = r#"
         let items : ArrayList<i32> = new ArrayList<i32>();
         items.add(4);
         items.add(5);
-        return items.size() - 2;
+        return (items.size() - 2) as i32;
     }
 "#;
+
+/// A copy loop that also counts, and a check loop whose `i * 7 + 3` repeats:
+/// fission peels the copy and keeps the counter in a residual loop over the
+/// same header, and CSE extracts `i * 7 + 3` and its `i * 7` into two
+/// temporaries. Neither split may leave one node in two places.
+const FISSION_WITH_COUNTER: &str = r#"
+    fn main() : i32 {
+        var src : i32[128] = i32[128];
+        var dst : i32[128] = i32[128];
+        var touched : i32 = 0;
+        for (i of 0..128) {
+            src[i] = i * 7 + 3;
+        }
+        for (i of 0..128) {
+            dst[i] = src[i];
+            touched = touched + 1;
+        }
+        if (touched != 128) { return 1; }
+        for (i of 0..128) {
+            if (dst[i] != i * 7 + 3) { return 2; }
+            if (src[i] != i * 7 + 3) { return 3; }
+        }
+        return 0;
+    }
+"#;
+
+/// Pins the id refresh of the bulk op a loop fission peels: its range is a copy
+/// of the header the residual loop keeps, so without a refresh two live nodes
+/// carry one id.
+#[test]
+fn test_lowered_program_node_ids_unique_across_loop_fission() {
+    assert_node_ids_unique("a copy loop split by fission", FISSION_WITH_COUNTER);
+}
 
 #[test]
 fn test_lowered_program_node_ids_unique_for_straight_line_code() {

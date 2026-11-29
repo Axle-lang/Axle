@@ -151,6 +151,10 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_USE)?;
                 self.parse_use()?
             }
+            _ if self.at_impl_block() => {
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_IMPL)?;
+                self.parse_impl_decl()?
+            }
             _ if self.is_variable_decl_start() => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
                 let var_decl = self.parse_variable_decl(VarDeclSite::FileScope)?;

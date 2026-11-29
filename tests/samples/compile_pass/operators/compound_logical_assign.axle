@@ -27,23 +27,23 @@ fn boomBox(code : i32) : Box {
 
 fn main() : i32 {
     // `&&=` — true target takes the RHS value; false target keeps false.
-    let mut a : bool = true;
+    var a : bool = true;
     a &&= false; // true && false = false
     if (a) { exit(101); }
     a &&= boom(111); // a is false — RHS must not run
     if (a) { exit(101); }
 
     // `||=` — false target takes the RHS; true target skips it.
-    let mut b : bool = false;
+    var b : bool = false;
     b ||= true; // false || true = true
     if (!b) { exit(102); }
     b ||= boom(112); // b is true — RHS must not run
     if (!b) { exit(102); }
 
     // `??=` — null target takes the RHS; non-null target skips it.
-    let mut filler : Box = new Box();
+    var filler : Box = new Box();
     filler.value = 5;
-    let mut s : Box | null = null;
+    var s : Box | null = null;
     s ??= filler;
     if (s == null) { exit(103); }
     s ??= boomBox(113); // s is non-null — RHS must not run

@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0801
+// A method names `Score` before its name, but the class implements no `Score`:
+// the body would serve no contract.
+trait Shape {
+    fn v(self) : i32;
+}
+
+trait Score {
+    fn v(self) : i32;
+}
+
+class Board : Shape {
+    constructor() { }
+
+    fn Shape::v(self) : i32 {
+        return 1;
+    }
+
+    fn Score::v(self) : i32 {
+        return 2;
+    }
+}
+
+fn main() : i32 {
+    return Shape::v(new Board());
+}

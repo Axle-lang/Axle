@@ -5,8 +5,8 @@
 // keep its bounds check. `n = 6 = a.length`, so the kept check never fires.
 // Returns 15.
 fn sum(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     if (i < n) {
         do {
             s = s + (a[i] as i64);

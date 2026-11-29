@@ -4,7 +4,7 @@
 // lattice can name.
 
 fn main() : i32 {
-    let mut a : i32[][] = new i32[][2];
+    var a : i32[][] = new i32[][2];
     a[0] = new i32[2];
     a[1] = new i32[2];
     drop a[0];

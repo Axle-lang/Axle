@@ -45,7 +45,7 @@ const PIO4 : f32 = 0.7853981633974483;
 const PI : f32 = 3.141592653589793;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -104,8 +104,8 @@ fn cosPoly(x : f32) : f32 {
 
 fn atanPoly(x : f32) : f32 {
     let neg : bool = x < (0.0 as f32);
-    let mut a : f32 = neg ? -x : x;
-    let mut base : f32 = 0.0;
+    var a : f32 = neg ? -x : x;
+    var base : f32 = 0.0;
     if (a > TAN_3PI_8) {
         base = PIO2;
         a = -((1.0 as f32) / a);
@@ -135,10 +135,10 @@ fn atan2Poly(y : f32, x : f32) : f32 {
 
 fn main() : void {
     let N : u32 = 20000000;
-    let mut sinSum : i64 = 0;
-    let mut cosSum : i64 = 0;
-    let mut atanSum : i64 = 0;
-    let mut i : u32 = 0;
+    var sinSum : i64 = 0;
+    var cosSum : i64 = 0;
+    var atanSum : i64 = 0;
+    var i : u32 = 0;
     while (i < N) {
         let h : u32 = hash32(i * 3 + 1);
         let angle : f32 = (unit(h) * (2.0 as f32) - (1.0 as f32)) * (1000.0 as f32);

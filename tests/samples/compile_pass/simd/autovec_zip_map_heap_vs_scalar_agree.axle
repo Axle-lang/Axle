@@ -19,10 +19,10 @@
 //  1 — vectorised and scalar results differ at some index
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[16];
-    let mut b : i32[] = new i32[16];
-    let mut v : i32[] = new i32[16];
-    let mut s : i32[] = new i32[16];
+    var a : i32[] = new i32[16];
+    var b : i32[] = new i32[16];
+    var v : i32[] = new i32[16];
+    var s : i32[] = new i32[16];
 
     for (i of 0..16) {
         a[i] = i * 7 % 13; // non-monotone: 0,7,1,8,2,9,3,10,4,11,5,12,6,0,7,1
@@ -42,7 +42,7 @@ fn main() : i32 {
         s[i] = x + b[i];
     }
 
-    let mut diff : i32 = 0;
+    var diff : i32 = 0;
     for (i of 0..16) {
         if (v[i] != s[i]) { diff = diff + 1; }
     }

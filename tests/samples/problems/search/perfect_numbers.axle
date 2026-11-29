@@ -2,8 +2,8 @@
 // Print their sum: 6 + 28 + 496 + 8128 = 8658.
 
 fn proper_divisor_sum(n : i32) : i32 {
-    let mut total : i32 = 1;
-    let mut i : i32 = 2;
+    var total : i32 = 1;
+    var i : i32 = 2;
     while (i * i <= n) {
         if (n % i == 0) {
             total = total + i;
@@ -18,9 +18,9 @@ fn proper_divisor_sum(n : i32) : i32 {
 }
 
 fn main() : void {
-    let mut found : i32 = 0;
-    let mut total : i32 = 0;
-    let mut n : i32 = 2;
+    var found : i32 = 0;
+    var total : i32 = 0;
+    var n : i32 = 2;
     while (found < 4) {
         if (proper_divisor_sum(n) == n) {
             total = total + n;

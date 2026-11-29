@@ -7,7 +7,7 @@ use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+use axle_hir::{HirExpr, HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
@@ -83,6 +83,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     if ctx.fn_ctx.scope.has_in_top_frame(&decl.name) {
         ctx.err(SemanticError::duplicate_variable_in_scope(&decl.name, span));
     }
+    ctx.refuse_parameter_name(&decl.name, span);
     let local = ctx.alloc_local_id();
     ctx.fn_ctx.scope.declare(
         decl.name.clone(),
@@ -92,6 +93,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             mutability: decl.mutability.clone(),
         },
     );
+    if let Some(from) = silent_copy_source(ctx, &decl.mutability, init.as_ref()) {
+        ctx.fn_ctx.scope.mark_copied_from_place(local, from);
+    }
     // Peek the constant element count of an array-init expression (`T[N]` /
     // `T[N](v)` / `new T[N]` with literal N). Stamped on
     // `HirLocal::static_buf_count`, which the length and bounds proofs read
@@ -103,10 +107,11 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     });
 
     // A range stated here is read at every later use, so only a binding whose
-    // value cannot change may carry it: one declared immutable, or a `let mut`
+    // value cannot change may carry it: a `let` (a range describes an integer,
+    // and an integer `let` has nothing to write but itself), or a `var`
     // no write in this body reaches ([`Rebind::Never`]) — a loop's back edge
     // would otherwise carry a range the second iteration no longer honours.
-    // The second arm is not redundant: a `let mut` the body happens not to
+    // The second arm is not redundant: a `var` the body happens not to
     // write is `Mutable`, and only `Rebind::Never` proves its range.
     let carries_range = matches!(decl.mutability, Mutability::Immutable) || rebind == Rebind::Never;
     if carries_range {
@@ -130,6 +135,24 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         }),
         span,
     )
+}
+
+/// Where a `var` reads a struct out of a place without `copy`
+/// (`var it = items[i];`): the binding is a copy that a later write into it
+/// changes alone (E0799, `value_write`). A struct built where it stands, a
+/// call's result and a written `copy` are values of their own.
+fn silent_copy_source(
+    ctx: &LowerCtx,
+    mutability: &Mutability,
+    init: Option<&HirExpr>,
+) -> Option<Span> {
+    let init = init?;
+    let is_struct = matches!(&init.ty, HirType::User(id) if ctx.program.is_struct_type(*id));
+    let read_out_of_a_place = is_struct && init.is_held_place();
+    match (mutability, read_out_of_a_place) {
+        (Mutability::Mutable, true) => Some(init.span),
+        (Mutability::Mutable, false) | (Mutability::Immutable, _) => None,
+    }
 }
 
 /// Peek the constant element-count of a heap-array init expression,
@@ -362,8 +385,7 @@ mod tests {
     /// unknown name: its placeholder type is no second, mismatch, diagnostic.
     #[test]
     fn test_var_decl_unknown_callee_initializer_reports_only_the_unknown_name() {
-        let src =
-            "fn main() : i32 {\n    let mut s : string = nowhereDefined(1);\n    return 0;\n}\n";
+        let src = "fn main() : i32 {\n    var s : string = nowhereDefined(1);\n    return 0;\n}\n";
         let errs = crate::tests::analyze_code(src).expect_err("an unknown callee is refused");
         assert!(
             errs.iter()

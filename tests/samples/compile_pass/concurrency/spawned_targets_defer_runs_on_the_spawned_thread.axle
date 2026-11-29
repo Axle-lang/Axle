@@ -29,7 +29,7 @@ class Ledger {
 }
 
 fn worker(mut ledger : Shared<Ledger>, tag : i32) : i32 {
-    let mut s : string = "worker-" + i64ToString(tag as i64);
+    var s : string = "worker-" + i64ToString(tag as i64);
     defer {
         s = "";
         ledger.defers = ledger.defers + 1;
@@ -39,7 +39,7 @@ fn worker(mut ledger : Shared<Ledger>, tag : i32) : i32 {
 
 fn main() : i32 {
     let ledger : Shared<Ledger> = share new Ledger();
-    let f : Future<i32> = spawn worker(ledger, 7);
+    let f : Future<i32> = spawn worker(mut ledger, 7);
     if (await f != 8) { return 1; }
     if (ledger.defers == 0) { return 2; }
     if (ledger.defers != 1) { return 3; }

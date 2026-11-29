@@ -11,9 +11,9 @@
 //           four-element array: an out-of-bounds write.
 
 fn main() : i32 {
-    let mut a : i32[4] = i32[4];
-    let mut b : i32[4] = i32[4];
-    let mut i : i64 = 0;
+    var a : i32[4] = i32[4];
+    var b : i32[4] = i32[4];
+    var i : i64 = 0;
 
     a[i] = 7;
 

@@ -8,12 +8,12 @@ class Animal {
     pub legs : i32;
 }
 
-class Dog : Animal {
+class Dog extends Animal {
     pub bark : i32;
 }
 
 fn main() : i32 {
-    let mut a : Animal = new Animal();
+    var a : Animal = new Animal();
     a.legs = 4;
     // Downcast Animal → Dog requires RTTI we don't have.
     let d : Dog = a as Dog;

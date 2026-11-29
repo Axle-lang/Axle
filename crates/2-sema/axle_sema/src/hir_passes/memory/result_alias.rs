@@ -155,12 +155,12 @@ mod tests {
 class Node {
     pub n : i64;
     constructor(n : i64) { self.n = n; }
-    pub fn me(self) : Node { let mut k : i64 = 0; while (k < self.n) { k = k + 1; } return self; }
-    pub fn again(self) : Node { let mut k : i64 = 0; while (k < self.n) { k = k + 1; } return self.me(); }
+    pub fn me(self) : Node { var k : i64 = 0; while (k < self.n) { k = k + 1; } return self; }
+    pub fn again(self) : Node { var k : i64 = 0; while (k < self.n) { k = k + 1; } return self.me(); }
 }
 fn fresh(n : i64) : Node { return new Node(n); }
 fn either(a : Node, b : Node, c : bool) : Node {
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 3) { k = k + 1; }
     if (c) { return a.me(); }
     return b.me();

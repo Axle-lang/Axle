@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0822
+// A caller outside Axle is not held to a window, so an `extern "C"` function a
+// foreign caller reaches may not promise one. Write `i32` on the signature and
+// prove the window inside Axle.
+extern "C" fn axle_day(day : i32<0..7>) : i32 {
+    return day;
+}
+
+fn main() : i32 {
+    return 0;
+}

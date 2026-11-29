@@ -9,9 +9,9 @@
 // `relational_sift_rebind_uncovered`, which drops the `size < a.length` link so
 // the identical access keeps its check.
 fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     if (size < a.length) {
-        let mut i : i64 = size;
+        var i : i64 = size;
         while (i > 0) {
             let parent : i64 = (i - 1) / 2;   // 0 <= parent <= i - 1 < i <= size < a.length
             acc = acc + a[parent];

@@ -18,8 +18,8 @@ const RAW_ADDRESS_TAIL: &str = "fn address(buf : i8[]) : ptr {\n\
          println(\"${n}\");\n\
      }\n\
      fn send(n : i64) : void {\n\
-         let mut buf : i8[] = new i8[n];\n\
-         let mut at : ptr = address(buf);\n\
+         var buf : i8[] = new i8[n];\n\
+         var at : ptr = address(buf);\n\
          sink(at, n as i32);\n\
      }\n";
 

@@ -34,12 +34,12 @@ fn consume(own xs : i64[]) : i64 {
 
 @inline(never)
 fn carried(n : i64) : i64 {
-    let mut prev : i64[] = new i64[1];
+    var prev : i64[] = new i64[1];
     prev[0] = 1;
-    let mut used : i64 = 1;
-    let mut r : i64 = 0;
+    var used : i64 = 1;
+    var r : i64 = 0;
     while (r < n) {
-        let mut bigger : i64[] = new i64[used + 1];
+        var bigger : i64[] = new i64[used + 1];
         for (i of 0..used) { bigger[i] = prev[i]; }
         bigger[used] = r;
         prev = bigger;
@@ -51,9 +51,9 @@ fn carried(n : i64) : i64 {
 
 @inline(never)
 fn returned(n : i64, at : i64) : i64[] {
-    let mut r : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
-        let mut buf : i64[] = new i64[4 + r % 3];
+        var buf : i64[] = new i64[4 + r % 3];
         buf[0] = r * 7;
         if (r == at) {
             return buf;
@@ -65,12 +65,12 @@ fn returned(n : i64, at : i64) : i64[] {
 
 @inline(never)
 fn given(n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
-        let mut buf : i64[] = new i64[4 + r % 3];
+        var buf : i64[] = new i64[4 + r % 3];
         buf[0] = r;
-        total = total + consume(buf);
+        total = total + consume(own buf);
         r = r + 1;
     }
     return total;
@@ -78,11 +78,11 @@ fn given(n : i64) : i64 {
 
 @inline(never)
 fn beside_a_kept_object(n : i64) : i64 {
-    let mut last = new Cell(0);
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var last = new Cell(0);
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
-        let mut buf : i64[] = new i64[4 + r % 3];
+        var buf : i64[] = new i64[4 + r % 3];
         buf[0] = r;
         total = total + last.v;
         last = new Cell(buf[0]);
@@ -93,10 +93,10 @@ fn beside_a_kept_object(n : i64) : i64 {
 
 @inline(never)
 fn owning(n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
-        let mut names : string[] = new string[2 + r % 3];
+        var names : string[] = new string[2 + r % 3];
         names[0] = "turn";
         names[1] = "again";
         total = total + names.length;
@@ -114,8 +114,8 @@ fn main() : i32 {
     if (back[0] != 63) { return 2; }
     if (back.length != 4) { return 3; }
 
-    let mut given_want : i64 = 0;
-    let mut r : i64 = 0;
+    var given_want : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
         given_want = given_want + r + 4 + r % 3;
         r = r + 1;
@@ -125,7 +125,7 @@ fn main() : i32 {
     // 0 + 1 + ... + (n - 1), read one turn late, plus the last turn's value.
     if (beside_a_kept_object(n) != (n - 1) * (n - 2) / 2 + (n - 1)) { return 5; }
 
-    let mut owning_want : i64 = 0;
+    var owning_want : i64 = 0;
     r = 0;
     while (r < n) {
         owning_want = owning_want + 2 + r % 3;

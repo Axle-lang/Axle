@@ -36,11 +36,11 @@ class Grid {
 // Interproc entry-fact: every call site passes n <= list.size(); internal
 // get(i<n) elides. Nested with a quotient inner loop.
 fn digest(list : ArrayList<i64>, n : i64) : i64 ! IndexOutOfBoundsException {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         acc = acc + (list.get(i) ?? 0); // i < n <= list.size()
-        let mut d : i64 = i;
+        var d : i64 = i;
         while (d > 0) {
             let p : i64 = (d - 1) / 2;
             acc = acc + (list.get(p) ?? 0); // p < d <= i < n <= size
@@ -53,8 +53,8 @@ fn digest(list : ArrayList<i64>, n : i64) : i64 ! IndexOutOfBoundsException {
 
 // Place-rooted invariant on a Grid param: g.cells[i] under i < g.count elides.
 fn sumGrid(g : Grid, upTo : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < upTo && i < g.count) {
         acc = acc + g.get(i);
         i = i + 1;
@@ -73,7 +73,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
         list.add(g.get(j));
     }
 
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     total = total + digest(list, list.size()); // n = list.size() → entry-fact
     total = total + digest(
         list,

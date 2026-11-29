@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0001
 // A user `class` may not extend `Exception` (or any of its
 // subclasses) — exceptions are declared with the `exception` form.
-class MyError : Exception {
+class MyError extends Exception {
     code: i32,
     constructor(c: i32) {
         self.code = c;

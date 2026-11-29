@@ -300,11 +300,7 @@ struct Plain { pub x : i32; }
     /// local states no edge of its own.
     #[test]
     fn test_a_plain_alias_of_a_parameter_may_be_its_storage() {
-        assert!(local_may_be_param(
-            "p : Holder",
-            "let mut d = p; d = p;",
-            "d"
-        ));
+        assert!(local_may_be_param("p : Holder", "var d = p; d = p;", "d"));
     }
 
     #[test]
@@ -320,7 +316,7 @@ struct Plain { pub x : i32; }
     fn test_an_alias_of_an_alias_may_be_the_parameters_storage() {
         assert!(local_may_be_param(
             "p : Holder",
-            "let mut a = p; a = p; let mut b = a; b = a;",
+            "var a = p; a = p; var b = a; b = a;",
             "b"
         ));
     }
@@ -330,8 +326,8 @@ struct Plain { pub x : i32; }
     #[test]
     fn test_an_alias_taken_later_in_a_loop_is_recorded_all_the_same() {
         let body = "
-            let mut cursor = new Holder(new Cell(0));
-            let mut i = 0;
+            var cursor = new Holder(new Cell(0));
+            var i = 0;
             while (i < 2) {
                 let seen = cursor.cell.n;
                 cursor = p;
@@ -342,7 +338,7 @@ struct Plain { pub x : i32; }
 
     #[test]
     fn test_a_rebinding_to_a_fresh_object_does_not_forget_the_alias() {
-        let body = "let mut d = p; d = new Holder(new Cell(1));";
+        let body = "var d = p; d = new Holder(new Cell(1));";
         assert!(local_may_be_param("p : Holder", body, "d"));
     }
 
@@ -372,7 +368,7 @@ struct Plain { pub x : i32; }
     fn test_a_struct_copy_of_a_parameter_is_not_its_storage() {
         assert!(!local_may_be_param(
             "p : Plain",
-            "let mut d = p; d.x = 1;",
+            "var d = copy p; d.x = 1;",
             "d"
         ));
     }
@@ -433,7 +429,7 @@ fn probe({signature}) : void {{
         assert!(local_reaches_param(
             true,
             "p : Holder",
-            "let mut d = p.inner(); d = p.inner();",
+            "var d = p.inner(); d = p.inner();",
             "d"
         ));
     }
@@ -443,7 +439,7 @@ fn probe({signature}) : void {{
         assert!(!local_reaches_param(
             true,
             "p : Cell",
-            "let mut d = p.fresh(); d = p.fresh();",
+            "var d = p.fresh(); d = p.fresh();",
             "d"
         ));
     }
@@ -452,7 +448,7 @@ fn probe({signature}) : void {{
     fn test_a_call_result_names_nothing_when_calls_are_not_followed() {
         assert!(!local_may_be_param(
             "p : Holder",
-            "let mut d = p.inner(); d = p.inner();",
+            "var d = p.inner(); d = p.inner();",
             "d"
         ));
     }

@@ -22,10 +22,12 @@
 mod for_of_array;
 mod for_of_iteration;
 mod for_of_protocol;
+mod for_of_range_value;
 mod synthetic;
 
 use for_of_iteration::IterationSite;
 use for_of_protocol::IterationProtocol;
+use for_of_range_value::RangeValueSite;
 
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
@@ -203,10 +205,19 @@ pub(crate) fn for_of(
         };
         return site.desugar(ctx, protocol, iter_hir);
     }
-    if matches!(iter_hir.ty, HirType::Range(_))
-        && !matches!(iter_hir.kind, HirExprKind::RangeBinary(_))
+    // A range held in a value is walked from the bounds it carries. A name list
+    // over it is refused below, for the same reason one over a header range is.
+    if matches!(pattern, ForPattern::Identifier(_))
+        && for_of_range_value::reads_a_held_range(&iter_hir)
     {
-        ctx.err(SemanticError::for_of_range_not_written_in_place(span));
+        let site = RangeValueSite {
+            pattern,
+            iterable,
+            body,
+            vectorize_hint,
+            span,
+        };
+        return site.desugar(ctx, iter_hir);
     }
     // A non-iterable has no element and is refused by the loop's own check.
     let walks_elements = !matches!(iter_hir.ty.iteration_element(), HirType::Error);
@@ -218,7 +229,7 @@ pub(crate) fn for_of(
     }
     let elem_ty = iter_hir.ty.iteration_element();
     let (hir_pattern, body_hir) = ctx.with_scope(|ctx| {
-        let hir_pattern = bind_pattern(ctx, pattern, &elem_ty);
+        let hir_pattern = bind_pattern(ctx, pattern, &elem_ty, span);
         bind_induction_range(ctx, &hir_pattern, &iter_hir);
         let body_hir = lower_body_same_scope(ctx, body);
         (hir_pattern, body_hir)
@@ -318,15 +329,20 @@ fn lower_body_same_scope(ctx: &mut LowerCtx, body: &AstBlock) -> HirBlock {
 /// Register the iteration variable(s) in the current scope,
 /// binding each to the iterable's peeled element type. `elem_ty`
 /// comes from `HirType::iteration_element` on the iterable's type.
-fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> HirForPattern {
+fn bind_pattern(
+    ctx: &mut LowerCtx,
+    pattern: &ForPattern,
+    elem_ty: &HirType,
+    span: Span,
+) -> HirForPattern {
     match pattern {
         ForPattern::Identifier(name) => {
-            HirForPattern::Identifier(declare_iter_binding(ctx, name, elem_ty))
+            HirForPattern::Identifier(declare_iter_binding(ctx, name, elem_ty, span))
         }
         ForPattern::Destructure(names) => {
             let ids = names
                 .iter()
-                .map(|n| declare_iter_binding(ctx, n, elem_ty))
+                .map(|n| declare_iter_binding(ctx, n, elem_ty, span))
                 .collect();
             HirForPattern::Destructure(ids)
         }
@@ -339,7 +355,13 @@ fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> 
 /// The binding is read-only: assigning back into it would be
 /// silently lost, because the induction variable lives in an LLVM
 /// phi node, not in the user-visible binding.
-fn declare_iter_binding(ctx: &mut LowerCtx, name: &str, elem_ty: &HirType) -> axle_hir::LocalId {
+fn declare_iter_binding(
+    ctx: &mut LowerCtx,
+    name: &str,
+    elem_ty: &HirType,
+    span: Span,
+) -> axle_hir::LocalId {
+    ctx.refuse_parameter_name(name, span);
     let id = ctx.alloc_local_id();
     ctx.fn_ctx.scope.declare(
         name.to_string(),

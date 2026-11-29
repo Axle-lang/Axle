@@ -446,8 +446,8 @@ fn test_summarise_trait_call_is_anything_when_one_row_frees() {
 #[test]
 fn test_summarise_front_end_loop_writing_only_locals_is_nothing_and_its_storing_twin_is_not() {
     let source = "fn sumTo(a : i64[], n : i64) : i64 {\n\
-                      let mut s : i64 = 0;\n\
-                      let mut i : i64 = 0;\n\
+                      var s : i64 = 0;\n\
+                      var i : i64 = 0;\n\
                       while (i < n) {\n\
                           if (i < a.length) { s = s + a[i]; }\n\
                           i = i + 1;\n\
@@ -455,7 +455,7 @@ fn test_summarise_front_end_loop_writing_only_locals_is_nothing_and_its_storing_
                       return s;\n\
                   }\n\
                   fn clearTo(mut a : i64[], n : i64) : i64 {\n\
-                      let mut i : i64 = 0;\n\
+                      var i : i64 = 0;\n\
                       while (i < n) {\n\
                           if (i < a.length) { a[i] = 0; }\n\
                           i = i + 1;\n\

@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 1
+// A window `-3..9` excludes zero for no value it holds, and it holds `-1`, so
+// `INT_MIN / d` overflows exactly as it does for an unbounded divisor. Only a
+// floor of `1` discharges both faults; a window that merely looks small must
+// keep the overflow guard, and the trap (exit 1) is what shows it kept.
+fn quotient(x : i32, d : i32<-3..9>) : i32 {
+    var acc : i32 = 0;
+    for (i of 0..2) {
+        acc = acc + x / d + x / d;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let xs : i32[] = [-2147483647, 1];
+    // INT_MIN, built so the dividend is not a literal.
+    let low : i32 = xs[0] - xs[1];
+    let m : i32 = 0 - xs[1];
+    if (m < -3 || m >= 9) { return 5; }
+    let d : i32<-3..9> = m;
+    return quotient(low, d);
+}

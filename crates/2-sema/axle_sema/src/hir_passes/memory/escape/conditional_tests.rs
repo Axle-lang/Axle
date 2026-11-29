@@ -145,7 +145,7 @@ fn test_escape_conditional_alias_then_own_argument_escapes_every_arm() {
     let tiers = tiers_of(
         "fn give(mut h : Holder, c : bool) : void {
     let n : A = c ? new A(1) : new A(2);
-    h.take(n);
+    h.take(own n);
 }",
         "give",
     );
@@ -167,7 +167,7 @@ fn test_escape_conditional_nested_returned_escapes_every_leaf() {
 fn test_escape_conditional_reassigned_then_returned_escapes_every_arm() {
     let tiers = tiers_of(
         "fn f(c : bool) : A {
-    let mut n : A = new A(0);
+    var n : A = new A(0);
     n = c ? new A(1) : new A(2);
     return n;
 }",
@@ -181,8 +181,9 @@ fn test_escape_conditional_reassigned_then_returned_escapes_every_arm() {
 fn test_escape_conditional_assigned_to_a_parameter_then_returned_escapes_every_arm() {
     let tiers = tiers_of(
         "fn f(own p : A, c : bool) : A {
-    p = c ? new A(1) : new A(2);
-    return p;
+    var curP = p;
+    curP = c ? new A(1) : new A(2);
+    return curP;
 }",
         "f",
     );

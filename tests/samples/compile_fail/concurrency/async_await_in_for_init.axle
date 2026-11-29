@@ -8,8 +8,8 @@ async fn start() : i32 {
 }
 
 async fn countFrom(n : i32) : i32 {
-    let mut acc : i32 = 0;
-    for (let mut i : i32 = await start(); i < n; i = i + 1) {
+    var acc : i32 = 0;
+    for (var i : i32 = await start(); i < n; i = i + 1) {
         acc = acc + i;
     }
     return acc;

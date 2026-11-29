@@ -130,7 +130,7 @@ résultat quel que soit l'argument (`range/callees.rs`, `shared/return_summary.r
 Gardes : `remainder_method_index_needs_no_trap.axle` contre
 `remainder_method_unbounded_index_keeps_trap.axle`, lus par `return_summary_ir.rs`.
 La lecture d'un paramètre réécrit par le corps ne sert plus sa graine d'entrée
-(`param_rewritten_return_keeps_trap.axle`). Sur voxel à `-O3`, les appels
+(`param_copy_rewritten_return_keeps_trap.axle`). Sur voxel à `-O3`, les appels
 `axle_panic_oob(i64 _, i64 289)` passent de 86 à 0. Une garde dont la longueur est un
 en-tête de tableau de tas n'est pas une constante pour `maybe_elide` : elle tombe par
 le `llvm.assume` posé sur l'argument d'un appel, que LLVM replie ensuite.
@@ -849,7 +849,7 @@ texte et fait perdre ce verdict. Laissé en place.
 **Mesure (blockland, 2026-11-12).** Pour (1), la ligne « aucun effet d'exécution relevé » ne tient
 pas sur ce programme : 49 `fadd contract x, 0.0` dans le module à `-O 3` (`9dff274`), dont sept
 dans le corps de la boucle par pixel de `McFrame.fill`, exécutés dès que le premier coin sert. Ils viennent de l'accumulateur
-`let mut sum : Vec3 = Vec3::zero(); … sum = sum.plus(v.scale(w));` de `LumenSparse.blendNear` :
+`var sum : Vec3 = Vec3::zero(); … sum = sum.plus(v.scale(w));` de `LumenSparse.blendNear` :
 le premier coin additionne à zéro, sur la chaîne de dépendance du résultat. Un compilateur C sans
 `-fno-signed-zeros` garde la même addition ; ce n'est donc un écart qu'avec la décision `nsz`.
 

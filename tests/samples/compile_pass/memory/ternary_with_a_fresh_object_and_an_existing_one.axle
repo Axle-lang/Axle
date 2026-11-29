@@ -21,7 +21,7 @@ class Node {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut base : Node = new Node(1, log);
+    var base : Node = new Node(1, log);
     let flag : bool = false;
     let pick : Node = flag ? new Node(2, log) : new Node(3, log);
     base = new Node(4, log);

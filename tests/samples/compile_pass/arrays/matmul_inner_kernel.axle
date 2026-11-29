@@ -3,9 +3,9 @@
 // Stresses arith CSE on `row*4` / `kk*4` within the inner-most block,
 // and the matSink accumulation loop's store-forwarding.
 fn main() : i32 {
-    let mut matA : i32[16] = i32[16];
-    let mut matB : i32[16] = i32[16];
-    let mut matC : i32[16] = i32[16];
+    var matA : i32[16] = i32[16];
+    var matB : i32[16] = i32[16];
+    var matC : i32[16] = i32[16];
 
     // matA = identity, matB = filled with index → matC = matB.
     for (i of 0..16) {
@@ -21,7 +21,7 @@ fn main() : i32 {
 
     for (row of 0..4) {
         for (col of 0..4) {
-            let mut sum : i32 = 0;
+            var sum : i32 = 0;
             for (kk of 0..4) {
                 sum = sum + matA[row * 4 + kk] * matB[kk * 4 + col];
             }

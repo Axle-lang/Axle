@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0800
+// An impl block gives a trait of this crate: `Closeable` is the standard
+// library's, so neither the trait nor the type is this crate's (the orphan rule).
+impl Closeable for i32 {
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

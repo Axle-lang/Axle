@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// A `string` has no element `s[i]` addresses; a byte is read with `byteAt`.
+fn main() : i32 {
+    let s = "abc";
+    let c = s[0];
+    return 0;
+}

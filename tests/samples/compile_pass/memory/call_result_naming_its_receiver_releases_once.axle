@@ -13,7 +13,7 @@ class Node {
     constructor(n : i64) { self.n = n; }
     drop() { self.n = 0; }
     pub fn me(self) : Node {
-        let mut k : i64 = 0;
+        var k : i64 = 0;
         while (k < self.n) { k = k + 1; }
         return self;
     }
@@ -26,15 +26,15 @@ fn eat(own node : Node) : i64 {
 fn moved_always(x : i64) : i64 {
     let a : Node = new Node(x);
     let b : Node = a.me();
-    return eat(b);
+    return eat(own b);
 }
 
 fn moved_when(x : i64) : i64 {
     let a : Node = new Node(x);
     let b : Node = a.me();
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     if (x > 5) {
-        total = eat(b);
+        total = eat(own b);
     }
     return total;
 }
@@ -52,7 +52,7 @@ fn handed_out(x : i64) : Node {
 }
 
 fn main() : i32 {
-    let mut round : i64 = 0;
+    var round : i64 = 0;
     while (round < 10) {
         if (moved_always(round) != round) {
             return 1;

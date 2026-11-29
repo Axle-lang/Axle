@@ -43,13 +43,13 @@ fn serveOnce(srv : ServerSocket) : i32 ! IOException {
     let out : SocketOutputStream = peer.getOutputStream();
 
     let buf : i8[] = new i8[4096];
-    let mut used : i64 = 0;
-    let mut seen : bool = false;
+    var used : i64 = 0;
+    var seen : bool = false;
     while (!seen && used < 4000) {
         let got : i64 = inp.readBytes(buf, used, 4000 - used);
         if (got <= 0) { break; }
         used = used + got;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i + 3 < used) {
             if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
                 seen = true;
@@ -96,7 +96,7 @@ fn main() : i32 {
         // The path carries a whole second request. Refused before `exchange`
         // opens a socket, so the worker below is still waiting on `accept()`
         // — which is itself the assertion that nothing was connected.
-        let mut refusedUrl : bool = false;
+        var refusedUrl : bool = false;
         try {
             client.get(base + "/a\r\nX-Injected: yes\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\n");
         } catch e : IOException {

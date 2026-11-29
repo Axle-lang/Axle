@@ -50,7 +50,7 @@ const MAX_TRANSFER_BYTES : i64 = 65536;
  */
 fn stringBytes(data : string) : i8[] {
     let n : i64 = data.byteLength;
-    let mut buf : i8[] = new i8[n + 1];
+    var buf : i8[] = new i8[n + 1];
     for (i of 0..n) {
         buf[i] = data.byteAt(i) as i8;
     }
@@ -103,7 +103,7 @@ class Wire {
         // is narrowed here — not widened at the FFI — so the count crosses
         // as a value the `i32` parameter can hold, and the caller's loop
         // reads on.
-        let mut want : i64 = len;
+        var want : i64 = len;
         if (want > MAX_TRANSFER_BYTES) {
             want = MAX_TRANSFER_BYTES;
         }
@@ -127,9 +127,9 @@ class Wire {
         let n : i64 = data.byteLength;
         if (n <= 0) { return; }
         let buf : i8[] = stringBytes(data);
-        let mut sent : i64 = 0;
+        var sent : i64 = 0;
         while (sent < n) {
-            let mut chunk : i64 = n - sent;
+            var chunk : i64 = n - sent;
             if (chunk > MAX_TRANSFER_BYTES) { chunk = MAX_TRANSFER_BYTES; }
             let at : ptr = addrAsPtr(bufferAddr(buf) + sent);
             if (self.secure) {
@@ -213,7 +213,7 @@ class SocketInputStream : Closeable {
         if (!spanFits(buf, offset, len)) {
             throw IOException("SocketInputStream.readBytes: window is outside the buffer");
         }
-        let mut want : i64 = len;
+        var want : i64 = len;
         if (want > MAX_TRANSFER_BYTES) { want = MAX_TRANSFER_BYTES; }
         let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf) + offset), want as i32);
         if (got == 0) { return -1; }
@@ -229,12 +229,12 @@ class SocketInputStream : Closeable {
      */
     pub fn skip(self, n : i64) : i64 ! IOException {
         if (n <= 0) { return 0; }
-        let mut chunk : i64 = n;
+        var chunk : i64 = n;
         if (chunk > 4096) { chunk = 4096; }
         let sink : i8[] = new i8[chunk];
-        let mut done : i64 = 0;
+        var done : i64 = 0;
         while (done < n) {
-            let mut want : i64 = n - done;
+            var want : i64 = n - done;
             if (want > chunk) { want = chunk; }
             let got : i32 = self.readInto(addrAsPtr(bufferAddr(sink)), want as i32);
             if (got <= 0) { return done; }
@@ -263,7 +263,7 @@ class SocketInputStream : Closeable {
      */
     pub fn readString(self, max : i32) : string ! IOException {
         if (max <= 0) { return ""; }
-        let mut want : i64 = max as i64;
+        var want : i64 = max as i64;
         if (want > MAX_TRANSFER_BYTES) { want = MAX_TRANSFER_BYTES; }
         let buf : i8[] = new i8[want];
         let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf)), want as i32);
@@ -314,7 +314,7 @@ class SocketOutputStream : Closeable {
      * @param b  source value; only its low 8 bits are emitted
      */
     pub fn write(self, b : i32) : void ! IOException {
-        let mut one : i8[] = new i8[1];
+        var one : i8[] = new i8[1];
         one[0] = (b & 255) as i8;
         self.writeFrom(addrAsPtr(bufferAddr(one)), 1);
     }
@@ -333,9 +333,9 @@ class SocketOutputStream : Closeable {
         if (!spanFits(buf, offset, len)) {
             throw IOException("SocketOutputStream.writeBytes: window is outside the buffer");
         }
-        let mut done : i64 = 0;
+        var done : i64 = 0;
         while (done < len) {
-            let mut chunk : i64 = len - done;
+            var chunk : i64 = len - done;
             if (chunk > MAX_TRANSFER_BYTES) { chunk = MAX_TRANSFER_BYTES; }
             self.writeFrom(addrAsPtr(bufferAddr(buf) + offset + done), chunk as i32);
             done = done + chunk;
@@ -351,9 +351,9 @@ class SocketOutputStream : Closeable {
         let n : i64 = data.byteLength;
         if (n <= 0) { return; }
         let buf : i8[] = stringBytes(data);
-        let mut done : i64 = 0;
+        var done : i64 = 0;
         while (done < n) {
-            let mut chunk : i64 = n - done;
+            var chunk : i64 = n - done;
             if (chunk > MAX_TRANSFER_BYTES) { chunk = MAX_TRANSFER_BYTES; }
             self.writeFrom(addrAsPtr(bufferAddr(buf) + done), chunk as i32);
             done = done + chunk;

@@ -3,7 +3,7 @@
 // A hand-written `drop` frees the buffer on the paths that reach it; the path
 // that returns before it still owes the release.
 fn go(early : bool) : i32 {
-    let mut a : i32[] = new i32[20000];
+    var a : i32[] = new i32[20000];
     a[0] = 1;
     if (early) {
         return a[0];

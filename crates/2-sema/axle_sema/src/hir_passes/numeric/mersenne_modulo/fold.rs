@@ -13,8 +13,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    refresh_subtree_ids, ArithOp, BitOp, CmpOp, HirArithBinary, HirBitBinary, HirCmpBinary,
-    HirConditional, HirExpr, HirExprKind, HirType, NodeBuilder, NodeIdAllocator, ScalarSignedness,
+    refresh_subtree_ids, ArithOp, ArithOverflow, BitOp, CmpOp, HirArithBinary, HirBitBinary,
+    HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirType, NodeBuilder, NodeIdAllocator,
+    OverflowSafety, ScalarSignedness,
 };
 
 use super::divisor::MersenneDivisor;
@@ -65,6 +66,11 @@ impl MersenneFold<'_> {
         self.build_expr(self.span, self.ty.clone(), HirExprKind::BitBinary(payload))
     }
 
+    /// A `+` or `-` of the fold, always wrapping: the fold sums two bit-fields of
+    /// a pattern and subtracts a correction, an algorithm defined modulo the
+    /// width whatever the source's `%` would do with the intermediate. The sum is
+    /// not claimed exact: for a signed type and a divisor whose width is one bit
+    /// under the type's, it can reach the type's sign bit.
     fn arith(&mut self, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         let payload = HirArithBinary {
             op,
@@ -73,7 +79,7 @@ impl MersenneFold<'_> {
             unified_ty: self.ty.clone(),
             signedness: self.signedness(),
             div: Default::default(),
-            exactness: Default::default(),
+            exactness: OverflowSafety::of(ArithOverflow::Wrapping),
         };
         self.build_expr(
             self.span,

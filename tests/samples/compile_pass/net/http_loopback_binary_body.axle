@@ -33,13 +33,13 @@ fn bodyLength() : i64 {
 /** Drain the request head so the client's write always completes. */
 fn drainHead(inp : SocketInputStream) : void ! IOException {
     let buf : i8[] = new i8[2048];
-    let mut used : i64 = 0;
-    let mut seen : bool = false;
+    var used : i64 = 0;
+    var seen : bool = false;
     while (!seen && used < 2000) {
         let got : i64 = inp.readBytes(buf, used, 2000 - used);
         if (got <= 0) { return; }
         used = used + got;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i + 3 < used) {
             if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
                 seen = true;
@@ -67,8 +67,8 @@ fn serveOnce(srv : ServerSocket) : i32 ! IOException {
     // Written as octets, not as text: the body is not a string and a
     // `writeString` of it would be the very decode this sample exists to
     // show the client no longer forces.
-    let mut raw : i8[] = new i8[bodyLength()];
-    let mut i : i64 = 0;
+    var raw : i8[] = new i8[bodyLength()];
+    var i : i64 = 0;
     while (i < bodyLength()) {
         raw[i] = octet(i) as i8;
         i = i + 1;
@@ -97,7 +97,7 @@ fn main() : i32 {
         if (res.length != bodyLength()) { return 2; }
 
         let got : i8[] = res.bytes();
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < bodyLength()) {
             if ((got[i] as i32 & 255) != octet(i)) { return 3; }
             i = i + 1;

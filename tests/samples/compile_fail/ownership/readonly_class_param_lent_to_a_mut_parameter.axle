@@ -9,7 +9,7 @@ class Counter {
 fn reset(mut c : Counter) : void { c.n = 0; }
 
 fn relay(c : Counter) : void {
-    reset(c);   // E0283: declare `mut c`
+    reset(mut c);   // E0283: declare `mut c`
 }
 
 fn main() : i32 {

@@ -25,11 +25,11 @@ class Pool {
         if (self.used + n <= (self.data.length as i32)) {
             return;
         }
-        let mut cap : i32 = (self.data.length as i32) * 2;
+        var cap : i32 = (self.data.length as i32) * 2;
         while (cap < self.used + n) {
             cap = cap * 2;
         }
-        let mut bigger : i64[] = new i64[cap as i64];
+        var bigger : i64[] = new i64[cap as i64];
         for (i of 0..self.used) {
             bigger[i] = self.data[i];
         }
@@ -44,7 +44,7 @@ class Pool {
 
     pub fn expand(self) : i64 {
         let data : i64[] = self.data;
-        let mut sum : i64 = 0;
+        var sum : i64 = 0;
         for (i of 0..self.used) {
             sum = sum + data[i];
         }
@@ -53,9 +53,9 @@ class Pool {
 }
 
 fn main() : i32 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     for (round of 0..10) {
-        let mut pool : Pool = new Pool();
+        var pool : Pool = new Pool();
         for (i of 0..100) {
             pool.push(i as i64);
         }

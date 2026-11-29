@@ -34,7 +34,7 @@ use axle_hir::{ArraySize, HirExpr, HirType};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce::struct_value;
+use crate::hir_builder::expr::coerce::{struct_value, window_store};
 use crate::hir_builder::expr::collections::{ArrayRepeatSlot, LiteralStorage};
 use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
 use crate::hir_builder::expr::mem::value_gestures;
@@ -110,9 +110,12 @@ fn lower_in_slot_shape(
     declared_ty: Option<&HirType>,
     kind: SlotKind,
 ) -> HirExpr {
-    let Some(declared) = declared_ty else {
+    let Some(slot) = declared_ty else {
         return convert_expression(ctx, e);
     };
+    // A bounded slot is shaped like its base integer; the window is what
+    // `window_store` holds the stored value to, last.
+    let declared = slot.peel_bounds();
     // The shape a value adopts is its payload's: a literal written into an
     // `i64 | null` slot is an `i64`, which the wrap below then lifts. Typed
     // against the whole nullable it would keep its default width and be
@@ -129,7 +132,7 @@ fn lower_in_slot_shape(
     struct_value::read_through_address(ctx, &mut lowered, declared);
     widen_for_numeric_slot(ctx, &mut lowered, declared);
     wrap_for_nullable_slot(ctx, &mut lowered, declared);
-    lowered
+    window_store::check_into_window(ctx, lowered, slot)
 }
 
 /// `true` when a `T[N]` value is read into a place that holds a `T[]`.
@@ -169,7 +172,7 @@ fn inline_array_meets_buffer_slot(value: &HirType, declared: &HirType) -> bool {
 /// `VariableInit` is the context every storing caller checks under; a `return`
 /// accepts more, and what it accepts beyond this is settled after its own
 /// check (`hir_passes::numeric::return_widening`).
-fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &HirType) {
+pub(super) fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &HirType) {
     if value.ty == *declared || !(value.ty.is_numeric() && declared.is_numeric()) {
         return;
     }
@@ -240,7 +243,7 @@ fn lower_by_shape(
             )
         }
 
-        // `let items : dyn Trait[] = [a, b, c];` — thread the declared
+        // `let items : Trait[] = [a, b, c];` — thread the declared
         // element type so each element coerces into the trait slot (a
         // class flows in directly, a struct / enum / primitive is boxed).
         // Without the hint the literal would infer a concrete first-element
@@ -268,6 +271,15 @@ fn lower_by_shape(
                 ctx.fn_ctx.expected_lambda_sig = Some(sig.clone());
             }
             expr::convert_expression(ctx, e)
+        }
+        // `let g : f32 = c ? 0.0 : 1.0;` — a choice between float constants is
+        // typed by the slot as one constant is.
+        AstExprKind::Ternary { .. } => {
+            let mut value = expr::convert_expression(ctx, e);
+            if let Some(declared) = declared_ty {
+                value.adopt_float_width(declared);
+            }
+            value
         }
         _ => expr::convert_expression(ctx, e),
     }
@@ -316,8 +328,8 @@ pub(crate) fn lower_scalar_constant(
     }
 }
 
-/// A constant integer expression typed by the slot, or the value's own
-/// lowering when it is not one.
+/// A constant integer or float expression typed by the slot, or the value's
+/// own lowering when it is not one.
 fn const_int_or_value(
     ctx: &mut LowerCtx,
     e: &AstExpression,
@@ -328,7 +340,13 @@ fn const_int_or_value(
             return typed;
         }
     }
-    expr::convert_expression(ctx, e)
+    let mut value = expr::convert_expression(ctx, e);
+    // A float constant expression (`1.0 / 3.0`) is typed by the slot as a
+    // single float literal is: an `f32` slot makes it `f32` arithmetic.
+    if let Some(declared) = declared_ty {
+        value.adopt_float_width(declared);
+    }
+    value
 }
 
 /// Whether the slot is a **dynamic** `T[]` — the one whose free and bounds

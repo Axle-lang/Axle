@@ -221,7 +221,7 @@ class Stack {
         self.n = 0;
     }
     pub fn touch(mut self) : void {
-        let mut j : i32 = 0;
+        var j : i32 = 0;
         while (j < 2) {
             self.items[j] = 1;
             j++;
@@ -229,7 +229,7 @@ class Stack {
     }
     pub fn reset(mut self, v : i32) : void {
         try {
-            let mut k : i32 = 0;
+            var k : i32 = 0;
             do {
                 k++;
                 BODY
@@ -239,7 +239,7 @@ class Stack {
     }
 }
 fn main() : i32 {
-    let mut s : Stack = new Stack();
+    var s : Stack = new Stack();
     s.reset(1);
     return 0;
 }

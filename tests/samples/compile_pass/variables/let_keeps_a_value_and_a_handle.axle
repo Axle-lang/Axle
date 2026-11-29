@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// A `let` keeps what its name designates. For a value (a struct, a `T[N]`) that
+// is the whole value, so it is changed through a `var`; for a handle (an
+// object, a `T[]`) it is the handle, and what the handle designates stays
+// writable through the `let`. A `var` read out of a place and changed in part
+// says `copy`; the place itself is written in place.
+//
+// exit codes:
+//   1 — a field write through a struct `var` was lost
+//   2 — a field write and a `mut self` call through an object `let` disagreed
+//   3 — a write through the object a struct `let` holds was lost
+//   4 — an element write through a dynamic array `let` was lost
+//   5 — a field of an array element written in place was lost
+//   6 — a `copy` of an element changed the element
+//   7 — a whole replacement of a var read out of a place changed the place
+//   8 — a `mut self` call on a struct `var` was lost
+
+struct Point { x : i32; y : i32;
+    pub fn bump(mut self) : void { self.x = self.x + 1; }
+}
+class Box { pub x : i32; constructor(x : i32) { self.x = x; } pub fn bump(mut self) : void { self.x = self.x + 1; } }
+struct Holder { b : Box; n : i32; }
+
+fn fill(n : i32) : i32 {
+    let a : i32[] = new i32[n];
+    for (i of 0..n) {
+        a[i] = i * 2;
+    }
+    var s = 0;
+    for (i of 0..n) {
+        s = s + a[i];
+    }
+    return s;
+}
+
+fn main() : i32 {
+    var p = Point { x: 1, y: 2 };
+    p.x = 5;
+    if (p.x != 5) { return 1; }
+
+    let b = new Box(1);
+    b.x = 40;
+    b.bump();
+    if (b.x != 41) { return 2; }
+
+    let h = Holder { b: new Box(3), n: 1 };
+    h.b.x = 7;
+    h.b.bump();
+    if (h.b.x + h.n != 9) { return 3; }
+
+    if (fill(4) != 12) { return 4; }
+
+    let pts : Point[] = new Point[2];
+    pts[0].x = 3;
+    pts[1].bump();
+    if (pts[0].x + pts[1].x != 4) { return 5; }
+
+    var mine = copy pts[0];
+    mine.x = 30;
+    if (pts[0].x != 3 || mine.x != 30) { return 6; }
+
+    var other = pts[1];
+    other = Point { x: 50, y: 0 };
+    if (pts[1].x != 1 || other.x != 50) { return 7; }
+
+    p.bump();
+    if (p.x != 6) { return 8; }
+    return 0;
+}

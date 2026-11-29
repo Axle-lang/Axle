@@ -555,7 +555,7 @@ fn lerp(a : f64, b : f64, t : f64) : f64 {
 
 ```axle
 fn nextPow2(n : i32) : i32 {
-    let mut p : i32 = 1;
+    var p : i32 = 1;
     while (p < n) { p = p * 2; }
     return p;
 }

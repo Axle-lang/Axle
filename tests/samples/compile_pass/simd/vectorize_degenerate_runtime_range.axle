@@ -9,8 +9,8 @@
 // so neither half writes a single element. See the module-level
 // `## Degenerate runtime span` invariant in `hir_passes::auto_vectorize`.
 fn main() : i32 {
-    let mut src : i32[] = new i32[16];
-    let mut d : i32[] = new i32[16];
+    var src : i32[] = new i32[16];
+    var d : i32[] = new i32[16];
     for (i of 0..16) {
         src[i] = i; // src[i] = i
     }
@@ -29,7 +29,7 @@ fn main() : i32 {
     }
 
     // d must still be all zeros — the degenerate loop wrote nothing.
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..16) {
         s = s + d[i];
     }

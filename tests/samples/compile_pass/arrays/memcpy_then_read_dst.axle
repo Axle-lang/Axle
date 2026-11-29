@@ -2,8 +2,8 @@
 // After memcpy, reading from dst must reload from memory (memcpy
 // clears the local-load caches conservatively).
 fn main() : i32 {
-    let mut src : i32[8] = i32[8];
-    let mut dst : i32[8] = i32[8];
+    var src : i32[8] = i32[8];
+    var dst : i32[8] = i32[8];
     for (i of 0..8) {
         src[i] = i + 1; // src = 1..=8
     }
@@ -12,7 +12,7 @@ fn main() : i32 {
     }
     if (dst[0] != 1) { return 1; }
     if (dst[7] != 8) { return 2; }
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..8) {
         sum = sum + dst[i];
     }

@@ -13,7 +13,7 @@ use std::sys::process::argc;
 
 @heat(cold)
 fn sumWindow(counts : i32[], at : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..8) {
         total = total + counts[(at + i) % 8];
     }
@@ -36,11 +36,11 @@ enum Mode {
 
 fn main() : i32 {
     let mode : Mode = Mode::Slow;
-    let mut counts : i32[] = new i32[8];
+    var counts : i32[] = new i32[8];
     for (i of 0..8) {
         counts[i] = i;
     }
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..1000 * argc()) {
         if (i % 997 == 996) {
             acc = acc + sumWindow(counts, i) + bump(i) - i - 1 + mode.penalty(i) - i - 2;

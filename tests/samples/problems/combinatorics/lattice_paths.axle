@@ -3,12 +3,13 @@
 // We compute the binomial via Pascal's iterative cumulative product.
 
 fn binomial(n : i32, k : i32) : i64 {
-    if (k > n - k) {
-        k = n - k;
+    var curK = k;
+    if (curK > n - curK) {
+        curK = n - curK;
     }
-    let mut result : i64 = 1;
-    let mut i : i32 = 0;
-    while (i < k) {
+    var result : i64 = 1;
+    var i : i32 = 0;
+    while (i < curK) {
         result = result * (n - i) / (i + 1);
         i = i + 1;
     }

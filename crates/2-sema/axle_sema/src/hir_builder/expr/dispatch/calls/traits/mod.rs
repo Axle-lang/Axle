@@ -9,5 +9,6 @@
 pub(crate) mod trait_box;
 pub(crate) mod trait_dispatch;
 pub(crate) mod trait_fallback;
+pub(crate) mod trait_qualified;
 
 pub(crate) use trait_box::{synth_declared_boxes, try_box_coercion};

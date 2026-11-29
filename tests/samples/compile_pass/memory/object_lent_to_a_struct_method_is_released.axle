@@ -32,8 +32,8 @@ fn useIt(s : Spot, i : i32) : i32 {
 
 fn main() : i32 {
     let s : Spot = Spot { k: 1 };
-    let mut total : i32 = 0;
-    for (let mut i : i32 = 0; i < 100; i = i + 1) {
+    var total : i32 = 0;
+    for (var i : i32 = 0; i < 100; i = i + 1) {
         total = total + useIt(s, i);
     }
     return total - 5050;

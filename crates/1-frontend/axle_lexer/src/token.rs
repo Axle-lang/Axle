@@ -19,6 +19,9 @@ pub enum Token {
     Const,
     #[token("let")]
     Let,
+    /// `var name = value;` — a binding the body may reassign.
+    #[token("var")]
+    Var,
     #[token("class")]
     Class,
     #[token("struct")]
@@ -78,8 +81,8 @@ pub enum Token {
     /// follows is part of the grammar, not of this token.
     #[token("extern")]
     Extern,
-    /// `dyn Trait` — the runtime (vtable + boxed) trait-object type
-    /// modifier, as opposed to a static `<T: Trait>` bound.
+    /// `dyn`, kept reserved so a `Trait` written from habit is refused
+    /// with the bare trait name rather than read as a type named `dyn`.
     #[token("dyn")]
     Dyn,
 
@@ -224,10 +227,12 @@ pub enum Token {
     // === MULTI-CHAR OPERATORS (must come before single-char) ===
     #[token("==")]
     EqEq,
-    /// `===` — the strict spelling of equality: it compares the *content* of
-    /// two `string`s and refuses every other operand type.
+    /// `===` — reference identity: the same object, array or handle.
     #[token("===")]
     StrictEqEq,
+    /// `!==` — the negation of `===`.
+    #[token("!==")]
+    StrictNotEq,
     #[token("!is")]
     NotIs,
     #[token("!=")]
@@ -405,6 +410,7 @@ pub mod primitive_ty {
 /// module.
 pub mod kw {
     pub const LET: &str = "let";
+    pub const VAR: &str = "var";
     pub const MUT: &str = "mut";
     pub const CONST: &str = "const";
     pub const USE: &str = "use";
@@ -457,6 +463,7 @@ mod tests {
     #[test]
     fn kw_consts_lex_to_their_token() {
         assert_eq!(single(kw::LET), Token::Let);
+        assert_eq!(single(kw::VAR), Token::Var);
         assert_eq!(single(kw::MUT), Token::Mut);
         assert_eq!(single(kw::VOID), Token::Void);
         assert_eq!(single(kw::CONST), Token::Const);

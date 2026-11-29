@@ -274,7 +274,7 @@ use std::text::StringBuilder;
 
 fn buildCsv(rows : ArrayList<i32>) : string {
     let sb : StringBuilder = new StringBuilder();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < rows.size()) {
         if (i > 0) {
             sb.append(",");
@@ -413,7 +413,7 @@ use std::text::csv;
 fn main() : i32 ! IndexOutOfBoundsException {
     let row : string = "alice,\"Smith, Jr.\",42";
     let n : i32 = csv::csvFieldCount(row);       // 3: quoting-aware
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         println(csv::csvField(row, i));          // alice / Smith, Jr. / 42
         i = i + 1;
@@ -743,7 +743,7 @@ use std::text::StringBuilder;
 
 fn join(parts : ArrayList<string>, sep : string) : string {
     let sb : StringBuilder = new StringBuilder();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < parts.size()) {
         if (i > 0) {
             sb.append(sep);
@@ -807,7 +807,7 @@ use std::text::StringBuilder;
 
 fn slowJoin() : string {
     // BAD: quadratic, every pass copies the growing string.
-    let mut s : string = "";
+    var s : string = "";
     for (i of 0..1000) { s = s + " " + i; }
     return s;
 }

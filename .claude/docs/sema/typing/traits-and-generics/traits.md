@@ -18,7 +18,11 @@ header (`fn use_reader(r : Reader)` selects the concrete `read` body per
 instance); the slot it dispatches through is resolved **breadth-first from the
 receiver's own contract** (`calls::trait_dispatch::resolve_in_trait_closure`),
 so a method a trait redeclares is dispatched against that trait and not the
-supertrait it inherits from. The emitted `method_index` indexes the declaring
+supertrait it inherits from; a redeclaration keeps the inherited signature
+(`hir_checks::traits::trait_redeclared_methods`, E0803). The arms of the
+`switch` are the classes serving the *receiver's* trait
+(`HirProgram::trait_call_arms`): a value typed `InputStream` calling a slot
+`Closeable` declares reaches `InputStream` implementers only. The emitted `method_index` indexes the declaring
 trait's `trait_dispatch_rows` row, so losing that order is not a matter of
 picking another equivalent body: it indexes another row
 (`test_trait_dispatch_redeclared_method_resolves_against_the_receivers_own_contract`). The trait surface carries:
@@ -89,29 +93,60 @@ picking another equivalent body: it indexes another row
   default from one build to the next. Pinned by
   `test_trait_default_diamond_body_comes_from_the_last_named_trait`.
 
-- **`impl` blocks** — an `impl Type : Trait { method => body, … }` block
-  inside a trait equips a concrete headerless type (a primitive, `string`,
-  `struct` or `enum`) without a `:` supertype clause. The block records the
-  target in `GenericsCtx::trait_impl_targets` only when it answers the whole
-  contract, which is what lets a primitive satisfy a bound. `TraitImplLowering`
-  (pass 3) validates each block (E0779–E0786) and lowers one body per arm
-  into a free function recorded in `program.impl_methods` as
-  `ImplMethod { trait_id, receiver, method, function }`; pass 1 reserves the
-  slot under `naming::impl_method_fn(trait, method, block_idx)`. Every callable
-  row is recorded before any body is lowered, so an arm may call another arm of
-  the same block, or itself, whatever the contract order. An omitted
-  method with a default is lowered for the target after the explicit arms, so
+- **`impl` blocks** — a module-level `impl Trait for Type { fn … }` block
+  gives a type declared elsewhere (a primitive, `string`, a struct or enum of
+  another crate) a trait of the crate. The orphan rule holds it to a trait
+  the unit declares (`lower_decls::on_impl`, E0800); a type the unit declares
+  names the trait in its own header and is refused as a target (E0784). The
+  unit's blocks are gathered by the trait they name (`passes::impl_index`), so
+  pass 1 reserves a slot per method under
+  `naming::impl_method_fn(trait, method, block_idx)` and pass 3 lowers them
+  with the trait, wherever the block is written. `TraitImplLowering`
+  validates each block (E0780–E0786, E0029 for a method whose signature is not
+  the contract's) and records the target in `GenericsCtx::trait_impl_targets`
+  only when it answers the whole contract, which is what lets a primitive
+  satisfy a bound. Each method lowers into a free function recorded in
+  `program.impl_methods` as `ImplMethod { trait_id, receiver, method,
+  function }`, against the parameter names its author wrote. Every callable
+  row is recorded before any body is lowered, so a method may call another
+  method of the same block, or itself, whatever the contract order. An omitted
+  method with a default is lowered for the target after the written ones, so
   the default may call one. A direct call on a concrete receiver dispatches
   statically to that function; a struct receiver is passed by pointer, a
-  primitive, string or enum by value. An `unsupported "msg"` arm answers the
-  contract (the target still joins the bound membership) but reserves no slot
-  and records no row, so calling that method finds no body: a direct call, and
-  a call through a bound, are refused with E0015
-  (`hir_checks::impl_unsupported_call`). A block's arms are lowered where the
-  trait is declared, so a struct or enum target whose fields an arm reads is
-  declared above the trait. A block that fails validation writes an
-  error body into every slot it reserved — a write-once table cannot keep
-  pass 1's placeholder.
+  primitive, string or enum by value. A method whose body is
+  `{ unsupported "msg" }` answers the contract (the target still joins the
+  bound membership) but reserves no slot and records no row, so calling it
+  finds no body: a direct call, and a call through a bound, are refused with
+  E0015 (`hir_checks::impl_unsupported_call`). A block that fails validation
+  writes an error body into every slot it reserved — a write-once table
+  cannot keep pass 1's placeholder.
+
+- **Homonym methods** — two traits whose blocks both give one type a method
+  of the same name are both lowered. A bare `value.method()` resolves through
+  `HirProgram::traits_giving`: one trait is a static call to its block's body,
+  two is E0785 at the call (`trait_fallback::try_impl_method`). The qualified
+  call `Trait::method(value, …)` — a `::` path whose head names a trait — is
+  lowered by `calls::traits::trait_qualified`: the block's body when the trait
+  gives the value one, else dispatch through the trait for a class
+  implementing it or a value typed by it, a struct or enum naming it boxed
+  into it first, and E0601 for a value the trait does not reach.
+
+- **A method that names its trait** — in a type body, `fn Shape::v(self)` keeps
+  its whole spelling as the member key (`FunctionDecl::member_name` gives `v`,
+  `served_trait` gives `Shape`), so `Shape::v` and `Score::v` are two members.
+  Every reader that fills a trait slot asks one door,
+  `HirProgram::trait_slot_member` / `trait_slot_body`
+  (`axle_hir::program::query::trait_slot`): a member naming the trait (matched
+  by its last path segment), then a plain member, up the base chain, then a
+  grafted default. Conformance, the dispatch rows, the value-type bodies and
+  the box shims all go through it, so a call through the trait runs the body
+  the check accepted. A bare `c.v()` with no plain `v` takes the one qualified
+  member, and refuses two (E0785, `method::trait_qualified_member`).
+  `hir_checks::traits::trait_qualified_members` refuses a path that serves no
+  implemented trait declaring the method (E0801), and one plain member that
+  would answer two traits declaring the same name (E0802). The AST default
+  grafts compare `member_name`, so a qualified member also stands in for a
+  defaulted slot of the same name.
 
 Lowering lives in `hir_builder/type_def/trait_impl.rs` (`TraitImplLowering`),
 beside `trait_def.rs` (`trait_def`, `lower_contract_method`). Two later passes
@@ -194,7 +229,7 @@ builder-pinned `current_return_type` for the return; the late
 The wrap is a `HeapAlloc` typed `HeapOwned<box>`; a synthesised ctor stores the
 value into the box field (a struct/enum value is `own`ed in, a primitive
 copied), and one **unbox shim** per trait method loads the field and
-tail-calls the concrete body — the impl-block arm, or the struct/enum's
+tail-calls the concrete body — the impl-block method, or the struct/enum's
 inherent method (falling back to a grafted trait default,
 `resolve_value_method_fid` / `trait_default_impl_for`). The shim inspects that
 body's own `self` slot to shape the receiver: a **pointer** `&self.value` for a
@@ -234,8 +269,9 @@ states:
 
 - each **concrete** struct / enum (not a template, and not an instantiation whose
   substitution still names a type parameter) naming the trait in its
-  `implements` closure, or equipped by an impl block;
-- each primitive with an impl block answering every contract method.
+  `implements` closure, or given it by an impl block;
+- each primitive given the trait by an impl block answering every contract
+  method.
 
 `boxable_shape` is the *declaration* question — does the type satisfy the trait —
 and is the predicate `classify` builds on, so the synthesis half and the coercion
@@ -261,14 +297,16 @@ owned-trait representation (the box owning and freeing its field exactly once).
 
 ## The `:` supertype clause
 
-`class Foo : Base, Trait1, Trait2 { … }` is the sole supertype form.
-The parser stores the supertype list and leaves `base_class = None` as the
-marker; sema (`type_def/class_inherit.rs` `lower_class_inheritance`) classifies each
-resolved supertype as **base class** vs **trait** using the
-`class_type_ids` set stamped in pass 1 (`preregister_ids`), read through
-`ClassEdges::resolve` — *not* the `HirTypeDef`, which may still be the pre-pass
-`Struct` placeholder at that point. More than one base class is **E0033**. The `:` clause is the
-only supertype syntax; there is no separate base-class or trait keyword.
+`class Foo extends Base : Trait1, Trait2 { … }`: the parser stores the
+`extends` type in `base_class` and the `:` list in `traits` (an exception
+likewise, defaulting its base to `Exception`). Sema
+(`type_def/class_inherit.rs` `lower_class_inheritance`) resolves the base and
+checks that every `:` entry is a trait, using the `class_type_ids` set stamped
+in pass 1 (`preregister_ids`), read through `ClassEdges::resolve` — *not* the
+`HirTypeDef`, which may still be the pre-pass `Struct` placeholder at that
+point. A class in the `:` list is **E0033**, whose hint gives the `extends`
+spelling. `extends` is contextual: a word only after a class or exception
+name.
 
 A trait may itself name **super-traits** (`trait Reader : Closeable`), and
 the subtyping relation honours them: a value statically typed as a sub-trait

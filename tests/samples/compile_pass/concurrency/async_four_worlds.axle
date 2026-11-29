@@ -54,12 +54,12 @@ fn main() : i32 {
         let port : i32 = srv.getLocalPort();
 
         let serving : Future<i32> = server(srv, 24);
-        let mut clients : Future<i32>[24];
+        var clients : Future<i32>[24];
         for (i of 0..24) {
             clients[i] = client(port, i + 1);
         }
 
-        let mut ok : i32 = 0;
+        var ok : i32 = 0;
         for (j of 0..24) {
             ok = ok + (await clients[j]);
         }

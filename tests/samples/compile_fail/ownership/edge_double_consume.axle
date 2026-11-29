@@ -15,11 +15,11 @@ fn take(own w : Widget) : void {
 }
 
 fn drop_twice(own w : Widget) : void {
-    take(w);
-    take(w);                 // second transfer of an already-consumed w
+    take(own w);
+    take(own w);                 // second transfer of an already-consumed w
 }
 
 fn main() : void {
     let w : Widget = new Widget(9);
-    drop_twice(w);
+    drop_twice(own w);
 }

@@ -116,7 +116,7 @@ fn semantic_tokens_split_enum_variant_path_into_enum_and_member() {
     // `Span::new`-drops-SourceId bug as the call path.
     let t_enum = tok_idx(SemanticTokenType::ENUM);
     let t_enum_member = tok_idx(SemanticTokenType::ENUM_MEMBER);
-    let src = "enum Color { Red, Green }\nfn main() : void { let mut c : Color = Color::Red; }";
+    let src = "enum Color { Red, Green }\nfn main() : void { var c : Color = Color::Red; }";
     let doc = doc_with(src);
     let toks = semantic_tokens::tokens(&doc);
     let mut line = 0u32;
@@ -131,7 +131,7 @@ fn semantic_tokens_split_enum_variant_path_into_enum_and_member() {
         }
         at.push((line, col, t.token_type));
     }
-    let color_col = "fn main() : void { let mut c : Color = ".len() as u32;
+    let color_col = "fn main() : void { var c : Color = ".len() as u32;
     let red_col = color_col + "Color::".len() as u32;
     assert!(
         at.iter()
@@ -217,7 +217,7 @@ fn test_signature_help_parameter_carries_param_doc() {
 fn hover_on_stdlib_call_shows_metadata_doc() {
     // `now()` is a documented prelude free function — hovering its
     // call must surface the doc carried in the embedded metadata.
-    let src = "fn main() : void { let mut t = now(); }";
+    let src = "fn main() : void { var t = now(); }";
     let doc = doc_with(src);
     let h = hover::hover_at(&doc, pos_of(src, "now(", 1)).expect("hover on stdlib call");
     let text = match h.contents {
@@ -366,7 +366,7 @@ const BOX_SRC: &str = "class Box {\n\
   pub fn get(self) : i32 { return self.v; }\n\
 }\n\
 fn main() : void {\n\
-  let mut b : Box = new Box();\n\
+  var b : Box = new Box();\n\
   let r : i32 = b.get();\n\
   let m : i32 = Box::make();\n\
 }\n";
@@ -470,7 +470,7 @@ fn scoped_completion_on_unknown_namespace_does_not_flood() {
 #[test]
 fn hover_on_class_name_and_typed_variable_shows_axle_doc() {
     use tower_lsp::lsp_types::HoverContents;
-    let src = "/** A 2D point. */\nclass Point {\n  x : i32,\n  constructor(x : i32) { self.x = x; }\n}\nfn main() : void {\n  let mut p : Point = new Point(3);\n}\n";
+    let src = "/** A 2D point. */\nclass Point {\n  x : i32,\n  constructor(x : i32) { self.x = x; }\n}\nfn main() : void {\n  var p : Point = new Point(3);\n}\n";
     let doc = doc_with(src);
     let text = |p| match hover::hover_at(&doc, p).map(|h| h.contents) {
         Some(HoverContents::Markup(m)) => m.value,
@@ -483,7 +483,7 @@ fn hover_on_class_name_and_typed_variable_shows_axle_doc() {
         "class-declaration hover should show its axle-doc: {on_name}"
     );
     // Hover the `p` binding — its user type's doc surfaces.
-    let on_var = text(pos_after(src, "let mut p"));
+    let on_var = text(pos_after(src, "var p"));
     assert!(
         on_var.contains("A 2D point."),
         "variable hover should surface the user type's axle-doc: {on_var}"

@@ -12,7 +12,7 @@ struct Cell {
 }
 
 fn main() : i32 {
-    let mut cells : Cell[8] = [
+    var cells : Cell[8] = [
         Cell { id: 0, sq: 0 },
         Cell { id: 0, sq: 0 },
         Cell { id: 0, sq: 0 },
@@ -33,7 +33,7 @@ fn main() : i32 {
     }
 
     // Sum of squares 0..7 = 0+1+4+9+16+25+36+49 = 140.
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..8) {
         total = total + cells[i].sq;
     }

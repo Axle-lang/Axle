@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0509
-// A `dyn Trait` parameter is an object whatever class stands behind it, so the
+// A `Trait` parameter is an object whatever class stands behind it, so the
 // launch refuses it exactly as it refuses a class.
 trait Job {
     fn run(self) : i32;

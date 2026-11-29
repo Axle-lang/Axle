@@ -19,12 +19,14 @@ over `sext`. Array lengths and indices remain `i64`; there is no `usize`, and a
 name no table resolves (such as `usize`) is refused as an undefined type
 (**E0014**).
 
-**Signed and unsigned do not mix implicitly.** `a + b`, `a < b`, `a & b` with
+**Signed and unsigned do not mix in an operator.** `a + b`, `a < b`, `a & b` with
 one of each is [E0037](../errors/codes/types-and-members.md), and a cast on one
-side says which reading was meant. The same is true of assignment, arguments,
-and returns: implicit numeric widening never crosses signedness, not even
-`u32 → i64`. Shift counts are exempt (`x << n` types as `x`), and mixing an
-integer with a float is unchanged (`u32 + f64` is `f64`).
+side says which reading was meant. Assignment, arguments and returns follow the
+conversion rule instead: a value flows into a slot when the conversion loses
+nothing, so `u32 → i64` and `u8 → i16` are implicit and `u32 → i32` is not
+(see [Numeric conversions](#numeric-conversions-as)). Shift counts are exempt
+(`x << n` types as `x`), and mixing an integer with a float is unchanged
+(`u32 + f64` is `f64`).
 
 `>>` follows the type: it keeps the sign on a signed value and shifts in zeros
 on an unsigned one. `>>>` is the logical shift whatever the operand, which is
@@ -176,12 +178,71 @@ outside the user namespace, so a bare `sqrt(x)` is **E0002** — that name
 genuinely does not exist there rather than being shadowed.
 
 ### Numeric conversions (`as`)
-`x as T` converts between numeric types: integer widen / narrow,
-int→float, and float widen / narrow.
+**Which conversions are implicit.** One table answers for every context
+(`HirType::conversion`, `crates/0-base/axle_hir/src/ty/conversion.rs`): a
+conversion is *lossless* when every value of the source is a value of the target,
+and a lossless one needs no spelling — in a `let`, an argument, a `return`, a
+ternary or a `match` arm.
+
+| from → to | implicit |
+|---|---|
+| same-sign widening (`i8 → i64`, `u16 → u32`) | yes |
+| unsigned into a wider signed (`u8 → i16`, `u32 → i64`) | yes |
+| integer into a float that holds it exactly (`i32 → f64`, `i16 → f32`, `u32 → f64`) | yes |
+| `f32 → f64` | yes |
+| any narrowing, any sign change at equal width (`i64 → i32`, `u32 → i32`) | no |
+| integer into a float that would round (`i32 → f32`, `i64 → f64`) | no |
+| float into an integer, `f64 → f32` | no |
+
+A lossy conversion is **never** implicit, at a call or a `return` as much as at a
+`let`; the site says which loss it means with `as`, `T.clamp`, `T.from` or
+`T.exact`. The two branches of a ternary or the arms of a `match` meet on the
+type both reach without loss (`c ? 1 : x` with `x : i64` is an `i64`), and a pair
+with no such type is refused. A literal beside an **unsigned** integer takes
+that integer's type; beside a signed one it keeps its own, so `s + 100` on an `i8`
+is an `i32` and yields 200, never a wrapped `-56`, and storing it in an `i8` needs
+`as`.
+
+`x as T` is the explicit "I force it": it converts between numeric types
+(integer widen / narrow, int→float, float widen / narrow) and between `char` and
+an integer, whatever is lost. It truncates, wraps or saturates as described
+below and checks nothing. `'a' as i32` is the same 32 bits; `n as char` may name
+no code point (use `char.from(n)` for that).
+
+#### Checked conversions, written on the target
+
+The target type names the conversion, and the three spellings differ in what a
+value the target cannot hold becomes:
+
+| spelling | type | a value that does not fit |
+|---|---|---|
+| `T.from(x)` | `T \| null`, always | `null` |
+| `T.clamp(x)` | `T` | the nearest bound of `T` |
+| `T.exact(x)` | `T` | a trap (`axle_panic_narrow`, naming the value and the window) |
+
+`T` is an integer type (`char` too, for `from`). `x` is an integer or, for `from`
+and `clamp`, a float; `T.exact` of a float is **E0819**, since a fraction is no
+integer. For a float, `T.from(f)` is `null` for a NaN, an infinity, a fraction
+and a value past the window, and `T.clamp(f)` is the saturating float→int
+conversion (a NaN reads as `0`). `char.from(n)` is `null` for a number that is no
+Unicode scalar value: negative, past `U+10FFFF`, or a surrogate.
+
+The type of `T.from` never depends on a proof. When the interval analysis shows
+the operand inside `T`'s window the runtime test is dropped (the kernel's
+`value_verdict` decides, the same engine every conversion check asks), but the
+result stays `T | null`. `T.exact` is `narrowChecked<T>(x)` written on the target
+and shares its three verdicts; a source `T` holds whole is a plain conversion.
+
+An integer type also offers its bounds, `i32.MIN` and `i32.MAX` (and for every
+width), as constants of that type, and a character its code point, `c.code`
+(a `u32`). A member a primitive type does not have is **E0816**, a conversion
+given other than one argument **E0817**, one written on a type that is not an
+integer **E0818**, and a non-numeric operand (a `string`, a `bool`, a `char`, a
+nullable) **E0815**: `char` is a target of `from`, never a source of any of the three.
 
 A **widening** reads the source the way its type is declared: `zext` from
 an unsigned type, `sext` from a signed one. An `enum` operand is read at
-its **backing** width and by that type's signedness, so `enum E : u8 { B =
+its **backing** width and by that type's signedness, so `enum E as u8 { B =
 200 }` gives `E::B as i32 == 200` and a signed repr keeps sign-extending.
 
 A **narrowing** is refused when sema can prove no value of the target's
@@ -191,7 +252,7 @@ pattern (`0xFF as i8`) loses nothing and is accepted, as is any operand
 whose range sema cannot bound: `as` truncates there, which is what it is
 for. The proof comes from the same range inference bounds-check elision
 reads ([`../sema/typing/bounds-analysis.md`](../sema/typing/bounds-analysis.md)),
-so it follows an immutable `let` and stops at a `let mut` (whose range
+so it follows an immutable `let` and stops at a `var` (whose range
 would need invalidating on every write).
 
 `narrowChecked<T>(x)` is the other narrowing: it **asserts** rather than
@@ -206,7 +267,7 @@ too — a check that cannot fire is not one. The name is reserved (E0003).
 
 An **implicit** float→int conversion is rejected (**E0001**) — it is
 lossy, and the rounding it would take has to be named at the site. Two
-spellings name it. `x as i32` is the explicit, truncating one
+spellings name it, besides `T.from` / `T.clamp` above. `x as i32` is the explicit, truncating one
 (`CastKind::FloatToInt`): it rounds toward zero and saturates out of
 range. The method family on the value names the other three roundings:
 `x.round()` (nearest), `x.truncToInt()` (toward zero), `x.floorToInt()`,
@@ -232,6 +293,14 @@ carry no raw `ptr` and need no `unsafe`. See "C interop" below and
 [`../memory/philosophy.md`](../memory/philosophy.md) §"Raw pointers are
 confined".
 
+### Bounded integers
+- `i32<0..28>` is an `i32` slot that holds `0` through `27`; `i32<0..=27>` spells the same window inclusively. Every integer primitive (`i8` … `u64`) takes one. A bound is an integer literal (`-3` included) or the name of a top-level integer constant; the bounds are read the way a range pattern's are, not as expressions, so the closing `>` is never a comparison. A `<` after an integer type opens a window only when `bound ..` or `bound ..=` follows it, which keeps `x as u8 < limit` a comparison.
+- **A window belongs to a slot, never to a value.** It types a parameter, a local, a field or a return value. An expression always reads as its base integer (`HirExpr::new` peels it), so arithmetic, comparison and indexing are the base type's; `x + 1` on an `i32<0..10>` is an `i32`. The analysis reads the window off the slot's declaration, so a bounded field reads as its window: `cells[c.slot]` with `slot : i32<0..4>` over four cells needs no check, and `var a : i32<0..4> = c.slot;` needs no proof. A window excluding `0` is not read that way, because a field starts at zero before any store reaches it, so the access keeps its check. A window written anywhere no store checks it — a type argument, an array element, a pointee, a function type's parameter, the payload of a nullable — is refused (**E0809**).
+- **A window is a contract the compiler proves, never a check it runs.** A function taking `v : i32<0..28>` is guaranteed to receive `0` through `27`, so every boundary with a declared type (a `let`, an assignment, an argument — direct, method, constructor, a `super(…)` call or through a function value — a struct field, a `return`, the tail of a function body) goes through `window_store::check_into_window`, and the store is accepted only when the interval analysis proves the value inside the window. The value is stored as is when lowering proves it, refused when it is a constant outside the window (**E0808**), and otherwise marked as an unproven store; the window proof then withdraws the marker when the interval analysis shows the value fits, and every marker left is **E0820** (`the value stored here is not proven to be inside i32<0..28>`) — at compile time, in `axle check` and live in the editor, never as a trap at run time. The proof reads no optional pass, so it holds at `-O0` as at every level ([`../sema/analyses/value-range.md`](../sema/analyses/value-range.md#declared-windows--a-premise-and-its-proof)).
+- **What proves a store is a guard.** `if (x >= 0 && x < 28) { let a : i32<0..28> = x; }`, an early exit on the opposite test (`if (x < 0 || x >= 28) { return 0; }`), a ternary under a guard, `x % 28` once `x >= 0` is proven, `x.min(27).max(0)`, and a read of another bounded slot (a bounded local or parameter, or a call of a function whose result is bounded) all do. A guard on a field, or on a parameter the body overwrites, does not. There is no escape hatch that skips the proof: the explicit forms are a guard, or a plain conversion (`i32.from(x)`, `i32.exact(x)`) followed by one. `x as i32<0..28>` is refused (**E0821**), because a cast would put a value into the contract unproven.
+- **A compound store is the same store.** `x op= v` on a bounded slot is rewritten as `x = x op v` (target limited to a plain path to a binding or field); `++` / `--`, and a compound assignment whose target is not such a path, are refused (**E0809**) with that spelling as the hint.
+- Refused at sema: an empty window (`i32<5..5>`, **E0805**), a bound outside the base type's values or not an integer constant (**E0806**), a window on a non-integer (`f64<0..1>`, **E0807**). Limits: a window is not a `match` pattern or a type-argument position; a bounded parameter or result of an `extern` declaration or an `extern "C"` export is refused (**E0822**), as is a field of an `extern "C"` record (**E0749**), because a foreign caller is not held to the window.
+
 ### Opt-in nullable
 - `T | null` (with flow-sensitive narrowing — see [`../sema/typing/nullable-narrowing.md`](../sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form. Which representation a `T` gets follows one question — **is it pointer-shaped**:
   - **pointer-shaped** (`string`, a class, an exception, a trait, the heap wrappers) → an opaque pointer, with the null pointer as the sentinel;
@@ -249,7 +318,7 @@ confined".
   - The buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`).
   - A constant-count buffer checks against its compile-time size.
 - `(T, U)` — tuples. Read by position (`t.0` / `t.1`), bound several names at
-  once with `let (a, b) = t;` — `let mut (a, b) = t;` makes every name
+  once with `let (a, b) = t;` — `var (a, b) = t;` makes every name
   writable, the syntax having no per-name marker — and, when the *type* named
   its positions, read by name.
   - `fn clientSize() : (w: i32, h: i32)` makes `size.w` legal beside `size.0`.
@@ -261,7 +330,7 @@ confined".
     by position — the names it uses are the author's, not the type's. A list
     that does not cover the tuple is `E0755`; a non-tuple initialiser is
     `E0754`.
-- `a..b` / `a..=b` — ranges, used as the iterable of `for … of` (see [expressions](expressions-and-control-flow.md))
+- `a..b` / `a..=b` — ranges, used as the iterable of `for … of` (see [expressions](expressions-and-control-flow.md)). A range is also a **value** and a **type**: `Range<T>` is writable on a parameter, a field, a local or a return, so `fn sum(r : Range<i32>)` and `struct Span { bounds : Range<i32>; }` are legal. A range value is laid out as `{ start, end, inclusive }` and reads back through those three names (`r.start`, `r.end`, `r.inclusive`); they are read-only. `for (i of r)` over a held range is an `if` on `r.inclusive` over two counted loops, `r.start ..= r.end` and `r.start .. r.end`, written once by sema (`hir_builder/stmt/loops/for_of_range_value.rs`), so codegen keeps one loop lowering. No `end + 1` is formed, so a held inclusive range whose end is its element type's maximum (`0..=255` over `u8`) is walked in full, like the same range written in the header.
 - `Future<T>` — a claim on a value in the shared handle space: `spawn` mints a
   stackful one, calling an `async fn` mints a coroutine-backed one. Consumed
   with `await`, probed with `.isAlive()`.
@@ -313,12 +382,26 @@ confined".
 | `let n : i32 = 3.14;` | an implicit float to int conversion | E0001 | `compile_fail/types/float_to_int_no_cast.axle` |
 | `x / 0` with a literal zero | division by a literal zero | E0019 | `compile_fail/division_by_zero.axle` |
 | `narrowChecked<i8>(x)` where `x` is provably 300 | a trap that always fires | E0001 | `compile_fail/types/checked_narrow_always_traps.axle` |
+| `f(big)` with `big : i64` into an `i32` parameter | a lossy conversion at a call | E0001 | `compile_fail/types/narrowing_argument_is_refused.axle` |
+| `return x;` with `x : i64` from an `i32` function | a lossy conversion at a return | E0001 | `compile_fail/types/narrowing_return_is_refused.axle` |
+| `let f : f32 = n;` with `n : i32` | an integer an `f32` would round | E0001 | `compile_fail/types/integer_into_a_float_that_cannot_hold_it.axle` |
+| `i8.from(s)` with `s : string` | a conversion of a non-number | E0815 | `compile_fail/types/from_of_a_string.axle` |
+| `i32.WIDTH` | a member a primitive type does not have | E0816 | `compile_fail/types/primitive_type_has_no_such_member.axle` |
+| `i32.exact(f)` with `f : f64` | an exact conversion of a float | E0819 | `compile_fail/types/exact_of_a_float.axle` |
 | dereferencing a `ptr<T>` outside `unsafe` | a raw-pointer operation | E0707 | `compile_fail/unsafe/deref_read_outside_unsafe.axle` |
 | `s.depth` on a tuple typed `(w: i32, h: i32)` | a name the type does not carry | E0016 | `compile_fail/tuples/label_not_declared.axle` |
 | `let (a, b) = t;` where `t` has three elements | the name list does not cover the tuple | E0755 | `compile_fail/tuples/destructure_arity_mismatch.axle` |
 | `let (a, b) = 5;` | a non-tuple initialiser | E0754 | `compile_fail/tuples/destructure_of_non_tuple.axle` |
 | `struct S { s : string }` as the `T` of `T \| null` | a value type that owns a resource | E0001 | `compile_fail/types/nullable_owning_struct.axle` |
 | `let u : usize = 1;` | a name no table resolves | E0014 | none located |
+| `let x : i32<0..28> = 28;` | a constant stored outside the slot's window | E0808 | `compile_fail/types/bounded_constant_outside_its_window.axle` |
+| `i32<5..5>` | a window holding no value | E0805 | `compile_fail/types/bounded_window_is_empty.axle` |
+| `u8<0..300>` | a bound outside the base type's values | E0806 | `compile_fail/types/bounded_bound_outside_the_base_type.axle` |
+| `f64<0..1>` | a window on a non-integer | E0807 | `compile_fail/types/bounded_window_on_a_float.axle` |
+| `fn f(a : i32<0..3>[])` | a window where no store checks it | E0809 | `compile_fail/types/bounded_window_in_an_element_type.axle` |
+| `let c : i32<0..28> = n;` with `n : i32` unguarded | a store no guard proves inside the window | E0820 | `compile_fail/types/bounded_local_takes_an_unknown_value.axle` |
+| `n as i32<0..28>` | a cast into a bounded type | E0821 | `compile_fail/types/bounded_cast_skips_the_proof.axle` |
+| `extern "C" fn f(c : i32<0..28>) : i32 { … }` | a bounded integer a foreign caller reaches | E0822 | `compile_fail/types/bounded_across_the_c_boundary.axle` |
 
 ## See also
 

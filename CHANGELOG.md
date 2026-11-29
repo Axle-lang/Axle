@@ -13,6 +13,218 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-11-29
+
+### Added
+
+- **Bounded integer types.** `i32<0..28>` is an `i32` slot that holds `0` through `27`, and
+  `i32<0..=27>` spells the same window inclusively; every integer type from `i8` to `u64` takes
+  one, with literals, negative literals or integer constants as bounds. A window belongs to a
+  parameter, a local, a field or a return value, and it is a contract the compiler proves at
+  compile time, never a check it runs: a function taking `v : i32<0..28>` is guaranteed to
+  receive `0` through `27`. Every store into one — a `let`, an assignment, an argument, a field,
+  a return — is accepted only when the compiler can show the value inside the window, by an `if`
+  guard (`if (x >= 0 && x < 28)`, or an early `return` on the opposite test), `x % 28` on a
+  non-negative `x`, `x.min(27).max(0)` or a value read from another bounded slot (a local, a
+  parameter or a field). A constant outside the window is `E0808` and any other store it cannot prove is `E0820`, in `axle check`
+  and live in the editor, at every optimisation level. `x as i32<0..28>` is `E0821`, and a bounded
+  integer on an `extern` declaration or an `extern "C"` function is `E0822`. An empty window is
+  `E0805`, a bound outside the base type or not an integer constant `E0806`, a window on a
+  non-integer `E0807`, and a window where no store checks it (an array element, a type
+  argument) or `++` / `--` on a bounded slot `E0809`.
+- **A range is a value and a type.** `Range<i32>` is writable on a parameter, a field, a local
+  or a return; its fields read as `r.start`, `r.end` and `r.inclusive`; and `for (i of r)` walks
+  a range held in a variable, a field or a call result, which was `E0517`. A held inclusive range
+  that ends at its type's maximum is walked in full, like the same range written in the header.
+- **Integer intent methods say what an overflow means.** The plain `+ - *` wrap modulo
+  2^bits. `a.wrappingAdd(b)`, `wrappingSub`, `wrappingMul` and `wrappingNeg()` spell that
+  wrap on purpose; `saturatingAdd`, `saturatingSub` and `saturatingMul` clamp to the nearest bound;
+  `checkedAdd`, `checkedSub` and `checkedMul` answer `T | null`, `null` when the exact result
+  does not fit. The receiver and the operand are the same integer type (a literal takes it when
+  it fits): another type is `E0810`, a wrong argument count `E0811`.
+- **A conversion that loses nothing is implicit, wherever a value flows.** `u8` into `i16`,
+  `u32` into `i64`, `i32` into `f64` and `f32` into `f64` need no spelling in a `let`, an
+  argument, a `return`, a ternary branch or a `match` arm: every source value is a target value.
+  An unsigned source is zero-extended, so `4000000000` stays positive in an `i64`. The two
+  branches of a ternary meet on the type both reach (`c ? 1 : x` with `x : i64` is an `i64`).
+- **Written conversions on the target type: `T.from(x)`, `T.clamp(x)`, `T.exact(x)`.**
+  `i8.from(200)` is `null` and `i8.from(100) ?? 0` is `100`: the type is always `T | null`,
+  and for a float it is also `null` for a `NaN`, an infinity and a fraction. `i8.clamp(200)` is
+  `127` and `i8.clamp(-500)` is `-128`. `i8.exact(n)` is `n`, or an abort naming the value and
+  the range. Refused with `E0815` (not a number), `E0817` (not one argument), `E0818` (target
+  not an integer) and `E0819` (`exact` of a float).
+- **`i32.MIN` and `i32.MAX`, for every integer type** (a member of another name is `E0816`), and
+  a character's code point: `c.code` reads it as a `u32`, `char.from(n)` builds one (`null` for a
+  negative number, one past `U+10FFFF` or a surrogate), and `'a' as i32` converts.
+- **`s += t` appends to a `string`.** It is `s = s + t`, so anything `+` renders can be appended
+  (`s += 7`). The target is a variable or a field chain; an indexed target is refused, since it
+  would be evaluated twice.
+
+- **`E::from(raw) : E | null`.** Every enum whose variants carry no payload converts its
+  representation back: `Level::from(raw)` answers the variant whose value is `raw`, or `null`.
+  `as` keeps converting only where it always succeeds (`Level::High as i8`). An enum cannot
+  declare its own `from`.
+- **`Trait::method(value)` names the trait a call means.** Two traits may now each give a type a
+  method of the same name: both blocks are accepted, a call through the qualified form, a value
+  typed by the trait or a bound reaches its trait's body, and only a bare `value.method()` that
+  names neither is refused (`E0785`, at the call).
+- **A class, struct or enum gives two homonym trait methods one body each: `fn Shape::v(self)`.**
+  A method may name the trait it serves before its name (`fn geo::Shape::v` with a module path).
+  A call through the trait, `Shape::v(value)` or a bound runs that body; a bare `value.v()` takes
+  the only such method, and is `E0785` when there are two. Naming a trait the type does not
+  implement, or one without that method, is `E0801`.
+
+### Breaking
+
+- **A lossy numeric conversion is never implicit, at a call or a `return` as at a `let`.** A call
+  argument, a returned value, a ternary branch or a `match` arm that was silently narrowed or
+  rounded now needs a spelling: an `i64` into an `i32` parameter, `return big;` from an `i32`
+  function, an `i32` into an `f32` or an `i64` into an `f64` parameter, `f64` into `f32`. Write
+  `x as i32` (wraps, truncates or saturates, unchecked), `i32.clamp(x)` (nearest bound),
+  `i32.from(x)` (`null` when it does not fit) or `i32.exact(x)` (aborts when it does not fit).
+  The message is the existing type mismatch (`E0001`).
+
+### Fixed
+
+- **An `own` value handed on after an early `return` is released on the path that returns.**
+  `fn f(own a : Node, n : i32) { if (n == 0) { return; } g(own a); }` leaked `a` when `n` was
+  0: the hand-off, written in the body's own block, read as happening on every path.
+
+- **A division by zero names the failure, not the instruction.** An `i32` division whose operands
+  are proven non-negative said `unsigned division: divisor is zero`; every integer division now
+  says `integer division: divisor is zero` (with `, or MIN / -1 overflows` where that case exists).
+
+- **Programs `axle check` accepted and the build then failed on are refused by `check`.**
+  - a literal `match` arm of another kind than the scrutinee (`1 =>` on an `f64`, a `string` or an
+    `i32 | null`), and an integer arm that does not fit the scrutinee (`300 =>` on a `u8` matched
+    44 silently);
+  - an ordering against `null` or a `void` call (`null < 3`);
+  - `x[i]` on a value with no elements (a `string`, an `i32`);
+  - `x += y` on a target that is neither a number, a vector nor a `string` (a struct, a class, an
+    array);
+  - a generic instance over a trait nobody implements (`ArrayList<Shape>`), refused with `E0605`
+    like a local of that trait.
+
+- **A collection of structs no longer passes `axle check` and then fails to build.**
+  `ArrayList<P>` with `add` and `get` compiles: a generic method the program never calls is no
+  longer emitted. A call that compares, hashes or orders struct elements (`indexOf`, `contains`,
+  `sort`, any `HashSet<P>` insertion) is refused by `check` with `E0804`.
+
+- **A call through a trait reaches the implementers of that trait only.** A value typed by a trait
+  that extends `Closeable`, calling `close`, no longer counts every `Closeable` among its cases: a
+  program that also named `Process` (or another native handle class) was refused with `E0610`.
+
+- **A struct or enum naming a trait in its header satisfies a `<T : Trait>` bound.** It was refused
+  with `E0601`, and only an `impl` block written inside the trait made it pass.
+
+### Changed
+
+- **A float literal takes the width of the `f32` beside it.** With `a : f32`, `a * 0.5`, `0.25 + a`,
+  `1.0 / a`, `a * -0.5` and `let b : f32 = 1.0 / 3.0;` are `f32` arithmetic: the `as f32` these
+  lines needed is no longer required (it is still accepted). A literal with nothing beside it stays an
+  `f64`, and a typed `f64` value beside an `f32` stays a type error.
+
+### Breaking
+
+- **`dyn` is no longer written.** A trait name is the type of any value implementing it:
+  `fn draw(s : Shape)`, `Shape[]`. `dyn Shape` was the same type and is now a parse error whose
+  hint writes `Shape`; `dyn` stays reserved.
+
+  Migration: delete `dyn ` in front of every trait name.
+
+- **One plain method cannot answer two traits that declare the same method (`E0802`).** When
+  `Shape` and `Score` both declare `v` and neither extends the other, a class implementing both
+  writes `fn Shape::v(self)` and `fn Score::v(self)`.
+
+  Migration: split the shared method into one `fn Trait::v` per trait.
+
+- **A trait that redeclares a method of a trait it extends keeps its signature (`E0803`).**
+  `trait InputStream : Closeable` may declare `close` again, to document it for streams; a
+  different receiver, parameter, return type or `!` set is refused.
+
+  Migration: copy the inherited signature onto the redeclaration, or drop it.
+
+- **`extends` names a base class; `:` lists the traits a type implements.**
+  `class Sprite : Node, Renderable` is now `class Sprite extends Node : Renderable`, and
+  `exception NotFound : IOException` is `exception NotFound extends IOException`. A class named in
+  a `:` list is `E0033`, with the `extends` spelling. An enum's representation moves to `as`:
+  `enum Level : i8, Area` is `enum Level as i8 : Area`; the old place is a parse error that names
+  `as`. `extends` is a word only after a class or exception name.
+
+  Migration: move the base class of each class out of its `:` list into `extends`, the base of
+  each exception from `:` to `extends`, and an enum's tag type from `:` to `as`.
+
+- **An `impl` block is written at module level: `impl Trait for Type { fn … }`.** The block written
+  inside a trait (`impl i32 : Doubler { double => self * 2, }`) is a parse error that names the
+  new form. The methods are ordinary methods with the trait's signatures (`E0029` otherwise),
+  `{ unsupported "msg" }` is the body of one the type cannot offer, and the trait is one the crate
+  declares (`E0800`, the orphan rule). A type the crate declares names the trait in its own header
+  instead (`E0784`).
+
+  Migration: move each block after its trait as `impl Trait for Type`, writing each arm as a
+  method — `double => self * 2` becomes `fn double(self) : i32 { return self * 2; }`; for a struct
+  or enum of your crate, add the trait to its `:` list and the methods to its body.
+
+- **`===` is reference identity, and `!==` is its negation.** `a === b` asks whether two names hold
+  the same object, array, `Shared<T>`, `Weak<T>` or trait object (a nullable of those included). On
+  a value — a number, `bool`, `char`, `string`, enum, struct, tuple or `T[N]` — it is **E0772**.
+  `===` no longer means "equality with nothing converted".
+
+  Migration: replace `a === b` on values with `a == b`; keep `===` where you meant "the same
+  object".
+
+- **`==` is content equality.** A `struct`, an enum with a payload and a class are compared through
+  their `equals`; without one, `==` is **E0761** (hint: `@derive(Eq)`, or `===` for identity). An
+  enum with a payload was compared by tag alone (`Shape::Circle(1) == Shape::Circle(2)` was true);
+  two objects were compared by address. `@derive(Eq, Hashable)` now applies to `struct` and `enum`
+  too (field by field; tag then payload).
+
+  Migration: `@derive(Eq)` the type, or write `a === b` where the object itself was meant.
+
+- **`var` replaces `let mut`.** A binding the body reassigns is declared `var n = 0;`, and
+  `var (a, b) = pair();` for a destructuring. `let mut` is a parse error whose hint names `var`.
+  `mut` now has one meaning: on a parameter or a receiver, the callee writes what the caller passed.
+
+  Migration: replace `let mut` with `var` (a file-scope `let mut` included). `axle fmt` prints the
+  new keyword, and the editor offers *Make it a `let`* on a `var` nothing reassigns.
+
+- **A `let` keeps what its name designates.** For an object, a `T[]` or a `Shared<T>` that is the
+  handle: `b.x = 5`, `xs[0] = 1` and a `mut self` call through a `let` are accepted, and `b = other`
+  is **E0004**. For a value — a struct, a tuple, a `T[N]` — it is the whole value: writing a field or
+  an element of it, calling a `mut self` method on it or granting it `mut` is **E0004** too.
+
+  Migration: declare `var` a struct, tuple or `T[N]` binding the body changes in part.
+
+- **Changing part of a copy read out of a place says `copy` (`E0799`).**
+  `var it = items[i]; it.x = 1;` changed a copy and left the element as it was. It is refused; replacing the whole value
+  (`it = other`) is not.
+
+  Migration: `var it = copy items[i];` to keep a copy you change, or write the place itself,
+  `items[i].x = 1;`.
+
+- **A parameter is never reassigned (`E0004`).** `fn f(n : i32) { n = n - 1; }` is refused, with
+  every prefix, `mut` and `own` included. A `mut` parameter held by value (a struct, a tuple, a
+  `T[N]`) keeps its whole-value store: `p = P { … }` writes the caller's value, as `p.x = …` does.
+
+  Migration: copy the parameter into a local of its own name at the top of the body,
+  `var left = n;` (`var left = copy p;` for a struct the body changes in part, `E0799` otherwise). A
+  local cannot take a parameter's name (`E0003`).
+
+- **`mut` on a number, a `bool`, a `char`, a `string` or an enum parameter is refused
+  (`E0797`).** Nothing the callee did reached the caller through it.
+
+  Migration: remove the `mut`.
+
+- **A call site writes the right a parameter claims (`mut x`, `own x`).** An argument that is a
+  variable, a parameter, a field or an element is written `reset(mut p)` for a `mut` parameter and
+  `keep(own b)` for an `own` one, whatever the type: a struct, an object, an array or a
+  `dyn Trait`. A `Shared<T>` takes no marker: the callee takes a reference of its own and the
+  caller keeps its. Leaving the word out is `E0798`; writing one the parameter does not claim is
+  `E0795` (`own` on an object or an array used to be `E0795` everywhere). A value built in the argument, a
+  receiver and a number, `string` or enum take no marker.
+
+  Migration: add the word the compiler names in front of the argument.
+
 ## [0.23.0] - 2026-11-22
 
 ### Breaking

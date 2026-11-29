@@ -36,7 +36,7 @@ fn writeOnce(path : string) : void ! IOException {
 }
 
 fn main() : i32 ! IOException {
-    let mut round : i32 = 0;
+    var round : i32 = 0;
     while (round < ROUNDS) {
         writeOnce(PROBE);
         readOnce(PROBE);

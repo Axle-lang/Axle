@@ -117,7 +117,7 @@ pub enum HandedRelease {
     /// [`crate::HirProgram::stdlib_handle_teardowns`] by the pass that stamps
     /// it — so codegen needs no second lookup.
     Handle(FunctionId),
-    /// A `dyn Trait` value: the concrete class, hence its destructor, is known
+    /// A `Trait` value: the concrete class, hence its destructor, is known
     /// only from the object's type tag, so the worker runs the trait's tag
     /// dispatch (destructor, then free) exactly as the frame's scope exit
     /// would.

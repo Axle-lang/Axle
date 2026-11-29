@@ -141,8 +141,9 @@ mod tests {
         assert_eq!(ctx.errors[0].code, ErrorCode::E0001);
     }
 
-    /// The language's binding rule decides what a constant carries: `u32` does
-    /// not reach `i64`, `i32` reaches `f64` as the float nearest it.
+    /// The language's binding rule decides what a constant carries: `u32`
+    /// reaches the wider `i64` (every value fits) but `u64` does not (some do
+    /// not), and `i32` reaches `f64` as the float nearest it.
     #[test]
     fn test_carried_into_follows_the_binding_rule() {
         let ctx = LowerCtx::new();
@@ -150,8 +151,13 @@ mod tests {
             ty: HirType::U32,
             value: HirConstValue::Int(5),
         };
-        assert!(unsigned.carried_into(&ctx, &HirType::I64).is_none());
+        assert!(unsigned.carried_into(&ctx, &HirType::I64).is_some());
         assert!(unsigned.carried_into(&ctx, &HirType::U64).is_some());
+        let wide_unsigned = FoldedConst {
+            ty: HirType::U64,
+            value: HirConstValue::Int(5),
+        };
+        assert!(wide_unsigned.carried_into(&ctx, &HirType::I64).is_none());
         let signed = FoldedConst {
             ty: HirType::I32,
             value: HirConstValue::Int(3),

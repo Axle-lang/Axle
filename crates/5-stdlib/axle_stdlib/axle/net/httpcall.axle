@@ -296,14 +296,14 @@ fn runExchange(
     headerBlock : string,
     timeoutMillis : i32
 ) : HttpResponse ! IOException {
-    let mut url : string = target;
-    let mut method : string = verb;
-    let mut body : string = payload;
+    var url : string = target;
+    var method : string = verb;
+    var body : string = payload;
     // A local, not the request's own block: a cross-origin redirect drops
     // the caller's credentials for the rest of *this* exchange, and the
     // request's block must come back unchanged if it is ever read again.
-    let mut headers : string = headerBlock;
-    let mut hops : i32 = 0;
+    var headers : string = headerBlock;
+    var hops : i32 = 0;
 
     while (true) {
         let response : HttpResponse = exchange(timeoutMillis, url, method, headers, body);
@@ -394,7 +394,7 @@ fn baseDirectory(path : string) : string {
     // The cut is one past a position `lastIndexOf` reported, so it is in
     // range; sema cannot see that, and `"/"` is already this function's
     // answer for a path it cannot split.
-    return path.substring(0, (cut + 1) as i64) catch _ {
+    return path.substring(0, cut + 1) catch _ {
         "/";
     };
 }
@@ -410,8 +410,8 @@ fn sameOrigin(a : string, b : string) : bool {
     if (!urlHost(a).equalsIgnoreCase(urlHost(b))) {
         return false;
     }
-    let mut pa : i32 = urlPort(a);
-    let mut pb : i32 = urlPort(b);
+    var pa : i32 = urlPort(a);
+    var pb : i32 = urlPort(b);
     if (pa < 0) { pa = defaultPort(urlScheme(a)); }
     if (pb < 0) { pb = defaultPort(urlScheme(b)); }
     return pa == pb;
@@ -428,8 +428,8 @@ fn sameOrigin(a : string, b : string) : bool {
  */
 fn withoutCredentials(headers : string) : string {
     let n : i64 = headers.byteLength;
-    let mut kept : string = "";
-    let mut lineStart : i64 = 0;
+    var kept : string = "";
+    var lineStart : i64 = 0;
     while (lineStart < n) {
         let lineEnd : i64 = fieldLineEnd(headers, lineStart);
         let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);

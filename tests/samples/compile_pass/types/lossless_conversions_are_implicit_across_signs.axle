@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A conversion that loses nothing needs no spelling, in a `let`, an argument
+// and a `return` alike: every `u32` is an `i64`, every `u8` an `i16`, every
+// `i32` an `f64`. The unsigned source is zero-extended, so `4000000000` stays
+// positive instead of arriving as a negative number.
+//
+// exit codes: 1 let · 2 argument · 3 return · 4 narrower unsigned · 5 float
+fn takesI64(x : i64) : i64 {
+    return x;
+}
+
+fn widen(x : u32) : i64 {
+    return x;
+}
+
+fn main() : i32 {
+    let u : u32 = 4000000000;
+    let w : i64 = u;
+    if (w != 4000000000) { return 1; }
+    if (takesI64(u) != 4000000000) { return 2; }
+    if (widen(u) != 4000000000) { return 3; }
+
+    let b : u8 = 200;
+    let h : i16 = b;
+    if (h != 200) { return 4; }
+
+    let n : i32 = 7;
+    let f : f64 = n;
+    if (f != 7.0) { return 5; }
+    return 0;
+}

@@ -38,7 +38,7 @@ fn main() : i32 {
     if (survives.byteAt(0) != 50) { return 2; }
 
     let hoisted : string = (3).toString();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         m.put(hoisted, i);
         i = i + 1;

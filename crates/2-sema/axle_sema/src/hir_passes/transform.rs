@@ -44,11 +44,14 @@ pub enum Transform {
     /// Stamps how each parameter crosses the call boundary and lends the caller's
     /// place to a by-address one.
     ParamPassing,
+    /// Stamps the signed `Div` / `Mod` whose divisor is a positive literal or a
+    /// bounded slot with a floor of one, before the motion rows that read it.
+    DivGuard,
 }
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 21] = [
+    pub const ALL: [Transform; 22] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapeAnalyse,
@@ -70,6 +73,7 @@ impl Transform {
         Transform::BranchOutline,
         Transform::PtrOffset,
         Transform::ParamPassing,
+        Transform::DivGuard,
     ];
 
     /// Whether this transform may be left out.
@@ -140,6 +144,12 @@ impl Transform {
             Transform::SlotClass | Transform::UnzeroedAlloc | Transform::GatherPrefetch => {
                 PassTier::Optimise
             }
+            // A stamper that only ever *refines* the `Checked` default of a
+            // division's guard plan, so "did not run" and "found nothing" are the
+            // same state. Its readers are the motion rows (`licm`, `cse`,
+            // `auto_vectorize`), every one optional, and `check_order`'s second
+            // tier rule refuses a mandatory row that requires it.
+            Transform::DivGuard => PassTier::Optimise,
             // Rewriters that carry no fact past themselves: each replaces a
             // shape with a cheaper one every mandatory pass downstream handles
             // either way, so their absence leaves the authored shape rather
@@ -201,6 +211,7 @@ impl Transform {
             Transform::BranchOutline => "branch_outline",
             Transform::PtrOffset => "ptr_offset",
             Transform::ParamPassing => "param_passing",
+            Transform::DivGuard => "div_guard",
         }
     }
 

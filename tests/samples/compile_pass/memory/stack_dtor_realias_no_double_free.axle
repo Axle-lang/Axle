@@ -33,8 +33,8 @@ class Bag2 {
 }
 
 fn main() : i32 {
-    let mut saved : Bag2 = new Bag2();
-    let mut i : i32 = 0;
+    var saved : Bag2 = new Bag2();
+    var i : i32 = 0;
     while (i < 50) {
         let bag : Bag2 = new Bag2();
         saved = bag; // saved now aliases bag's storage; dtor once, not twice

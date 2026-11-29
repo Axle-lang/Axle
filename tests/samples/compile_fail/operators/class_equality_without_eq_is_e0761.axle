@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0761
+// Two objects of a class that declares no `equals` have no content equality.
+// `==` is refused (the address is `===`, the content `@derive(Eq)`).
+
+class Tag {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn main() : i32 {
+    let a : Tag = new Tag(1);
+    let b : Tag = new Tag(1);
+    if (a == b) { return 101; }
+    return 0;
+}

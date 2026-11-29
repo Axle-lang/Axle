@@ -19,9 +19,9 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut mine : i8[] = new i8[32];
+    var mine : i8[] = new i8[32];
     mine[0] = 7;
-    let mut h : Holder = new Holder(4);
+    var h : Holder = new Holder(4);
     h.w = mine;
     return mine[0] as i32;
 }

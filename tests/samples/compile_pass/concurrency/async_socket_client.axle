@@ -23,7 +23,7 @@ async fn connectClient(port : i32) : i32 ! IOException {
     let staged : i32 = port;
     let s : Socket = new Socket("127.0.0.1", staged);
     await s.connectAsync(); // real TCP handshake on the event loop
-    let mut ok : i32 = 0;
+    var ok : i32 = 0;
     if (s.isConnected()) { ok = 1; }
     s.close();
     return ok;

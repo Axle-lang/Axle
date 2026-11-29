@@ -24,7 +24,7 @@ fn forge(v : i32) : Written {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let mut k : i32 = 0;
+    var k : i32 = 0;
     while (k < 200) {
         let t : Thread = Thread::run(forge, k);
         t.join();

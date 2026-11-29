@@ -25,6 +25,6 @@ fn consume(own p : Pipe) : i64 ! IOException {
 
 fn main() : i32 ! IOException {
     let p : Pipe = new Pipe(11);
-    if (consume(p) != 11) { return 1; }
+    if (consume(own p) != 11) { return 1; }
     return 0;
 }

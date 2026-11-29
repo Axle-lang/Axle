@@ -210,6 +210,7 @@ impl RuntimeAttrSet {
             },
             dereferenceable: None,
             align: None,
+            range: None,
         }
     }
 }

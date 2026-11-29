@@ -117,10 +117,10 @@ fn test_array_addressing_program_emits_only_inbounds_geps() {
     let source = r#"
 fn main() : i32 {
     let heap_literal : i32[] = [11, 22, 33];
-    let mut malloced : i32[] = new i32[4];
+    var malloced : i32[] = new i32[4];
     malloced[0] = heap_literal[0];
     malloced[3] = heap_literal[2];
-    let mut stack : i32[4] = i32[4];
+    var stack : i32[4] = i32[4];
     stack[2] = malloced[3];
     return stack[2] - 33;
 }

@@ -11,7 +11,7 @@ fn apply(f : (i32) => i32, x : i32) : i32 {
 fn main() : i32 {
     // A function-typed local holding a block-body lambda.
     let clamp : (i32) => i32 = (x : i32) => {
-        let mut v : i32 = x;
+        var v : i32 = x;
         if (v < 0)   { v = 0; }
         if (v > 100) { v = 100; }
         return v;

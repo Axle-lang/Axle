@@ -24,8 +24,8 @@ fn step(i : i32) : i32 ! StopFill {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[20000];
-    let mut caught : i32 = 0;
+    var a : i32[] = new i32[20000];
+    var caught : i32 = 0;
     try {
         for (i of 0..20000) {
             a[i] = step(i);
@@ -33,8 +33,8 @@ fn main() : i32 {
     } catch e : StopFill {
         caught = 1;
     }
-    let mut written : i32 = 0;
-    let mut zeroed : i32 = 0;
+    var written : i32 = 0;
+    var zeroed : i32 = 0;
     for (i of 0..20000) {
         if (a[i] == 0) {
             zeroed = zeroed + 1;

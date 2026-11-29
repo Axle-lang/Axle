@@ -16,7 +16,7 @@
 //  102 — an absent nullable did not behave as unequal to a variant
 //  103 — the null test itself is wrong
 
-enum Colour : i32 {
+enum Colour as i32 {
     Red = 1,
     Green = 2,
     Blue = 3,

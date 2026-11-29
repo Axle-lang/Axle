@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 1
+// Two locals named `k`: the outer one is `i32<1..9>`, the one in the `if` is a
+// plain `i32` that shares nothing with it but the name. The division inside the
+// `if` reads the plain one, which is `0` here, so it must trap (exit 1) — the
+// outer window is a premise about a different slot.
+fn shadowed(x : i32, z : i32) : i32 {
+    if (z < 1 || z >= 9) { return 5; }
+    let k : i32<1..9> = z;
+    var acc : i32 = 100 / k;
+    if (x == 0) {
+        let k : i32 = x;
+        acc = acc + 100 / k;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let xs : i32[] = [0, 3];
+    return shadowed(xs[0], xs[1]);
+}

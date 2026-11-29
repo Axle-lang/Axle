@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// `var x` is the reassignable spelling: re-binding a `let` is refused (E0004),
+// so a binding the body gives a new value says `var` at the declaration.
+//
+// exit codes:
+//  101 — the reassignment did not take
+//  102 — a `var` binding declared without an initialiser kept a stale value
+
+fn counter(limit : i32) : i32 {
+    var n : i32 = 0;
+    for (i of 0..limit) {
+        n = n + 1;
+    }
+    return n;
+}
+
+fn main() : i32 {
+    if (counter(7) != 7) { return 101; }
+
+    var unset : i32;
+    unset = 5;
+    if (unset != 5) { return 102; }
+    return 0;
+}

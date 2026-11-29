@@ -31,9 +31,9 @@ fn test_arena_finalizer_drains_lifo_at_function_exit() {
         "scenario",
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Tag = new Tag(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 4) {
         acc = acc + prev.v;
         prev = new Tag(i, log);
@@ -55,9 +55,9 @@ fn test_arena_finalizer_runs_once_after_a_break() {
         "scenario",
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Tag = new Tag(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 5) {
         if (i == 4) { break; }
         acc = acc + prev.v;
@@ -80,9 +80,9 @@ fn test_arena_finalizer_runs_once_per_object_across_a_continue() {
         "scenario",
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Tag = new Tag(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 1;
+    var prev : Tag = new Tag(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 1;
     while (i < 5) {
         i = i + 1;
         if (i == 3) { continue; }
@@ -107,8 +107,8 @@ fn test_arena_finalizer_runs_once_on_an_early_return() {
         r#"
 @inline(never)
 fn arena_work(log : Shared<Log>, stop : i32) : i32 {
-    let mut prev : Tag = new Tag(1, log);
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var i : i32 = 2;
     while (i <= 6) {
         if (i == stop) { return prev.v; }
         prev = new Tag(i, log);
@@ -119,7 +119,7 @@ fn arena_work(log : Shared<Log>, stop : i32) : i32 {
 
 fn scenario(mut log : Shared<Log>) : void {
     let r : i32 = arena_work(log, 4);
-    expect_eq(log, r, 3);
+    expect_eq(mut log, r, 3);
 }
 "#,
     );
@@ -136,15 +136,15 @@ fn test_arena_finalizer_runs_once_when_a_throw_is_caught_by_the_caller() {
         321,
         "arena_risky",
         r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
 @inline(never)
 fn arena_risky(log : Shared<Log>) : void ! Boom {
-    let mut prev : Tag = new Tag(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 3) {
         acc = acc + prev.v;
         prev = new Tag(i, log);
@@ -171,7 +171,7 @@ fn test_arena_finalizer_runs_once_per_object_when_a_throw_is_caught_in_the_loop(
         54321,
         "arena_work",
         r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -182,9 +182,9 @@ fn maybe(i : i32) : void ! Boom {
 
 @inline(never)
 fn arena_work(log : Shared<Log>) : i32 {
-    let mut prev : Tag = new Tag(1, log);
-    let mut caught : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var caught : i32 = 0;
+    var i : i32 = 2;
     while (i <= 5) {
         prev = new Tag(i, log);
         try { maybe(i); } catch e : Boom { caught = caught + 1; }
@@ -195,7 +195,7 @@ fn arena_work(log : Shared<Log>) : i32 {
 
 fn scenario(mut log : Shared<Log>) : void {
     let r : i32 = arena_work(log);
-    expect_eq(log, r, 7);
+    expect_eq(mut log, r, 7);
 }
 "#,
     );
@@ -213,15 +213,15 @@ fn test_arena_finalizer_waits_for_the_frame_when_the_try_encloses_the_loop() {
         321,
         "arena_work",
         r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
 @inline(never)
 fn arena_work(log : Shared<Log>) : i32 {
-    let mut prev : Tag = new Tag(1, log);
-    let mut caught : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var caught : i32 = 0;
+    var i : i32 = 2;
     try {
         while (i <= 5) {
             if (i == 4) { throw Boom("x"); }
@@ -234,7 +234,7 @@ fn arena_work(log : Shared<Log>) : i32 {
 
 fn scenario(mut log : Shared<Log>) : void {
     let r : i32 = arena_work(log);
-    expect_eq(log, r, 4);
+    expect_eq(mut log, r, 4);
 }
 "#,
     );
@@ -258,9 +258,9 @@ class Owner {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Owner = new Owner(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Owner = new Owner(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 3) {
         acc = acc + prev.id();
         prev = new Owner(i, log);
@@ -288,9 +288,9 @@ class Cage {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Cage = new Cage(new Tag(1, log));
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Cage = new Cage(new Tag(1, log));
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 3) {
         acc = acc + prev.id();
         prev = new Cage(new Tag(i, log));
@@ -314,9 +314,9 @@ fn test_arena_finalizer_leaves_a_shared_handle_made_each_round_to_its_own_releas
         "scenario",
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Tag = new Tag(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 4) {
         let s : Shared<Node> = share new Node(i, log);
         acc = acc + prev.v + s.v;
@@ -339,9 +339,9 @@ fn test_arena_finalizer_runs_exactly_once_per_object() {
         "scenario",
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Node = new Node(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Node = new Node(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 4) {
         acc = acc + prev.v;
         prev = new Node(i, log);
@@ -364,9 +364,9 @@ fn test_arena_finalizer_follows_the_object_through_a_body_local_alias() {
         "scenario",
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Tag = new Tag(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Tag = new Tag(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 4) {
         let cur : Tag = new Tag(i, log);
         acc = acc + prev.v;
@@ -394,16 +394,16 @@ class Base {
     drop() { self.log.n = self.log.n * 10 + 7; }
 }
 
-class Sub : Base {
+class Sub extends Base {
     pub id : i32;
     constructor(id : i32, log : Shared<Log>) { super(log); self.id = id; }
     drop() { self.log.n = self.log.n * 10 + self.id; }
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Sub = new Sub(1, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var prev : Sub = new Sub(1, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 3) {
         acc = acc + prev.id;
         prev = new Sub(i, log);
@@ -427,10 +427,10 @@ fn test_arena_finalizer_interleaves_two_classes_in_reverse_allocation_order() {
         "scenario",
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut t : Tag = new Tag(1, log);
-    let mut m : Node = new Node(0, log);
-    let mut acc : i32 = 0;
-    let mut i : i32 = 2;
+    var t : Tag = new Tag(1, log);
+    var m : Node = new Node(0, log);
+    var acc : i32 = 0;
+    var i : i32 = 2;
     while (i <= 3) {
         acc = acc + t.v + m.v;
         t = new Tag(i, log);

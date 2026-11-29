@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// `i32.from(f)` answers a value only when `f` names an integer `i32` holds: a
+// NaN, an infinity, a fraction and a value past the window are all `null`. The
+// plain `as` answers `0` for the NaN, the nearest bound for the
+// overflow and the truncated part for the fraction, and said nothing.
+//
+// exit codes: 1 NaN · 2 fraction · 3 whole value · 4 past the ceiling · 5 the
+// floor of the window · 6 negative fraction
+fn tryInt(f : f64) : i32 | null {
+    return i32.from(f);
+}
+
+fn nanOf(zero : f64) : f64 {
+    return zero / zero;
+}
+
+fn main() : i32 {
+    if (tryInt(nanOf(0.0)) != null) { return 1; }
+    if (tryInt(1.5) != null) { return 2; }
+    if ((tryInt(3.0) ?? -1) != 3) { return 3; }
+    if (tryInt(1000000000000.0) != null) { return 4; }
+    if ((tryInt(-2147483648.0) ?? 0) != -2147483648) { return 5; }
+    if (tryInt(-0.5) != null) { return 6; }
+    return 0;
+}

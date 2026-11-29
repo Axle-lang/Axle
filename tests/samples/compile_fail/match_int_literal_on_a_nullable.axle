@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// A literal arm compares a value of its own kind; an `i32 | null` is matched
+// with `null =>` first, then a binding compared in its arm.
+fn main() : i32 {
+    let x : i32 | null = 1;
+    return match x {
+        1 => 1,
+        null => 2,
+        _ => 0,
+    };
+}

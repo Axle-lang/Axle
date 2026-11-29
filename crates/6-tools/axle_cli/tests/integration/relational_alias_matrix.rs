@@ -38,7 +38,7 @@ const PRELUDE: &str = r#"class Bag {
         other.len = 0;
     }
     pub fn emptyThroughAlias(mut self) : void {
-        let mut o : Bag = self;
+        var o : Bag = self;
         o.len = 0;
     }
     pub fn dropFour(mut self) : void {
@@ -75,8 +75,8 @@ class Ring {
         h.ring.buf = new i64[1];
     }
     pub fn probe(self, h : i64) : i64 {
-        let mut probed : i64 = 0;
-        let mut pos : i64 = h & self.mask;
+        var probed : i64 = 0;
+        var pos : i64 = h & self.mask;
         while (probed < self.cap) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -133,14 +133,14 @@ fn test_relational_size_store_through_the_guarded_name_drops_the_size_relation()
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     if (i >= 0 && i < b.size()) {
         b.len = 0;
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -152,14 +152,14 @@ fn test_relational_size_compound_store_through_the_guarded_name_drops_the_size_r
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     if (i >= 0 && i < b.size()) {
         b.len -= 4;
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -171,15 +171,15 @@ fn test_relational_size_store_through_a_local_alias_drops_the_size_relation() {
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
-    let mut q : Bag = b;
+    var got : i64 = 0;
+    var q : Bag = b;
     if (i >= 0 && i < b.size()) {
         q.len = 0;
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -191,7 +191,7 @@ fn test_relational_size_store_through_a_field_path_drops_the_size_relation() {
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut h : Holder, i : i64) : i64 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     let b : Bag = h.bag;
     if (i >= 0 && i < b.size()) {
         h.bag.len = 0;
@@ -199,7 +199,7 @@ fn probe(mut h : Holder, i : i64) : i64 {
     }
     return got;
 }
-fn main() : i32 { let mut h : Holder = new Holder(new Bag(4)); return probe(h, 2) as i32; }
+fn main() : i32 { var h : Holder = new Holder(new Bag(4)); return probe(mut h, 2) as i32; }
 ",
     );
 }
@@ -211,15 +211,15 @@ fn test_relational_size_store_through_a_pointer_drops_the_size_relation() {
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
-    let mut p = &b.len;
+    var got : i64 = 0;
+    var p = &b.len;
     if (i >= 0 && i < b.size()) {
         *p = 0;
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -231,15 +231,15 @@ fn test_relational_buffer_store_through_a_local_alias_keeps_the_bounds_check() {
         Outcome::TrapsOutOfBounds,
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
-    let mut q : Bag = b;
+    var got : i64 = 0;
+    var q : Bag = b;
     if (i >= 0 && i < b.data.length) {
         q.data = new i64[0];
         got = b.data[i];
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -251,15 +251,15 @@ fn test_relational_callee_emptying_another_argument_drops_the_size_relation() {
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
-    let mut q : Bag = b;
+    var got : i64 = 0;
+    var q : Bag = b;
     if (i >= 0 && i < b.size()) {
-        b.emptyOther(q);
+        b.emptyOther(mut q);
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -271,14 +271,14 @@ fn test_relational_callee_emptying_through_an_alias_of_self_drops_the_size_relat
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     if (i >= 0 && i < b.size()) {
         b.emptyThroughAlias();
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -290,14 +290,14 @@ fn test_relational_callee_shrinking_by_compound_store_drops_the_size_relation() 
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     if (i >= 0 && i < b.size()) {
         b.dropFour();
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -309,14 +309,14 @@ fn test_relational_callee_shrinking_by_decrements_drops_the_size_relation() {
         Outcome::Exits(EMPTIED),
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     if (i >= 0 && i < b.size()) {
         b.dropFourByDecrements();
         got = b.get(i) ?? 7;
     }
     return got;
 }
-fn main() : i32 { let mut b : Bag = new Bag(4); return probe(b, 2) as i32; }
+fn main() : i32 { var b : Bag = new Bag(4); return probe(mut b, 2) as i32; }
 ",
     );
 }
@@ -329,8 +329,8 @@ fn test_relational_invariant_broken_in_another_instance_keeps_the_masked_check()
         "fn main() : i32 {
     let r : Ring = new Ring();
     r.regrow(32);
-    let mut h : RingHolder = new RingHolder(new Ring());
-    r.shrinkOther(h);
+    var h : RingHolder = new RingHolder(new Ring());
+    r.shrinkOther(mut h);
     return h.ring.probe(5) as i32;
 }
 ",
@@ -346,7 +346,7 @@ fn test_relational_size_relation_with_no_store_reads_the_slot() {
         Outcome::Exits(102),
         "@inline(never)
 fn probe(b : Bag, i : i64) : i64 {
-    let mut got : i64 = 0;
+    var got : i64 = 0;
     if (i >= 0 && i < b.size()) {
         got = b.get(i) ?? 7;
     }

@@ -158,7 +158,7 @@ fn rotateRight64(x : i64, n : i32) : i64 {
  * @param x   32-bit pattern whose bit `i` moves to position `31 - i`
  */
 fn bitReverse32(x : i32) : i32 {
-    let mut result : i32 = 0;
+    var result : i32 = 0;
     for (i of 0..32) {
         let bit : i32 = (x >> i) & 1;
         result = result | (bit << (31 - i));

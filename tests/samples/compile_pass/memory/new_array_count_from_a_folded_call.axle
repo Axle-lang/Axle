@@ -18,7 +18,7 @@ fn size() : i32 {
 
 fn main() : i32 {
     let n : i32 = size();
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     a[0] = 1;
     a[9] = 2;
     drop a;

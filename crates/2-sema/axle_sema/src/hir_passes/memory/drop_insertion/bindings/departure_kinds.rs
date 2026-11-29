@@ -226,8 +226,8 @@ mod tests {
     fn test_departure_kinds_a_local_passed_to_an_own_parameter_is_an_own_param() {
         let source = format!(
             "{OWN_SINK}fn caller() : i64 {{
-    let mut a : i64[] = new i64[4];
-    sink(a);
+    var a : i64[] = new i64[4];
+    sink(own a);
     return 0;
 }}"
         );
@@ -245,7 +245,7 @@ mod tests {
     constructor() {}
 }
 fn park(mut s : Keeper) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     s.data = a;
     return 0;
 }";
@@ -301,7 +301,7 @@ struct Pair {
     return a[0];
 }
 fn start(n : i32) : Future<i32> {
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     return spawn sum(a);
 }";
         assert_eq!(
@@ -316,7 +316,7 @@ fn start(n : i32) : Future<i32> {
     return xs[0];
 }
 fn caller() : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     return peek(a);
 }";
         assert_eq!(

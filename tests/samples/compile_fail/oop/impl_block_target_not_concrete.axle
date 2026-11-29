@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0784
-// A class carries its own `: Trait` clause; an impl block equips a headerless
-// value.
+// A class carries its own `: Trait` clause; an impl block gives a trait to a
+// type declared elsewhere.
 class Box {
     n : i32;
 
@@ -11,9 +11,11 @@ class Box {
 
 trait One {
     fn a(self) : i32;
+}
 
-    impl Box : One {
-        a => 1,
+impl One for Box {
+    fn a(self) : i32 {
+        return 1;
     }
 }
 

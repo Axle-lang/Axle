@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 9
+// `level += step` is the same store as `level = level + step`, so it is held to the
+// window the way a plain `=` is: the sum must be proven inside `0..10`. `level`
+// holds `8` and the guard keeps `step` in `0..2`, so the sum is `8` or `9`.
+fn climb(step : i32) : i32 {
+    var level : i32<0..10> = 8;
+    if (step >= 0 && step < 2) {
+        level += step;
+    }
+    return level;
+}
+
+fn main() : i32 {
+    return climb(1);
+}

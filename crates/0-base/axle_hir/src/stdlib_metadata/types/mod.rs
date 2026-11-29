@@ -45,7 +45,7 @@ pub use type_ref::{HirTypeRef, Visibility};
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 88;
+pub const CURRENT_SCHEMA_VERSION: u32 = 89;
 
 #[cfg(test)]
 mod tests {

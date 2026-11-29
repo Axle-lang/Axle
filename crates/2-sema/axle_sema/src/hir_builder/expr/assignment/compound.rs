@@ -18,10 +18,11 @@ use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, HirType,
-    LogicOp, PlaceRef,
+    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue,
+    HirType, LogicOp, OverflowSafety, PlaceRef,
 };
 
+use super::bounded_slot;
 use super::classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
 use super::narrowing::{
     invalidate_narrowing, invalidate_null_narrowing, invalidate_type_narrowing,
@@ -32,7 +33,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::binary::arith;
 use crate::hir_builder::expr::binary::bit_vector::{self, VectorBitOperands};
 use crate::hir_builder::expr::binary::shift_count;
-use crate::hir_builder::expr::coerce::into_slot;
+use crate::hir_builder::expr::coerce::{into_slot, string_concat};
 use crate::hir_builder::expr::{check_null_coalesce, convert_expression, logic_binary, lvalue};
 
 /// The scalar compound bitwise gate, mirroring the stand-alone operator's
@@ -79,6 +80,18 @@ pub(crate) fn lower(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
 
+    // A bounded slot is held to its window by the plain store, so the
+    // read-modify-write is written as one.
+    let site = bounded_slot::CompoundSite {
+        target,
+        op,
+        value,
+        span,
+    };
+    if let Some(lowered) = bounded_slot::lower_compound(ctx, &lv, &site) {
+        return lowered;
+    }
+
     // `x += 1` on a `u32` means the `u32` 1: the right-hand side flows into
     // the slot exactly as a plain assignment's does. Without the slot's type
     // a bare literal took its own default `i32` and the gate below reported
@@ -97,8 +110,22 @@ pub(crate) fn lower(
         // Same target-type rule as plain `assign` — `x += y`
         // reports `x`'s type, not `y`'s.
         let ty = lvalue_type(ctx, &lv);
-        // Mirror `assign`'s assignability gate so e.g. `s += 42`
-        // where `s : String` is rejected.
+        if arith == ArithOp::Add && matches!(ty, HirType::String) {
+            return string_append(ctx, lv, target, rhs, span);
+        }
+        // The slot is updated in place by one arithmetic instruction, which
+        // exists for a number and a SIMD vector only: a struct or a class has
+        // no `+=`.
+        if !(ty.is_numeric() || ty.is_deferred() || matches!(ty, HirType::Vec { .. })) {
+            let target_type = ctx.pretty_type(&ty);
+            ctx.err(SemanticError::arith_compound_non_numeric(
+                &target_type,
+                span,
+            ));
+            return ctx.make_error(span, HirType::Unit);
+        }
+        // Mirror `assign`'s assignability gate so e.g. `x += 1.5` where `x : i32`
+        // is rejected.
         check_assignable(ctx, &rhs.ty, &ty, span);
         arith::reject_zero_divisor(ctx, arith, &ty, &rhs, span);
         invalidate_narrowing(ctx, &lv, Some(&rhs));
@@ -109,6 +136,7 @@ pub(crate) fn lower(
                 op: CompoundOp::Arith(arith),
                 target: lv,
                 value: Box::new(rhs),
+                exactness: OverflowSafety::default(),
             }),
         );
     }
@@ -147,6 +175,7 @@ pub(crate) fn lower(
                 op: CompoundOp::Bit(bit),
                 target: lv,
                 value: Box::new(rhs),
+                exactness: OverflowSafety::default(),
             }),
         );
     }
@@ -238,6 +267,37 @@ fn logical_compound(
     ctx.make_expr(
         span,
         ty,
+        HirExprKind::Assign(HirAssignExpr {
+            target: lv,
+            value: Box::new(combined),
+        }),
+    )
+}
+
+/// `s += t` on a `string`: the assignment `s = s + t`, concatenated by the
+/// canonical `+` on strings.
+///
+/// A concatenation builds a new string, so there is no in-place update to
+/// lower: the target is read once as the left operand and written once with
+/// the result, which is sound only for a target with no side-effecting
+/// subexpression — the gate the logical compounds use.
+fn string_append(
+    ctx: &mut LowerCtx,
+    lv: HirLValue,
+    target: &AstExpression,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
+    if !lvalue_is_pure(&lv) {
+        ctx.err(SemanticError::logical_compound_target_impure(span));
+        return ctx.make_error(span, HirType::Unit);
+    }
+    let read = convert_expression(ctx, target);
+    let combined = string_concat::concat_two(ctx, read, rhs, span);
+    invalidate_narrowing(ctx, &lv, Some(&combined));
+    ctx.make_expr(
+        span,
+        HirType::String,
         HirExprKind::Assign(HirAssignExpr {
             target: lv,
             value: Box::new(combined),
@@ -342,7 +402,7 @@ mod tests {
     fn test_compound_bitwise_on_float_target_refused_e0001() {
         // `f &= g` is refused as the stand-alone `f & g` is, so codegen's
         // integer-only bit lowering never receives a float.
-        let source = "fn main() : void { let mut f : f64 = 6.0; let g : f64 = 3.0; f &= g; }";
+        let source = "fn main() : void { var f : f64 = 6.0; let g : f64 = 3.0; f &= g; }";
         let found = codes(source);
         assert!(
             found.contains(&"E0001"),
@@ -354,7 +414,7 @@ mod tests {
     fn test_compound_arith_wider_rhs_into_narrow_slot_refused_e0001() {
         // `i64` does not narrow into an `i32` slot: the right-hand side flows into
         // the slot under the same width rule a plain assignment applies.
-        let source = "fn main() : void { let mut a : i32 = 1; let b : i64 = 2; a += b; }";
+        let source = "fn main() : void { var a : i32 = 1; let b : i64 = 2; a += b; }";
         let found = codes(source);
         assert!(
             found.contains(&"E0001"),
@@ -366,7 +426,7 @@ mod tests {
     fn test_compound_bitwise_wider_rhs_into_narrow_slot_refused_e0001() {
         // `|=` combines with the slot's own value, so the RHS is gated against the
         // slot like `+=` is.
-        let source = "fn main() : void { let mut a : i32 = 1; let b : i64 = 2; a |= b; }";
+        let source = "fn main() : void { var a : i32 = 1; let b : i64 = 2; a |= b; }";
         let found = codes(source);
         assert!(
             found.contains(&"E0001"),
@@ -378,7 +438,7 @@ mod tests {
     fn test_compound_signed_rhs_into_unsigned_slot_refused_e0001() {
         // Implicit widening never crosses signedness, so `i32` into a `u32` slot is
         // refused even though both are four bytes wide.
-        let source = "fn main() : void { let mut u : u32 = 1; let v : i32 = 2; u += v; }";
+        let source = "fn main() : void { var u : u32 = 1; let v : i32 = 2; u += v; }";
         let found = codes(source);
         assert!(
             found.contains(&"E0001"),
@@ -431,7 +491,7 @@ mod tests {
         // `a[i] += 2` is one `Compound` whose target is the index place, never an
         // `Assign` that re-spells the place.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] += 2; \
                       }";
@@ -446,7 +506,7 @@ mod tests {
         // what lets codegen evaluate the index once.
         let source = "fn f() : i32 { return 1; } \
                       fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           a[f()] += 2; \
                       }";
         let program = analyze_code_uninlined(source);
@@ -458,7 +518,7 @@ mod tests {
     fn test_compound_wider_rhs_into_wider_slot_accepted() {
         // `i32` widens into an `i64` slot under the same rule a plain assignment
         // uses, so the compound is accepted.
-        let source = "fn main() : void { let mut a : i64 = 1; let b : i32 = 2; a += b; }";
+        let source = "fn main() : void { var a : i64 = 1; let b : i32 = 2; a += b; }";
         let found = codes(source);
         assert!(
             found.is_empty(),
@@ -469,7 +529,7 @@ mod tests {
     #[test]
     fn test_compound_nonzero_literal_divisor_accepted() {
         // Only a zero divisor is refused; `y /= 2` is a legal integer division.
-        let source = "fn main() : void { let mut y : i32 = 10; y /= 2; }";
+        let source = "fn main() : void { var y : i32 = 10; y /= 2; }";
         let found = codes(source);
         assert!(found.is_empty(), "`y /= 2` must lower clean, got {found:?}");
     }
@@ -478,7 +538,7 @@ mod tests {
     fn test_compound_shift_by_literal_on_unsigned_accepted() {
         // The shift count is shifted by, not stored, so a literal `1` is not
         // gated against the `u32` slot.
-        let source = "fn main() : void { let mut c : u32 = 16; c >>= 1; }";
+        let source = "fn main() : void { var c : u32 = 16; c >>= 1; }";
         let found = codes(source);
         assert!(
             found.is_empty(),
@@ -490,7 +550,7 @@ mod tests {
     fn test_compound_shift_right_maps_to_shr_variant() {
         // `>>=` must name the arithmetic right shift; a swapped operator would
         // change the sign fill of a negative value.
-        let source = "fn main() : void { let mut c : u32 = 16; c >>= 1; }";
+        let source = "fn main() : void { var c : u32 = 16; c >>= 1; }";
         let program = analyze_code_uninlined(source);
         assert_eq!(count_in(&program, "main", is_shr_compound), 1);
     }
@@ -498,7 +558,7 @@ mod tests {
     #[test]
     fn test_compound_subtract_assign_maps_to_sub_variant() {
         // `-=` must stay a subtraction; mapping it onto `Add` would be silent.
-        let source = "fn main() : void { let mut x : i32 = 5; x -= 1; }";
+        let source = "fn main() : void { var x : i32 = 5; x -= 1; }";
         let program = analyze_code_uninlined(source);
         assert_eq!(count_in(&program, "main", is_sub_compound), 1);
     }
@@ -507,7 +567,7 @@ mod tests {
     fn test_logical_compound_on_pure_local_desugars_to_assign() {
         // A short-circuit compound must stay an `Assign` around the binary: a
         // `Compound` would evaluate the right-hand side even when it is skipped.
-        let source = "fn main() : void { let mut a : bool = true; let b : bool = false; a &&= b; }";
+        let source = "fn main() : void { var a : bool = true; let b : bool = false; a &&= b; }";
         let program = analyze_code_uninlined(source);
         assert_eq!(count_in(&program, "main", is_assign), 1);
         assert_eq!(count_in(&program, "main", is_compound), 0);

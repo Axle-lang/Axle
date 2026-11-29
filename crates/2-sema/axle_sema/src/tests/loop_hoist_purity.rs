@@ -148,10 +148,10 @@ fn test_loop_hoist_call_to_a_callee_that_stores_a_scalar_through_its_param_elide
              return b.x;\n\
          }\n\
          fn sumWithPoison(a : i32[], mut b : Holder, n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[i];\n\
-                 poison(b);\n\
+                 poison(mut b);\n\
              }\n\
              return total;\n\
          }\n",
@@ -251,8 +251,8 @@ fn cursor_loop(callee: &str) -> Hoist {
         &format!(
             "{CURSOR}\
              fn sum(a : i32[], mut c : Cursor) : i32 {{\n\
-                 let mut total : i32 = 0;\n\
-                 let mut i : i32 = 0;\n\
+                 var total : i32 = 0;\n\
+                 var i : i32 = 0;\n\
                  while (i < c.limit) {{\n\
                      total = total + a[i];\n\
                      c.{callee}();\n\
@@ -304,7 +304,7 @@ fn buf_loop(callee: &str) -> Hoist {
         &format!(
             "{BUF}\
              fn walk(mut b : Buf, n : i32) : i32 {{\n\
-                 let mut t : i32 = 0;\n\
+                 var t : i32 = 0;\n\
                  for (i of 0..n) {{\n\
                      t = t + b.data[i];\n\
                      b.{callee}();\n\
@@ -330,17 +330,17 @@ fn test_loop_hoist_call_to_a_callee_that_reassigns_an_array_field_keeps_the_guar
     assert_eq!(touches.guards, vec![BoundsCheckPolicy::Elided]);
 }
 
-/// A `mut` struct parameter is the caller's value, so `h = Holder { .. }`
+/// A `mut` struct parameter is the caller's value, so `h.data = [..]`
 /// re-points the array `h.data[i]` indexes. The twin stores a scalar field
-/// beside it and hoists, so the refusal is the whole-value store.
+/// beside it and hoists, so the refusal is the store of the indexed field.
 #[test]
-fn test_loop_hoist_call_that_overwrites_a_struct_parameter_whole_keeps_the_guard() {
+fn test_loop_hoist_call_that_overwrites_the_indexed_field_of_a_struct_parameter_keeps_the_guard() {
     let walk = |callee: &str| {
         hoist(
             &format!(
                 "struct Holder {{ data : i32[]; hits : i32; }}\n\
                  fn overwrite(mut h : Holder) : i32 {{\n\
-                     h = Holder {{ data : [1, 2, 3, 4], hits : 0 }};\n\
+                     h.data = [1, 2, 3, 4];\n\
                      return 0;\n\
                  }}\n\
                  fn touch(mut h : Holder) : i32 {{\n\
@@ -348,10 +348,10 @@ fn test_loop_hoist_call_that_overwrites_a_struct_parameter_whole_keeps_the_guard
                      return 0;\n\
                  }}\n\
                  fn walk(mut h : Holder, n : i32) : i32 {{\n\
-                     let mut t : i32 = 0;\n\
+                     var t : i32 = 0;\n\
                      for (i of 0..n) {{\n\
                          t = t + h.data[i];\n\
-                         {callee}(h);\n\
+                         {callee}(mut h);\n\
                      }}\n\
                      return t;\n\
                  }}\n"
@@ -379,7 +379,7 @@ fn test_loop_hoist_call_to_a_callee_that_may_not_return_keeps_the_guard() {
                  self.hits = 0;\n\
              }\n\
              pub fn spin(mut self, v : i32) : i32 {\n\
-                 let mut k : i32 = 0;\n\
+                 var k : i32 = 0;\n\
                  while (k < v) {\n\
                      k = k + 1;\n\
                  }\n\

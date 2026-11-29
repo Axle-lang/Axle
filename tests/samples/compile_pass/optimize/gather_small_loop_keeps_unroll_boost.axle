@@ -10,12 +10,12 @@
 // receives 16 and `counts[0] + counts[3]` is 32.
 
 fn main() : i32 {
-    let mut seq : i32[64] = i32[64];
+    var seq : i32[64] = i32[64];
     for (i of 0..64) {
         seq[i] = (i * 7) & 3;
     }
 
-    let mut counts : i32[4] = i32[4];
+    var counts : i32[4] = i32[4];
     for (idx of 0..64) {
         counts[seq[idx]] = counts[seq[idx]] + 1;
     }

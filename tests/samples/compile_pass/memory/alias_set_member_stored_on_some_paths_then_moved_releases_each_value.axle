@@ -29,36 +29,36 @@ fn eat(own n : Node) : i32 {
 }
 
 fn replaced_then_eaten(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     let seen = b.n;
     if (c > 5) {
         a = new Node(2);
     }
-    let r = eat(a);
+    let r = eat(own a);
     return seen + r;
 }
 
 fn replaced_then_eaten_on_one_path(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     let seen = b.n;
     if (c > 5) {
         a = new Node(2);
     }
-    let mut r = 0;
+    var r = 0;
     if (c > 2) {
-        r = eat(a);
+        r = eat(own a);
     }
     return seen + r;
 }
 
 fn eaten_then_refilled(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
-    let mut total = b.n;
-    for (let mut i = 0; i < 3; i = i + 1) {
-        total = total + eat(a);
+    var total = b.n;
+    for (var i = 0; i < 3; i = i + 1) {
+        total = total + eat(own a);
         a = new Node(i);
     }
     return total + a.n;

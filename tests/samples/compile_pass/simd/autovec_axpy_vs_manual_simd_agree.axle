@@ -23,13 +23,13 @@
 fn main() : i32 {
     let a : f64[8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
     let b : f64[8] = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0];
-    let mut c : f64[8] = f64[8];
+    var c : f64[8] = f64[8];
 
     // Route 1 — the scalar loop the auto-vectoriser rewrites.
     for (i of 0..8) {
         c[i] = a[i] * 2.0 + b[i];
     }
-    let mut autovec : f64 = 0.0;
+    var autovec : f64 = 0.0;
     for (i of 0..8) {
         autovec = autovec + c[i];
     }

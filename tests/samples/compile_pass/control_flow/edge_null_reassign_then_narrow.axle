@@ -10,14 +10,14 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut p : Box = new Box();
+    var p : Box = new Box();
     p.value = 55;
 
     // Start as null, then point at a real instance.
-    let mut q : Box | null = null;
+    var q : Box | null = null;
     q = p;
 
-    let mut observed : i32 = 0;
+    var observed : i32 = 0;
     if (q != null) {
         // Narrowed: q is proven non-null here.
         observed = q.value;

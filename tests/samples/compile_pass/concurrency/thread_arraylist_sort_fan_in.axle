@@ -23,8 +23,8 @@ fn buildSortedCheck(seed : i32, n : i32, out : AtomicI32) : void {
 
     if (l.size() != n) { return; }
 
-    let mut ok : i32 = 1;
-    let mut prev : i32 = -1;
+    var ok : i32 = 1;
+    var prev : i32 = -1;
     for (i of 0..n) {
         let v : i32 = l.get(i) ?? -1;
         if (v < prev) { ok = 0; }

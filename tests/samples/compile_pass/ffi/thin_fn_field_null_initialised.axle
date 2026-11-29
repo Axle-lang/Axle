@@ -41,7 +41,7 @@ fn isAbsent(f : extern "C" (i32) => i32) : bool {
 
 fn main() : i32 {
     // Initialised to nothing in the literal, and read back as nothing.
-    let mut h = Handlers { onEvent: null, tag: 7 };
+    var h = Handlers { onEvent: null, tag: 7 };
     if (h.onEvent != null) { return 1; }
     if (h.tag != 7) { return 2; }
 
@@ -57,7 +57,7 @@ fn main() : i32 {
     if (h.onEvent != null) { return 6; }
 
     // The declaration position: a local of function type, left null then set.
-    let mut g : extern "C" (i32) => i32 = null;
+    var g : extern "C" (i32) => i32 = null;
     if (g != null) { return 7; }
     g = twice;
     if (g == null) { return 8; }
@@ -69,7 +69,7 @@ fn main() : i32 {
 
     // A C-layout record takes the same null, and its one-word field does not
     // run into the neighbouring `i64`.
-    let mut d = Dispatch { pCreateBuffer: null, size: 1000 };
+    var d = Dispatch { pCreateBuffer: null, size: 1000 };
     if (d.pCreateBuffer != null) { return 12; }
     if (d.size != 1000) { return 13; }
 

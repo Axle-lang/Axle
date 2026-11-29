@@ -399,6 +399,7 @@ pub(crate) fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_h
         | T::Nullable(i)
         | T::Range(i)
         | T::Future(i) => collect_user_ids(i, f),
+        T::Bounded { base, .. } => collect_user_ids(base, f),
         T::ArenaRef(i, _) => collect_user_ids(i, f),
         T::Array { elem, .. } => collect_user_ids(elem, f),
         T::Vec { elem, .. } => collect_user_ids(elem, f),

@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use crate::ids::TypeId;
 use crate::program::HirProgram;
 use crate::program::HirTypeDef;
-use crate::ty::HirType;
+use crate::ty::{BoundedWindow, HirType};
 
 impl HirProgram {
     /// Every class-like definition, with its id — [`HirTypeDef::Class`] and
@@ -27,6 +27,21 @@ impl HirProgram {
             .iter()
             .filter(|(_, def)| def.class_fields().is_some())
             .map(|(id, def)| (*id, def))
+    }
+
+    /// The window the field numbered `index` of the struct or class `origin`
+    /// declares (`HirFieldExpr { index, origin }` names a read this way), `None`
+    /// for a type with no such field, a definition still reserved, or a field
+    /// whose type carries no window.
+    ///
+    /// Reads the declaration, never a value: a window is a premise a read of
+    /// the slot may take because every store into it went through a checked
+    /// narrowing, and an inverted declaration (`lo > hi`) is still returned as
+    /// written, for the kernel's `BoundedWindow::window` to refuse.
+    pub fn field_window(&self, origin: TypeId, index: u32) -> Option<BoundedWindow> {
+        let def = self.resolved_def(origin)?;
+        let slot = usize::try_from(index).ok()?;
+        def.declared_fields().get(slot)?.ty.declared_window()
     }
 
     /// The ids of every class named as somebody's base.
@@ -318,6 +333,51 @@ mod tests {
         assert!(p.type_is_abstract(&HirType::TypeParam(0)));
         assert!(p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(open)))));
         assert!(!p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(ground)))));
+    }
+
+    fn bounded_field(name: &str, window: BoundedWindow) -> HirField {
+        HirField {
+            ty: HirType::bounded(HirType::I32, window),
+            ..field(name)
+        }
+    }
+
+    /// A bounded field answers its declared window, a plain field answers
+    /// `None`, and an index past the list answers `None`.
+    #[test]
+    fn test_field_window_reads_the_declared_window_of_a_class_field() {
+        let window = BoundedWindow { lo: 0, hi: 27 };
+        let mut p = HirProgram::new();
+        let id = p.push_type(class(
+            "Cell",
+            None,
+            vec![bounded_field("slot", window), field("data")],
+        ));
+        assert_eq!(p.field_window(id, 0), Some(window));
+        assert_eq!(p.field_window(id, 1), None);
+        assert_eq!(p.field_window(id, 2), None);
+    }
+
+    /// A struct's fields carry windows too, and a type that declares no
+    /// storage (an enum) or is not in the table answers `None`.
+    #[test]
+    fn test_field_window_struct_and_non_aggregate_ids() {
+        let window = BoundedWindow { lo: 1, hi: 8 };
+        let (mut p, ..) = fixture();
+        let point = p.push_type(HirTypeDef::Struct {
+            name: "Point".into(),
+            fields: vec![bounded_field("x", window)],
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        let enum_id = TypeId::new(4);
+        assert_eq!(p.field_window(point, 0), Some(window));
+        assert_eq!(p.field_window(enum_id, 0), None);
+        assert_eq!(p.field_window(TypeId::new(9_999), 0), None);
     }
 
     /// A class and its subclass may be one object, and so is a class with

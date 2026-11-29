@@ -201,4 +201,17 @@ pub enum Reason {
     ///
     /// Appended, not placed by family: the metadata blob tags reasons by index.
     ScopeEscapeOnly,
+
+    /// The operands' proven intervals combine to a result inside the window of the
+    /// operation's type, so the exact result cannot leave it.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    OperandsFitTheWindow,
+
+    /// The compiler built the operation itself, over a counter bounded by a trip
+    /// count or a buffer length it chose, so the exact result is in range by
+    /// construction.
+    ///
+    /// Appended, not placed by family: the metadata blob tags reasons by index.
+    SynthesisedInRange,
 }

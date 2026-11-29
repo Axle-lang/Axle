@@ -21,8 +21,8 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     let direct : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut keys : string[] = new string[64];
-    let mut i : i64 = 0;
+    var keys : string[] = new string[64];
+    var i : i64 = 0;
     while (i < 64) {
         keys[i] = i.toString();
         direct.put(keys[i], i);
@@ -31,8 +31,8 @@ fn main() : i32 {
     if (direct.size() != 64) { return 1; }
 
     let laundered : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut other : string[] = new string[64];
-    let mut j : i64 = 0;
+    var other : string[] = new string[64];
+    var j : i64 = 0;
     while (j < 64) {
         other[j] = (j + 1000).toString();
         let k : string = other[j];
@@ -43,8 +43,8 @@ fn main() : i32 {
 
     // Read every key back out of both maps, and read the arrays' own elements
     // back too: both owners must still hold intact payloads.
-    let mut sum : i64 = 0;
-    let mut q : i64 = 0;
+    var sum : i64 = 0;
+    var q : i64 = 0;
     while (q < 64) {
         let a : i64 | null = direct.get(q.toString());
         if (a == null) { return 3; }

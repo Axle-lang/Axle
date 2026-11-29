@@ -57,7 +57,7 @@ Two knobs override that:
   already taken — each of these is **E0001**.
 
 ```axle
-enum Level : i8 {
+enum Level as i8 {
     Lo = 5,       // 5
     Mid,          // 6  (auto-incremented)
     Hi = 10,      // 10 (explicit again)
@@ -69,7 +69,7 @@ type (or any wider integer). The widening reads the tag the way the
 backing type is declared, so an unsigned repr keeps its value:
 
 ```axle
-enum Flags : u8 {
+enum Flags as u8 {
     All = 200,
 }
 
@@ -79,7 +79,7 @@ fn main() : i32 {
 ```
 
 ```axle
-enum Level : i8 {
+enum Level as i8 {
     Lo = 5,
     Mid,
     Hi = 10,
@@ -94,6 +94,33 @@ fn main() : i32 {
 This is the "C-style enum" shape: a named constant set with a chosen
 numeric encoding, useful when the values cross an FFI boundary or index a
 table.
+
+### Back from a number — `E::from(raw)`
+
+`as` converts an enum to its number, and that always succeeds. The way back
+can fail — `7` may name no variant — so it is a function whose answer is
+nullable. Every enum whose variants carry no payload has one:
+
+```axle
+enum Level as i8 {
+    Lo = 5,
+    Mid,
+    Hi = 10,
+}
+
+fn main() : i32 {
+    let read : Level = Level::from(6 as i8) ?? Level::Lo;   // Mid
+    if (Level::from(7 as i8) == null) {                     // no variant is 7
+        return read as i32;                                 // 6
+    }
+    return 0;
+}
+```
+
+`from` takes the enum's representation (`i32` when the enum writes no `as`)
+and compares against the discriminants the compiler computed, auto-incremented
+ones included. The name is the compiler's: an enum cannot declare its own
+`from`.
 
 ## Data-carrying variants
 
@@ -218,7 +245,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     h.s = Slot::Full(new Node(2));   // Node(1) is released here
     return 0;                        // Node(2) is released with `h`
 }
@@ -373,7 +400,7 @@ fn main() : i32 {
 ```
 
 With a backing type as well, the trait follows it after a comma:
-`enum Level : i8, Area { … }`.
+`enum Level as i8 : Area { … }`.
 
 Because the enum is a value type with no RTTI header of its own, flowing into
 a trait slot boxes it into a tagged carrier whose type tag drives the
@@ -429,13 +456,15 @@ forgotten case before the program runs.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| `@derive` on an enum | Refused (**E0012**) | `@derive` applies to a non-generic `class` only. Write `equals` or `hashCode` by hand, or implement a trait that declares them |
+| `@derive(Eq, Hashable)` on an enum | Allowed | `Eq` compares the tag, then the payload; `==` on an enum with a payload and no `equals` is **E0761** |
+| `@derive(Ord, ToString, Clone)` on an enum | Refused | Derivable on a class only |
 | `static` on a variant | Refused | A variant is not storage. A class-level constant belongs to a `static` field on a `class` |
 | `struct` as a variant payload | Refused (**E0001**) | Use scalar fields, a class object, or a plain enum |
 | Payload accessed by name | Not supported | A payload is positional; bind it in `match` (`Shape::Rect(w, h)`) |
 | Adding a variant from another file or module | Not possible | The variant set is closed where the enum is declared |
 | Duplicate discriminant, or a discriminant outside the backing type | Refused (**E0001**) | Give each variant a distinct value that fits the backing type |
-| Non-integer backing type (`enum E : f64`) | Refused (**E0001**) | Use an integer type (`i8`–`i64`, `u8`–`u64`) |
+| Non-integer backing type (`enum E as f64`) | Refused (**E0001**) | Use an integer type (`i8`–`i64`, `u8`–`u64`) |
+| A method named `from` on a payload-free enum | Refused (parse error) | The compiler gives every such enum `from(raw) : E \| null`; name your method otherwise |
 
 ## See also
 

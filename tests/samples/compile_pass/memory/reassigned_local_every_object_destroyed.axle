@@ -33,9 +33,9 @@ class Tracker {
 }
 
 fn run(n : i64, ctr : Shared<Counter>) : i64 {
-    let mut prev : Tracker = new Tracker(10, ctr);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 1;
+    var prev : Tracker = new Tracker(10, ctr);
+    var acc : i64 = 0;
+    var i : i64 = 1;
     while (i <= n) {
         acc = acc + prev.id;
         prev = new Tracker(10 + i, ctr);

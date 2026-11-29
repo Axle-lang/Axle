@@ -7,12 +7,12 @@ use std::collections::ArrayList;
 use std::collections::HashMap;
 
 fn demo() : void {
-    let mut xs : ArrayList<i32> = new ArrayList<i32>();
+    var xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(3);
     xs.add(1);
     let first : i32 = xs.get(0) ?? -1;      // checked read, never throws
 
-    let mut counts : HashMap<string, i32> = new HashMap<string, i32>();
+    var counts : HashMap<string, i32> = new HashMap<string, i32>();
     let seen : i32 = counts.getOrDefault("a", 0);
     counts.put("a", seen + 1);
 }

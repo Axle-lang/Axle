@@ -72,7 +72,7 @@ fn __joinedPrefixBytes(arg : string, name : string) : i64 {
  */
 fn argParseFlag(name : string) : bool {
     let total : i32 = argCount();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < total) {
         if (__isFlagToken(__argAt(i), name)) {
             return true;
@@ -92,7 +92,7 @@ fn argParseFlag(name : string) : bool {
  */
 fn argParseOption(name : string) : string {
     let total : i32 = argCount();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < total) {
         let arg : string = __argAt(i);
         let joined : i64 = __joinedPrefixBytes(arg, name);
@@ -119,7 +119,7 @@ fn argParseOption(name : string) : string {
  */
 fn argHasOption(name : string) : bool {
     let total : i32 = argCount();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < total) {
         let arg : string = __argAt(i);
         if (__joinedPrefixBytes(arg, name) > 0) {
@@ -145,7 +145,7 @@ fn argHasOption(name : string) : bool {
  */
 fn argFirstPositional() : i32 {
     let total : i32 = argCount();
-    let mut i : i32 = 1;
+    var i : i32 = 1;
     while (i < total) {
         if (!__argAt(i).startsWith("-")) { return i; }
         i = i + 1;

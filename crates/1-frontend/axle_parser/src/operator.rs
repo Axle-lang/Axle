@@ -31,7 +31,7 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         Token::Pipe => Some((9, 10)),
         Token::Caret => Some((11, 12)),
         Token::Ampersand => Some((13, 14)),
-        Token::EqEq | Token::NotEq | Token::StrictEqEq => Some((15, 16)),
+        Token::EqEq | Token::NotEq | Token::StrictEqEq | Token::StrictNotEq => Some((15, 16)),
         Token::Less
         | Token::LessEq
         | Token::Greater

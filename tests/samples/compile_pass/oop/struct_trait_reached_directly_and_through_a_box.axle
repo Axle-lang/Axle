@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 13
+// A struct naming a trait in its header is reached directly (pointer `self`)
+// and through a box when it flows into a trait slot.
+struct Rect : Area {
+    w : i32;
+    h : i32;
+
+    fn area(self) : i32 {
+        return self.w * self.h;
+    }
+}
+
+trait Area {
+    fn area(self) : i32;
+}
+
+fn total(a : Area) : i32 {
+    return a.area();
+}
+
+fn main() : i32 {
+    let r : Rect = Rect { w: 3, h: 4 };
+    let boxed = total(Rect { w: 1, h: 1 });
+    return r.area() + boxed; // 12 + 1 = 13
+}

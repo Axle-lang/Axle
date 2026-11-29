@@ -670,7 +670,6 @@ mod tests {
             exception_types: vec![AxleType::Named {
                 name: "MyException".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }],
             variable_name: "e".to_string(),
             body: Block::empty(Span::new(0, 1)),
@@ -1014,7 +1013,6 @@ mod tests {
             throws: vec![AxleType::Named {
                 name: "RiskyException".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }],
             is_synchronized: false,
             is_async: false,

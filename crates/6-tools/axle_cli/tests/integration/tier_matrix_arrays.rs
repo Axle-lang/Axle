@@ -30,8 +30,8 @@ use std::collections::ArrayList;
 fn main() : i32 {
     let l : ArrayList<i64> = new ArrayList<i64>();
     for (i of 0..100) { l.add(i as i64); }
-    let mut sum : i64 = 0;
-    let mut k : i64 = 0;
+    var sum : i64 = 0;
+    var k : i64 = 0;
     while (k < l.size()) { sum = sum + l.getOrDefault(k, 0); k = k + 1; }
     if (l.size() != 100) { return 1; }
     if (sum != 4950) { return 2; }
@@ -66,7 +66,7 @@ class Buffer {
         let oldData : i64[] = self.data;
         self.data = new i64[newCap];
         self.cap = newCap;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = oldData[i];
             i = i + 1;
@@ -88,12 +88,12 @@ class Buffer {
 
 fn main() : i32 {
     let b : Buffer = new Buffer();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 20) {
         b.push(i * 2);
         i = i + 1;
     }
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 20) {
         if (b.at(k) != k * 2) { return 1; }
         k = k + 1;
@@ -116,8 +116,8 @@ fn test_arrays_scalar_buffer_returned_through_two_frames_is_released_by_the_last
     const SOURCE: &str = r#"
 @inline(never)
 fn fill(n : i64) : i64[] {
-    let mut a : i64[] = new i64[n];
-    let mut j : i64 = 0;
+    var a : i64[] = new i64[n];
+    var j : i64 = 0;
     while (j < n) { a[j] = j * j; j = j + 1; }
     return a;
 }
@@ -158,7 +158,7 @@ fn test_arrays_local_string_array_filled_with_fresh_strings_balances() {
     const EXPECTED_EXIT: i32 = 0;
     const SOURCE: &str = r#"
 fn main() : i32 {
-    let mut names : string[] = new string[4];
+    var names : string[] = new string[4];
     for (i of 0..4) { let v : i32 = i + 10; names[i as i64] = v.toString(); }
     if (names[0].length != 2) { return 1; }
     if (names[3].length != 2) { return 2; }
@@ -179,7 +179,7 @@ fn test_arrays_returned_string_array_buffer_is_released_once() {
     const SOURCE: &str = r#"
 @inline(never)
 fn labels() : string[] {
-    let mut s : string[] = new string[3];
+    var s : string[] = new string[3];
     for (i of 0..3) { let v : i32 = i + 10; s[i as i64] = v.toString(); }
     return s;
 }
@@ -207,7 +207,7 @@ fn test_arrays_partly_filled_object_array_drops_only_the_filled_slots() {
         EXPECTED_DROPS,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Node[] = new Node[6];
+    var xs : Node[] = new Node[6];
     for (i of 0..4) { xs[i as i64] = new Node(i, log); }
 }
 "#,
@@ -230,7 +230,7 @@ fn test_arrays_returned_object_array_is_walked_by_the_caller() {
         r#"
 @inline(never)
 fn build(log : Shared<Log>) : Node[] {
-    let mut xs : Node[] = new Node[4];
+    var xs : Node[] = new Node[4];
     for (i of 0..4) { xs[i as i64] = new Node(i, log); }
     return xs;
 }

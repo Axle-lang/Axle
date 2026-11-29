@@ -59,6 +59,7 @@ fn check_declaration(decl: &Declaration, vocabulary: Vocabulary) -> Vec<Semantic
         | DeclarationKind::Class(_)
         | DeclarationKind::Exception(_)
         | DeclarationKind::Trait(_)
+        | DeclarationKind::Impl(_)
         | DeclarationKind::Enum(_)
         | DeclarationKind::TypeAlias(_)
         | DeclarationKind::Use(_) => 0,

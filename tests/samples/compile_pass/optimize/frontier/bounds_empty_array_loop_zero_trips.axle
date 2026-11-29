@@ -12,7 +12,7 @@
 fn main() : i32 {
     let a : i32[] = new i32[0];
     if (a.length != 0) { return 1; }
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..a.length) {
         sum = sum + a[i];
     }

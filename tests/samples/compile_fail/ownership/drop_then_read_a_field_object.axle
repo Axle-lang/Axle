@@ -14,7 +14,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h : Holder = new Holder(new Node(1));
+    var h : Holder = new Holder(new Node(1));
     let b = h.n;
     drop h;
     return b.v;            // E0506

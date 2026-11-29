@@ -19,8 +19,8 @@
 //           with no trap.
 
 fn main() : i32 {
-    let mut a : i32[4] = i32[4];
-    let mut i : i64 = 0;
+    var a : i32[4] = i32[4];
+    var i : i64 = 0;
 
     // Guarded, in range, establishes the dominating proof for `a[i]`.
     let seen : i32 = a[i];

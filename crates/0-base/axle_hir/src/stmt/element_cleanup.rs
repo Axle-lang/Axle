@@ -75,7 +75,7 @@ pub enum ArrayElementCleanup {
     /// owner still holds. No class id / atomicity (mirror of the scalar-field
     /// [`crate::HirExprKind::WeakDec`]).
     WeakDec,
-    /// A `dyn Trait` element — the slot holds a class or a value box whose
+    /// A `Trait` element — the slot holds a class or a value box whose
     /// concrete destructor is selected at run time from the object's
     /// `__type_id`. Codegen emits the same tag dispatch a trait-typed owned
     /// binding takes: the implementer's destructor (when it has one) then the
@@ -110,7 +110,8 @@ fn wraps_owned_class(elem: &HirType) -> bool {
     match elem {
         HirType::HeapOwned(inner) => inner.peel_class_id().is_some(),
         HirType::Nullable(inner) => wraps_owned_class(inner),
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64
@@ -268,7 +269,7 @@ impl ArrayElementCleanup {
     /// concrete class.
     ///
     /// The trait answer needs the program's type table, which
-    /// [`Self::classify`] deliberately does not carry: a `dyn Trait` slot
+    /// [`Self::classify`] deliberately does not carry: a `Trait` slot
     /// releases its element through a run-time dispatch, so naming that cleanup
     /// without knowing the id is a trait would hand the release a
     /// concrete-class teardown. A caller that cannot answer passes `|_| false`
@@ -389,7 +390,8 @@ impl ArrayElementCleanup {
             HirType::Future(_) | HirType::Function(_) | HirType::Range(_) => Self::None,
 
             // Scalars, and the two types no slot holds a live value of.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -643,7 +645,7 @@ mod tests {
         assert_eq!(got, ArrayElementCleanup::WeakDec);
     }
 
-    /// A `dyn Trait` element is a run-time dispatch, not a concrete class's
+    /// A `Trait` element is a run-time dispatch, not a concrete class's
     /// destructor, and only a caller that can name the trait may ask for it.
     #[test]
     fn test_classify_with_trait_element_is_a_dispatch_only_when_owned() {

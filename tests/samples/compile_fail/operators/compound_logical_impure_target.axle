@@ -4,7 +4,7 @@
 // would evaluate its receiver / index expression twice — rejected
 // with a hint to stage the receiver in a local first.
 fn main() : i32 {
-    let flags : bool[4] = bool[4](false);
+    var flags : bool[4] = bool[4](false);
     let i : i32 = 1;
     flags[i] ||= true;
     return 0;

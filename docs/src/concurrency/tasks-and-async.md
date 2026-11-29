@@ -280,7 +280,7 @@ use std::concurrent::Thread;
 use std::lang::IllegalStateException;
 
 fn sumRange(lo : i32, hi : i32) : void {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of lo..hi) { acc = acc + i; }
     println(acc);
 }

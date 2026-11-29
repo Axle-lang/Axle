@@ -24,11 +24,13 @@
 mod callees;
 mod carry;
 mod collect;
+mod counter;
 mod ctx;
 mod driver;
 mod env;
 mod eval;
 mod eval_pure;
+mod held_range;
 mod interp;
 mod jumps;
 mod loop_guard;
@@ -37,11 +39,14 @@ mod place;
 mod remainder;
 mod sealed_tables;
 mod try_catch;
+mod window;
+#[cfg(test)]
+mod window_tests;
 
 pub(crate) use callees::CalleeSummaries;
 pub(crate) use collect::modulus_ceilings;
 pub(crate) use ctx::{RangeCtx, RangeMode};
-pub(crate) use driver::{interpret_with_param_seeds, run};
+pub(crate) use driver::{interpret_with_param_seeds, prove_windows, run};
 
 #[cfg(test)]
 mod tests {
@@ -279,8 +284,8 @@ mod tests {
 
     /// An operand the interpreter cannot bound leaves its slot at the default
     /// that claims nothing, while a bounded operand states its own proof — the
-    /// recording map, which needs both, stays silent. A false bound here
-    /// licenses arbitrary miscompilation downstream.
+    /// recording map holds the divisor's and nothing for the dividend. A false
+    /// bound here licenses arbitrary miscompilation downstream.
     #[test]
     fn test_run_unbounded_div_operand_keeps_the_no_claim_default() {
         // `p / 4` with `p` a parameter — ⊤, so nothing is proven about the
@@ -296,10 +301,65 @@ mod tests {
             Span::dummy(),
         )));
         run(&mut p);
-        assert!(p.nonneg_values.is_empty());
-        let (lhs, rhs, _, _) = first_div_ranges(&p);
+        let (lhs, rhs, lhs_id, rhs_id) = first_div_ranges(&p);
+        assert!(
+            !p.nonneg_values.contains_key(&lhs_id),
+            "an unproven dividend must not be recorded"
+        );
+        assert_eq!(
+            p.nonneg_values.get(&rhs_id).copied(),
+            Some(Interval::constant(4)),
+            "a proven divisor is recorded though the dividend is not"
+        );
         assert_eq!(*lhs, ProvenRange::Unknown);
         assert_eq!(*rhs, ProvenRange::Proven(Interval::range(4, 4)));
+    }
+
+    /// `let d = (k & 7) + 1; x / d` with `x` of unknown sign: the divisor is
+    /// proven `[1, 8]` on its own, so the divisor's recording must not wait for
+    /// the dividend, and `positive_range` then drops the guard.
+    #[test]
+    fn test_run_masked_plus_one_divisor_under_an_unknown_dividend_drops_the_guard() {
+        const DIVISOR_NODE: u32 = 12;
+        let masked = node(
+            HirType::I64,
+            HirExprKind::BitBinary(axle_hir::HirBitBinary {
+                signedness: Default::default(),
+                op: axle_hir::BitOp::And,
+                lhs: Box::new(node(HirType::I64, HirExprKind::Param(ParamId::new(1)))),
+                rhs: Box::new(int_lit(7)),
+            }),
+        );
+        let divisor_decl = var_decl(1, arith(ArithOp::Add, masked, int_lit(1)));
+        let div = div_at(
+            10,
+            node_at(11, HirExprKind::Param(ParamId::new(0))),
+            node_at(DIVISOR_NODE, HirExprKind::Local(LocalId::new(1))),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![
+                divisor_decl,
+                HirStmt::new(HirStmtKind::Expression(div), Span::dummy()),
+            ],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        assert_eq!(
+            p.nonneg_values.get(&HirNodeId::new(DIVISOR_NODE)).copied(),
+            Some(Interval::range(1, 8))
+        );
+        crate::hir_analyses::positive_range::run(&mut p);
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[1].kind else {
+            unreachable!("the fixture's second statement is the division");
+        };
+        let HirExprKind::ArithBinary(a) = &e.kind else {
+            unreachable!("the fixture expression is an arithmetic binary");
+        };
+        assert_eq!(
+            *a.div_facts().guard,
+            axle_hir::DivGuard::ProvenPositiveDivisor
+        );
     }
 
     /// The other carrying position: a call's argument slots must be positional

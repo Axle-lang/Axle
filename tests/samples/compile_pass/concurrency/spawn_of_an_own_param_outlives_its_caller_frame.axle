@@ -22,7 +22,7 @@ class Holder {
 }
 
 fn read(h : Holder, gate : AtomicI32) : i64 {
-    let mut spins : i64 = 0;
+    var spins : i64 = 0;
     while (gate.get() == 0) {
         spins = spins + 1;
     }
@@ -35,11 +35,11 @@ fn start(own h : Holder, gate : AtomicI32) : Future<i64> {
 
 fn outer(gate : AtomicI32) : Future<i64> {
     let h : Holder = new Holder(41);
-    return start(h, gate);
+    return start(own h, gate);
 }
 
 fn scribble() : i64 {
-    let mut a : i64[256] = i64[256];
+    var a : i64[256] = i64[256];
     for (i of 0..256) {
         a[i] = 99;
     }

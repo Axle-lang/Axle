@@ -27,10 +27,11 @@ use axle_ast::OwnershipKind;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, AccessBytes, ArithOp, ArraySize, CmpOp, DataInit, FunctionId, HirAllocStrategy,
-    HirArithBinary, HirArrayLen, HirAssignExpr, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
-    HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ParamId, ScalarSignedness,
+    naming, AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, CmpOp, DataInit, FunctionId,
+    HirAllocStrategy, HirArithBinary, HirArrayLen, HirAssignExpr, HirBlock, HirCmpBinary, HirExpr,
+    HirExprKind, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, OverflowSafety, ParamId,
+    PassId, Reason, ScalarSignedness, Stamped,
 };
 
 use super::copy_source::CopySource;
@@ -256,6 +257,14 @@ impl ArrayWalk {
         let span = self.span;
         let position = self.position(ctx);
         let one = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(1));
+        // The position walks the copied array's elements one at a time, so it
+        // never passes the `i64` length of a buffer in memory.
+        let mut exactness = OverflowSafety::of(ArithOverflow::Exact);
+        exactness.set_fit(Stamped::new(
+            ArithFit::Proven,
+            PassId::Lowering,
+            Reason::SynthesisedInRange,
+        ));
         let next = ctx.make_expr(
             span,
             HirType::I64,
@@ -266,7 +275,7 @@ impl ArrayWalk {
                 unified_ty: HirType::I64,
                 signedness: ScalarSignedness::default(),
                 div: Default::default(),
-                exactness: Default::default(),
+                exactness,
             }),
         );
         let advance = ctx.make_expr(

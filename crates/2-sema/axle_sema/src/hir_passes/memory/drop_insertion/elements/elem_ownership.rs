@@ -92,7 +92,7 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// join over its implementers rather than an unresolved target.
     pub(in super::super) trait_dispatch: &'a TraitDispatch,
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
-    /// Every type that names a trait: a `dyn Trait` element owes a per-slot
+    /// Every type that names a trait: a `Trait` element owes a per-slot
     /// teardown too, dispatched on the slot's runtime tag.
     pub(in super::super) traits: &'a HashSet<TypeId>,
     pub(in super::super) awaited: &'a AwaitedValues<'b>,
@@ -227,7 +227,7 @@ impl ElementFacts<'_, '_> {
 
     /// Condition 1 for one element of a literal, which no later store row
     /// examines: fresh by its shape, a clean temp the literal takes over (a
-    /// `dyn Trait[]` literal binds no named buffer, so its elements arrive as
+    /// `Trait[]` literal binds no named buffer, so its elements arrive as
     /// the locals that were allocated for it), or the unnamed result of a call
     /// proven to hand its value over.
     fn literal_element_is_unique(&self, elem: &HirExpr) -> bool {
@@ -377,7 +377,7 @@ impl HirVisit for Candidates<'_, '_, '_> {
                         && self.element.awaited.join_slots_owned(init)
                 })
             } else {
-                // A value-less binding (`let mut all : ProcInfo[];`) has no
+                // A value-less binding (`var all : ProcInfo[];`) has no
                 // initialiser to read: the store that fills it is the evidence,
                 // and `deferred` already holds the bindings every such store
                 // clears.

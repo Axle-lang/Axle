@@ -3,29 +3,29 @@
 // little-endian decimal big-integers; F(1) = F(2) = 1.
 
 fn main() : void {
-    let mut a : i32[1100] = i32[1100];   // F(index-1)
-    let mut b : i32[1100] = i32[1100];   // F(index)
-    let mut c : i32[1100] = i32[1100];   // scratch for the sum
+    var a : i32[1100] = i32[1100];   // F(index-1)
+    var b : i32[1100] = i32[1100];   // F(index)
+    var c : i32[1100] = i32[1100];   // scratch for the sum
     a[0] = 1;
-    let mut la : i32 = 1;
+    var la : i32 = 1;
     b[0] = 1;
-    let mut lb : i32 = 1;
-    let mut index : i32 = 2;
+    var lb : i32 = 1;
+    var index : i32 = 2;
 
     while (lb < 1000) {
         // c = a + b
-        let mut lc : i32 = la;
+        var lc : i32 = la;
         if (lb > lc) {
             lc = lb;
         }
-        let mut carry : i32 = 0;
-        let mut j : i32 = 0;
+        var carry : i32 = 0;
+        var j : i32 = 0;
         while (j < lc) {
-            let mut av : i32 = 0;
+            var av : i32 = 0;
             if (j < la) {
                 av = a[j];
             }
-            let mut bv : i32 = 0;
+            var bv : i32 = 0;
             if (j < lb) {
                 bv = b[j];
             }
@@ -39,7 +39,7 @@ fn main() : void {
             lc = lc + 1;
         }
         // a = b, b = c
-        let mut t : i32 = 0;
+        var t : i32 = 0;
         while (t < lb) {
             a[t] = b[t];
             t = t + 1;

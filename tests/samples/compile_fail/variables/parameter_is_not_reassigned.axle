@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0004
+// A parameter keeps the value the caller passed. A body that evolves it copies
+// it into a local of its own name first (`var left = n;`), and the hint says so.
+
+fn countdown(n : i32) : i32 {
+    var steps : i32 = 0;
+    while (n > 0) {
+        n = n - 1;
+        steps = steps + 1;
+    }
+    return steps;
+}
+
+fn main() : i32 {
+    return countdown(3);
+}

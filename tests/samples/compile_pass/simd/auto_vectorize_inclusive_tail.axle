@@ -7,9 +7,9 @@
 // times — no over-read past the buffer. c[i] = (i+1) + i = 2i+1, so the
 // sum over i=0..9 is 2*45 + 10 = 100.
 fn main() : i32 {
-    let mut a : i32[] = new i32[10];
-    let mut b : i32[] = new i32[10];
-    let mut c : i32[] = new i32[10];
+    var a : i32[] = new i32[10];
+    var b : i32[] = new i32[10];
+    var c : i32[] = new i32[10];
 
     for (i of 0..10) {
         a[i] = i + 1; // scalar (i used as value)
@@ -22,7 +22,7 @@ fn main() : i32 {
         c[i] = a[i] + b[i]; // vectorised, inclusive
     }
 
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..10) {
         s = s + c[i];
     }

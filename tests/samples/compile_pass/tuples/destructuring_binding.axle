@@ -15,18 +15,18 @@ fn divmod(a : i32, b : i32, mut calls : i32[]) : (i32, i32) {
 fn main() : i32 {
     let calls : i32[] = [0];
 
-    let (q, r) = divmod(17, 5, calls);
+    let (q, r) = divmod(17, 5, mut calls);
     if (q != 3) { return 1; }
     if (r != 2) { return 2; }
     if (calls[0] != 1) { return 3; }
 
     // `const` binds the same way, immutably.
-    let (lo, hi) = divmod(9, 4, calls);
+    let (lo, hi) = divmod(9, 4, mut calls);
     if (lo != 2 || hi != 1) { return 4; }
 
     // A name may shadow an outer one, as a single-name `let` may.
     {
-        let (q, r) = divmod(8, 3, calls);
+        let (q, r) = divmod(8, 3, mut calls);
         if (q != 2 || r != 2) { return 5; }
     }
     if (q != 3) { return 6; }

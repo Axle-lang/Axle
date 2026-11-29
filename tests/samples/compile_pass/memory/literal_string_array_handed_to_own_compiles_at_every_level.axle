@@ -12,6 +12,6 @@ fn count(own words : string[]) : i64 {
 
 fn main() : i32 {
     let words : string[] = ["ab", "cd"];
-    let n : i64 = count(words);
+    let n : i64 = count(own words);
     return (n - 2) as i32;
 }

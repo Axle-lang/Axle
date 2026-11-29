@@ -25,7 +25,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     h.item = P { v: 42 };
     return h.item.show();
 }

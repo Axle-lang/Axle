@@ -44,7 +44,7 @@ class Frame {
 
     /** Reset the buffers for a new frame. */
     pub fn clear(mut self) : void {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.n) {
             self.zbuf[i] = 0.0;
             self.lum[i] = -1;
@@ -69,14 +69,14 @@ class Frame {
         let kx : f64 = projX;
         let ky : f64 = projY;
 
-        let mut theta : f64 = 0.0;
+        var theta : f64 = 0.0;
         while (theta < twoPi) {
             let ct : f64 = theta.cos();
             let st : f64 = theta.sin();
             let circleX : f64 = r2 + r1 * ct;
             let circleY : f64 = r1 * st;
 
-            let mut phi : f64 = 0.0;
+            var phi : f64 = 0.0;
             while (phi < twoPi) {
                 let cp : f64 = phi.cos();
                 let sp : f64 = phi.sin();
@@ -97,7 +97,7 @@ class Frame {
                     let idx : i32 = yp * w + xp;
                     if (ooz > self.zbuf[idx]) {
                         self.zbuf[idx] = ooz;
-                        let mut li : i32 = (lum * 8.0).floorToInt() as i32;
+                        var li : i32 = (lum * 8.0).floorToInt() as i32;
                         if (li < 0) { li = 0; }
                         if (li > 11) { li = 11; }
                         self.lum[idx] = li;
@@ -114,9 +114,9 @@ class Frame {
         let w : i32 = screenW;
         let h : i32 = screenH;
         let sb : StringBuilder = new StringBuilder();
-        let mut y : i32 = 0;
+        var y : i32 = 0;
         while (y < h) {
-            let mut x : i32 = 0;
+            var x : i32 = 0;
             while (x < w) {
                 let li : i32 = self.lum[y * w + x];
                 if (li < 0) {

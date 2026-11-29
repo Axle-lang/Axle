@@ -19,16 +19,16 @@ class Cell {
 fn main() : i32 {
     let c : Cell = new Cell();
     unsafe {
-        let mut p : ptr<i64> = (&c.v) as ptr<i64>;
+        var p : ptr<i64> = (&c.v) as ptr<i64>;
         *p = 11;
 
         // `&*p` re-addresses what `p` already points at: taking the
         // address of a dereference must hand back the pointer, not the
         // address of a temporary holding the loaded value.
-        let mut again : ptr<i64> = (&*p) as ptr<i64>;
+        var again : ptr<i64> = (&*p) as ptr<i64>;
         *again = 12;
 
-        let mut q : ptr<i64> = (&c.w) as ptr<i64>;
+        var q : ptr<i64> = (&c.w) as ptr<i64>;
         *q = 13;
     }
     if (c.v != 12) { return 1; }

@@ -94,7 +94,7 @@ fn test_temporary_lent_to_a_borrowed_call_param_is_released() {
 fn test_object_reassigned_from_another_local_releases_the_old_one_too() {
     let found = object_teardowns(
         "fn f() : i64 {
-            let mut prev : Res = new Res(1);
+            var prev : Res = new Res(1);
             let cur : Res = new Res(2);
             prev = cur;
             return prev.v;
@@ -108,7 +108,7 @@ fn test_object_reassigned_from_another_local_releases_the_old_one_too() {
 fn test_loop_object_stored_into_an_outer_local_releases_the_replaced_one() {
     let found = object_teardowns(
         "fn f() : i64 {
-            let mut first : Res = new Res(100);
+            var first : Res = new Res(100);
             for (i of 0..3) {
                 let a : Res = new Res(i as i64);
                 first = a;
@@ -129,7 +129,7 @@ fn test_nullable_field_replaced_then_cleared_releases_each_object() {
             drop() { self.cur = null; }
         }
         fn f() : i64 {
-            let mut m : Maybe = new Maybe();
+            var m : Maybe = new Maybe();
             m.cur = new Res(1);
             m.cur = new Res(2);
             m.cur = null;
@@ -171,7 +171,7 @@ fn test_object_handed_to_an_own_param_is_not_released_by_the_caller_again() {
         "fn eat(own r : Res) : i64 { return r.v; }
         fn f() : i64 {
             let a : Res = new Res(1);
-            return eat(a);
+            return eat(own a);
         }",
         "f",
     );

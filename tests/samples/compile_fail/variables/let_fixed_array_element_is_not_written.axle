@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0004
+// A `T[N]` is a value held inline, like a struct: a `let` keeps all its
+// elements, so writing one is refused. A `T[]` is a handle, and its elements
+// stay writable through a `let`.
+
+fn main() : i32 {
+    let fixed : i32[3] = [1, 2, 3];
+    fixed[1] = 20;
+    return fixed[1];
+}

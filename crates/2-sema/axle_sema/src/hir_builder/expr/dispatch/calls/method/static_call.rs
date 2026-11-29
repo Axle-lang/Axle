@@ -19,6 +19,7 @@ use crate::hir_builder::expr::dispatch::calls::method::{
 };
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signature;
+use crate::hir_builder::expr::dispatch::calls::traits::trait_qualified;
 use crate::hir_builder::expr::dispatch::calls::{
     async_call, thread_call, vector_builtins, CalledMethod,
 };
@@ -101,10 +102,14 @@ pub(crate) fn static_identifier_call(
             ));
         }
     }
-    // A user class (`Math`, `Path`, `F64`, …): resolve `method` on its
-    // table via the static-method path.
-    if let Some(class_id) = ctx.naming.ids.lookup_type(name) {
-        return Some(static_method_call(ctx, class_id, call));
+    // A trait (`Shape::area(r)`): the call names the trait it means. A user
+    // class (`Math`, `Path`, `F64`, …): resolve `method` on its table via the
+    // static-method path.
+    if let Some(type_id) = ctx.naming.ids.lookup_type(name) {
+        if matches!(ctx.program.type_def(type_id), HirTypeDef::Trait { .. }) {
+            return Some(trait_qualified::trait_qualified_call(ctx, type_id, call));
+        }
+        return Some(static_method_call(ctx, type_id, call));
     }
     None
 }

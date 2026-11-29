@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// A field whose window excludes zero is not read as that window: a field starts
+// zero-filled, an implicit store that passes no window check, so the index below
+// keeps its bounds check even though the constructor stores a value inside the
+// window.
+class Cell {
+    pub v : i32<1..5>;
+
+    constructor(start : i32<1..5>) {
+        self.v = start;
+    }
+}
+
+fn main() : i32 {
+    let cells = [10, 20, 30, 40, 50];
+    let c = new Cell(3);
+    if (cells[c.v - 1] != 30) { return 1; }
+    return 0;
+}

@@ -69,13 +69,13 @@ fn main() : i32 {
 
         // The clients first: each waits for its own echo, so all four are in
         // flight while the acceptor below runs.
-        let mut clients : Future<i32>[4];
+        var clients : Future<i32>[4];
         for (i of 0..4) {
             clients[i] = oneClient(port, "req-" + i.toString());
         }
         let handlers : Future<i32> = acceptLoop(srv, served, 4);
 
-        let mut echoed : i32 = 0;
+        var echoed : i32 = 0;
         for (i of 0..4) {
             echoed = echoed + clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
         }

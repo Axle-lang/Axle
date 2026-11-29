@@ -16,7 +16,7 @@ fn main() : i32 {
         m.put("key_" + (i as i64), i as i32);
         if ((scratch.byteAt(0) as i32) != 115) { return 1; }
     }
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..500) {
         sum = sum + m.getOrDefault("key_" + (i as i64), -1);
     }

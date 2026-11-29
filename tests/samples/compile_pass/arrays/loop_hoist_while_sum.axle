@@ -9,8 +9,8 @@
 // and `a` unmutated, and lifts the `a[i]` guard to ONE preheader precheck
 // `n <= a.length` (verified: zero per-iteration `icmp uge`). 10+20+30+40 = 100.
 fn sum(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         total = total + a[i];
         i = i + 1;

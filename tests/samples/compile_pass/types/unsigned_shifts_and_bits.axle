@@ -37,7 +37,7 @@ fn main() : i32 {
 
     // The compound form must select the same instruction as the binary one —
     // it is a second table in codegen, and it was wrong in the same way.
-    let mut c : u32 = 4000000000 + bump;
+    var c : u32 = 4000000000 + bump;
     c >>= 1;
     if (c != 2000000000) { return 6; }
 

@@ -62,6 +62,18 @@ pub const CONTINUE_OUTSIDE_LOOP: &str = "continue outside loop";
 pub const NULL_COALESCE_LHS_NOT_PTR: &str =
     "?? lhs must lower to a pointer (sema must reject non-pointer lhs)";
 pub const NULLABLE_TAGGED_NOT_STRUCT: &str = "tagged Nullable must lower to a { i1, T } struct";
+pub const REPORTED_ARITH_LOWERS_AS_A_PAIR: &str =
+    "an integer operation that reports its overflow lowers to a nullable pair, \
+     never to a bare integer";
+pub const REPORTED_ARITH_NEEDS_ADD_SUB_MUL: &str =
+    "only an integer `+`, `-` or `*` reports its overflow; sema built another operator with that meaning";
+pub const PROVEN_ARITH_CARRIES_NO_PROOF: &str =
+    "an exact integer operation lowered as proven carries no range proof; a no-wrap flag on it would be poison";
+pub const SATURATING_ARITH_NEEDS_ADD_SUB_MUL: &str =
+    "only an integer `+`, `-` or `*` saturates; sema built another operator with that meaning";
+pub const SATURATING_INTRINSIC_NO_VALUE: &str = "a saturating integer intrinsic returned no value";
+pub const INTEGER_WIDTH_HAS_NO_KIND: &str =
+    "an integer arithmetic operand has a width outside the language's integer kinds";
 pub const RANGE_BINARY_NON_RANGE_TYPE: &str =
     "RangeBinary expression typed as non-Range — sema/codegen invariant broken";
 pub const TAIL_RETURNS_NO_RESULT: &str = "tail_returns set but body has no result expression";
@@ -120,14 +132,14 @@ pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did
 pub const TRAIT_DISPATCH_NO_MATCH_PANIC: &str =
     "trait dispatch: receiver __type_id matched no implementor (vtable drift)";
 
-/// Runtime panic message for the `dyn Trait` teardown `switch` default arm.
+/// Runtime panic message for the `Trait` teardown `switch` default arm.
 /// Sema derives the arm set from `trait_impl_closure`, so a tag outside it
 /// means the analysis and the emitted module disagree — a diagnostic rather
 /// than LLVM `unreachable` UB.
 pub const TRAIT_DROP_NO_MATCH_PANIC: &str =
     "trait teardown: object __type_id matched no implementor (implementer closure drift)";
 
-/// A trait teardown reached codegen with no implementer at all: a `dyn Trait`
+/// A trait teardown reached codegen with no implementer at all: a `Trait`
 /// value can only exist through one, so the class set is empty on a drift.
 pub const TRAIT_DROP_NO_IMPLEMENTORS: &str =
     "trait teardown has no implementer (a dyn value cannot exist without one)";

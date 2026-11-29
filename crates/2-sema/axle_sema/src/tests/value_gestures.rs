@@ -180,7 +180,7 @@ fn test_returning_a_local_struct_owes_no_gesture() {
 #[test]
 fn test_for_of_over_structs_holding_a_buffer_owes_no_gesture() {
     let source = format!(
-        "{BUF}fn sum(xs : Buf[]) : i32 {{ let mut t = 0; for (b of xs) {{ t = t + b.n; }} return t; }}"
+        "{BUF}fn sum(xs : Buf[]) : i32 {{ var t = 0; for (b of xs) {{ t = t + b.n; }} return t; }}"
     );
     assert_eq!(codes_of(&source), Vec::new());
 }
@@ -303,7 +303,7 @@ fn main() : i32 { let a = Opt { data: [1] }; let b = copy a; return b.data == nu
 fn test_copy_of_a_struct_holding_an_array_of_structs_calls_a_walk() {
     let source = format!(
         "{BUF}struct Pool {{ pub bufs : Buf[]; }}
-fn main() : i32 {{ let p = Pool {{ bufs: [Buf {{ buf: [1], n: 1 }}] }}; let q = copy p; return q.bufs.length - p.bufs.length; }}"
+fn main() : i32 {{ let p = Pool {{ bufs: [Buf {{ buf: [1], n: 1 }}] }}; let q = copy p; return (q.bufs.length - p.bufs.length) as i32; }}"
     );
     let program = analyze_code_uninlined(&source);
     let callees = callees_of(&program, "main");
@@ -339,7 +339,7 @@ fn test_fixed_array_stored_into_a_dynamic_field_is_refused() {
 #[test]
 fn test_copy_of_a_struct_holding_strings_takes_a_buffer_of_its_own() {
     let source = "struct Names { pub names : string[]; }
-fn main() : i32 { let a = Names { names: [\"x\", \"y\"] }; let b = copy a; return b.names.length - a.names.length; }";
+fn main() : i32 { let a = Names { names: [\"x\", \"y\"] }; let b = copy a; return (b.names.length - a.names.length) as i32; }";
     let program = analyze_code_uninlined(source);
     let callees = callees_of(&program, "main");
     let copy = callees.first().expect("`main` calls the copy");

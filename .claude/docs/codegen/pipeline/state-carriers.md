@@ -270,7 +270,7 @@ the seeding in the tests fills exactly what the registration carries.
   buffer pointer behind a slot, a declaration's included. Never function-wide:
   a pointer whose def dominates a later block is not that block's value of the
   slot when a store on a loop path re-binds it, and the block's reads are
-  emitted before that store is. A `let mut buf = new i8[64]` grown by
+  emitted before that store is. A `var buf = new i8[64]` grown by
   `buf = bigger` inside its loop read the first buffer's header, freed by the
   growth, from every later iteration. Inside a block the entry goes on a store
   to the binding, on `&x`, and on a call sema stamped `CallerBuffers::MayMove`.

@@ -10,12 +10,12 @@
 // slots 16 times, so every bucket receives 256 and the sum of two is 512.
 
 fn main() : i32 {
-    let mut seq : i32[64] = i32[64];
+    var seq : i32[64] = i32[64];
     for (i of 0..64) {
         seq[i] = (i * 7) & 3;
     }
 
-    let mut counts : i32[4] = i32[4];
+    var counts : i32[4] = i32[4];
     for (row of 0..32) {
         for (col of 0..32) {
             let at : i32 = (row * 32 + col) & 63;

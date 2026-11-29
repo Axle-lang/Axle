@@ -8,7 +8,7 @@ class Node {
     drop() { self.v = 0; }
 }
 fn main() : i32 {
-    let mut slots : Node[] = new Node[2];
+    var slots : Node[] = new Node[2];
     let x : Node = slots[0];
     drop x;
     drop slots;

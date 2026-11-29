@@ -5,9 +5,9 @@
 // SIGSEGV/abort; exit 0 proves the per-iteration buffer is released
 // exactly once and the program stays correct.
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 100) {
-        let mut buf : i8[] = new i8[64]; // heap libc array, freed at loop-body exit
+        var buf : i8[] = new i8[64]; // heap libc array, freed at loop-body exit
         buf[0] = i as i8;
         i = (buf[0] as i32) + 1;
     }

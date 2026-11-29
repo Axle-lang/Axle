@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// `300` does not fit a `u8`: truncated to its width it would be 44, and the
+// arm would match a value nobody wrote.
+fn main() : i32 {
+    let b : u8 = 44;
+    return match b {
+        300 => 1,
+        _ => 0,
+    };
+}

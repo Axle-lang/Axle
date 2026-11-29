@@ -1,21 +1,29 @@
-//! `impl Type : Trait { method => body }` blocks → free functions.
+//! `impl Trait for Type { fn … }` blocks → free functions.
 //!
 //! Pipeline role: pass 3, per trait, after pass 1 reserved one function slot
-//! per callable arm and per omitted default (`preregister_ids::on_trait`).
-//! A block is validated as a whole — header, target, arms, duplicates — and is
-//! either lowered completely or refused completely: a refused block writes an
-//! error body into every slot it reserved, so the write-once function table
-//! never keeps pass 1's placeholder.
+//! per callable method and per omitted default (`preregister_ids::on_trait`).
+//! The blocks of a trait are the module-level ones naming it, gathered by
+//! `passes::impl_index`. A block is validated as a whole — target, methods,
+//! signatures, duplicates — and is either lowered completely or refused
+//! completely: a refused block writes an error body into every slot it
+//! reserved, so the write-once function table never keeps pass 1's placeholder.
 //!
-//! "Who was first" questions (a target equipped twice, a method answered
-//! twice) go through `axle_sema_kernel::claim::ClaimTable`, the same
-//! mechanism `hir_checks::impl_method_ambiguity` uses across traits.
+//! "Who was first" questions (a target equipped twice, a method written twice)
+//! go through `axle_sema_kernel::claim::ClaimTable`. Two traits giving one type
+//! a method of the same name are both lowered: only a bare call naming neither
+//! is ambiguous, and it is refused where it is written
+//! (`calls::traits::trait_fallback::try_impl_method`).
 //!
-//! Exit invariant: every lowered arm has a row in `program.impl_methods`; the
-//! returned targets are exactly those whose block answers the whole contract.
+//! Exit invariant: every lowered method has a row in `program.impl_methods`;
+//! the returned targets are exactly those whose block answers the whole
+//! contract.
 
-use axle_ast::declaration::{ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitMethod};
-use axle_ast::Block;
+use std::collections::HashSet;
+
+use axle_ast::declaration::{
+    ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
+};
+use axle_ast::{AxleType, Block};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, HirTypeDef, ImplMethod, TypeId};
 use axle_sema_kernel::claim::ClaimTable;
@@ -26,27 +34,33 @@ use crate::hir_builder::function::{self, ImplReceiver};
 use crate::hir_builder::types::resolve_type;
 use crate::pretty;
 
-/// Lowers one trait's impl blocks. The declaration being lowered and the
-/// context every body needs are the carrier's state.
+/// Lowers one trait's impl blocks. The declaration, its blocks and the context
+/// every body needs are the carrier's state.
 pub(in crate::hir_builder) struct TraitImplLowering<'a> {
     pub(in crate::hir_builder) ctx: &'a mut LowerCtx,
     pub(in crate::hir_builder) decl: &'a TraitDecl,
     pub(in crate::hir_builder) trait_id: TypeId,
+    /// The module-level blocks naming this trait, in source order.
+    pub(in crate::hir_builder) impls: &'a [&'a TraitImpl],
+    /// The types the unit declares, which name their traits in their own
+    /// header and so are never the target of a block.
+    pub(in crate::hir_builder) declared_here: &'a HashSet<&'a str>,
 }
 
 impl TraitImplLowering<'_> {
     /// Lower every block and return the targets whose block answers the
     /// whole contract — the types a `<T: Trait>` bound sees as implementers.
     ///
-    /// Every valid block records its rows first, then lowers its bodies: an
-    /// arm may call an arm of the same block (or itself) whatever the contract
-    /// order, and a call in one block reaches another block's arm.
+    /// Every valid block records its rows first, then lowers its bodies: a
+    /// method may call a method of the same block (or itself) whatever the
+    /// contract order, and a call in one block reaches another block's method.
     pub(in crate::hir_builder) fn run(&mut self) -> Vec<HirType> {
-        let decl = self.decl;
-        if !decl.generic_params.is_empty() {
-            for (block_idx, block) in decl.impls.iter().enumerate() {
+        let impls = self.impls;
+        if !self.decl.generic_params.is_empty() {
+            for (block_idx, block) in impls.iter().enumerate() {
                 self.ctx.err(SemanticError::impl_generic_trait_unsupported(
-                    &decl.name, block.span,
+                    &self.decl.name,
+                    block.span,
                 ));
                 self.write_error_block(block, block_idx);
             }
@@ -54,15 +68,18 @@ impl TraitImplLowering<'_> {
         }
         let mut equipped: ClaimTable<HirType, usize> = ClaimTable::new();
         let mut valid: Vec<(usize, HirType)> = Vec::new();
-        for (block_idx, block) in decl.impls.iter().enumerate() {
+        for (block_idx, block) in impls.iter().enumerate() {
             let Some(target) = self.target(block) else {
                 self.write_error_block(block, block_idx);
                 continue;
             };
             if !equipped.claim(target.clone(), block_idx).is_granted() {
                 let name = self.render_type(&target);
-                self.ctx
-                    .err(SemanticError::impl_duplicate(&name, &decl.name, block.span));
+                self.ctx.err(SemanticError::impl_duplicate(
+                    &name,
+                    &self.decl.name,
+                    block.span,
+                ));
                 self.write_error_block(block, block_idx);
                 continue;
             }
@@ -75,8 +92,7 @@ impl TraitImplLowering<'_> {
         }
         let mut targets = Vec::new();
         for (block_idx, target) in valid {
-            let block = &decl.impls[block_idx];
-            self.lower_block(block, &target, block_idx);
+            self.lower_block(impls[block_idx], &target, block_idx);
             targets.push(target);
         }
         targets
@@ -89,9 +105,8 @@ impl TraitImplLowering<'_> {
     /// needs its resolved definition (a generic template, a `: Trait` clause
     /// naming the same trait) is `hir_checks::impl_target_shape`'s.
     fn target(&mut self, block: &TraitImpl) -> Option<HirType> {
-        if block.trait_name != self.decl.name {
-            self.ctx.err(SemanticError::impl_trait_not_enclosing(
-                &block.trait_name,
+        if block.applies_type_arguments() {
+            self.ctx.err(SemanticError::impl_generic_trait_unsupported(
                 &self.decl.name,
                 block.span,
             ));
@@ -111,11 +126,23 @@ impl TraitImplLowering<'_> {
         None
     }
 
-    /// A struct or enum named bare is a target; an exception, a class, a trait
-    /// or a wrapped shape is not.
+    /// A struct or enum declared elsewhere and named bare is a target; one the
+    /// unit declares names its traits in its own header, and an exception, a
+    /// class, a trait or a wrapped shape is never one.
     fn nominal_target(&mut self, id: TypeId, target: HirType, span: Span) -> Option<HirType> {
         let bare = matches!(target, HirType::User(_));
         match self.ctx.program.type_def(id) {
+            HirTypeDef::Struct { name, .. } | HirTypeDef::Enum { name, .. }
+                if bare && self.declared_here.contains(name.as_str()) =>
+            {
+                let name = name.clone();
+                self.ctx.err(SemanticError::impl_target_declared_here(
+                    &name,
+                    &self.decl.name,
+                    span,
+                ));
+                None
+            }
             HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. } if bare => Some(target),
             HirTypeDef::Exception { name, .. } => {
                 let name = name.clone();
@@ -139,29 +166,43 @@ impl TraitImplLowering<'_> {
             .err(SemanticError::impl_target_not_concrete(&name, span));
     }
 
-    /// Every contract method is answered by an arm or a default, every arm
-    /// names a contract method, and no method is answered twice.
+    /// Every contract method is answered by a method or a default, every
+    /// method names a contract method with the contract's signature, and no
+    /// method is written twice.
     fn answers_contract(&mut self, block: &TraitImpl, target: &HirType) -> bool {
         let target_name = self.render_type(target);
         let decl = self.decl;
         let mut ok = true;
         let mut answered: ClaimTable<&str, usize> = ClaimTable::new();
-        for (arm_idx, arm) in block.methods.iter().enumerate() {
-            if decl.methods.iter().all(|m| m.name != arm.name) {
+        for (method_idx, method) in block.methods.iter().enumerate() {
+            let Some(contract) = decl.methods.iter().find(|m| m.name == method.name) else {
                 self.ctx.err(SemanticError::impl_method_unknown(
-                    &arm.name,
+                    &method.name,
                     &target_name,
                     &decl.name,
-                    arm.span,
+                    method.span,
+                ));
+                ok = false;
+                continue;
+            };
+            if !answered
+                .claim(method.name.as_str(), method_idx)
+                .is_granted()
+            {
+                self.ctx.err(SemanticError::impl_method_duplicate(
+                    &method.name,
+                    &target_name,
+                    &decl.name,
+                    method.span,
                 ));
                 ok = false;
             }
-            if !answered.claim(arm.name.as_str(), arm_idx).is_granted() {
-                self.ctx.err(SemanticError::impl_method_duplicate(
-                    &arm.name,
+            if !self.signature_matches(method, contract) {
+                self.ctx.err(SemanticError::trait_method_signature_mismatch(
                     &target_name,
                     &decl.name,
-                    arm.span,
+                    &method.name,
+                    method.span,
                 ));
                 ok = false;
             }
@@ -180,58 +221,83 @@ impl TraitImplLowering<'_> {
         ok
     }
 
-    /// Record every callable arm's row before any body is lowered. An
-    /// `unsupported` arm has no slot and no row; an omitted default records
+    /// Whether `written` states the contract's signature: the same receiver
+    /// and ownership on each parameter, the same parameter types in order, the
+    /// same return type. Parameter names are the author's own.
+    fn signature_matches(&mut self, written: &TraitImplMethod, contract: &TraitMethod) -> bool {
+        if written.params.len() != contract.params.len() {
+            return false;
+        }
+        let span = written.span;
+        let params_agree = written.params.iter().zip(&contract.params).all(|(w, c)| {
+            w.ownership == c.ownership && self.same_type(&w.param_type, &c.param_type, span)
+        });
+        params_agree && self.same_type(&written.return_type, &contract.return_type, span)
+    }
+
+    /// Whether two written types name the same type. The receiver's `self`
+    /// carries no written type on either side.
+    fn same_type(&mut self, written: &AxleType, contract: &AxleType, span: Span) -> bool {
+        match (written, contract) {
+            (AxleType::Inferred, AxleType::Inferred) => true,
+            (AxleType::Inferred, _) | (_, AxleType::Inferred) => false,
+            _ => resolve_type(self.ctx, written, span) == resolve_type(self.ctx, contract, span),
+        }
+    }
+
+    /// Record every callable method's row before any body is lowered. An
+    /// `unsupported` method has no slot and no row; an omitted default records
     /// one for the target.
     fn record_rows(&mut self, block: &TraitImpl, target: &HirType, block_idx: usize) {
         let decl = self.decl;
-        for method in &decl.methods {
-            let callable = match block.arm(&method.name) {
-                Some(arm) => !matches!(arm.body, TraitImplBody::Unsupported(_)),
-                None => method.default_body.is_some(),
+        for contract in &decl.methods {
+            let callable = match block.method(&contract.name) {
+                Some(method) => matches!(method.body, TraitImplBody::Block(_)),
+                None => contract.default_body.is_some(),
             };
             if !callable {
                 continue;
             }
-            let key = naming::impl_method_fn(&decl.name, &method.name, block_idx);
+            let key = naming::impl_method_fn(&decl.name, &contract.name, block_idx);
             let Some(fid) = self.ctx.naming.ids.lookup_function(&key) else {
                 continue;
             };
             self.ctx.program.record_impl_method(ImplMethod {
                 trait_id: self.trait_id,
                 receiver: target.clone(),
-                method: method.name.clone(),
+                method: contract.name.clone(),
                 function: fid,
             });
         }
     }
 
-    /// Lower one arm per contract method, explicit arms first so a default
-    /// body may call one, then the omitted defaults. The rows already exist.
+    /// Lower one body per contract method, the written methods first so a
+    /// default body may call one, then the omitted defaults. The rows already
+    /// exist.
     fn lower_block(&mut self, block: &TraitImpl, target: &HirType, block_idx: usize) {
         let decl = self.decl;
-        for method in &decl.methods {
-            let Some(arm) = block.arm(&method.name) else {
+        for contract in &decl.methods {
+            let Some(method) = block.method(&contract.name) else {
                 continue;
             };
-            if let Some(body) = arm.body.as_block(arm.span) {
-                let key = naming::impl_method_fn(&decl.name, &method.name, block_idx);
-                self.lower_body(target, method, &key, &body, arm.span);
+            if let TraitImplBody::Block(body) = &method.body {
+                let key = naming::impl_method_fn(&decl.name, &contract.name, block_idx);
+                self.lower_body(target, &method.signature(), &key, body, method.span);
             }
         }
-        for method in block.unanswered(&decl.methods) {
-            let Some(default) = &method.default_body else {
+        for contract in block.unanswered(&decl.methods) {
+            let Some(default) = &contract.default_body else {
                 continue;
             };
-            let key = naming::impl_method_fn(&decl.name, &method.name, block_idx);
-            self.lower_body(target, method, &key, default, block.span);
+            let key = naming::impl_method_fn(&decl.name, &contract.name, block_idx);
+            self.lower_body(target, contract, &key, default, block.span);
         }
     }
 
     fn lower_body(
         &mut self,
         target: &HirType,
-        method: &TraitMethod,
+        signature: &TraitMethod,
         key: &str,
         body: &Block,
         span: Span,
@@ -239,8 +305,8 @@ impl TraitImplLowering<'_> {
         let Some(fid) = self.ctx.naming.ids.lookup_function(key) else {
             return;
         };
-        let hir_fn =
-            function::convert_impl_method(self.ctx, key, self.receiver(target), method, body, span);
+        let receiver = self.receiver(target);
+        let hir_fn = function::convert_impl_method(self.ctx, key, receiver, signature, body, span);
         self.ctx.program.set_function(fid, hir_fn);
     }
 

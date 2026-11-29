@@ -18,7 +18,7 @@ fn make(n : i32) : Buf {
 }
 
 fn main() : i32 {
-    let mut xs = new Buf[4];
+    var xs = new Buf[4];
     xs[0] = make(1);
     xs[0] = make(5);
     xs[1] = Buf { buf: [2], n: 2 };

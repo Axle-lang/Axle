@@ -24,7 +24,7 @@ fn eat(own g : Guard) : i32 {
 
 fn consume(s : Slot) : i32 {
     return match s {
-        Slot::Full(g) => eat(g),
+        Slot::Full(g) => eat(own g),
         Slot::Empty => 0,
     };
 }

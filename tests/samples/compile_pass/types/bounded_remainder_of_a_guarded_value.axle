@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 4
+// `x % 28` is `0..28` once `x` is known not to be negative, and the early `return`
+// is what says so. An unguarded `x % 28` is refused: a negative dividend leaves a
+// negative remainder.
+fn wrap(x : i32) : i32 {
+    if (x < 0) {
+        return 0;
+    }
+    let a : i32<0..28> = x % 28;
+    return a;
+}
+
+fn main() : i32 {
+    return wrap(60);
+}

@@ -4,7 +4,7 @@
 // once and reads slot 5 of five. Testing `2 > 4` (the scaled start) would skip
 // both checks and leave the access unguarded.
 fn gather(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 1..n) {
         total = total + a[base + i * 4];
     }

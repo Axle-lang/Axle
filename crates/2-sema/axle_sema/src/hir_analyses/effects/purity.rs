@@ -485,6 +485,7 @@ mod tests {
             signedness: ScalarSignedness::default(),
         }));
         let neg_x = i32_expr(HirExprKind::Unary(HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::Neg,
             operand: Box::new(x()),
         }));
@@ -882,6 +883,7 @@ mod tests {
     #[test]
     fn test_classify_incdec_of_local_is_unknown() {
         let bump = i32_expr(HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(0)),
             op: IncDecOp::PostInc,
         }));
@@ -1006,6 +1008,7 @@ mod tests {
             no_sync: true,
         };
         let bump = i32_expr(HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(0)),
             op: IncDecOp::PostInc,
         }));

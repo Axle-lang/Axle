@@ -31,7 +31,7 @@ class Node {
 }
 
 fn byTernary(log : Shared<Log>) : void {
-    let mut i = 0;
+    var i = 0;
     while (i < 4) {
         let n : Node = i % 2 == 0 ? new Node(i, log) : new Node(i + 10, log);
         i = i + 1;
@@ -39,7 +39,7 @@ fn byTernary(log : Shared<Log>) : void {
 }
 
 fn byMatch(log : Shared<Log>) : void {
-    let mut i = 0;
+    var i = 0;
     while (i < 4) {
         let n : Node = match i { 0 => new Node(0, log), _ => new Node(i, log) };
         i = i + 1;

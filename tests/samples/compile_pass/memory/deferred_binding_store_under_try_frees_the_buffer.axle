@@ -22,7 +22,7 @@ fn produce(fail : i32) : Item[] ! IllegalArgumentException {
 }
 
 fn main() : i32 {
-    let mut items : Item[];
+    var items : Item[];
     try {
         items = produce(0);
     } catch e : IllegalArgumentException {

@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0797
+// A `string` is an immutable value: a callee reads it, and nothing it does
+// reaches the caller's binding, so `mut` on one is refused.
+
+fn shout(mut s : string) : i32 {
+    println(s);
+    return 0;
+}
+
+fn main() : i32 {
+    return shout("hi");
+}

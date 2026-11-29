@@ -57,7 +57,7 @@ pub enum ErrorCode {
     E0030, // Method called through a trait is not in its contract
     E0031, // `share new` on a stdlib handle class (i64 handle can't be refcounted)
     E0032, // Inheritance cycle — a class's `extends` chain reaches itself
-    E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
+    E0033, // A class named in a `:` list, which holds the traits implemented; a base is `extends`
     E0034, // Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot
     E0036, // Cross-crate item does not exist in the named dependency
     E0037, // Signed and unsigned integers mixed in one operation
@@ -351,7 +351,7 @@ pub enum ErrorCode {
     E0755,
     /// `use std::a::b::name;` where nothing under `std/a/b` exports `name`.
     E0756,
-    /// `===` on a pair that is not two `string`s.
+    /// `===` / `!==` on an operand that is a value, not a reference.
     E0772,
     /// A `T[N](expr)` initialiser into an inline `T[N]` place, where `expr` is not a constant.
     E0773,
@@ -374,19 +374,20 @@ pub enum ErrorCode {
     /// `@link(symbol = …)` or their own name.
     /// Raised by `hir_builder::passes::native_symbol_collision`.
     E0778,
-    /// An `impl Type : Trait` block whose header names a trait other than the one
-    /// enclosing it.
+    /// Retired: an impl block written inside a trait naming another trait. An impl
+    /// block is written at module level, and the trait it names is the one it gives.
     E0779,
-    /// An `impl` block inside a generic trait.
+    /// An `impl` block giving a generic trait, or naming a trait with type arguments.
     E0780,
-    /// An impl-block arm names a method the trait contract does not declare.
+    /// An impl-block method names a method the trait contract does not declare.
     E0781,
-    /// A required contract method has neither an arm nor a default body.
+    /// A required contract method has neither a method in the block nor a default body.
     E0782,
     /// One target is equipped by two blocks, or already satisfies the trait
     /// through its own `:` clause.
     E0783,
-    /// An impl-block target is not a concrete receiver type.
+    /// An impl-block target is not a concrete receiver type, or is declared in the crate
+    /// (which names its traits in its own header).
     E0784,
     /// One target and method are equipped by two different traits, leaving a
     /// bare `value.method()` unanswerable.
@@ -416,13 +417,76 @@ pub enum ErrorCode {
     /// A struct that holds an array, an object or a `Shared<T>`, read whole into a second
     /// place with neither `copy` nor `own` written: the line would share the resource.
     E0794,
-    /// A `copy` or an `own` where the gesture has no meaning: an operand that is not a
-    /// struct, an `own` of a field or an element, or a gesture written for a parameter that
-    /// only reads the value.
+    /// A `copy`, `own` or `mut` where the gesture has no meaning: an operand with nothing to
+    /// copy, hand over or write, an `own` of a struct's field or element, a temporary, or a
+    /// gesture written for a parameter that does not claim it (a parameter that only reads, or
+    /// that claims the other right).
     E0795,
     /// A `copy` of a struct holding a field nothing duplicates: an object whose class
     /// declares no `clone()`, a function value, a `Weak<T>`.
     E0796,
+    /// A `mut` parameter of a number, a `bool`, a `char`, a `string` or an enum: nothing
+    /// reaches the caller through it, so the marker promises a write that cannot happen.
+    /// Raised by `hir_builder::function::lower_param`.
+    E0797,
+    /// A call that does not grant what its parameter claims: a `mut` parameter given a place
+    /// without `mut`, or an `own` parameter given a place without `own`.
+    /// Raised by `hir_builder::expr::mem::value_gestures::grants`.
+    E0798,
+    /// A `var` initialised from a place without `copy` (`var it = items[i];`) and then
+    /// written in part — a field, an element, a `mut self` method, a `mut` grant: the write
+    /// changes the copy, which the author may take for the place itself.
+    /// Raised by `hir_builder::expr::access_grp::value_write`.
+    E0799,
+    /// An `impl` block giving a trait the crate does not declare (the orphan rule).
+    E0800,
+    /// A `fn Shape::v` naming no implemented trait that declares `v`.
+    E0801,
+    /// One plain member answering the same method of two implemented traits.
+    E0802,
+    /// A trait redeclaring an inherited method with another signature.
+    E0803,
+    /// A call reaching a library body that compares, hashes or orders a value with no word.
+    E0804,
+    /// A bounded integer type whose window holds no value (`i32<5..5>`).
+    E0805,
+    /// Two refusals share it: a bound of a bounded integer type outside the values of its base
+    /// type, and a bound that is not an integer constant.
+    E0806,
+    /// A window written on a type that is not an integer (`f64<0..1>`).
+    E0807,
+    /// A constant stored into a bounded slot that lies outside its window.
+    E0808,
+    /// Two refusals share it: a bounded integer type written where no store checks it (a type
+    /// argument, an element, a pointee, a function type's parameter), and a `++` / `--` or
+    /// path-less compound assignment into a bounded slot, which no checked store can express.
+    E0809,
+    /// An integer intent method (`wrappingAdd`, `saturatingMul`, `checkedSub`, …) given an
+    /// operand that is not the receiver's own integer type.
+    E0810,
+    /// An integer intent method called with the wrong number of arguments.
+    E0811,
+    // E0812–E0814 are skipped, not slots: the primitive-member family below keeps
+    // its numbers.
+    /// `T.from`, `T.clamp` or `T.exact` given an argument that is not a number.
+    E0815,
+    /// A member a primitive type does not have, or a primitive type written as a value.
+    E0816,
+    /// `T.from`, `T.clamp` or `T.exact` called with other than one argument.
+    E0817,
+    /// `T.from`, `T.clamp` or `T.exact` written on a type that is not an integer (or, for
+    /// `from`, `char`).
+    E0818,
+    /// `T.exact` given a float.
+    E0819,
+    /// A value stored into a bounded slot that no guard proves inside its window.
+    E0820,
+    /// `as` written into a bounded integer type, which would skip the contract its
+    /// window states.
+    E0821,
+    /// An `extern` function or an exported `extern "C"` function with a bounded
+    /// parameter or result: a foreign caller is not checked against the window.
+    E0822,
 }
 
 #[cfg(test)]

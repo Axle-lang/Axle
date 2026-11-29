@@ -19,7 +19,7 @@ const N_SAMPLES : u32 = 40000000;
 const INV24 : f32 = 5.9604644775390625e-8;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -55,15 +55,15 @@ fn trilinear(probes : f32[], i000 : i32, tx : f32, ty : f32, tz : f32, c : i32) 
 }
 
 fn main() : void {
-    let mut probes = new f32[331776];
+    var probes = new f32[331776];
     for (i of 0..331776) {
         probes[i] = unit(hash32((i as u32) + 0x5b000000)) * (4.0 as f32);
     }
 
-    let mut sr : i64 = 0;
-    let mut sg : i64 = 0;
-    let mut sb : i64 = 0;
-    let mut i : u32 = 0;
+    var sr : i64 = 0;
+    var sg : i64 = 0;
+    var sb : i64 = 0;
+    var i : u32 = 0;
     while (i < N_SAMPLES) {
         let k : u32 = i * 4;
         let x : f32 = unit(hash32(k + 1)) * (47.0 as f32);

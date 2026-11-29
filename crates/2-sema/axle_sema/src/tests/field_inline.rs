@@ -46,7 +46,7 @@ class Pair {
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 fn use_it(v : i64) : i64 {
-    let mut p : Pair = new Pair(v, v + 1);
+    var p : Pair = new Pair(v, v + 1);
     return p.a.value + p.b.value;
 }
 "#;
@@ -82,7 +82,7 @@ class Pair {
 }
 fn read(w : Wrap) : i64 { return w.value; }
 fn use_it(v : i64) : i64 {
-    let mut p : Pair = new Pair(v, v + 1);
+    var p : Pair = new Pair(v, v + 1);
     return read(p.a) + p.b.value;
 }
 "#;
@@ -112,8 +112,8 @@ class Pair {
 }
 fn keep(own w : Wrap) : Wrap { return w; }
 fn use_it(v : i64) : i64 {
-    let mut p : Pair = new Pair(v, v + 1);
-    let held : Wrap = keep(p.a);
+    var p : Pair = new Pair(v, v + 1);
+    let held : Wrap = keep(own p.a);
     p.a = new Wrap(0);
     return held.value + p.b.value;
 }
@@ -235,7 +235,7 @@ class Pair {
     constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 fn use_it(v : i64) : i64 {
-    let mut p : Pair = new Pair(v, v + 1);
+    var p : Pair = new Pair(v, v + 1);
     let maybe : Pair | null = p;
     let w : Wrap | null = maybe?.a;
     if (w == null) { return 0; }
@@ -288,7 +288,7 @@ class Base {
     pub(file) inner : Inner;
     constructor(v : i64) { self.inner = new Inner(v); }
 }
-class Derived : Base {
+class Derived extends Base {
     pub(file) tag : i64;
     constructor(v : i64) { super(v); self.tag = 7; }
 }
@@ -312,7 +312,7 @@ fn use_it(v : i64) : i64 {
 fn test_field_inline_refuses_a_child_that_has_a_subclass() {
     const SUBCLASSED: &str = r#"
 class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
-class BigWrap : Wrap {
+class BigWrap extends Wrap {
     pub(file) extra : i64;
     constructor(v : i64) { super(v); self.extra = v; }
 }
@@ -321,7 +321,7 @@ class Holder {
     constructor(v : i64) { self.a = new Wrap(v); }
 }
 fn use_it(v : i64) : i64 {
-    let mut b : BigWrap = new BigWrap(v);
+    var b : BigWrap = new BigWrap(v);
     let h : Holder = new Holder(v);
     return h.a.value + b.extra;
 }
@@ -342,7 +342,7 @@ class Node {
     constructor() { self.next = new Node(); }
 }
 fn use_it() : i64 {
-    let mut n : Node = new Node();
+    var n : Node = new Node();
     return n.next.next.value;
 }
 "#;

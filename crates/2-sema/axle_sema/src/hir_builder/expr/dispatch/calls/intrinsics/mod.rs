@@ -14,6 +14,7 @@
 
 pub(crate) mod async_call;
 pub(crate) mod checked_narrow;
+pub(crate) mod integer_intents;
 pub(crate) mod primitives;
 pub(crate) mod shared_call;
 pub(crate) mod task_methods;

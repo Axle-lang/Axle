@@ -67,9 +67,9 @@ somewhere in its reachable statements:
 
 ```axle
 fn mandelbrot(c : Complex, maxIter : i32) : i32 {
-    let mut z : Complex = new Complex(0, 0);
-    let mut converged : bool = false;
-    let mut iter : i32 = 0;
+    var z : Complex = new Complex(0, 0);
+    var converged : bool = false;
+    var iter : i32 = 0;
 
     for (i of 0..maxIter) {
         if (!converged) {

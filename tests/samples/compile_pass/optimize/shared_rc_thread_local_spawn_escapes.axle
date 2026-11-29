@@ -15,10 +15,10 @@ class Node {
 
 fn build(n : i32) : Shared<Node> {
     let head = share new Node(0);
-    let mut cur = head;
-    let mut i = 1;
+    var cur = head;
+    var i = 1;
     while (i < n) {
-        let mut node = share new Node(i);
+        var node = share new Node(i);
         node.next = cur;
         cur = node;
         i = i + 1;

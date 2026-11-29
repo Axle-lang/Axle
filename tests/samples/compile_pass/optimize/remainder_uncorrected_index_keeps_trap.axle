@@ -6,7 +6,7 @@
 // remainder alone.
 fn main() : i32 {
     let seed : i32 = "@".byteAt(0);
-    let mut ring : i32[289] = i32[289];
+    var ring : i32[289] = i32[289];
     for (k of 0..16) {
         let z : i32 = (k + 1) * seed;
         let x : i32 = (k + 3) * seed;
@@ -15,7 +15,7 @@ fn main() : i32 {
         let slot : i32 = mz * 17 + mx;
         ring[slot] = ring[slot] + 1;
     }
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (c of 0..289) {
         total = total + ring[c];
     }

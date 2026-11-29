@@ -27,20 +27,20 @@ class Box {
 }
 fn main() : i32 ! IndexOutOfBoundsException {
     let b : Box = new Box();
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 6) {
         b.push(k * 100);
         k = k + 1;
     }
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     // Correct in-bounds elisions: b.at(i) under i < b.len, quotient + narrowing cast.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < b.len) {
         total = total + b.at(i);
         i = i + 1;
     }
     let buf : ArrayList<i64> = new ArrayList<i64>();
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     while (s < 6) {
         if (s < buf.size()) {
             buf.replace(s, b.at(s as i64));
@@ -50,7 +50,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
         total = total + (buf.get(s) ?? 0);
         s = s + 1;
     }
-    let mut d : i64 = buf.size() - 1;
+    var d : i64 = buf.size() - 1;
     while (d > 0) {
         let p : i64 = (d - 1) / 2;
         total = total + (buf.get(p) ?? 0);

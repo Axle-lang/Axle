@@ -832,6 +832,7 @@ mod tests {
 
     fn counter_compound(step: i128) -> HirStmt {
         effect_stmt(node(HirExprKind::Compound(HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(LocalId::new(COUNTER)),
             value: Box::new(lit(step)),
@@ -840,6 +841,7 @@ mod tests {
 
     fn counter_increment() -> HirStmt {
         effect_stmt(node(HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(COUNTER)),
             op: IncDecOp::PostInc,
         })))
@@ -1030,6 +1032,7 @@ mod tests {
         let body = body_of(vec![
             let_decl(0, Some(lit(0))),
             effect_stmt(node(HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(0)),
                 op: IncDecOp::PostDec,
             }))),
@@ -1045,6 +1048,7 @@ mod tests {
         let body = body_of(vec![
             let_decl(0, Some(lit(0))),
             effect_stmt(node(HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(0)),
                 op: IncDecOp::PostInc,
             }))),
@@ -1057,6 +1061,7 @@ mod tests {
         let body = body_of(vec![
             let_decl(0, Some(lit(0))),
             effect_stmt(node(HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(lit(-5)),
@@ -1073,6 +1078,7 @@ mod tests {
         let body = body_of(vec![
             let_decl(0, Some(lit(0))),
             effect_stmt(node(HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(lit(3)),

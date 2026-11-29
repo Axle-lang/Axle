@@ -22,11 +22,11 @@ fn consume(own xs : i8[]) : i64 {
 }
 
 async fn moved_before_the_wait(x : i64) : i64 {
-    let mut b : i8[] = new i8[64];
+    var b : i8[] = new i8[64];
     b[0] = 5 as i8;
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     if (x > 0) {
-        total = consume(b);
+        total = consume(own b);
     }
     await Async::sleep(1);
     return total + 1;
@@ -40,11 +40,11 @@ fn fails_when(x : i64) : i64 ! Boom {
 }
 
 async fn moved_then_raised(x : i64) : i64 {
-    let mut b : i8[] = new i8[16];
+    var b : i8[] = new i8[16];
     b[0] = 9 as i8;
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     if (x == 1) {
-        total = consume(b);
+        total = consume(own b);
     }
     await Async::sleep(1);
     try {
@@ -56,18 +56,18 @@ async fn moved_then_raised(x : i64) : i64 {
 }
 
 async fn moved_after_the_wait(x : i64) : i64 {
-    let mut b : i8[] = new i8[32];
+    var b : i8[] = new i8[32];
     b[0] = 7 as i8;
     await Async::sleep(1);
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     if (x > 0) {
-        total = consume(b);
+        total = consume(own b);
     }
     return total;
 }
 
 fn main() : i32 {
-    let mut round : i64 = 0;
+    var round : i64 = 0;
     while (round < 50) {
         if ((await moved_before_the_wait(0)) != 1) {
             return 1;

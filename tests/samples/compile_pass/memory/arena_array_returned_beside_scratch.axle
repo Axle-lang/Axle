@@ -9,9 +9,9 @@
 
 @inline(never)
 fn build(n : i64) : i64[] {
-    let mut tmp : i64[] = new i64[n];
-    let mut out : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var tmp : i64[] = new i64[n];
+    var out : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         tmp[i] = i * i;
         i = i + 1;
@@ -27,7 +27,7 @@ fn build(n : i64) : i64[] {
 fn main() : i32 {
     let first : i64[] = build(10);
     let second : i64[] = build(12);
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 1000) {
         let n : i64 = 10 + s % 5;
         let r : i64[] = build(n);

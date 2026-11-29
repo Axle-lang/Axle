@@ -9,13 +9,13 @@ use std::sys::process::argc;
 
 @inline(never)
 fn big_scratch(n : i64, seed : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = (i + seed) % 7;
         i = i + 1;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < n) {
         sum = sum + buf[i];
@@ -27,12 +27,12 @@ fn big_scratch(n : i64, seed : i64) : i64 {
 fn main() : i32 {
     // 12000 eight-byte slots are larger than a 64 KiB chunk.
     let n : i64 = 11999 + (argc() as i64);
-    let mut got : i64 = 0;
-    let mut want : i64 = 0;
-    let mut s : i64 = 0;
+    var got : i64 = 0;
+    var want : i64 = 0;
+    var s : i64 = 0;
     while (s < 60) {
         got = got + big_scratch(n, s);
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < n) {
             want = want + (i + s) % 7;
             i = i + 1;

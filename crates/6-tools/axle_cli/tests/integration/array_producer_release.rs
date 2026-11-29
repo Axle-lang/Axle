@@ -35,7 +35,7 @@ class List<T : Copy> {
     }
 
     pub fn toArray(self) : T[] {
-        let mut out : T[] = new T[self.used as i64];
+        var out : T[] = new T[self.used as i64];
         for (i of 0..self.used) {
             out[i as i64] = self.rows[i as i64].copy();
         }
@@ -54,7 +54,7 @@ class Item : Copy<Item> {
 }
 
 fn build() : Item[] {
-    let mut found : List<Item> = new List<Item>();
+    var found : List<Item> = new List<Item>();
     found.add(new Item(1));
     found.add(new Item(2));
     return found.toArray();
@@ -84,7 +84,7 @@ class Row : Copy<Row> {{
 }}
 
 fn parse(table : Block, used : i32) : Row[] {{
-    let mut found : List<Row> = new List<Row>();
+    var found : List<Row> = new List<Row>();
     found.add(new Row(1));
     found.add(new Row(2));
     return found.toArray();

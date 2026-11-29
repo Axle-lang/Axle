@@ -6,7 +6,7 @@ fn raise() : void ! IOException {
 }
 
 fn main() : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     try {
         raise();
     } catch wrong : RuntimeException {

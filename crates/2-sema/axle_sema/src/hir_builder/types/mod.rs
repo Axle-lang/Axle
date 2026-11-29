@@ -31,10 +31,12 @@
 
 use super::{stdlib_class, tables};
 
+mod bounded_window;
 mod named_refs;
 mod names;
 mod resolve_ctx;
 
+use bounded_window::settle_bound_constants;
 use named_refs::collect_named_refs;
 pub(crate) use names::parse_simd_vec_name;
 use resolve_ctx::ResolveCtx;
@@ -138,6 +140,8 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // name; otherwise the element keeps the template and every field use is a
     // type error rather than a layout.
     let ty = &instantiate_nested_generics(ctx, ty, span);
+    let settled = settle_bound_constants(ctx, ty);
+    let ty = settled.as_ref();
     // Read before the `&mut ctx.errors` borrow starts, not inside the literal.
     let unknown_exception = ctx.unknown_exception_policy();
     ResolveCtx {
@@ -162,11 +166,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
 /// it to a template name would erase the arguments.
 fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> AxleType {
     match ty {
-        AxleType::Named {
-            name,
-            generic_args,
-            is_dyn,
-        } if !generic_args.is_empty() => {
+        AxleType::Named { name, generic_args } if !generic_args.is_empty() => {
             let args: Vec<AxleType> = generic_args
                 .iter()
                 .map(|a| instantiate_nested_generics(ctx, a, span))
@@ -177,11 +177,10 @@ fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) ->
                 .and_then(stdlib_class::instantiated_type_id)
                 .and_then(|id| stdlib_class::instance_type_name(ctx, id));
             match renamed {
-                Some(pretty) => named_instance(ctx, pretty, *is_dyn, span),
+                Some(pretty) => named_instance(ctx, pretty, span),
                 None => AxleType::Named {
                     name: name.clone(),
                     generic_args: args,
-                    is_dyn: *is_dyn,
                 },
             }
         }
@@ -202,7 +201,7 @@ fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) ->
 /// A name the table does not hold would surface as the user error "undefined
 /// type" on a type the user wrote correctly; it is reported as the internal
 /// fault it is and the occurrence becomes `Error`.
-fn named_instance(ctx: &mut LowerCtx, pretty: String, is_dyn: bool, span: Span) -> AxleType {
+fn named_instance(ctx: &mut LowerCtx, pretty: String, span: Span) -> AxleType {
     if ctx.naming.ids.lookup_type(&pretty).is_none() {
         ctx.err(SemanticError::instance_name_not_registered(&pretty, span));
         return AxleType::Error;
@@ -210,7 +209,6 @@ fn named_instance(ctx: &mut LowerCtx, pretty: String, is_dyn: bool, span: Span) 
     AxleType::Named {
         name: pretty,
         generic_args: Vec::new(),
-        is_dyn,
     }
 }
 
@@ -230,6 +228,8 @@ fn named_instance(ctx: &mut LowerCtx, pretty: String, is_dyn: bool, span: Span) 
 /// source of type-resolution diagnostics is pass 3.
 pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
     let mut sink: Vec<SemanticError> = Vec::new();
+    let settled = settle_bound_constants(ctx, ty);
+    let ty = settled.as_ref();
     ResolveCtx {
         ids: &ctx.naming.ids,
         sigs: &ctx.naming.sigs,

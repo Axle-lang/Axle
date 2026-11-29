@@ -11,7 +11,7 @@ class Node {
 }
 
 fn reset(h : Node) : i32 {
-    let mut d = h.cell();
+    var d = h.cell();
     d.n = 0;               // E0283: `d` is `h`
     return h.n;
 }

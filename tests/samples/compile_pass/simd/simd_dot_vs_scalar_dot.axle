@@ -34,7 +34,7 @@ fn main() : i32 {
     let simd : f64 = acc2.sum();
 
     // Scalar twin: a plain reduction (auto-vectorise does not rewrite these).
-    let mut scalar : f64 = 0.0;
+    var scalar : f64 = 0.0;
     for (i of 0..8) {
         scalar = scalar + a[i] * b[i];
     }

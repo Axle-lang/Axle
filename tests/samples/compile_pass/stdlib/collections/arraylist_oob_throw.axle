@@ -14,7 +14,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (l.get(5) != null) { return 1; }
     if (l.get(-1) != null) { return 2; }
 
-    let mut caughtRemove : bool = false;
+    var caughtRemove : bool = false;
     try {
         let z : i32 = l.removeAt(99);
     } catch e : IndexOutOfBoundsException {
@@ -22,7 +22,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     }
     if (!caughtRemove) { return 3; }
 
-    let mut caughtSet : bool = false;
+    var caughtSet : bool = false;
     try {
         let w : i32 = l.replace(7, 0);
     } catch e : IndexOutOfBoundsException {

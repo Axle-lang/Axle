@@ -15,7 +15,7 @@ fn raise_io() : void ! IOException {
 }
 
 fn main() : i32 {
-    let mut caught_user : i32 = 0;
+    var caught_user : i32 = 0;
     try {
         raise_user();
     } catch e : MyError {
@@ -23,7 +23,7 @@ fn main() : i32 {
     }
     if (caught_user != 1) { return 1; }
 
-    let mut caught_io : i32 = 0;
+    var caught_io : i32 = 0;
     try {
         raise_io();
     } catch e : IOException {

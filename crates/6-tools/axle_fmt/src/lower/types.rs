@@ -25,20 +25,7 @@ pub fn type_str(ty: &AxleType) -> String {
         AxleType::Char => "char".to_string(),
         AxleType::String => "string".to_string(),
         AxleType::Void => "void".to_string(),
-        // `dyn` is part of the type, not decoration on it: dropped, a
-        // parameter declared against a trait object reads as one declared
-        // against a class of that name, which is a different type or no type
-        // at all.
-        AxleType::Named {
-            name,
-            generic_args,
-            is_dyn,
-        } => format!(
-            "{}{}{}",
-            if *is_dyn { "dyn " } else { "" },
-            name,
-            generics(generic_args)
-        ),
+        AxleType::Named { name, generic_args } => format!("{}{}", name, generics(generic_args)),
         AxleType::Pointer(None) => "ptr".to_string(),
         AxleType::Pointer(Some(inner)) => format!("ptr<{}>", type_str(inner)),
         AxleType::Array { element_type, size } => match size {
@@ -61,6 +48,16 @@ pub fn type_str(ty: &AxleType) -> String {
             ..
         } => function_type(params, return_type, *abi),
         AxleType::Simd { lane, lanes } => format!("{}x{}", type_str(lane), lanes),
+        // The window is re-rendered as written: the bounds are source text.
+        AxleType::Bounded {
+            base,
+            lo,
+            hi,
+            inclusive,
+        } => {
+            let dots = if *inclusive { "..=" } else { ".." };
+            format!("{}<{}{}{}>", type_str(base), lo, dots, hi)
+        }
         // A slot the parser left to inference carries no surface text.
         AxleType::Inferred | AxleType::Error => String::new(),
     }
@@ -144,7 +141,6 @@ mod tests {
         let named = AxleType::Named {
             name: "Map".to_string(),
             generic_args: vec![AxleType::String, AxleType::I32],
-            is_dyn: false,
         };
         assert_eq!(type_str(&named), "Map<string, i32>");
     }

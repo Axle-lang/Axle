@@ -30,7 +30,7 @@ fn forge(v : i32) : Box {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
         let m = forge(i); // Call-init HeapOwned<Box> → freed at scope exit
         let r = m.peek(); // borrowed receiver → m is not moved out

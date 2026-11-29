@@ -9,7 +9,7 @@
 // here. Retention itself is asserted by `BlockCache::drain`'s unit test.
 
 fn work(seed : i64) : i64 {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..400) {
         let s : string = "item-" + (seed + i).toString();
         acc = acc + s.length;
@@ -25,7 +25,7 @@ fn oneRound(seed : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (round of 0..60) {
         total = total + oneRound(round);
     }

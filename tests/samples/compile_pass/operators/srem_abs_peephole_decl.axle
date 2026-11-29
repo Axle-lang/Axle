@@ -10,7 +10,7 @@ fn main() : i32 {
 
     for (i of 0..6) {
         let e : i32 = inputs[i];
-        let mut v : i32 = e % 101;
+        var v : i32 = e % 101;
         if (v < 0) { v = -v; }
         if (v != expected[i]) { return i + 1; }
     }

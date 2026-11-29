@@ -20,7 +20,7 @@ result buffer   [ A | B | A | B ]  each copied slot does RefcountInc(Node)
 | `Future<T>` handle | byte copy (a handle is a plain `i64` in the shared handle space) | `None` | bare `libc::free(buf)` |
 | `string` (plain / borrowed) | pointer copy, **borrowed** | `None` | bare `drop buf`; the strings are not freed, so there is no double free |
 | `Shared<U>` (`HeapShared<User>`) | pointer copy and **`RefcountInc` per copied slot** (co-own) | `Some(class_of U)` | `FreeArray { RefcountDec(class) }`: one decrement per slot, balancing the increments |
-| trait object (`dyn Trait`) | pointer copy | `None` | bare `drop buf` |
+| trait object (`Trait`) | pointer copy | `None` | bare `drop buf` |
 | **owned non-shared** class (has a `drop()` / owns a heap field) | none: the copy is refused | none | **rejected: E0737** |
 
 A `Future<T>` handle is classified as a scalar by `is_scalar_elem`

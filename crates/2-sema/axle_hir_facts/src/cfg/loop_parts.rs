@@ -142,14 +142,14 @@ mod tests {
 
     #[test]
     fn test_loop_parts_do_while_tests_after_the_body() {
-        let loops = loops_of("    let mut i : i64 = 0;\n    do { i = i + 1; } while (i < n);");
+        let loops = loops_of("    var i : i64 = 0;\n    do { i = i + 1; } while (i < n);");
         assert_eq!(loops, vec![(TestOrder::AfterBody, LoopExit::ByTest)]);
     }
 
     #[test]
     fn test_loop_parts_while_tests_first_and_a_true_test_never_ends_it() {
         let loops = loops_of(
-            "    let mut i : i64 = 0;\n    while (i < n) { i = i + 1; }\n    while (true) { break; }\n    for (;;) { break; }",
+            "    var i : i64 = 0;\n    while (i < n) { i = i + 1; }\n    while (true) { break; }\n    for (;;) { break; }",
         );
         assert_eq!(
             loops,

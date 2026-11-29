@@ -23,7 +23,7 @@ class Res {
 }
 
 fn make(n : i32) : Res[] {
-    let mut out : Res[] = new Res[n as i64];
+    var out : Res[] = new Res[n as i64];
     for (i of 0..n) {
         out[i as i64] = new Res(8);
     }
@@ -32,7 +32,7 @@ fn make(n : i32) : Res[] {
 
 fn main() : i32 {
     let out : Res[] = make(3);
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..3) {
         total = total + out[i as i64].value();
     }

@@ -84,6 +84,20 @@ pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class met
 // === Declaration messages ===
 pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
 
+/// An enum that declares its own `from`, the name of the conversion every
+/// payload-free enum receives.
+pub const ERR_ENUM_FROM_DECLARED: &str =
+    "an enum receives `from(raw)` from the compiler, so it cannot declare its own";
+pub const HINT_ENUM_FROM_DECLARED: &str =
+    "`E::from(raw)` converts a representation back to the enum and \
+    answers `null` for a value no variant has; give your method another name";
+
+/// An enum's tag type written in its `:` list rather than after `as`.
+pub const ERR_ENUM_BACKING_AFTER_COLON: &str =
+    "an enum's representation is written after `as`, not in its `:` list";
+pub const HINT_ENUM_BACKING_AFTER_COLON: &str = "`:` lists the traits an enum implements; its tag \
+    type is written `enum Level as i8 : Area { … }`.";
+
 // === Type and interpolation messages ===
 pub const ERR_EXPECTED_TYPE: &str = "Expected type";
 pub const ERR_ARRAY_SIZE_NEGATIVE: &str = "Array size must be non-negative";
@@ -125,6 +139,7 @@ pub const ERR_ASYNC_ON_CLASS: &str = "async cannot be applied to class";
 pub const ERR_ASYNC_ON_STRUCT: &str = "async cannot be applied to struct";
 pub const ERR_ASYNC_ON_TRAIT: &str = "async cannot be applied to trait";
 pub const ERR_ASYNC_ON_ENUM: &str = "async cannot be applied to enum";
+pub const ERR_ASYNC_ON_IMPL: &str = "async cannot be applied to an impl block";
 pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias";
 pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
 pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
@@ -239,6 +254,10 @@ pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
 pub const ERR_DERIVE_ON_GENERIC_CLASS: &str = "@derive is not supported on a generic class yet";
 pub const ERR_DERIVE_ON_EXCEPTION: &str =
     "@derive synthesises a trait's methods, and an exception implements no trait";
+pub const ERR_DERIVE_ON_GENERIC_VALUE: &str =
+    "@derive is not supported on a generic struct or enum yet";
+pub const ERR_DERIVE_VALUE_TRAIT: &str =
+    "a struct or an enum derives `Eq` and `Hashable`; other traits are derivable on a class only";
 pub const ERR_DERIVE_EQ_COLLISION: &str = "cannot derive `Eq`: `equals` is already defined";
 pub const ERR_DERIVE_ORD_COLLISION: &str = "cannot derive `Ord`: `compareTo` is already defined";
 pub const ERR_DERIVE_HASHABLE_COLLISION: &str =
@@ -252,20 +271,44 @@ pub const ERR_DERIVE_CLONE_COLLISION: &str = "cannot derive `Clone`: `clone` is 
 // literal (`@derive("Eq")`) or a number (`@derive(1)`) is not a name.
 pub const ERR_DERIVE_ARG_NOT_TRAIT: &str = "a `@derive` argument must be a trait name";
 
-// === `dyn` trait-object marker ===
-// `dyn` is an optional clarity prefix on a trait name. It cannot be
-// repeated, and it applies only to a trait — never to a primitive, a
-// SIMD vector, an array, or a tuple.
-pub const ERR_DYN_REPEATED: &str = "`dyn` cannot be repeated — write `dyn Trait` once";
-pub const ERR_DYN_ON_PRIMITIVE: &str =
-    "`dyn` applies only to a trait name, not a primitive or other built-in type";
+// === `dyn`, retired ===
+/// `Trait`: the marker changed nothing, a trait name is already the type
+/// of any value implementing it.
+pub const ERR_DYN_IS_RETIRED: &str =
+    "`dyn` is not written: a trait name is the type of any value implementing it";
+pub const HINT_DYN_IS_RETIRED: &str = "write the trait name alone: `s : Shape`, `Shape[]`";
+
+// === Bounded integer types `i32<0..28>` ===
+/// A bound of a bounded integer type that is neither a literal nor a name.
+pub const ERR_TYPE_BOUND_EXPECTED: &str =
+    "expected an integer literal or the name of an integer constant as a type bound";
+/// The two bounds of a bounded integer type are not separated by `..` / `..=`.
+pub const ERR_TYPE_BOUND_RANGE_EXPECTED: &str =
+    "a bounded integer type needs a range between its angle brackets";
+/// The hint that spells both forms.
+pub const HINT_TYPE_BOUND_RANGE: &str =
+    "write `i32<0..28>` (half-open) or `i32<0..=27>` (inclusive)";
 
 // === Trait impl blocks + `match type` arm ===
-pub const ERR_IMPL_SELF_RETIRED: &str =
-    "`impl Self { Type => body }` is no longer supported — write \
-     `impl Type : Trait { method => body, … }`";
+/// An `impl` block written inside a trait's body.
+pub const ERR_IMPL_INSIDE_TRAIT: &str =
+    "an `impl` block is written at module level, not inside a trait";
+/// An `impl` whose trait is not followed by `for`.
+pub const ERR_IMPL_EXPECTED_FOR: &str = "expected `for` and the type an `impl` block equips";
+pub const HINT_IMPL_FORM: &str = "write `impl Trait for Type { fn method(self) : T { … } }` after \
+    the trait; a type declared in this crate names the trait in its own header instead";
+/// A free function whose name carries a trait path.
+pub const ERR_QUALIFIED_FREE_FN: &str =
+    "only a method of a type body names the trait it serves before its name";
+pub const HINT_QUALIFIED_FREE_FN: &str = "write `fn Trait::method(self)` inside the class, struct \
+    or enum that implements the trait, or `impl Trait for Type { … }` for a type declared elsewhere";
+/// A method of an `impl` block closed by `;`.
+pub const ERR_IMPL_METHOD_WITHOUT_BODY: &str = "a method of an `impl` block has a body";
+pub const HINT_IMPL_METHOD_WITHOUT_BODY: &str =
+    "write the body `{ … }`, or `{ unsupported \"why\" }` \
+    for a method the type cannot offer";
 pub const ERR_EXPECTED_SELF_IN_WHERE_GUARD: &str = "expected `Self` in a `_ where Self: …` guard";
-// Shared by an impl-block arm and a `match type` arm — both spell the
+// Shared by an impl-block method and a `match type` arm — both spell the
 // compile-time failure branch `unsupported "msg"`.
 pub const ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED: &str =
     "expected a message string after `unsupported`";
@@ -319,90 +362,27 @@ pub const ERR_UNKNOWN_VISIBILITY_SCOPE: &str =
     "expected `file`, `crate` or `derived` inside `pub(…)` — the three a `pub` narrows to";
 
 // === variable declarations ===
-/// A declaration that names neither `let` nor `const`. The retired bare
+/// A declaration that names neither `let`, `var` nor `const`. The retired bare
 /// `name : T = v` and type-first `T name = v` spellings both parse as
 /// *something*, so the refusal has to name the keyword rather than let a stray
 /// parse error point at the wrong token.
 pub const ERR_DECLARATION_NEEDS_KEYWORD: &str =
-    "a declaration begins with `let` — write `let name : T = value`, or `let mut` if it is \
-     written afterwards";
+    "a declaration begins with `let` or `var` — write `let name : T = value`, or `var` if it is \
+     reassigned afterwards";
+
+/// `let mut name`. A binding the body reassigns is a `var`; `mut` says only
+/// that a callee writes through a parameter.
+pub const ERR_LET_MUT_IS_VAR: &str = "`let mut` is not a binding form";
+pub const HINT_LET_MUT_IS_VAR: &str =
+    "write `var name` for a binding the body reassigns; `mut` marks a parameter a callee writes \
+     through";
 
 /// A `const` written inside a function body. `const` declares a file-scope
 /// constant; a binding is a `let`, and being immutable is what a `let` already
 /// is.
 pub const ERR_CONST_LOCAL_IS_LET: &str = "`const` is not a local-binding keyword";
 pub const HINT_CONST_LOCAL_IS_LET: &str =
-    "use `let` for an immutable binding, or `let mut` for a mutable one";
+    "use `let` for a binding never reassigned, or `var` for one that is";
 
-// === Constructs of another language ===========================================
-//
-// Each of these is a spelling an author brings from elsewhere. The generic
-// parse error would name the token *after* it (`expected `}`, found `.``), which
-// sends the author looking for a missing brace; these name the word that is
-// wrong and the form to write.
-
-/// The language has no unconditional-loop statement; `while (true)` is it.
-pub const ERR_LOOP_IS_NOT_A_STATEMENT: &str = "`loop` is not a statement in this language";
-pub const HINT_LOOP_IS_NOT_A_STATEMENT: &str =
-    "write `while (true) { … }` and leave it with `break`";
-
-/// There is no `switch`; a value is branched on with `match`.
-pub const ERR_SWITCH_IS_NOT_A_STATEMENT: &str = "`switch` is not a statement in this language";
-pub const HINT_SWITCH_IS_NOT_A_STATEMENT: &str =
-    "branch on a value with `match value { pattern => result, }`";
-
-/// The iteration statement is `for`, with `of`.
-pub const ERR_FOREACH_IS_NOT_A_STATEMENT: &str = "`foreach` is not a statement in this language";
-pub const HINT_FOREACH_IS_NOT_A_STATEMENT: &str = "write `for (item of items) { … }`";
-
-/// `else if` is two words.
-pub fn else_if_spelling(word: &str) -> String {
-    format!("`{word}` is not a keyword in this language")
-}
-pub const HINT_ELSE_IF_SPELLING: &str = "chain a condition with `else if (condition) { … }`";
-
-/// There is no negated `if`.
-pub const ERR_UNLESS_IS_NOT_A_STATEMENT: &str = "`unless` is not a statement in this language";
-pub const HINT_UNLESS_IS_NOT_A_STATEMENT: &str = "write `if (!condition) { … }`";
-
-/// A function is introduced by `fn`.
-pub fn function_keyword_spelling(word: &str) -> String {
-    format!("`{word}` does not declare a function in this language")
-}
-pub const HINT_FUNCTION_KEYWORD_SPELLING: &str =
-    "declare it with `fn name(parameters) : ReturnType { … }`";
-
-/// A `for` head names its iterable after `of`.
-pub fn for_head_separator(separator: &str) -> String {
-    format!("a `for` loop iterates with `of`, not `{separator}`")
-}
-pub const HINT_FOR_HEAD_SEPARATOR: &str = "write `for (item of items) { … }`";
-
-/// A return type follows `:`.
-pub const ERR_RETURN_TYPE_ARROW: &str = "a return type is written after `:`, not `->`";
-pub const ERR_RETURN_TYPE_WITHOUT_COLON: &str = "the return type needs a `:` before it";
-pub const HINT_RETURN_TYPE: &str = "write `fn name(parameters) : ReturnType { … }`";
-
-/// `&&`, `||` and `!` are the logical operators.
-pub fn word_operator(word: &str, symbol: &str) -> String {
-    format!("`{word}` is not an operator in this language — write `{symbol}`")
-}
-pub const HINT_WORD_OPERATOR: &str = "the logical operators are `&&`, `||` and `!`";
-
-/// There are no macros: `name!(…)` is a call without the `!`.
-pub fn macro_call(name: &str) -> String {
-    format!("`{name}!(…)` is not a macro call: this language has no macros")
-}
-pub fn macro_call_hint(name: &str) -> String {
-    format!("call the function without the `!`: `{name}(…)`")
-}
-
-/// A `}` at file scope: it closes a block that is not open.
-pub const ERR_UNMATCHED_CLOSING_BRACE: &str = "this `}` closes a block that is not open";
-pub const HINT_UNMATCHED_CLOSING_BRACE: &str =
-    "an earlier `}` already closed it, or a `{` is missing above — count the braces of the item before this one";
-
-/// `new unzeroed T` without the `[count]` that makes it an array.
-pub const ERR_UNZEROED_NEEDS_AN_ARRAY: &str = "`unzeroed` applies to an array allocation";
-pub const HINT_UNZEROED_NEEDS_AN_ARRAY: &str =
-    "write `unsafe { new unzeroed T[count] }`: an object is always constructed";
+mod foreign_spellings;
+pub use foreign_spellings::*;

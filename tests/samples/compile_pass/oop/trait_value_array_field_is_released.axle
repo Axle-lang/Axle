@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// A `dyn Trait[]` stored in a field is walked by its class's synthesized
+// A `Trait[]` stored in a field is walked by its class's synthesized
 // destructor: every live slot is released by the trait's tag dispatch (the
 // concrete class's destructor, when it has one, then the object). The same
 // classification gives a generic container of a trait its element release, and
@@ -34,5 +34,5 @@ fn main() : i32 {
     let l : ArrayList<Cell> = new ArrayList<Cell>();
     l.add(new Big(4));
     l.add(new Big(4));
-    return l.size() - 2;
+    return (l.size() - 2) as i32;
 }

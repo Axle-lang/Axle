@@ -392,7 +392,7 @@ mod tests {
                         let h : Holder = makeHolder(1);\n\
                         return spawn child(h);\n\
                     }\n\
-                    fn main() : i32 { let mut n : Node = await start(); return n.v - 1; }\n";
+                    fn main() : i32 { var n : Node = await start(); return n.v - 1; }\n";
         assert_eq!(e0769_count(body), 1);
     }
 
@@ -402,10 +402,10 @@ mod tests {
     fn test_lent_launch_handle_returned_through_a_local_emits_e0769() {
         let body = "fn start() : Future<Node> {\n\
                         let h : Holder = makeHolder(4);\n\
-                        let mut f : Future<Node> = spawn child(h);\n\
+                        var f : Future<Node> = spawn child(h);\n\
                         return f;\n\
                     }\n\
-                    fn main() : i32 { let mut n : Node = await start(); return n.v - 4; }\n";
+                    fn main() : i32 { var n : Node = await start(); return n.v - 4; }\n";
         assert_eq!(e0769_count(body), 1);
     }
 
@@ -415,7 +415,7 @@ mod tests {
     fn test_lent_launch_handle_stored_in_a_callers_array_emits_e0769() {
         let body = "fn park(fs : Future<Node>[]) {\n\
                         let h : Holder = makeHolder(2);\n\
-                        let mut f : Future<Node> = spawn child(h);\n\
+                        var f : Future<Node> = spawn child(h);\n\
                         fs[0] = f;\n\
                     }\n\
                     fn main() : i32 { return 0; }\n";
@@ -449,7 +449,7 @@ mod tests {
                         let h : Holder = makeHolder(4);\n\
                         return aliasing(h);\n\
                     }\n\
-                    fn main() : i32 { let mut n : Node = await escape(); return n.v - 4; }\n";
+                    fn main() : i32 { var n : Node = await escape(); return n.v - 4; }\n";
         assert_eq!(e0769_count_async(body), 1);
     }
 
@@ -458,7 +458,7 @@ mod tests {
     fn test_lent_launch_direct_async_call_awaited_in_its_frame_is_clean() {
         let body = "fn here() : i32 {\n\
                         let h : Holder = makeHolder(4);\n\
-                        let mut n : Node = await aliasing(h);\n\
+                        var n : Node = await aliasing(h);\n\
                         return n.v;\n\
                     }\n\
                     fn main() : i32 { return here() - 4; }\n";
@@ -474,7 +474,7 @@ mod tests {
                         let h : Holder = makeHolder(5);\n\
                         return minting(h);\n\
                     }\n\
-                    fn main() : i32 { let mut n : Node = await escape(); return n.v - 5; }\n";
+                    fn main() : i32 { var n : Node = await escape(); return n.v - 5; }\n";
         assert_eq!(e0769_count_async(body), 0);
     }
 
@@ -484,9 +484,9 @@ mod tests {
     fn test_lent_launch_abandoned_on_an_early_return_emits_e0769() {
         let body = "fn early(skip : bool) : i32 {\n\
                         let h : Holder = makeHolder(1);\n\
-                        let mut f : Future<Node> = spawn child(h);\n\
+                        var f : Future<Node> = spawn child(h);\n\
                         if (skip) { return 0; }\n\
-                        let mut n : Node = await f;\n\
+                        var n : Node = await f;\n\
                         return n.v;\n\
                     }\n\
                     fn main() : i32 { return early(false) - 1; }\n";
@@ -496,14 +496,14 @@ mod tests {
     /// A `throw` outside every `try` leaves the frame just as a `return` does.
     #[test]
     fn test_lent_launch_abandoned_by_a_throw_emits_e0769() {
-        let body = "exception Boom : IOException {\n\
+        let body = "exception Boom extends IOException {\n\
                         constructor(message : string) { super(message); }\n\
                     }\n\
                     fn thrower(fail : bool) : i32 ! Boom {\n\
                         let h : Holder = makeHolder(1);\n\
-                        let mut f : Future<Node> = spawn child(h);\n\
+                        var f : Future<Node> = spawn child(h);\n\
                         if (fail) { throw Boom(\"x\"); }\n\
-                        let mut n : Node = await f;\n\
+                        var n : Node = await f;\n\
                         return n.v;\n\
                     }\n\
                     fn main() : i32 { return 0; }\n";
@@ -521,7 +521,7 @@ mod tests {
     fn test_lent_launch_abandoned_at_the_end_of_the_body_emits_e0769() {
         let body = "fn dropped() : i32 {\n\
                         let h : Holder = makeHolder(3);\n\
-                        let mut f : Future<Node> = spawn child(h);\n\
+                        var f : Future<Node> = spawn child(h);\n\
                         return 0;\n\
                     }\n\
                     fn main() : i32 { return dropped(); }\n";
@@ -533,9 +533,9 @@ mod tests {
     fn test_lent_launch_awaited_on_every_path_is_clean() {
         let body = "fn both(skip : bool) : i32 {\n\
                         let h : Holder = makeHolder(2);\n\
-                        let mut f : Future<Node> = spawn child(h);\n\
+                        var f : Future<Node> = spawn child(h);\n\
                         if (skip) {\n\
-                            let mut n : Node = await f;\n\
+                            var n : Node = await f;\n\
                             return n.v;\n\
                         }\n\
                         let m : Node = await f;\n\
@@ -551,8 +551,8 @@ mod tests {
     fn test_lent_launch_awaited_in_its_frame_is_clean() {
         let body = "fn here() : i32 {\n\
                         let h : Holder = makeHolder(3);\n\
-                        let mut f : Future<Node> = spawn child(h);\n\
-                        let mut n : Node = await f;\n\
+                        var f : Future<Node> = spawn child(h);\n\
+                        var n : Node = await f;\n\
                         return n.v;\n\
                     }\n\
                     fn main() : i32 { return here() - 3; }\n";

@@ -26,8 +26,8 @@ fn main() : i32 {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
 
     {
-        let mut pool : string[] = new string[4];
-        let mut i : i64 = 0;
+        var pool : string[] = new string[4];
+        var i : i64 = 0;
         while (i < 4) {
             pool[i] = (i * 111).toString();
             i = i + 1;
@@ -37,7 +37,7 @@ fn main() : i32 {
     }
 
     // Churn the allocator so a freed key buffer would likely be reused.
-    let mut churn : i64 = 0;
+    var churn : i64 = 0;
     while (churn < 200) {
         let junk : string = (churn * 7919).toString();
         if (junk == "impossible") { return 9; }

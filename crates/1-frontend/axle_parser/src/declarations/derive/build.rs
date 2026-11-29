@@ -8,11 +8,21 @@
 
 use axle_ast::declaration::{ClassDecl, ClassMember};
 use axle_ast::{
-    AxleType, BinaryOp, Block, Expression, ExpressionKind, FunctionDecl, OwnershipKind, Parameter,
-    Span, Statement, StatementKind, StringPart, Visibility,
+    AxleType, BinaryOp, Block, Expression, ExpressionKind, FunctionDecl, MatchArm, OwnershipKind,
+    Parameter, Pattern, Span, Statement, StatementKind, StringPart, Visibility,
 };
 
 use crate::parser::Parser;
+
+/// `<pattern> => <body>`, unguarded.
+pub(super) fn synth_arm(pattern: Pattern, body: Expression, span: Span) -> MatchArm {
+    MatchArm {
+        pattern,
+        guard: None,
+        body,
+        span,
+    }
+}
 
 impl Parser {
     /// `self`
@@ -143,6 +153,20 @@ impl Parser {
         body_expr: Expression,
         span: Span,
     ) {
+        let method = self.synth_method(name, other_ty, return_type, body_expr, span);
+        class.members.push(ClassMember::Method(method));
+    }
+
+    /// The derived method itself, for a declaration that keeps its methods in
+    /// a plain list (a struct, an enum) rather than among its members.
+    pub(super) fn synth_method(
+        &mut self,
+        name: &str,
+        other_ty: Option<AxleType>,
+        return_type: AxleType,
+        body_expr: Expression,
+        span: Span,
+    ) -> FunctionDecl {
         let ret = Statement::new(StatementKind::Return(Some(body_expr)), span, self.next_id());
         // A derived method is an instance method that only reads `self` (its
         // `self.field` comparisons) — so it declares a read-only `self`
@@ -164,7 +188,7 @@ impl Parser {
                 noalias: false,
             });
         }
-        let method = FunctionDecl {
+        FunctionDecl {
             extern_from: None,
             name: name.to_string(),
             span,
@@ -183,8 +207,23 @@ impl Parser {
             // an `@derive` that generated an unreachable `equals` would
             // satisfy the trait and serve nobody.
             visibility: Visibility::Public,
-        };
-        class.members.push(ClassMember::Method(method));
+        }
+    }
+
+    /// `match <scrutinee> { <arms> }`.
+    pub(super) fn synth_match(
+        &mut self,
+        scrutinee: Expression,
+        arms: Vec<MatchArm>,
+        span: Span,
+    ) -> Expression {
+        self.make_expr(
+            ExpressionKind::Match {
+                value: Box::new(scrutinee),
+                arms,
+            },
+            span,
+        )
     }
 }
 
@@ -193,7 +232,6 @@ pub(super) fn class_self_type(class: &ClassDecl) -> AxleType {
     AxleType::Named {
         name: class.name.clone(),
         generic_args: vec![],
-        is_dyn: false,
     }
 }
 
@@ -207,7 +245,6 @@ pub(super) fn implement_trait(class: &mut ClassDecl, trait_name: &str) {
     class.traits.push(AxleType::Named {
         name: trait_name.to_string(),
         generic_args: vec![],
-        is_dyn: false,
     });
 }
 

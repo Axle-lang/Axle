@@ -34,7 +34,7 @@ fn take(held : i64) : Guard {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (round of 0..ROUNDS) {
         let fresh : Guard = pick(2);
         let moved : Guard = take(3);

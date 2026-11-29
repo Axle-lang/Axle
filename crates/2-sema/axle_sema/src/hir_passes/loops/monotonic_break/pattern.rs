@@ -158,7 +158,7 @@ fn detect_from_if_stmt(if_stmt: &HirIfStmt, forbidden: &ForbiddenLocals) -> Opti
         return None;
     }
     // Condition: Unary(LogicalNot, Local(flag))
-    let HirExprKind::Unary(HirUnaryExpr { op, operand }) = &if_stmt.condition.kind else {
+    let HirExprKind::Unary(HirUnaryExpr { op, operand, .. }) = &if_stmt.condition.kind else {
         return None;
     };
     if !matches!(op, UnaryOp::LogicalNot) {

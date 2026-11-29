@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// An `i64` does not fit an `i32` parameter, so the call does not compile: a
+// lossy conversion is never implicit. The call site says which loss it means,
+// with `as` (wraps), `i32.clamp` (saturates), `i32.from` (answers `null`) or
+// `i32.exact` (traps).
+fn takesInt(x : i32) : i32 {
+    return x;
+}
+
+fn main() : i32 {
+    let big : i64 = 5;
+    return takesInt(big);
+}

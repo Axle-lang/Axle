@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0795
+// `keep` takes the object and does not write the caller's value: the right to
+// grant is `own`, and `mut` would say the caller still holds it.
+
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn keep(own c : Cell) : i32 {
+    return c.v;
+}
+
+fn main() : i32 {
+    var c = new Cell(1);
+    return keep(mut c);
+}

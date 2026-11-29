@@ -6,7 +6,7 @@
 // sees is wrong — so `getUnchecked` reports it exactly like `arr[100000]`.
 fn main() : i32 {
     let a : i32[3] = [1, 2, 3];
-    let mut v : i32 = 0;
+    var v : i32 = 0;
     unsafe {
         v = getUnchecked(a, 100000);
     }

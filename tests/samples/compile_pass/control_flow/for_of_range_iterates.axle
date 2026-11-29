@@ -8,7 +8,7 @@
 // Sum of 1..5 exclusive = 1 + 2 + 3 + 4 = 10.
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (x of 1..5) {
         sum = sum + x;
     }

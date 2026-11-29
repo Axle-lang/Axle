@@ -29,7 +29,7 @@ fn col_of(src: &str, line: u32, needle: &str) -> u32 {
 fn type_definition_jumps_to_value_class() {
     let src = "\
 class Point { x : i32, fn get(self) : i32 { return self.x; } }
-fn main() : void { let mut p = new Point(); p.get(); }
+fn main() : void { var p = new Point(); p.get(); }
 ";
     let doc = doc_with(src);
     // Cursor on the receiver `p` of `p.get()` — its type is `Point`.
@@ -46,7 +46,7 @@ fn main() : void { let mut p = new Point(); p.get(); }
 fn implementation_finds_subtype() {
     let src = "\
 class Greeter { fn handle(self) : i32 { return 7; } }
-class Bot : Greeter { value : i32, constructor(v : i32) { self.value = v; } }
+class Bot extends Greeter { value : i32, constructor(v : i32) { self.value = v; } }
 fn use_g(g : Greeter) : void { g.handle(); }
 ";
     let doc = doc_with(src);

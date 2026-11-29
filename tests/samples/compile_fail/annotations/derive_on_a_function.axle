@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0012
+// `@derive` synthesises the methods of a class, a struct or an enum; on a
+// function nothing reads it, so the annotation is refused rather than dropped.
+@derive(Eq)
+fn same(a : i32, b : i32) : bool {
+    return a == b;
+}
+
+fn main() : i32 {
+    return 0;
+}

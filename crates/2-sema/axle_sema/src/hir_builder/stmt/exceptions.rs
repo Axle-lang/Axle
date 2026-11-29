@@ -251,11 +251,11 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
             &AxleType::Named {
                 name: exception_name::BASE.to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             },
             c.span,
         )
     };
+    ctx.refuse_parameter_name(&c.variable_name, c.span);
     let local = ctx.alloc_local_id();
     ctx.push_local(local, &c.variable_name, bound_type.clone(), c.span);
     let body = ctx.with_scope(|ctx| {
@@ -335,7 +335,6 @@ mod tests {
             exception_types: vec![AxleType::Named {
                 name: "Error".into(),
                 generic_args: vec![],
-                is_dyn: false,
             }],
             variable_name: "e".into(),
             body: AstBlock::empty(sp()),

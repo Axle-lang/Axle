@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 fn main() : i32 {
-    let mut m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    var m : HashMap<i64, i64> = new HashMap<i64, i64>();
     m.mask = 100000000;
     m.put(1, 1);
     return 0;

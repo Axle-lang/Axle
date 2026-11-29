@@ -17,7 +17,7 @@ fn test_loop_break_drops_the_iteration_object_of_the_round_that_broke() {
         Expect { drops: 3, value: 3 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut rounds : i32 = 0;
+    var rounds : i32 = 0;
     for (i of 0..10) {
         let n : Node = new Node(i, log);
         rounds = rounds + 1;
@@ -36,7 +36,7 @@ fn test_loop_continue_drops_the_iteration_object_of_every_skipped_round() {
         Expect { drops: 5, value: 2 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut odd : i32 = 0;
+    var odd : i32 = 0;
     for (i of 0..5) {
         let n : Node = new Node(i, log);
         if (i % 2 == 0) { continue; }
@@ -79,7 +79,7 @@ fn test_loop_nested_levels_drop_every_inner_and_outer_object() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..3) {
         let outer : Node = new Node(i, log);
         for (j of 0..4) {
@@ -100,7 +100,7 @@ fn test_loop_nested_break_of_the_inner_loop_keeps_the_outer_running() {
         Expect { drops: 9, value: 3 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut hits : i32 = 0;
+    var hits : i32 = 0;
     for (i of 0..3) {
         let outer : Node = new Node(i, log);
         for (j of 0..5) {
@@ -121,8 +121,8 @@ fn test_loop_while_with_break_and_continue_on_one_body_drops_each_round_once() {
         Expect { drops: 3, value: 2 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut i : i32 = 0;
-    let mut seen : i32 = 0;
+    var i : i32 = 0;
+    var seen : i32 = 0;
     while (i < 3) {
         let n : Node = new Node(i, log);
         i = i + 1;
@@ -143,12 +143,12 @@ fn test_loop_object_kept_in_an_outer_array_slot_survives_the_iteration() {
         Expect { drops: 4, value: 6 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Node[] = new Node[4];
+    var xs : Node[] = new Node[4];
     for (i of 0..4) {
         let n : Node = new Node(i, log);
         xs[i] = n;
     }
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..4) { s = s + xs[i].v; }
     return s;
 }
@@ -170,8 +170,8 @@ class Wrap {
     constructor(v : i32) { self.value = v; }
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut prev : Wrap = new Wrap(0);
-    let mut acc : i32 = 0;
+    var prev : Wrap = new Wrap(0);
+    var acc : i32 = 0;
     for (i of 0..5) {
         let cur : Wrap = new Wrap(i + 1);
         acc = acc + prev.value;
@@ -215,7 +215,7 @@ fn test_loop_factory_called_each_round_drops_every_returned_object() {
         r#"
 fn make(v : i32, log : Shared<Log>) : Node { return new Node(v, log); }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..8) {
         let n : Node = make(i, log);
         s = s + n.v;
@@ -237,7 +237,7 @@ fn test_loop_owned_argument_each_round_is_released_by_the_callee() {
         r#"
 fn eat(own n : Node) : i32 { return n.v; }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..6) { s = s + eat(new Node(i, log)); }
     return s;
 }

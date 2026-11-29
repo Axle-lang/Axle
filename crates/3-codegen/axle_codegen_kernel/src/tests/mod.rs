@@ -84,6 +84,7 @@ mod assume_range;
 mod atomics_coverage;
 mod attr_plan;
 mod attr_plan_builders;
+mod attr_plan_range;
 mod block_shapes;
 mod bounds_and_memory;
 mod builder_core;

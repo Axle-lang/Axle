@@ -67,7 +67,8 @@ fn reaches_from(
         HirType::Function(_) => false,
         // `contained_types` is exhaustive over `HirType`, so a new variant
         // that carries a type is added there and reached here.
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

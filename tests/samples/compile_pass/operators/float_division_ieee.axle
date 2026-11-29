@@ -26,7 +26,7 @@ fn main() : i32 {
     let literal_nan : f64 = 0.0 / 0.0;
     if (literal_nan == literal_nan) { return 8; }
 
-    let mut acc : f64 = 1.0;
+    var acc : f64 = 1.0;
     acc /= z;
     if (!(acc > 1.0e308)) { return 9; }
 

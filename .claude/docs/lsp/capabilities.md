@@ -33,7 +33,7 @@ means it has no use case.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect`. Each sema error keeps its `ErrorCode` (encoded via `ErrorCode::stable_id()`), `Span`, message, optional hint, and a machine-readable `SemanticErrorData` payload in `Diagnostic.data` (consumed by `codeAction`). The LSP-computed lints (`axle.unused`, `axle.unused-mut` — see [`lints.md`](lints.md)) are appended to the published set. |
+| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect`. Each sema error keeps its `ErrorCode` (encoded via `ErrorCode::stable_id()`), `Span`, message, optional hint, and a machine-readable `SemanticErrorData` payload in `Diagnostic.data` (consumed by `codeAction`). The LSP-computed lints (`axle.unused`, `axle.unused-var` — see [`lints.md`](lints.md)) are appended to the published set. |
 | `textDocument/diagnostic` (pull, LSP 3.17) | Implemented | Returns the same lex / parse / sema / lint set the push path publishes, built from the cached analysis as a `FullDocumentDiagnosticReport`. Advertised via `DiagnosticOptions` (no inter-file or workspace pull). |
 
 ## Navigation

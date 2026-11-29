@@ -13,15 +13,15 @@ use std::sys::process::argc;
 
 @inline(never)
 fn ranged(n : i64, k : i64) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (r of 0..n) {
-        let mut outer : i64[] = new i64[k + r % 3];
+        var outer : i64[] = new i64[k + r % 3];
         let len : i64 = outer.length;
         for (j of 0..len) {
             outer[j] = r + j;
         }
         for (s of 0..4) {
-            let mut inner : i64[] = new i64[k + s];
+            var inner : i64[] = new i64[k + s];
             inner[0] = s;
             inner[k + s - 1] = r;
             total = total + inner[0] + inner[k + s - 1];
@@ -35,10 +35,10 @@ fn ranged(n : i64, k : i64) : i64 {
 
 @inline(never)
 fn repeated(n : i64, k : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     do {
-        let mut scratch : i64[] = new i64[k + r % 5];
+        var scratch : i64[] = new i64[k + r % 5];
         let len : i64 = scratch.length;
         scratch[0] = r;
         scratch[len - 1] = len;
@@ -50,9 +50,9 @@ fn repeated(n : i64, k : i64) : i64 {
 
 @inline(never)
 fn counted(n : i64, k : i64) : i64 {
-    let mut total : i64 = 0;
-    for (let mut r : i64 = 0; r < n; r = r + 1) {
-        let mut scratch : i64[] = new i64[k + r % 4];
+    var total : i64 = 0;
+    for (var r : i64 = 0; r < n; r = r + 1) {
+        var scratch : i64[] = new i64[k + r % 4];
         let len : i64 = scratch.length;
         scratch[len - 1] = r * 2;
         total = total + scratch[len - 1] + len;
@@ -64,8 +64,8 @@ fn main() : i32 {
     let n : i64 = 799 + (argc() as i64);
     let k : i64 = 9 + (argc() as i64);
 
-    let mut want_ranged : i64 = 0;
-    let mut r : i64 = 0;
+    var want_ranged : i64 = 0;
+    var r : i64 = 0;
     while (r < n) {
         let len : i64 = k + r % 3;
         // four inner turns add s + r each; the outer buffer adds r + j
@@ -74,7 +74,7 @@ fn main() : i32 {
     }
     if (ranged(n, k) != want_ranged) { return 1; }
 
-    let mut want_repeated : i64 = 0;
+    var want_repeated : i64 = 0;
     r = 0;
     while (r < n) {
         want_repeated = want_repeated + r + k + r % 5;
@@ -82,7 +82,7 @@ fn main() : i32 {
     }
     if (repeated(n, k) != want_repeated) { return 2; }
 
-    let mut want_counted : i64 = 0;
+    var want_counted : i64 = 0;
     r = 0;
     while (r < n) {
         want_counted = want_counted + r * 2 + k + r % 4;

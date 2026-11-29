@@ -232,6 +232,11 @@ impl SurfaceNames for Program {
                 DeclarationKind::Trait(t) => {
                     names.insert(t.name.clone());
                 }
+                // A block gives the target the trait's methods, so every port
+                // owes the same one.
+                DeclarationKind::Impl(block) => {
+                    names.insert(format!("impl {} for {}", block.trait_ref, block.target));
+                }
                 DeclarationKind::Function(f) => {
                     names.insert(call_shape(&f.name, f.params.len(), f.receiver_kind()));
                 }

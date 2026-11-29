@@ -213,46 +213,47 @@ mod tests {
 
     #[test]
     fn test_loop_consume_then_break_is_accepted() {
-        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); break; } }");
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(own xs); break; } }");
         assert!(accepts(&source), "{:?}", refusals(&source));
     }
 
     #[test]
     fn test_loop_consume_then_return_is_accepted() {
-        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); return; } }");
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(own xs); return; } }");
         assert!(accepts(&source), "{:?}", refusals(&source));
     }
 
     #[test]
     fn test_loop_consume_without_exit_is_e0505() {
-        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); } }");
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(own xs); } }");
         assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
     }
 
     #[test]
     fn test_loop_consume_then_continue_is_e0505() {
-        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); continue; } }");
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(own xs); continue; } }");
         assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
     }
 
     #[test]
     fn test_loop_consume_then_break_read_after_the_loop_is_e0505() {
         let source =
-            scenario("for (i of 0..3) { if (i == 2) { eat(xs); break; } }\nlet n = xs.length;");
+            scenario("for (i of 0..3) { if (i == 2) { eat(own xs); break; } }\nlet n = xs.length;");
         assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
     }
 
     #[test]
     fn test_inner_break_does_not_leave_the_outer_loop_is_e0505() {
         let source =
-            scenario("for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(xs); break; } } }");
+            scenario("for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(own xs); break; } } }");
         assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
     }
 
     #[test]
     fn test_loop_consume_then_outer_break_from_the_inner_loop_is_accepted() {
-        let source =
-            scenario("for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(xs); return; } } }");
+        let source = scenario(
+            "for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(own xs); return; } } }",
+        );
         assert!(accepts(&source), "{:?}", refusals(&source));
     }
 }

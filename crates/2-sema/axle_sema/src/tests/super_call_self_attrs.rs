@@ -41,7 +41,7 @@ fn receiver_attrs(program: &HirProgram, name: &str) -> (bool, bool) {
 fn test_param_ref_attrs_super_only_ctor_receiver_is_not_readonly() {
     let program = analyze_code(
         "class Base { tag : i64; constructor(tag : i64) { self.tag = tag; } }\n\
-         class Mid : Base { mark : i64; constructor(tag : i64) { super(tag); } }\n",
+         class Mid extends Base { mark : i64; constructor(tag : i64) { super(tag); } }\n",
     )
     .expect("the fixture compiles");
 

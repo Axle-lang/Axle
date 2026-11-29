@@ -54,9 +54,9 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
         let Some(code_str) = diag_code(diag) else {
             continue;
         };
-        // Drop-the-`mut` quick fix for the unused-`mut` lint.
-        if code_str == lints::UNUSED_MUT {
-            if let Some(action) = drop_mut_action(doc, diag, &params.text_document.uri) {
+        // `var` -> `let` quick fix for the never-reassigned lint.
+        if code_str == lints::UNUSED_VAR {
+            if let Some(action) = var_to_let_action(doc, diag, &params.text_document.uri) {
                 out.push(CodeActionOrCommand::CodeAction(action));
             }
             continue;
@@ -87,14 +87,14 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
     out
 }
 
-/// Quick fix for the unused-`mut` lint: drop the `mut` between the `let`
-/// keyword and the flagged binding, so `let mut x` reads `let x`.
+/// Quick fix for the never-reassigned lint: the `var` before the flagged
+/// binding becomes a `let`, so `var x` reads `let x`.
 ///
-/// The lint's range is the identifier; the `let` is found just before it on the
-/// same line, and the `mut` between the two. The scan works on bytes, so the
-/// found offsets are converted back to the UTF-16 columns the editor expects
-/// (text before the keyword may be non-ASCII).
-fn drop_mut_action(
+/// The lint's range is the identifier; the `var` is found just before it on the
+/// same line. The scan works on bytes, so the found offset is converted back to
+/// the UTF-16 column the editor expects (text before the keyword may be
+/// non-ASCII).
+fn var_to_let_action(
     doc: &Document,
     diag: &tower_lsp::lsp_types::Diagnostic,
     uri: &Url,
@@ -109,17 +109,12 @@ fn drop_mut_action(
         return None;
     }
     let head = doc.rope.byte_slice(line_start..diag_off).to_string();
-    let let_at = last_word(&head, kw::LET)?;
-    let mut_at = last_word(&head, kw::MUT)?;
-    if mut_at < let_at {
-        return None;
-    }
+    let var_at = last_word(&head, kw::VAR)?;
     let col_of = |byte: usize| -> u32 { head[..byte].chars().map(|c| c.len_utf16() as u32).sum() };
-    // `let mut x` -> `let x`: everything from the `let` up to the identifier is
-    // replaced by `let ` — the `mut` and the whitespace around it go, so the
-    // removal leaves a single space and no gap.
+    // `var x` -> `let x`: everything from the `var` up to the identifier is
+    // replaced by `let `, so the rewrite leaves a single space and no gap.
     let range = Range {
-        start: Position::new(diag.range.start.line, col_of(let_at)),
+        start: Position::new(diag.range.start.line, col_of(var_at)),
         end: diag.range.start,
     };
     let mut changes = HashMap::new();
@@ -131,7 +126,7 @@ fn drop_mut_action(
         }],
     );
     Some(CodeAction {
-        title: "Drop the `mut`".to_string(),
+        title: "Make it a `let`".to_string(),
         kind: Some(CodeActionKind::QUICKFIX),
         diagnostics: Some(vec![diag.clone()]),
         edit: Some(WorkspaceEdit {

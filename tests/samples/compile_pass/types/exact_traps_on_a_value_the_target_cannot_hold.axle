@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: cannot narrow 300
+// `T.exact(x)` is the conversion that asserts: it compares against `T`'s own
+// range and traps on a value `T` cannot hold, naming the value and the window.
+// It is the checked narrowing, written on the target.
+//
+// The operand comes through a parameter, so no range bounds it and the check is
+// real.
+fn asByte(n : i32) : i8 {
+    return i8.exact(n);
+}
+
+fn main() : i32 {
+    return asByte(300) as i32;
+}

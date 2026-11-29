@@ -36,7 +36,7 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut b : Buf = new Buf();
+    var b : Buf = new Buf();
     b.push(1);
     return 0;
 }
@@ -61,7 +61,7 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut b : Buf = new Buf();
+    var b : Buf = new Buf();
     b.bump();
     return 0;
 }
@@ -101,8 +101,8 @@ class Buf {
     }
     fn __grow(mut self) : void {
         let newCap : i64 = self.cap * 2;
-        let mut nd : i64[] = new i64[newCap];
-        let mut i : i64 = 0;
+        var nd : i64[] = new i64[newCap];
+        var i : i64 = 0;
         while (i < self.len) { nd[i] = self.data[i]; i = i + 1; }
         self.data = nd;
         self.cap = newCap;
@@ -115,7 +115,7 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut b : Buf = new Buf();
+    var b : Buf = new Buf();
     b.push(1);
     return 0;
 }
@@ -137,8 +137,8 @@ class Buf {
         self.data = new i8[16];
     }
     fn __growTo(mut self, newCap : i64) : void {
-        let mut nd : i8[] = new i8[newCap];
-        let mut i : i64 = 0;
+        var nd : i8[] = new i8[newCap];
+        var i : i64 = 0;
         while (i < self.len) { nd[i] = self.data[i]; i = i + 1; }
         self.data = nd;
         self.cap = newCap;
@@ -151,7 +151,7 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut b : Buf = new Buf();
+    var b : Buf = new Buf();
     b.push(1);
     return 0;
 }
@@ -178,7 +178,7 @@ class Buf {
         self.data = new i8[16];
     }
     fn __noop(mut self) : void {
-        let mut n : i64 = self.cap;
+        var n : i64 = self.cap;
         self.cap = n;
     }
     pub fn fill(mut self) : void {
@@ -188,8 +188,8 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut b : Buf = new Buf();
-    let mut i : i64 = 0;
+    var b : Buf = new Buf();
+    var i : i64 = 0;
     while (i < 100) { b.fill(); i = i + 1; }
     return 0;
 }

@@ -8,11 +8,13 @@
 //!
 //! ## Overflow semantics
 //!
-//! Runtime integer arithmetic **wraps** on overflow per the
-//! 2-complement representation — codegen emits `add` / `sub` / `mul`
-//! without the `nsw` / `nuw` flags, so LLVM is not allowed to assume
-//! no-overflow and the runtime result matches `i64::wrapping_add` &
-//! co. Compile-time overflow IS rejected: `eval_const_arith` routes
+//! An integer `+ - *` is **exact or traps**: the node carries
+//! [`ArithOverflow::Exact`] and codegen guards it unless a proof discharges the
+//! check. The intent methods (`wrappingAdd`, `saturatingMul`, `checkedSub`, …)
+//! reach this module through [`check_with`] with their own meaning; a constant
+//! expression is only diagnosed for the exact operator, because an intent method
+//! on literals states what an overflow means.
+//! Compile-time overflow IS rejected: `eval_const_arith` routes
 //! through `checked_*` and `const_int_overflow` diagnoses any fold whose
 //! value escapes the target type's range — including a fold that
 //! overflows `i64` itself (`i64::MAX * 2` typed `i64`), reported against
@@ -24,21 +26,39 @@
 //! `±Inf`, never traps).
 
 use axle_diagnostics::Span;
-use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType, ScalarSignedness};
+use axle_hir::{
+    ArithOp, ArithOverflow, HirArithBinary, HirExpr, HirExprKind, HirType, OverflowSafety,
+    ScalarSignedness,
+};
 
 use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval::limits;
 
+/// The operator `lhs op rhs`: exact, or a trap when the result leaves the width.
 pub(crate) fn check(
     ctx: &mut LowerCtx,
     op: ArithOp,
+    lhs: HirExpr,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
+    check_with(ctx, op, ArithOverflow::Exact, lhs, rhs, span)
+}
+
+/// `lhs op rhs` under `meaning`: the operator spells [`ArithOverflow::Exact`], an
+/// integer intent method spells the other three.
+pub(crate) fn check_with(
+    ctx: &mut LowerCtx,
+    op: ArithOp,
+    meaning: ArithOverflow,
     mut lhs: HirExpr,
     mut rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
     super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
+    super::adopt_float_literal_width(&mut lhs, &mut rhs);
     // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`,
     // `f() + 1` where `f` returns `void`). String+anything goes through
     // StringConcat, not ArithBinary, so a non-numeric landing here is a
@@ -96,7 +116,9 @@ pub(crate) fn check(
         // The message names a **constant expression**, not a literal: this fold
         // computed the value. Only the innermost fold speaks, so
         // `let x : i8 = 100 * 2 - 1;` is one error about the 200, not two.
-        if let Some(range) = limits::signed_range_of(&ty) {
+        let diagnosed_range =
+            limits::signed_range_of(&ty).filter(|_| meaning == ArithOverflow::Exact);
+        if let Some(range) = diagnosed_range {
             let operands_fit = [*l, *r].iter().all(|v| range.0 <= *v && *v <= range.1);
             let folded = overflow_of(eval_const_arith(op, *l, *r), range);
             if let Some(value) = folded.filter(|_| operands_fit) {
@@ -120,7 +142,7 @@ pub(crate) fn check(
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             unified_ty,
-            exactness: Default::default(),
+            exactness: OverflowSafety::of(meaning),
         }),
     )
 }

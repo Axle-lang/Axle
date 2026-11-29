@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// `==` compares content. A struct, an enum with a payload and a class answer
+// through the `equals` `@derive(Eq)` writes: field by field, tag then payload,
+// field by field. `===` stays the question about the object itself.
+//
+// exit codes:
+//  101 — two structs with equal fields compared unequal
+//  102 — two structs differing in one field compared equal
+//  103 — `!=` on equal structs answered true
+//  104 — two equal payload variants compared unequal
+//  105 — two payload variants of one tag with different payloads compared equal
+//  106 — two different variants compared equal
+//  107 — a payload-free variant did not equal itself
+//  108 — two classes with equal fields compared unequal
+//  109 — two classes with different fields compared equal
+//  110 — two distinct equal objects were identical under `===`
+//  111 — an object was not identical to itself
+
+@derive(Eq, Hashable)
+struct Point {
+    pub x : i32;
+    pub y : i32;
+}
+
+@derive(Eq)
+enum Shape {
+    Circle(i32),
+    Rect(i32, i32),
+    Dot,
+}
+
+@derive(Eq)
+class Tag {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn main() : i32 {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    let c = Point { x: 1, y: 3 };
+    if (!(a == b)) { exit(101); }
+    if (a == c) { exit(102); }
+    if (a != b) { exit(103); }
+
+    let circle : Shape = Shape::Circle(1);
+    let same : Shape = Shape::Circle(1);
+    let other : Shape = Shape::Circle(2);
+    let rect : Shape = Shape::Rect(1, 2);
+    let dot : Shape = Shape::Dot;
+    if (!(circle == same)) { exit(104); }
+    if (circle == other) { exit(105); }
+    if (circle == rect) { exit(106); }
+    if (!(dot == Shape::Dot)) { exit(107); }
+
+    let p : Tag = new Tag(1);
+    let q : Tag = new Tag(1);
+    let r : Tag = new Tag(2);
+    if (!(p == q)) { exit(108); }
+    if (p == r) { exit(109); }
+    if (p === q) { exit(110); }
+    if (!(p === p)) { exit(111); }
+
+    println("ok");
+    return 0;
+}

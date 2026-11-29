@@ -7,7 +7,7 @@
 // buffer (a direct binding AND a concat operand). Correctness guard: a
 // double-free from over-flagging would SIGSEGV.
 fn main() : i32 {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..1000) {
         let direct : string = i.toString();          // direct owned binding
         let joined : string = "n=" + i.toString();   // owned concat operand

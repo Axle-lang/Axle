@@ -11,8 +11,8 @@ use std::collections::arraylist::ArrayList;
 
 fn probe(n : i32) : i64 ! IndexOutOfBoundsException {
     let buf : ArrayList<i64> = new ArrayList<i64>();
-    let mut size : i32 = 0;
-    let mut acc : i64 = 0;
+    var size : i32 = 0;
+    var acc : i64 = 0;
     while (size < n) {
         if (size < buf.size()) {
             buf.set(size, 7);

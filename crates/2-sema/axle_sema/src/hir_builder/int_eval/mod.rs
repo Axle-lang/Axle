@@ -22,7 +22,7 @@
 
 pub mod limits;
 
-use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, HirType, UnaryOp};
+use axle_hir::{ArithOp, BitOp, HirArithBinary, HirExpr, HirExprKind, HirType, UnaryOp};
 
 /// Try to evaluate `expr` as a pure literal integer expression.
 ///
@@ -48,8 +48,7 @@ pub(crate) fn try_eval(expr: &HirExpr) -> Option<i128> {
             eval_operand(&u.operand).and_then(i128::checked_neg)
         }
         HirExprKind::ArithBinary(ab) => {
-            let lhs = eval_operand(&ab.lhs)?;
-            let rhs = eval_operand(&ab.rhs)?;
+            let (lhs, rhs) = plain_operands(ab)?;
             apply_arith(ab.op, lhs, rhs)
         }
         HirExprKind::BitBinary(bb) => {
@@ -85,8 +84,7 @@ fn eval_operand(expr: &HirExpr) -> Option<i128> {
             limits::fits(v, &expr.ty).then_some(v)
         }
         HirExprKind::ArithBinary(ab) => {
-            let lhs = eval_operand(&ab.lhs)?;
-            let rhs = eval_operand(&ab.rhs)?;
+            let (lhs, rhs) = plain_operands(ab)?;
             let v = apply_arith(ab.op, lhs, rhs)?;
             limits::fits(v, &ab.unified_ty).then_some(v)
         }
@@ -98,6 +96,16 @@ fn eval_operand(expr: &HirExpr) -> Option<i128> {
         }
         _ => None,
     }
+}
+
+/// The evaluated operands of `ab` when it is the plain operator, `None` for a
+/// wrapping, clamping or reporting node: folding one as the plain operator would
+/// misreport what a result outside the width means.
+fn plain_operands(ab: &HirArithBinary) -> Option<(i128, i128)> {
+    if !ab.exactness.meaning.is_the_operator() {
+        return None;
+    }
+    Some((eval_operand(&ab.lhs)?, eval_operand(&ab.rhs)?))
 }
 
 /// Combine two evaluated integers through an arithmetic op. Each arm uses
@@ -263,6 +271,7 @@ mod tests {
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::Neg,
                 operand: Box::new(lit(5)),
+                exactness: Default::default(),
             }),
         );
         assert_eq!(try_eval(&neg), Some(-5));
@@ -312,6 +321,7 @@ mod tests {
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::Neg,
                 operand: Box::new(lit(i128::from(i64::MIN))),
+                exactness: Default::default(),
             }),
         );
         // `-i64::MIN` has no `i64` to land in, and the carrier holds it: the
@@ -410,6 +420,7 @@ mod tests {
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::Neg,
                 operand: Box::new(operand),
+                exactness: Default::default(),
             }),
         )
     }

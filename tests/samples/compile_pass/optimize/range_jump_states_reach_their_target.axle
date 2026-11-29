@@ -9,14 +9,14 @@
 // bound the program leaves, and from `-O2` on the loop in `countUp` folds to
 // that bound. Exit 1..6 names the path that lost its state.
 
-exception Stop : ParseException {
+exception Stop extends ParseException {
     constructor(message : string) {
         super(message);
     }
 }
 
 fn countUp(n : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..n) {
         s = s + 1;
     }
@@ -24,8 +24,8 @@ fn countUp(n : i32) : i32 {
 }
 
 fn continueInForOf() : i32 {
-    let mut bits : i32 = 0;
-    let mut total : i32 = 0;
+    var bits : i32 = 0;
+    var total : i32 = 0;
     for (k of 0..10) {
         if (k < 3) {
             bits = bits + 1;
@@ -38,9 +38,9 @@ fn continueInForOf() : i32 {
 }
 
 fn continueInCStyleFor() : i32 {
-    let mut bits : i32 = 0;
-    let mut total : i32 = 0;
-    for (let mut k : i32 = 0; k < 6; k = k + countUp(bits)) {
+    var bits : i32 = 0;
+    var total : i32 = 0;
+    for (var k : i32 = 0; k < 6; k = k + countUp(bits)) {
         if (k == 0) {
             bits = 2;
             continue;
@@ -52,8 +52,8 @@ fn continueInCStyleFor() : i32 {
 }
 
 fn continueInDoWhile() : i32 {
-    let mut bits : i32 = 0;
-    let mut rounds : i32 = 0;
+    var bits : i32 = 0;
+    var rounds : i32 = 0;
     do {
         rounds = rounds + 1;
         if (rounds == 1) {
@@ -66,7 +66,7 @@ fn continueInDoWhile() : i32 {
 }
 
 fn breakOutOfLoop() : i32 {
-    let mut bits : i32 = 0;
+    var bits : i32 = 0;
     for (k of 0..10) {
         bits = 4;
         if (k == 2) {
@@ -78,8 +78,8 @@ fn breakOutOfLoop() : i32 {
 }
 
 fn throwIntoCatch() : i32 {
-    let mut bits : i32 = 0;
-    let mut total : i32 = 0;
+    var bits : i32 = 0;
+    var total : i32 = 0;
     try {
         bits = 5;
         if (argc() > 0) {
@@ -93,8 +93,8 @@ fn throwIntoCatch() : i32 {
 }
 
 fn continueThroughFinally() : i32 {
-    let mut bits : i32 = 0;
-    let mut total : i32 = 0;
+    var bits : i32 = 0;
+    var total : i32 = 0;
     for (k of 0..4) {
         total = total + countUp(bits);
         bits = 0;

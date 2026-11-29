@@ -15,22 +15,22 @@ fn advance(mut a : Acc) : void { a.total = a.total + a.step; }
 fn count_down(mut a : Acc, n : i32) : i32 {
     if (n == 0) { return 0; }
     a.total = a.total + n;
-    return count_down(a, n - 1);
+    return count_down(mut a, n - 1);
 }
 
 fn main() : i32 {
-    let mut a = Acc { total : 0, step : 3 };
-    let mut seen = 0;
-    for (let mut i = 0; i < 4; i = i + 1) {
+    var a = Acc { total : 0, step : 3 };
+    var seen = 0;
+    for (var i = 0; i < 4; i = i + 1) {
         let before = a.total;
-        advance(a);
+        advance(mut a);
         if (a.total != before + 3) { return 1; }
         seen = seen + a.total;
     }
     if (seen != 3 + 6 + 9 + 12) { return 2; }
 
-    let mut b = Acc { total : 0, step : 0 };
-    let rest = count_down(b, 4);
+    var b = Acc { total : 0, step : 0 };
+    let rest = count_down(mut b, 4);
     if (rest != 0) { return 3; }
     if (b.total != 10) { return 3; }
     return 0;

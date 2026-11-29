@@ -29,8 +29,8 @@ const CONTAINER: &str = "class P {
 
 /// The container of the repro carried out of its iteration by `out = p`.
 const CARRIED: &str = "fn pick(k : i32) : i32 {
-    let mut out = new P(1);
-    let mut acc = 0;
+    var out = new P(1);
+    var acc = 0;
     for (i of 0..k) {
         let p = new P(i);
         acc = acc + p.a.v;
@@ -42,10 +42,10 @@ const CARRIED: &str = "fn pick(k : i32) : i32 {
 
 /// The same container, but its child field is written a second time.
 const REASSIGNED: &str = "fn pick(k : i32) : i32 {
-    let mut out = new P(1);
-    let mut acc = 0;
+    var out = new P(1);
+    var acc = 0;
     for (i of 0..k) {
-        let mut p = new P(i);
+        var p = new P(i);
         p.a = new W(i + 100);
         acc = acc + p.a.v;
         out = p;
@@ -76,8 +76,8 @@ class H {
     }
 }
 fn pick(k : i32) : i32 {
-    let mut out = new H(1);
-    let mut acc = 0;
+    var out = new H(1);
+    var acc = 0;
     for (i of 0..k) {
         let p = new H(i);
         acc = acc + p.a.v;
@@ -97,8 +97,8 @@ const STRING_CONTAINER: &str = "class S {
     }
 }
 fn pick(k : i32) : i32 {
-    let mut out = new S(1);
-    let mut acc = 0;
+    var out = new S(1);
+    var acc = 0;
     for (i of 0..k) {
         let p = new S(i);
         acc = acc + p.a.v;

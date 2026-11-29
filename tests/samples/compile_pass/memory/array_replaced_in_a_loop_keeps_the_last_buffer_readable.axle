@@ -3,7 +3,7 @@
 // last turn's data.
 
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     for (i of 0..5) {
         a = new i64[4];
         a[0] = i as i64;

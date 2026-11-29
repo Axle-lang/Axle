@@ -42,7 +42,7 @@ class Tri : Shape {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Shape = new Sq(log);
+    var s : Shape = new Sq(log);
     s = new Tri(log);
 }
 

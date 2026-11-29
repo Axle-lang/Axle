@@ -4,7 +4,7 @@
 // return false (it doesn't recurse into nested loops) so the
 // outer's update_bb is still folded.
 fn main() : i32 {
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     for (r of 0..5) {
         for (c of 0..5) {
             if (c == 2) { continue; } // inner-only

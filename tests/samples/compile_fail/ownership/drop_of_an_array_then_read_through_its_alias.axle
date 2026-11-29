@@ -2,7 +2,7 @@
 // The buffer behind `b` is the one `a` released.
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[2];
+    var a : i32[] = new i32[2];
     let b = a;
     drop a;
     return b[0];

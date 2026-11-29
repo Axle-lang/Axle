@@ -21,7 +21,7 @@
 // instead. A leak is the side to be wrong on.
 fn main() : i32 {
     // 1. free, then reassign, then free again
-    let mut c : i32[] = new i32[4];
+    var c : i32[] = new i32[4];
     c[0] = 11;
     drop c;
     c = new i32[16];
@@ -32,7 +32,7 @@ fn main() : i32 {
     drop c;
 
     // 2. free, then reassign, and leave the second to the scope
-    let mut d : i32[] = new i32[4];
+    var d : i32[] = new i32[4];
     d[0] = 33;
     drop d;
     d = new i32[8];
@@ -43,7 +43,7 @@ fn main() : i32 {
 
     // 3. the untouched case still reclaims: no explicit free anywhere, so the
     //    overwritten block must not leak — and must not be freed twice either
-    let mut e : i32[] = new i32[4];
+    var e : i32[] = new i32[4];
     e[0] = 55;
     e = new i32[8];
     e[0] = 66;
@@ -53,7 +53,7 @@ fn main() : i32 {
 
     // 4. the same three shapes inside a loop
     for (i of 0..8) {
-        let mut f : i32[] = new i32[4];
+        var f : i32[] = new i32[4];
         f[0] = i;
         drop f;
         f = new i32[8];

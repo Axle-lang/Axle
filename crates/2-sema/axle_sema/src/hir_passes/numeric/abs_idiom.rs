@@ -334,7 +334,7 @@ mod tests {
     }
 
     const SIGNED_DECL: &str = "fn f(a : i32) : i32 {
-    let mut v : i32 = a % 10;
+    var v : i32 = a % 10;
     if (v < 0) {
         v = 0 - v;
     }
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_assign_pair_collapses_to_one_abs_call() {
         let src = "fn f(a : i32) : i32 {
-    let mut v : i32 = 0;
+    var v : i32 = 0;
     v = a % 10;
     if (v < 0) {
         v = 0 - v;
@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_i64_pair_collapses_to_one_abs_call() {
         let src = "fn f(a : i64) : i64 {
-    let mut v : i64 = a % 10;
+    var v : i64 = a % 10;
     if (v < 0) {
         v = 0 - v;
     }
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_non_literal_divisor_keeps_the_guard() {
         let src = "fn f(a : i32, d : i32) : i32 {
-    let mut v : i32 = a % d;
+    var v : i32 = a % d;
     if (v < 0) {
         v = 0 - v;
     }
@@ -428,7 +428,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_negative_literal_divisor_keeps_the_guard() {
         let src = "fn f(a : i32) : i32 {
-    let mut v : i32 = a % -5;
+    var v : i32 = a % -5;
     if (v < 0) {
         v = 0 - v;
     }
@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_pair_with_an_else_arm_keeps_the_guard() {
         let src = "fn f(a : i32) : i32 {
-    let mut v : i32 = a % 10;
+    var v : i32 = a % 10;
     if (v < 0) {
         v = 0 - v;
     } else {
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_guard_that_does_not_negate_keeps_the_guard() {
         let src = "fn f(a : i32) : i32 {
-    let mut v : i32 = a % 10;
+    var v : i32 = a % 10;
     if (v < 0) {
         v = v + 1;
     }
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_guard_on_another_local_keeps_the_guard() {
         let src = "fn f(a : i32, w : i32) : i32 {
-    let mut v : i32 = a % 10;
+    var v : i32 = a % 10;
     if (w < 0) {
         v = 0 - v;
     }
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn test_abs_idiom_unsigned_local_keeps_the_guard() {
         let src = "fn f(a : u32) : u32 {
-    let mut v : u32 = a % 3000000000;
+    var v : u32 = a % 3000000000;
     if (v < 0) {
         v = 0 - v;
     }
@@ -526,9 +526,9 @@ mod tests {
     #[test]
     fn test_abs_idiom_pair_inside_an_outer_branch_collapses() {
         let src = "fn f(a : i32, c : bool) : i32 {
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     if (c) {
-        let mut v : i32 = a % 10;
+        var v : i32 = a % 10;
         if (v < 0) {
             v = 0 - v;
         }

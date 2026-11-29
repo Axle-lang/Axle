@@ -291,6 +291,7 @@ fn test_cfg_forof_range_guard_is_dropped_when_the_body_rebinds_the_binding() {
         sp(),
         HirType::I64,
         HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(1)),
             op: IncDecOp::PostInc,
         }),
@@ -478,6 +479,7 @@ fn test_cfg_access_in_a_node_that_rewrites_its_index_assumes_nothing() {
         sp(),
         HirType::I64,
         HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(2)),
             op: IncDecOp::PostInc,
         }),

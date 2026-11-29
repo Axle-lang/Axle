@@ -17,7 +17,7 @@ struct Pair {
 
 fn main() : i32 {
     // ── signed ────────────────────────────────────────────────
-    let mut i8s : i8[] = new i8[4];
+    var i8s : i8[] = new i8[4];
     i8s[0] = -128;
     i8s[1] = 127;
     i8s[2] = -85;
@@ -25,21 +25,21 @@ fn main() : i32 {
         return 1;
     }
 
-    let mut i16s : i16[] = new i16[4];
+    var i16s : i16[] = new i16[4];
     i16s[0] = -32768;
     i16s[1] = 32767;
     if (i16s[0] as i32 != -32768 || i16s[1] as i32 != 32767) {
         return 2;
     }
 
-    let mut i32s : i32[] = new i32[4];
+    var i32s : i32[] = new i32[4];
     i32s[0] = -2147483648;
     i32s[1] = 2147483647;
     if (i32s[0] != -2147483648 || i32s[1] != 2147483647) {
         return 3;
     }
 
-    let mut i64s : i64[] = new i64[4];
+    var i64s : i64[] = new i64[4];
     i64s[0] = -600851475143;
     i64s[1] = 600851475143;
     if (i64s[0] != -600851475143 || i64s[1] != 600851475143) {
@@ -47,40 +47,40 @@ fn main() : i32 {
     }
 
     // ── unsigned ──────────────────────────────────────────────
-    let mut u8s : u8[] = new u8[4];
+    var u8s : u8[] = new u8[4];
     u8s[0] = 0;
     u8s[1] = 255;
     if (u8s[0] as i32 != 0 || u8s[1] as i32 != 255) {
         return 5;
     }
 
-    let mut u16s : u16[] = new u16[4];
+    var u16s : u16[] = new u16[4];
     u16s[0] = 65535;
     if (u16s[0] as i32 != 65535) {
         return 6;
     }
 
-    let mut u32s : u32[] = new u32[4];
+    var u32s : u32[] = new u32[4];
     u32s[0] = 4000000000;
     if (u32s[0] as i64 != 4000000000) {
         return 7;
     }
 
-    let mut u64s : u64[] = new u64[4];
+    var u64s : u64[] = new u64[4];
     u64s[0] = 600851475143;
     if (u64s[0] as i64 != 600851475143) {
         return 8;
     }
 
     // ── float ─────────────────────────────────────────────────
-    let mut f32s : f32[] = new f32[4];
+    var f32s : f32[] = new f32[4];
     f32s[0] = 1.5;
     f32s[1] = -2.25;
     if (f32s[0] as f64 != 1.5 || f32s[1] as f64 != -2.25) {
         return 9;
     }
 
-    let mut f64s : f64[] = new f64[4];
+    var f64s : f64[] = new f64[4];
     f64s[0] = 3.5;
     f64s[1] = -0.125;
     if (f64s[0] != 3.5 || f64s[1] != -0.125) {
@@ -88,7 +88,7 @@ fn main() : i32 {
     }
 
     // ── bool / char ───────────────────────────────────────────
-    let mut bools : bool[] = new bool[4];
+    var bools : bool[] = new bool[4];
     bools[0] = true;
     bools[1] = false;
     if (!bools[0] || bools[1]) {
@@ -96,14 +96,14 @@ fn main() : i32 {
     }
 
     // ── aggregate ─────────────────────────────────────────────
-    let mut pairs : Pair[] = new Pair[4];
+    var pairs : Pair[] = new Pair[4];
     pairs[0] = Pair { a: -7, b: 1.5 };
     if (pairs[0].a != -7 || pairs[0].b != 1.5) {
         return 12;
     }
 
     // ── string elements ───────────────────────────────────────
-    let mut names : string[] = new string[4];
+    var names : string[] = new string[4];
     names[0] = "axle";
     names[1] = "";
     if (names[0] != "axle" || names[1] != "") {

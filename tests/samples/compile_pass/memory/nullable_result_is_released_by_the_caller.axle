@@ -49,8 +49,8 @@ fn maybe(k : i64) : Holder | null {
 }
 
 fn main() : i32 {
-    let mut got : i64 = 0;
-    let mut want : i64 = 0;
+    var got : i64 = 0;
+    var want : i64 = 0;
     for (i of 0..50) {
         let k : i64 = i as i64 + 1;
         let h : Holder | null = maybe(k);

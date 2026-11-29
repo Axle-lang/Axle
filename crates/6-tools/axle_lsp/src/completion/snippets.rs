@@ -50,12 +50,8 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
         "fn ${1:name}(${2:args}) : ${3:void} {\n\t$0\n}",
         "Method body (inside a class).",
     ),
-    ("let", "let ${1:name} : ${2:i32} = ${3:0};$0", "Immutable binding."),
-    (
-        "letmut",
-        "let mut ${1:name} : ${2:i32} = ${3:0};$0",
-        "Writable binding.",
-    ),
+    ("let", "let ${1:name} : ${2:i32} = ${3:0};$0", "Binding never reassigned."),
+    ("var", "var ${1:name} : ${2:i32} = ${3:0};$0", "Binding the body reassigns."),
     (
         "const",
         "const ${1:NAME} : ${2:i32} = ${3:0};$0",

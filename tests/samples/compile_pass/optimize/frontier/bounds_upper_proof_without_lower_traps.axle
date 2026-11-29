@@ -12,7 +12,7 @@
 // guard was supposed to catch; any other exit means the lower half went missing.
 fn main() : i32 {
     let a : i32[] = [10, 20, 30, 40];
-    let mut src : i64[] = new i64[1];
+    var src : i64[] = new i64[1];
     src[0] = -1;
     let i : i64 = src[0];
     if (i < a.length) {

@@ -59,8 +59,8 @@ fn field_argument() : i32 {
 
 fn joined_every_turn() : i32 {
     let c : Cell = new Cell(3);
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < 4) {
         let f : Future<i32> = spawn read(c);
         total = total + await f;

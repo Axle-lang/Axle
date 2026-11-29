@@ -15,10 +15,10 @@ class Pipe : Closeable {
 }
 
 fn drain(n : i32) : i32 ! IOException {
-    let mut turns : i32 = 0;
+    var turns : i32 = 0;
     while (turns < n) {
         let p : Pipe = new Pipe(3);
-        for (let mut k : i32 = 0; k < 10; match k { 3 => { break; } _ => { k = k + 1; } }) {
+        for (var k : i32 = 0; k < 10; match k { 3 => { break; } _ => { k = k + 1; } }) {
             turns = turns + 1;
         }
         p.close();

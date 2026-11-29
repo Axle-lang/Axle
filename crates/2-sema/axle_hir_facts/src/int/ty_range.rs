@@ -29,8 +29,16 @@ pub fn fit_or_top(v: Interval, ty_range: Option<Interval>) -> Interval {
 /// `None` for anything that is not a machine integer, which keeps the caller
 /// at ⊤ — including `Bool` and `Char`, which lower to `i1` and a codepoint and
 /// are not arithmetic types.
+///
+/// A bounded slot answers its **declared window**, narrower than its kind: the
+/// premise is sound because every store into such a slot is checked against the
+/// window (`hir_builder::expr::coerce::window_store`), so no value the slot
+/// holds lies outside it.
 pub fn int_type_range(ty: &HirType) -> Option<Interval> {
-    ty.int_kind().map(Interval::of_kind)
+    match ty.declared_window().and_then(|declared| declared.window()) {
+        Some(window) => Some(window.interval()),
+        None => ty.int_kind().map(Interval::of_kind),
+    }
 }
 
 #[cfg(test)]
@@ -198,6 +206,14 @@ mod tests {
         assert_eq!(int_type_range(&HirType::Bool), None);
         assert_eq!(int_type_range(&HirType::Char), None);
         assert_eq!(int_type_range(&HirType::Unit), None);
+    }
+
+    /// A bounded slot answers its declared window, not its kind's: the window
+    /// is the premise the store check makes true.
+    #[test]
+    fn test_int_type_range_bounded_slot_is_its_declared_window() {
+        let bounded = HirType::bounded(HirType::I32, axle_hir::BoundedWindow { lo: 0, hi: 27 });
+        assert_eq!(int_type_range(&bounded), Some(Interval::range(0, 27)));
     }
 
     #[test]

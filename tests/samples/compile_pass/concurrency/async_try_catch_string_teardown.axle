@@ -27,7 +27,7 @@ async fn safe(unit : string, n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     total = total + await safe("ab", 3); // "ababab!" -> 7
     total = total + await safe("xy", 200); // throws -> 0
     total = total + await safe("z", 5); // "zzzzz!" -> 6

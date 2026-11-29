@@ -143,7 +143,7 @@ fn test_carried_fields_a_store_into_a_carried_field_releases_nothing_it_displace
         format!(
             "fn scenario(n : i32) : i32 {{
     let named : Node = keep(n);
-    let mut two : Two = Two {{ a: new Node(n), b: {b} }};
+    var two : Two = Two {{ a: new Node(n), b: {b} }};
     two.b = new Node(3);
     return two.a.n + named.n;
 }}
@@ -165,7 +165,7 @@ fn store_of(value: &str) -> String {
         "fn stored(n : i32) : i32 {{
     let named : Node = keep(n);
     let other : Node = keep(n);
-    let mut two : Two = Two {{ a: new Node(n), b: named }};
+    var two : Two = Two {{ a: new Node(n), b: named }};
     two.b = {value};
     return two.a.n + named.n;
 }}
@@ -222,7 +222,7 @@ fn test_carried_fields_a_store_of_a_named_value_leaves_the_field_carried() {
 fn test_carried_fields_a_store_on_one_path_is_read_through_the_flag() {
     let source = "fn once(n : i32, take : bool) : i32 {
     let named : Node = keep(n);
-    let mut two : Two = Two { a: new Node(n), b: named };
+    var two : Two = Two { a: new Node(n), b: named };
     if (take) { two.b = new Node(3); }
     return two.a.n + named.n;
 }

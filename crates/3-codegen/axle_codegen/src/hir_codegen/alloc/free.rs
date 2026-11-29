@@ -88,7 +88,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
 /// `DropTraitObject { trait_id, ptr, nullable }`: the scope-exit teardown of a
 /// trait-typed owned value. The concrete class is a run-time fact, so the
 /// release is the tag dispatch in [`super::trait_drop`]; a `nullable` operand
-/// (the `Nullable<dyn Trait>` spelling) runs it under a null guard.
+/// (the `Nullable<Trait>` spelling) runs it under a null guard.
 pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     trait_id: TypeId,

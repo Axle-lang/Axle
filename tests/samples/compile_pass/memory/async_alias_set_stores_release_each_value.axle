@@ -16,7 +16,7 @@ fn eat(own n : Node) : i32 {
 
 // A dropped name stored into after the wait.
 async fn dropped_then_stored(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     if (c > 5) {
         drop a;
     }
@@ -27,7 +27,7 @@ async fn dropped_then_stored(c : i32) : i32 {
 
 // A member stored into under a branch parts from the shared value.
 async fn member_parts_under_a_branch(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(1);
     if (c > 5) {
@@ -39,24 +39,24 @@ async fn member_parts_under_a_branch(c : i32) : i32 {
 
 // A shared name stored into twice.
 async fn shared_name_stored_twice(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(1);
     a = new Node(2);
     a = new Node(3);
     if (c > 5) {
-        return a.n + eat(b);
+        return a.n + eat(own b);
     }
     return a.n;
 }
 
 // Every departure unconditional, the store splitting the value.
 async fn stored_then_moved_unconditionally(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     await Async::sleep(1);
     a = new Node(5);
-    return a.n + eat(b);
+    return a.n + eat(own b);
 }
 
 fn sink(own xs : i64[]) : i64 {
@@ -65,7 +65,7 @@ fn sink(own xs : i64[]) : i64 {
 
 // The same forms over an owned array, whose frame release is a separate path.
 async fn array_dropped_then_stored(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     if (n > 0) {
         drop a;
@@ -77,7 +77,7 @@ async fn array_dropped_then_stored(n : i64) : i64 {
 }
 
 async fn array_member_parts_and_stored_twice(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     await Async::sleep(1);
@@ -85,12 +85,12 @@ async fn array_member_parts_and_stored_twice(n : i64) : i64 {
         a = new i64[2];
         a[0] = 5;
     }
-    let total = a[0] + sink(b);
+    let total = a[0] + sink(own b);
     return total;
 }
 
 async fn array_shared_stored_twice(n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     await Async::sleep(1);
@@ -98,13 +98,13 @@ async fn array_shared_stored_twice(n : i64) : i64 {
     a = new i64[3];
     a[0] = 7;
     if (n > 0) {
-        return a[0] + sink(b);
+        return a[0] + sink(own b);
     }
     return a[0];
 }
 
 fn main() : i32 {
-    let mut round : i32 = 0;
+    var round : i32 = 0;
     while (round < 20) {
         if ((await dropped_then_stored(9)) != 4) {
             return 1;

@@ -15,10 +15,10 @@ class StrMap {
     mask   : i32; // cap - 1, recomputed once per resize
 
     constructor(initial_cap : i32) {
-        let mut c : i32 = initial_cap;
+        var c : i32 = initial_cap;
         if (c < 4) { c = 4; }
         // Round c up to next power of two (open addressing requires it).
-        let mut p : i32 = 1;
+        var p : i32 = 1;
         while (p < c) {
             p = p * 2;
         }
@@ -29,7 +29,7 @@ class StrMap {
         self.values = new i32[p];
         self.hashes = new i64[p];
         self.states = new i32[p];
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < p) {
             self.states[i] = 0;
             i = i + 1;
@@ -54,14 +54,14 @@ class StrMap {
         self.values = new i32[new_cap];
         self.hashes = new i64[new_cap];
         self.states = new i32[new_cap];
-        let mut j : i32 = 0;
+        var j : i32 = 0;
         while (j < new_cap) {
             self.states[j] = 0;
             j = j + 1;
         }
         // Direct re-insert: we already have the cached hash, skip the
         // recomputation `put` would do.
-        let mut r : i32 = 0;
+        var r : i32 = 0;
         while (r < old_cap) {
             if (old_states[r] == 1) {
                 self.insertCached(old_keys[r], old_values[r], old_hashes[r]);
@@ -74,7 +74,7 @@ class StrMap {
     // Skips the load-factor check (caller proved we have headroom).
     fn insertCached(mut self, key : string, value : i32, h : i64) : void {
         let m : i32 = self.mask;
-        let mut i : i32 = (h as i32) & m;
+        var i : i32 = (h as i32) & m;
         while (true) {
             if (self.states[i] == 0) {
                 self.keys[i] = key;
@@ -94,13 +94,13 @@ class StrMap {
         }
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
-        let mut i : i32 = (h as i32) & m;
-        let mut tomb : i32 = -1;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & m;
+        var tomb : i32 = -1;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) {
-                let mut at : i32 = i;
+                var at : i32 = i;
                 if (tomb >= 0) { at = tomb; }
                 self.keys[at] = key;
                 self.values[at] = value;
@@ -130,8 +130,8 @@ class StrMap {
     pub fn get(self, key : string) : i32 {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
-        let mut i : i32 = (h as i32) & m;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & m;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) { return -1; }
@@ -150,8 +150,8 @@ class StrMap {
     pub fn containsKey(self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
-        let mut i : i32 = (h as i32) & m;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & m;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) { return false; }
@@ -168,8 +168,8 @@ class StrMap {
     pub fn removeKey(mut self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = self.mask;
-        let mut i : i32 = (h as i32) & m;
-        let mut probed : i32 = 0;
+        var i : i32 = (h as i32) & m;
+        var probed : i32 = 0;
         while (probed < self.cap) {
             let st : i32 = self.states[i];
             if (st == 0) { return false; }

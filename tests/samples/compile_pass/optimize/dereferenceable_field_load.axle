@@ -30,8 +30,8 @@ fn readTwice(o : Outer) : i32 {
 }
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 10) {
         let o = new Outer(21);
         sum = sum + readTwice(o);

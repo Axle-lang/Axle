@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 fn main() : i32 {
     let s : HashSet<i64> = new HashSet<i64>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 30) {
         s.add(i % 10);
         i = i + 1;

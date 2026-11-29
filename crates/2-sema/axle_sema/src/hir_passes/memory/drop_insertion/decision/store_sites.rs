@@ -108,7 +108,7 @@ mod tests {
     fn test_store_sites_a_store_of_an_owned_object_is_a_site() {
         let stores = stores_in(
             "fn run() : i32 {
-    let mut a : Node = new Node(1);
+    var a : Node = new Node(1);
     a = new Node(2);
     return a.v;
 }",
@@ -121,7 +121,7 @@ mod tests {
     fn test_store_sites_a_scalar_store_is_not_a_site() {
         let stores = stores_in(
             "fn run() : i32 {
-    let mut n : i32 = 1;
+    var n : i32 = 1;
     n = 2;
     return n;
 }",
@@ -134,8 +134,8 @@ mod tests {
     fn test_store_sites_a_store_inside_a_loop_is_a_site() {
         let stores = stores_in(
             "fn run(c : i32) : i32 {
-    let mut a : Node = new Node(1);
-    let mut i : i32 = 0;
+    var a : Node = new Node(1);
+    var i : i32 = 0;
     while (i < c) {
         a = new Node(i);
         i = i + 1;

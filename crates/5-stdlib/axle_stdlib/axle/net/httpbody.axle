@@ -76,10 +76,10 @@ fn readSizedBody(inp : Wire, spill : i8[], have : i64, length : i64) : HttpBody 
     if (length > maxBodyBytes()) {
         throw IOException("HTTP body exceeds the maximum accepted size");
     }
-    let mut out : i8[] = new i8[length + 1];
-    let mut used : i64 = have;
+    var out : i8[] = new i8[length + 1];
+    var used : i64 = have;
     if (used > length) { used = length; }
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < used) {
         out[i] = spill[i];
         i = i + 1;
@@ -117,13 +117,13 @@ fn readEofBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOException {
     // One past the bound: a body of exactly `maxBodyBytes()` is accepted, as
     // the two framed readers accept it, and the byte after it is the refusal.
     let cap : i64 = maxBodyBytes() + 1;
-    let mut out : i8[] = new i8[have + readChunk()];
-    let mut used : i64 = 0;
+    var out : i8[] = new i8[have + readChunk()];
+    var used : i64 = 0;
     while (used < have) {
         out[used] = spill[used];
         used = used + 1;
     }
-    let mut more : bool = true;
+    var more : bool = true;
     while (more) {
         if (used >= capacityOf(out)) {
             if (used > maxBodyBytes()) {
@@ -169,10 +169,10 @@ fn drainTrailer(inp : Wire, spill : i8[], have : i64) : LineRead ! IOException {
     // read freed memory on the next line and hand the result a second owner
     // of it. The copy is the same one every reader hands back — see
     // `spillFrom`.
-    let mut rest : i8[] = spillFrom(spill, 0, have);
-    let mut restLen : i64 = have;
-    let mut seen : i64 = 0;
-    let mut more : bool = true;
+    var rest : i8[] = spillFrom(spill, 0, have);
+    var restLen : i64 = have;
+    var seen : i64 = 0;
+    var more : bool = true;
     while (more) {
         let field : LineRead = readLine(inp, rest, restLen);
         if (field.atEof) {
@@ -223,16 +223,16 @@ fn drainTrailer(inp : Wire, spill : i8[], have : i64) : LineRead ! IOException {
  *         before the CRLF that closes a chunk).
  */
 fn readChunkedBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOException {
-    let mut out : i8[] = new i8[readChunk()];
-    let mut used : i64 = 0;
+    var out : i8[] = new i8[readChunk()];
+    var used : i64 = 0;
     // Carried as a copy, never as a `LineRead`'s own array — see
     // `drainTrailer` for why the alias would be a use after free. Re-binding
     // it releases the copy it supersedes, so the chunk count costs one live
     // buffer, not one per chunk.
-    let mut rest : i8[] = spillFrom(spill, 0, have);
-    let mut restLen : i64 = have;
+    var rest : i8[] = spillFrom(spill, 0, have);
+    var restLen : i64 = have;
 
-    let mut more : bool = true;
+    var more : bool = true;
     while (more) {
         let head : LineRead = readLine(inp, rest, restLen);
         if (head.atEof) {
@@ -259,15 +259,15 @@ fn readChunkedBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOExceptio
             if (used + n > capacityOf(out)) {
                 out = grow(out, used, used + n, maxBodyBytes());
             }
-            let mut taken : i64 = restLen;
+            var taken : i64 = restLen;
             if (taken > n) { taken = n; }
-            let mut k : i64 = 0;
+            var k : i64 = 0;
             while (k < taken) {
                 out[used + k] = rest[k];
                 k = k + 1;
             }
             used = used + taken;
-            let mut want : i64 = n - taken;
+            var want : i64 = n - taken;
             while (want > 0) {
                 let got : i64 = inp.readBytes(out, used, want);
                 if (got <= 0) {

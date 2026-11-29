@@ -23,6 +23,6 @@ fn take(own b : Box) : bool {
 
 fn main() : void {
     let x : Box = new Box(1);
-    while (take(x)) {
+    while (take(own x)) {
     }
 }

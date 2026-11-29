@@ -4,7 +4,7 @@
 // through `load` to `main`'s try/catch whether or not the call is written with
 // a marker. Exit 2 if the propagation breaks.
 
-exception ConfigError : ParseException {
+exception ConfigError extends ParseException {
     constructor(message : string) {
         super(message);
     }

@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0805
+// `5..5` stops where it starts: no value is in it, so no slot of that type can
+// hold anything.
+fn main() : i32 {
+    let x : i32<5..5> = 5;
+    return x;
+}

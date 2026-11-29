@@ -3,7 +3,7 @@
 // `out[pos++] = v` — the store's index is the cursor before its step, and the
 // group is prechecked from it.
 fn fill(mut out : i32[], n : i32) : i32 {
-    let mut pos : i32 = 0;
+    var pos : i32 = 0;
     for (i of 0..n) {
         out[pos++] = i;
     }
@@ -12,6 +12,6 @@ fn fill(mut out : i32[], n : i32) : i32 {
 
 fn main() : i32 {
     let out : i32[] = new i32[4];
-    let written : i32 = fill(out, 4);
+    let written : i32 = fill(mut out, 4);
     return written + out[0] + out[1] + out[2] + out[3];
 }

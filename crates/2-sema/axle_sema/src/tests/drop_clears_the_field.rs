@@ -33,9 +33,9 @@ const HOLDS: &str = "class Holds {
 fn clears_through(release_of: &str) -> usize {
     let source = format!(
         "{HOLDS}fn go() : void {{
-            let mut h : Holds = new Holds();
-            let mut a : i32[] = h.buf;
-            let mut b : i32[] = a;
+            var h : Holds = new Holds();
+            var a : i32[] = h.buf;
+            var b : i32[] = a;
             {release_of}
         }}"
     );

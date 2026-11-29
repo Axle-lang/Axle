@@ -33,7 +33,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let dispatchers: HashMap<FunctionId, (TypeId, u32)> = program
         .trait_call_dispatchers
         .iter()
-        .map(|(pair, function)| (*function, *pair))
+        .map(|(slot, function)| (*function, (slot.slot_trait, slot.method_index)))
         .collect();
     harness::for_each_user_function(program, errors, |f, errors| {
         if f.carried_body {

@@ -200,6 +200,7 @@ mod tests {
     fn test_non_null_locals_compound_write_is_not_proven() {
         let bump = stmt(HirStmtKind::Expression(expr(HirExprKind::Compound(
             HirCompoundExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(0)),
                 op: CompoundOp::Arith(ArithOp::Add),
                 value: Box::new(expr(HirExprKind::IntLiteral(1))),

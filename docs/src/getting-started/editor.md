@@ -57,9 +57,9 @@ shows the server state:
 | **Document links** | Clickable paths in `use` lines and import strings. |
 | **Formatting** | Whole-document formatting through the same `axle fmt` the CLI runs — `Shift+Alt+F`. |
 | **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |
-| **Editor lints** | Unused variables and parameters are greyed out (tagged *unnecessary*). A `let mut` binding that is never written gets a hint (not greyed out) with a "Drop the `mut`" fix. Each unused name also has a one-click fix. |
+| **Editor lints** | Unused variables and parameters are greyed out (tagged *unnecessary*). A `var` binding that is never written gets a hint (not greyed out) with a "Make it a `let`" fix. Each unused name also has a one-click fix. |
 | **Signature help** | The current call's parameter list as you type, with the active parameter highlighted. |
-| **Code actions** | Quick-fix lightbulbs. *Replace with …* offers a near match for an undefined name (`E0002`). *Import …* adds the `use` line for a stdlib type. *Drop the `mut`* removes an unneeded `mut`. *Remove unused …* and *Prefix with `_`* deal with an unused name. |
+| **Code actions** | Quick-fix lightbulbs. *Replace with …* offers a near match for an undefined name (`E0002`). *Import …* adds the `use` line for a stdlib type. *Make it a `let`* turns a `var` nothing reassigns into a `let`. *Remove unused …* and *Prefix with `_`* deal with an unused name. |
 | **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation and beside lambda parameters whose type is inferred, and parameter names at call sites. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
 | **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await all`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
@@ -164,7 +164,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `struct` | Struct declaration |
 | `slit` | Struct literal `Type { field: value }` |
 | `enum` | Enum with three variants |
-| `let` / `letmut` / `const` | `let name : i32 = 0;` / `let mut name : i32 = 0;` / `const NAME : i32 = 0;` |
+| `let` / `var` / `const` | `let name : i32 = 0;` / `var name : i32 = 0;` / `const NAME : i32 = 0;` |
 | `if` / `ife` | `if (cond) { … }` / `if … else …` |
 | `while` / `for` | `while (cond) { … }` / `for (i of 0..n) { … }` |
 | `match` / `matchm` | Two-arm / multi-arm `match` |

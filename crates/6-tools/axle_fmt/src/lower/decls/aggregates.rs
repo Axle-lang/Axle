@@ -85,23 +85,13 @@ pub fn exception_doc(cx: &mut LowerCtx, e: &ExceptionDecl, body_end: u32) -> Doc
     braced(cx, head, inner)
 }
 
-/// The `exception Name : Base, Trait…` head. The implicit `Exception` base
-/// stays implicit — the parser injects it where the source wrote none, and
-/// printing it would add a clause the author did not. It is printed anyway
-/// when a trait follows, because the parser reads the *first* `:` entry as the
-/// base: dropping it there would promote the first trait into the base slot.
+/// The `exception Name extends Base : Trait…` head. The implicit `Exception`
+/// base stays implicit — the parser injects it where the source wrote no
+/// `extends`, and printing it would add a clause the author did not.
 fn exception_head(e: &ExceptionDecl) -> Doc {
     let mut s = format!("exception {}{}", e.name, generic_params(&e.generic_params));
-    let mut supertypes: Vec<String> = Vec::new();
-    if let Some(base) = &e.base {
-        if !is_plain_exception(base) || !e.traits.is_empty() {
-            supertypes.push(type_str(base));
-        }
-    }
-    supertypes.extend(e.traits.iter().map(type_str));
-    if !supertypes.is_empty() {
-        s.push_str(&format!(" : {}", supertypes.join(", ")));
-    }
+    let written_base = e.base.as_ref().filter(|base| !is_plain_exception(base));
+    s.push_str(&supertype_clause(written_base, &e.traits));
     text(s)
 }
 
@@ -170,23 +160,19 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
     braced(cx, head, inner)
 }
 
-/// Lower an `enum` and its variants. The supertype clause carries the
-/// optional backing type first, then any trait names:
-/// `enum Flags : i32, Serialize`.
+/// Lower an `enum` and its variants. The head carries the optional
+/// representation after `as`, then any trait names after `:`:
+/// `enum Flags as i32 : Serialize`.
 pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
-    let mut supertypes: Vec<String> = Vec::new();
-    if let Some(ty) = &e.backing {
-        supertypes.push(type_str(ty));
-    }
-    supertypes.extend(e.implements.iter().cloned());
-    let clause = if supertypes.is_empty() {
-        String::new()
-    } else {
-        format!(" : {}", supertypes.join(", "))
-    };
-    let head = text(format!("enum {}{}", e.name, clause));
+    let representation = e
+        .backing
+        .as_ref()
+        .map(|ty| format!(" as {}", type_str(ty)))
+        .unwrap_or_default();
+    let traits = implemented_list(&e.implements);
+    let head = text(format!("enum {}{representation}{traits}", e.name));
     let mut items: Vec<EnumItem> = e.variants.iter().map(EnumItem::Variant).collect();
-    items.extend(e.methods.iter().map(EnumItem::Method));
+    items.extend(e.written_methods().map(EnumItem::Method));
     let inner = cx.indented(|cx| {
         lower_seq_spaced(
             cx,
@@ -207,8 +193,7 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
     braced(cx, head, inner)
 }
 
-/// The `class …` head, with the unified `: Base, Trait…` supertype clause.
-/// The base (when present) leads the list, followed by the traits.
+/// The `class Name extends Base : TraitA, TraitB` head.
 fn class_head(c: &ClassDecl) -> Doc {
     let keyword = "class ".to_string();
     // The `extern "C"` marker says the layout belongs to the other side of an
@@ -226,15 +211,25 @@ fn class_head(c: &ClassDecl) -> Doc {
         c.name,
         generic_params(&c.generic_params)
     );
-    let mut supertypes: Vec<String> = Vec::new();
-    if let Some(base) = &c.base_class {
-        supertypes.push(type_str(base));
-    }
-    supertypes.extend(c.traits.iter().map(type_str));
-    if !supertypes.is_empty() {
-        s.push_str(&format!(" : {}", supertypes.join(", ")));
-    }
+    s.push_str(&supertype_clause(c.base_class.as_ref(), &c.traits));
     text(s)
+}
+
+/// ` extends Base : TraitA, TraitB`, each part only when it has an entry.
+fn supertype_clause(base: Option<&AxleType>, traits: &[AxleType]) -> String {
+    let extends = base
+        .map(|base| format!(" extends {}", type_str(base)))
+        .unwrap_or_default();
+    let names: Vec<String> = traits.iter().map(type_str).collect();
+    format!("{extends}{}", implemented_list(&names))
+}
+
+/// ` : TraitA, TraitB`, or nothing for an empty list.
+fn implemented_list(names: &[String]) -> String {
+    match names.is_empty() {
+        true => String::new(),
+        false => format!(" : {}", names.join(", ")),
+    }
 }
 
 /// A zero-width span carrying only a position (the sequencer needs a

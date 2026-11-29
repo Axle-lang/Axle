@@ -9,7 +9,7 @@ use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
     ClosureEnvLayout, FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind,
     HirParameter, HirType, InlineHint, InlineRequest, IntrinsicLowering, ReturnPointerClaim,
-    SelfAbiKind, TraitReleaseBody, TypeId,
+    SelfAbiKind, SlotWindow, TraitReleaseBody, TypeId,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -219,6 +219,12 @@ pub(in crate::hir_codegen) fn return_claims_nonnull(f: &HirFunction) -> bool {
         ReturnPointerClaim::NonNull => true,
         ReturnPointerClaim::Unclaimed => false,
     }
+}
+
+/// The window every value the function returns lies in, when sema proved each
+/// return was held to it (`hir_analyses::window_claims`). `None` states nothing.
+pub(in crate::hir_codegen) fn result_window(f: &HirFunction) -> Option<SlotWindow> {
+    f.result_window
 }
 
 /// Whether the returned value is provably a fresh allocation nothing else

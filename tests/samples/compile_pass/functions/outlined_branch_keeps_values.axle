@@ -15,7 +15,7 @@ class Buf {
     pub fn ensure(mut self, extra : i32) : void {
         let want : i32 = self.used + extra;
         if (want > (self.data.length as i32)) {
-            let mut bigger : i32[] = new i32[want * 2];
+            var bigger : i32[] = new i32[want * 2];
             for (k of 0..self.used) {
                 bigger[k] = self.data[k];
             }

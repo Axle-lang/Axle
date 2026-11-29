@@ -52,7 +52,7 @@ fn main() : i32 {
 
     // Spread beats default, and written beats spread. `r` is written, `g` /
     // `b` / `shine` come from the base — none from the declaration.
-    let s = Material { r: 1.0, ..made(log) };
+    let s = Material { r: 1.0, ..made(mut log) };
     if (s.r != 1.0) { return 3; }
     if (s.g != 200.0 || s.b != 400.0 || s.shine != 800.0) {
         return 4;
@@ -61,7 +61,7 @@ fn main() : i32 {
 
     // A base bound to a local is re-read rather than re-bound: no second
     // evaluation, and the author's binding is not moved out of.
-    let base = made(log);
+    let base = made(mut log);
     if (log.calls != 2) { return 6; }
     let t = Material { shine: 9.0, ..base };
     if (t.r != 100.0 || t.shine != 9.0) { return 7; }

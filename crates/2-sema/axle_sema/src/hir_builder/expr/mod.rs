@@ -14,6 +14,7 @@ pub mod dispatch;
 pub mod layout_query;
 pub mod leaves;
 pub mod mem;
+pub mod primitive_members;
 pub mod thin_fn;
 
 // Flat re-exports of the grouped sub-modules. The canonical path
@@ -33,6 +34,7 @@ pub use mem::{allocation, collections};
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
 use axle_hir::{HirExpr, HirExprKind, HirType, IncDecOp};
 
 use super::ctx::LowerCtx;
@@ -68,6 +70,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
 
         ExpressionKind::Identifier(name) => identifier::check(ctx, name, expr.span),
         ExpressionKind::SelfExpr => self_expr::check(ctx, expr.span),
+        ExpressionKind::PrimitiveType(name) => primitive_members::bare_type(ctx, *name, expr.span),
         ExpressionKind::ScopedPath {
             namespace, name, ..
         } => scoped_path::check(ctx, namespace, name, expr.span),
@@ -158,6 +161,9 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         }
 
         ExpressionKind::FieldAccess { object, field } => {
+            if let ExpressionKind::PrimitiveType(name) = &object.kind {
+                return primitive_members::bound(ctx, *name, field, expr.span);
+            }
             access::field_access(ctx, object, field, expr.span)
         }
         ExpressionKind::SafeFieldAccess { object, field } => {
@@ -249,6 +255,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::Own(operand) => {
             value_gestures::lower(ctx, ValueGesture::Own, operand, expr.span)
         }
+        ExpressionKind::Mutable(operand) => value_gestures::lower_mutable(ctx, operand, expr.span),
         ExpressionKind::NewArray {
             element_type,
             count,
@@ -336,7 +343,7 @@ fn kind_may_run_arbitrary_code(kind: &ExpressionKind) -> bool {
 pub(super) fn check_null_coalesce(
     ctx: &mut LowerCtx,
     lhs: HirExpr,
-    rhs: HirExpr,
+    mut rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
     use crate::assignability::AssignContext;
@@ -353,6 +360,9 @@ pub(super) fn check_null_coalesce(
             return ctx.make_error(span, HirType::Error);
         }
     };
+    // A bare literal fallback takes the payload's type (`maybe ?? 0` on a
+    // `u8 | null` is a `u8`), as it does against a parameter.
+    literals::adopt_literal_type(&mut rhs, &result_ty);
     if !ctx.is_assignable_in(&rhs.ty, &result_ty, AssignContext::TernaryBranch) {
         let expected = ctx.pretty_type(&result_ty);
         let actual = ctx.pretty_type(&rhs.ty);
@@ -361,6 +371,7 @@ pub(super) fn check_null_coalesce(
         ));
         return ctx.make_error(span, result_ty);
     }
+    dispatch::calls::wrap_implicit_widening(ctx.node_ids(), &mut rhs, &result_ty);
     ctx.make_expr(
         span,
         result_ty,

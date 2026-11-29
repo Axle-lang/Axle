@@ -26,7 +26,7 @@ class Stack {
     }
 
     pub fn drain(mut self) : i32 {
-        let mut sum : i32 = 0;
+        var sum : i32 = 0;
         while (self.n > 0) {
             self.n--;
             sum += self.items[self.n];
@@ -36,7 +36,7 @@ class Stack {
 }
 
 fn main() : i32 {
-    let mut s : Stack = new Stack();
+    var s : Stack = new Stack();
     for (v of 1..6) {
         s.push(v);
     }

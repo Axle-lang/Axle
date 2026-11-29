@@ -26,7 +26,7 @@ fn main() : i32 {
 
     // Overwrite the same key many times. Each iteration allocates a fresh
     // key, so each one displaces the previous allocation.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 1000) {
         m.put(key.concat(""), i);
         i = i + 1;
@@ -43,7 +43,7 @@ fn main() : i32 {
     // The set path has the same shape: `add` reports "already present" and
     // must not abandon the element it was handed.
     let s : HashSet<string> = new HashSet<string>();
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < 1000) {
         s.add(key.concat(""));
         j = j + 1;

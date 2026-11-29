@@ -7,7 +7,7 @@
 
 use std::sys::process::argc;
 
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -21,11 +21,11 @@ fn check(v : i64) : i64 ! Boom {
 
 @inline(never)
 fn guarded_rounds(rounds : i64, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
-        let mut buf : i64[] = new i64[n];
-        let mut j : i64 = 0;
+        var buf : i64[] = new i64[n];
+        var j : i64 = 0;
         while (j < n) {
             buf[j] = r + j;
             j = j + 1;
@@ -43,8 +43,8 @@ fn guarded_rounds(rounds : i64, n : i64) : i64 {
 
 fn main() : i32 {
     let n : i64 = 7 + (argc() as i64);
-    let mut want : i64 = 0;
-    let mut r : i64 = 0;
+    var want : i64 = 0;
+    var r : i64 = 0;
     while (r < 300) {
         if (r % 3 == 0) {
             want = want + r + 7;

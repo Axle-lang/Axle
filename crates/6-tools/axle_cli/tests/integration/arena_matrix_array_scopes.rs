@@ -20,14 +20,14 @@ const SLOT_BYTES: u64 = 8;
 const PAST_THE_CAP: &str = r#"
 @inline(never)
 fn constant_region() : i64 {
-    let mut buf : i64[] = new i64[@COUNT@];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[@COUNT@];
+    var i : i64 = 0;
     while (i < @COUNT@) {
         buf[i] = i;
         i = i + 1;
     }
     let len : i64 = buf.length;
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < len) {
         sum = sum + buf[i];
@@ -70,13 +70,13 @@ fn test_arena_array_beyond_one_chunk_is_served_and_reclaimed_on_every_call() {
     const SOURCE: &str = r#"
 @inline(never)
 fn big_scratch(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = i % 10;
         i = i + 1;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < n) {
         sum = sum + buf[i];
@@ -86,7 +86,7 @@ fn big_scratch(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut r : i64 = 0;
+    var r : i64 = 0;
     while (r < 40) {
         if (big_scratch(12000) != 54009) { return 1; }
         r = r + 1;
@@ -109,8 +109,8 @@ fn test_arena_array_lent_to_reading_callees_stays_in_the_arena() {
 @inline(never)
 fn total(xs : i64[]) : i64 {
     let len : i64 = xs.length;
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         sum = sum + xs[i];
         i = i + 1;
@@ -126,8 +126,8 @@ fn first_and_last(xs : i64[]) : i64 {
 
 @inline(never)
 fn lend_scratch(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = i + 1;
         i = i + 1;
@@ -155,13 +155,13 @@ fn main() : i32 {
 fn test_arena_array_every_recursive_frame_keeps_its_own_scratch() {
     const SOURCE: &str = r#"
 fn frame_depth(d : i64, n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = d + i;
         i = i + 1;
     }
-    let mut below : i64 = 0;
+    var below : i64 = 0;
     if (d > 0) {
         below = frame_depth(d - 1, n);
     }
@@ -169,7 +169,7 @@ fn frame_depth(d : i64, n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut rep : i64 = 0;
+    var rep : i64 = 0;
     while (rep < 5) {
         if (frame_depth(200, 64) != 52863) { return 1; }
         rep = rep + 1;
@@ -189,8 +189,8 @@ fn test_arena_array_outer_buffer_survives_the_rewinds_of_its_callees() {
     const SOURCE: &str = r#"
 @inline(never)
 fn inner_stamp(n : i64, stamp : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = stamp;
         i = i + 1;
@@ -200,19 +200,19 @@ fn inner_stamp(n : i64, stamp : i64) : i64 {
 
 @inline(never)
 fn keep_across_calls(n : i64) : i64 {
-    let mut keep : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var keep : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         keep[i] = i + 1;
         i = i + 1;
     }
-    let mut acc : i64 = 0;
-    let mut r : i64 = 0;
+    var acc : i64 = 0;
+    var r : i64 = 0;
     while (r < 20) {
         acc = acc + inner_stamp(n, 100 + r);
         r = r + 1;
     }
-    let mut kept : i64 = 0;
+    var kept : i64 = 0;
     i = 0;
     while (i < n) {
         kept = kept + keep[i];
@@ -247,8 +247,8 @@ fn flat_source(rounds: u64) -> String {
     const TEMPLATE: &str = r#"
 @inline(never)
 fn flat_scratch(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = i;
         i = i + 1;
@@ -257,8 +257,8 @@ fn flat_scratch(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut acc : i64 = 0;
-    let mut r : i64 = 0;
+    var acc : i64 = 0;
+    var r : i64 = 0;
     while (r < @ROUNDS@) {
         acc = acc + flat_scratch(32 + r % 8);
         r = r + 1;

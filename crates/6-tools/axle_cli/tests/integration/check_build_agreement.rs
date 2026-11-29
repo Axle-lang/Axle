@@ -102,7 +102,7 @@ const CONSTRUCTS: &[Construct] = &[
     Construct { name: "param_borrow", template: r##"fn f(x : {T}) : void { }
 fn main() : i32 { {pre} let a : {T} = {mk}; f(a); return 0; }"## },
     Construct { name: "param_mut", template: r##"fn f(mut x : {T}) : void { }
-fn main() : i32 { {pre} let mut a : {T} = {mk}; f(a); return 0; }"## },
+fn main() : i32 { {pre} var a : {T} = {mk}; f(a); return 0; }"## },
     Construct { name: "param_own", template: r##"fn f(own x : {T}) : void { }
 fn main() : i32 { {pre} let a : {T} = {mk}; f(a); return 0; }"## },
     Construct { name: "own_ret", template: r##"fn f(own x : {T}) : {T} { return x; }
@@ -118,8 +118,8 @@ fn main() : i32 { let h = new H(); return 0; }"## },
 fn main() : i32 { {pre} let h = new H(); h.set({mk}); return 0; }"## },
     Construct { name: "struct_field", template: r##"struct HS { pub v : {T}; }
 fn main() : i32 { {pre} let h = HS { v: {mk} }; return 0; }"## },
-    Construct { name: "array_elem", template: r##"fn main() : i32 { {pre} let mut xs = new ({T})[2]; xs[0] = {mk}; return 0; }"## },
-    Construct { name: "array_read", template: r##"fn main() : i32 { {pre} let mut xs = new ({T})[2]; xs[0] = {mk}; let y = xs[0]; return 0; }"## },
+    Construct { name: "array_elem", template: r##"fn main() : i32 { {pre} var xs = new ({T})[2]; xs[0] = {mk}; return 0; }"## },
+    Construct { name: "array_read", template: r##"fn main() : i32 { {pre} var xs = new ({T})[2]; xs[0] = {mk}; let y = xs[0]; return 0; }"## },
     Construct { name: "eq", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let b : {T} = {mk}; if (a == b) { return 1; } return 0; }"## },
     Construct { name: "match_wild", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; return match a { _ => 0 }; }"## },
     Construct { name: "match_bind", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; return match a { v => 0 }; }"## },
@@ -148,9 +148,26 @@ fn main() : i32 { {pre} let a : {T} = {mk}; let b = id(a); return 0; }"## },
     Construct { name: "try_throw", template: r##"exception X { constructor() { super("x"); } }
 fn f() : {T} ! X { {pre} return {mk}; }
 fn main() : i32 { let a = f() catch e { return 1; }; return 0; }"## },
-    Construct { name: "while_assign", template: r##"fn main() : i32 { {pre} let mut a : {T} = {mk}; let mut i = 0; while (i < 2) { a = {mk}; i = i + 1; } return 0; }"## },
+    Construct { name: "while_assign", template: r##"fn main() : i32 { {pre} var a : {T} = {mk}; var i = 0; while (i < 2) { a = {mk}; i = i + 1; } return 0; }"## },
     Construct { name: "if_null", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; if (a != null) { return 1; } return 0; }"## },
-    Construct { name: "shadow_loop", template: r##"fn main() : i32 { {pre} let mut i = 0; while (i < 3) { let a : {T} = {mk}; i = i + 1; } return 0; }"## },
+    Construct { name: "match_int", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; return match a { 1 => 1, _ => 0 }; }"## },
+    Construct { name: "match_char", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; return match a { 'a' => 1, _ => 0 }; }"## },
+    Construct { name: "match_bool", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; return match a { true => 1, _ => 0 }; }"## },
+    Construct { name: "match_str", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; return match a { "s" => 1, _ => 0 }; }"## },
+    Construct { name: "order", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; if (a < a) { return 1; } return 0; }"## },
+    Construct { name: "order_null", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; if (a < null) { return 1; } return 0; }"## },
+    Construct { name: "index", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let v = a[0]; return 0; }"## },
+    Construct { name: "index_store", template: r##"fn main() : i32 { {pre} var a : {T} = {mk}; a[0] = a[0]; return 0; }"## },
+    Construct { name: "arraylist_contains", template: r##"fn main() : i32 { {pre} let l = new ArrayList<{T}>(); l.add({mk}); if (l.contains({mk})) { return 1; } return 0; }"## },
+    Construct { name: "arraylist_sort", template: r##"fn main() : i32 { {pre} let l = new ArrayList<{T}>(); l.add({mk}); l.sort(); return 0; }"## },
+    Construct { name: "hashset_contains", template: r##"fn main() : i32 { {pre} let m = new HashSet<{T}>(); m.add({mk}); if (m.contains({mk})) { return 1; } return 0; }"## },
+    Construct { name: "hashmap_key", template: r##"fn main() : i32 { {pre} let m = new HashMap<{T}, i32>(); m.put({mk}, 1); return 0; }"## },
+    Construct { name: "neg", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let b = -a; return 0; }"## },
+    Construct { name: "not", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let b = !a; return 0; }"## },
+    Construct { name: "arith", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let b = a + a; return 0; }"## },
+    Construct { name: "compound", template: r##"fn main() : i32 { {pre} var a : {T} = {mk}; a += a; return 0; }"## },
+    Construct { name: "cast_i64", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let b = a as i64; return 0; }"## },
+    Construct { name: "shadow_loop", template: r##"fn main() : i32 { {pre} var i = 0; while (i < 3) { let a : {T} = {mk}; i = i + 1; } return 0; }"## },
 ];
 
 /// Programs `check` accepts and a build refuses, each an open defect named by its

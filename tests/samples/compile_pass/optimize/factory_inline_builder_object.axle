@@ -51,8 +51,8 @@ class Builders {
 }
 
 fn loop_sum(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let b : Buf = Builders::counted(i, 2);
         let c : Buf = Builders::once(i);
@@ -63,7 +63,7 @@ fn loop_sum(n : i64) : i64 {
 }
 
 fn keep() : i64 {
-    let mut slots : Buf[] = new Buf[1];
+    var slots : Buf[] = new Buf[1];
     let e : Buf = Builders::counted(7, 1);
     slots[0] = e;
     let total : i64 = slots[0].n;

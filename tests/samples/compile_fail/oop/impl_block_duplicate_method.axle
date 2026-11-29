@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0786
+// One method is answered twice in one block.
+trait One {
+    fn a(self) : i32;
+}
+
+impl One for i32 {
+    fn a(self) : i32 {
+        return 1;
+    }
+    fn a(self) : i32 {
+        return 2;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

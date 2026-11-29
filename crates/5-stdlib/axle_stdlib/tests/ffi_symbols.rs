@@ -605,7 +605,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 88;
+    const PINNED_SCHEMA_VERSION: u32 = 89;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -659,25 +659,25 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 392),
         ("HirTraitExport", 96),
-        ("HirTraitMethodExport", 840),
+        ("HirTraitMethodExport", 912),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 976),
-        ("HirFunction", 624),
-        ("HirBoundsPrecheck", 368),
-        ("HirLocal", 112),
-        ("HirType", 40),
+        ("HirFunctionExport", 1040),
+        ("HirFunction", 688),
+        ("HirBoundsPrecheck", 432),
+        ("HirLocal", 128),
+        ("HirType", 48),
         ("HirBlock", 48),
-        ("HirStmt", 512),
-        ("HirExpr", 144),
+        ("HirStmt", 624),
+        ("HirExpr", 176),
     ];
     // A size move is not always a format move: a `#[serde(skip)]` field widens
     // the struct and writes no bytes. Check which kind you have before bumping
     // the version — an unnecessary bump invalidates every built blob for a
     // change no decoder can see.
     //
-    // `HirFunction`'s `#[serde(skip)]` fields `escapes` and `writes_when_called`
-    // are that case: each widens the struct (and every export carrying it by
-    // value) and encodes nothing, so only the snapshot moves.
+    // `HirFunction`'s `#[serde(skip)]` fields `escapes`, `writes_when_called` and
+    // `result_window` are that case: each widens the struct (and every export
+    // carrying it by value) and encodes nothing, so only the snapshot moves.
     // `stdlib_meta_deserializes_with_current_schema` settles it — the built blob
     // still decodes.
     assert_eq!(

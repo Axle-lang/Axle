@@ -14,15 +14,15 @@
 //  102 — bottom-tested counting loop ran the wrong number of times
 
 fn main() : i32 {
-    let mut runs1 : i32 = 0;
+    var runs1 : i32 = 0;
     let go : bool = false;
     do {
         runs1 = runs1 + 1;
     } while (go);
     if (runs1 != 1) { exit(101); }
 
-    let mut i : i32 = 0;
-    let mut runs2 : i32 = 0;
+    var i : i32 = 0;
+    var runs2 : i32 = 0;
     do {
         runs2 = runs2 + 1;
         i = i + 1;

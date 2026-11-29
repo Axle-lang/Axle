@@ -1473,6 +1473,7 @@ fn test_escape_compound_store_into_a_field_keeps_alloc_heap() {
         sp(),
         HirType::Unit,
         HirExprKind::Compound(HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target,
             value: Box::new(heap_node(102, ty)),
@@ -1820,8 +1821,8 @@ class Holder {
 fn test_escape_loop_local_never_leaving_its_iteration_promotes() {
     let src = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 fn sumOf(n : i32) : i32 {
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         let c = new Node(i);
         sum = sum + c.v;
@@ -1922,7 +1923,7 @@ fn test_escape_slot_reassigned_from_an_alias_keeps_one_tier() {
     let src = format!(
         "{TORN_DOWN_CLASSES}
 fn scenario(log : Shared<Log>) : void {{
-    let mut prev : Tag = new Tag(1, log);
+    var prev : Tag = new Tag(1, log);
     let cur : Tag = new Tag(2, log);
     prev = cur;
 }}
@@ -1940,8 +1941,8 @@ fn test_escape_loop_slot_reassigned_from_an_alias_keeps_one_tier() {
     let program = crate::tests::analyze_code(
         "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
 fn scenario() : i32 {
-    let mut prev : Node = new Node(0);
-    let mut acc : i32 = 0;
+    var prev : Node = new Node(0);
+    var acc : i32 = 0;
     for (i of 0..5) {
         let cur : Node = new Node(i);
         acc = acc + prev.v;
@@ -1971,8 +1972,8 @@ fn make(v : i32) : Node {
     return new Node(0);
 }
 fn scenario() : i32 {
-    let mut prev : Node = new Node(0);
-    let mut acc : i32 = 0;
+    var prev : Node = new Node(0);
+    var acc : i32 = 0;
     for (i of 0..5) {
         let cur : Node = make(i);
         acc = acc + prev.v;

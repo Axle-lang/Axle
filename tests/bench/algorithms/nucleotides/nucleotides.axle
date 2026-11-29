@@ -16,77 +16,77 @@ fn lcg(state : i32) : i32 {
 }
 
 fn main() : void {
-    let mut state : i32 = 12345;
+    var state : i32 = 12345;
 
     // ── DNA sequence: 34 M nucleotides packed as i32 (values 0..3). ──
     // Picking top 2 bits of the LCG state gives uniform [0, 3] without
     // a srem.
-    let mut seq : i32[34000000] = i32[34000000];
+    var seq : i32[34000000] = i32[34000000];
     for (idx of 0..34000000) {
         state = lcg(state);
         seq[idx] = (state >> 30) & 3;
     }
 
     // ── 1-mer counts (4 bins). Calloc-zeroed; no explicit init. ──
-    let mut count1 : i32[4] = i32[4];
+    var count1 : i32[4] = i32[4];
     for (idx of 0..34000000) {
         count1[seq[idx]] = count1[seq[idx]] + 1;
     }
 
     // ── 2-mer counts (16 bins). Index = seq[i]*4 + seq[i+1]. ──
-    let mut count2 : i32[16] = i32[16];
+    var count2 : i32[16] = i32[16];
     for (idx of 0..33999999) {
         let k : i32 = seq[idx] * 4 + seq[idx + 1];
         count2[k] = count2[k] + 1;
     }
 
     // ── 4-mer counts (256 bins). ──
-    let mut count4 : i32[256] = i32[256];
+    var count4 : i32[256] = i32[256];
     for (idx of 0..33999997) {
         let k : i32 = seq[idx] * 64 + seq[idx + 1] * 16 + seq[idx + 2] * 4 + seq[idx + 3];
         count4[k] = count4[k] + 1;
     }
 
     // ── 6-mer counts (4096 bins, 16 KiB). ──
-    let mut count6 : i32[4096] = i32[4096];
+    var count6 : i32[4096] = i32[4096];
     for (idx of 0..33999995) {
         let k : i32 = seq[idx] * 1024 + seq[idx + 1] * 256 + seq[idx + 2] * 64 + seq[idx + 3] * 16 + seq[idx + 4] * 4 + seq[idx + 5];
         count6[k] = count6[k] + 1;
     }
 
     // ── 8-mer counts (65536 bins, 256 KiB → L2). ──
-    let mut count8 : i32[65536] = i32[65536];
+    var count8 : i32[65536] = i32[65536];
     for (idx of 0..33999993) {
         let k : i32 = seq[idx] * 16384 + seq[idx + 1] * 4096 + seq[idx + 2] * 1024 + seq[idx + 3] * 256 + seq[idx + 4] * 64 + seq[idx + 5] * 16 + seq[idx + 6] * 4 + seq[idx + 7];
         count8[k] = count8[k] + 1;
     }
 
     // ── Verification sums (each must equal the loop trip count). ──
-    let mut sum1 : i32 = 0;
+    var sum1 : i32 = 0;
     for (i of 0..4) {
         sum1 = sum1 + count1[i];
     }
     println(sum1);
 
-    let mut sum2 : i32 = 0;
+    var sum2 : i32 = 0;
     for (i of 0..16) {
         sum2 = sum2 + count2[i];
     }
     println(sum2);
 
-    let mut sum4 : i32 = 0;
+    var sum4 : i32 = 0;
     for (i of 0..256) {
         sum4 = sum4 + count4[i];
     }
     println(sum4);
 
-    let mut sum6 : i32 = 0;
+    var sum6 : i32 = 0;
     for (i of 0..4096) {
         sum6 = sum6 + count6[i];
     }
     println(sum6);
 
-    let mut sum8 : i32 = 0;
+    var sum8 : i32 = 0;
     for (i of 0..65536) {
         sum8 = sum8 + count8[i];
     }

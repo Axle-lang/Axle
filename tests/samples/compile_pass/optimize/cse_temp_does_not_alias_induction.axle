@@ -11,8 +11,8 @@
 //
 // `acc = 6 * (0+1+2+3+4) = 60`, `sum = 0+1+2+3+4 = 10`.
 fn main() : i32 {
-    let mut acc : i32 = 0;
-    let mut sum : i32 = 0;
+    var acc : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..5) {
         acc = acc + i*3 + i*3;
         sum = sum + i;

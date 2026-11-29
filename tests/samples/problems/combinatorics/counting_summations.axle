@@ -3,11 +3,11 @@
 // integers — the partitions of 100 using parts 1..99.
 
 fn main() : void {
-    let mut ways : i32[101] = i32[101];
+    var ways : i32[101] = i32[101];
     ways[0] = 1;
-    let mut part : i32 = 1;
+    var part : i32 = 1;
     while (part <= 99) {
-        let mut amount : i32 = part;
+        var amount : i32 = part;
         while (amount <= 100) {
             ways[amount] = ways[amount] + ways[amount - part];
             amount = amount + 1;

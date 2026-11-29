@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0820
+// `n` is only known at run time and nothing shows it inside `0..28`, so the store is
+// refused here instead of trapping when the program runs. A bounded type is a
+// contract the compiler proves: guard the value with an `if` and store it inside.
+fn through_a_local(n : i32) : i32 {
+    let c : i32<0..28> = n;
+    return c;
+}
+
+fn main() : i32 {
+    return through_a_local(9);
+}

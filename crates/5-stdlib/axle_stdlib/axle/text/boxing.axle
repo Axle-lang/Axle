@@ -52,7 +52,7 @@ use std::numeric::ieee::{__f32IsNaN, __f32IsFinite, __f32IsInfinite, __f32FromBi
 fn __formatBinary(value : i64, width : i32) : string {
     let ZERO_CHAR : i64 = 48; // '0'
 
-    let mut hi : i32 = width - 1;
+    var hi : i32 = width - 1;
     while (hi > 0 && ((value >> hi) & 1) == 0) {
         hi = hi - 1;
     }
@@ -60,8 +60,8 @@ fn __formatBinary(value : i64, width : i32) : string {
     let scratch : i32[32] = i32[32];
     let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
-    let mut out : i64 = 0;
-    let mut i : i32 = hi;
+    var out : i64 = 0;
+    var i : i32 = hi;
     while (i >= 0) {
         putByte(base, out, (ZERO_CHAR + ((value >> i) & 1)) as i32);
         out = out + 1;
@@ -83,7 +83,7 @@ fn __formatHex(value : i64, nibbles : i32) : string {
     let ZERO_CHAR : i64 = 48;    // '0'
     let LOWER_A_CHAR : i64 = 97; // 'a' (digits 10..15 → 'a'..'f')
 
-    let mut hi : i32 = nibbles - 1;
+    var hi : i32 = nibbles - 1;
     while (hi > 0 && ((value >> (hi * 4)) & 15) == 0) {
         hi = hi - 1;
     }
@@ -91,11 +91,11 @@ fn __formatHex(value : i64, nibbles : i32) : string {
     let scratch : i32[32] = i32[32];
     let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
-    let mut out : i64 = 0;
-    let mut i : i32 = hi;
+    var out : i64 = 0;
+    var i : i32 = hi;
     while (i >= 0) {
         let nib : i64 = (value >> (i * 4)) & 15;
-        let mut digit : i64 = ZERO_CHAR + nib; // '0'..'9'
+        var digit : i64 = ZERO_CHAR + nib; // '0'..'9'
         if (nib >= 10) {
             digit = LOWER_A_CHAR + (nib - 10); // 'a'..'f'
         }
@@ -118,7 +118,7 @@ fn __formatHex(value : i64, nibbles : i32) : string {
 fn __formatOctal(value : i64, groups : i32) : string {
     let ZERO_CHAR : i64 = 48; // '0'
 
-    let mut hi : i32 = groups - 1;
+    var hi : i32 = groups - 1;
     while (hi > 0 && ((value >> (hi * 3)) & 7) == 0) {
         hi = hi - 1;
     }
@@ -126,8 +126,8 @@ fn __formatOctal(value : i64, groups : i32) : string {
     let scratch : i32[32] = i32[32];
     let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
-    let mut out : i64 = 0;
-    let mut i : i32 = hi;
+    var out : i64 = 0;
+    var i : i32 = hi;
     while (i >= 0) {
         putByte(base, out, (ZERO_CHAR + ((value >> (i * 3)) & 7)) as i32);
         out = out + 1;
@@ -275,8 +275,8 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
         throw ParseException("empty string");
     }
 
-    let mut i : i64 = 0;
-    let mut neg : bool = false;
+    var i : i64 = 0;
+    var neg : bool = false;
     let first : i32 = s.byteAt(0) & BYTE_MASK;
     if (first == MINUS_CHAR) {
         neg = true;
@@ -296,15 +296,15 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
     // the accumulator inside it across the multiply and the subtraction.
     let I64_MIN : i64 = (-9223372036854775807) - 1;
     let NEG_I64_MAX : i64 = -9223372036854775807;
-    let mut limit : i64 = NEG_I64_MAX;
+    var limit : i64 = NEG_I64_MAX;
     if (neg) { limit = I64_MIN; }
     let radix : i64 = base as i64;
     let mult_min : i64 = limit / radix;
 
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     while (i < len) {
         let c : i32 = s.byteAt(i) & BYTE_MASK;
-        let mut d : i32 = -1;
+        var d : i32 = -1;
         if (c >= ZERO_CHAR && c <= NINE_CHAR) {
             d = c - ZERO_CHAR; // '0'..'9'
         } else {

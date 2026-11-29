@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 9
+// A bounded parameter holds its window on entry, so passing it on to another
+// bounded parameter needs no guard: the argument is the parameter, and the callee
+// is promised the same `0..28`.
+fn inner(c : i32<0..28>) : i32 {
+    return c;
+}
+
+fn outer(c : i32<0..28>) : i32 {
+    return inner(c);
+}
+
+fn main() : i32 {
+    return outer(9);
+}

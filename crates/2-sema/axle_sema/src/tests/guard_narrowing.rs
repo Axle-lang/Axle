@@ -16,9 +16,9 @@ use super::method_return_summary::index_guards;
 /// `n > 1` is the only fact left about it, enough to make `n % 2` non-negative.
 const COLLATZ_PARITY: &str = r#"
 fn probe(start : i64) : i32 {
-    let mut table : i32[2] = i32[2];
-    let mut n : i64 = start * 9223372036854775807;
-    let mut seen : i32 = 0;
+    var table : i32[2] = i32[2];
+    var n : i64 = start * 9223372036854775807;
+    var seen : i32 = 0;
     while (n > 1) {
         seen = seen + table[(n % 2) as i32];
         if (n % 2 == 0) {
@@ -31,7 +31,7 @@ fn probe(start : i64) : i32 {
 }
 
 fn main() : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (j of 0..5) {
         s = s + probe(j as i64);
     }
@@ -52,13 +52,13 @@ fn test_loop_guard_bounds_a_local_its_body_makes_unbounded() {
 /// The control: no guard, the same unbounded local keeps its check.
 const UNGUARDED_UNBOUNDED_INDEX: &str = r#"
 fn probe(k : i32) : i32 {
-    let mut table : i32[10] = i32[10];
+    var table : i32[10] = i32[10];
     let i : i32 = k * 2147483647;
     return table[i];
 }
 
 fn main() : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (j of 0..5) {
         s = s + probe(j);
     }

@@ -198,7 +198,7 @@ fn test_check_refuses_an_annotation_off_its_sites() {
     for source in [
         "@layout(packed)\nfn f() : i32 { return 1; }\n",
         "@float(fast)\nclass C { constructor() {} }\n",
-        "@derive(Eq)\nstruct S { x : i32; }\n",
+        "@derive(Eq)\nfn f() : i32 { return 1; }\n",
         "@upsert(\"lookup\")\nfn f(k : i32) : i32 { return k; }\n",
         "class C {\n\
              \x20   constructor() {}\n\

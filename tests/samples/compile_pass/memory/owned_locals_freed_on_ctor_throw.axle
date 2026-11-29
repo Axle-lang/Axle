@@ -20,14 +20,14 @@ class Bomb {
 }
 
 fn holder() : void ! RuntimeException {
-    let mut buf : i32[] = new i32[4];
+    var buf : i32[] = new i32[4];
     buf[0] = 7;
-    let mut b : Bomb = new Bomb(buf[0]);
+    var b : Bomb = new Bomb(buf[0]);
     b.n = 0;
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 200) {
         try {
             holder();

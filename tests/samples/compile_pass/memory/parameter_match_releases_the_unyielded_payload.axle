@@ -27,7 +27,7 @@ fn pick(slot : Slot, fallback : i64) : Guard {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (turn of 0..TURNS) {
         let kept : Guard = pick(Slot::Kept(new Guard(1)), 5);
         let replaced : Guard = pick(Slot::Replaced(new Guard(3)), 5);

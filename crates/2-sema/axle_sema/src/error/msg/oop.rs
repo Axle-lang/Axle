@@ -25,10 +25,10 @@ impl SemanticError {
     );
 
     def_error!(
-        multiple_base_classes(name: &str) = E0033,
-        "class `{name}` lists more than one base class in its `:` supertype list",
-        hint = "A class has at most one base class; the rest of the `:` list must be \
-                traits. Keep one base class and move the others to traits."
+        class_in_implemented_list(name: &str, base: &str) = E0033,
+        "`{base}` is a class, and the `:` list of `{name}` names the traits it implements",
+        hint = "A base class is written with `extends`, before the traits: \
+                `class {name} extends {base} : TraitA, TraitB`."
     );
 
     def_error!(
@@ -36,60 +36,6 @@ impl SemanticError {
         "`{ty}` does not satisfy the trait bound `{bound}`",
         hint = "Make `{ty}` implement `{bound}` (e.g. `class {ty} : {bound} {{ ... }}`), \
                 or relax the bound on the type parameter."
-    );
-
-    def_error!(
-        impl_trait_not_enclosing(named: &str, enclosing: &str) = E0779,
-        "the impl block names trait `{named}`, but it is declared inside `{enclosing}`",
-        hint = "an impl block equips a type with the trait it is written in; name \
-                `{enclosing}`, or move the block into `{named}`"
-    );
-
-    def_error!(
-        impl_generic_trait_unsupported(trait_name: &str) = E0780,
-        "trait `{trait_name}` declares type parameters, so it cannot carry an impl block yet",
-        hint = "a generic trait's contract is written over its parameters, and a generic \
-                bound does not bind its arguments yet. Apply the trait at the type site, \
-                or drop the type parameter."
-    );
-
-    def_error!(
-        impl_method_unknown(method: &str, target: &str, trait_name: &str) = E0781,
-        "`{target}` names `{method}`, which trait `{trait_name}` does not declare",
-        hint = "an impl-block arm answers a method of the enclosing contract"
-    );
-
-    def_error!(
-        impl_method_missing(method: &str, target: &str, trait_name: &str) = E0782,
-        "`{target}` does not answer `{method}`, a required method of `{trait_name}`",
-        hint = "add an arm for `{method}`, or give it a default body in the contract"
-    );
-
-    def_error!(
-        impl_duplicate(target: &str, trait_name: &str) = E0783,
-        "`{target}` implements `{trait_name}` more than once",
-        hint = "a type is equipped once: remove the extra impl block, or the \
-                `: {trait_name}` clause it duplicates"
-    );
-
-    def_error!(
-        impl_target_not_concrete(target: &str) = E0784,
-        "`{target}` cannot carry an impl block",
-        hint = "name a primitive, string, struct or enum — a class carries its own \
-                `: Trait` clause"
-    );
-
-    def_error!(
-        impl_method_ambiguous(target: &str, method: &str, first: &str, second: &str) = E0785,
-        "`{target}::{method}` is supplied by both `{first}` and `{second}`",
-        hint = "a bare `value.{method}()` cannot choose a trait; rename one method, or \
-                call through a trait-typed binding"
-    );
-
-    def_error!(
-        impl_method_duplicate(method: &str, target: &str, trait_name: &str) = E0786,
-        "`{target}` answers `{method}` twice in the impl block of `{trait_name}`",
-        hint = "keep one arm per method"
     );
 
     def_error!(
@@ -287,6 +233,13 @@ impl SemanticError {
                 that is already `T | null` over a struct or enum is ambiguous. Hold \
                 the element itself and track presence with a separate `bool`, or \
                 declare the element type as a `class`."
+    );
+
+    def_error!(
+        library_body_needs_a_word(callee: &str, verb: &str, ty: &str) = E0804,
+        "`{callee}` {verb}, and a `{ty}` has no number, tag or address to do it with",
+        hint = "A generic collection compares, hashes and orders numbers, strings, enums \
+                and class objects. Hold a class, or key the collection by one of the fields."
     );
 
     def_error!(

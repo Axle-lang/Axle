@@ -381,7 +381,7 @@ mod tests {
     fn test_definite_assignment_shortcircuit_and_rhs_only_assign_reports_e0010() {
         let src = "\
 fn choose(c : bool) : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     let ok : bool = c && ((x = 1) > 0);\n\
     if (ok) { return 1; }\n\
     return x;\n\
@@ -398,7 +398,7 @@ fn choose(c : bool) : i32 {\n\
     fn test_definite_assignment_nullcoalesce_rhs_only_assign_reports_e0010() {
         let src = "\
 fn choose(c : i32 | null) : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     let ok : i32 = c ?? (x = 1);\n\
     return x;\n\
 }\n\
@@ -414,9 +414,9 @@ fn choose(c : i32 | null) : i32 {\n\
     #[test]
     fn test_definite_assignment_try_only_assign_reports_e0010() {
         let src = "\
-exception Boom : IOException {}\n\
+exception Boom extends IOException {}\n\
 fn attempt() : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     try {\n\
         x = 1;\n\
     } catch e : Boom {\n\
@@ -434,9 +434,9 @@ fn attempt() : i32 {\n\
     #[test]
     fn test_definite_assignment_try_and_catch_both_assign_is_silent() {
         let src = "\
-exception Boom : IOException {}\n\
+exception Boom extends IOException {}\n\
 fn attempt() : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     try {\n\
         x = 1;\n\
     } catch e : Boom {\n\
@@ -460,7 +460,7 @@ fn attempt() : i32 {\n\
     fn test_definite_assignment_exhaustive_match_every_arm_assigns_is_silent() {
         let src = "\
 fn choose(n : i32) : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     let dummy : i32 = match n {\n\
         v if v > 0 => (x = 1),\n\
         _ => (x = 2),\n\
@@ -481,7 +481,7 @@ fn choose(n : i32) : i32 {\n\
     fn test_definite_assignment_exhaustive_match_one_arm_skips_reports_e0010() {
         let src = "\
 fn choose(n : i32) : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     let dummy : i32 = match n {\n\
         v if v > 0 => (x = 1),\n\
         _ => 0,\n\
@@ -499,7 +499,7 @@ fn choose(n : i32) : i32 {\n\
     fn test_definite_assignment_non_exhaustive_match_is_refused_before_flow() {
         let src = "\
 fn choose(n : i32) : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     let dummy : i32 = match n {\n\
         1 => (x = 1),\n\
     };\n\
@@ -526,8 +526,8 @@ fn choose(n : i32) : i32 {\n\
     fn test_definite_assignment_defer_read_of_later_assigned_is_silent() {
         let src = "\
 fn f() : i32 {\n\
-    let mut x : i32;\n\
-    let mut sink : i32 = 0;\n\
+    var x : i32;\n\
+    var sink : i32 = 0;\n\
     defer sink = x;\n\
     x = 5;\n\
     return sink;\n\
@@ -549,8 +549,8 @@ fn f() : i32 {\n\
     fn test_definite_assignment_defer_read_of_never_assigned_reports_e0010() {
         let src = "\
 fn f() : i32 {\n\
-    let mut x : i32;\n\
-    let mut sink : i32 = 0;\n\
+    var x : i32;\n\
+    var sink : i32 = 0;\n\
     defer sink = x;\n\
     return sink;\n\
 }\n\
@@ -566,7 +566,7 @@ fn f() : i32 {\n\
     fn test_definite_assignment_while_body_assign_does_not_survive_loop() {
         let src = "\
 fn f(c : bool) : i32 {\n\
-    let mut x : i32;\n\
+    var x : i32;\n\
     while (c) {\n\
         x = 1;\n\
     }\n\
@@ -588,7 +588,7 @@ mod source_tests {
     /// `x` still unset.
     const ASSIGNED_IN_ONE_BRANCH: &str = r#"
 fn pick(flag : bool) : i32 {
-    let mut x : i32;
+    var x : i32;
     if (flag) {
         x = 7;
     }
@@ -601,7 +601,7 @@ fn main() : i32 {
 
     const ASSIGNED_IN_BOTH_BRANCHES: &str = r#"
 fn pick(flag : bool) : i32 {
-    let mut x : i32;
+    var x : i32;
     if (flag) {
         x = 7;
     } else {
@@ -616,7 +616,7 @@ fn main() : i32 {
 
     const READ_WITH_NO_ASSIGNMENT: &str = r#"
 fn read_first() : i32 {
-    let mut x : i32;
+    var x : i32;
     return x;
 }
 fn main() : i32 {
@@ -626,7 +626,7 @@ fn main() : i32 {
 
     const ASSIGNED_BEFORE_THE_READ: &str = r#"
 fn assign_then_read() : i32 {
-    let mut x : i32;
+    var x : i32;
     x = 4;
     return x;
 }
@@ -641,7 +641,7 @@ fn main() : i32 {
 exception Boom {}
 
 fn attempt() : i32 {
-    let mut x : i32;
+    var x : i32;
     try {
         x = 1;
     } catch e : Boom {
@@ -657,7 +657,7 @@ fn main() : i32 {
     /// and it has assigned `x`.
     const ASSIGNED_OR_RETURNED: &str = r#"
 fn pick(c : bool) : i32 {
-    let mut x : i32;
+    var x : i32;
     if (c) {
         x = 1;
     } else {

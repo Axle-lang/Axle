@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 11
+// `s += t` on a `string` is `s = s + t`: a new string replaces the old one,
+// for a local and for a field alike, and any value `+` renders appends.
+class Log {
+    pub(file) text : string;
+
+    constructor() {
+        self.text = "";
+    }
+
+    pub(file) fn note(mut self, word : string) : void {
+        self.text += word;
+        self.text += ";";
+    }
+}
+
+fn main() : i32 {
+    var s = "ab";
+    s += "cd";
+    s += 7;
+    let log = new Log();
+    log.note("x");
+    log.note("yz");
+    // "abcd7" is 5 bytes, "x;yz;" is 5, plus one for the 1 below.
+    var total = s.length + log.text.length;
+    total += 1;
+    return total as i32;
+}

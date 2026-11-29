@@ -23,14 +23,14 @@ use super::arena_matrix_support::{assert_arena_array, assert_balanced_run};
 const SUM_SCRATCH: &str = r#"
 @inline(never)
 fn bump_sum(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = i * 3;
         i = i + 1;
     }
     let len : i64 = buf.length;
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < len) {
         sum = sum + buf[i];
@@ -73,8 +73,8 @@ fn test_arena_array_second_call_reads_zeros_over_recycled_memory() {
     const SOURCE: &str = r#"
 @inline(never)
 fn dirty(n : i64, stamp : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = stamp;
         i = i + 1;
@@ -84,9 +84,9 @@ fn dirty(n : i64, stamp : i64) : i64 {
 
 @inline(never)
 fn untouched_sum(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         sum = sum + buf[i];
         i = i + 1;
@@ -95,7 +95,7 @@ fn untouched_sum(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut round : i64 = 1;
+    var round : i64 = 1;
     while (round <= 20) {
         let stamp : i64 = round * 1000 + 7;
         if (dirty(64, stamp) != stamp) { return 1; }
@@ -117,13 +117,13 @@ fn test_arena_array_f64_elements_sum_exactly() {
     const SOURCE: &str = r#"
 @inline(never)
 fn half_sums(n : i64) : f64 {
-    let mut buf : f64[] = new f64[n];
-    let mut i : i64 = 0;
+    var buf : f64[] = new f64[n];
+    var i : i64 = 0;
     while (i < n) {
         buf[i] = (i as f64) * 0.5;
         i = i + 1;
     }
-    let mut sum : f64 = 0.0;
+    var sum : f64 = 0.0;
     i = 0;
     while (i < n) {
         sum = sum + buf[i];
@@ -149,13 +149,13 @@ fn test_arena_array_bool_elements_count_the_even_slots() {
     const SOURCE: &str = r#"
 @inline(never)
 fn even_slots(n : i64) : i64 {
-    let mut flags : bool[] = new bool[n];
-    let mut i : i64 = 0;
+    var flags : bool[] = new bool[n];
+    var i : i64 = 0;
     while (i < n) {
         flags[i] = (i % 2 == 0);
         i = i + 1;
     }
-    let mut hits : i64 = 0;
+    var hits : i64 = 0;
     i = 0;
     while (i < n) {
         if (flags[i]) { hits = hits + 1; }
@@ -184,13 +184,13 @@ fn test_arena_array_u8_elements_checksum_follows_the_residues() {
     const SOURCE: &str = r#"
 @inline(never)
 fn byte_checksum(n : i64) : i64 {
-    let mut bytes : u8[] = new u8[n];
-    let mut i : i64 = 0;
+    var bytes : u8[] = new u8[n];
+    var i : i64 = 0;
     while (i < n) {
         bytes[i] = ((i * 7) % 256) as u8;
         i = i + 1;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < n) {
         sum = sum + (bytes[i] as i64);
@@ -215,7 +215,7 @@ fn test_arena_array_length_reports_the_runtime_count() {
     const SOURCE: &str = r#"
 @inline(never)
 fn measured(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     buf[0] = 5;
     let len : i64 = buf.length;
     return len + buf[0];
@@ -239,10 +239,10 @@ fn test_arena_array_zero_count_is_an_empty_buffer() {
     const SOURCE: &str = r#"
 @inline(never)
 fn empty_scratch(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     let len : i64 = buf.length;
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         sum = sum + buf[i];
         i = i + 1;
@@ -273,11 +273,11 @@ fn test_arena_array_four_element_widths_share_a_frame_without_overlap() {
     const SOURCE: &str = r#"
 @inline(never)
 fn mixed_widths(n : i64) : i64 {
-    let mut a : u8[] = new u8[n];
-    let mut b : f64[] = new f64[n];
-    let mut c : bool[] = new bool[n];
-    let mut d : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var a : u8[] = new u8[n];
+    var b : f64[] = new f64[n];
+    var c : bool[] = new bool[n];
+    var d : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         a[i] = i as u8;
         b[i] = (i as f64) * 0.5;
@@ -285,8 +285,8 @@ fn mixed_widths(n : i64) : i64 {
         d[i] = i * i;
         i = i + 1;
     }
-    let mut total : i64 = 0;
-    let mut half_sum : f64 = 0.0;
+    var total : i64 = 0;
+    var half_sum : f64 = 0.0;
     i = 0;
     while (i < n) {
         total = total + (a[i] as i64) + d[i];

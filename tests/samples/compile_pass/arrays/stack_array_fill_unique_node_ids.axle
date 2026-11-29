@@ -9,7 +9,7 @@
 // keeps the program's runtime result observable (exit 0 iff every byte
 // really is zero after the fill).
 fn main() : i32 {
-    let mut arr : i32[64] = i32[64](42); // pre-fill non-zero
+    var arr : i32[64] = i32[64](42); // pre-fill non-zero
     for (i of 0..64) {
         arr[i] = 0;
     }

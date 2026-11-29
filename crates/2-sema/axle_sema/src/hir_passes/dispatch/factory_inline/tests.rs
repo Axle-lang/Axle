@@ -641,7 +641,7 @@ fn test_pipeline_builder_factory_is_spliced_with_its_calls_on_the_binding() {
     let program = analysed(&format!(
         "{BUF_CLASS}
 {OPAQUE_COMPUTE}
-fn build(k : i32) : Buf {{ let mut out : Buf = new Buf(0); out.add(k); out.add(1); return out; }}
+fn build(k : i32) : Buf {{ var out : Buf = new Buf(0); out.add(k); out.add(1); return out; }}
 fn main() : i32 {{ let seed : i32 = compute(2); let b : Buf = build(seed); return b.n; }}"
     ));
     assert!(is_allocation(init_named(&program, "main", "b")));
@@ -659,7 +659,7 @@ fn test_pipeline_builder_with_a_branch_is_not_spliced() {
     let program = analysed(&format!(
         "{BUF_CLASS}
 fn build(k : i32) : Buf {{
-    let mut out : Buf = new Buf(0);
+    var out : Buf = new Buf(0);
     if (k > 0) {{ out.add(k); }}
     return out;
 }}
@@ -675,7 +675,7 @@ fn test_pipeline_builder_with_an_impure_call_argument_is_not_spliced() {
     let program = analysed(&format!(
         "{BUF_CLASS}
 {OPAQUE_COMPUTE}
-fn build(k : i32) : Buf {{ let mut out : Buf = new Buf(0); out.add(compute(k)); return out; }}
+fn build(k : i32) : Buf {{ var out : Buf = new Buf(0); out.add(compute(k)); return out; }}
 fn main() : i32 {{ let b : Buf = build(3); return b.n; }}"
     ));
     assert_eq!(calls_ending(&program, "main", "build"), 1);
@@ -695,7 +695,7 @@ class Buf {{
         self.n = self.n + k;
     }}
 }}
-fn build(k : i32) : Buf ! Bad {{ let mut out : Buf = new Buf(0); out.add(k); return out; }}
+fn build(k : i32) : Buf ! Bad {{ var out : Buf = new Buf(0); out.add(k); return out; }}
 fn main() : i32 {{
     try {{ let b : Buf = build(3); return b.n; }} catch e : Bad {{ return 1; }}
 }}"

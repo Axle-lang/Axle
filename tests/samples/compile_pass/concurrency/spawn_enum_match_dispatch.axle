@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-enum Level : i32 {
+enum Level as i32 {
     Lo = 5,
     Mid,
     Hi,

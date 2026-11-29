@@ -6,7 +6,7 @@
 use std::concurrent::Async;
 
 fn helper(k : i32) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..k) {
         await Async::sleep(1);
         acc = acc + 1;

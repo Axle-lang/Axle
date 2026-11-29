@@ -62,7 +62,8 @@ pub(crate) fn apply(
 
         AstBinaryOp::Eq => cmp::equality(ctx, CmpOp::Eq, lhs, rhs, span),
         AstBinaryOp::NotEq => cmp::equality(ctx, CmpOp::NotEq, lhs, rhs, span),
-        AstBinaryOp::StrictEq => cmp::strict_equality(ctx, lhs, rhs, span),
+        AstBinaryOp::StrictEq => cmp::identity(ctx, CmpOp::Eq, lhs, rhs, span),
+        AstBinaryOp::StrictNotEq => cmp::identity(ctx, CmpOp::NotEq, lhs, rhs, span),
         AstBinaryOp::Less => cmp::ordering(ctx, CmpOp::Less, lhs, rhs, span),
         AstBinaryOp::LessEq => cmp::ordering(ctx, CmpOp::LessEq, lhs, rhs, span),
         AstBinaryOp::Greater => cmp::ordering(ctx, CmpOp::Greater, lhs, rhs, span),

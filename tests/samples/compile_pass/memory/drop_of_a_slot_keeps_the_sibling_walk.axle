@@ -20,7 +20,7 @@ class Store {
 }
 
 fn main() : i32 {
-    let mut stores : Store[] = new Store[4];
+    var stores : Store[] = new Store[4];
     stores[0] = new Store();
     stores[1] = new Store();
     stores[2] = new Store();
@@ -28,7 +28,7 @@ fn main() : i32 {
     drop stores[0];
     // The index is a loop variable, so the compiler cannot name the slot: the
     // second `drop` lands on a slot the first one emptied.
-    let mut which : i32 = 1;
+    var which : i32 = 1;
     while (which < 3) {
         drop stores[which];
         drop stores[which];

@@ -18,8 +18,8 @@ class Cell {
 }
 
 fn reset(h : Cell) : void {
-    let mut d = h.same().same();
-    let mut e = d;
+    var d = h.same().same();
+    var e = d;
     e.n = 0;
 }
 

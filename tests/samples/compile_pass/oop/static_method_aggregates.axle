@@ -34,8 +34,8 @@ class Cell {
 class Aggregates {
     /** Reads a buffer the caller owns; allocates nothing. */
     pub static fn sum(xs : i32[]) : i64 {
-        let mut total : i64 = 0;
-        let mut i : i64 = 0;
+        var total : i64 = 0;
+        var i : i64 = 0;
         while (i < xs.length) {
             total = total + (xs[i] as i64);
             i = i + 1;
@@ -45,8 +45,8 @@ class Aggregates {
 
     /** Allocates a buffer the **caller** then owns and releases. */
     pub static fn upTo(n : i64) : i32[] {
-        let mut out : i32[] = new i32[n];
-        let mut i : i64 = 0;
+        var out : i32[] = new i32[n];
+        var i : i64 = 0;
         while (i < n) {
             out[i] = (i as i32) + 1;
             i = i + 1;
@@ -76,8 +76,8 @@ class Aggregates {
 
     /** Every element is an owned string the array holds. */
     pub static fn joinAll(parts : string[]) : string {
-        let mut out : string = "";
-        let mut i : i64 = 0;
+        var out : string = "";
+        var i : i64 = 0;
         while (i < parts.length) {
             out = out + parts[i];
             i = i + 1;
@@ -87,7 +87,7 @@ class Aggregates {
 }
 
 fn main() : i32 {
-    let mut mine : i32[] = new i32[4];
+    var mine : i32[] = new i32[4];
     mine[0] = 1;
     mine[1] = 2;
     mine[2] = 3;
@@ -105,7 +105,7 @@ fn main() : i32 {
     if (c.v != 21) { return 5; }
     if (Aggregates::doubleOf(c) != 42) { return 6; }
 
-    let mut parts : string[] = new string[3];
+    var parts : string[] = new string[3];
     parts[0] = "a";
     parts[1] = "b";
     parts[2] = "c";

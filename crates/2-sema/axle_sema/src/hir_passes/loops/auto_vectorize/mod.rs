@@ -32,9 +32,11 @@
 //! The lane count is the widest register the trip count actually fills
 //! ([`super::legality`]'s `select_lanes`) — from the host's widest down to
 //! `SIMD_BASELINE_LANE_BITS`, halving when a constant trip count cannot fill the
-//! widest shape. A constant trip count below `AUTOVEC_MIN_TRIP_COUNT`, or one no
-//! width ≥ 2 fills (`LaneSpan::is_profitable`), stays scalar; a runtime trip count is
-//! always profitable, the tail absorbing the remainder.
+//! widest shape. A trip count, or a ceiling on one, below `AUTOVEC_MIN_TRIP_COUNT`,
+//! or one no width ≥ 2 fills (`LaneSpan::is_profitable`), stays scalar. The ceiling
+//! comes from a loop bound that is a read of a bounded slot the function never
+//! writes (`BoundedSlots`, read once per function); a trip count with no known
+//! bound is always profitable, the tail absorbing the remainder.
 //!
 //! ## Bounds
 //!
@@ -88,12 +90,13 @@ use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirLocal,
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem, VectorShape,
 };
+use axle_hir_facts::int::bounded_slots::BoundedSlots;
 use axle_hir_facts::place::counts::BufferCounts;
 use axle_sema_kernel::pass::Changed;
 
 use crate::hir_passes;
 use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
-use legality::{is_pure_bound, select_lanes};
+use legality::{is_pure_bound, select_lanes, LaneTarget};
 use refusal::{
     BODY_NOT_SINGLE_INDEX_STORE, BOUND_NOT_PURE, DESTINATION_ELEMENT_UNREADABLE,
     DESTINATION_IS_FIXED_ARRAY, DESTINATION_NOT_INDEXED, DESTINATION_NOT_INDEXED_BY_INDUCTION,
@@ -121,11 +124,13 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
         // with are a question about the source function, and the rewrite adds
         // only locals of its own.
         let counts = BufferCounts::of(&f.body, &f.locals).trusted();
+        let slots = BoundedSlots::of(f);
         let mut v = Vectorizer {
             ids: &mut ids,
             locals: &mut f.locals,
             function: f.id,
             counts,
+            slots,
             next_local,
             caps,
             fp_mode,
@@ -178,6 +183,10 @@ struct Vectorizer<'a> {
     /// Read once at entry: the raw field also carries a re-bound local's
     /// count, which the map withholds.
     counts: HashMap<LocalId, u64>,
+    /// The declared windows of the function's never-written bounded slots, read
+    /// once at entry like [`Self::counts`]: a loop bound that is one of them has
+    /// a trip ceiling the lane choice may read, wherever `licm` left the loop.
+    slots: BoundedSlots,
     /// Next free `LocalId.0` for this function, seeded past the ids that
     /// carry no `HirLocal` (the `for-of` inductions). Published back onto
     /// `HirFunction::next_local_id` when the walk ends.
@@ -261,6 +270,14 @@ impl VectorPlan {
 }
 
 impl Vectorizer<'_> {
+    /// What the lane choice reads about the target and the function.
+    fn lane_target(&self) -> LaneTarget<'_> {
+        LaneTarget {
+            caps: self.caps,
+            slots: &self.slots,
+        }
+    }
+
     /// `Some(Block{ vector_main; scalar_tail })` when `stmt` is a
     /// vectorisable `for` — either the element-wise store form
     /// (`d[i] = <expr in s[i]>`) or the integer-accumulator reduction
@@ -351,10 +368,11 @@ impl Vectorizer<'_> {
             VectorElem::from_hir_type(&elem_ty).ok_or(shape_refusal(NO_VECTOR_LANE_FOR_ELEMENT))?;
         // Picks the widest profitable lane count for the target, so it is
         // also the trip-count gate: `None` means "leave this loop scalar".
-        let lanes = select_lanes(self.caps, elem, LaneSpan::of_range(range)).ok_or(Refusal {
-            blocker: Blocker::TripCountBelowVectorFloor,
-            detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
-        })?;
+        let lanes =
+            select_lanes(self.lane_target(), elem, LaneSpan::of_range(range)).ok_or(Refusal {
+                blocker: Blocker::TripCountBelowVectorFloor,
+                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+            })?;
         let shape = VectorShape::new(elem, lanes);
         // The RHS must vectorise into `Vec<elem, lanes>`; the check reuses
         // `build_vec` (the pattern's SSOT). `iv == induction` is a placeholder —

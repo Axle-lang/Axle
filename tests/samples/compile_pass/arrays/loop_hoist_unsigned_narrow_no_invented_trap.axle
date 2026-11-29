@@ -6,8 +6,8 @@
 // a precheck built on that would abort a program that never went out of
 // bounds. An unsigned narrow index keeps its guards.
 fn gather(a : i32[], off : u8) : i32 {
-    let mut total : i32 = 0;
-    let mut i : u8 = 0 as u8;
+    var total : i32 = 0;
+    var i : u8 = 0 as u8;
     while (i < (10 as u8)) {
         total = total + a[off + i];
         i = i + (1 as u8);
@@ -16,7 +16,7 @@ fn gather(a : i32[], off : u8) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[256];
+    var a : i32[] = new i32[256];
     for (k of 0..256) {
         a[k] = 0;
     }

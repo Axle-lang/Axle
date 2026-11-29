@@ -889,7 +889,7 @@ class Pipe : Closeable {
 }
 fn use_pipe(n : i32) : void ! IOException {
     let p : Pipe = new Pipe(3);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         p.close();
         i = i + 1;
@@ -912,7 +912,7 @@ class Pipe : Closeable {
     }
 }
 fn rebind() : void {
-    let mut p : Pipe = new Pipe(3);
+    var p : Pipe = new Pipe(3);
     p = new Pipe(4);
 }
 "#;
@@ -1156,7 +1156,7 @@ fn consume(own p : Pipe) : void ! IOException {
 }
 fn hand_over() : void ! IOException {
     let p : Pipe = new Pipe(3);
-    consume(p);
+    consume(own p);
 }
 "#,
         );
@@ -1189,7 +1189,7 @@ fn caller() : void ! IOException {
             r#"
 fn use_pipe(n : i32) : void ! IOException {
     let p : Pipe = new Pipe(3);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (true) {
         if (i > n) {
             p.close();
@@ -1229,7 +1229,7 @@ fn use_pipe(c : bool) : i32 ! IOException {
     fn test_closeable_check_close_after_a_raising_call_is_accepted_on_the_handler_path() {
         let source = with_pipe(
             r#"
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }
@@ -1264,7 +1264,7 @@ class Holder {
 }
 fn keep() : Holder {
     let p : Pipe = new Pipe(3);
-    return new Holder(p);
+    return new Holder(own p);
 }
 "#,
         );
@@ -1280,7 +1280,7 @@ fn keep() : Holder {
 fn open1() : Pipe { return new Pipe(1); }
 fn open2() : Pipe { return new Pipe(2); }
 fn rebind() : void ! IOException {
-    let mut p : Pipe = open1();
+    var p : Pipe = open1();
     p = open2();
     p.close();
 }
@@ -1297,7 +1297,7 @@ fn rebind() : void ! IOException {
 fn open1() : Pipe { return new Pipe(1); }
 fn open2() : Pipe { return new Pipe(2); }
 fn rebind() : void ! IOException {
-    let mut p : Pipe = open1();
+    var p : Pipe = open1();
     p.close();
     p = open2();
     p.close();

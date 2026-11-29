@@ -28,9 +28,10 @@ A quick vocabulary for the sections below:
 - **strength reduction** — replacing an expensive op with a cheaper
   one that gives the same answer (`x * 8` → `x << 3`).
 
-Axle integer arithmetic **wraps**. The compiler adds LLVM's `nsw` / `nuw`
+Axle integer arithmetic **wraps** modulo 2^bits, and `saturatingAdd`, `checkedAdd` and
+their kin say otherwise. The compiler adds LLVM's `nsw` / `nuw`
 to a `+` or `-` only where sema has proved that operation cannot overflow
-and stamped that fact on it (`ArithExactness`) — the flag turns an overflow into `poison`, and a
+and stamped that fact on it (the range engine's proof) — the flag turns an overflow into `poison`, and a
 branch on poison is undefined, so the default is to claim nothing. The
 proof is about the *operation*, not the value: a sum that lands back in
 range can still have wrapped, so the flag needs the operands' signs, not
@@ -47,7 +48,7 @@ use std::sys::process::argc;
 fn main() : i32 {
     let n : i32 = argc() + 1;
     let a : i32[] = new i32[n + 1];
-    let mut b : i32[] = new i32[n + 1];
+    var b : i32[] = new i32[n + 1];
     for (i of 0..n) { b[i] = a[i]; }
     return b[0];
 }
@@ -132,7 +133,7 @@ the two per-iteration guards it replaced.
 
 ```axle
 fn anyMatch(items : i32[], n : i32) : bool {
-    let mut found = false;
+    var found = false;
     for i of 0..n {
         if (!found) {
             if (items[i] > 0) {
@@ -151,7 +152,7 @@ shuffles:
 
 ```axle
 fn anyMatch(items : i32[], n : i32) : bool {
-    let mut found = false;
+    var found = false;
     for i of 0..n {
         if (found) { break; }               // compiler-inserted
         if (items[i] > 0) { found = true; }
@@ -263,7 +264,7 @@ cannot; see [Bounds-check elimination](../optimisations/bounds-checks.md).
 
 ```axle
 fn slot(e : i32) : i32 {
-    let mut v = e % 16;   // a positive literal divisor ; srem may still go negative
+    var v = e % 16;   // a positive literal divisor ; srem may still go negative
     if (v < 0) { v = -v; }
     return v;
 }

@@ -38,6 +38,7 @@ pub(super) fn fold_compare(expr: &mut HirExpr) -> bool {
         other.kind
     } else {
         HirExprKind::Unary(HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::LogicalNot,
             operand: Box::new(other),
         })

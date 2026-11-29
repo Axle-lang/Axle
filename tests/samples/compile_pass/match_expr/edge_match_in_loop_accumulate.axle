@@ -24,8 +24,8 @@ fn weight(i : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
-    let mut iters : i32 = 0;
+    var sum : i32 = 0;
+    var iters : i32 = 0;
     for (i of 0..10) {
         sum = sum + weight(i);
         iters = iters + 1;

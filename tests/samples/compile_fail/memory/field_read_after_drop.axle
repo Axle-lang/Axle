@@ -11,7 +11,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut h : Cell = new Cell();
+    var h : Cell = new Cell();
     drop h.buf;
     return h.buf[0];
 }

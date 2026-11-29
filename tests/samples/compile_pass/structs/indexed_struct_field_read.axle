@@ -39,14 +39,14 @@ fn entry(i : i32) : Entry {
 }
 
 fn main() : i32 {
-    let mut fixed : Entry[3] = [entry(0), entry(1), entry(2)];
+    var fixed : Entry[3] = [entry(0), entry(1), entry(2)];
     for (i of 0..3) {
         if (fixed[i].k != i + 1) { return 1; }
         if (fixed[i].v != (i + 1) * 10) { return 2; }
     }
     if (fixed[2].k + fixed[0].v != 13) { return 3; }
 
-    let mut heap : Entry[] = new Entry[4];
+    var heap : Entry[] = new Entry[4];
     for (i of 0..4) {
         heap[i] = entry(i);
     }
@@ -64,7 +64,7 @@ fn main() : i32 {
     if (fixed[1].inner.b != 2000) { return 9; }
 
     // The index runs once per read: a second evaluation would skip a slot.
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     if (heap[c.next()].k != 1) { return 10; }
     if (heap[c.next()].k != 2) { return 11; }
     if (c.n != 2) { return 12; }

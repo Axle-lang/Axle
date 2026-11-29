@@ -32,7 +32,7 @@ const PARALLEL : f32 = 1.0e-6;
 const T_MAX : f32 = 400.0;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -97,19 +97,19 @@ class Walker {
     // Walks the ray from (ox, oy, oz) along (dx, dy, dz); the index of the solid
     // cell it enters, or -1.
     pub fn walk(mut self, ox : f32, oy : f32, oz : f32, dx : f32, dy : f32, dz : f32) : i32 {
-        let mut cx : i32 = ifloor(ox);
-        let mut cy : i32 = ifloor(oy);
-        let mut cz : i32 = ifloor(oz);
+        var cx : i32 = ifloor(ox);
+        var cy : i32 = ifloor(oy);
+        var cz : i32 = ifloor(oz);
 
-        let mut stepX : i32 = 1;
-        let mut stepY : i32 = 1;
-        let mut stepZ : i32 = 1;
-        let mut tdx : f32 = NEVER;
-        let mut tdy : f32 = NEVER;
-        let mut tdz : f32 = NEVER;
-        let mut tmx : f32 = NEVER;
-        let mut tmy : f32 = NEVER;
-        let mut tmz : f32 = NEVER;
+        var stepX : i32 = 1;
+        var stepY : i32 = 1;
+        var stepZ : i32 = 1;
+        var tdx : f32 = NEVER;
+        var tdy : f32 = NEVER;
+        var tdz : f32 = NEVER;
+        var tmx : f32 = NEVER;
+        var tmy : f32 = NEVER;
+        var tmz : f32 = NEVER;
         if (dx > PARALLEL) {
             tdx = (1.0 as f32) / dx;
             tmx = ((cx + 1) as f32 - ox) * tdx;
@@ -137,23 +137,23 @@ class Walker {
 
         let cache : u16[] = self.cache;
         let gaps : u8[] = self.gaps;
-        let mut t : f32 = 0.0;
-        let mut axis : i32 = 1;
+        var t : f32 = 0.0;
+        var axis : i32 = 1;
         self.resolve(cx, cy, cz);
-        let mut cls : i32 = self.cCls;
-        let mut base : i64 = self.cBase;
-        let mut csx : i32 = cx >> 4;
-        let mut csy : i32 = cy >> 4;
-        let mut csz : i32 = cz >> 4;
-        let mut guard : i32 = 0;
-        let mut found : i32 = -1;
+        var cls : i32 = self.cCls;
+        var base : i64 = self.cBase;
+        var csx : i32 = cx >> 4;
+        var csy : i32 = cy >> 4;
+        var csz : i32 = cz >> 4;
+        var guard : i32 = 0;
+        var found : i32 = -1;
         while (guard < GUARD) {
             guard = guard + 1;
 
-            let mut box : i32 = 0;
-            let mut lx : i32 = 0;
-            let mut ly : i32 = 0;
-            let mut lz : i32 = 0;
+            var box : i32 = 0;
+            var lx : i32 = 0;
+            var ly : i32 = 0;
+            var lz : i32 = 0;
             if (cls == 0) {
                 box = 16;
                 lx = cx & -16;
@@ -170,9 +170,9 @@ class Walker {
             }
 
             if (box > 0) {
-                let mut ex : f32 = NEVER;
-                let mut ey : f32 = NEVER;
-                let mut ez : f32 = NEVER;
+                var ex : f32 = NEVER;
+                var ey : f32 = NEVER;
+                var ez : f32 = NEVER;
                 if (dx > PARALLEL) {
                     ex = (((lx + box) as f32) - ox) * tdx;
                 } else if (dx < -PARALLEL) {
@@ -290,7 +290,7 @@ class Walker {
 
 fn main() : void {
     // Terrain: blocky heights plus fine grain, 20 to 59 cells high.
-    let mut hm = new i32[16384];
+    var hm = new i32[16384];
     for (z of 0..128) {
         for (x of 0..128) {
             let coarse : u32 = hash32(((x >> 3) as u32) * 1013 + ((z >> 3) as u32) * 7919 + 0x1234567) % 36;
@@ -298,8 +298,8 @@ fn main() : void {
             hm[z * 128 + x] = 20 + (coarse as i32) + (fine as i32);
         }
     }
-    let mut cache = new u16[2097152];
-    let mut classes = new u8[512];
+    var cache = new u16[2097152];
+    var classes = new u8[512];
     for (y of 0..128) {
         for (z of 0..128) {
             for (x of 0..128) {
@@ -317,11 +317,11 @@ fn main() : void {
     }
 
     // Prefix sums of the solid cells, then the gap field from them.
-    let mut pre = new i32[2146689];
+    var pre = new i32[2146689];
     for (y of 1..129) {
         for (z of 1..129) {
             for (x of 1..129) {
-                let mut solid : i32 = 0;
+                var solid : i32 = 0;
                 if (cache[cellIndex(x - 1, y - 1, z - 1)] != 0) {
                     solid = 1;
                 }
@@ -332,14 +332,14 @@ fn main() : void {
             }
         }
     }
-    let mut gaps = new u8[2097152];
+    var gaps = new u8[2097152];
     for (y of 0..128) {
         for (z of 0..128) {
             for (x of 0..128) {
                 let ci : i32 = cellIndex(x, y, z);
                 if (cache[ci] == 0) {
-                    let mut g : i32 = 0;
-                    let mut more : bool = true;
+                    var g : i32 = 0;
+                    var more : bool = true;
                     while (more && g < 4) {
                         let n : i32 = g + 1;
                         if (x - n >= 0 && x + n <= 127 && y - n >= 0 && y + n <= 127 && z - n >= 0 && z + n <= 127
@@ -356,14 +356,14 @@ fn main() : void {
     }
 
     let w : Walker = new Walker(classes, cache, gaps);
-    let mut hits : i64 = 0;
-    let mut idxSum : i64 = 0;
-    let mut r : u32 = 0;
+    var hits : i64 = 0;
+    var idxSum : i64 = 0;
+    var r : u32 = 0;
     while (r < N_RAYS) {
         let b : u32 = r * 16;
         let x0 : i32 = (hash32(b + 1) % 128) as i32;
         let z0 : i32 = (hash32(b + 2) % 128) as i32;
-        let mut y0 : i32 = 60 + ((hash32(b + 3) % 68) as i32);
+        var y0 : i32 = 60 + ((hash32(b + 3) % 68) as i32);
         while (y0 < 127 && w.cache[cellIndex(x0, y0, z0)] != 0) {
             y0 = y0 + 1;
         }

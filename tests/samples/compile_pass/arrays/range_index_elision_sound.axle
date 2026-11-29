@@ -11,10 +11,10 @@
 
 fn main() : i32 {
     let mask : i64 = 4095; // 4096 - 1, a power-of-two mask
-    let mut a : i64[4096] = i64[4096];
+    var a : i64[4096] = i64[4096];
 
     // Dense fill through a plain in-bounds index.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 4096) {
         a[i] = i * 3 + 1;
         i = i + 1;
@@ -22,7 +22,7 @@ fn main() : i32 {
 
     // Read back through a for-of range index; check against the closed form
     // sum_{i=0}^{4095} (3i + 1) = 3 * (4095 * 4096 / 2) + 4096.
-    let mut sum1 : i64 = 0;
+    var sum1 : i64 = 0;
     for (idx of 0..4096) {
         sum1 = sum1 + a[idx];
     }
@@ -33,9 +33,9 @@ fn main() : i32 {
 
     // Probe with a `% 4096` index and a `& 4095` index over a non-negative
     // LCG stream — both provably land in `[0, 4096)`.
-    let mut seed : i64 = 12345;
-    let mut sum2 : i64 = 0;
-    let mut k : i64 = 0;
+    var seed : i64 = 12345;
+    var sum2 : i64 = 0;
+    var k : i64 = 0;
     while (k < 200000) {
         seed = (seed * 48271) % 2147483647;
         let m : i64 = seed % 4096;

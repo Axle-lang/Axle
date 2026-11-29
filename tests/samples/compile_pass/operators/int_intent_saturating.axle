@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// The saturating intent methods clamp to the nearest bound of the type:
+// `250u8 + 10` is 255, `0u8 - 1` is 0, and a product clamps to the bound of its
+// sign (`i32.MAX * 2` is `i32.MAX`, `i32.MAX * -2` is `i32.MIN`).
+fn main() : i32 {
+    let bytes : u8[] = [250, 10, 0, 1];
+    let sum : u8 = bytes[0].saturatingAdd(bytes[1]);
+    if (sum != 255) { return 1; }
+    let difference : u8 = bytes[2].saturatingSub(bytes[3]);
+    if (difference != 0) { return 2; }
+    let words : i32[] = [2147483647, 2, -2, -2147483647 - 1];
+    let high : i32 = words[0].saturatingMul(words[1]);
+    if (high != words[0]) { return 3; }
+    let low : i32 = words[0].saturatingMul(words[2]);
+    if (low != words[3]) { return 4; }
+    let clamped : u8 = bytes[0].saturatingMul(bytes[1]);
+    if (clamped != 255) { return 5; }
+    return 0;
+}

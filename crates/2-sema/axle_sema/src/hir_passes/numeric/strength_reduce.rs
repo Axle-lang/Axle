@@ -1,16 +1,18 @@
 //! Strength-reduction HIR transform.
 //!
 //! Rewrites a small set of arithmetic shapes to a cheaper bit-level equivalent:
-//! `Mul(x, 2^n)` → `Shl(x, n)` (and the negative forms → `Neg(Shl(..))`), exact
-//! because Axle's `*` wraps in two's complement; `Div`/`Mod(x, 2^n)` →
+//! `Mul(x, 2^n)` → `Shl(x, n)`, exact only where the product wraps or is proven
+//! never to leave its window ([`axle_hir::OverflowSafety::permits_modular_rewrite`]):
+//! an exact product keeps its trap, so it keeps its multiplication, and so does a
+//! negative factor, whose negated shift would be a checked `neg`; `Div`/`Mod(x, 2^n)` →
 //! `x >>> n` / `x & (2^n − 1)` **only** on a dividend proven ≥ 0 for every run
 //! ([`proven_nonneg_locals`] under [`NonnegPremise::ValuesOnly`]), where the
 //! round-toward-zero rule and the logical shift agree; and an identity-typed
 //! `Cast{Reinterpret}` collapses to its operand.
 //!
 //! The bounds elisions also accept a loop counter's bounded-execution premise
-//! ("no run steps it past its type's top"); this pass does not, because Axle's
-//! `+` wraps and a wrapped counter is negative: the shift would then compute a
+//! ("no run steps it past its type's top"); this pass does not: a wrapping
+//! counter that wrapped is negative, and the shift would then compute a
 //! different quotient, where a bounds elision on the same premise only trusts a
 //! check.
 //!
@@ -41,7 +43,7 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
-    HirProgram, HirUnaryExpr, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness, UnaryOp,
+    HirProgram, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness,
 };
 
 use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
@@ -143,6 +145,11 @@ impl StrengthReducer<'_> {
         let HirExprKind::ArithBinary(ab) = &expr.kind else {
             return;
         };
+        // A shift wraps: it stands in for the product only where the product
+        // wraps too, or is proven never to leave its window.
+        if !ab.exactness.permits_modular_rewrite() {
+            return;
+        }
 
         // Pick the literal side. Multiplication is commutative for the
         // primitives we reach here, so try `rhs` first then `lhs`.
@@ -158,12 +165,12 @@ impl StrengthReducer<'_> {
             return;
         }
 
-        // A negative literal reduces through its magnitude: `x * -(2^k)` is
-        // exactly `-(x << k)`. Axle's `*` wraps rather than trapping (a bare
-        // `mul`, no `nsw`/`nuw`), and `x << k` already computes `x * 2^k` mod
-        // 2^n, so negating the shift is exact for every input — `i64::MIN`
-        // included. Widening to `i128` keeps `-(i64::MIN)` representable.
-        let negate = lit_value < 0;
+        // A negative literal is left alone: the negation of the shift is a
+        // checked `neg`, which traps on the minimum where the product itself
+        // (`x * -(2^k)` landing exactly on it) is representable.
+        if lit_value < 0 {
+            return;
+        }
         let magnitude = lit_value.unsigned_abs();
         let Ok(magnitude) = u64::try_from(magnitude) else {
             return;
@@ -175,7 +182,7 @@ impl StrengthReducer<'_> {
         let ty = expr.ty.clone();
         let span = Span::inherited_from(expr.span, SyntheticReason::StrengthReduce);
 
-        // `x * -1` is a plain negation — no shift by zero in between.
+        // `x * 1` is the operand itself — no shift by zero in between.
         let reduced = if shift == 0 {
             *var_side
         } else {
@@ -188,14 +195,7 @@ impl StrengthReducer<'_> {
             };
             self.build_expr(span, ty.clone(), HirExprKind::BitBinary(bit))
         };
-        expr.kind = if negate {
-            HirExprKind::Unary(HirUnaryExpr {
-                op: UnaryOp::Neg,
-                operand: Box::new(reduced),
-            })
-        } else {
-            reduced.kind
-        };
+        expr.kind = reduced.kind;
     }
 
     /// `x / 2^n` → `x >>> n` (logical shift) and `x % 2^n` → `x & (2^n − 1)`,
@@ -303,6 +303,14 @@ impl StrengthReducer<'_> {
         if !matches!(outer_op, ArithOp::Add | ArithOp::Sub) {
             return;
         }
+        // The folded product is equal to the sum only modulo the width: an
+        // intermediate `x * c` may leave the window while the sum stays inside.
+        if !ab.exactness.permits_modular_rewrite() {
+            return;
+        }
+        // The product stands for the whole sum, so it takes the sum's verdict:
+        // the same mathematical value fits the same window.
+        let exactness = ab.exactness;
         let lhs = &*ab.lhs;
         let rhs = &*ab.rhs;
 
@@ -354,7 +362,7 @@ impl StrengthReducer<'_> {
             lhs: Box::new(var_node),
             rhs: Box::new(lit_node),
             unified_ty: lit_ty,
-            exactness: Default::default(),
+            exactness,
         });
     }
 }
@@ -389,8 +397,8 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 #[cfg(test)]
 mod tests {
     use axle_hir::{
-        HirArithBinary, HirBlock, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
-        NodeIdAllocator,
+        ArithOverflow, HirArithBinary, HirBlock, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        NodeIdAllocator, OverflowSafety,
     };
 
     use super::*;
@@ -443,7 +451,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty,
-                exactness: Default::default(),
+                exactness: OverflowSafety::of(ArithOverflow::Wrapping),
             }),
         )
     }
@@ -461,51 +469,31 @@ mod tests {
         }
     }
 
+    /// A negative power of two stays a product: its negated shift would be a
+    /// checked `neg`, which traps where the product is representable.
     #[test]
-    fn mul_by_negative_power_of_two_becomes_neg_shl() {
-        let mut e = arith(ArithOp::Mul, var(), lit(-8), HirType::I32);
-        reduce(&mut e);
-        match &e.kind {
-            HirExprKind::Unary(u) => {
-                assert!(matches!(u.op, UnaryOp::Neg));
-                let HirExprKind::BitBinary(bb) = &u.operand.kind else {
-                    panic!("expected `-(x << 3)`, got {:?}", u.operand.kind);
-                };
-                assert!(matches!(bb.op, BitOp::Shl));
-                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(3)));
-            }
-            _ => panic!("expected `-(x << 3)`, got {:?}", e.kind),
+    fn mul_by_negative_power_of_two_stays_unchanged() {
+        for factor in [-8, -1, i128::from(i64::MIN)] {
+            let mut e = arith(ArithOp::Mul, var(), lit(factor), HirType::I64);
+            reduce(&mut e);
+            assert!(
+                matches!(e.kind, HirExprKind::ArithBinary(_)),
+                "got {:?}",
+                e.kind
+            );
         }
     }
 
+    /// An exact product no analysis proved keeps its trap: a shift would drop it.
     #[test]
-    fn mul_by_minus_one_becomes_a_bare_negation() {
-        let mut e = arith(ArithOp::Mul, var(), lit(-1), HirType::I32);
-        reduce(&mut e);
-        match &e.kind {
-            HirExprKind::Unary(u) => {
-                assert!(matches!(u.op, UnaryOp::Neg));
-                assert!(matches!(u.operand.kind, HirExprKind::Local(_)));
-            }
-            _ => panic!("expected `-x`, got {:?}", e.kind),
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn mul_by_power_of_two_keeps_an_unproven_exact_product() {
+        let mut e = arith(ArithOp::Mul, var(), lit(8), HirType::I32);
+        if let HirExprKind::ArithBinary(ab) = &mut e.kind {
+            ab.exactness = OverflowSafety::of(ArithOverflow::Exact);
         }
-    }
-
-    /// `i64::MIN` is `-(2^63)`; its magnitude only fits once widened. The
-    /// rewrite is still exact because both spellings wrap identically.
-    #[test]
-    fn mul_by_i64_min_reduces_to_neg_shl_63() {
-        let mut e = arith(ArithOp::Mul, var(), lit(i128::from(i64::MIN)), HirType::I64);
         reduce(&mut e);
-        match &e.kind {
-            HirExprKind::Unary(u) => {
-                let HirExprKind::BitBinary(bb) = &u.operand.kind else {
-                    panic!("expected `-(x << 63)`, got {:?}", u.operand.kind);
-                };
-                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(63)));
-            }
-            _ => panic!("expected `-(x << 63)`, got {:?}", e.kind),
-        }
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 
     /// `x * 1` collapses to `x`; the `mul -> shl` arm must never emit the
@@ -579,22 +567,19 @@ mod tests {
         }
     }
 
-    /// `x - x*5` → `x*(1-5)` = `x*(-4)`, and the same invocation then
-    /// reaches the negative power-of-two arm → `-(x << 2)`.
+    /// `x - x*5` → `x*(1-5)` = `x*(-4)`, which stays a product (a negative
+    /// factor is never reduced to a shift).
     #[test]
-    fn sub_self_minus_self_times_c_chains_into_neg_shl() {
+    fn sub_self_minus_self_times_c_folds_into_a_negative_product() {
         let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
         let mut e = arith(ArithOp::Sub, var(), inner, HirType::I32);
         reduce(&mut e);
         match &e.kind {
-            HirExprKind::Unary(u) => {
-                assert!(matches!(u.op, UnaryOp::Neg));
-                let HirExprKind::BitBinary(bb) = &u.operand.kind else {
-                    panic!("expected `-(x << 2)`, got {:?}", u.operand.kind);
-                };
-                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(2)));
+            HirExprKind::ArithBinary(ab) => {
+                assert!(matches!(ab.op, ArithOp::Mul));
+                assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(-4)));
             }
-            _ => panic!("expected `-(x << 2)`, got {:?}", e.kind),
+            _ => panic!("expected Mul(x, -4), got {:?}", e.kind),
         }
     }
 
@@ -1078,10 +1063,10 @@ mod tests {
         ));
     }
 
-    /// `x * -128` at `i8`: `-128` has magnitude `2^7`, so the rewrite is
-    /// `-(x << 7)`, and the wrap of the negated shift is the wrap of the product.
+    /// `x * -128` at `i8` stays a product: its negated shift would be a checked
+    /// `neg` that traps where the product is representable.
     #[test]
-    fn test_strength_reduce_i8_minimum_multiplier_becomes_negated_shift() {
+    fn test_strength_reduce_i8_minimum_multiplier_stays_a_product() {
         let mut e = arith(
             ArithOp::Mul,
             var_of(HirType::I8),
@@ -1089,14 +1074,6 @@ mod tests {
             HirType::I8,
         );
         reduce(&mut e);
-        let HirExprKind::Unary(u) = &e.kind else {
-            panic!("expected `-(x << 7)`, got {:?}", e.kind);
-        };
-        assert!(matches!(u.op, UnaryOp::Neg));
-        assert!(matches!(
-            &u.operand.kind,
-            HirExprKind::BitBinary(bb)
-                if bb.op == BitOp::Shl && matches!(bb.rhs.kind, HirExprKind::IntLiteral(7))
-        ));
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 }

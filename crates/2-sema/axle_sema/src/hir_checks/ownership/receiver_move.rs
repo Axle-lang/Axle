@@ -306,7 +306,7 @@ class Owner {
     holder : Holder,
     constructor() {
         self.store = new Store();
-        self.holder = new Holder(self.store);
+        self.holder = new Holder(own self.store);
     }
 }
 fn main() : i32 {
@@ -336,11 +336,11 @@ class Owner {
         self.spare = new Store();
     }
     pub fn spend(self) : i32 {
-        let mut s : Store = self.store;
-        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+        var s : Store = self.store;
+        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 2) {
-            total = total + keep(s);
+            total = total + keep(own s);
             s = self.spare;
             turn = turn + 1;
         }
@@ -358,7 +358,7 @@ fn main() : i32 {
     /// the turn after the last link is bound.
     fn field_alias_copied_down_a_chain(links: usize) -> String {
         let declarations: String = (1..=links)
-            .map(|link| format!("        let mut chain{link} : Store = new Store();\n"))
+            .map(|link| format!("        var chain{link} : Store = new Store();\n"))
             .collect();
         let shifts: String = (2..=links)
             .rev()
@@ -381,10 +381,10 @@ class Owner {{
         self.store = new Store();
     }}
     pub fn spend(self) : i32 {{
-{declarations}        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+{declarations}        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 20) {{
-            total = total + keep(chain{links});
+            total = total + keep(own chain{links});
 {shifts}            chain1 = self.store;
             turn = turn + 1;
         }}
@@ -422,10 +422,10 @@ class Owner {{
         self.right = new Store();
     }}
     pub fn spend(self) : i32 {{
-        let mut first : Store = self.left;
-        let mut second : Store = {second_init};
-        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+        var first : Store = self.left;
+        var second : Store = {second_init};
+        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 4) {{
             {in_loop}
             let spare : Store = first;
@@ -449,7 +449,7 @@ fn main() : i32 {{
     /// receiver's field, and the call on the next turn is the move.
     #[test]
     fn test_receiver_move_field_reaching_a_local_through_a_swap_is_e0765() {
-        let source = rotation_in_a_loop("new Store()", "total = total + keep(second);", "");
+        let source = rotation_in_a_loop("new Store()", "total = total + keep(own second);", "");
         assert!(
             refusals(&source).contains(&ErrorCode::E0765),
             "{:?}",
@@ -484,7 +484,7 @@ fn main() : i32 {{
     /// refused whichever field the swap left there.
     #[test]
     fn test_receiver_move_swapped_field_alias_handed_on_after_the_loop_is_e0765() {
-        let source = rotation_in_a_loop("self.right", "", "total = total + keep(second);");
+        let source = rotation_in_a_loop("self.right", "", "total = total + keep(own second);");
         assert!(
             refusals(&source).contains(&ErrorCode::E0765),
             "{:?}",

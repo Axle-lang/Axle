@@ -13,7 +13,7 @@ use std::io::FileOpenMode;
 fn readBack(path : string) : string ! IOException, FileNotFoundException {
     let fis : FileInputStream = new FileInputStream(path);
     let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
-    let mut b : i32 = fis.read();
+    var b : i32 = fis.read();
     while (b >= 0) {
         acc.write(b);
         b = fis.read();

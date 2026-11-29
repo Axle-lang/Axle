@@ -21,9 +21,9 @@
 // EXPECTED_EXIT: 33
 
 fn shrink_then_fill() : i32 {
-    let mut a : i32[] = new i32[64];
+    var a : i32[] = new i32[64];
     a = new i32[4];
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     // In range for the 4-element buffer `a` actually holds. A guard built on
     // the stale 64 would let `i` run to 63 here without complaint.
     while (i < 4) {
@@ -34,9 +34,9 @@ fn shrink_then_fill() : i32 {
 }
 
 fn grow_then_fill() : i32 {
-    let mut b : i32[] = new i32[2];
+    var b : i32[] = new i32[2];
     b = new i32[16];
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     // Past the *declared* 2, inside the 16 `b` now holds. A guard still built
     // on the stale 2 would abort a correct program at j == 2.
     while (j < 16) {
@@ -51,8 +51,8 @@ fn never_rebound() : i32 {
     // length and the guard may still fold to a constant compare. If this
     // regressed alongside the two above, the repair would be a blunt "trust no
     // count" rather than "trust it while the binding is single-assignment".
-    let mut c : i32[] = new i32[8];
-    let mut k : i64 = 0;
+    var c : i32[] = new i32[8];
+    var k : i64 = 0;
     while (k < 8) {
         c[k] = 2;
         k = k + 1;

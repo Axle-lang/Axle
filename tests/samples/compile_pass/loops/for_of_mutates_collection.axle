@@ -35,7 +35,7 @@ fn main() : i32 {
     names.add(word("beta"));
     names.add(word("gamma"));
 
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     for (k of names) {
         let length : i32 = k.length;
         names.remove(k);
@@ -47,7 +47,7 @@ fn main() : i32 {
     let list : ArrayList<string> = new ArrayList<string>();
     list.add(word("one"));
     list.add(word("three"));
-    let mut lengths : i32 = 0;
+    var lengths : i32 = 0;
     for (s of list) {
         lengths = lengths + s.length;
         list.set(0, word("zero"));

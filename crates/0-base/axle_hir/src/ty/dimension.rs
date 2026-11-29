@@ -47,7 +47,8 @@ impl HirType {
     pub fn array_element(&self) -> Option<&HirType> {
         match self {
             HirType::Array { elem, .. } => Some(elem),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -100,6 +101,9 @@ impl HirType {
             | HirType::HeapShared(inner)
             | HirType::HeapWeak(inner)
             | HirType::Borrow(inner) => inner.peel_ownership(),
+            // A window is not an ownership layer, but a dispatcher routing on the
+            // peeled type wants the integer underneath it.
+            HirType::Bounded { base, .. } => base.peel_ownership(),
             HirType::I8
             | HirType::I16
             | HirType::I32
@@ -161,6 +165,8 @@ impl HirType {
             HirType::I64 => Some(MONO_DIM_I64),
             HirType::F32 | HirType::F64 => Some(MONO_DIM_F64),
             HirType::String => Some(MONO_DIM_STRING),
+            // A window narrows values, not the dimension the base crosses as.
+            HirType::Bounded { base, .. } => base.mono_dimension(),
 
             // Class types collapse to `"i64"` — an `i64`-handle stdlib class and
             // a heap user class are both 64-bit at the ABI level. This
@@ -210,6 +216,7 @@ impl HirType {
             HirType::I16 | HirType::U16 => Some(2),
             HirType::I32 | HirType::U32 | HirType::F32 | HirType::Char => Some(4),
             HirType::I64 | HirType::U64 | HirType::F64 | HirType::Ptr(_) => Some(8),
+            HirType::Bounded { base, .. } => base.storage_size_bytes(),
             // Composite / user / deferred types need the LLVM data
             // layout — the constant-folded size paths skip them.
             HirType::String

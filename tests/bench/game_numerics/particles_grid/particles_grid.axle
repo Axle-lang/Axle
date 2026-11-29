@@ -36,7 +36,7 @@ const WALL_E : f32 = 0.6;
 const PAIR_E : f32 = 0.5;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -60,12 +60,12 @@ fn clampi(v : i32, lo : i32, hi : i32) : i32 {
 }
 
 fn main() : void {
-    let mut pos = new f32[60000];
-    let mut vel = new f32[60000];
-    let mut cellOf = new i32[20000];
-    let mut start = new i32[32769];
-    let mut cursor = new i32[32768];
-    let mut items = new i32[20000];
+    var pos = new f32[60000];
+    var vel = new f32[60000];
+    var cellOf = new i32[20000];
+    var start = new i32[32769];
+    var cursor = new i32[32768];
+    var items = new i32[20000];
 
     for (i of 0..N) {
         for (k of 0..3) {
@@ -75,7 +75,7 @@ fn main() : void {
         }
     }
 
-    let mut contacts : i64 = 0;
+    var contacts : i64 = 0;
     for (step of 0..STEPS) {
         // Semi-implicit Euler and wall bounces.
         for (i of 0..N) {
@@ -181,10 +181,10 @@ fn main() : void {
         }
     }
 
-    let mut sx : i64 = 0;
-    let mut sy : i64 = 0;
-    let mut sz : i64 = 0;
-    let mut energy : f32 = 0.0;
+    var sx : i64 = 0;
+    var sy : i64 = 0;
+    var sz : i64 = 0;
+    var energy : f32 = 0.0;
     for (i of 0..N) {
         sx = sx + ((pos[i * 3 + 0] * (256.0 as f32)) as i64);
         sy = sy + ((pos[i * 3 + 1] * (256.0 as f32)) as i64);

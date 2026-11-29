@@ -51,10 +51,9 @@ fn chain_declares_a_constructor(program: &HirProgram, class: TypeId) -> bool {
 
 const VALUE_HANDED_TO_A_TRAIT: &str = "trait Doubler {
      fn double(self) : i32;
-
-     impl i32 : Doubler {
-         double => self * 2,
-     }
+ }
+ impl Doubler for i32 {
+     fn double(self) : i32 { return self * 2; }
  }
  fn twice(d : Doubler) : i32 { return d.double(); }
  fn main() : i32 {
@@ -93,7 +92,7 @@ fn test_site_constructor_subclass_site_names_the_inherited_constructor() {
              n : i64;
              constructor(n : i64) { self.n = n; }
          }
-         class Leaf : Base { }
+         class Leaf extends Base { }
          fn main() : i32 {
              let leaf : Leaf = new Leaf(1);
              return 0;

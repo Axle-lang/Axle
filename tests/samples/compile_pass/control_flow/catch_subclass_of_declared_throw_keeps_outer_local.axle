@@ -6,11 +6,11 @@
 // scope exit frees it a second time.
 use std::lang::IOException;
 
-exception Fault : IOException {
+exception Fault extends IOException {
     constructor(message : string) { super(message); }
 }
 
-exception Sub : Fault {
+exception Sub extends Fault {
     constructor(message : string) { super(message); }
 }
 
@@ -30,7 +30,7 @@ fn fails(x : i32) : void ! Fault {
 
 fn probe() : i32 ! Fault {
     let rows : Rows = new Rows();
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     try {
         fails(1);
     } catch e : Sub {

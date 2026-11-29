@@ -28,7 +28,7 @@ class Bird : Mob, Flies {
     fn flee(self) : i32 { return 10; }
 }
 
-fn check(m : dyn Mob) : i32 {
+fn check(m : Mob) : i32 {
     if (m is Flies) {
         return (m as Flies).flee();
     }

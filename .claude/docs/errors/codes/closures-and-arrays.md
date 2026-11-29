@@ -193,7 +193,7 @@ no new code is minted for them:
 | E0702 | reserved, no variant | the slot is held for a future language-feature family; try-with-resources is lowered by desugaring, so nothing needs it |
 | E0706 | not a slot, no variant | held for a codegen leak marker on top-level globals; constants are materialised directly and a constant initialiser is required (E0720), so no site raises it |
 | E0732 | retired, no variant | a lambda capturing a `Shared<T>` value is co-owned into the environment and balanced by escape and drop insertion, so nothing fires |
-| E0607 | reserved, no variant | open for a future monomorphisation diagnostic (ambiguous or orphan trait impl, a non-dyn-compatible `dyn Trait`); nothing mints it yet |
+| E0607 | reserved, no variant | open for a future monomorphisation diagnostic (ambiguous or orphan trait impl, a non-dyn-compatible `Trait`); nothing mints it yet |
 
 ## Uncabled / Unwired
 

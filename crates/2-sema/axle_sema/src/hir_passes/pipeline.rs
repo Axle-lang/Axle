@@ -46,6 +46,7 @@ pub struct TransformsToggle {
     pub branch_outline: bool,
     pub ptr_offset: bool,
     pub param_passing: bool,
+    pub div_guard: bool,
 }
 
 impl TransformsToggle {
@@ -105,6 +106,7 @@ impl TransformsToggle {
             Transform::BranchOutline => &mut self.branch_outline,
             Transform::PtrOffset => &mut self.ptr_offset,
             Transform::ParamPassing => &mut self.param_passing,
+            Transform::DivGuard => &mut self.div_guard,
         }
     }
 

@@ -35,10 +35,11 @@ impl Parser {
 
         let generic_params = self.maybe_parse_generic_params()?;
 
-        // `class Foo : Base, Trait` — a unified supertype list sema
-        // classifies (the registered class id becomes the base, the rest
-        // traits).
-        let (base_class, traits) = self.parse_supertypes()?;
+        // `class Foo extends Base : TraitA, TraitB`. A class named in the `:`
+        // list is not a base: sema, which alone knows a class from a trait,
+        // refuses it and points at `extends`.
+        let base_class = self.parse_extends()?;
+        let traits = self.parse_implemented_traits()?;
 
         let (members, when_blocks) = self.parse_class_body()?;
 

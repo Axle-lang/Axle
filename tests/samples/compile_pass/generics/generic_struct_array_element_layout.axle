@@ -17,21 +17,21 @@
 struct Pair<A, B> { k : A; v : B; }
 
 fn main() : i32 {
-    let mut ii : Pair<i64, i64>[] = new Pair<i64, i64>[4];
+    var ii : Pair<i64, i64>[] = new Pair<i64, i64>[4];
     ii[1].k = 3;
     ii[1].v = 4;
     if (ii[1].k + ii[1].v != 7) { return 1; }
 
     // An `f64` payload beside an `i64` key: a template-shaped layout would read
     // the wrong eight bytes here and still exit 0.
-    let mut idf : Pair<i64, f64>[] = new Pair<i64, f64>[4];
+    var idf : Pair<i64, f64>[] = new Pair<i64, f64>[4];
     idf[2].k = 9;
     idf[2].v = 42.5;
     if (idf[2].k != 9) { return 2; }
     if (idf[2].v < 42.4 || idf[2].v > 42.6) { return 3; }
 
     // A pointer-shaped key beside an integer value.
-    let mut si : Pair<string, i64>[] = new Pair<string, i64>[4];
+    var si : Pair<string, i64>[] = new Pair<string, i64>[4];
     si[3].k = "abc";
     si[3].v = 99;
     if (si[3].v != 99) { return 4; }

@@ -33,7 +33,7 @@ fn main() : i32 ! InterruptedException {
     let ch : UnboundedChannel = new UnboundedChannel();
     let done : UnboundedChannel = new UnboundedChannel();
     let t : Future<i32> = spawn waits(ch, done);
-    let mut expired : bool = false;
+    var expired : bool = false;
     try {
         let v : i32 = t.timeout(10);
         if (v != 0) { return 2; }

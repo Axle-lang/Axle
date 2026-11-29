@@ -256,6 +256,7 @@ mod tests {
     fn test_for_each_self_field_write_compound_store_carries_no_value() {
         let compound = HirStmt::new(
             HirStmtKind::Expression(node(HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: self_field_target(2),
                 value: Box::new(node(HirExprKind::IntLiteral(1))),
@@ -271,6 +272,7 @@ mod tests {
     fn test_for_each_self_field_write_increment_is_a_write_with_no_value() {
         let increment = HirStmt::new(
             HirStmtKind::Expression(node(HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: self_field_target(2),
                 op: IncDecOp::PostInc,
             }))),

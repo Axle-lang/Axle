@@ -62,7 +62,7 @@ class Ring {
         self.data = new i64[16];
         // `slot()` reads the whole [0, cap) range through the mask while `push`
         // only writes [0, len) — so every slot must be defined up front.
-        let mut z : i64 = 0;
+        var z : i64 = 0;
         while (z < 16) { self.data[z] = 0; z = z + 1; }
     }
 
@@ -88,16 +88,16 @@ class Ring {
     // array does not cross a free function's boundary in Axle: neither a
     // `new T[n]` buffer (an `i64*`) nor a static `i64[N]` coerces to `i64[]`.
     pub fn sumPrefix(self, n : i64) : i64 {
-        let mut t : i64 = 0;
-        let mut i : i64 = 0;
+        var t : i64 = 0;
+        var i : i64 = 0;
         while (i < n && i < self.len) { t = t + self.data[i]; i = i + 1; }
         return t;
     }
 
     // Every second slot, to exercise a strided read under the same invariant.
     pub fn sumStride2(self) : i64 {
-        let mut t : i64 = 0;
-        let mut i : i64 = 0;
+        var t : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) { t = t + self.data[i]; i = i + 2; }
         return t;
     }
@@ -105,10 +105,10 @@ class Ring {
 
 // Nested bounds: j ranges under i, i under n.
 fn upperTriangleCount(n : i64) : i64 {
-    let mut c : i64 = 0;
-    let mut i : i64 = 0;
+    var c : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut j : i64 = i + 1;
+        var j : i64 = i + 1;
         while (j < n) { c = c + 1; j = j + 1; }
         i = i + 1;
     }
@@ -117,8 +117,8 @@ fn upperTriangleCount(n : i64) : i64 {
 
 // A quotient-indexed descent, the sift shape: parent = (i-1)/2 < i.
 fn siftParentSum(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = n - 1;
+    var s : i64 = 0;
+    var i : i64 = n - 1;
     while (i > 0) {
         let parent : i64 = (i - 1) / 2;
         s = s + parent;
@@ -129,8 +129,8 @@ fn siftParentSum(n : i64) : i64 {
 
 // A scaled child index, the other half of the heap shape: 2*i + 1.
 fn siftChildSum(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let child : i64 = 2 * i + 1;
         if (child < n) { s = s + child; }
@@ -208,13 +208,13 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // This is the crossing that matters: the same source array read both
     // vector-wise and scalar-wise, in one body.
     // ======================================================================
-    let mut scalarDot : f64 = 0.0;
-    let mut di : i64 = 0;
+    var scalarDot : f64 = 0.0;
+    var di : i64 = 0;
     while (di < 8) { scalarDot = scalarDot + fa[di] * fb[di]; di = di + 1; }
     if (scalarDot != acc2.sum()) { return 30; }
 
-    let mut scalarSum : f64 = 0.0;
-    let mut si : i64 = 0;
+    var scalarSum : f64 = 0.0;
+    var si : i64 = 0;
     while (si < 8) { scalarSum = scalarSum + fa[si]; si = si + 1; }
     if (scalarSum != v0.sum() + v1.sum()) { return 31; }
     if (scalarSum != 36.0) { return 32; }   // 1+2+..+8
@@ -222,67 +222,67 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // ======================================================================
     // 40s — static arrays: nested and modulo indexing
     // ======================================================================
-    let mut raw : i64[32] = i64[32];
-    let mut w : i64 = 0;
+    var raw : i64[32] = i64[32];
+    var w : i64 = 0;
     while (w < 32) { raw[w] = w; w = w + 1; }       // every slot written
     // sum 0..31 = 31*32/2 = 496
-    let mut rs : i64 = 0;
-    let mut ri : i64 = 0;
+    var rs : i64 = 0;
+    var ri : i64 = 0;
     while (ri < 32) { rs = rs + raw[ri]; ri = ri + 1; }
     if (rs != 496) { return 40; }
 
     // modulo index: two full passes = 992
-    let mut mo : i64 = 0;
-    let mut mj : i64 = 0;
+    var mo : i64 = 0;
+    var mj : i64 = 0;
     while (mj < 64) { mo = mo + raw[mj % 32]; mj = mj + 1; }
     if (mo != 992) { return 41; }
 
     // nested: sum over oi<8 of sum_{ij<=oi} ij = T0..T7 = 0+1+3+6+10+15+21+28
-    let mut nested : i64 = 0;
-    let mut oi : i64 = 0;
+    var nested : i64 = 0;
+    var oi : i64 = 0;
     while (oi < 8) {
-        let mut ij : i64 = 0;
+        var ij : i64 = 0;
         while (ij <= oi) { nested = nested + raw[ij]; ij = ij + 1; }
         oi = oi + 1;
     }
     if (nested != 84) { return 42; }
 
     // strided by 4: raw[0]+raw[4]+..+raw[28] = 4*(0+1+..+7) = 112
-    let mut strided : i64 = 0;
-    let mut sk : i64 = 0;
+    var strided : i64 = 0;
+    var sk : i64 = 0;
     while (sk < 32) { strided = strided + raw[sk]; sk = sk + 4; }
     if (strided != 112) { return 43; }
 
     // reverse walk, decrementing index (the descending-bound shape)
-    let mut revsum : i64 = 0;
-    let mut rk : i64 = 31;
+    var revsum : i64 = 0;
+    var rk : i64 = 31;
     while (rk >= 0) { revsum = revsum + raw[rk]; rk = rk - 1; }
     if (revsum != 496) { return 44; }
 
     // ======================================================================
     // 50s — heap buffers via new T[n] (no explicit free: inferred)
     // ======================================================================
-    let mut heap : i64[] = new i64[24];
-    let mut hw : i64 = 0;
+    var heap : i64[] = new i64[24];
+    var hw : i64 = 0;
     while (hw < 24) { heap[hw] = hw * 2; hw = hw + 1; }
-    let mut hsum : i64 = 0;
-    let mut hr : i64 = 0;
+    var hsum : i64 = 0;
+    var hr : i64 = 0;
     while (hr < 24) { hsum = hsum + heap[hr]; hr = hr + 1; }
     if (hsum != 552) { return 50; }                 // 2 * (0+1+..+23) = 2 * 276
 
     // A second, differently sized buffer live at the same time.
-    let mut heap2 : i64[] = new i64[10];
-    let mut h2w : i64 = 0;
+    var heap2 : i64[] = new i64[10];
+    var h2w : i64 = 0;
     while (h2w < 10) { heap2[h2w] = heap[h2w] + 1; h2w = h2w + 1; }
-    let mut h2sum : i64 = 0;
-    let mut h2r : i64 = 0;
+    var h2sum : i64 = 0;
+    var h2r : i64 = 0;
     while (h2r < 10) { h2sum = h2sum + heap2[h2r]; h2r = h2r + 1; }
     // sum of (2k + 1) for k in [0,10) = 2*45 + 10 = 100
     if (h2sum != 100) { return 51; }
 
     // Cross-buffer read: both live, indices independent.
-    let mut cross : i64 = 0;
-    let mut ck : i64 = 0;
+    var cross : i64 = 0;
+    var ck : i64 = 0;
     while (ck < 10) { cross = cross + heap[ck] * 0 + heap2[ck]; ck = ck + 1; }
     if (cross != 100) { return 52; }
 
@@ -290,21 +290,21 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // 60s — ArrayList
     // ======================================================================
     let r : Ring = new Ring();
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 12) { r.push(k * 7); k = k + 1; }    // data[0..11] = 0,7,...,77
 
     let buf : ArrayList<i64> = new ArrayList<i64>();
     // The `if s < size then set else add` merge is the shape whose `size < cap`
     // staircase the whole-program fixpoint has to prove.
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     while (s < 10) {
         if (s < buf.size()) { buf.set(s, r.at(s as i64)); } else { buf.add(r.at(s as i64)); }
         s = s + 1;
     }
     if (buf.size() != 10) { return 60; }
     // buf = [0,7,14,...,63]; sum = 7 * (0+1+..+9) = 315
-    let mut bs : i64 = 0;
-    let mut bi : i32 = 0;
+    var bs : i64 = 0;
+    var bi : i32 = 0;
     while (bi < 10) { bs = bs + (buf.get(bi) ?? -1); bi = bi + 1; }
     if (bs != 315) { return 61; }
     // Out-of-range get must take the `??` default, never garbage.
@@ -313,8 +313,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     // Quotient + narrowing-cast sift read: i runs 9..1, parent takes
     // 4,3,3,2,2,1,1,0,0 -> buf values 28,21,21,14,14,7,7,0,0 = 112.
-    let mut ps : i64 = 0;
-    let mut i2 : i64 = buf.size() - 1;
+    var ps : i64 = 0;
+    var i2 : i64 = buf.size() - 1;
     while (i2 > 0) {
         let parent : i64 = (i2 - 1) / 2;
         ps = ps + (buf.get(parent) ?? -1);
@@ -327,8 +327,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if ((buf.get(0) ?? -1) != 0) { return 65; }
     if ((buf.get(9) ?? -1) != 63) { return 66; }
     // A sort is a permutation: the total is unchanged.
-    let mut bs2 : i64 = 0;
-    let mut bj : i32 = 0;
+    var bs2 : i64 = 0;
+    var bj : i32 = 0;
     while (bj < 10) { bs2 = bs2 + (buf.get(bj) ?? -1); bj = bj + 1; }
     if (bs2 != 315) { return 67; }
 
@@ -336,12 +336,12 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // 70s — HashMap
     // ======================================================================
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut hk : i64 = 0;
+    var hk : i64 = 0;
     while (hk < 64) { m.put(hk, hk * 3); hk = hk + 1; }
     if (m.size() != 64) { return 70; }
     // Probe every key back: sum of 3k for k in [0,64) = 3 * 2016 = 6048.
-    let mut hs : i64 = 0;
-    let mut hq : i64 = 0;
+    var hs : i64 = 0;
+    var hq : i64 = 0;
     while (hq < 64) {
         if (!m.containsKey(hq)) { return 71; }
         hs = hs + m.getOrDefault(hq, -1);
@@ -353,7 +353,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     // Overwrite one key many times — the slot leaves the map without the map
     // being destroyed, the one path where a value can be dropped twice.
-    let mut ov : i64 = 0;
+    var ov : i64 = 0;
     while (ov < 100) { m.put(7, ov); ov = ov + 1; }
     if (m.size() != 64) { return 75; }              // no growth: same key
     if (m.getOrDefault(7, -1) != 99) { return 76; } // last write wins
@@ -367,14 +367,14 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (r.at(-1) != -1) { return 83; }
     if (r.at(12) != -1) { return 84; }
     // Push past capacity is refused, so len saturates at cap = 16.
-    let mut fill : i64 = 12;
+    var fill : i64 = 12;
     while (fill < 40) { r.push(1); fill = fill + 1; }
     if (r.size() != 16) { return 85; }
 
     // Masked read: 2654435761 = 1 (mod 16), so slot(j * 2654435761) walks slot
     // j mod 16 — every slot, all written. Sum = (0+7+..+77) + 4 ones = 466.
-    let mut ms : i64 = 0;
-    let mut j : i64 = 0;
+    var ms : i64 = 0;
+    var j : i64 = 0;
     while (j < 16) { ms = ms + r.slot(j * 2654435761); j = j + 1; }
     if (ms != 466) { return 86; }
     // Stride 2 over [0,16): slots 0,2,4,...,14 = 0,14,28,42,56,70,1,1 = 212.

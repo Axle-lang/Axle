@@ -28,7 +28,7 @@ class Hold {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Hold = new Hold();
+    var h : Hold = new Hold();
     for (i of 0..5) {
         h.cur = new Node(i, log);
     }

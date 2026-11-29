@@ -113,7 +113,7 @@ class Game : World {
 
     /** Move the hero: input, jump feel, per-axis collision, blocks, death. */
     fn updatePlayer(mut self) : void {
-        let mut dir : i32 = 0;
+        var dir : i32 = 0;
         if (self.inTimer > 0) {
             dir = self.inDir;
             self.inTimer = self.inTimer - 1;
@@ -165,9 +165,9 @@ class Game : World {
         let right : i32 = (self.player.x + playerW * cell - 1) / cell;
         let top : i32 = self.player.y / cell;
         let bot : i32 = (self.player.y + playerH * cell - 1) / cell;
-        let mut cy : i32 = top;
+        var cy : i32 = top;
         while (cy <= bot) {
-            let mut cx : i32 = left;
+            var cx : i32 = left;
             while (cx <= right) {
                 let t : Tile = self.level.at(cx, cy);
                 match t {
@@ -198,7 +198,7 @@ class Game : World {
         let cell : i32 = fp;
         let ew : i32 = enemyW * cell;
         let eh : i32 = enemyH * cell;
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.enemies.count) {
             if (self.enemies.live[i] == 1) {
                 self.enemies.ex[i] = self.enemies.ex[i] + self.enemies.evx[i];
@@ -229,7 +229,7 @@ class Game : World {
                 self.enemies.ey[i] = self.enemies.ey[i] + self.enemies.evy[i];
                 let left2 : i32 = self.enemies.ex[i] / cell;
                 let right2 : i32 = (self.enemies.ex[i] + ew - 1) / cell;
-                let mut grounded : bool = false;
+                var grounded : bool = false;
                 if (self.enemies.evy[i] > 0) {
                     let bottom : i32 = (self.enemies.ey[i] + eh - 1) / cell;
                     if (self.level.solidCol(bottom, left2, right2)) {
@@ -245,7 +245,7 @@ class Game : World {
 
                 if (grounded) {
                     let footRow : i32 = (self.enemies.ey[i] + eh) / cell;
-                    let mut ahead : i32 = left2 - 1;
+                    var ahead : i32 = left2 - 1;
                     if (self.enemies.evx[i] > 0) {
                         ahead = right2 + 1;
                     }
@@ -267,7 +267,7 @@ class Game : World {
         let pb : i32 = self.player.y + playerH * cell - 1;
         let ew : i32 = enemyW * cell;
         let eh : i32 = enemyH * cell;
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.enemies.count) {
             if (self.enemies.live[i] == 1) {
                 let el : i32 = self.enemies.ex[i];
@@ -302,7 +302,7 @@ class Game : World {
     /** Follow the hero horizontally, clamped to the level bounds. */
     fn updateCamera(mut self) : void {
         let pcx : i32 = self.player.x / fp;
-        let mut cam : i32 = pcx - viewWidth / 2;
+        var cam : i32 = pcx - viewWidth / 2;
         if (cam < 0) { cam = 0; }
         let maxCam : i32 = levelWidth - viewWidth;
         if (cam > maxCam) { cam = maxCam; }
@@ -315,7 +315,7 @@ class Game : World {
      * pick the right sprite cell.
      */
     pub fn enemyLocalAt(self, wx : i32, wy : i32) : i32 {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.enemies.count) {
             if (self.enemies.live[i] == 1) {
                 let cx : i32 = self.enemies.cellX(i);

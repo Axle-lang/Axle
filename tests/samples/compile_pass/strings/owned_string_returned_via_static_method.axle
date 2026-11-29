@@ -11,7 +11,7 @@ fn conv(n : i64) : string {
 }
 
 fn main() : i32 {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..1000) {
         let s : string = conv(i);
         acc = acc + (s.byteAt(0) as i64);

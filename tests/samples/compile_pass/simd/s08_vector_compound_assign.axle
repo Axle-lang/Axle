@@ -7,21 +7,21 @@
 // case also confirms the lane-wise division guard is applied on the
 // compound path — a non-zero divisor must divide cleanly, not abort.
 fn main() : i32 {
-    let mut a : i32x4 = i32x4(10, 20, 30, 40);
+    var a : i32x4 = i32x4(10, 20, 30, 40);
     let b : i32x4 = i32x4(1, 2, 3, 4);
     a += b; // [11, 22, 33, 44]
     if (a.sum() != 110) {
         return 1;
     }
 
-    let mut q : i32x4 = i32x4(12, 12, 12, 12);
+    var q : i32x4 = i32x4(12, 12, 12, 12);
     let d : i32x4 = i32x4(2, 3, 4, 6);
     q /= d; // [6, 4, 3, 2]
     if (q.sum() != 15) {
         return 2;
     }
 
-    let mut fa : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
+    var fa : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
     let fb : f64x4 = f64x4(0.5, 0.5, 0.5, 0.5);
     fa *= fb; // [0.5, 1.0, 1.5, 2.0]
     if (fa.sum() != 5.0) {

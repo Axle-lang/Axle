@@ -81,13 +81,13 @@ fn test_type_mismatch_bool_to_int() {
 #[test]
 fn test_assignment_compatible_widening() {
     // Assignment validation may not be fully implemented, test compatible types only
-    assert!(analyze_code("fn main() : void { let mut x : i32 = 42; x = 50; }").is_ok());
+    assert!(analyze_code("fn main() : void { var x : i32 = 42; x = 50; }").is_ok());
 }
 
 #[test]
 fn test_assignment_same_type() {
     assert!(
-        analyze_code("fn main() : void { let mut x : string = \"hello\"; x = \"world\"; }").is_ok()
+        analyze_code("fn main() : void { var x : string = \"hello\"; x = \"world\"; }").is_ok()
     );
 }
 
@@ -143,7 +143,7 @@ fn test_numeric_division_by_zero_ok() {
 fn test_struct_field_initialization() {
     // Struct field initialization with values
     assert!(analyze_code(
-        "struct Point { x : i32, y : i32 } fn main() : void { let mut p = Point { x: 1, y: 2 }; }"
+        "struct Point { x : i32, y : i32 } fn main() : void { var p = Point { x: 1, y: 2 }; }"
     )
     .is_ok());
 }
@@ -211,8 +211,7 @@ fn test_numeric_type_promotion_i8_to_i16_ok() {
 
 #[test]
 fn test_incompatible_pointer_types() {
-    let result =
-        analyze_code("fn main() : void { let mut p : ptr<i32>; let mut s : ptr<string> = p; }");
+    let result = analyze_code("fn main() : void { var p : ptr<i32>; var s : ptr<string> = p; }");
     assert!(result.is_err());
 }
 
@@ -281,7 +280,7 @@ fn test_error_wrong_argument_count() {
 fn test_error_type_mismatch() {
     let result = analyze_code(
         "fn getValue() : i32 { return 42; } \
-             fn main() : void { let mut s : string = getValue(); }",
+             fn main() : void { var s : string = getValue(); }",
     );
     assert!(result.is_err());
 }

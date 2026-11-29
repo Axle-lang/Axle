@@ -28,26 +28,26 @@ fn take(own xs : i8[]) : i64 {
 /** Both arms consume and return — the shape the join mis-read. */
 fn pick(own xs : i8[], c : bool) : i64 {
     if (c) {
-        return take(xs);
+        return take(own xs);
     }
-    return take(xs);
+    return take(own xs);
 }
 
 /** The same with an explicit `else`, so the second arm is a block. */
 fn pickElse(own xs : i8[], c : bool) : i64 {
     if (c) {
-        return take(xs);
+        return take(own xs);
     } else {
-        return take(xs);
+        return take(own xs);
     }
 }
 
 /** One arm leaves, the other falls through to a consume of its own. */
 fn pickFallThrough(own xs : i8[], c : bool) : i64 {
     if (c) {
-        return take(xs);
+        return take(own xs);
     }
-    let n : i64 = take(xs);
+    let n : i64 = take(own xs);
     return n + 1;
 }
 
@@ -56,9 +56,9 @@ fn consumeOnFallThrough(own xs : i8[], c : bool) : i64 {
     if (c) {
         let m : i64 = xs.length;
     } else {
-        return take(xs) + 1;
+        return take(own xs) + 1;
     }
-    return take(xs);
+    return take(own xs);
 }
 
 /** The same with the leaving arm written as an `else if` chain.
@@ -71,11 +71,11 @@ fn consumeOnFallThroughElseIf(own xs : i8[], c : bool, d : bool) : i64 {
     if (c) {
         let m : i64 = xs.length;
     } else if (d) {
-        return take(xs) + 1;
+        return take(own xs) + 1;
     } else {
-        return take(xs) + 2;
+        return take(own xs) + 2;
     }
-    return take(xs);
+    return take(own xs);
 }
 
 fn main() : i32 {

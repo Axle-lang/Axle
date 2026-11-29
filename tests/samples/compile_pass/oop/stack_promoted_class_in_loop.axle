@@ -27,7 +27,7 @@ fn manhattan(p : Point) : i32 {
 }
 
 fn main() : i32 {
-    let mut sink : i32 = 0;
+    var sink : i32 = 0;
     for (iter of 0..100) {
         for (n of 0..6) {
             let p : Point = new Point(n, n * n);

@@ -22,7 +22,7 @@ class Ring {
         self.buf = new i64[nc];
     }
     pub fn insert(mut self, h : i64) : i64 {
-        let mut pos : i64 = h & self.mask;
+        var pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }

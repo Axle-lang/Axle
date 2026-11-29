@@ -400,7 +400,7 @@ mod tests {
         assert!(out.contains("0: f {"));
         assert!(out.contains("params: [n: i32 (Borrowed)]"));
         assert!(out.contains("returns: i32"));
-        assert!(out.contains("let mut x : i32 = 7;"));
+        assert!(out.contains("var x : i32 = 7;"));
         assert!(out.contains("return local#0;"));
     }
 

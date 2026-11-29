@@ -6,7 +6,7 @@
 // layout before any body lowers, so declaration order no longer
 // decides whether inherited field access compiles.
 
-exception Derived : Base {
+exception Derived extends Base {
     pub(file) extra : i32;
 
     constructor(message : string, extra : i32) {

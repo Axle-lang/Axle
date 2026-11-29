@@ -40,7 +40,7 @@ fn alias_chain() : i32 {
 // fires for the shared slot (a's prior handle leaks — memory-safe, the
 // conservative direction — never a double-free).
 fn reassign_alias() : i32 {
-    let mut a : Pattern = new Pattern("a+");
+    var a : Pattern = new Pattern("a+");
     let b : Pattern = new Pattern("b+");
     a = b;
     if (!a.matches("bbb")) {
@@ -69,7 +69,7 @@ fn return_of_handle() : i32 {
 // double-frees on every turn, so a surviving run to exit 0 is strong
 // evidence the shared handle is released exactly once per iteration.
 fn alias_in_loop() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 64) {
         let a : Pattern = new Pattern("z+");
         let b : Pattern = a;

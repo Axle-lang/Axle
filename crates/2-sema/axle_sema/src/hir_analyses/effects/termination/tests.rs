@@ -63,6 +63,7 @@ fn add(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
 
 fn incdec(id: u32) -> HirExpr {
     node(HirExprKind::IncDec(HirIncDecExpr {
+        exactness: Default::default(),
         target: HirLValue::Local(LocalId::new(id)),
         op: IncDecOp::PostInc,
     }))
@@ -532,6 +533,7 @@ fn test_classify_new_object_infinite_ctor_denies_will_return() {
 /// `i--` on `id`: the unit decrement a `Down` counted loop steps by.
 fn decdec(id: u32) -> HirExpr {
     node(HirExprKind::IncDec(HirIncDecExpr {
+        exactness: Default::default(),
         target: HirLValue::Local(LocalId::new(id)),
         op: IncDecOp::PostDec,
     }))
@@ -661,6 +663,7 @@ fn test_classify_counted_for_field_bound_is_not_progressing() {
     )));
     let grow = stmt(HirStmtKind::Expression(node(HirExprKind::IncDec(
         HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Field {
                 receiver: Box::new(param_at(0)),
                 index: 0,

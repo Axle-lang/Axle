@@ -45,7 +45,7 @@ fn main() : i32 ! IOException {
     let r : Future<i32> = spawn reader(conn, armed);
     let c : Future<i32> = spawn closer(conn, armed);
     await c;
-    let mut result : i32 = 1;
+    var result : i32 = 1;
     try {
         result = r.timeout(5000);
     } catch t : TimeoutException {

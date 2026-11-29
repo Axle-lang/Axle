@@ -12,7 +12,7 @@ fn main() : void {
     }
 
     println("sum 1..5, expected 10 (1+2+3+4):");
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (n of 1..5) {
         sum = sum + n;
     }

@@ -9,7 +9,7 @@ fn is_prime(n : i32) : bool {
     if (n % 2 == 0) {
         return n == 2;
     }
-    let mut i : i32 = 3;
+    var i : i32 = 3;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -20,11 +20,11 @@ fn is_prime(n : i32) : bool {
 }
 
 fn main() : void {
-    let mut n : i32 = 9;
+    var n : i32 = 9;
     while (true) {
         if (!is_prime(n)) {
-            let mut found : bool = false;
-            let mut k : i32 = 1;
+            var found : bool = false;
+            var k : i32 = 1;
             while (2 * k * k < n) {
                 if (is_prime(n - 2 * k * k)) {
                     found = true;

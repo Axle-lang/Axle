@@ -13,7 +13,7 @@ class Plane {
 }
 
 fn sum(a : Plane, mut b : Plane, short : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a.samples[i];
         if (i == 0) {
@@ -27,5 +27,5 @@ fn main() : i32 {
     let samples : i32[] = [10, 20, 30, 40];
     let short : i32[] = [1];
     let p : Plane = new Plane(samples);
-    return sum(p, p, short, 4);
+    return sum(p, mut p, short, 4);
 }

@@ -126,7 +126,7 @@ the `try`, the release is retracted there — at the `defer` (the
 (`Walker::settle_finally_drops`) — or its flag set. An exit taken before that point still
 releases the local; every later exit runs the deferred body, which releases it. A store
 before the `defer` is an ordinary store: it releases the value it displaces, and the `drop`
-reaches the last value stored (`let mut a = new T(1); a = new T(2); defer { drop a; }` releases
+reaches the last value stored (`var a = new T(1); a = new T(2); defer { drop a; }` releases
 both). Any other `drop` inside a `defer` or a `finally` (nested in a branch of the body, of a
 local declared elsewhere, or of a name stored into in a branch or after the `defer`) is withheld
 from the scope exit outright, since that body runs at several exits and no walk position says

@@ -2,17 +2,18 @@
 // the cubes of their digits). Expected: 153 + 370 + 371 + 407 = 1301.
 
 fn cube_digit_sum(n : i32) : i32 {
-    let mut total : i32 = 0;
-    while (n > 0) {
-        let d : i32 = n % 10;
+    var curN = n;
+    var total : i32 = 0;
+    while (curN > 0) {
+        let d : i32 = curN % 10;
         total = total + d * d * d;
-        n = n / 10;
+        curN = curN / 10;
     }
     return total;
 }
 
 fn main() : void {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (n of 100..1000) {
         if (cube_digit_sum(n) == n) {
             total = total + n;

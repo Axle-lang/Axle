@@ -7,7 +7,7 @@ enum Shade {
 }
 
 fn weight(s : Shade) : i32 {
-    let mut x : i32;
+    var x : i32;
     match s {
         Shade::Light => { x = 1; }
     }

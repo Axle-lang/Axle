@@ -47,7 +47,7 @@ fn by_hand(own xs : i64[]) : i64 {
 fn forwarded(own xs : i64[]) : i64 {
     let c = xs;
     let v = c[0];
-    return sink(xs) + v - v;
+    return sink(own xs) + v - v;
 }
 
 /// Re-bound, then handed back — the caller owes it.
@@ -81,7 +81,7 @@ fn by_hand_via_alias(own xs : i64[]) : i64 {
 /// Forwarded through the alias, same reason.
 fn forwarded_via_alias(own xs : i64[]) : i64 {
     let c = xs;
-    return sink(c);
+    return sink(own c);
 }
 
 /// The control: handed on nowhere, so this scope owes the one release.
@@ -91,7 +91,7 @@ fn kept(own xs : i64[]) : i64 {
 }
 
 fn fresh(v : i64) : i64[] {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = v;
     return a;
 }
@@ -109,7 +109,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 7 * i) {
             return 1;

@@ -19,9 +19,9 @@
 // 3 the straddled high word
 fn main() : i32 {
     let buf : i8[] = new i8[64];
-    let mut total : u32 = 0;
+    var total : u32 = 0;
     unsafe {
-        let mut words : ptr<u32> = buf as ptr<u32>;
+        var words : ptr<u32> = buf as ptr<u32>;
         for (i of 0..8) {
             words[i] = (i as u32) * 3;
         }
@@ -31,7 +31,7 @@ fn main() : i32 {
         if (total != 84) { return 1; }
 
         let bytes : ptr<i8> = buf as ptr<i8>;
-        let mut skewed : ptr<u32> = ((bytes as i64) + 1) as ptr<u32>;
+        var skewed : ptr<u32> = ((bytes as i64) + 1) as ptr<u32>;
         skewed[0] = 0x01020304;
         if (words[0] != 0x02030400) { return 2; }
         if (words[1] != 1) { return 3; }

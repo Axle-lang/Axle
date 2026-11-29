@@ -50,7 +50,9 @@ const SNAPSHOT_FREE_HEAD: &str = "string_free(local#";
 fn assert_snapshot_store_release_order(body: &str) {
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
     let position = |shape: &dyn Fn(&str) -> bool| lines.iter().position(|line| shape(line));
-    let snapshot = position(&|line| line.starts_with("let ") && line.ends_with(SNAPSHOT_TAIL));
+    let snapshot = position(&|line| {
+        (line.starts_with("let ") || line.starts_with("var ")) && line.ends_with(SNAPSHOT_TAIL)
+    });
     let store = position(&|line| line.starts_with(STORE_HEAD));
     let release = position(&|line| line.starts_with(SNAPSHOT_FREE_HEAD));
     assert!(

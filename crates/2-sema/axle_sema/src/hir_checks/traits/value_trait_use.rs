@@ -53,8 +53,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 }
 
 /// Push E0605 once for a trait-typed value position whose trait has no
-/// implementor. A non-trait type, or a trait with at least one dispatch row,
-/// is left untouched. The `flagged` set keeps the diagnostic to one per
+/// implementor: the value itself, an array of it, or a type argument of the
+/// generic instance holding it. A non-trait type, or a trait with at least one
+/// dispatch row, is left untouched. The `flagged` set keeps the diagnostic to one per
 /// offending trait (the first value use carries it).
 fn consider(
     program: &HirProgram,
@@ -63,9 +64,17 @@ fn consider(
     flagged: &mut HashSet<TypeId>,
     errors: &mut Vec<SemanticError>,
 ) {
-    let Some(id) = ty.peel_class_id() else {
+    let Some(id) = ty.peel_class_id_through_array() else {
         return;
     };
+    // An instance names the trait in its arguments: `ArrayList<Shape>` stores
+    // `Shape` values, and its carried body dispatches on them.
+    if let HirTypeDef::Class { type_args, .. } = program.type_def(id) {
+        for arg in type_args {
+            consider(program, arg, span, flagged, errors);
+        }
+        return;
+    }
     if !matches!(program.type_def(id), HirTypeDef::Trait { .. }) {
         return;
     }

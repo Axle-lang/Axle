@@ -30,8 +30,8 @@ fn test_function_with_generic_param_bound_and_throws_clause() {
 #[test]
 fn test_variable_decl_writable_marker_precedes_the_name() {
     assert_formats(
-        "fn f() : void { let mut x:i32=1; }\n",
-        "fn f() : void {\n    let mut x : i32 = 1;\n}\n",
+        "fn f() : void { var x:i32=1; }\n",
+        "fn f() : void {\n    var x : i32 = 1;\n}\n",
     );
 }
 
@@ -54,8 +54,8 @@ fn test_class_constructor_and_destructor_lay_out_with_field_blank() {
 
 #[test]
 fn test_enum_with_explicit_discriminants() {
-    let out = fmt("enum Color:i32{Red=1,Green=2,Blue=3,}\n");
-    let expected = "enum Color : i32 {\n    Red = 1,\n    Green = 2,\n    Blue = 3,\n}\n";
+    let out = fmt("enum Color as i32{Red=1,Green=2,Blue=3,}\n");
+    let expected = "enum Color as i32 {\n    Red = 1,\n    Green = 2,\n    Blue = 3,\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out);
 }
@@ -140,7 +140,7 @@ fn test_trailing_comma_override_off_drops_comma_on_wrapped_list() {
         trailing_comma: Some(false),
         ..Default::default()
     });
-    let src = "fn f() : void { let mut a = [alpha1111, beta2222, gamma3333, delta4444, epsilon555, zeta6666]; }\n";
+    let src = "fn f() : void { var a = [alpha1111, beta2222, gamma3333, delta4444, epsilon555, zeta6666]; }\n";
     let out = format_source(src, &cfg).expect("format");
     assert!(
         out.contains("zeta6666\n"),
@@ -255,8 +255,7 @@ fn test_documented_member_honours_max_blank_lines_zero() {
 fn test_documented_statement_in_a_block_keeps_author_spacing() {
     // Inside a body a doc block is a remark on the next statement, not a
     // new documented item, so the formatter leaves the spacing alone.
-    let src =
-        "fn f() : void {\n    let mut a : i32 = 1;\n    /** note */\n    let mut b : i32 = 2;\n}\n";
+    let src = "fn f() : void {\n    var a : i32 = 1;\n    /** note */\n    var b : i32 = 2;\n}\n";
     assert_formats(src, src);
 }
 
@@ -548,8 +547,8 @@ fn test_every_visibility_rung_survives_formatting() {
 #[test]
 fn test_struct_literal_spread_survives_formatting() {
     for src in [
-        "fn f() : i64 {\n    let mut s = S { ..base() };\n    return 0;\n}\n",
-        "fn f() : i64 {\n    let mut s = S { a: 1, ..base() };\n    return 0;\n}\n",
+        "fn f() : i64 {\n    var s = S { ..base() };\n    return 0;\n}\n",
+        "fn f() : i64 {\n    var s = S { a: 1, ..base() };\n    return 0;\n}\n",
     ] {
         let out = fmt(src);
         assert!(out.contains("..base()"), "spread was dropped:\n{out}");
@@ -645,23 +644,24 @@ fn test_statement_match_type_takes_no_terminator() {
     assert_eq!(fmt(&out), out, "the terminator-free form is idempotent");
 }
 
-/// An `exception` whose implicit base carries a trait keeps that base written.
-///
-/// The parser reads the *first* `:` entry as the base and every later one as a
-/// trait, so a head printed as `: Loggable` re-parses with `Loggable` promoted
-/// into the base slot — a different declaration, and one that stays stable
-/// under a second format, so idempotency alone never sees it.
+/// An `exception` whose implicit base is written before a trait drops it: `:`
+/// lists traits only, so `: Loggable` re-parses with the same implicit
+/// `Exception` base and `Loggable` as a trait — the same declaration.
 #[test]
-fn test_exception_base_is_printed_when_a_trait_follows_it() {
-    let src = "exception Boom : Exception, Loggable {}\n";
-    assert_formats(src, src);
+fn test_exception_implicit_base_stays_unwritten_before_a_trait() {
+    assert_formats(
+        "exception Boom extends Exception : Loggable {}\n",
+        "exception Boom : Loggable {}\n",
+    );
 }
 
-/// The other half: with no trait behind it the base stays unwritten, so the
-/// clause above does not put `Exception` back into every head.
+/// With no trait behind it the base stays unwritten too.
 #[test]
 fn test_exception_implicit_base_stays_unwritten_alone() {
-    assert_formats("exception Boom : Exception {}\n", "exception Boom {}\n");
+    assert_formats(
+        "exception Boom extends Exception {}\n",
+        "exception Boom {}\n",
+    );
 }
 
 /// A blank line above a member opens it, and a modifier or an annotation is
@@ -698,7 +698,7 @@ fn test_field_alignment_stops_at_a_blank_above_the_doc() {
 /// `new` they are needed for the same reason.
 #[test]
 fn test_array_of_nullable_elements_keeps_its_parentheses() {
-    let src = "fn f(slots : (i32 | null)[]) : void {\n    let mut s : (i32 | null)[] = new (i32 | null)[4];\n}\n";
+    let src = "fn f(slots : (i32 | null)[]) : void {\n    var s : (i32 | null)[] = new (i32 | null)[4];\n}\n";
     assert_formats(src, src);
 }
 

@@ -10,14 +10,14 @@ class Cell {
     }
 
     pub fn copy(self) : Cell {
-        let mut c : Cell = new Cell();
+        var c : Cell = new Cell();
         c.n = self.n;
         return c;
     }
 }
 
 fn scratch(h : Cell) : i32 {
-    let mut d = h.copy();
+    var d = h.copy();
     d.n = 0;
     return h.n;
 }

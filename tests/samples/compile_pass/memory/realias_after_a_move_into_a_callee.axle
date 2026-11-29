@@ -15,12 +15,12 @@ fn sink(own xs : i64[]) : i64 {
 }
 
 fn main() : i32 {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = 5;
-    let mut c = new i64[4];
+    var c = new i64[4];
     c[0] = 6;
 
-    let taken = sink(a);
+    let taken = sink(own a);
     a = c;
 
     if (taken != 5) { return 1; }

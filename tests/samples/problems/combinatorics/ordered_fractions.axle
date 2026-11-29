@@ -3,16 +3,16 @@
 // 3/7 in the ordered list of fractions with denominator <= 1,000,000.
 
 fn main() : void {
-    let mut best_n : i32 = 0;
-    let mut best_d : i32 = 1;
-    let mut d : i32 = 2;
+    var best_n : i32 = 0;
+    var best_d : i32 = 1;
+    var d : i32 = 2;
     while (d <= 1000000) {
         // Largest n with n/d < 3/7 is floor((3d - 1) / 7).
         let n : i32 = (3 * d - 1) / 7;
         // n/d > best_n/best_d  <=>  n*best_d > best_n*d  (i64 to avoid overflow).
-        let mut lhs : i64 = n;
+        var lhs : i64 = n;
         lhs = lhs * best_d;
-        let mut rhs : i64 = best_n;
+        var rhs : i64 = best_n;
         rhs = rhs * d;
         if (lhs > rhs) {
             best_n = n;

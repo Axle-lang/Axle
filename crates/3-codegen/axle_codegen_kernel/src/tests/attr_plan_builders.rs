@@ -31,7 +31,7 @@ fn test_fn_attr_plan_param_merges_contributions_into_one_slot() {
                     slot: 1,
                     attrs: vec![AttrKind::Nonnull, AttrKind::Noalias],
                     dereferenceable: Some(8),
-                    align: None,
+                    ..Default::default()
                 },
                 ParamAttrPlan {
                     slot: 0,

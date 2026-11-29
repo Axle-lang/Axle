@@ -2,12 +2,12 @@
 // A local bound to a read-only array parameter is the same buffer: an element
 // written through it is written in the caller's array.
 fn clear(values : i32[]) : void {
-    let mut alias = values;
+    var alias = values;
     alias[0] = 0;   // E0283 — `alias` is `values`: declare `mut values`
 }
 
 fn main() : i32 {
-    let mut values = new i32[2];
+    var values = new i32[2];
     values[0] = 7;
     clear(values);
     return values[0];

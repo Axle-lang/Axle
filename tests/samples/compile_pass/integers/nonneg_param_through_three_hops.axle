@@ -17,17 +17,17 @@
 // answer rather than crashing — which is why this runs rather than only being an
 // IR shape check.
 fn lvl3(s : i64, ks : i64) : i64 {
-    let mut a : i64 = 0; let mut i : i64 = 0;
+    var a : i64 = 0; var i : i64 = 0;
     while (i < 3) { a = a + (s + i) % ks; i = i + 1; }
     return a;
 }
 fn lvl2(s : i64, ks : i64) : i64 {
-    let mut a : i64 = 0; let mut i : i64 = 0;
+    var a : i64 = 0; var i : i64 = 0;
     while (i < 3) { a = a + (s + i) % ks + lvl3(s + i, ks); i = i + 1; }
     return a;
 }
 fn lvl1(s : i64, ks : i64) : i64 {
-    let mut a : i64 = 0; let mut i : i64 = 0;
+    var a : i64 = 0; var i : i64 = 0;
     while (i < 3) { a = a + (s + i) % ks + lvl2(s + i, ks); i = i + 1; }
     return a;
 }

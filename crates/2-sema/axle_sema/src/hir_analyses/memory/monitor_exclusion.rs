@@ -161,8 +161,8 @@ fn bump(mut c : Counter) : i32 {{
     return 0;
 }}
 fn main() : i32 {{
-    let mut c : Counter = new Counter();
-    let mut f : Future<i32> = spawn bump(c);
+    var c : Counter = new Counter();
+    var f : Future<i32> = spawn bump(mut c);
     synchronized (c) {{ c.n = c.n + 1; }}
     return await f;
 }}
@@ -178,7 +178,7 @@ fn main() : i32 {{
         let source = format!(
             "{COUNTER}
 fn main() : i32 {{
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     synchronized (c) {{ c.n = c.n + 1; }}
     return c.n;
 }}
@@ -209,7 +209,7 @@ fn main() : i32 {{
         let source = format!(
             "{COUNTER}{HOLDER}
 fn main() : i32 {{
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     synchronized (h.c) {{ h.c.n = 1; }}
     return 0;
 }}
@@ -225,7 +225,7 @@ fn main() : i32 {{
         let source = format!(
             "{COUNTER}
 fn main() : i32 {{
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     c = new Counter();
     synchronized (c) {{ c.n = c.n + 1; }}
     return c.n;
@@ -242,8 +242,8 @@ fn main() : i32 {{
         let source = format!(
             "{COUNTER}
 fn main() : i32 {{
-    let mut c : Counter = new Counter();
-    let mut d : Counter = c;
+    var c : Counter = new Counter();
+    var d : Counter = c;
     synchronized (d) {{ d.n = 1; }}
     return c.n;
 }}
@@ -259,7 +259,7 @@ fn main() : i32 {{
         let source = format!(
             "{COUNTER}
 fn make() : Counter {{
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     synchronized (c) {{ c.n = c.n + 1; }}
     return c;
 }}
@@ -279,9 +279,9 @@ fn main() : i32 {{
         let source = format!(
             "{COUNTER}{HOLDER}
 fn main() : i32 {{
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     synchronized (c) {{ c.n = 1; }}
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     synchronized (h.c) {{ h.c.n = 1; }}
     return 0;
 }}

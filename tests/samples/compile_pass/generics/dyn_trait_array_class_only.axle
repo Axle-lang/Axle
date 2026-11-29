@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 25
-// A `dyn Draw[]` of only class instances: the no-box path. Each element is
+// A `Draw[]` of only class instances: the no-box path. Each element is
 // a class object pointer stored directly (no coercion box), and the
 // concrete objects stay owned by their own locals `a` / `b` — the array is
 // a view of their pointers. Their sole owners are dropped once at scope
@@ -36,9 +36,9 @@ fn main() : i32 {
     let a : A = new A(5);
     let b : B = new B(10);
 
-    let items : dyn Draw[] = [a, b];
+    let items : Draw[] = [a, b];
 
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..2) {
         sum = sum + items[i].f();
     }

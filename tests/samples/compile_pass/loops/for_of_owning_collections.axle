@@ -51,7 +51,7 @@ fn main() : i32 {
     names.add(word("alpha"));
     names.add(word("beta"));
     names.add(word("gamma"));
-    let mut chars : i32 = 0;
+    var chars : i32 = 0;
     for (round of 0..3) {
         for (n of names) {
             chars = chars + n.length;
@@ -63,8 +63,8 @@ fn main() : i32 {
     let ages : HashMap<string, i32> = new HashMap<string, i32>();
     ages.put(word("ann"), 30);
     ages.put(word("bob"), 41);
-    let mut keyChars : i32 = 0;
-    let mut sum : i32 = 0;
+    var keyChars : i32 = 0;
+    var sum : i32 = 0;
     for (k of ages) {
         keyChars = keyChars + k.length;
         sum = sum + (ages.get(k) ?? 0);
@@ -73,7 +73,7 @@ fn main() : i32 {
     if (sum != 71) { return 3; }
 
     let ctr : Shared<Counter> = share new Counter();
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (round of 0..4) {
         let cells : ArrayList<Shared<Cell>> = new ArrayList<Shared<Cell>>();
         cells.add(share new Cell(1, ctr));

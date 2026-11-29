@@ -11,9 +11,9 @@
 use std::collections::arraylist::ArrayList;
 
 fn siftSum(h : ArrayList<i64>, size : i32) : i64 ! IndexOutOfBoundsException {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     if (size < h.size() as i32) {
-        let mut i : i32 = size;
+        var i : i32 = size;
         while (i > 0) {
             let parent : i32 = (i - 1) / 2;
             acc = acc + (h.get(parent) ?? 0);

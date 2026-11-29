@@ -124,7 +124,7 @@ resolves against the bound contract via
 `expr::dispatch::calls::traits::trait_fallback::try_bound_param_method` and dispatches to the type
 argument's method (`HirCallTarget::TraitMethod` — a class argument dispatches
 off its RTTI header). A direct call on a concrete primitive (`(42).double()`)
-dispatches through the impl-block arm, and a primitive flowing into a
+dispatches through the impl-block method, and a primitive flowing into a
 trait-typed slot coerces via the box above. A **primitive**
 type-argument receiving a bound method *through* the parameter
 (`Caller<i32>.apply` calling `item.mark()`) also works: instantiation clones
@@ -175,7 +175,7 @@ parameter inferable from no argument is `E0603`.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A generic trait carrying an `impl` block | refused with E0780: a generic bound does not bind its arguments yet | bound-argument binding, then `impl Type : Source<i32>` |
+| An `impl` block giving a generic trait | refused with E0780: a generic bound does not bind its arguments yet | bound-argument binding, then `impl Source<i32> for Type` |
 | A class as an `impl` block target | refused with E0784: a class carries its own `: Trait` clause | an order-independent impl edge on the program |
 | A float key in a hashing collection, or a nullable `struct` / `enum` element in a carried-body collection | refused with E0790 (`float_key_in_hashing_collection`) and E0791 (`nullable_value_in_carried_collection`), at the instantiation that names it | the element rule of the collection |
 | Per-instance cleanup of a generic stdlib collection's owned elements | gated with E0604 for by-value owned class elements | the owned-collections design (see [`../../lowering/stdlib-generic-monomorphisation.md`](../../lowering/stdlib-generic-monomorphisation.md)) |

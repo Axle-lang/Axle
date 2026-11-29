@@ -13,11 +13,11 @@ class Node {
 fn descend(own a : Node, n : i32) : void {
     if (n == 0) { return; }
     a.v = a.v + 1;
-    descend(a, n - 1);
+    descend(own a, n - 1);
 }
 
 fn main() : i32 {
     let a = new Node();
-    descend(a, 3);
+    descend(own a, 3);
     return 0;
 }

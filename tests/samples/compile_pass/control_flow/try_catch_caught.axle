@@ -19,7 +19,7 @@ exception MyError {
 }
 
 fn main() : i32 {
-    let mut result : i32 = 0;
+    var result : i32 = 0;
     try {
         throw MyError("boom", "ctx");
     } catch e : MyError {

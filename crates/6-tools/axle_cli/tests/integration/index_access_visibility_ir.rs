@@ -84,7 +84,7 @@ fn test_index_as_a_call_argument_is_elided_like_one_through_a_local() {
     );
     assert_eq!(
         via_args, via_locals,
-        "`absorb(self.keys[r], self.vals[r])` and `let mut k = self.keys[r]; \
+        "`absorb(self.keys[r], self.vals[r])` and `var k = self.keys[r]; \
          absorb(k, …)` carry the same bound: {via_args} guards vs {via_locals}"
     );
 }

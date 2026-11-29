@@ -17,7 +17,7 @@ class Box {
 }
 
 fn main() : void {
-    let mut x : Box = new Box(1);
+    var x : Box = new Box(1);
     while (x.value > 0) {
         x = new Box(2);
         drop x;

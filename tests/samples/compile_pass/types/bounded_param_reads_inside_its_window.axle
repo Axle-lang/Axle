@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 7
+// A parameter typed `i32<0..7>` holds a day number, `0` through `6`: the window is
+// half-open, so `7` is not a value of it. The argument is a constant inside the
+// window, so the call site stores it with no check, and the body reads the
+// parameter as the `i32` it is laid out as.
+fn shifted(day : i32<0..7>) : i32 {
+    return day + 4;
+}
+
+fn main() : i32 {
+    return shifted(3);
+}

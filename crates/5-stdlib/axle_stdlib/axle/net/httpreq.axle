@@ -63,7 +63,7 @@ class HttpResponse {
         self.headerBlock = headerBlock;
         self.length = len;
         self.data = new i8[len + 1];
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < len) {
             self.data[i] = data[i];
             i = i + 1;
@@ -87,8 +87,8 @@ class HttpResponse {
      * a large body to a stream pays it once, at the point it writes.
      */
     pub fn bytes(self) : i8[] {
-        let mut out : i8[] = new i8[self.length + 1];
-        let mut i : i64 = 0;
+        var out : i8[] = new i8[self.length + 1];
+        var i : i64 = 0;
         while (i < self.length) {
             out[i] = self.data[i];
             i = i + 1;
@@ -124,7 +124,7 @@ class HttpResponse {
  * server's 400 is a poor way to learn it.
  */
 fn requestTarget(url : string) : string {
-    let mut path : string = urlPath(url);
+    var path : string = urlPath(url);
     if (path.isEmpty()) { path = "/"; }
     let query : string = urlQuery(url);
     if (query.isEmpty()) { return path; }
@@ -183,7 +183,7 @@ fn renderHeaderLine(name : string, value : string) : string ! IllegalArgumentExc
  * a request that cannot be written costs no connection.
  */
 fn renderHead(method : string, url : string, headers : string, body : string) : string {
-    let mut head : string = method + " " + requestTarget(url) + " HTTP/1.1\r\n";
+    var head : string = method + " " + requestTarget(url) + " HTTP/1.1\r\n";
     head = head + "Host: " + hostHeader(url) + "\r\n";
     head = head + headers;
     if (headerValue(headers, "Connection").isEmpty()) {
@@ -238,13 +238,13 @@ fn parseStatus(statusLine : string) : i32 {
     // and this function already has an answer for a line it cannot parse.
     // The handler returns it rather than propagating a throw the caller of a
     // `: i32` status parser has no reason to expect.
-    let rest : string = statusLine.substringFrom((sp + 1) as i64) catch _ {
+    let rest : string = statusLine.substringFrom(sp + 1) catch _ {
         "";
     };
     let sp2 : i32 = rest.indexOf(" ");
-    let mut code : string = rest;
+    var code : string = rest;
     if (sp2 >= 0) {
-        code = rest.substring(0, sp2 as i64) catch _ {
+        code = rest.substring(0, sp2) catch _ {
             "";
         };
     }

@@ -47,7 +47,7 @@ const TYPE_SRC: &str = "class C { val : i32 }\n\
                         return new C();\n\
                         }\n\
                         fn main() : i32 {\n\
-                        let mut c : C = new C();\n\
+                        var c : C = new C();\n\
                         let cc : C = make();\n\
                         return c.val;\n\
                         }\n";
@@ -88,7 +88,7 @@ const METHOD_SRC: &str = "class C {\n\
                           fn inc() : i32 { return 2; }\n\
                           }\n\
                           fn main() : i32 {\n\
-                          let mut c : C = new C();\n\
+                          var c : C = new C();\n\
                           let d : D = new D();\n\
                           return c.inc() + d.inc();\n\
                           }\n";

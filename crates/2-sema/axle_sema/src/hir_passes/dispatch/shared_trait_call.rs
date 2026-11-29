@@ -1,17 +1,21 @@
-//! One dispatcher per `(trait, method)`, shared by every non-applied call site.
+//! One dispatcher per receiver trait and slot, shared by every non-applied
+//! call site.
 //!
 //! A `TraitMethod` call lowers to a `switch` over the trait's implementer
 //! closure, a direct call in each arm. Emitted at every site, the arms
 //! duplicate the same bodies: a widget tree measures and arranges hundreds of
 //! rows, and the inliner then copies the small bodies into every arm.
 //!
-//! This pass moves the switch into one function per `(trait, method)` and
-//! rewrites the sites to calls of it.
+//! This pass moves the switch into one function per [`TraitCallSlot`] and
+//! rewrites the sites to calls of it. The receiver's trait is part of the key:
+//! an `InputStream` calling `close`, which `Closeable` declares, reaches
+//! `InputStream` implementers only (`HirProgram::trait_call_arms`), so its
+//! dispatcher takes an `InputStream` and is not a `Closeable` one.
 //!
 //! Entry: a lowered program whose trait contracts and concrete method bodies are
 //! final (the blocking phase runs before the analyses that publish
 //! `trait_dispatch_rows`, so this pass reads types, not rows). Exit: one
-//! `__axle_trait_call$<Trait>$<method>(self, …)` per dispatched pair, its body
+//! `__axle_trait_call$<ReceiverTrait>$<method>(self, …)` per dispatched slot, its body
 //! the single `TraitMethod` call codegen lowers into the switch; every
 //! non-applied site is an ordinary call to it.
 //!
@@ -43,7 +47,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut}
 use axle_hir::{
     naming, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTraitMethod, HirType,
-    HirTypeDef, InlineRequest, NodeIdAllocator, ParamId, ParamPassing, TypeId,
+    HirTypeDef, InlineRequest, NodeIdAllocator, ParamId, ParamPassing, TraitCallSlot, TypeId,
 };
 
 use super::param_passing::AddressLender;
@@ -89,30 +93,27 @@ pub(crate) fn run(program: &mut HirProgram) {
         return;
     }
 
-    // Ascending id, so the synthesized functions (and their `FunctionId`s) are
+    // Ascending ids, so the synthesized functions (and their `FunctionId`s) are
     // reproducible from one build to the next.
-    let mut keys: Vec<(TypeId, u32)> = sites.keys.iter().copied().collect();
-    keys.sort_by_key(|(trait_id, method)| (trait_id.0, *method));
+    let mut keys: Vec<TraitCallSlot> = sites.keys.iter().copied().collect();
+    keys.sort_by_key(|slot| (slot.receiver_trait.0, slot.slot_trait.0, slot.method_index));
 
     let mut ids = program.take_node_id_allocator();
     let mut dispatchers = HashMap::with_capacity(keys.len());
-    for &(trait_id, method_index) in &keys {
+    for &slot in &keys {
         let function = {
-            let HirTypeDef::Trait {
-                name,
-                methods,
-                span,
-                ..
-            } = program.type_def(trait_id)
-            else {
+            let Some(receiver_name) = dispatchable.get(&slot.receiver_trait) else {
                 continue;
             };
-            let Some(method) = methods.get(method_index as usize) else {
+            let HirTypeDef::Trait { methods, span, .. } = program.type_def(slot.slot_trait) else {
                 continue;
             };
-            dispatcher_function(&mut ids, trait_id, name, method_index, method, *span)
+            let Some(method) = methods.get(slot.method_index as usize) else {
+                continue;
+            };
+            dispatcher_function(&mut ids, slot, receiver_name, method, *span)
         };
-        dispatchers.insert((trait_id, method_index), program.push_function(function));
+        dispatchers.insert(slot, program.push_function(function));
     }
     let synthesized: HashSet<_> = dispatchers.values().copied().collect();
     for f in &mut program.functions {
@@ -136,10 +137,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.trait_call_dispatchers = dispatchers;
 }
 
-/// The `(trait, method)` pairs the call sites of one program ask for.
+/// The slots the call sites of one program ask for.
 struct Sites<'a> {
     dispatchable: &'a HashMap<TypeId, String>,
-    keys: HashSet<(TypeId, u32)>,
+    keys: HashSet<TraitCallSlot>,
 }
 
 impl HirVisit for Sites<'_> {
@@ -150,8 +151,10 @@ impl HirVisit for Sites<'_> {
                 method_index,
             } = &call.target
             {
-                if is_dispatchable(self.dispatchable, call, *trait_id) {
-                    self.keys.insert((*trait_id, *method_index));
+                if let Some(slot) =
+                    dispatchable_slot(self.dispatchable, call, *trait_id, *method_index)
+                {
+                    self.keys.insert(slot);
                 }
             }
         }
@@ -161,7 +164,7 @@ impl HirVisit for Sites<'_> {
 
 /// Rewrites every dispatchable call site to its pair's shared function.
 struct ToDispatcher<'a> {
-    dispatchers: &'a HashMap<(TypeId, u32), FunctionId>,
+    dispatchers: &'a HashMap<TraitCallSlot, FunctionId>,
     dispatchable: &'a HashMap<TypeId, String>,
 }
 
@@ -173,11 +176,9 @@ impl HirVisitMut for ToDispatcher<'_> {
                 method_index,
             } = &call.target
             {
-                let key = (*trait_id, *method_index);
-                if is_dispatchable(self.dispatchable, call, *trait_id) {
-                    if let Some(&dispatcher) = self.dispatchers.get(&key) {
-                        call.target = HirCallTarget::Function(dispatcher);
-                    }
+                let slot = dispatchable_slot(self.dispatchable, call, *trait_id, *method_index);
+                if let Some(&dispatcher) = slot.and_then(|slot| self.dispatchers.get(&slot)) {
+                    call.target = HirCallTarget::Function(dispatcher);
                 }
             }
         }
@@ -185,31 +186,37 @@ impl HirVisitMut for ToDispatcher<'_> {
     }
 }
 
-/// `true` when this site may go through a shared dispatcher: its trait is
-/// non-generic, and its receiver is the bare trait — an application's signature
-/// is instantiation specific.
-fn is_dispatchable(
+/// The slot this site dispatches through a shared dispatcher, or `None` when
+/// it keeps its inline switch: the receiver must be a bare, non-generic trait
+/// (an application's signature is instantiation specific), and so must the
+/// trait declaring the slot.
+fn dispatchable_slot(
     dispatchable: &HashMap<TypeId, String>,
     call: &HirCallExpr,
     trait_id: TypeId,
-) -> bool {
-    dispatchable.contains_key(&trait_id)
-        && call
-            .args
-            .first()
-            .is_none_or(|receiver| receiver.ty.trait_args_of(trait_id).is_none())
+    method_index: u32,
+) -> Option<TraitCallSlot> {
+    let receiver = call.args.first()?;
+    let receiver_trait = receiver.ty.peel_class_id()?;
+    let bare = receiver.ty.trait_args_of(receiver_trait).is_none()
+        && receiver.ty.trait_args_of(trait_id).is_none();
+    (bare && dispatchable.contains_key(&receiver_trait) && dispatchable.contains_key(&trait_id))
+        .then_some(TraitCallSlot {
+            receiver_trait,
+            slot_trait: trait_id,
+            method_index,
+        })
 }
 
 /// `fn __axle_trait_call$<Trait>$<method>(self, …) { <self>.<method>(…) }`
 fn dispatcher_function(
     ids: &mut NodeIdAllocator,
-    trait_id: TypeId,
-    trait_name: &str,
-    method_index: u32,
+    slot: TraitCallSlot,
+    receiver_name: &str,
     method: &HirTraitMethod,
     span: Span,
 ) -> HirFunction {
-    let receiver_ty = HirType::User(trait_id);
+    let receiver_ty = HirType::User(slot.receiver_trait);
     let mut params = vec![HirParameter {
         id: ParamId::new(0),
         name: RECEIVER_PARAM.to_string(),
@@ -258,8 +265,8 @@ fn dispatcher_function(
         result_ty.clone(),
         HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::TraitMethod {
-                trait_id,
-                method_index,
+                trait_id: slot.slot_trait,
+                method_index: slot.method_index,
             },
             args,
             callee_span: span,
@@ -278,7 +285,7 @@ fn dispatcher_function(
         )
     };
     HirFunction {
-        name: naming::trait_call(trait_name, &method.name),
+        name: naming::trait_call(receiver_name, &method.name),
         kind: HirFunctionKind::Free,
         params,
         return_type: result_ty,
@@ -295,9 +302,21 @@ fn dispatcher_function(
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunctionKind};
+    use axle_hir::{
+        FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunctionKind, TraitCallSlot, TypeId,
+    };
 
     use crate::tests::analyze_code_uninlined;
+
+    /// The slot of a call to a method `trait_id` declares, on a receiver typed
+    /// by that same trait.
+    fn own_slot(trait_id: TypeId, method_index: u32) -> TraitCallSlot {
+        TraitCallSlot {
+            receiver_trait: trait_id,
+            slot_trait: trait_id,
+            method_index,
+        }
+    }
 
     /// What one body's call sites name.
     #[derive(Default)]
@@ -348,7 +367,7 @@ fn main() : i32 {
             .expect("the fixture declares Cell");
         let dispatcher = *program
             .trait_call_dispatchers
-            .get(&(cell, 0))
+            .get(&own_slot(cell, 0))
             .expect("one dispatcher per dispatched method");
         let main = program
             .functions
@@ -403,7 +422,7 @@ fn main() : i32 ! IOException {
             .expect("the fixture declares Cell");
         let dispatcher = *program
             .trait_call_dispatchers
-            .get(&(cell, 0))
+            .get(&own_slot(cell, 0))
             .expect("one dispatcher per dispatched method");
         let published = program
             .functions
@@ -497,8 +516,8 @@ fn main() : i32 {
             2,
             "one dispatcher per called method"
         );
-        let size = program.trait_call_dispatchers.get(&(cell, 0));
-        let tag = program.trait_call_dispatchers.get(&(cell, 1));
+        let size = program.trait_call_dispatchers.get(&own_slot(cell, 0));
+        let tag = program.trait_call_dispatchers.get(&own_slot(cell, 1));
         assert!(size.is_some() && tag.is_some(), "both methods are keyed");
         assert_ne!(size, tag, "the two methods do not share one function");
     }

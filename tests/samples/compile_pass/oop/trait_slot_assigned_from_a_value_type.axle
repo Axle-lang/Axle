@@ -17,7 +17,7 @@ struct P : Show {
 }
 
 fn main() : i32 {
-    let mut a : Show = P { v: 7 };
+    var a : Show = P { v: 7 };
     a = P { v: 42 };
     return a.show();
 }

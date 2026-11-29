@@ -64,7 +64,7 @@ fn main() : i32 {
     let ctr : Shared<Counter> = share new Counter();
     // Inner scope so the buffer's teardown runs before `hits` is read.
     {
-        let mut buf : Guard[] = new Guard[3];
+        var buf : Guard[] = new Guard[3];
         buf[0] = new Guard(1, ctr);
         buf[1] = make(2, ctr);
         let third : Guard = make(3, ctr);

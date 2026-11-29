@@ -66,7 +66,7 @@ async fn freshNode(v : i32, ctr : Shared<Counter>) : Node {
 
 fn aliasCancelled(ctr : Shared<Counter>) : i32 {
     let h : Holder = makeHolder(4, ctr);
-    let mut expired : bool = false;
+    var expired : bool = false;
     try {
         let fs : Future<Node>[] = [ parked(h), aliasOf(h) ];
         let all : Future<Node[]> = Async::all(fs);
@@ -82,7 +82,7 @@ fn aliasCancelled(ctr : Shared<Counter>) : i32 {
 
 fn freshCancelled(ctr : Shared<Counter>) : i32 {
     let h : Holder = makeHolder(5, ctr);
-    let mut expired : bool = false;
+    var expired : bool = false;
     try {
         let fs : Future<Node>[] = [ parked(h), freshNode(6, ctr) ];
         let all : Future<Node[]> = Async::all(fs);

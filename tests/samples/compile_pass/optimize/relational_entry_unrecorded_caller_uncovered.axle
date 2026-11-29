@@ -8,8 +8,8 @@
 use std::collections::ArrayList;
 
 fn headSum(h : ArrayList<i64>, n : i32) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    var total : i64 = 0;
+    var i : i32 = 0;
     while (i < n) {
         total = total + (h.get(0) ?? 0);
         i = i + 1;
@@ -19,7 +19,7 @@ fn headSum(h : ArrayList<i64>, n : i32) : i64 {
 
 fn emptyProbe() : i64 {
     let e : ArrayList<i64> = new ArrayList<i64>();
-    let mut rounds : i32 = 0;
+    var rounds : i32 = 0;
     do {
         rounds = rounds + 1;
     } while (rounds < 2);

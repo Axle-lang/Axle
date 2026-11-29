@@ -13,8 +13,8 @@ fn take(own n : Node) : void {
 }
 
 fn twice(own n : Node) : void {
-    take(n);
-    take(n);
+    take(own n);
+    take(own n);
 }
 
 fn main() : i32 {

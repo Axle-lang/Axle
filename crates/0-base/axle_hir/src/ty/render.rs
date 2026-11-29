@@ -48,6 +48,8 @@ impl HirType {
     pub fn print_rendering(&self) -> Option<PrintRendering> {
         match self {
             HirType::Bool => Some(PrintRendering::Bool),
+            // A window narrows values, not how the integer prints.
+            HirType::Bounded { base, .. } => base.print_rendering(),
             HirType::I8 | HirType::I16 | HirType::I32 => Some(PrintRendering::SignedNarrow),
             HirType::I64 => Some(PrintRendering::I64),
             HirType::U64 => Some(PrintRendering::U64),

@@ -6,7 +6,7 @@
 // value is computed: `x * 3` sees 10 → 30, and the defer's mutation
 // cannot reach a value already bound.
 fn run() : i32 {
-    let mut x : i32 = 0;
+    var x : i32 = 0;
     defer x = x + 1000;
     try {
         x = x + 10;

@@ -20,8 +20,15 @@
 //! re-deciding whether it is one.
 
 use axle_common::IntKind;
-use axle_hir::{HirArithBinary, HirCallExpr, HirCastExpr, PassId, ProvenRange, Reason, Stamped};
+use axle_hir::{
+    ArithFit, ArithOp, CompoundOp, HirArithBinary, HirCallExpr, HirCastExpr, HirCompoundExpr,
+    HirIncDecExpr, HirUnaryExpr, IncDecOp, OverflowSafety, PassId, ProvenRange, Reason, Stamped,
+    UnaryOp,
+};
 
+use axle_sema_kernel::arith_fit::{
+    arith_verdict, value_verdict, ArithKind, ArithObligation, FitVerdict, ValueObligation, Window,
+};
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
@@ -57,6 +64,130 @@ pub(super) fn div_operands(
     let facts = b.div_mut();
     facts.lhs_range = operand_claim(dividend);
     facts.rhs_range = operand_claim(divisor);
+}
+
+/// Ask the window engine whether an integer `+ - *` stays inside its type, from
+/// the operand intervals this round proved, and state a proof on the node.
+///
+/// Only a [`ArithFit::Proven`] verdict is written, never the refusal: the same
+/// field is also written by `loop_bounds_hoist` and by the passes that build
+/// arithmetic in range, and this round's silence — an interval domain sends every
+/// field read and call result to ⊤ — says nothing about theirs. A node's own
+/// `meaning` is untouched: only an [`axle_hir::ArithOverflow::Exact`] node reads
+/// the verdict.
+pub(super) fn arith_fit(b: &mut HirArithBinary, operands: (Interval, Interval)) {
+    let Some(kind) = b.unified_ty.int_kind() else {
+        return;
+    };
+    let op = match b.op {
+        ArithOp::Add => ArithKind::Add,
+        ArithOp::Sub => ArithKind::Sub,
+        ArithOp::Mul => ArithKind::Mul,
+        ArithOp::Div | ArithOp::Mod => return,
+    };
+    stamp_fit(&mut b.exactness, kind, op, operands);
+}
+
+/// The same question for `target += v`, `-=` and `*=`: `current` is the
+/// interval the target holds before the update and `value` the one added,
+/// taken away or multiplied in. `slot_kind` is the integer width of the slot,
+/// `None` for a float, a vector or an unmodelled type. A `/=`, `%=` and a
+/// bitwise compound have no overflow check and state nothing.
+pub(super) fn compound_fit(
+    c: &mut HirCompoundExpr,
+    slot_kind: Option<IntKind>,
+    current: Interval,
+    value: Interval,
+) {
+    let Some(kind) = slot_kind else {
+        return;
+    };
+    let op = match c.op {
+        CompoundOp::Arith(ArithOp::Add) => ArithKind::Add,
+        CompoundOp::Arith(ArithOp::Sub) => ArithKind::Sub,
+        CompoundOp::Arith(ArithOp::Mul) => ArithKind::Mul,
+        CompoundOp::Arith(ArithOp::Div | ArithOp::Mod) | CompoundOp::Bit(_) => return,
+    };
+    stamp_fit(&mut c.exactness, kind, op, (current, value));
+}
+
+/// The same question for `++` and `--`, whose step is the constant one:
+/// `current` is the interval the target holds before the step.
+pub(super) fn inc_dec_fit(d: &mut HirIncDecExpr, slot_kind: Option<IntKind>, current: Interval) {
+    let Some(kind) = slot_kind else {
+        return;
+    };
+    let op = match d.op {
+        IncDecOp::PreInc | IncDecOp::PostInc => ArithKind::Add,
+        IncDecOp::PreDec | IncDecOp::PostDec => ArithKind::Sub,
+    };
+    stamp_fit(&mut d.exactness, kind, op, (current, Interval::constant(1)));
+}
+
+/// The same question for unary `-x`: it leaves the window only at the minimum
+/// of a signed width. `!` and `~` have no overflow check and state nothing.
+pub(super) fn neg_fit(u: &mut HirUnaryExpr, operand_kind: Option<IntKind>, operand: Interval) {
+    let Some(kind) = operand_kind else {
+        return;
+    };
+    match u.op {
+        UnaryOp::Neg => {}
+        UnaryOp::LogicalNot | UnaryOp::BitNot => return,
+    }
+    // The right operand of a negation's obligation is ignored by the engine.
+    stamp_fit(
+        &mut u.exactness,
+        kind,
+        ArithKind::Neg,
+        (operand, Interval::empty()),
+    );
+}
+
+/// Write the window engine's verdict for one operation onto its
+/// [`OverflowSafety`]: the single door the four operation shapes share, so the
+/// "only a proof is written" rule is stated once. The strength rule is
+/// [`OverflowSafety::set_fit`]'s.
+fn stamp_fit(
+    exactness: &mut OverflowSafety,
+    kind: IntKind,
+    op: ArithKind,
+    operands: (Interval, Interval),
+) {
+    let (lhs, rhs) = operands;
+    let obligation = ArithObligation {
+        op,
+        lhs,
+        rhs,
+        window: Window::of_kind(kind),
+    };
+    match arith_verdict(&obligation) {
+        FitVerdict::Proven => {
+            exactness.set_fit(Stamped::new(
+                proven_fit(kind, op, operands),
+                PassId::ArithFit,
+                Reason::OperandsFitTheWindow,
+            ));
+        }
+        FitVerdict::Unproven => {}
+    }
+}
+
+/// The strength of a proven sum or difference: a signed one whose operands and
+/// result are all non-negative is inside the unsigned window too, so it may
+/// carry `nuw` beside `nsw`. A product has no flag to strengthen.
+fn proven_fit(kind: IntKind, op: ArithKind, operands: (Interval, Interval)) -> ArithFit {
+    let (lhs, rhs) = operands;
+    let result = match op {
+        ArithKind::Add => lhs.add(rhs),
+        ArithKind::Sub => lhs.sub(rhs),
+        ArithKind::Mul | ArithKind::Neg => return ArithFit::Proven,
+    };
+    let both_ways =
+        kind.is_signed() && lhs.proves_nonneg() && rhs.proves_nonneg() && result.proves_nonneg();
+    match both_ways {
+        true => ArithFit::ProvenBothWays,
+        false => ArithFit::Proven,
+    }
 }
 
 /// What one division operand's proof states on the node.
@@ -159,7 +290,18 @@ fn arg_slot(iv: Interval, proven_kind: Option<IntKind>) -> ProvenRange {
 /// re-runs the interpreter over a *subset* of bodies — so the answer would
 /// differ per function for no reason a reader could reconstruct.
 pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Option<Interval>) {
-    let fits = !operand.is_empty() && target.is_some_and(|t| operand.le(t));
+    // The verdict is the kernel's window obligation, the one engine every
+    // conversion check asks, so `⊥` proves nothing here as it does there.
+    let fits = match target {
+        Some(Interval::Range { lo, hi }) => {
+            let obligation = ValueObligation {
+                value: operand,
+                window: Window { lo, hi },
+            };
+            value_verdict(&obligation) == FitVerdict::Proven
+        }
+        Some(Interval::Empty) | None => false,
+    };
     c.settle_value_fit(fits);
 }
 

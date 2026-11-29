@@ -19,7 +19,7 @@ The CLI renders through `ariadne` (spans and coloured labels). Each phase carrie
 its own error type — `LexError`, `ParseError`, `SemanticError`, `CodegenError` —
 and every one of them is an error. There is no separate severity value:
 `axle_cli` renders each report as `ReportKind::Error`. Editor lints
-(`axle.unused`, `axle.unused-mut`) are computed by the LSP itself
+(`axle.unused`, `axle.unused-var`) are computed by the LSP itself
 (`axle_lsp::lints`) directly from the HIR, outside the sema diagnostic stream.
 
 | Phase | Error type | Span | Hint | LSP `code` |

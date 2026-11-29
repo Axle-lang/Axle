@@ -8,11 +8,11 @@
 // crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs.
 @float(fast)
 fn main() : i32 {
-    let mut arr : f64[] = new f64[17];
+    var arr : f64[] = new f64[17];
     for (i of 0..17) {
         arr[i] = i as f64;
     }
-    let mut acc : f64 = 0.0;
+    var acc : f64 = 0.0;
     for (i of 0..17) {
         acc = acc + arr[i];
     }

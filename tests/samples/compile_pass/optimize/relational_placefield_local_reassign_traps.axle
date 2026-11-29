@@ -29,13 +29,13 @@ class Ring {
 }
 
 fn main() : i32 {
-    let mut v : Ring = new Ring();
+    var v : Ring = new Ring();
     v.add(10);
     v.add(20);
     v.add(30);
     v.count = 1000;
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < v.count) {
         s = s + v.data[i];
         i = i + 1;

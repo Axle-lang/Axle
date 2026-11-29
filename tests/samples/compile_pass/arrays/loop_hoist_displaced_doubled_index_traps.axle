@@ -4,7 +4,7 @@
 // precheck counting one slot per iteration would pass `4 <= 6` and elide the
 // guard that fires, reading past the end in silence.
 fn doubled(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[i + i];
     }

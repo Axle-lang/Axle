@@ -43,8 +43,8 @@ fn risky(mut log : Shared<Log>, c : bool) : i32 ! Boom {
 
 fn scenario(mut log : Shared<Log>) : i32 {
     try {
-        let a : i32 = risky(log, false);
-        let b : i32 = risky(log, true);
+        let a : i32 = risky(mut log, false);
+        let b : i32 = risky(mut log, true);
         if (a != 3) {
             return 1;
         }
@@ -59,7 +59,7 @@ fn scenario(mut log : Shared<Log>) : i32 {
 
 fn main() : i32 {
     let log : Shared<Log> = share new Log();
-    let status : i32 = scenario(log);
+    let status : i32 = scenario(mut log);
     if (status != 0) {
         return 10 + status;
     }

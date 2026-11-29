@@ -126,7 +126,25 @@ pub fn int_cast(c: &HirCastExpr, operand: Interval) -> Interval {
         CastKind::IntWidening | CastKind::IntTruncation | CastKind::Reinterpret => {
             OutOfRange::Wraps
         }
-        CastKind::IntToFloat
+        // A saturated value is the operand when it fits, and otherwise one of the
+        // target's two bounds: the whole window is the sound answer for the rest.
+        CastKind::SaturatingIntNarrowing => {
+            return match c.to.int_kind() {
+                Some(to) => {
+                    let window = Interval::of_kind(to);
+                    match operand.le(window) {
+                        true => operand,
+                        false => window,
+                    }
+                }
+                None => Interval::top(),
+            };
+        }
+        // The result is `T | null`: no integer interval describes it.
+        CastKind::FallibleIntNarrowing
+        | CastKind::FallibleFloatToInt
+        | CastKind::FallibleCodepoint
+        | CastKind::IntToFloat
         | CastKind::FloatToInt
         | CastKind::FloatWidening
         | CastKind::FloatTruncation
@@ -140,11 +158,19 @@ pub fn int_cast(c: &HirCastExpr, operand: Interval) -> Interval {
         | CastKind::SharedPayload => return Interval::top(),
     };
     match (c.expr.ty.int_kind(), c.to.int_kind()) {
-        (Some(from), Some(to)) => operand.converted(IntConversion {
-            from,
-            to,
-            out_of_range,
-        }),
+        (Some(from), Some(to)) => {
+            let converted = operand.converted(IntConversion {
+                from,
+                to,
+                out_of_range,
+            });
+            // A window check left in the body is refused by the contract check,
+            // so what it yields lies inside the window.
+            match c.window_check().and_then(|declared| declared.window()) {
+                Some(window) => converted.meet(window.interval()),
+                None => converted,
+            }
+        }
         (None, _) | (_, None) => Interval::top(),
     }
 }
@@ -158,6 +184,70 @@ pub fn cast_keeps_value(c: &HirCastExpr) -> bool {
     match (c.expr.ty.int_kind(), c.to.int_kind()) {
         (Some(from), Some(to)) => widening && from.fits_in(to),
         (None, _) | (_, None) => false,
+    }
+}
+
+#[cfg(test)]
+mod cast_tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{BoundedWindow, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness};
+
+    use super::*;
+
+    fn cast_of(from: HirType, to: HirType, kind: CastKind) -> HirCastExpr {
+        HirCastExpr {
+            expr: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                from,
+                HirExprKind::IntLiteral(0),
+            )),
+            to,
+            kind,
+            narrowing_fit: Default::default(),
+            signedness: ScalarSignedness::Signed,
+        }
+    }
+
+    /// A saturated value is the operand when it fits, and otherwise anywhere in
+    /// the target's window: the whole window is the answer, never the operand.
+    #[test]
+    fn test_int_cast_saturating_narrowing_keeps_a_fitting_operand_and_widens_the_rest() {
+        let cast = cast_of(HirType::I32, HirType::I8, CastKind::SaturatingIntNarrowing);
+        assert_eq!(
+            int_cast(&cast, Interval::range(0, 100)),
+            Interval::range(0, 100)
+        );
+        assert_eq!(
+            int_cast(&cast, Interval::range(200, 300)),
+            Interval::range(-128, 127)
+        );
+    }
+
+    /// A checked narrowing into a bounded type yields the operand met with the
+    /// declared window, not the window itself.
+    #[test]
+    fn test_int_cast_checked_narrowing_into_a_bounded_type_meets_the_window() {
+        let bounded = HirType::bounded(HirType::I32, BoundedWindow { lo: 0, hi: 27 });
+        let cast = cast_of(HirType::I64, bounded, CastKind::CheckedIntNarrowing);
+        assert_eq!(
+            int_cast(&cast, Interval::range(10, 1000)),
+            Interval::range(10, 27)
+        );
+        assert_eq!(
+            int_cast(&cast, Interval::range(-5, 5)),
+            Interval::range(0, 5)
+        );
+    }
+
+    /// The same cast into a plain `i32` has no window to meet.
+    #[test]
+    fn test_int_cast_checked_narrowing_into_a_plain_integer_does_not_meet_a_window() {
+        let cast = cast_of(HirType::I64, HirType::I32, CastKind::CheckedIntNarrowing);
+        assert_eq!(
+            int_cast(&cast, Interval::range(10, 1000)),
+            Interval::range(10, 1000)
+        );
     }
 }
 

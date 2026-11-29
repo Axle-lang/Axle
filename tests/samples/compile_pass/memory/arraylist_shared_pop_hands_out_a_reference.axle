@@ -38,7 +38,7 @@ class Guard {
 fn main() : i32 {
     let ctr : Shared<Counter> = share new Counter();
     {
-        let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        var xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
         xs.add(share new Guard(ctr));
         xs.add(share new Guard(ctr));
         // One element leaves through `pop` (released by the binding's scope

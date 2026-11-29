@@ -4,7 +4,7 @@
 // re-binding it is a dynamic store into a dynamic slot. Refusing `T[]` into a
 // `T[N]` **place** must not reach a binding: this shape is legitimate.
 fn main() : i32 {
-    let mut a : u8[128] = new u8[128];
+    var a : u8[128] = new u8[128];
     a = new u8[128];
     return 0;
 }

@@ -18,7 +18,7 @@ fn mk(v : i32) : i32[] {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let mut k : i32 = 0;
+    var k : i32 = 0;
     while (k < 200) {
         let t : Thread = Thread::run(mk, k);
         t.join();

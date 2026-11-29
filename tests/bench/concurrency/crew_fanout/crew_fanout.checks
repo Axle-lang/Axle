@@ -26,9 +26,9 @@
     Elided by Range (StaticRangeBelowLength)
 [loop 2] distinctHomes crew_fanout.axle:185 read c.home[k]
     Elided by Range (StaticRangeBelowLength)
-[loop 1] measure crew_fanout.axle:202 store threads[i] = Thread::run(crewLoop, c, i)
+[loop 1] measure crew_fanout.axle:202 store threads[i] = Thread::run(crewLoop, mut c, i)
     Elided by Range (StaticRangeBelowLength)
-[loop 1] measure crew_fanout.axle:204 store tasks[i] = spawn crewLoop(c, i)
+[loop 1] measure crew_fanout.axle:204 store tasks[i] = spawn crewLoop(mut c, i)
     Elided by Range (StaticRangeBelowLength)
 [loop 1] measure crew_fanout.axle:229 read c.t0[0]
     Elided by Range (StaticRangeBelowLength)

@@ -16,14 +16,14 @@ class Guard {
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
 }
 
 fn count(cell : i64) : i32 {
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     unsafe {
         let read : ptr<i32> = cell as ptr<i32>;
         seen = *read;
@@ -32,18 +32,18 @@ fn count(cell : i64) : i32 {
 }
 
 fn twice(cell : i64) : void {
-    let mut g : Guard = new Guard(cell);
+    var g : Guard = new Guard(cell);
     g = new Guard(cell);
 }
 
 fn on_one_path(cell : i64, again : bool) : void {
-    let mut g : Guard = new Guard(cell);
+    var g : Guard = new Guard(cell);
     if (again) { g = new Guard(cell); }
 }
 
 fn every_turn(cell : i64) : void {
-    let mut g : Guard = new Guard(cell);
-    let mut i : i32 = 0;
+    var g : Guard = new Guard(cell);
+    var i : i32 = 0;
     while (i < 3) {
         g = new Guard(cell);
         i = i + 1;
@@ -51,10 +51,10 @@ fn every_turn(cell : i64) : void {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut init : ptr<i32> = cell as ptr<i32>;
+        var init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 

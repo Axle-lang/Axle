@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0749
+// A window is a promise only an Axle store keeps. The other side of an
+// `extern "C"` record writes any value of the base integer into the field, and
+// the interval analyses would go on trusting the declared window, eliding
+// checks the foreign write never earned.
+extern "C" struct Cell {
+    id    : i32;
+    slot  : i32<0..28>;
+}
+
+fn main() : i32 {
+    return 0;
+}

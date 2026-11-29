@@ -4,14 +4,14 @@
 // the sole slot round-trips. A GEP that mis-handles the length-1 case
 // (e.g. emitting a [0,0] vs [0] index shape) would corrupt this.
 fn main() : i32 {
-    let mut one : i32[1] = i32[1];
+    var one : i32[1] = i32[1];
     one[0] = 777;
     if (one[0] != 777) { exit(101); }
 
     one[0] = one[0] + 1;
     if (one[0] != 778) { exit(102); }
 
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..1) {
         sum = sum + one[i];
     }

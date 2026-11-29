@@ -72,7 +72,7 @@ const CHECKED: BoundsCheckPolicy = BoundsCheckPolicy::Checked;
 fn test_loop_hoist_displaced_access_is_prechecked_from_its_first_index() {
     let h = hoist(
         "fn f(a : i32[], base : i32, n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[base + i];\n\
              }\n\
@@ -101,7 +101,7 @@ fn test_loop_hoist_displaced_access_is_prechecked_from_its_first_index() {
 fn test_loop_hoist_doubled_induction_is_prechecked_at_stride_two() {
     let h = hoist(
         "fn f(a : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[i + i];\n\
              }\n\
@@ -120,7 +120,7 @@ fn test_loop_hoist_const_global_stride_is_the_literal() {
     let h = hoist(
         "const K : i32 = 4;\n\
          fn f(a : i32[], base : i32, n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[base + i * K];\n\
              }\n\
@@ -138,7 +138,7 @@ fn test_loop_hoist_const_global_stride_is_the_literal() {
 fn test_loop_hoist_two_strides_on_one_array_are_two_groups() {
     let h = hoist(
         "fn f(a : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[i];\n\
                  total = total + a[i * 4];\n\
@@ -157,8 +157,8 @@ fn test_loop_hoist_two_strides_on_one_array_are_two_groups() {
 fn test_loop_hoist_cursor_window_is_one_precheck() {
     let h = hoist(
         "fn f(px : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
-             let mut source : i32 = 0;\n\
+             var total : i32 = 0;\n\
+             var source : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + px[source] + px[source + 1] + px[source + 2];\n\
                  source = source + 3;\n\
@@ -179,7 +179,7 @@ fn test_loop_hoist_cursor_window_is_one_precheck() {
 fn test_loop_hoist_post_increment_store_is_a_cursor() {
     let h = hoist(
         "fn f(mut out : i32[], n : i32) : i32 {\n\
-             let mut pos : i32 = 0;\n\
+             var pos : i32 = 0;\n\
              for (i of 0..n) {\n\
                  out[pos++] = i;\n\
              }\n\
@@ -198,7 +198,7 @@ fn test_loop_hoist_post_increment_store_is_a_cursor() {
 fn test_loop_hoist_nest_product_over_a_sum_is_one_precheck() {
     let h = hoist(
         "fn f(samples : i32[], lane : i32, rows : i32, cols : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (y of 0..rows) {\n\
                  for (x of 0..cols) {\n\
                      total = total + samples[(y * 8 + x) * 16 + lane];\n\
@@ -218,9 +218,9 @@ fn test_loop_hoist_nest_product_over_a_sum_is_one_precheck() {
 fn test_loop_hoist_derived_local_is_read_through() {
     let h = hoist(
         "fn f(a : i32[], first : i32, n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (lane of 0..n) {\n\
-                 let mut at : i32 = first + lane * 64;\n\
+                 var at : i32 = first + lane * 64;\n\
                  total = total + a[at + 5];\n\
              }\n\
              return total;\n\
@@ -237,7 +237,7 @@ fn test_loop_hoist_derived_local_is_read_through() {
 fn test_loop_hoist_negative_stride_is_prechecked() {
     let h = hoist(
         "fn f(a : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[n - 1 - i];\n\
              }\n\
@@ -256,7 +256,7 @@ fn test_loop_hoist_negative_stride_is_prechecked() {
 fn test_loop_hoist_conditional_access_rides_only_inside_the_window() {
     let h = hoist(
         "fn f(a : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[i] + a[i + 2];\n\
                  if (total > 9) { total = total + a[i + 1]; }\n\
@@ -275,8 +275,8 @@ fn test_loop_hoist_conditional_access_rides_only_inside_the_window() {
 fn test_loop_hoist_offset_written_under_a_branch_leaves_every_guard() {
     let h = hoist(
         "fn drift(a : i32[], base : i32, n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
-             let mut at : i32 = base;\n\
+             var total : i32 = 0;\n\
+             var at : i32 = base;\n\
              for (i of 0..n) {\n\
                  total = total + a[at + i];\n\
                  if (total > 3) { at = at + 1; }\n\
@@ -293,8 +293,8 @@ fn test_loop_hoist_offset_written_under_a_branch_leaves_every_guard() {
 fn test_loop_hoist_counted_while_reads_its_first_value_at_the_preheader() {
     let h = hoist(
         "fn g(a : i32[], base : i32, n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
-             let mut i : i32 = 0;\n\
+             var total : i32 = 0;\n\
+             var i : i32 = 0;\n\
              while (i < n) {\n\
                  total = total + a[base + i];\n\
                  i = i + 1;\n\
@@ -317,8 +317,8 @@ fn test_loop_hoist_counted_while_reads_its_first_value_at_the_preheader() {
 fn test_loop_hoist_stepped_while_over_a_full_width_bound_keeps_its_guards() {
     let h = hoist(
         "fn g(a : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
-             let mut i : i32 = 0;\n\
+             var total : i32 = 0;\n\
+             var i : i32 = 0;\n\
              while (i < n) {\n\
                  total = total + a[i];\n\
                  i = i + 3;\n\
@@ -337,8 +337,8 @@ fn test_loop_hoist_stepped_while_over_a_full_width_bound_keeps_its_guards() {
 fn test_loop_hoist_stepped_while_under_a_narrow_bound_is_prechecked() {
     let h = hoist(
         "fn g(a : i32[], n : i16) : i32 {\n\
-             let mut total : i32 = 0;\n\
-             let mut i : i32 = 0;\n\
+             var total : i32 = 0;\n\
+             var i : i32 = 0;\n\
              while (i < (n as i32)) {\n\
                  total = total + a[i];\n\
                  i = i + 3;\n\
@@ -357,8 +357,8 @@ fn test_loop_hoist_stepped_while_under_a_narrow_bound_is_prechecked() {
 fn test_loop_hoist_while_narrower_than_its_bound_keeps_its_guards() {
     let h = hoist(
         "fn g(a : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
-             let mut i : i8 = 0 as i8;\n\
+             var total : i32 = 0;\n\
+             var i : i8 = 0 as i8;\n\
              while (i < n) {\n\
                  total = total + a[i];\n\
                  i = i + (1 as i8);\n\
@@ -377,8 +377,8 @@ fn test_loop_hoist_while_narrower_than_its_bound_keeps_its_guards() {
 fn test_loop_hoist_mixed_width_index_keeps_its_guards() {
     let h = hoist(
         "fn f(a : i32[], off : i16, n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
-             let mut c : i16 = off;\n\
+             var total : i32 = 0;\n\
+             var c : i16 = off;\n\
              for (i of 0..n) {\n\
                  total = total + a[(c + (1 as i16)) as i32 + i];\n\
                  c = c + (1 as i16);\n\
@@ -397,7 +397,7 @@ fn test_loop_hoist_mixed_width_index_keeps_its_guards() {
 fn test_loop_hoist_unsigned_narrow_sum_keeps_its_guards() {
     let h = hoist(
         "fn f(a : i32[], off : u8, n : u8) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[off + i];\n\
              }\n\
@@ -413,7 +413,7 @@ fn test_loop_hoist_unsigned_narrow_sum_keeps_its_guards() {
 fn test_loop_hoist_direct_access_starts_at_the_range_start() {
     let h = hoist(
         "fn at(a : i32[], n : i32) : i32 {\n\
-             let mut total : i32 = 0;\n\
+             var total : i32 = 0;\n\
              for (i of 2..n) {\n\
                  total = total + a[i];\n\
              }\n\

@@ -19,7 +19,7 @@ class Cell {
 }
 
 fn bumpAll(h : Cell) : void {
-    let mut d = h.same();
+    var d = h.same();
     d.bump();
 }
 

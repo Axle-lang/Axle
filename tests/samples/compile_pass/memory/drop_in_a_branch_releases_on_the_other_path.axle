@@ -20,7 +20,7 @@ class Node {
 }
 
 fn buffer_dropped_when(x : i64) : i64 {
-    let mut b : i8[] = new i8[100];
+    var b : i8[] = new i8[100];
     b[0] = 3 as i8;
     let first : i64 = b[0] as i64;
     if (x > 0) {
@@ -41,9 +41,9 @@ fn object_dropped_when(x : i64) : i32 {
 }
 
 fn buffer_dropped_before_a_return(x : i64) : i64 {
-    let mut b : i8[] = new i8[48];
+    var b : i8[] = new i8[48];
     b[0] = 4 as i8;
-    let mut first : i64 = b[0] as i64;
+    var first : i64 = b[0] as i64;
     if (x > 0) {
         drop b;
         return first;
@@ -54,7 +54,7 @@ fn buffer_dropped_before_a_return(x : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut round : i64 = 0;
+    var round : i64 = 0;
     while (round < 50) {
         if (buffer_dropped_when(1) != 3) {
             return 1;

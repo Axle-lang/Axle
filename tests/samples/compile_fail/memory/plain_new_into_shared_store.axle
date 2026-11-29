@@ -8,7 +8,7 @@ class Report {
 }
 
 fn main() : i32 {
-    let mut s : Shared<Report> = share new Report(1);
+    var s : Shared<Report> = share new Report(1);
     s = new Report(2);
     return 0;
 }

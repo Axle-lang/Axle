@@ -163,6 +163,11 @@ fn test_operator_priority() {
     assert_eq!(tokens[0].token, Token::NotEq);
     assert_eq!(tokens.len(), 2);
 
+    // `!==` is one token, not `!=` followed by `=`.
+    let tokens = tokenize("!==").unwrap();
+    assert_eq!(tokens[0].token, Token::StrictNotEq);
+    assert_eq!(tokens.len(), 2);
+
     let tokens = tokenize("&&").unwrap();
     assert_eq!(tokens[0].token, Token::And);
     assert_eq!(tokens.len(), 2);

@@ -26,12 +26,12 @@ fn writeFrame(encoded : string, index : i32) : void {
 }
 
 fn main() : i32 {
-    let mut workers : Future<string>[4];
+    var workers : Future<string>[4];
     for (i of 0..4) {
         workers[i] = spawn compressFrame(i);
     }
 
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 4) {
         let encoded : string = await workers[i];
         writeFrame(encoded, i);
@@ -98,7 +98,7 @@ task's resident set.
 
 ```axle
 fn work(n : i32) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) { acc = acc + i; }
     return acc;
 }
@@ -162,8 +162,8 @@ fn produce(ch : UnboundedChannel) : void ! InterruptedException {
 }
 
 fn consume(ch : UnboundedChannel) : i32 ! InterruptedException {
-    let mut total : i32 = 0;
-    let mut v : i32 = ch.receive();
+    var total : i32 = 0;
+    var v : i32 = ch.receive();
     while (v != -1) {
         total = total + v;
         v = ch.receive();

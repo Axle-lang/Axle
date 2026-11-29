@@ -45,12 +45,12 @@ All in `member_keys.rs`.
 | `llvm_name(class, member)` | `("Counter", "inc")` | `"Counter.inc"` | LLVM symbol for a class method, and the name sema gives a method's `HirFunction` |
 | `qualified_method_key(class, method)` | `("Counter", "inc")` | `"Counter.inc"` | The `Class.method` stdlib **export key**; same `.` separator, distinct from `qualify`'s `::` |
 | `is_qualified_method_key(name)` | `"Counter.inc"` | `true` | Detects the export-key form |
-| `impl_method_fn(trait, method, block_idx)` | `("Show", "hash", 0)` | `"Show$impl$hash$0"` | HIR key for an impl-block arm; read by `type_def::TraitImplLowering` and `bound_dispatch::Retargeter` |
+| `impl_method_fn(trait, method, block_idx)` | `("Show", "hash", 0)` | `"Show$impl$hash$0"` | HIR key for an impl-block method; read by `type_def::TraitImplLowering` and `bound_dispatch::Retargeter` |
 | `trait_box_class(trait, prim)` | `("Doubler", "i32")` | `"__box$Doubler$i32"` | Class boxing a primitive or value type for a trait slot (field `TRAIT_BOX_FIELD` = `"value"`) |
 | `trait_box_shim(box, method)` | `("__box$Doubler$i32", "double")` | `"__box$Doubler$i32$unbox$double"` | Unbox shim for one contract method |
 | `trait_call(trait, method)` | `("Widget", "measure")` | `"__axle_trait_call$Widget$measure"` | The one function dispatching a trait method for every call site |
 | `trait_call_parts(symbol)` | the name above | `Some(("Widget", "measure"))` | Reads a `trait_call` name back, so a diagnostic names the call as written |
-| `trait_destroy(trait)` | `"Widget"` | `"__axle_trait_destroy$Widget"` | The function releasing a `dyn <trait>` value |
+| `trait_destroy(trait)` | `"Widget"` | `"__axle_trait_destroy$Widget"` | The function releasing a trait-typed value |
 | `value_copy_fn(type, slot)` | `("Buf", 41)` | `"__copy$Buf$41"` | Function `copy a` calls for a struct |
 | `value_array_copy_fn(type, slot)` | `("Buf", 43)` | `"__copy_each$Buf$43"` | Array duplicator whose elements each need a copy |
 | `value_transfer_fn(type, slot)` | `("Buf", 42)` | `"__own$Buf$42"` | Function `own a` calls for a struct |

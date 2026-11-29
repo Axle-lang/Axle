@@ -41,14 +41,6 @@ gate : rien ne vérifie les citations de ce ledger.
   - **Ce qui bloque** : la règle générale n'est écrite nulle part ; la réponse
     n'est dérivable d'aucune des deux pages.
   - **Garde** : aucune.
-- **Le dépassement entier enveloppe** : `docs/src/internals/loop-and-idiom-rewrites.md:31`
-  dit « Axle integer arithmetic **wraps** », mais aucune page de
-  `docs/src/language/` ne le dit au lecteur. La décision est dans
-  `crates/0-base/axle_hir/src/verdict/arith.rs` (`ArithExactness::Wrapping`).
-  - **Où** `docs/src/language/` (absent), `crates/0-base/axle_hir/src/verdict/arith.rs`.
-  - **Ce qui bloque** : une page utilisateur ; `/` et `%` font exception et
-    trappent (> **À reconfirmer :** dans quelle page ce trap est écrit).
-  - **Garde** : aucune.
 - **Modèle d'erreur hybride et `expr!`** : le modèle `! E` / `?` / `catch` est dans
   `docs/src/language/`. La capture `expr!` vers un `Result` est une surface réservée.
   - **Où** `.claude/docs/north-star.md:77` (« Reserved surface »).
@@ -96,36 +88,6 @@ Quatre règles que le code applique et qu'aucune page ne dit, relevées par les 
 
 **Où** : `docs/src/language/tour.md`, `docs/src/memory/`, `.claude/docs/memory/philosophy.md`,
 `.claude/roadmap/reference.md`.
-**Taille** : S.
-
-### §856 — `tour.md` dit qu'un paramètre de classe ou de tableau écrit chez l'appelant sans `mut` 🟡
-
-`docs/src/language/tour.md:1042` : « The read-only contract of a plain parameter is enforced
-(**E0283**) for `self` and for a struct parameter […]. A class or an array parameter is an address
-and its writes reach the caller. »
-
-Le compilateur refuse l'écriture pour une classe et pour un tableau aussi :
-
-```axle
-class B { pub x : i32; constructor(v : i32) { self.x = v; } }
-fn touch(b : B) : void { b.x = 5; }     // E0283 « Cannot write through the read-only parameter `b` »
-fn fill(a : i32[]) : void { a[0] = 5; } // E0283, même message
-```
-
-C'est le compilateur qui a raison. `.claude/docs/errors/codes/ownership-and-bounds.md` dit que
-E0283 vaut pour tout type de paramètre. Un lecteur du tour écrit `fn touch(b : B) { b.x = 5; }` et
-se fait refuser ce que la page vient de lui promettre.
-
-**Ce qui bloque** : rien. La phrase doit dire que tout paramètre ordinaire est en lecture seule
-(E0283), que `mut` est la seule façon d'écrire à travers, pour un struct, une classe et un tableau
-pareillement, et que la différence propre au struct tient à la **réaffectation** du paramètre
-(`§526`).
-
-**Où** : `docs/src/language/tour.md` (paragraphe qui suit la table des préfixes de paramètre).
-
-**Garde** : aucune mécanique (`axle_doccheck` ne vérifie pas une affirmation) ; le `compile_fail`
-d'E0283 sur un paramètre de classe la tient côté compilateur.
-
 **Taille** : S.
 
 ### §657 — Commentaires signalés douteux par la passe d'unification, non vérifiés 🟡

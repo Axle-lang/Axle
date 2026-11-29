@@ -41,10 +41,10 @@ class Filled {
 }
 
 fn main() : i32 {
-    let mut b : Big = new Big();
+    var b : Big = new Big();
     b.buf[0] = 5;
 
-    let mut s : Small = new Small();
+    var s : Small = new Small();
     s.buf[1] = 9;
 
     let f : Filled = new Filled();

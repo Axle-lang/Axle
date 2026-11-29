@@ -74,11 +74,11 @@ pub(crate) fn trait_method_call(
         _ => contract,
     };
 
-    // Pull the declaring trait's implementors into the program so
-    // `trait_dispatch_rows` has a dispatch row per concrete receiver keyed
-    // on the trait that owns the slot — this call site may be the only
-    // mention of it.
-    if let HirTypeDef::Trait { name, .. } = ctx.program.type_def(declaring_iface) {
+    // Pull the receiver trait's implementors into the program: they are the
+    // classes this call can reach (`HirProgram::trait_call_arms`), and each
+    // gets a row for the declaring trait too, since it implements it through
+    // `extends`. This call site may be the only mention of them.
+    if let HirTypeDef::Trait { name, .. } = ctx.program.type_def(iface_id) {
         let iface_name = name.clone();
         stdlib_class::synthesize_implementors(ctx, &iface_name, method_span);
     }

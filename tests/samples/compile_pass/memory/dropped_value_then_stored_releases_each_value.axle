@@ -19,7 +19,7 @@ fn eat(own n : Node) : i32 {
 }
 
 fn dropped_then_replaced(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     if (c > 5) {
         drop a;
     }
@@ -28,7 +28,7 @@ fn dropped_then_replaced(c : i32) : i32 {
 }
 
 fn dropped_through_the_alias_then_replaced(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     if (c > 5) {
         drop b;
@@ -39,7 +39,7 @@ fn dropped_through_the_alias_then_replaced(c : i32) : i32 {
 }
 
 fn dropped_through_the_owner_then_replaced(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     if (c > 5) {
         drop a;
@@ -50,7 +50,7 @@ fn dropped_through_the_owner_then_replaced(c : i32) : i32 {
 }
 
 fn dropped_through_the_alias_on_every_path(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     drop b;
     a = new Node(c + 1);
@@ -58,9 +58,9 @@ fn dropped_through_the_alias_on_every_path(c : i32) : i32 {
 }
 
 fn moved_through_the_alias_then_replaced(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
-    eat(b);
+    eat(own b);
     a = new Node(c + 2);
     return a.n;
 }

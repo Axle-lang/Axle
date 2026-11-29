@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0810
+// An intent method states what an overflow means for one width, so its operand
+// is the receiver's own type: a `u8` receiver does not take an `i32` operand
+// (and never widens it silently).
+fn main() : i32 {
+    let small : u8 = 250;
+    let wide : i32 = 10;
+    let sum : u8 = small.wrappingAdd(wide);
+    return 0;
+}

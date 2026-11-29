@@ -30,7 +30,7 @@ class Ring {
 }
 
 fn main() : i32 {
-    let mut r : Ring = new Ring();
+    var r : Ring = new Ring();
     for (v of 1..6) {
         r.push(v);
     }

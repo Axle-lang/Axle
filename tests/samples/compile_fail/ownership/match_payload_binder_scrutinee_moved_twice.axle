@@ -12,7 +12,7 @@ class Guard {
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -30,11 +30,11 @@ fn eat(own g : Guard) : i32 {
 fn main() : i32 {
     let s : Slot = Slot::Full(new Guard(0));
     let r1 : i32 = match s {
-        Slot::Full(g) => eat(g),
+        Slot::Full(g) => eat(own g),
         Slot::Empty => 0,
     };
     let r2 : i32 = match s {
-        Slot::Full(g2) => eat(g2),
+        Slot::Full(g2) => eat(own g2),
         Slot::Empty => 0,
     };
     return r1 + r2;

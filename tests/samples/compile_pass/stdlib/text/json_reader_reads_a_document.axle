@@ -96,7 +96,7 @@ fn main() : i32 ! ParseException {
     if (ws.text("b") != "x") { return 81; }
 
     // ── `parse` is the one call that fails ──────────────────────────
-    let mut threw : bool = false;
+    var threw : bool = false;
     try {
         let bad : Json = Json::parse("{\"a\":}");
         if (bad.has("a")) { return 90; }
@@ -107,7 +107,7 @@ fn main() : i32 ! ParseException {
 
     // And a document rejected only for a missing brace, with non-ASCII in it,
     // still throws — the widened bound did not make it well-formed.
-    let mut threw2 : bool = false;
+    var threw2 : bool = false;
     try {
         let bad2 : Json = Json::parse("{\"clé\":\"café\"");
         if (bad2.has("clé")) { return 92; }

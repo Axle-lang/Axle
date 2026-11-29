@@ -20,7 +20,7 @@ const CELL: &str = "class Cell {
     constructor() { self.n = 1; }
     pub fn same(self) : Cell { return self; }
     pub fn copy(self) : Cell {
-        let mut c : Cell = new Cell();
+        var c : Cell = new Cell();
         c.n = self.n;
         return c;
     }
@@ -50,7 +50,7 @@ fn test_drop_of_a_binding_then_read_of_its_let_alias_is_use_after_drop() {
     let found = codes(&program(&[
         NODE,
         "fn f() : i64 {
-            let mut a : Node = new Node(1);
+            var a : Node = new Node(1);
             let b = a;
             drop a;
             return b.v;
@@ -64,7 +64,7 @@ fn test_drop_then_read_of_an_alias_of_an_alias_is_use_after_drop() {
     let found = codes(&program(&[
         NODE,
         "fn f() : i64 {
-            let mut a : Node = new Node(1);
+            var a : Node = new Node(1);
             let b = a;
             let c = b;
             drop a;
@@ -79,8 +79,8 @@ fn test_drop_through_the_alias_then_read_of_the_origin_is_use_after_drop() {
     let found = codes(&program(&[
         NODE,
         "fn f() : i64 {
-            let mut a : Node = new Node(1);
-            let mut b = a;
+            var a : Node = new Node(1);
+            var b = a;
             drop b;
             return a.v;
         }",
@@ -94,7 +94,7 @@ fn test_drop_then_alias_passed_to_a_callee_is_use_after_drop() {
         NODE,
         READ,
         "fn f() : i64 {
-            let mut a : Node = new Node(1);
+            var a : Node = new Node(1);
             let b = a;
             drop a;
             return read(b);
@@ -107,7 +107,7 @@ fn test_drop_then_alias_passed_to_a_callee_is_use_after_drop() {
 fn test_drop_of_a_buffer_then_read_through_its_alias_is_use_after_drop() {
     let found = codes(
         "fn f() : i32 {
-            let mut a : i32[] = new i32[2];
+            var a : i32[] = new i32[2];
             let b = a;
             drop a;
             return b[0];
@@ -121,7 +121,7 @@ fn test_drop_in_a_loop_then_read_of_an_outer_alias_is_use_after_drop() {
     let found = codes(&program(&[
         NODE,
         "fn f() : i64 {
-            let mut a : Node = new Node(1);
+            var a : Node = new Node(1);
             let b = a;
             for (i of 0..1) {
                 drop a;
@@ -137,7 +137,7 @@ fn test_drop_with_no_alias_read_afterwards_is_accepted() {
     let found = codes(&program(&[
         NODE,
         "fn f() : i64 {
-            let mut a : Node = new Node(1);
+            var a : Node = new Node(1);
             let v : i64 = a.v;
             drop a;
             return v;
@@ -151,7 +151,7 @@ fn test_alias_read_before_the_drop_is_accepted() {
     let found = codes(&program(&[
         NODE,
         "fn f() : i64 {
-            let mut a : Node = new Node(1);
+            var a : Node = new Node(1);
             let b = a;
             let v : i64 = b.v;
             drop a;
@@ -168,7 +168,7 @@ fn test_write_through_an_accessor_result_of_a_readonly_param_is_refused() {
     let found = codes(&program(&[
         CELL,
         "fn reset(h : Cell) : void {
-            let mut d = h.same();
+            var d = h.same();
             d.n = 0;
         }",
     ]));
@@ -180,7 +180,7 @@ fn test_write_through_a_chained_accessor_result_is_refused() {
     let found = codes(&program(&[
         CELL,
         "fn reset(h : Cell) : void {
-            let mut d = h.same().same();
+            var d = h.same().same();
             d.n = 0;
         }",
     ]));
@@ -192,7 +192,7 @@ fn test_mut_method_on_an_accessor_result_of_a_readonly_param_is_refused() {
     let found = codes(&program(&[
         CELL,
         "fn bumpAll(h : Cell) : void {
-            let mut d = h.same();
+            var d = h.same();
             d.bump();
         }",
     ]));
@@ -204,7 +204,7 @@ fn test_write_through_a_fresh_accessor_result_is_accepted() {
     let found = codes(&program(&[
         CELL,
         "fn scratch(h : Cell) : i64 {
-            let mut d = h.copy();
+            var d = h.copy();
             d.n = 0;
             return h.n;
         }",
@@ -239,7 +239,7 @@ fn test_read_after_an_own_argument_consumed_the_binding_is_refused() {
         TAKE,
         "fn f() : i64 {
             let a = new Node(1);
-            take(a);
+            take(own a);
             return a.v;
         }",
     ]));
@@ -254,7 +254,7 @@ fn test_read_before_an_own_argument_consumes_the_binding_is_accepted() {
         "fn f() : i64 {
             let a = new Node(1);
             let v : i64 = a.v;
-            take(a);
+            take(own a);
             return v;
         }",
     ]));
@@ -263,7 +263,7 @@ fn test_read_before_an_own_argument_consumes_the_binding_is_accepted() {
 
 /// The classes an argument can be widened into: a child of `Node`, handed to a
 /// parameter typed by the parent or by a nullable slot.
-const LEAF: &str = "class Leaf : Node {
+const LEAF: &str = "class Leaf extends Node {
     constructor(v : i64) { super(v); }
 }
 fn take_maybe(own n : Node | null) : i64 { return n?.v ?? -1; }
@@ -279,8 +279,8 @@ fn test_binding_widened_into_a_nullable_own_param_twice_is_refused() {
         LEAF,
         "fn f() : i64 {
             let a : Node = new Node(1);
-            let x : i64 = take_maybe(a);
-            return x + take_maybe(a);
+            let x : i64 = take_maybe(own a);
+            return x + take_maybe(own a);
         }",
     ]));
     assert!(found.contains(&ErrorCode::E0501), "{found:?}");
@@ -294,7 +294,7 @@ fn test_child_upcast_into_a_nullable_own_param_then_read_is_refused() {
         LEAF,
         "fn f() : i64 {
             let a : Leaf = new Leaf(1);
-            let x : i64 = take_maybe(a);
+            let x : i64 = take_maybe(own a);
             return x + a.v;
         }",
     ]));
@@ -313,8 +313,8 @@ fn test_binding_widened_into_two_owning_ctors_is_refused() {
         }
         fn f() : i64 {
             let a : Leaf = new Leaf(1);
-            let h : Holder = new Holder(a);
-            let g : Holder = new Holder(a);
+            let h : Holder = new Holder(own a);
+            let g : Holder = new Holder(own a);
             return (h.slot?.v ?? 0) + (g.slot?.v ?? 0);
         }",
     ]));
@@ -340,7 +340,7 @@ fn test_borrowed_param_given_to_an_own_param_is_refused() {
     let found = codes(&program(&[
         NODE,
         TAKE,
-        "fn pass(n : Node) : void { take(n); }",
+        "fn pass(n : Node) : void { take(own n); }",
     ]));
     assert!(found.contains(&ErrorCode::E0504), "{found:?}");
 }
@@ -350,7 +350,7 @@ fn test_own_param_given_to_an_own_param_is_accepted() {
     let found = codes(&program(&[
         NODE,
         TAKE,
-        "fn pass(own n : Node) : void { take(n); }",
+        "fn pass(own n : Node) : void { take(own n); }",
     ]));
     assert!(found.is_empty(), "{found:?}");
 }
@@ -387,7 +387,7 @@ fn test_borrowed_param_stored_into_an_array_element_is_refused() {
     let found = codes(&program(&[
         NODE,
         "fn keep(n : Node) : void {
-            let mut xs : Node[] = new Node[1];
+            var xs : Node[] = new Node[1];
             xs[0] = n;
         }",
     ]));
@@ -452,7 +452,7 @@ fn test_spawn_of_a_borrowed_param_inside_a_loop_is_refused() {
         NODE,
         READ,
         "fn launch(n : Node) : i64 {
-            let mut total : i64 = 0;
+            var total : i64 = 0;
             for (i of 0..2) {
                 let f : Future<i64> = spawn read(n);
                 total = total + await f;
@@ -511,7 +511,7 @@ fn test_spawn_of_an_own_param_is_accepted() {
         NODE,
         "fn read(own n : Node) : i64 { return n.v; }
         fn launch(own n : Node) : i64 {
-            let f : Future<i64> = spawn read(n);
+            let f : Future<i64> = spawn read(own n);
             return await f;
         }",
     ]));

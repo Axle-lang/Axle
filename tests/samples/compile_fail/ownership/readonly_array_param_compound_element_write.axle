@@ -6,7 +6,7 @@ fn bump(a : i32[]) : void {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[2];
+    var a : i32[] = new i32[2];
     bump(a);
     return a[0];
 }

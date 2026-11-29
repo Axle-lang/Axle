@@ -51,7 +51,7 @@ class Ring {
         self.data = new i64[16];
         // Define every slot: `slot()` reads the whole [0, cap) range through the
         // mask while `push` only writes [0, len).
-        let mut z : i64 = 0;
+        var z : i64 = 0;
         while (z < 16) { self.data[z] = 0; z = z + 1; }
     }
 
@@ -78,8 +78,8 @@ class Ring {
     // Axle: neither `new T[n]` (an `i64*`) nor a static `i64[N]` coerces to
     // an `i64[]` parameter.
     pub fn sumPrefix(self, n : i64) : i64 {
-        let mut t : i64 = 0;
-        let mut i : i64 = 0;
+        var t : i64 = 0;
+        var i : i64 = 0;
         while (i < n && i < self.len) { t = t + self.data[i]; i = i + 1; }
         return t;
     }
@@ -87,10 +87,10 @@ class Ring {
 
 // Nested bounds: j ranges under i, i under n.
 fn upperTriangleCount(n : i64) : i64 {
-    let mut c : i64 = 0;
-    let mut i : i64 = 0;
+    var c : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut j : i64 = i + 1;
+        var j : i64 = i + 1;
         while (j < n) { c = c + 1; j = j + 1; }
         i = i + 1;
     }
@@ -100,7 +100,7 @@ fn upperTriangleCount(n : i64) : i64 {
 fn main() : i32 ! IndexOutOfBoundsException {
     // ---- 10s: Ring ---------------------------------------------------------
     let r : Ring = new Ring();
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 12) { r.push(k * 7); k = k + 1; }   // data[0..11] = 0,7,...,77
 
     if (r.size() != 12) { return 10; }
@@ -110,15 +110,15 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (r.at(-1) != -1) { return 13; }
     if (r.at(12) != -1) { return 14; }
     // push beyond cap is refused, so len stays 16 once filled.
-    let mut fill : i64 = 12;
+    var fill : i64 = 12;
     while (fill < 40) { r.push(1); fill = fill + 1; }
     if (r.size() != 16) { return 15; }
 
     // Masked read: 2654435761 = 1 (mod 16), so slot(j*2654435761) reads slot
     // j mod 16 — every slot of the ring, all of them now written.
     // sum over j in [0,16) of data[j] = (0+7+..+77) + 4 ones = 462 + 4 = 466.
-    let mut ms : i64 = 0;
-    let mut j : i64 = 0;
+    var ms : i64 = 0;
+    var j : i64 = 0;
     while (j < 16) { ms = ms + r.slot(j * 2654435761); j = j + 1; }
     if (ms != 466) { return 16; }
 
@@ -126,15 +126,15 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let buf : ArrayList<i64> = new ArrayList<i64>();
     // Loop-carried get/set build: the `if s < size then set else add` merge is
     // the shape whose `size < cap` staircase the whole-program fixpoint proves.
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     while (s < 10) {
         if (s < buf.size()) { buf.set(s, r.at(s as i64)); } else { buf.add(r.at(s as i64)); }
         s = s + 1;
     }
     if (buf.size() != 10) { return 20; }
     // buf = [0,7,14,...,63]; sum = 7 * (0+1+..+9) = 7 * 45 = 315.
-    let mut bs : i64 = 0;
-    let mut bi : i32 = 0;
+    var bs : i64 = 0;
+    var bi : i32 = 0;
     while (bi < 10) { bs = bs + (buf.get(bi) ?? -1); bi = bi + 1; }
     if (bs != 315) { return 21; }
     // A get past the end must yield the `?? ` default, not garbage.
@@ -144,8 +144,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // Quotient + narrowing-cast sift read: parent = (i-1)/2 < i < size.
     // i runs 9..1, so parent takes 4,3,3,2,2,1,1,0,0 -> buf values
     // 28,21,21,14,14,7,7,0,0 = 112.
-    let mut ps : i64 = 0;
-    let mut i2 : i64 = buf.size() - 1;
+    var ps : i64 = 0;
+    var i2 : i64 = buf.size() - 1;
     while (i2 > 0) {
         let parent : i64 = (i2 - 1) / 2;
         ps = ps + (buf.get(parent) ?? -1);
@@ -161,8 +161,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // ---- 30s: raw buffer + free function + unsafe libc ---------------------
     // A static array, so it can cross a function boundary as `i64[]` (a
     // `new T[n]` buffer is an `i64*` and does not coerce).
-    let mut raw : i64[32] = i64[32];
-    let mut w : i64 = 0;
+    var raw : i64[32] = i64[32];
+    var w : i64 = 0;
     while (w < 32) { raw[w] = w; w = w + 1; }      // every slot written
     // Interprocedural prefix sums over the ring, whose 16 slots now hold
     // [0,7,14,21,28,35,42,49,56,63,70,77,1,1,1,1].
@@ -170,18 +170,18 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (r.sumPrefix(8) != 196) { return 31; }      // 7 * (0+1+..+7) = 7 * 28
     if (r.sumPrefix(0) != 0) { return 32; }
     // Modulo index over the raw buffer: j % 32 in [0,32).
-    let mut mo : i64 = 0;
-    let mut mj : i64 = 0;
+    var mo : i64 = 0;
+    var mj : i64 = 0;
     while (mj < 64) { mo = mo + raw[mj % 32]; mj = mj + 1; }
     if (mo != 992) { return 33; }                  // two full passes = 2 * 496
 
     // A heap buffer via `new T[n]`, filled then read back — the tier the
     // C allocator owns, distinct from the static array above.
-    let mut heap : i64[] = new i64[24];
-    let mut hw : i64 = 0;
+    var heap : i64[] = new i64[24];
+    var hw : i64 = 0;
     while (hw < 24) { heap[hw] = hw * 2; hw = hw + 1; }
-    let mut hsum : i64 = 0;
-    let mut hr : i64 = 0;
+    var hsum : i64 = 0;
+    var hr : i64 = 0;
     while (hr < 24) { hsum = hsum + heap[hr]; hr = hr + 1; }
     if (hsum != 552) { return 34; }                // 2 * (0+1+..+23) = 2 * 276
     // No `drop heap`: memory management is compiler-inferred, so the owned
@@ -197,12 +197,12 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     // ---- 40s: HashMap ------------------------------------------------------
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut hk : i64 = 0;
+    var hk : i64 = 0;
     while (hk < 64) { m.put(hk, hk * 3); hk = hk + 1; }
     if (m.size() != 64) { return 40; }
     // Probe every key back; sum of 3k for k in [0,64) = 3 * 2016 = 6048.
-    let mut hs : i64 = 0;
-    let mut hq : i64 = 0;
+    var hs : i64 = 0;
+    var hq : i64 = 0;
     while (hq < 64) {
         if (!m.containsKey(hq)) { return 41; }
         hs = hs + m.getOrDefault(hq, -1);
@@ -219,10 +219,10 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (upperTriangleCount(1) != 0) { return 52; }
 
     // Nested indexing: raw[i] read under an inner loop bounded by an outer one.
-    let mut nested : i64 = 0;
-    let mut oi : i64 = 0;
+    var nested : i64 = 0;
+    var oi : i64 = 0;
     while (oi < 8) {
-        let mut ij : i64 = 0;
+        var ij : i64 = 0;
         while (ij <= oi) { nested = nested + raw[ij]; ij = ij + 1; }
         oi = oi + 1;
     }

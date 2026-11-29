@@ -17,7 +17,7 @@ const RING: &str = "class Ring {
     pub fn grow(mut self, size : i64) : void { self.cells = self.enlarged(size); }
 }
 fn main() : i32 {
-    let mut ring : Ring = new Ring(4);
+    var ring : Ring = new Ring(4);
     ring.grow(8);
     return 0;
 }

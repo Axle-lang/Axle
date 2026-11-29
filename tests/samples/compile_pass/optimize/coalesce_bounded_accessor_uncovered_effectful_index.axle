@@ -33,12 +33,12 @@ fn main() : i32 {
     a.add(20);
     a.add(30);
 
-    let mut total : i64 = 0;
-    total = total + probe(a, c);
-    total = total + probe(a, c);
-    total = total + probe(a, c);
-    total = total + probe(a, c);
-    total = total + probe(a, c);
+    var total : i64 = 0;
+    total = total + probe(a, mut c);
+    total = total + probe(a, mut c);
+    total = total + probe(a, mut c);
+    total = total + probe(a, mut c);
+    total = total + probe(a, mut c);
     total = total + (c.taken() as i64);
     return total as i32;
 }

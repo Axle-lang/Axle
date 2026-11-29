@@ -336,6 +336,7 @@ fn test_element_ranges_compound_update_of_a_cell_is_unsealed() {
     let update = expression(node(
         HirType::I32,
         HirExprKind::Compound(HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: cell_target(2),
             value: Box::new(lit(HirType::I32, 1)),
@@ -349,6 +350,7 @@ fn test_element_ranges_increment_of_a_cell_is_unsealed() {
     let bump = expression(node(
         HirType::I32,
         HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: cell_target(2),
             op: IncDecOp::PostInc,
         }),
@@ -789,6 +791,7 @@ fn test_element_ranges_self_reading_table_with_a_compound_update_is_unsealed() {
     let update = expression(node(
         HirType::I32,
         HirExprKind::Compound(HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: cell_target(2),
             value: Box::new(lit(HirType::I32, 1)),

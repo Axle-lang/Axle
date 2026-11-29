@@ -1,8 +1,8 @@
 // EXPECT_ERROR: E0720
-// A file-scope `let mut` is a variable, not a constant: a constant that reads
+// A file-scope `var` is a variable, not a constant: a constant that reads
 // it has no value to fold, whichever side of the reader it sits on.
 
-let mut COUNTER : i32 = 1;
+var COUNTER : i32 = 1;
 const NEXT : i32 = COUNTER + 1;
 
 fn main() : i32 { return NEXT; }

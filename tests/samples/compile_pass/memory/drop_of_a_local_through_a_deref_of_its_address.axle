@@ -7,7 +7,7 @@ class Node {
     drop() { self.v = 0; }
 }
 fn main() : i32 {
-    let mut x = new Node();
+    var x = new Node();
     drop *&x;
     return 0;
 }

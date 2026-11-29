@@ -1,12 +1,17 @@
 //! Operator and mutation payloads: binary and unary operators, assignment, compound assignment and increment.
 //!
 //! Each carries the signedness and exactness verdicts sema stamps for instruction selection.
+//!
+//! Entry: the payloads are built unstamped, every verdict at its conservative
+//! default. Exit: sema's analyses have stamped them, and the trap predicates on
+//! [`HirArithBinary`] (`can_trap_on_overflow`, `division_cannot_trap`) read only
+//! those stamps, so a pass that moves an operation asks them and nothing else.
 
 use crate::expr::call_target::HirLValue;
 use crate::expr::{signedness, HirExpr};
 use crate::ops::{ArithOp, BitOp, CmpOp, LogicOp, UnaryOp};
 use crate::ty::HirType;
-use crate::verdict::{ArithExactness, DivFacts};
+use crate::verdict::{ArithOverflow, DivFacts, OverflowSafety, PlainOverflow};
 
 /// Eager arithmetic binary operator payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -31,27 +36,17 @@ pub struct HirArithBinary {
     pub signedness: signedness::ScalarSignedness,
     /// What must be emitted around an integer `Div` / `Mod`, and what the
     /// interval analysis proved about each operand — see [`crate::DivFacts`].
-    /// Inert for every other [`ArithOp`].
-    ///
-    /// Grouped on the node rather than held in program-level node-id sets: a
-    /// side table loses its entries when a subtree is cloned and renumbered,
-    /// and a division whose guard is dropped on the strength of a transplanted
-    /// entry is undefined behaviour with no diagnostic.
-    ///
-    /// Not persisted, matching the sets it supersedes: the proof is rebuilt
-    /// every compilation, and the default keeps every guard.
-    ///
-    /// Boxed and absent by default: only `Div` and `Mod` ever carry it, while
-    /// this payload sits on every `+`, `-` and `*` in the program. `None` and
-    /// "every guard kept, nothing proved" are the same statement, so the
-    /// overwhelmingly common case costs a pointer and no allocation.
+    /// Inert for every other [`ArithOp`]. Absent means every guard kept; the
+    /// storage and persistence reasons are on [`DivFacts`].
     #[serde(skip)]
     pub div: Option<Box<DivFacts>>,
-    /// What is proven about this operation's overflow — see
-    /// [`ArithExactness`]. Not persisted: the claim is made against one
-    /// body's hoisted precheck.
-    #[serde(skip)]
-    pub exactness: ArithExactness,
+    /// What the operation means when its result leaves the width, and whether
+    /// that was proven impossible — see [`OverflowSafety`]. Named for the exact
+    /// result the plain operator promises; what it does outside the width is
+    /// [`ArithOverflow::PLAIN_OPERATOR`]'s decision.
+    ///
+    /// The meaning is persisted, the proof is not.
+    pub exactness: OverflowSafety,
 }
 
 impl HirArithBinary {
@@ -67,16 +62,57 @@ impl HirArithBinary {
         self.div.get_or_insert_with(Box::default)
     }
 
+    /// `true` when this integer operation can abort on overflow: an exact
+    /// scalar `+ - *` that no analysis proved to stay inside its window, under
+    /// a policy that traps on overflow (the language's own policy for the plain
+    /// operator is [`ArithOverflow::PLAIN_OPERATOR`]). A float or lane-wise
+    /// vector operation never does.
+    ///
+    /// The question a pass that moves, duplicates or reorders an operation asks
+    /// beside [`Self::division_cannot_trap`], so it never hoists a trap ahead of
+    /// a guard or into a loop that runs zero times.
+    pub fn can_trap_on_overflow(&self) -> bool {
+        self.can_trap_on_overflow_under(ArithOverflow::PLAIN_OPERATOR)
+    }
+
+    /// [`Self::can_trap_on_overflow`] under an explicit `policy` rather than the
+    /// language's.
+    pub fn can_trap_on_overflow_under(&self, policy: PlainOverflow) -> bool {
+        // `/` and `%` carry the default `Exact` meaning but have no overflow
+        // check of their own: their traps are the `DivFacts` guards.
+        let has_overflow_check = match self.op {
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul => true,
+            ArithOp::Div | ArithOp::Mod => false,
+        };
+        has_overflow_check && self.unified_ty.is_integer() && self.exactness.can_trap_under(policy)
+    }
+
+    /// `true` when evaluating the operation modulo its width, lane by lane or
+    /// as a shift, computes the same result: a float, or an integer operation
+    /// that wraps or is proven never to leave its window.
+    pub fn is_modular_safe(&self) -> bool {
+        self.unified_ty.is_float() || self.exactness.permits_modular_rewrite()
+    }
+
     /// `true` when this division or remainder cannot trap, whatever the
-    /// dividend.
+    /// dividend. The one answer to "can this division abort", shared with
+    /// [`Self::can_trap`](crate::HirArithBinary::can_trap).
     ///
     /// A float one never does: IEEE-754 answers a zero divisor with `±Inf` or
     /// `NaN`. An integer one traps on `0` and on `-1` (paired with `INT_MIN` the
-    /// quotient overflows), so only a literal divisor other than those two makes
-    /// it total. A divisor that is not a literal stays on the trapping side,
-    /// which keeps a pass that moves or widens the division from hoisting a trap.
+    /// quotient overflows), so it is total in two cases: a literal divisor
+    /// other than those two, or a stamped [`crate::DivGuard`] that has dropped **both**
+    /// guards — the divisor is proven `>= 1`, which excludes `0` and `-1` for
+    /// every dividend. A guard that keeps either one (the default, or loop
+    /// invariance alone) says nothing about the divisor's value, so it stays on
+    /// the trapping side, which keeps a pass that moves or widens the division
+    /// from hoisting a trap.
     pub fn division_cannot_trap(&self) -> bool {
         if self.unified_ty.is_float() {
+            return true;
+        }
+        let guard = *self.div_facts().guard;
+        if !guard.needs_zero_guard() && !guard.needs_overflow_guard() {
             return true;
         }
         match self.rhs.as_int_literal() {
@@ -100,6 +136,22 @@ pub struct HirCmpBinary {
     /// codegen's `ops::cmp`. See [`HirArithBinary::signedness`].
     #[serde(default)]
     pub signedness: signedness::ScalarSignedness,
+}
+
+impl HirCmpBinary {
+    /// The common type an identity comparison (`===`, `!==`) is stamped with:
+    /// a raw address, so codegen compares the two operands as pointers, as it
+    /// does for any two handles.
+    pub fn identity_type() -> HirType {
+        HirType::Ptr(None)
+    }
+
+    /// Whether the operands are compared as addresses, whatever their types:
+    /// the stamp [`Self::identity_type`] leaves, and the one thing telling
+    /// `===` from `==` on two objects.
+    pub fn compares_addresses(&self) -> bool {
+        matches!(self.unified_ty, HirType::Ptr(_))
+    }
 }
 
 /// Short-circuit logical binary operator payload (`&&` / `||`).
@@ -156,6 +208,11 @@ pub struct HirRangeBinary {
 pub struct HirUnaryExpr {
     pub op: UnaryOp,
     pub operand: Box<HirExpr>,
+    /// What an integer `-x` means when `x` is the minimum of its width, and
+    /// whether that was proven impossible — see [`HirArithBinary::exactness`].
+    /// Inert for `!` and `~`, and for a float operand. The meaning is
+    /// persisted, the proof is not.
+    pub exactness: OverflowSafety,
 }
 
 /// Assignment payload — `target = value`.
@@ -171,6 +228,11 @@ pub struct HirCompoundExpr {
     pub op: CompoundOp,
     pub target: HirLValue,
     pub value: Box<HirExpr>,
+    /// What an integer `+= -= *=` means when the result leaves the slot's
+    /// width, and whether that was proven impossible — see
+    /// [`HirArithBinary::exactness`]. Inert for a bitwise, `/=` or `%=`
+    /// compound and for a float or vector slot.
+    pub exactness: OverflowSafety,
 }
 
 /// Operator family carried by [`HirCompoundExpr`] — either an
@@ -193,6 +255,10 @@ pub enum CompoundOp {
 pub struct HirIncDecExpr {
     pub target: HirLValue,
     pub op: IncDecOp,
+    /// What `++` / `--` means at the limit of the slot's width, and whether
+    /// that was proven impossible — see [`HirArithBinary::exactness`]. The step
+    /// is the constant one, so the proof needs only the slot's own interval.
+    pub exactness: OverflowSafety,
 }
 
 /// Kind of pre/post increment or decrement.
@@ -211,6 +277,8 @@ mod tests {
     use super::*;
     use crate::expr::HirExprKind;
     use crate::ids::HirNodeId;
+    use crate::stamp::{PassId, Reason, Stamped};
+    use crate::verdict::DivGuard;
 
     fn operand(ty: HirType, kind: HirExprKind) -> Box<HirExpr> {
         Box::new(HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind))
@@ -256,5 +324,39 @@ mod tests {
     fn test_division_cannot_trap_integer_runtime_divisor_can_trap() {
         let divisor = HirExprKind::Local(crate::ids::LocalId::new(0));
         assert!(!division(HirType::I32, divisor).division_cannot_trap());
+    }
+
+    /// A runtime divisor under `guard`, stamped by the pass that owns the proof.
+    fn runtime_division_guarded(guard: DivGuard) -> HirArithBinary {
+        let mut op = division(
+            HirType::I32,
+            HirExprKind::Local(crate::ids::LocalId::new(0)),
+        );
+        op.div_mut().guard =
+            Stamped::new(guard, PassId::DivGuard, Reason::ProvenPositiveDivisorRange);
+        op
+    }
+
+    #[test]
+    fn test_division_cannot_trap_checked_guard_can_trap() {
+        assert!(!runtime_division_guarded(DivGuard::Checked).division_cannot_trap());
+    }
+
+    #[test]
+    fn test_division_cannot_trap_loop_invariance_alone_can_trap() {
+        let op = runtime_division_guarded(DivGuard::MagicMultiplyInvariant);
+        assert!(!op.division_cannot_trap());
+    }
+
+    #[test]
+    fn test_division_cannot_trap_proven_positive_divisor_is_total() {
+        let op = runtime_division_guarded(DivGuard::ProvenPositiveDivisor);
+        assert!(op.division_cannot_trap());
+    }
+
+    #[test]
+    fn test_division_cannot_trap_magic_multiply_proven_positive_is_total() {
+        let op = runtime_division_guarded(DivGuard::MagicMultiplyProvenPositive);
+        assert!(op.division_cannot_trap());
     }
 }

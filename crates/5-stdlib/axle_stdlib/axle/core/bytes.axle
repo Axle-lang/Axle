@@ -139,7 +139,7 @@ fn findByte(s : string, start : i64, end : i64, target : i32) : i64 {
  * @return byte index of the last matching byte, or -1 if none in the window
  */
 fn rfindByte(s : string, start : i64, end : i64, target : i32) : i64 {
-    let mut pos : i64 = end - 1;
+    var pos : i64 = end - 1;
     while (pos >= start) {
         if ((s.byteAt(pos) & 0xFF) == target) {
             return pos;
@@ -223,8 +223,8 @@ fn byteRangeCompare(
     bStart : i64,
     bEnd : i64
 ) : i32 {
-    let mut ai : i64 = aStart;
-    let mut bi : i64 = bStart;
+    var ai : i64 = aStart;
+    var bi : i64 = bStart;
     while (ai < aEnd && bi < bEnd) {
         let ca : i32 = a.byteAt(ai) & 0xFF;
         let cb : i32 = b.byteAt(bi) & 0xFF;
@@ -316,7 +316,7 @@ fn utf8Valid(buffer : ptr<i8>, len : i64) : bool {
     let UTF8_F0_CONT_MIN : i32 = 0x90; // F0 80..8F is overlong
     let UTF8_F4_CONT_MAX : i32 = 0x8F; // F4 90..BF is above U+10FFFF
 
-    let mut pos : i64 = 0;
+    var pos : i64 = 0;
 
     while (pos < len) {
         let lead : i32 = getByte(buffer, pos);

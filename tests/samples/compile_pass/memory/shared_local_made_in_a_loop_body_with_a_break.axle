@@ -20,7 +20,7 @@ class Node {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (true) {
         let s : Shared<Node> = share new Node(i, log);
         i = i + 1;

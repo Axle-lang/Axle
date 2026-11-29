@@ -21,18 +21,18 @@ class Owner {
     }
 
     pub fn spend(self) : i32 {
-        let mut chain1 : Store = new Store();
-        let mut chain2 : Store = new Store();
-        let mut chain3 : Store = new Store();
-        let mut chain4 : Store = new Store();
-        let mut chain5 : Store = new Store();
-        let mut chain6 : Store = new Store();
-        let mut chain7 : Store = new Store();
-        let mut chain8 : Store = new Store();
-        let mut total : i32 = 0;
-        let mut turn : i32 = 0;
+        var chain1 : Store = new Store();
+        var chain2 : Store = new Store();
+        var chain3 : Store = new Store();
+        var chain4 : Store = new Store();
+        var chain5 : Store = new Store();
+        var chain6 : Store = new Store();
+        var chain7 : Store = new Store();
+        var chain8 : Store = new Store();
+        var total : i32 = 0;
+        var turn : i32 = 0;
         while (turn < 20) {
-            total = total + keep(chain8);
+            total = total + keep(own chain8);
             chain8 = chain7;
             chain7 = chain6;
             chain6 = chain5;

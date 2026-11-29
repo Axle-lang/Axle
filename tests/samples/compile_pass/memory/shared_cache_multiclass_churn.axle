@@ -60,13 +60,13 @@ class S6 {
 fn main() : i32 {
     let n : i64 = 4096;
 
-    let mut p1 = share new S1(0);
-    let mut p3 = share new S3(0);
-    let mut p6 = share new S6(0);
+    var p1 = share new S1(0);
+    var p3 = share new S3(0);
+    var p6 = share new S6(0);
 
-    let mut acc : i64 = 0;
-    let mut plain : i64 = 0;
-    let mut i : i64 = 1;
+    var acc : i64 = 0;
+    var plain : i64 = 0;
+    var i : i64 = 1;
     while (i <= n) {
         let c1 = share new S1(i);
         let c3 = share new S3(i);

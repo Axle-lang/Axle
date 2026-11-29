@@ -39,7 +39,7 @@ fn main() : i32 {
     if (w.big != big) { return 4; }
 
     // And through an assignment into an already-declared slot.
-    let mut packed : u32 = 0;
+    var packed : u32 = 0;
     let p : u8 = 200;
     packed = p;
     if (w.packed != packed) { return 5; }

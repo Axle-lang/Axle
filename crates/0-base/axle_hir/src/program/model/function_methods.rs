@@ -194,6 +194,17 @@ impl HirFunction {
         !self.is_native && !self.is_async && !self.is_template_body && self.reach == Reach::Reached
     }
 
+    /// `true` when this function's stores into bounded slots are judged by the
+    /// window proof and the contract check: a body the program itself owns, async
+    /// and template bodies included.
+    ///
+    /// Three exclusions: a native function (no body to read), a carried body
+    /// (judged in the crate that wrote it), and a function no run can reach
+    /// ([`Reach::Unreached`], whose body was emptied).
+    pub fn is_window_judged_body(&self) -> bool {
+        !self.is_native && !self.carried_body && self.reach == Reach::Reached
+    }
+
     /// `true` when this kind of function may take a `mut` struct parameter by
     /// address ([`ParamPassing::ByAddress`]).
     ///

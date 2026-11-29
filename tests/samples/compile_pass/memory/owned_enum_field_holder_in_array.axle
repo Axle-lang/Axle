@@ -14,8 +14,8 @@ class Holder {
 
 fn main() : i32 {
     let hs : Holder[] = [new Holder(1), new Holder(2), new Holder(3)];
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         sum = sum + match hs[i].slot { Slot::Full(n) => n.v, Slot::Empty => 0 };
         i = i + 1;

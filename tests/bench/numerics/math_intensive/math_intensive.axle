@@ -26,9 +26,9 @@ fn main() : void {
     // hypot / atan2 on a deterministic seed derived from `i`. The
     // running sum threads through every operation so a regression in
     // any libm wrapper surfaces in the final checksum.
-    let mut trig_sum : f64 = 0.0;
-    let mut exp_sum : f64 = 0.0;
-    let mut mix_sum : f64 = 0.0;
+    var trig_sum : f64 = 0.0;
+    var exp_sum : f64 = 0.0;
+    var mix_sum : f64 = 0.0;
     for (i of 0..3400000) {
         let x : f64 = ((i + 1) as f64) * 0.0001; // 0.0001 .. 400.0
         // `math::sinCos(x)` is two libm calls, `sin` then `cos`: the GNU
@@ -75,7 +75,7 @@ fn main() : void {
     // ── Integer reductions: abs / min / max / sign. ──
     // Same N, deterministic input distribution so any branch-prediction
     // miscompile or sign-handling bug surfaces in `int_sum`.
-    let mut int_sum : i64 = 0;
+    var int_sum : i64 = 0;
     for (i of 0..3400000) {
         let a : i64 = (i as i64) - 2000000;
         let b : i64 = (i as i64) * 3 - 5000000;
@@ -88,7 +88,7 @@ fn main() : void {
     println(int_sum);
 
     // ── Floor / ceil / trunc / round on a swept input. ──
-    let mut round_sum : i64 = 0;
+    var round_sum : i64 = 0;
     for (i of 0..1000000) {
         let x : f64 = ((i as f64) - 500000.0) * 0.001; // -500.0 .. +500.0
         round_sum = round_sum + x.floorToInt();

@@ -16,6 +16,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::classify_cast;
 use crate::hir_builder::expr::coerce::slot_fit;
 use crate::hir_builder::expr::coerce::struct_value;
+use crate::hir_builder::expr::coerce::window_store;
 use crate::hir_builder::expr::literals;
 use crate::hir_builder::expr::mem::value_gestures;
 use crate::hir_builder::stdlib_class;
@@ -152,7 +153,7 @@ impl LeadingReceiver {
 /// ([`check_indirect_signature`]), the `new` path and the trait-dispatched
 /// call, so all apply the coercions uniformly and none can drift out of the
 /// box-coercion step (a missed `try_box_coercion` diverges a primitive into a
-/// `dyn Trait` slot).
+/// `Trait` slot).
 ///
 /// The box wrap replaces the argument and stands in for the assignability
 /// check, so the numeric / nullable wraps are skipped for a boxed arg.
@@ -171,6 +172,9 @@ pub(crate) fn coerce_call_args(
     args: &mut [HirExpr],
     receiver: LeadingReceiver,
 ) {
+    // Every call with a signature passes through here, whether or not its callee
+    // is one the caller can be held to.
+    ctx.value_gestures.grants.reach_arguments(args);
     for (slot, (arg, pty)) in args.iter_mut().zip(params.iter()).enumerate() {
         // Tried before assignability: a box and a thin-function adoption make
         // the types agree, and a refusal has already named its reason, which the
@@ -185,7 +189,7 @@ pub(crate) fn coerce_call_args(
             // change the HIR later passes are built against. An adopted literal
             // is then an argument like any other and takes the wraps below: one
             // adopted into a `T | null` parameter is still a bare `T`.
-            let adopted = literals::adopt_literal_type(arg, pty)
+            let adopted = (literals::adopt_literal_type(arg, pty) || arg.adopt_float_width(pty))
                 && ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument);
             if !adopted {
                 ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
@@ -195,9 +199,25 @@ pub(crate) fn coerce_call_args(
         if slot >= receiver.slots() {
             struct_value::read_through_address(ctx, arg, pty);
         }
-        wrap_implicit_widening(ctx.node_ids(), arg, pty);
+        // A bounded parameter is laid out as its base integer; the window is what
+        // `hold_to_window` holds the argument to, last.
+        wrap_implicit_widening(ctx.node_ids(), arg, pty.peel_bounds());
         wrap_nullable_param(ctx.node_ids(), arg, pty);
+        hold_to_window(ctx, arg, pty);
     }
+}
+
+/// `arg` as stored into the parameter slot `pty`: unchanged unless the slot
+/// declares a window, then through the same store as a `let` or a `return`
+/// (`window_store`), so a call is held to a parameter's window like any other
+/// boundary with a declared type.
+pub(crate) fn hold_to_window(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirType) {
+    if pty.declared_window().is_none() {
+        return;
+    }
+    let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
+    let value = mem::replace(arg, placeholder);
+    *arg = window_store::check_into_window(ctx, value, pty);
 }
 
 /// Validate the arguments of an indirect call against the callee value's

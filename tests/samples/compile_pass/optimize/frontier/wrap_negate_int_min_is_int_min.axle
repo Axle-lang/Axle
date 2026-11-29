@@ -1,5 +1,6 @@
 // EXPECTED_EXIT: 0
-// `-INT_MIN` is `INT_MIN`: negation is not a sign flip at the edge of the type.
+// `INT_MIN.wrappingNeg()` is `INT_MIN`: a wrapping negation is not a sign flip
+// at the edge of the type.
 //
 // `INT_MIN` has no positive counterpart in `i32`, so `0 - INT_MIN` wraps back to
 // itself. Any rewrite that reasons "`-x` is non-negative when `x` is negative" —
@@ -11,7 +12,7 @@ fn main() : i32 {
     let xs : i32[] = [1];
     let one : i32 = xs[0];
     let lo : i32 = (-2147483647 - 1) * one;
-    let m : i32 = -lo;
+    let m : i32 = lo.wrappingNeg();
     if (m != lo) { return 1; }
     // Negating a negative did NOT make it positive.
     if (m >= 0) { return 2; }

@@ -12,17 +12,17 @@ use std::sys::process::argc;
 
 @inline(never)
 fn hot_rounds(rounds : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
         let k : i64 = 16 + r % 16;
-        let mut buf : i64[] = new i64[k];
-        let mut j : i64 = 0;
+        var buf : i64[] = new i64[k];
+        var j : i64 = 0;
         while (j < k) {
             buf[j] = r + j;
             j = j + 1;
         }
-        let mut sum : i64 = 0;
+        var sum : i64 = 0;
         j = 0;
         while (j < k) {
             sum = sum + buf[j];
@@ -37,8 +37,8 @@ fn hot_rounds(rounds : i64) : i64 {
 fn main() : i32 {
     // With argc() == 1, rounds == 8000.
     let rounds : i64 = 7999 + (argc() as i64);
-    let mut want : i64 = 0;
-    let mut r : i64 = 0;
+    var want : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
         let k : i64 = 16 + r % 16;
         // k terms r + j, j in [0, k)

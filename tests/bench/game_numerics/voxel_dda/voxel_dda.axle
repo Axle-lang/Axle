@@ -24,7 +24,7 @@ const INV24 : f32 = 5.9604644775390625e-8;
 const BIG : f32 = 1.0e30;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -38,7 +38,7 @@ fn unit(h : u32) : f32 {
 }
 
 fn main() : void {
-    let mut grid = new u8[262144];
+    var grid = new u8[262144];
     for (i of 0..262144) {
         let h : u32 = hash32((i as u32) + 0x9e3779b9);
         if (h % 100 < 4) {
@@ -46,18 +46,18 @@ fn main() : void {
         }
     }
 
-    let mut hits : i64 = 0;
-    let mut distSum : i64 = 0;
-    let mut stepsTotal : i64 = 0;
-    let mut r : u32 = 0;
+    var hits : i64 = 0;
+    var distSum : i64 = 0;
+    var stepsTotal : i64 = 0;
+    var r : u32 = 0;
     while (r < N_RAYS) {
         let b : u32 = r * 8;
         let ox : f32 = unit(hash32(b + 1)) * (64.0 as f32);
         let oy : f32 = unit(hash32(b + 2)) * (64.0 as f32);
         let oz : f32 = unit(hash32(b + 3)) * (64.0 as f32);
-        let mut dx : f32 = unit(hash32(b + 4)) * (2.0 as f32) - (1.0 as f32);
-        let mut dy : f32 = unit(hash32(b + 5)) * (2.0 as f32) - (1.0 as f32);
-        let mut dz : f32 = unit(hash32(b + 6)) * (2.0 as f32) - (1.0 as f32);
+        var dx : f32 = unit(hash32(b + 4)) * (2.0 as f32) - (1.0 as f32);
+        var dy : f32 = unit(hash32(b + 5)) * (2.0 as f32) - (1.0 as f32);
+        var dz : f32 = unit(hash32(b + 6)) * (2.0 as f32) - (1.0 as f32);
         let len2 : f32 = dx * dx + dy * dy + dz * dz;
         if (len2 < (1.0e-6 as f32)) {
             dx = 1.0;
@@ -70,9 +70,9 @@ fn main() : void {
             dz = dz * inv;
         }
 
-        let mut ix : i32 = ox as i32;
-        let mut iy : i32 = oy as i32;
-        let mut iz : i32 = oz as i32;
+        var ix : i32 = ox as i32;
+        var iy : i32 = oy as i32;
+        var iz : i32 = oz as i32;
         let sx : i32 = dx > (0.0 as f32) ? 1 : -1;
         let sy : i32 = dy > (0.0 as f32) ? 1 : -1;
         let sz : i32 = dz > (0.0 as f32) ? 1 : -1;
@@ -85,12 +85,12 @@ fn main() : void {
         let nx : i32 = sx > 0 ? ix + 1 : ix;
         let ny : i32 = sy > 0 ? iy + 1 : iy;
         let nz : i32 = sz > 0 ? iz + 1 : iz;
-        let mut tmx : f32 = dx == (0.0 as f32) ? BIG : ((nx as f32) - ox) * rx;
-        let mut tmy : f32 = dy == (0.0 as f32) ? BIG : ((ny as f32) - oy) * ry;
-        let mut tmz : f32 = dz == (0.0 as f32) ? BIG : ((nz as f32) - oz) * rz;
+        var tmx : f32 = dx == (0.0 as f32) ? BIG : ((nx as f32) - ox) * rx;
+        var tmy : f32 = dy == (0.0 as f32) ? BIG : ((ny as f32) - oy) * ry;
+        var tmz : f32 = dz == (0.0 as f32) ? BIG : ((nz as f32) - oz) * rz;
 
-        let mut t : f32 = 0.0;
-        let mut hit : bool = false;
+        var t : f32 = 0.0;
+        var hit : bool = false;
         for (s of 0..MAX_STEPS) {
             stepsTotal = stepsTotal + 1;
             if (grid[(iz * G + iy) * G + ix] != 0) {

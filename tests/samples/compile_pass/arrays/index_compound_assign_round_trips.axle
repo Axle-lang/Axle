@@ -3,7 +3,7 @@
 // cache — otherwise a subsequent `arr[i]` read returns the stale
 // pre-update value.
 fn main() : i32 {
-    let mut arr : i32[4] = i32[4];
+    var arr : i32[4] = i32[4];
     arr[0] = 5;
     arr[0] = arr[0] + 1; // 6
     if (arr[0] != 6) { return 1; }

@@ -4,20 +4,20 @@
 // (b^n held as a little-endian decimal big-integer).
 
 fn main() : void {
-    let mut digit : i32[80] = i32[80];
-    let mut count : i32 = 0;
+    var digit : i32[80] = i32[80];
+    var count : i32 = 0;
 
-    let mut b : i32 = 1;
+    var b : i32 = 1;
     while (b <= 9) {
-        let mut n : i32 = 1;
+        var n : i32 = 1;
         while (n <= 40) {
             // digit = b^n
             digit[0] = 1;
-            let mut len : i32 = 1;
-            let mut e : i32 = 0;
+            var len : i32 = 1;
+            var e : i32 = 0;
             while (e < n) {
-                let mut carry : i32 = 0;
-                let mut j : i32 = 0;
+                var carry : i32 = 0;
+                var j : i32 = 0;
                 while (j < len) {
                     let v : i32 = digit[j] * b + carry;
                     digit[j] = v % 10;

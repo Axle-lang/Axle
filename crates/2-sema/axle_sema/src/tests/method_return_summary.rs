@@ -52,7 +52,7 @@ class RingView {
     }
 
     pub fn wrap(self, v : i32) : i32 {
-        let mut m : i32 = v - (v / 17) * 17;
+        var m : i32 = v - (v / 17) * 17;
         if (m < 0) {
             m += 17;
         }
@@ -63,7 +63,7 @@ class RingView {
 fn probe() : i32 {
     let seed : i32 = "@".byteAt(0);
     let view : RingView = new RingView(17);
-    let mut ring : i32[289] = i32[289];
+    var ring : i32[289] = i32[289];
     let slot : i32 = view.wrap(seed - 100) * 17 + view.wrap(seed);
     ring[slot] = 1;
     return 0;
@@ -111,7 +111,7 @@ class RingView {
     }
 
     pub fn wrap(self, v : i32) : i32 {
-        let mut m : i32 = v - (v / 17) * 17;
+        var m : i32 = v - (v / 17) * 17;
         if (m < 0) {
             m += self.span;
         }
@@ -122,7 +122,7 @@ class RingView {
 fn probe() : i32 {
     let seed : i32 = "@".byteAt(0);
     let view : RingView = new RingView(17);
-    let mut ring : i32[289] = i32[289];
+    var ring : i32[289] = i32[289];
     let slot : i32 = view.wrap(seed - 100) * 17 + view.wrap(seed);
     ring[slot] = 1;
     return 0;
@@ -167,7 +167,7 @@ class Folded {
     }
 
     pub fn wrap(self, v : i32) : i32 {
-        let mut m : i32 = v - (v / 17) * 17;
+        var m : i32 = v - (v / 17) * 17;
         if (m < 0) {
             m += 17;
         }
@@ -183,7 +183,7 @@ class Loose {
     }
 
     pub fn wrap(self, v : i32) : i32 {
-        let mut m : i32 = v - (v / 17) * 17;
+        var m : i32 = v - (v / 17) * 17;
         if (m < 0) {
             m += self.span;
         }
@@ -195,8 +195,8 @@ fn probe() : i32 {
     let seed : i32 = "@".byteAt(0);
     let folded : Folded = new Folded(17);
     let loose : Loose = new Loose(17);
-    let mut first : i32[17] = i32[17];
-    let mut second : i32[17] = i32[17];
+    var first : i32[17] = i32[17];
+    var second : i32[17] = i32[17];
     first[folded.wrap(seed - 100)] = 1;
     second[loose.wrap(seed - 100)] = 1;
     return 0;
@@ -317,14 +317,16 @@ class Shifter {
     }
 
     pub fn shifted(self, v : i32) : i32 {
-        v = v - 4;
-        return v % 8;
+        var curV = v;
+        curV = curV - 4;
+        return curV % 8;
     }
 }
 
 fn shifted(v : i32) : i32 {
-    v = v - 4;
-    return v % 8;
+    var curV = v;
+    curV = curV - 4;
+    return curV % 8;
 }
 
 fn plain(v : i32) : i32 {
@@ -336,7 +338,7 @@ fn probe() : i32 {
     let seed : i32 = "@".byteAt(0);
     let k : i32 = (seed & 3) + 4;
     let sh : Shifter = new Shifter(0);
-    let mut ring : i32[8] = i32[8];
+    var ring : i32[8] = i32[8];
     ring[shifted(k)] = 1;
     ring[sh.shifted(k)] = 2;
     ring[plain(k)] = 3;

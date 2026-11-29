@@ -117,26 +117,31 @@ types neither of which accepts the other.
 
 ### Supertypes: one base class, any number of traits
 
-The class header places the base class and any traits in one `:` list.
-The list is the only supertype syntax, and it accepts at most **one
-class** (a second class is **E0033**). Every other entry is a trait:
+`extends` names the base class, and `:` lists the traits the class
+implements. `:` means "implements" on every declaration — a class, a
+struct, an enum, a trait's super-traits — so a class named in the list is
+refused (**E0033**) with the `extends` spelling:
 
 ```text
-class Sprite : Node, Renderable, Serialisable { … }
-               ─────  ──────────────────────────
-               base   traits (any number)
-               class  (at most one)
+class Sprite extends Node : Renderable, Serialisable { … }
+             ────────────   ──────────────────────────
+             its one base   the traits it implements
+             class          (any number)
 ```
 
+An exception names its base the same way
+(`exception NotFound extends IOException { … }`); without `extends` it
+derives `Exception`.
+
 A trait may carry **default method bodies** (inherited by an implementer
-that omits the method). A trait may also carry an `impl Type : Trait { … }`
-block that equips a primitive, string, struct or enum with the trait
-without a `: Trait` clause; each arm names the method it answers, so any
-number of methods work. Pass a trait parameter as `dyn Trait` to make the
-dynamic dispatch explicit:
+that omits the method). A type declared elsewhere — a primitive, a `string`,
+a type of another crate — is given a trait of your crate by a module-level
+`impl Trait for Type { fn … }` block, whose methods have the trait's
+signatures. Pass a trait parameter as `Trait` to make the dynamic dispatch
+explicit:
 
 ```axle
-fn process(r : dyn Reader) : i32 { return r.read(); }
+fn process(r : Reader) : i32 { return r.read(); }
 ```
 
 `@derive(Eq, Ord, Hashable, ToString, Clone)` on a class synthesises
@@ -148,8 +153,9 @@ full `@derive` table.
 ### Enums at a glance
 
 An `enum` is a value type: a named integer tag, never heap-allocated.
-The optional `: T` after the name picks the backing integer type
-(`i8`–`i64`, `u8`–`u64`, default `i32`). Variants may carry data — scalar
+The optional `as T` after the name picks the backing integer type
+(`i8`–`i64`, `u8`–`u64`, default `i32`), as `x as T` converts a value;
+`:` then lists the traits it implements (`enum Level as i8 : Area`). Variants may carry data — scalar
 or `string` payloads, stored inline:
 
 ```axle
@@ -180,8 +186,8 @@ or split the binding into its own arm.
 ## Primitive types
 
 ```text
-i8 / i16 / i32 / i64            signed integers (wrap on overflow)
-u8 / u16 / u32 / u64            unsigned integers (wrap on overflow)
+i8 / i16 / i32 / i64            signed integers (`+ - *` wrap on overflow)
+u8 / u16 / u32 / u64            unsigned integers (`+ - *` wrap on overflow)
 f32 / f64                       IEEE-754 floats
 bool                            true / false
 char                            a single UTF-32 code point
@@ -209,14 +215,16 @@ and answers *false*; Axle asks instead. Shifts are exempt — `x << n` does not
 join its operands — and mixing an integer with a float is unchanged
 (`u32 + f64` is `f64`).
 
-`-x` on an unsigned value is an error too (**E0038**): it is well-defined, since
-Axle's integers wrap, which is exactly the problem — `-a` on a `u32` holding 5
-reads as "minus five" and computes 4294967291. Write `~x` for the complement,
+`-x` on an unsigned value is an error too (**E0038**): `-a` on a `u32` holding 5
+reads as "minus five", which no `u32` holds. Write `~x` for the complement,
 or `0 - x` for a subtraction from zero.
 
 There is no literal suffix. A literal takes the type of whatever it flows into,
 so `big != 4000000000` compares two `u32`s and `let x : u8 = 300;` is rejected
-for being outside `[0, 255]`.
+for being outside `[0, 255]`. A float literal does the same beside an `f32`:
+with `a : f32`, `a * 0.5`, `1.0 / a` and `let b : f32 = 1.0 / 3.0;` are `f32`
+arithmetic, with no `as f32` to write. A literal with nothing beside it is an
+`f64`, and a typed `f64` value beside an `f32` is still a mismatch.
 
 Integer literals accept hexadecimal, binary and octal forms, with `_` as a
 separator: `0xFF`, `0b1010_0011`, `0o17`, `1_000_000`.
@@ -231,6 +239,46 @@ Future<T>       handle for spawned or async work — consumed once with `await`
 Thread          handle for a platform thread — consumed once with `.join()`
 ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
 ```
+
+### Bounded integers
+
+An integer type can carry a window: `i32<0..28>` holds `0` through `27`, and
+`i32<0..=27>` spells the same window inclusively. The bounds are integer literals
+(`-3` included) or the names of integer constants.
+
+```axle
+fn shifted(day : i32<0..7>) : i32 {
+    return day + 4;
+}
+
+fn main() : i32 {
+    var level : i32<0..10> = 4;     // a constant inside the window: stored as is
+    let n : i32 = shifted(3);
+    // level = 11;                  // E0808: a constant outside the window
+    // level = n;                   // E0820: nothing proves `n` inside the window
+    if (n >= 0 && n < 10) {
+        level = n;                  // proven: the guard puts `n` in 0..10 here
+    }
+    return level;
+}
+```
+
+The window belongs to the slot, not to the value read from it: `day + 1` is an
+`i32`. A bounded type is a contract the compiler **proves**, never a check it runs:
+a function taking `v : i32<0..28>` is guaranteed to receive `0` through `27`. So
+every store into a bounded slot — a `let`, an assignment, an argument, a field, a
+return — is accepted only when the compiler can show the value inside the window,
+and a store it cannot is **E0820**, at compile time, in `axle check` and live in the
+editor, at every optimisation level. A guard proves it: `if (x >= 0 && x < 28)`, an
+early `return` on the opposite test (`if (x < 0 || x >= 28) { return 0; }`), `x % 28`
+once `x` is known not to be negative, `x.min(27).max(0)`, or a value read from
+another bounded slot — a bounded field reads as its window when the window contains `0`, because a field starts at zero before any store reaches it. There is no cast that skips the proof: `x as i32<0..28>` is
+**E0821**. A bounded integer on an `extern` declaration or an `extern "C"` function
+is **E0822**, since a caller outside Axle is not held to the window. An empty window (`i32<5..5>`, **E0805**), a bound outside the base type
+(`u8<0..300>`, **E0806**), a window on a non-integer (`f64<0..1>`, **E0807**) and
+a window where no store checks it — an array element, a type argument
+(**E0809**) — are refused. `++` and `--` on a bounded slot are refused too: write
+`x = x + 1`; `x += 1` is the same store.
 
 A `string` literal has two interchangeable spellings — the classic
 double-quote and the TS-style backtick — that lex to the same token and
@@ -251,24 +299,43 @@ Three declaration forms:
 
 | Form | Meaning | Note |
 |---|---|---|
-| `let x : T = v;` | Immutable local binding | **The default** |
-| `let mut x : T = v;` | Writable local binding | Allows reassigning it and writing its fields directly |
+| `let x : T = v;` | Local binding, never reassigned | **The default** |
+| `var x : T = v;` | Local binding the body reassigns | `x = …`, `x += …`, `x++` |
 | `const NAME : T = v;` | File-scope constant | Not a local-binding keyword |
 
-Reassignment of an immutable binding is rejected at compile time with
-**E0004** "Cannot assign to immutable variable", whether the write is
-direct (`x = …`), through a field (`x.f = …`), an index (`x[0] = …`), or a
-deref (`*x = …`). The diagnostic is the one a write through a `readonly`
-class field raises too.
+`let` and `var` answer one question: may the name be given a new value?
+Reassigning a `let` is rejected at compile time with **E0004** "Cannot assign
+to immutable variable", and the hint says to declare it `var`.
 
-`let mut` is not the only way an object changes. A method declared `mut self`
-states in its signature that it mutates its receiver, so it is called on a plain
-`let`: the signature, not the binding, carries that permission.
+What a `let` keeps depends on what the name designates:
+
+| The `let` names | A field or element write, a `mut self` call, `f(mut x)` | `x = …` |
+|---|---|---|
+| a value: a struct, a tuple, a `T[N]` | ✗ **E0004** — the `let` keeps the whole value; declare it `var` | ✗ |
+| a handle: an object, a `T[]`, a `Shared<T>` | ✓ — the object changes, the name still designates it | ✗ |
 
 ```axle
 let b = new Box(1);
-b.bump();        // ✓ `bump` is declared `mut self`
-b.x = 99;        // ✗ E0004 — an ad-hoc write needs `let mut`
+b.bump();                    // ✓ `bump` is declared `mut self`
+b.x = 99;                    // ✓ the object changes, `b` still names it
+b = new Box(2);              // ✗ E0004 — `b` is a `let`
+
+let p = Point { x: 1, y: 2 };
+p.x = 5;                     // ✗ E0004 — a struct is a value: declare `var p`
+var q = Point { x: 1, y: 2 };
+q.x = 5;                     // ✓
+```
+
+A struct read out of somewhere else is a copy. When a `var` takes one and the
+body changes part of it, the line says which it means, or it is **E0799**:
+
+```axle
+var it = items[0];           // a copy of the element…
+it.tag = 7;                  // ✗ E0799 — …so this would not change items[0]
+var mine = copy items[0];    // ✓ a copy of your own
+items[0].tag = 7;            // ✓ the element itself
+var albedo = mat.albedo;
+albedo = albedo.scaled(2.0); // ✓ replacing the whole value is not a write to `mat`
 ```
 
 ```axle
@@ -276,10 +343,10 @@ const MAX_LINES : i32 = 1000;        // a constant, module scope
 const pi  = 3.14159;                 // type inferred → f64
 
 fn main() : i32 {
-    let count : i32 = 0;             // immutable
+    let count : i32 = 0;             // never reassigned
     // count = 1;                    // ✗ E0004
 
-    let mut n : i32 = 0;             // writable
+    var n : i32 = 0;                 // reassigned below
     n = n + 1;                       // ✓ allowed
 
     let name = "Alice";              // type inferred → string
@@ -288,12 +355,22 @@ fn main() : i32 {
 }
 ```
 
-One marker, one meaning: `mut` after `let` says the *binding* is written.
-The ownership keywords described below (`own` / `mut` on parameters) are a
-different channel — `mut` in a parameter list says the callee may write
-through the argument — and a declaration may carry both.
+A number, a `bool`, a `char` or a `string` has nothing to change but itself, so
+a `let` of one keeps its value for the whole scope — the compiler relies on that
+to carry what it proved about the value, a range for instance, to every later
+use.
 
-Reach for `let mut` only when the binding is actually written. A file-scope
+A parameter is never reassigned either: it keeps the value the caller passed,
+and `p = …` is **E0004**. A `mut` parameter of a struct is the one exception —
+its name is the caller's value, so `p = Point { … }` writes the caller's
+struct, as `p.x = …` does. A body that needs to evolve the value copies it into a
+local of its own name — `var left = n;`, or `var left = copy p;` for a struct the
+body changes in part (**E0799** otherwise) — since a local cannot take a parameter's
+name either (**E0003**). What a callee may write *through* a
+parameter is the parameter's own marker, `mut`, described with the ownership
+keywords below: `mut` says nothing about the binding.
+
+Reach for `var` only when the binding is actually reassigned. A file-scope
 `const` is folded at compile time: its initialiser is a literal, an operator
 over constants (`2 * 8`, `1 << 4`, `A < B && C`) or the name of another
 constant, declared above or below. It is typed as a local binding is: a named
@@ -307,7 +384,7 @@ the rule `let` applies, and an `f32` constant holds single precision. A result o
 shift wraps like the instruction (`1 << 31` over an `i32` is its sign bit) and
 only a count outside the type's width is refused. A result of the wrong type
 (`const X : i32 = 1 < 2;`) is an error, and each mistake is reported once. A call
-is not a constant, a `let mut` is not one, and a constant defined in terms of
+is not a constant, a `var` is not one, and a constant defined in terms of
 itself has no value: all three are **E0720**.
 
 ```axle
@@ -387,7 +464,7 @@ For the null-handling operators (`??`, `??=`), see
 ```axle
 fn main() : i32 {
     let x : i32 = 1;
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     let n : i32 = 4;
     let xs : i32[] = [1, 2, 3];
     let cond : bool = false;
@@ -434,6 +511,18 @@ The `for … of` head iterates:
 A range's end is evaluated once, when the loop starts. In `for (i of 0..next())` the call runs once, and a body that changes a variable the end reads does not change how many times the loop runs. To re-read a bound on every pass, use a `while` loop.
 
 A string is not iterable directly (**E0517**): index over a range instead, as in `for (i of 0..s.length) { … }`.
+
+A range is also a value: `let r = 0..5;`, a `Range<i32>` parameter or struct field, and `for (i of r)` walks it. Its three fields read back as `r.start`, `r.end` and `r.inclusive`. A held inclusive range that ends at its type's maximum (`0..=255` over `u8`) is walked in full, like the same range written in the header.
+
+```axle
+fn sum(r : Range<i32>) : i32 {
+    var total : i32 = 0;
+    for (i of r) {
+        total = total + i;
+    }
+    return total;
+}
+```
 
 `match` is a rich construct in its own right — literal, binding, range,
 or-pattern, struct-destructuring, enum-payload, `null` and guard patterns,
@@ -493,16 +582,18 @@ fn check() : bool { return true; }
 fn retry() : bool { return false; }
 
 fn main() : i32 {
-    let mut x : i32 = 12;
+    var x : i32 = 12;
     x += 5;            // every binary op has a compound form:
     x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>= >>>=
+    var t = "id-";
+    t += x;            // on a `string`, `+=` appends: `t = t + x`
     x++;               // increment / decrement (prefix or postfix)
 
-    let mut s : Box | null = lookup();
+    var s : Box | null = lookup();
     let v = s ?? fallback();   // null-coalesce: `s` when non-null, else `fallback()`
     s ??= fallback();          // assign only when `s` is null
 
-    let mut ok : bool = true;
+    var ok : bool = true;
     ok &&= check();            // assign only when `ok` is true
     ok ||= retry();            // assign only when `ok` is false
     return x;
@@ -515,6 +606,29 @@ assignment can change the target**. Their target must be a plain
 variable or field chain: an indexed target is rejected with a hint,
 since its receiver would be evaluated twice.
 
+### Integer overflow
+
+An integer `+`, `-`, `*`, unary `-`, `+=`, `-=`, `*=`, `++` and `--` **wraps
+modulo 2^bits**: for an `i32` variable `n` holding `i32::MAX`, `n + 1` is
+`i32::MIN`, in every build. A constant expression that overflows is a compile
+error.
+
+When wrapping on purpose, clamping or a `null` is what you mean, say so. Each
+intent is a method on the integer, whose receiver and operand are the same
+integer type:
+
+| You mean | Written | `a` and `b` of type `u8`, holding `250` and `10` |
+|---|---|---|
+| modulo 2^bits | `a.wrappingAdd(b)`, `wrappingSub`, `wrappingMul`, `wrappingNeg()` | `a.wrappingAdd(b)` is `4` |
+| the nearest bound | `a.saturatingAdd(b)`, `saturatingSub`, `saturatingMul` | `a.saturatingAdd(b)` is `255` |
+| `null` on overflow | `a.checkedAdd(b)`, `checkedSub`, `checkedMul` (answer `T \| null`) | `a.checkedAdd(b)` is `null` |
+
+Hashes and pseudo-random generators wrap with the plain operators, as in
+`state * 1664525 + 1013904223`, so they need no spelling at all. A literal operand
+of an intent method takes the receiver's type when it fits; an operand of another
+integer type is **E0810**, and a wrong number of arguments is **E0811**. Shifts and bitwise operators never
+overflow-check, and floats follow IEEE 754.
+
 ### Operator summary
 
 | Group | Operators | Notes |
@@ -523,7 +637,7 @@ since its receiver would be evaluated twice.
 | Compound | `+= -= *= /= %=` `&= \|= ^= <<= >>= >>>=` | Every binary operator has one |
 | Short-circuit compound | `&&=` `\|\|=` `??=` | Right side runs only when it can change the target |
 | Comparison | `== != < <= > >=` | `==` converts operands (widening, nullable payloads) |
-| Strict equality | `===` | Needs both sides of one type (see below) |
+| Identity | `===` `!==` | Same object, array or handle; refused on values (see below) |
 | Logical | `&& \|\| !` | Boolean operands |
 | Bitwise | `& \| ^ ~ << >> >>>` | Integer operands; `>>>` is the logical right shift (zeros shifted in) |
 | Null | `??` `?.` | Null-coalesce and safe navigation |
@@ -536,18 +650,26 @@ since its receiver would be evaluated twice.
 choose a value inside one: an `if` is a statement, so there is no
 `let x = if …` form to reach for instead.
 
-`===` is equality with nothing converted: both sides must be the **same
-type**. A pair that would meet only after a widening (`i32` against `i64`) is
-refused with **E0772** rather than answered. Two `string`s compare by
-**content**, as they do under `==`; an object compares by its address. The
-literal is the exception that makes it usable — `n === 0` on an `i64` is
-one type, because `0` has no type of its own.
+`===` and `!==` are **identity**: do two names hold the same object? They apply
+to objects, `T[]` arrays, `Shared<T>`, `Weak<T>`, trait objects and their
+nullable forms. On a value — a number, a `bool`, a `char`, a `string`, an enum,
+a struct, a tuple, a `T[N]` — they are refused with **E0772**; write `==` or
+`!=`, which compare what the values hold.
 
-> **Note** — `==` on an **aggregate** is refused with **E0761**. A
-> `struct`, a tuple, a fixed-size array, a SIMD vector, or a `T | null` over
-> one of them cannot be compared with `==`, because there is no structural
-> comparison to fall back on. Compare the parts that matter, or give a class
-> `@derive(Eq)` and call `equals`.
+```axle
+let a = new Tag(1);
+let b = new Tag(1);
+a === b    // false: two objects
+a === a    // true
+```
+
+> **Note** — `==` compares **content**. A `struct`, an enum with a payload and
+> a class are compared through their `equals`: write `@derive(Eq)` on the type
+> (field by field; tag then payload for an enum) or define `equals`. Without
+> one, `==` is refused with **E0761** — an enum with a payload is never
+> compared by tag alone, and two objects are never compared by address (use
+> `===`). A tuple, a fixed-size array, a SIMD vector or a `T | null` over one
+> of them is refused too: compare the parts.
 
 `match` is the third way to choose a value, and it is worth reaching for
 when the choice is a table rather than a test:
@@ -586,10 +708,12 @@ Two guard rails on the numeric operators:
   other roundings are named, not spelled: `x.round()` (nearest, half away
   from zero), `x.floorToInt()` and `x.ceilToInt()`. Each of those returns an
   `i64` and saturates the same way.
-- An integer widens into a float slot **without `as`** when every value of
-  its type is exact there — `i32 → f64` is, since an `f64` holds 53 bits of
-  significand. `i32 → f32` and `i64 → f64` keep their `as`: each would drop
-  bits. An unsigned source is no different — `u32 → f64` is implicit too.
+- A conversion that loses nothing is **implicit**, in a `let`, an argument and
+  a `return` alike: `u8 → i16`, `u32 → i64`, `i32 → f64` (an `f64` holds 53
+  bits of significand). A conversion that can lose something is never
+  implicit — `i64 → i32`, `u32 → i32`, `i32 → f32`, `i64 → f64`,
+  `f64 → f32` and any float into an integer need a spelling. See
+  [Converting numbers](#converting-numbers) below.
 - Integer division by zero is an **error**. A literal zero divisor, `x / 0`,
   is rejected at compile time (**E0019**), and a zero divisor that is only
   known at run time aborts the program (exit code 1, with a message). Float
@@ -599,6 +723,37 @@ Two guard rails on the numeric operators:
   function promises LLVM that no operand or result is `NaN` or infinite, so a
   division that produces one has an undefined result. Keep `@float(fast)` off
   code that divides by a value that may be zero.
+
+### Converting numbers
+
+When a value may not fit the type you want, say what should happen to the
+values that do not. The conversion is written on the **target** type:
+
+```axle
+let a : i8 | null = i8.from(200);   // null: 200 is not an i8
+let b : i8 = i8.from(100) ?? 0;     // 100
+let c : i8 = i8.clamp(200);         // 127, the nearest i8
+let d : i8 = i8.clamp(-500);        // -128
+let e : i8 = i8.exact(n);           // n, or an abort naming the value
+let f : i32 | null = i32.from(1.5); // null: a fraction is no integer
+```
+
+| Spelling | Result | A value that does not fit |
+|---|---|---|
+| `T.from(x)` | `T \| null`, always | `null` |
+| `T.clamp(x)` | `T` | the nearest bound of `T` |
+| `T.exact(x)` | `T` | aborts, naming the value and the range |
+| `x as T` | `T` | wraps, truncates or saturates, and says nothing |
+
+`T.from` of a float is also `null` for a `NaN`, an infinity and a fraction.
+`T.exact` takes integers only. The bounds of an integer type are `i32.MIN` and
+`i32.MAX`. A character is a code point: `c.code` reads it as a `u32`, and
+`char.from(n)` builds one, `null` when `n` is no Unicode scalar value.
+
+A literal beside an unsigned integer takes that integer's type, so `u != 255` on a
+`u8` compares two `u8`. Beside a signed integer it does not: with `s : i8`,
+`s + 100` is an `i32` and is `200`, and `let t : i8 = s + 1` needs a cast,
+`(s + 1) as i8`, which says the narrowing is meant.
 
 ## Tuples — several values, one expression
 
@@ -622,8 +777,9 @@ fn main() : i32 {
 ### Taking one apart
 
 `let (a, b) = …` binds every element at once, and evaluates its right-hand
-side exactly once. The binding is immutable like any other `let`; `let mut
-(a, b)` is the writable form, and its single marker covers every name:
+side exactly once. Like any other `let`, none of the names is reassigned;
+`var (a, b)` is the form whose names are, and its single keyword covers every
+name:
 
 ```axle
 fn divmod(a : i32, b : i32) : (i32, i32) { return (a / b, a % b); }
@@ -631,7 +787,7 @@ fn bounds() : (i32, i32) { return (0, 100); }
 
 fn main() : i32 {
     let (quotient, remainder) = divmod(17, 5);
-    let mut (lo, hi) = bounds();         // one `mut` covers every name
+    var (lo, hi) = bounds();         // one `mut` covers every name
     lo = lo + 1;
     return quotient + remainder + lo + hi;
 }
@@ -703,9 +859,10 @@ struct Point {
 
 fn main() : i32 {
     let a = Point { x: 1, y: 2 };    // literal initialisation
-    let mut b = a;                   // a full copy
-    b.x = 99;                        // … so `a.x` is still 1
-    return a.x;
+    let b = a;                       // a full copy, read as it is
+    var c = copy a;                  // a copy the body changes says `copy`
+    c.x = 99;                        // … and `a.x` is still 1
+    return a.x + b.y;
 }
 ```
 
@@ -722,7 +879,7 @@ struct Buf {
 fn main() : i32 {
     let a = Buf { data: [1, 2, 3], len: 3 };
 
-    let mut b = copy a;      // an independent value: `b.data` is its own array
+    var b = copy a;      // an independent value: `b.data` is its own array
     b.data[0] = 99;          // … so `a.data[0]` is still 1
 
     let c = own a;           // the value itself under a new name: `a` is dead
@@ -769,8 +926,8 @@ fn bump(mut p : Point) : void {
 }
 
 fn main() : i32 {
-    let mut a = Point { x: 1, y: 2 };
-    bump(a);
+    var a = Point { x: 1, y: 2 };
+    bump(mut a);
     return a.x;                      // 2
 }
 ```
@@ -1002,8 +1159,8 @@ variant refuse `static`: a struct is a value with no class behind it, and a
 variant is not storage.
 
 A write to a `readonly` field outside the owning class's constructor
-is rejected at compile time (**E0004** — the same error as a write
-through a `const` binding). `static fn` members are called on the
+is rejected at compile time (**E0004** — the same error as reassigning
+a `let`). `static fn` members are called on the
 class itself through `::`: `Account::open("alice")`. Reaching a
 static member with a `.` (`Account.open(…)`) is an error (**E0027**) —
 use `::`.
@@ -1038,11 +1195,63 @@ fn main() : i32 { return 0; }
 `mut` and `own` are prefix qualifiers. For a class, an exception or a trait they
 don't change the runtime representation, only the contract. A `struct` is lent by
 address under `mut` (the callee writes the caller's value) and passed by value under
-any other prefix; a scalar or an enum is always passed by value, so `mut` on one
-changes nothing the caller can see. The read-only contract of a plain parameter is
-enforced (**E0283**) for `self` and for a struct parameter, whose write would land
-in a private copy: declare it `mut p` to write the caller's value. A class or an
-array parameter is an address and its writes reach the caller.
+any other prefix. A number, a `bool`, a `char`, a `string` or an enum has nothing
+a callee can write through, so `mut` on one is refused (**E0797**). The read-only contract of
+a plain parameter is enforced (**E0283**): a write through `self`, a struct, an
+object, an array or a `Shared<T>` handle — or through a local alias of one — needs
+`mut` on the parameter. Whatever the prefix, the parameter itself is never
+reassigned (**E0004**).
+
+### The call site writes the right the parameter claims
+
+A parameter claims a right, and the caller grants exactly that one, in front of
+the argument, whenever the argument is a variable, a parameter, a field or an
+element the caller still holds:
+
+| The parameter declares | `f(x)` | `f(mut x)` | `f(own x)` |
+|---|---|---|---|
+| nothing (it reads) | ✓ | ✗ nothing is written (**E0795**) | ✗ the callee does not keep it (**E0795**); write `drop x;` after the call to end its life |
+| `mut` | ✗ write `f(mut x)` (**E0798**) | ✓ | ✗ (**E0795**) |
+| `own` | ✗ write `f(own x)` (**E0798**) | ✗ (**E0795**) | ✓ |
+
+```axle
+struct Point {
+    x : i64;
+    y : i64;
+}
+
+class Box {
+    pub v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+fn read(p : Point)         : i64  { return p.x; }
+fn reset(mut p : Point)    : void { p.x = 0; }
+fn keep(own b : Box)       : void { }
+
+fn main() : i32 {
+    var p = Point { x: 1, y: 2 };
+    reset(mut p);           // ✓ the callee writes p
+    read(p);                // ✓ a read needs no marker
+    let b = new Box(1);
+    keep(own b);            // ✓ b is the callee's now
+    keep(new Box(2));       // ✓ a temporary needs and takes no marker
+    // reset(p);            // ✗ E0798 — write reset(mut p)
+    // keep(b);             // ✗ E0798 — write keep(own b)
+    return 0;
+}
+```
+
+The marker applies to a value with something to write or hand over: a struct,
+an object, a `T[]`, a `Trait`. A number, a `bool`, a `char`, a `string`,
+an enum or a `Shared<T>` takes none (a `Shared<T>` is shared by the call: the
+callee takes a reference of its own and the caller keeps its). A receiver stays implicit (`b.bump()` on a
+`mut self` method), and a call through a function value is not checked, since
+its parameters declare nothing to hold the call to.
+
 `Shared<T>` is a real type wrapper (refcounted, 16-byte header) — written in the
 type position, not as a prefix.
 
@@ -1532,11 +1741,11 @@ fn main() : i32 {
     let count : i32 = 64;
     let a : i32[] = new i32[n];
     let b : i32[] = new i32[n];
-    let mut out : i32[] = new i32[n];
+    var out : i32[] = new i32[n];
     let xs : i32[] = new i32[count];
     let table : i32[] = new i32[n];
-    let mut state : i32 = 0;
-    let mut accum : i32 = 0;
+    var state : i32 = 0;
+    var accum : i32 = 0;
 
     @vectorize
     for (i of 0..n) { out[i] = a[i] + b[i]; }
@@ -1573,23 +1782,23 @@ states is enforced at compile time unless marked otherwise.
 |---|---|---|
 | `for … of` over a string | Refused (**E0517**) | Index over a range: `for (i of 0..s.length) { … }` |
 | `for … of` over a `T \| null` | Refused (**E0517**) | Narrow the value first |
-| `for … of` over a range held in a variable, field or call | Refused (**E0517**) | Write the range in the `for` header: `for (i of 0..n)` |
 | `for ([a, b] of range\|array)` | Refused (**E0754**) | Bind one name per pass, then `let (a, b) = pair;`, or iterate a class declaring `hasNext()` / `next() : (A, B)` |
 | A nested `class` / `struct` / `enum` / `trait` / `type`, or a `let` / `use` in statement position | Refused (**E0705**) | Declare type-level items at file or class scope; give the statement its own block |
 | Glob import (`use std::collections::*;`) | Does not parse | List every name explicitly |
 | `Name { field: … }` pattern on a value-type `struct` | Refused (**E0776**) | Read the fields directly (`if (p.x == 0)`). The class form is supported; see [Pattern matching](./pattern-matching.md#limits--uncabled) |
 | `@derive` on a generic class | Unsupported | Write the members by hand |
 | `@derive` on an `exception` | Refused | An exception implements no trait |
-| `@derive` on a `struct` or `enum` | Refused (**E0012**) | Write the members by hand, or implement a trait that declares them |
+| `@derive(Ord, ToString, Clone)` on a `struct` or `enum` | Refused | `@derive(Eq, Hashable)` are the traits a struct or enum derives |
 | A `struct` default that is not a constant | Refused (**E0760**) | Use a literal, operators over literals, or a `::` path |
 | A class field of a reference type left unassigned on a completing path | Refused (**E0740**) | Assign it in every branch of the constructor. `T \| null`, numbers and booleans are exempt |
 | Implicit float → integer conversion | Refused | Name the rounding: `as` (toward zero, saturating), `round()`, `floorToInt()`, `ceilToInt()` |
-| `==` on an aggregate (struct, tuple, array, SIMD vector) | Refused (**E0761**) | Compare the fields, or `@derive(Eq)` on a class and call `equals` |
+| `==` on a struct, an enum with a payload or a class without `equals` | Refused (**E0761**) | `@derive(Eq)` on the type, or `===` for identity |
+| `==` on a tuple, `T[N]`, SIMD vector or function value | Refused (**E0761**) | Compare the parts |
 | `async { … }` block at expression position | Not implemented (**E0701**) | Write an `async fn` and call it instead |
 | `async (params) => body` | Parse error | An `async` lambda does not exist; write an `async fn` |
 | Lambda that captures `self`, or a lambda nested in a capturing lambda | Not implemented (**E0700**) | Pass the value as a parameter |
 | Nested `class` / `struct` / `trait` inside a function body | Not implemented (**E0705**) | Declare the type at file scope; only a nested `fn` is lifted |
-| A static field or a `const` whose initialiser is not a constant expression (a call, a `let mut`, a cycle) | Refused (**E0720**) | Use literals, operators and other constants |
+| A static field or a `const` whose initialiser is not a constant expression (a call, a `var`, a cycle) | Refused (**E0720**) | Use literals, operators and other constants |
 | `feature = …` inside `@target` | Refused (**E0757**) | Gate a whole file through a `[port]` in `axle.toml`; see [Projects and dependencies](../getting-started/projects.md) |
 | `use std::a::b::name` where nothing under the path exports `name` | Refused (**E0756**) | Check the path; the whole path is resolved |
 | `Thread` without an import | Refused (undefined type) | `use std::concurrent::Thread;` — it is not a prelude word |

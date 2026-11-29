@@ -10,22 +10,27 @@
 //
 // The count must not be a literal: a constant one folds the whole size
 // computation at compile time (`checked_mul`) and never reaches the intrinsic,
-// so the sample would prove nothing. It is accumulated in a loop, which leaves
-// codegen an SSA value.
+// so the sample would prove nothing. Nor may the range analysis bound it: a
+// counted `for` pins its counter to the trip count, and a count with a finite
+// ceiling discharges the size product that this sample holds on to. It is
+// accumulated in a `while`, whose exit the analysis does not turn into a ceiling,
+// which leaves codegen an SSA value.
 //
 // The `i64` buffer beside it is the control: its element is eight bytes, the
 // product is real, and its multiply must stay.
 
 fn main() : i32 {
-    let mut n : i64 = 0;
-    for (i of 0..48) {
+    var n : i64 = 0;
+    var k : i64 = 0;
+    while (k < 48) {
+        k = k + 1;
         n = n + 1;
     }
 
-    let mut bytes : i8[] = new i8[n];
+    var bytes : i8[] = new i8[n];
     bytes[7] = 3 as i8;
 
-    let mut words : i64[] = new i64[n];
+    var words : i64[] = new i64[n];
     words[7] = 9;
 
     let total : i64 = (bytes[7] as i64) + words[7];

@@ -28,29 +28,29 @@ fn main() : i32 {
     let TRACE : i64 = 3000000;
     let KS : i64 = 400000;
 
-    let mut slot_key : i64[100000] = i64[100000];
-    let mut prev : i32[100000] = i32[100000];
-    let mut next : i32[100000] = i32[100000];
+    var slot_key : i64[100000] = i64[100000];
+    var prev : i32[100000] = i32[100000];
+    var next : i32[100000] = i32[100000];
 
     let index : HashMap<i64, i64> = new HashMap<i64, i64>();
 
-    let mut head : i64 = -1;
-    let mut tail : i64 = -1;
-    let mut used : i64 = 0;
+    var head : i64 = -1;
+    var tail : i64 = -1;
+    var used : i64 = 0;
 
-    let mut hits : i64 = 0;
-    let mut misses : i64 = 0;
-    let mut evictions : i64 = 0;
+    var hits : i64 = 0;
+    var misses : i64 = 0;
+    var evictions : i64 = 0;
 
-    let mut seed : i64 = 20260726;
-    let mut t : i64 = 0;
+    var seed : i64 = 20260726;
+    var t : i64 = 0;
     while (t < TRACE) {
         seed = (seed * 48271) % 2147483647;
         let u : i64 = seed % KS;
         let k : i64 = (u * u) / KS;
 
-        let mut s : i64 = index.getOrDefault(k, -1);
-        let mut relink : bool = false;
+        var s : i64 = index.getOrDefault(k, -1);
+        var relink : bool = false;
 
         if (s >= 0) {
             hits = hits + 1;

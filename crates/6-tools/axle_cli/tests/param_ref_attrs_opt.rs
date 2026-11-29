@@ -92,7 +92,7 @@ class Counter {
     pub fn get(self) : i32 { return self.n; }
 }
 fn main() : i32 {
-    let mut c : Counter = new Counter();
+    var c : Counter = new Counter();
     c.bump();
     c.bump();
     c.bump();
@@ -122,8 +122,8 @@ fn test_write_through_array_param_survives_o2_o3() {
     let src = "\
 fn fill(mut a : i32[]) { a[0] = 42; }
 fn main() : i32 {
-    let mut a : i32[] = [1, 2, 3];
-    fill(a);
+    var a : i32[] = [1, 2, 3];
+    fill(mut a);
     if (a[0] != 42) { return 9; }
     return 0;
 }
@@ -153,9 +153,9 @@ class Box {
 }
 fn incr(mut p : Box) { p.n = p.n + 1; }
 fn main() : i32 {
-    let mut b : Box = new Box(10);
-    incr(b);
-    incr(b);
+    var b : Box = new Box(10);
+    incr(mut b);
+    incr(mut b);
     if (b.n != 12) { return 8; }
     return 0;
 }
@@ -186,8 +186,8 @@ class Pt {
 }
 fn init(mut p : Pt) { p.x = 7; p.y = 9; }
 fn main() : i32 {
-    let mut p : Pt = new Pt(0, 0);
-    init(p);
+    var p : Pt = new Pt(0, 0);
+    init(mut p);
     if (p.x + p.y != 16) { return 8; }
     return 0;
 }
@@ -215,7 +215,7 @@ class Pt {
 }
 fn sumxy(p : Pt) : i32 { return p.x + p.y; }
 fn main() : i32 {
-    let mut p : Pt = new Pt(3, 4);
+    var p : Pt = new Pt(3, 4);
     if (sumxy(p) != 7) { return 5; }
     return 0;
 }
@@ -286,7 +286,7 @@ fn test_memcpy_destination_never_readonly() {
     let src = "\
 use std::text::StringBuilder;
 fn main() : i32 {
-    let mut b : StringBuilder = new StringBuilder();
+    var b : StringBuilder = new StringBuilder();
     b.append(\"abc\");
     b.append(\"de\");
     if (b.toString().length != 5) { return 3; }
@@ -317,7 +317,7 @@ use std::text::bufferPtr;
 fn poke(d : ptr<i8>) : void { unsafe { d[0] = 42 as i8; } }
 pub fn put(buffer : ptr<i8>, off : i64) : void { unsafe { poke((&buffer[off]) as ptr<i8>); } }
 fn main() : i32 {
-    let mut a : i8[] = [0 as i8, 0 as i8, 0 as i8, 0 as i8];
+    var a : i8[] = [0 as i8, 0 as i8, 0 as i8, 0 as i8];
     unsafe { put(bufferPtr(a), 2); }
     if (a[2] != 42 as i8) { return 9; }
     return 0;
@@ -346,13 +346,13 @@ struct P { x : i32; y : i32; }
 @inline(never)
 fn bump(mut p : P) : void { p.x = p.x + 1; }
 @inline(never)
-fn reset(mut p : P) : void { p = P { x : 20, y : 30 }; }
+fn reset(mut p : P) : void { p.x = 20; p.y = 30; }
 fn main() : i32 {
-    let mut a = P { x : 1, y : 2 };
-    bump(a);
-    bump(a);
+    var a = P { x : 1, y : 2 };
+    bump(mut a);
+    bump(mut a);
     if (a.x != 3 || a.y != 2) { return 3; }
-    reset(a);
+    reset(mut a);
     if (a.x != 20 || a.y != 30) { return 4; }
     return 0;
 }
@@ -377,8 +377,8 @@ struct P { x : i32; }
 @inline(never)
 fn bump(mut p : P) : void { p.x = p.x + 1; }
 fn main() : i32 {
-    let mut a = P { x : 1 };
-    bump(a);
+    var a = P { x : 1 };
+    bump(mut a);
     return a.x;
 }
 ";

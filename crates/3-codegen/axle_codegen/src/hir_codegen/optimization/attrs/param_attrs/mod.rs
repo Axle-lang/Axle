@@ -9,6 +9,8 @@
 //!                     `param_ref_attrs` writes-through + escape proof.
 //!   - [`dereferenceable`] — `dereferenceable(n)` / `align(n)`, from the same
 //!                     non-null stamp plus the pointee's class layout.
+//!   - [`value_window`] — `range(iN lo, hi)`, from sema's `window_claims` stamp on
+//!                     a bounded integer parameter and the width of its slot.
 //!
 //! Each answers for **one slot** with data: no LLVM context, no attachment.
 //! [`contribute`] is the single walk that asks LLVM what shape a slot is and
@@ -23,13 +25,15 @@ pub mod ref_attrs;
 
 use axle_hir::HirParameter;
 
-use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan, ProvenAlignment};
+use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan, ProvenAlignment, ValueRange};
 use axle_codegen_kernel::calls;
 use axle_codegen_kernel::ir::Function;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::ProgramCodegen;
 use crate::hir_codegen::optimization::attrs::pointee::PointeeLayout;
+use crate::hir_codegen::optimization::attrs::value_window::{self, WindowClaim};
+use crate::hir_codegen::read;
 
 /// Whether a parameter lowered to a pointer slot. Most of these attributes are
 /// pointer-only (LLVM rejects `nonnull` on an integer), so the answer gates
@@ -57,17 +61,32 @@ pub(in crate::hir_codegen) fn contribute<'ctx>(
     plan: &mut FnAttrPlan,
     llvm_fn: Function<'ctx>,
     params: &[HirParameter],
+    windows: WindowClaim,
 ) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
         let shape = slot_shape(llvm_fn, i)?;
-        file(
-            plan,
-            i as u32,
-            attrs_for(p, shape),
-            dereferenceable::promised_layout(cg, p, shape),
-        );
+        let claims = SlotClaims {
+            attrs: attrs_for(p, shape),
+            pointee: dereferenceable::promised_layout(cg, p, shape),
+            range: value_window::entry_range(
+                read::parameter::entry_window(p),
+                windows,
+                slot_int_bits(llvm_fn, i)?,
+            ),
+        };
+        file(plan, i as u32, claims);
     }
     Ok(())
+}
+
+/// What one parameter slot earns, gathered before it is filed.
+struct SlotClaims {
+    /// The zero-payload attributes.
+    attrs: Vec<AttrKind>,
+    /// The pointee's layout, for `dereferenceable(n)` and `align(n)`.
+    pointee: Option<PointeeLayout>,
+    /// The `range` of a bounded integer.
+    range: Option<ValueRange>,
 }
 
 /// What LLVM lowered parameter `index` to: the one thing here read off the
@@ -79,6 +98,15 @@ fn slot_shape(llvm_fn: Function<'_>, index: usize) -> Result<SlotShape, CodegenE
             None => SlotShape::Other,
         },
     )
+}
+
+/// The width of the integer LLVM lowered parameter `index` to, `None` for a slot
+/// that is not an integer: the other half of what `range` needs.
+fn slot_int_bits(llvm_fn: Function<'_>, index: usize) -> Result<Option<u32>, CodegenError> {
+    Ok(calls::nth_param(llvm_fn, index)?
+        .repr()
+        .as_int()
+        .map(|int| int.bits()))
 }
 
 /// The three zero-payload derivations, in one list for one slot.
@@ -94,13 +122,19 @@ fn attrs_for(p: &HirParameter, shape: SlotShape) -> Vec<AttrKind> {
 /// there is something to say — a slot that earns nothing must leave no
 /// entry behind, or an equality assertion on the plan reads a difference
 /// where there is none.
-fn file(plan: &mut FnAttrPlan, slot: u32, attrs: Vec<AttrKind>, pointee: Option<PointeeLayout>) {
-    if attrs.is_empty() && pointee.is_none() {
+fn file(plan: &mut FnAttrPlan, slot: u32, claims: SlotClaims) {
+    let SlotClaims {
+        attrs,
+        pointee,
+        range,
+    } = claims;
+    if attrs.is_empty() && pointee.is_none() && range.is_none() {
         return;
     }
 
     let entry = plan.param(slot);
     entry.attrs.extend(attrs);
+    entry.range = range;
 
     if let Some(l) = pointee {
         entry.dereferenceable = Some(l.size);

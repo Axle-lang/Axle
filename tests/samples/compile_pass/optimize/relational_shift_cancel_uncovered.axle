@@ -44,7 +44,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = new i64[2];
+    var seed : i64[] = new i64[2];
     seed[0] = 32;
     seed[1] = 32;
     let t : Table = new Table(seed[0], seed[1]);

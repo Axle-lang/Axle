@@ -82,8 +82,8 @@ fn main() : i32 {
 
     // Array elements: the parent's own size is what strides the buffer, so a
     // sub-object that was not counted in it would alias its neighbour.
-    let mut arr : Pair[] = new Pair[3];
-    let mut k : i64 = 0;
+    var arr : Pair[] = new Pair[3];
+    var k : i64 = 0;
     while (k < 3) {
         arr[k] = new Pair(k, k + 50);
         k = k + 1;

@@ -24,10 +24,10 @@ fn main() : i32 {
     set.add("bb");
     set.add("ccc");
 
-    let mut seen : i32 = 0;
-    let mut visits : i32 = 0;
-    let mut firstLength : i32 = 0;
-    let mut retired : bool = false;
+    var seen : i32 = 0;
+    var visits : i32 = 0;
+    var firstLength : i32 = 0;
+    var retired : bool = false;
     for (k of set) {
         let length : i32 = k.length;
         seen = seen + length;

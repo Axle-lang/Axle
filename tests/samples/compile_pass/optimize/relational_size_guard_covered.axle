@@ -11,8 +11,8 @@ use std::collections::ArrayList;
 use std::sys::process::argc;
 
 fn sum_first(h : ArrayList<i64>, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         total = total + (h.get(i) ?? 0);
         i = i + 1;

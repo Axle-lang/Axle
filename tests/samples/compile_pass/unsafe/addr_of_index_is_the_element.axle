@@ -12,16 +12,16 @@
 // `arr` is a heap `i8[]` (the receiver is the buffer), `buf` is a raw
 // `ptr<i8>` (the receiver is a stack slot holding the buffer address).
 fn main() : i32 {
-    let mut arr : i8[] = new i8[8];
+    var arr : i8[] = new i8[8];
     arr[2] = 0 as i8;
     arr[5] = 0 as i8;
     unsafe {
-        let mut p : ptr<i8> = (&arr[2]) as ptr<i8>;
+        var p : ptr<i8> = (&arr[2]) as ptr<i8>;
         *p = 9 as i8;
 
         // Through a raw pointer to the same buffer, at a second offset.
         let buf : ptr<i8> = (&arr[0]) as ptr<i8>;
-        let mut q : ptr<i8> = (&buf[5]) as ptr<i8>;
+        var q : ptr<i8> = (&buf[5]) as ptr<i8>;
         *q = 7 as i8;
     }
     if (arr[2] != 9 as i8) { return 1; }

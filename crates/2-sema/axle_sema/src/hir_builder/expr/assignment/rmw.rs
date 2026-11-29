@@ -42,7 +42,7 @@
 
 use core::mem;
 
-use axle_hir::{ArithOp, CompoundOp, HirExpr, HirExprKind, HirLValue, HirType};
+use axle_hir::{ArithOp, ArithOverflow, CompoundOp, HirExpr, HirExprKind, HirLValue, HirType};
 
 /// Rebuild `rhs` as the value half of a read-modify-write when the plain
 /// assignment `lv = rhs` is really `place = place OP value`.
@@ -94,6 +94,11 @@ fn folded_op(lv: &HirLValue, lv_ty: &HirType, rhs: &HirExpr) -> Option<CompoundO
             // division would flip `udiv` to `sdiv`, and folding a guard-free one would
             // resurrect the guard. `Add` / `Sub` / `Mul` read neither witness.
             if !matches!(b.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul) {
+                return None;
+            }
+            // A compound `op=` is the exact operation; a wrapping, saturating or
+            // reporting binary has no compound spelling to fold into.
+            if b.exactness.meaning != ArithOverflow::Exact {
                 return None;
             }
             // The stand-alone binary coerces both operands to `unified_ty`;
@@ -173,6 +178,7 @@ fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
         (HirExprKind::ArrayLen(x), HirExprKind::ArrayLen(y)) => same_expr(&x.receiver, &y.receiver),
         (HirExprKind::ArithBinary(x), HirExprKind::ArithBinary(y)) => {
             x.op == y.op
+                && x.exactness.meaning == y.exactness.meaning
                 && x.unified_ty == y.unified_ty
                 && same_expr(&x.lhs, &y.lhs)
                 && same_expr(&x.rhs, &y.rhs)
@@ -478,7 +484,7 @@ mod source_fixtures {
         // value does not fit the slot is refused rather than rebuilt into a compound
         // that would hide the mismatch.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] + 2.5; \
                       }";
@@ -494,7 +500,7 @@ mod source_fixtures {
         // `a[i] = a[i] + 1` spells one place twice over pure reads, so the fold
         // leaves a single compound and no plain assignment.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] + 1; \
                       }";
@@ -507,7 +513,7 @@ mod source_fixtures {
         // The compound keeps only the right operand of the binary; a fold that kept
         // the whole `a[i] + 1` would re-read the element it was meant to drop.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] + 1; \
                       }";
@@ -520,7 +526,7 @@ mod source_fixtures {
         // drop one of the two observable calls.
         let source = "fn f() : i32 { return 1; } \
                       fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           a[f()] = a[f()] + 1; \
                       }";
         assert_eq!(count_in_main(source, is_assign), 1);
@@ -532,7 +538,7 @@ mod source_fixtures {
         // `a[i] = a[j] + 1` reads a different element than it writes, so it is not
         // the read-modify-write idiom.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           let j : i32 = 2; \
                           a[i] = a[j] + 1; \
@@ -546,7 +552,7 @@ mod source_fixtures {
         // Division is excluded from the fold: its compound form would hardcode the
         // signed witness and the divisor guard.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] / 2; \
                       }";
@@ -559,7 +565,7 @@ mod source_fixtures {
         // `a[i] = 1 + a[i]` re-reads the place after another operand; folding it
         // would move the load ahead of that operand.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = 1 + a[i]; \
                       }";
@@ -571,7 +577,7 @@ mod source_fixtures {
     fn test_rmw_local_binding_stays_a_plain_assign() {
         // A bare binding is its own slot and recomputes no address, so `x = x + 1`
         // keeps the `Assign` shape the binding-oriented passes read.
-        let source = "fn main() : void { let mut x : i32 = 1; x = x + 1; }";
+        let source = "fn main() : void { var x : i32 = 1; x = x + 1; }";
         assert_eq!(count_in_main(source, is_assign), 1);
         assert_eq!(count_in_main(source, is_compound), 0);
     }
@@ -581,7 +587,7 @@ mod source_fixtures {
         // `a[i] = a[i] & 3` has the same single-evaluation shape as the arithmetic
         // family and must fold into the bitwise compound with the same operator.
         let source = "fn main() : void { \
-                          let mut a : i32[4] = i32[4](0); \
+                          var a : i32[4] = i32[4](0); \
                           let i : i32 = 1; \
                           a[i] = a[i] & 3; \
                       }";

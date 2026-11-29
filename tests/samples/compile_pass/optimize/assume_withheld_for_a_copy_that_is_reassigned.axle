@@ -11,8 +11,8 @@
 // copy that is never written, is `assume_kept_through_a_forwarding_wrapper.axle`.
 
 fn steps(start : i64) : i64 {
-    let mut n : i64 = start;
-    let mut count : i64 = 0;
+    var n : i64 = start;
+    var count : i64 = 0;
     while (n > 1) {
         n = n / 2;
         count = count + 1;
@@ -21,8 +21,8 @@ fn steps(start : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 1;
-    let mut total : i64 = 0;
+    var s : i64 = 1;
+    var total : i64 = 0;
     while (s < 32) {
         total = total + steps(s);
         s = s + 1;

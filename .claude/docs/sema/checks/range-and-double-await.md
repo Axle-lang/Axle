@@ -17,6 +17,7 @@ The check is `crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs`.
   - A `Range`: `a..b` / `a..=b` lowers to a struct value through `axle_codegen::hir_codegen::expr::range_value::range_binary`, so it passes.
   - An array: `hir_builder::stmt::loops::for_of_array` desugars `for (v of arr)` into `for ($for_index of 0..arr.length) { let v = arr[$for_index]; … }`, so the checker sees a `Range`.
   - A protocol class: it is written as a `while` (below), so the checker never sees a `for-of`.
+  - A range held in a binding, a field or a call result: `hir_builder::stmt::loops::for_of_range_value` writes it as the counted loop over its bounds, so the checker sees a header `Range`.
 - **E0518** — the iterable *is* a `Range<T>` but the element `T` is not an
   integer (e.g. a floating-point range `0.0..2.0`). The induction steps by
   1 and is carried in an integer register, so a non-integer range element
@@ -88,7 +89,7 @@ Iterator   hasNext() : bool, next() : T
            while (it.hasNext()) { let x = it.next(); … }
 
 Iterable   nextSlot(start : i64) : i64, elementAt(slot : i64) : T
-           let mut $for_cursor : i64 = 0;
+           var $for_cursor : i64 = 0;
            while (true) {
                let $for_slot : i64 = it.nextSlot($for_cursor);
                if ($for_slot < 0) { break; }

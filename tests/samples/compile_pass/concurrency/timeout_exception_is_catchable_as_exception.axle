@@ -13,7 +13,7 @@ async fn never(ms : i64) : i32 {
 }
 
 fn main() : i32 {
-    let mut caught : bool = false;
+    var caught : bool = false;
     try {
         let f : Future<i32> = never(10000);
         let got : i32 = f.timeout(1);

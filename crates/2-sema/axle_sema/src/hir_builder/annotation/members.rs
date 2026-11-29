@@ -37,6 +37,7 @@ pub(crate) fn methods(decl: &Declaration) -> Vec<Method<'_>> {
         DeclarationKind::Function(_)
         | DeclarationKind::Variable(_)
         | DeclarationKind::Trait(_)
+        | DeclarationKind::Impl(_)
         | DeclarationKind::TypeAlias(_)
         | DeclarationKind::Use(_) => return Vec::new(),
     };
@@ -55,6 +56,7 @@ pub(crate) fn field_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
         DeclarationKind::Function(_)
         | DeclarationKind::Variable(_)
         | DeclarationKind::Trait(_)
+        | DeclarationKind::Impl(_)
         | DeclarationKind::Enum(_)
         | DeclarationKind::TypeAlias(_)
         | DeclarationKind::Use(_) => Vec::new(),

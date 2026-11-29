@@ -6,7 +6,7 @@
 // Grid is 4 rows x 5 cols = 20 cells.
 fn main() : i32 {
     let w : i32 = 5;
-    let mut grid : i32[20] = i32[20];
+    var grid : i32[20] = i32[20];
 
     for (row of 0..4) {
         for (col of 0..5) {

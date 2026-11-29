@@ -195,7 +195,7 @@ class Holder {
     pub a : Node;
     constructor(mut reg : Registry, fail : bool) ! Boom {
         self.a = new Node(1);
-        park(reg, self);
+        park(mut reg, self);
         if (fail) { throw Boom(\"x\"); }
     }
 }",

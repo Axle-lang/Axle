@@ -32,9 +32,9 @@ fn main() : i32 {
     let SHIFT : i64 = 1048576;
 
     // Pass 1 — out-degree of every node.
-    let mut off : i32[1000001] = i32[1000001];
-    let mut seed : i64 = 987654321;
-    let mut e : i64 = 0;
+    var off : i32[1000001] = i32[1000001];
+    var seed : i64 = 987654321;
+    var e : i64 = 0;
     while (e < M) {
         seed = (seed * 48271) % 2147483647;
         let u : i64 = seed % N;
@@ -44,15 +44,15 @@ fn main() : i32 {
     }
 
     // Prefix sum — off[v] is now where v's targets begin.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < N) {
         off[i + 1] = off[i + 1] + off[i];
         i = i + 1;
     }
 
     // Pass 2 — replay the same LCG and scatter the targets.
-    let mut cursor : i32[1000000] = i32[1000000];
-    let mut adj : i32[3000000] = i32[3000000];
+    var cursor : i32[1000000] = i32[1000000];
+    var adj : i32[3000000] = i32[3000000];
     seed = 987654321;
     e = 0;
     while (e < M) {
@@ -72,8 +72,8 @@ fn main() : i32 {
     visited.add(0);
     queue.add(0);
 
-    let mut depth_sum : i64 = 0;
-    let mut head : i64 = 0;
+    var depth_sum : i64 = 0;
+    var head : i64 = 0;
     while (head < queue.size()) {
         let packed : i64 = queue.get(head) ?? 0;
         head = head + 1;
@@ -83,7 +83,7 @@ fn main() : i32 {
 
         let start : i64 = off[node] as i64;
         let end : i64 = off[node + 1] as i64;
-        let mut k : i64 = start;
+        var k : i64 = start;
         while (k < end) {
             let nb : i64 = adj[k] as i64;
             if (!visited.contains(nb)) {

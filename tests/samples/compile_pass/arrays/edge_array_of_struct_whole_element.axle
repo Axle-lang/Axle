@@ -25,14 +25,14 @@ fn main() : i32 {
     if (pts[3].y != 8) { exit(104); }
 
     // Sum x over all elements: 1 + 3 + 5 + 7 = 16.
-    let mut sx : i32 = 0;
+    var sx : i32 = 0;
     for (i of 0..4) {
         sx = sx + pts[i].x;
     }
     if (sx != 16) { exit(105); }
 
     // Sum y over all elements: 2 + 4 + 6 + 8 = 20.
-    let mut sy : i32 = 0;
+    var sy : i32 = 0;
     for (i of 0..4) {
         sy = sy + pts[i].y;
     }

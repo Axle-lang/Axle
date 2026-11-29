@@ -256,7 +256,7 @@ impl Walker<'_> {
 
         // A single heap object this scope owns — a `HeapOwned<T>` object, the
         // `Nullable<HeapOwned<T>>` a `Shared` recovery yields, or a
-        // `dyn Trait` value. The class-erased shape has no single destructor to
+        // `Trait` value. The class-erased shape has no single destructor to
         // name, so its release is a run-time dispatch over the trait's
         // implementers; the concrete shape names its class here and codegen
         // asks the destructor registry separately.

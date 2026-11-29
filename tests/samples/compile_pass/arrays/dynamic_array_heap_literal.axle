@@ -6,7 +6,7 @@
 // (ownership transfers to the caller, freed exactly once — no leak, no
 // double-free). `sum([10,20,30]) = 60`, `sum(make()) = 24`, 60 + 24 = 84.
 fn sum(a : i32[], n : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..n) {
         s = s + a[i];
     }

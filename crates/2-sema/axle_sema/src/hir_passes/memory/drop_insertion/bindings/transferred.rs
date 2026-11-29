@@ -174,7 +174,7 @@ fn borrowedOnly(xs : i64[]) : i64 {
     fn test_transferred_a_renamed_local_the_body_rewrites_is_not_transferred() {
         let (params, locals) = transferred_names(
             "fn rewritten(own xs : i64[]) : i64 {
-    let mut c : i64[] = xs;
+    var c : i64[] = xs;
     c = new i64[2];
     return c[0];
 }

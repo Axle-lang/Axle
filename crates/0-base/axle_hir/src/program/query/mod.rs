@@ -15,4 +15,6 @@ pub mod launch_storage;
 pub mod native_result;
 pub mod queries;
 pub mod spelled_names;
+pub mod trait_call_arms;
 pub mod trait_queries;
+pub mod trait_slot;

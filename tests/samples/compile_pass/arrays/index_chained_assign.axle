@@ -3,8 +3,8 @@
 // gep cache entries; outer store re-invalidates. Both targets must
 // hold the same value after.
 fn main() : i32 {
-    let mut a : i32[4] = i32[4];
-    let mut b : i32[4] = i32[4];
+    var a : i32[4] = i32[4];
+    var b : i32[4] = i32[4];
     a[0] = b[0] = 5;
     if (a[0] != 5) { return 1; }
     if (b[0] != 5) { return 2; }

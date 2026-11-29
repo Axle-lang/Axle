@@ -23,13 +23,21 @@
 //! (positive arithmetic ops, monotonic loop induction, value-aware
 //! re-assignment) is out of scope for this single-pass approximation.
 //!
-//! The pass is split in two halves, each in its own file:
+//! A slot typed with a window whose floor is `>= 0` (`i32<0..28>`) that the body
+//! never writes is non-negative too, from its declaration alone
+//! ([`window_seed`]); the window is a premise every store into the slot paid for.
+//! The pass runs before the value-range interpretation, so an interval is no
+//! source here.
+//!
+//! The pass is split in three parts, each in its own file:
 //!   * [`nonneg`] — the collector that computes the per-fn set.
+//!   * [`window_seed`] — the bounded slots proven by their window.
 //!   * [`stamp`] — the second walk that writes the variants.
 
 mod nonneg;
 mod run;
 mod stamp;
+mod window_seed;
 
 /// The literal-seed engine, re-exported for the one door that unions it with the
 /// relational proof (`relational::proven_nonneg_locals`); every other consumer of

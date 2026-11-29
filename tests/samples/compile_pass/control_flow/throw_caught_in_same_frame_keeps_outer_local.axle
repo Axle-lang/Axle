@@ -5,7 +5,7 @@
 // the throw would free the buffer the catch and the return read, and scope
 // exit would free it a second time.
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 7;
     try {
         throw RuntimeException("x");

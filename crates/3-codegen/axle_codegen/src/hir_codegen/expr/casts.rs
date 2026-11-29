@@ -13,6 +13,7 @@ use axle_codegen_kernel::types::Repr;
 use axle_codegen_kernel::widths::IntWrapFlags;
 use axle_codegen_kernel::{downcast, module};
 
+use super::narrow_convert;
 use super::narrow_guard::{checked_narrow, NarrowTypes};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -55,6 +56,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             };
             checked_narrow(cg, conversion, types)
         }
+
+        // `T.from(x)` and `T.clamp(x)`: the conversions that neither trap nor wrap.
+        CastKind::FallibleIntNarrowing => narrow_convert::fallible_int_narrow(cg, conversion, c),
+        CastKind::SaturatingIntNarrowing => {
+            narrow_convert::saturating_int_narrow(cg, conversion, c)
+        }
+        CastKind::FallibleFloatToInt => narrow_convert::fallible_float_to_int(cg, conversion, c),
+        CastKind::FallibleCodepoint => narrow_convert::fallible_codepoint(cg, conversion, c),
         CastKind::IntToFloat => int_to_float(cg, conversion),
         CastKind::FloatToInt => float_to_int(cg, conversion),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
@@ -73,7 +82,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
                 downcast::expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
                 downcast::expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
                 // For an enum operand the stamp is its **backing** type's rule
-                // (`enum E : u8` widens with `zext`, `enum E : i8` with `sext`);
+                // (`enum E as u8` widens with `zext`, `enum E as i8` with `sext`);
                 // `User(id)`'s own default would sign-extend `E::B = 200`.
                 signedness,
             )
@@ -210,7 +219,7 @@ fn int_to_float<'ctx, 'hir>(
 /// That lets one spelling serve `x as i32` and the stdlib's named roundings
 /// (`Math::round`, `truncToInt`, `floorToInt`, `ceilToInt`), which differ only
 /// in how they round the *value* before it is made to fit.
-fn float_to_int<'ctx, 'hir>(
+pub(super) fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     conversion: Conversion<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {

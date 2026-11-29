@@ -3,7 +3,7 @@
 // One word too many: the last read's span ends four bytes past the buffer, and
 // the precheck, owing the whole span, traps before the loop.
 fn sum(buf : u8[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + (getU32LE(buf, i * 4) as i32);
     }

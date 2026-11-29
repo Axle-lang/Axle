@@ -55,7 +55,7 @@ fn make(n : i64, log : Shared<Log>) : Holder {
 
 @inline(never)
 fn makeSB(n : i64) : SB {
-    let mut xs : i64[] = new i64[n];
+    var xs : i64[] = new i64[n];
     for (i of 0..n) {
         xs[i] = i;
     }
@@ -64,8 +64,8 @@ fn makeSB(n : i64) : SB {
 
 @inline(never)
 fn run(log : Shared<Log>) : i64 {
-    let mut got : i64 = 0;
-    let mut h : Holder = new Holder(0, log);
+    var got : i64 = 0;
+    var h : Holder = new Holder(0, log);
     for (i of 0..20) {
         let k : i64 = i as i64 + 1;
         got += make(k, log).tag;

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 fn main() : i32 ! NoSuchElementException {
     let m : HashMap<i32, i32> = new HashMap<i32, i32>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
         m.put(i, i + 1000);
         i = i + 1;

@@ -21,8 +21,8 @@ class Node {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let mut acc : i32 = 0;
-    let mut prev : Node = new Node(0, log);
+    var acc : i32 = 0;
+    var prev : Node = new Node(0, log);
     for (i of 0..5) {
         let cur : Node = new Node(i + 1, log);
         acc = acc + prev.v;

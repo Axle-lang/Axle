@@ -65,7 +65,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let mut buffer : i8[] = new i8[len];
+    var buffer : i8[] = new i8[len];
 
     for (i of (0 as i64)..len) {
         buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
@@ -94,9 +94,9 @@ fn __pctEncode(s : string, plusForSpace : bool) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte becoming `%HH` (3 bytes).
-    let mut buffer : i8[] = new i8[srcLen * 3];
+    var buffer : i8[] = new i8[srcLen * 3];
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (__isUnreserved(byte)) {
@@ -136,11 +136,11 @@ fn __pctDecode(s : string, plusIsSpace : bool) : string ! ParseException {
 
     // Decoding only ever shrinks (or copies), so the input length is a
     // sufficient bound.
-    let mut bufferStore : i8[] = new i8[srcLen];
+    var bufferStore : i8[] = new i8[srcLen];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
-    let mut pos : i64 = 0;
+    var outLen : i64 = 0;
+    var pos : i64 = 0;
     // A `%HH` escape advances 3 bytes, a plain byte 1, so the step is
     // variable — this stays a `while`.
     while (pos < srcLen) {
@@ -302,8 +302,8 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
 
     if (end <= start) { return -1; }
 
-    let mut digitsStart : i64 = start;
-    let mut negative : bool = false;
+    var digitsStart : i64 = start;
+    var negative : bool = false;
     let first : i32 = s.byteAt(start) & 0xFF;
     if (first == MINUS_CHAR || first == PLUS_CHAR) {
         negative = first == MINUS_CHAR;
@@ -313,7 +313,7 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
         }
     }
 
-    let mut value : i64 = 0;
+    var value : i64 = 0;
     for (pos of digitsStart..end) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte < ZERO_CHAR || byte > NINE_CHAR) {
@@ -362,11 +362,11 @@ fn urlHost(url : string) : string {
     let authEnd : i64 = __authorityEnd(url, srcLen, authStart);
 
     let at : i64 = rfindByte(url, authStart, authEnd, AT_CHAR); // last '@'
-    let mut userStart : i64 = authStart;
+    var userStart : i64 = authStart;
     if (at >= 0) { userStart = at + 1; }
 
     let colon : i64 = findByte(url, userStart, authEnd, COLON_CHAR); // first ':'
-    let mut hostEnd : i64 = authEnd;
+    var hostEnd : i64 = authEnd;
     if (colon >= 0) { hostEnd = colon; }
 
     return __substr(url, userStart, hostEnd);
@@ -391,7 +391,7 @@ fn urlPort(url : string) : i32 {
     let authEnd : i64 = __authorityEnd(url, srcLen, authStart);
 
     let at : i64 = rfindByte(url, authStart, authEnd, AT_CHAR);
-    let mut userStart : i64 = authStart;
+    var userStart : i64 = authStart;
     if (at >= 0) { userStart = at + 1; }
 
     let colon : i64 = rfindByte(url, userStart, authEnd, COLON_CHAR); // last ':'
@@ -411,7 +411,7 @@ fn urlPath(url : string) : string {
     let srcLen : i64 = url.byteLength;
     let after : i64 = __afterScheme(url, srcLen);
 
-    let mut tailStart : i64 = after;
+    var tailStart : i64 = after;
     if (__hasAuthority(url, srcLen, after)) {
         tailStart = __authorityEnd(url, srcLen, after + 2);
     }
@@ -435,7 +435,7 @@ fn urlQuery(url : string) : string {
 
     let qStart : i64 = q + 1;
     let hash : i64 = findByte(url, qStart, srcLen, HASH_CHAR);
-    let mut qEnd : i64 = srcLen;
+    var qEnd : i64 = srcLen;
     if (hash >= 0) { qEnd = hash; }
     return __substr(url, qStart, qEnd);
 }

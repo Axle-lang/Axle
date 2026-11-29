@@ -13,8 +13,8 @@ class Node {
 }
 
 fn zero(head : Node) : void {
-    let mut cursor = head;
-    let mut steps = 0;
+    var cursor = head;
+    var steps = 0;
     while (steps < 2) {
         cursor.value = 0;   // E0283 — `cursor` may be `head`: declare `mut head`
         steps = steps + 1;

@@ -12,8 +12,8 @@ fn main() : i32 {
     let names : ArrayList<string> = new ArrayList<string>();
     names.add("ab");
     names.add("cde");
-    let mut i : i64 = 0;
-    let mut total : i64 = 0;
+    var i : i64 = 0;
+    var total : i64 = 0;
     while (i < names.size()) {
         let s : string = names.get(i) ?? "";
         total = total + (s.length as i64);

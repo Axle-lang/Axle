@@ -3,7 +3,7 @@
 // The same triangle run past the buffer: the inner index reaches 8 on an
 // eight-element array, and its own guard stops it there.
 fn triangle(a : i32[], n : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..n) {
         for (j of 0..i) {
             s = s + a[j] * j;
@@ -13,7 +13,7 @@ fn triangle(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[8];
+    var a : i32[] = new i32[8];
     for (k of 0..8) {
         a[k] = 1;
     }

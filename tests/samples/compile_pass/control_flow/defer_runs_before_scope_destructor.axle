@@ -34,10 +34,10 @@ class Buffer {
 }
 
 fn main() : i32 {
-    let mut first = new Buffer(8);
+    var first = new Buffer(8);
     defer first.close();
 
-    let mut second = new Buffer(16);
+    var second = new Buffer(16);
     defer second.close();
 
     second.cells[0] = 42;

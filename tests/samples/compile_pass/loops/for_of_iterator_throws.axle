@@ -39,7 +39,7 @@ class Thrower {
 }
 
 fn sumUntilBodyThrows() : i32 ! IllegalStateException {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (x of new Thrower(10, 99)) {
         if (x == 3) {
             throw IllegalStateException("body failed");
@@ -50,7 +50,7 @@ fn sumUntilBodyThrows() : i32 ! IllegalStateException {
 }
 
 fn sumUntilStepThrows() : i32 ! IllegalStateException {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (x of new Thrower(10, 4)) {
         total = total + x;
     }
@@ -58,7 +58,7 @@ fn sumUntilStepThrows() : i32 ! IllegalStateException {
 }
 
 fn sumAll() : i32 ! IllegalStateException {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (x of new Thrower(5, 99)) {
         total = total + x;
     }

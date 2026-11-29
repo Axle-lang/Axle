@@ -24,9 +24,9 @@ class Wrap {
 }
 
 fn f(n : i64) : i64 {
-    let mut prev : Wrap = new Wrap(0);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 1;
+    var prev : Wrap = new Wrap(0);
+    var acc : i64 = 0;
+    var i : i64 = 1;
     while (i <= n) {
         let cur : Wrap = new Wrap(i);
         // Reads the object the PREVIOUS iteration handed over: the

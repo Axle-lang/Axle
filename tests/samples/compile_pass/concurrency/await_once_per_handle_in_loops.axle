@@ -11,14 +11,14 @@ fn sq(i : i32) : i32 { return i * i; }
 
 fn main() : i32 {
     let fs : Future<i32>[] = [ spawn sq(1), spawn sq(2), spawn sq(3) ];
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (f of fs) {
         t = t + await f;
     }
     if (t != 14) { return 1; }
 
     let g : Future<i32> = spawn sq(7);
-    let mut v : i32 = 0;
+    var v : i32 = 0;
     while (true) {
         v = await g;
         break;

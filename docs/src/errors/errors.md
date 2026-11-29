@@ -92,7 +92,7 @@ The catalogue is organised by concern, not by phase:
 | `E0009`, `E0014`–`E0018` | A bare `return;` in a function that returns a value (`E0009`); a type name that is not registered (`E0014`); a method (`E0015`) or a field (`E0016`) the type does not declare; a `Namespace::name` path whose namespace resolves to nothing (`E0017`); a callee that is not a function, method or builtin (`E0018`) |
 | `E0026`, `E0029`–`E0030` | Trait conformance: a class that claims a trait but lacks one of its methods (`E0026`), a method whose signature differs from the trait's (`E0029`), a method called through a trait-typed receiver that the trait does not declare (`E0030`) |
 | `E0028` | A crate item named through a dependency that exists but is not `pub` |
-| `E0033`         | More than one base class in a `:` supertype list — Axle has single inheritance only |
+| `E0033`         | A class named in a `:` list, which lists the traits a type implements. Write the base class with `extends`: `class Sprite extends Node : Renderable` |
 | `E0034`         | A plain `new T(...)` (owned, no refcount header) put into a `Shared<T>` slot (binding, store, return, argument, field or payload) |
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
 | `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
@@ -106,7 +106,7 @@ The catalogue is organised by concern, not by phase:
 | `E0511`         | A `Closeable` local, or an `own` parameter, that some path ends without a `close()` — a `return`, a `break` / `continue` leaving its block, or the end of its block. Close it with `try (f : T = …) { … }` or `defer f.close();` |
 | `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0514`         | `drop p`, `drop p.field` or `drop p[0]` where `p` is a parameter the callee only borrowed — the caller still owns the buffer and releases it too, so the callee's call is a double free |
-| `E0517`         | `for … of` iterable that is not a `Range<T>`, an array, or an iteration protocol. A range must be written in the `for` header (`for (i of 0..n)`); one held in a variable, a field or a call is refused the same way |
+| `E0517`         | `for … of` iterable that is not a `Range<T>` (written in the header or held in a value), an array, or an iteration protocol |
 | `E0521`         | `share x` of a value the function does not own whole: a parameter it only borrows (`n : T`, `mut n : T`, a `self` / `mut self` receiver), a local naming such a parameter's object or held inside another one (`let c = o.child;`), a field or an element. Whatever still holds the object would release it a second time. Declare the parameter `own n : T` (`own self`), or share a fresh object with `share new …`. Also `unshare s` where `s` is a parameter (`own` included), a field or an element: its holder releases that reference too. Unshare the handle in the caller, or copy it into a local first |
 | `E0520`, `E0522` | *(not minted)* a double `share` has no code of its own (a double consume is `E0501`); a shared array is refused under `E0766` |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — an origin the cleanup pass cannot resolve is absorbed conservatively; no diagnostic is raised |
@@ -144,7 +144,7 @@ The catalogue is organised by concern, not by phase:
 | `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
 | `E0735`–`E0737` | Array spread and concat — a `...` outside an array literal (`E0735`); an operand that is not a `T[]` (`E0736`); a copy of a `T[]` whose elements own a resource, which would create two owners (`E0737`) |
 | `E0007`, `E0020`, `E0022`–`E0025`, `E0280`, `E0503`, `E0507`, `E0508`, `E0512`, `E0702`, `E0703`, `E0724`, `E0746`, `E0768` | *(reserved, retired or never minted)* — the numbers are held so that no id is reused for a different subject; the compiler emits none of them |
-| `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, a function value. Compare the parts, or `@derive(Eq)` on a class |
+| `E0761`         | `a == b` on a type with no equality — a `struct`, an enum with a payload or a class without `equals`, a tuple, a fixed-size `T[N]`, a SIMD vector, a function value. `@derive(Eq)` the type, compare the parts, or use `===` for identity |
 | `E0762`         | An allocation whose compile-time element count describes no buffer — negative, or too large for the addressable size. Clamp the count, or allocate fewer elements |
 | `E0763`         | A word access (`getU32BE`, `setU16LE`, …) whose buffer is not a `u8[]` / `i8[]` named by a variable or field. Pass a byte array, or bind a computed one to a local first |
 | `E0765`         | A field of `self` handed to a new owner (`new Holder(self.store)` into an `own` parameter) while `self` still owns it — both would release it |
@@ -152,14 +152,21 @@ The catalogue is organised by concern, not by phase:
 | `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`, or a `drop()` the compiler runs at a scope exit; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
 | `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). A direct call to an `async fn` counts as a launch. Declare the target's parameter `own`, or `await` the handle on every path out |
 | `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
-| `E0779`         | An impl block whose header names a trait other than the one enclosing it — a block equips the trait it is written in. Name the enclosing trait, or move the block |
-| `E0780`         | An impl block inside a generic trait. The contract names its type parameters and a generic bound does not bind its arguments yet. Apply the trait at the type site, or drop the type parameter |
-| `E0781`         | An impl-block arm naming a method the contract does not declare |
-| `E0782`         | A required contract method with neither an arm nor a default body |
-| `E0783`         | One target equipped twice — two impl blocks for it, or a block for a type that already satisfies the trait through its `:` clause |
-| `E0784`         | An impl-block target that is not a concrete headerless value: a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
-| `E0785`         | One target and method supplied by two different traits, leaving a bare `value.method()` with no trait to choose the body |
-| `E0786`         | One method answered twice in one impl block |
+| `E0772`         | `===` / `!==` on a value (a number, `bool`, `char`, `string`, enum, struct, tuple or `T[N]`). `===` is reference identity — the same object, array, `Shared<T>`, `Weak<T>` or trait object — and a value has none: use `==` / `!=` |
+| `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
+| `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
+| `E0775`         | A `print` / `println` of a type with no rendering: a `struct`, an `enum`, a tuple, a fixed-size `T[N]`, a `Future<T>`, a range or a function. The error names the argument. A class instance prints as its address |
+| `E0776`         | A struct pattern with fields against a value-type `struct`: the pattern reads each field through the scrutinee's address and a `struct` value has none. A `class` / `exception` scrutinee is unaffected, and so is an empty pattern (`Vec2 {}`), which reads nothing |
+| `E0777`         | A derived constructor that never reaches a `super(...)`, where the nearest ancestor declaring constructors has no zero-argument one to name. The object is allocated zeroed and the inherited fields are written by the base's constructor, so such a path leaves them at `0` / `null` silently |
+| `E0778`         | A second top-level binding of one C symbol no runtime catalogue declares — `@link(symbol = "strlen")` on two `extern "C" fn` declarations. A second binding whose signature marshals differently is left under a suffixed name the link cannot resolve, and pass 1 cannot tell which pairs do, so every second binding is refused. One binding per symbol per program; a catalogued symbol is the runtime catalogue's business (`E0764`) |
+| `E0779`         | Retired: an impl block written inside a trait. A block is written at module level, `impl Trait for Type` |
+| `E0780`         | An impl block giving a generic trait. The contract names its type parameters and a generic bound does not bind its arguments yet |
+| `E0781`         | An impl-block method naming a method the trait does not declare |
+| `E0782`         | A required trait method with neither a method in the block nor a default body |
+| `E0783`         | One type given one trait by two impl blocks |
+| `E0784`         | An impl-block target that cannot carry one: a type this crate declares (it names its traits in its header), a class, a trait, a nullable, a type parameter, or an array of one |
+| `E0785`         | A bare `value.method()` that two traits both give the value's type. Name the trait: `Shape::v(value)` |
+| `E0786`         | One method written twice in one impl block |
 | `E0787`         | `new unzeroed T[n]` outside an `unsafe { … }` block — the slots are left unwritten, so the block is where that is signed for |
 | `E0788`         | A method taking `own self` returns a field of the object while its class runs a `drop()` — the move would skip that `drop()` |
 | `E0789`         | `share` of a `struct` or an `enum` value — a value has a single owner and cannot be shared |
@@ -168,15 +175,31 @@ The catalogue is organised by concern, not by phase:
 | `E0792`         | A function with a `mut` struct parameter used as a function value — the parameter is the caller's own struct, and a call through a value passes every argument by value |
 | `E0793`         | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` of a function that declares one — such a function works on a copy of its arguments, so the write would never reach the caller |
 | `E0794`         | A struct that holds an array, an object or a `Shared<T>` assigned, stored, returned out of a field or passed to an `own` parameter without `copy` or `own` — the line must say whether the value is duplicated or handed over |
-| `E0795`         | `copy` or `own` where it means nothing: on a value that is not a struct, `own` on a field or an element, or either one written for a parameter that only reads the struct |
+| `E0795`         | `copy`, `own` or `mut` where it means nothing: on a value with nothing to copy, hand over or write, `own` on a struct's field or an element, in front of a temporary or outside a call, or written for a parameter that does not claim it |
 | `E0796`         | `copy` of a struct holding a field that has no duplicate (an object whose class declares no `clone()`, a function value, a `Weak<T>`). Declare `clone()` on the class, hand the value over with `own`, or hold the field as a `Shared<T>` |
-| `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
-| `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
-| `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
-| `E0775`         | A `print` / `println` of a type with no rendering: a `struct`, an `enum`, a tuple, a fixed-size `T[N]`, a `Future<T>`, a range or a function. The error names the argument. A class instance prints as its address |
-| `E0776`         | A struct pattern with fields against a value-type `struct`: the pattern reads each field through the scrutinee's address and a `struct` value has none. A `class` / `exception` scrutinee is unaffected, and so is an empty pattern (`Vec2 {}`), which reads nothing |
-| `E0777`         | A derived constructor that never reaches a `super(...)`, where the nearest ancestor declaring constructors has no zero-argument one to name. The object is allocated zeroed and the inherited fields are written by the base's constructor, so such a path leaves them at `0` / `null` silently |
-| `E0778`         | A second top-level binding of one C symbol no runtime catalogue declares — `@link(symbol = "strlen")` on two `extern "C" fn` declarations. A second binding whose signature marshals differently is left under a suffixed name the link cannot resolve, and pass 1 cannot tell which pairs do, so every second binding is refused. One binding per symbol per program; a catalogued symbol is the runtime catalogue's business (`E0764`) |
+| `E0797`         | `mut` on a parameter of a number, a `bool`, a `char`, a `string` or an enum — nothing a callee does reaches the caller through one. Remove `mut`, and copy the value into a `var` to change it |
+| `E0798`         | A variable, parameter, field or element given to a `mut` or `own` parameter without `mut` / `own` in front of it. Write the word the message names: `reset(mut p)`, `keep(own c)` |
+| `E0799`         | A `var` read out of a place without `copy`, then changed in part: the change reaches the copy only. Write `var it = copy items[i];`, or change the place itself: `items[i].tag = 7;` |
+| `E0800`         | An impl block giving a trait this crate does not declare. A block gives a trait of this crate to a type declared elsewhere (the orphan rule) |
+| `E0801`         | A method that names a trait (`fn Score::v`) the type does not implement, or that does not declare the method. Add the trait after `:` in the header, or drop `Score::` |
+| `E0802`         | One plain method answering two traits that both declare it. Give each trait its own body: `fn Shape::v(…)`, `fn Score::v(…)` |
+| `E0803`         | A trait redeclaring a method of a trait it extends with another signature. Copy the inherited signature, or drop the redeclaration |
+| `E0804`         | A collection method that compares, hashes or orders its elements, called on a collection of structs (`ArrayList<P>.indexOf`, `HashSet<P>.add`, `ArrayList<P>.sort`). Hold a class, or key the collection by one of the fields |
+| `E0805`         | A bounded integer type whose window holds no value (`i32<5..5>`, `i32<9..3>`). Write a window with at least one value |
+| `E0806`         | A bound of a bounded integer that cannot serve: outside the values of its base type (`u8<0..300>`), or not an integer constant |
+| `E0807`         | A window written on a type that is not an integer (`f64<0..1>`) |
+| `E0808`         | A constant stored into a bounded slot that lies outside its window (`let x : i32<0..28> = 28;`) |
+| `E0809`         | A bounded integer written where no store checks it (a type argument, an array element, a pointee, a function type's parameter, a nullable's payload), or `++` / `--` on a bounded slot, or a compound assignment to one whose target is not a plain path. Write `x = x + 1` |
+| `E0810`         | An integer intent method (`wrappingAdd`, `saturatingMul`, `checkedSub`, …) given an operand that is not the receiver's own integer type. An intent states what an overflow means for one width, so it never widens an operand: convert the operand first |
+| `E0811`         | An integer intent method called with the wrong number of arguments: `wrappingNeg` takes none, the others take one |
+| `E0815`         | `T.from`, `T.clamp` or `T.exact` given an argument that is not a number (a `string`, a `bool`, a `char`, a nullable) |
+| `E0816`         | A member a primitive type does not have (`i32.WIDTH`, `f64.MAX`), or a primitive type written as a value |
+| `E0817`         | `T.from`, `T.clamp` or `T.exact` called with other than one argument |
+| `E0818`         | A conversion written on a type that is not an integer (`f64.clamp(n)`), or `from` on anything but an integer or `char` |
+| `E0819`         | `T.exact` given a float: a fraction is no integer, so the question is `T.from`'s |
+| `E0820`         | A value stored into a bounded integer (`i32<0..28>`) that no guard proves inside its window. A bounded type is a contract the compiler proves, never a check it runs: guard the value (`if (x >= 0 && x < 28) { … }`, or an early `return` on the opposite test) or bring it inside first (`x.min(27).max(0)`) |
+| `E0821`         | `as` written into a bounded integer type (`x as i32<0..28>`). A cast would skip the proof every store owes the window: cast to the base integer and guard the value before storing it |
+| `E0822`         | A bounded integer on an `extern` declaration or an `extern "C"` function. A caller outside Axle is not held to the window: write the base integer on the signature and prove the window inside Axle |
 | `W01xx`         | *(reserved)* warning channel — the compiler emits no warnings                      |
 
 The authoritative list is the `ErrorCode` enum in
@@ -196,7 +219,7 @@ reaches the read:
 
 ```axle
 fn pick(flag : bool) : i32 {
-    let mut x : i32;    // declared, not yet assigned
+    var x : i32;    // declared, not yet assigned
     if (flag) {
         x = 7;          // only the `flag == true` path assigns it
     }
@@ -243,7 +266,7 @@ A throwable type is declared with the `exception` keyword, not by
 subclassing `Exception` from a plain `class`:
 
 ```axle
-class MyError : Exception { }   // ✗ E0001
+class MyError extends Exception { }   // ✗ E0001
 ```
 
 **Fix:** declare it as an exception type instead — it implicitly
@@ -262,8 +285,8 @@ exception MyError {
 A class's base chain loops back to itself:
 
 ```axle
-class A : B { }
-class B : A { }   // ✗ E0032 — A → B → A is a cycle
+class A extends B { }
+class B extends A { }   // ✗ E0032 — A → B → A is a cycle
 ```
 
 **Fix:** break the loop — a class hierarchy must be a tree. One of
@@ -551,36 +574,72 @@ whose address never escapes — the compiler proves no thread, task or coroutine
 can name it and emits **no lock at all**. Guarding anything shared keeps the
 real lock.
 
-### E0779–E0786 — impl-block diagnostics
+### E0780–E0786, E0800 — impl-block diagnostics
 
-An `impl Type : Trait { method => body }` block is validated at its
-declaration. One wrong arm, header or target drops the whole block, and every
-slot it reserved is written with an error body.
+An `impl Trait for Type { … }` block is validated at its declaration. One wrong
+method or target drops the whole block, and every slot it reserved is written
+with an error body.
 
 | Code | Trigger |
 |---|---|
-| `E0779` | the header names a trait other than the enclosing one |
-| `E0780` | the enclosing trait declares type parameters |
-| `E0781` | an arm names a method the contract does not declare |
-| `E0782` | a required method has neither an arm nor a default |
-| `E0783` | the target is equipped twice, or already carries the trait in its `:` clause |
-| `E0784` | the target is a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
-| `E0785` | two traits supply one method on one target |
-| `E0786` | one method is answered twice in one block |
+| `E0800` | the trait is not declared in this crate (the orphan rule) |
+| `E0780` | the trait declares type parameters |
+| `E0781` | a method names one the trait does not declare |
+| `E0782` | a required method has neither a method in the block nor a default |
+| `E0783` | the type is given the trait by two blocks |
+| `E0784` | the target is declared in this crate, or is a class, a trait, a nullable, a type parameter or an array of one |
+| `E0786` | one method is written twice in one block |
 
 ```axle
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;
+}
 
-    impl i32 : Two {        // ✗ E0782 — `b` is never answered
-        a => 1,
-    }
+impl Two for i32 {          // ✗ E0782 — `b` is never written
+    fn a(self) : i32 { return 1; }
 }
 ```
 
-**Fix:** answer every required method, or give it a default in the contract;
-for E0784, declare `: Trait` on the class instead of equipping it here.
+**Fix:** write every required method, or give it a default in the trait; for
+E0784, name the trait in the type's own header (`struct Rect : Two`).
+
+### E0801, E0802 — a method that names its trait
+
+In a class, struct or enum, `fn Shape::v(self)` gives the method `v` of the
+trait `Shape` its own body.
+
+| Code | Trigger |
+|---|---|
+| `E0801` | the type implements no trait `Shape`, or `Shape` declares no `v` |
+| `E0802` | two traits the type implements both declare `v`, and one plain `fn v` answers both |
+
+```axle
+trait Shape { fn v(self) : i32; }
+trait Score { fn v(self) : i32; }
+
+class Board : Shape, Score {   // E0802
+    constructor() { }
+    fn v(self) : i32 { return 1; }
+}
+```
+
+Write `fn Shape::v(self)` and `fn Score::v(self)`, then call
+`Shape::v(board)` or `Score::v(board)`.
+
+### E0803 — a redeclaration that changes the inherited signature
+
+A trait may declare again a method of a trait it extends, to document it in
+its own terms. It stays the same contract, so its signature does not change.
+
+```axle
+trait Flush { fn flush(self) : i32; }
+trait Sink : Flush {
+    fn flush(self) : i64;   // E0803: Flush declares flush(self) : i32
+}
+```
+
+Copy the inherited signature, or drop the redeclaration.
 
 ### E0011 — an unrecognised declaration annotation
 
@@ -766,12 +825,13 @@ fn main() : i32 {
 ```
 
 ```
-✗ E0795 — `copy` is written for the parameter `b`, which only reads the struct
-  Help: Remove `copy`: the function does not keep the value. Declare the parameter `own` if it should.
+✗ E0795 — `copy` is written for the parameter `b`, which only reads its argument
+  Help: Remove `copy`: the function does not keep the value. Declare the parameter `own` if it should, or write `drop` on the variable after the call to end the value's life.
 ```
 
-**Fix:** pass `a` as it is. The same code is raised by `copy` or `own` on a value that is not a struct, and by
-`own` on a field or an array element — only a variable can be dead afterwards:
+**Fix:** pass `a` as it is. The same code is raised by `mut` or `own` written for a parameter that claims the
+other right (or none), by a marker in front of a temporary or outside a call, by `copy` on a value that is not a
+struct, and by `own` on a struct's field or an array element — only a variable can be dead afterwards:
 
 ```
 ✗ E0795 — `own` takes a variable or an `own` parameter, not a field or an element
@@ -804,6 +864,79 @@ fn main() : i32 {
 
 **Fix:** give the class a `pub fn clone(self) : Cell` (or `@derive(Clone)`), and `copy` calls it. A function
 value, a `Weak<T>` and a nullable struct have no copy; hand such a struct over with `own`. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md).
+
+### E0797 — `mut` on a number, a string or an enum
+
+`mut` says the callee writes what the caller passed: its struct, its object,
+its array. A number, a `bool`, a `char` or a `string` is handed over as a
+value, so nothing the callee does reaches the caller.
+
+```axle
+fn grow(mut n : i32) : void {   // ✗ E0797
+    n = n + 1;
+}
+```
+
+```
+✗ E0797 — the parameter `n` is declared `mut`, and a `i32` has nothing a callee can write through
+  Help: `mut` says the callee writes the caller's struct, object or array. Remove it: the callee reads the `i32`, and copies it into a `var` to change it.
+```
+
+**Fix:** remove `mut`. To work on a changing copy, write `var left = n;` at the
+top of the body — a parameter itself is never reassigned (E0004). To hand a
+new value back, return it.
+
+### E0798 — a call that does not grant what its parameter claims
+
+A parameter declared `mut` writes the caller's value, and one declared `own` takes it. The call site says
+the same thing in front of the argument, whenever the argument is a variable, a parameter, a field or an
+element the caller still holds.
+
+```axle
+struct Point { pub x : i32; pub y : i32; }
+
+fn reset(mut p : Point) : void { p.x = 0; }
+
+fn main() : i32 {
+    var p = Point { x: 1, y: 2 };
+    reset(p);                    // ✗ E0798
+    return p.x;
+}
+```
+
+```
+✗ E0798 — `reset` writes its argument `p`: write `mut` before it at the call site
+  Help: The parameter `p` is declared `mut`, so the caller grants it the same way: `reset(mut value)`.
+```
+
+**Fix:** write the word in front of the argument: `reset(mut p)`, or `keep(own c)` for an `own` parameter of an
+object, an array or a `Trait`. A `Shared<T>` takes no marker: the callee takes a reference of its own. A value built in the argument (`keep(new Cell(1))`) takes no
+marker. The reverse mistake — `mut` or `own` written for a parameter that does not claim it — is E0795.
+
+### E0799 — a write into a silent copy
+
+A struct read out of an element, a field or a parameter is a copy. Changing part of that copy leaves the place
+as it was, which reads like a change to the place.
+
+```axle
+struct Item { tag : i32; }
+
+fn main() : i32 {
+    let items : Item[] = new Item[1];
+    var it = items[0];
+    it.tag = 7;                  // ✗ E0799
+    return items[0].tag;
+}
+```
+
+```
+✗ E0799 — `it` is a copy of the place it was read from, and this write changes the copy only
+  Help: Say which one you mean: `var it = copy …;` for a copy of your own, or write the place itself
+  (`items[i].x = …`) to change it.
+```
+
+**Fix:** `var it = copy items[0];` keeps a copy you change; `items[0].tag = 7;` changes the element. Replacing
+the whole value (`it = Item { tag: 7 };`) is never refused.
 
 ### A construct from another language
 

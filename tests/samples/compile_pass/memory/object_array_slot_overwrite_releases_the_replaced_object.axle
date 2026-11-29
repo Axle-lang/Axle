@@ -20,7 +20,7 @@ class Node {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Node[] = new Node[5];
+    var xs : Node[] = new Node[5];
     for (i of 0..5) {
         xs[i] = new Node(i, log);
     }

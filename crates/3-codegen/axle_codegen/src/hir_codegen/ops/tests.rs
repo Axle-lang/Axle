@@ -11,16 +11,17 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    AccessBytes, ArithExactness, ArithOp, BitOp, CmpOp, DivFacts, DivGuard, FpMode, HirExpr,
-    HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, IndexSignedness, Interval, ParamAbiAttrs, ParamId, ProvenRange,
-    ScalarSignedness, SlotClass, Stamped, UnaryOp,
+    AccessBytes, ArithFit, ArithOp, ArithOverflow, BitOp, CmpOp, DivFacts, DivGuard, FpMode,
+    HirExpr, HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, IndexSignedness, Interval, OverflowSafety, ParamAbiAttrs, ParamId,
+    PassId, ProvenRange, Reason, ScalarSignedness, SlotClass, Stamped, UnaryOp,
 };
 
 use axle_codegen_kernel::ir::Context;
 
 use crate::config::OptLevel;
 use crate::error::{msg, CodegenError};
+use crate::hir_codegen::ops::overflow::assert_unproven_plain;
 use crate::hir_codegen::test_support::fn_from_stmts as fn_with;
 use crate::hir_codegen::{
     compile_hir_to_module, compile_hir_to_module_with_meta_and_opts, CodegenOptions,
@@ -244,6 +245,7 @@ fn unary_logical_not_bool_compiles() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::LogicalNot,
             operand: Box::new(HirExpr::new(
                 HirNodeId::new(0),
@@ -297,6 +299,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::LogicalNot,
             operand: Box::new(index),
         }),
@@ -409,6 +412,7 @@ fn unary_neg_compiles() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::Neg,
             operand: Box::new(int_lit(5)),
         }),
@@ -426,6 +430,31 @@ fn unary_neg_compiles() {
 #[cfg(test)]
 fn binop_over_two_params_ir(op: ArithOp) -> String {
     binop_with_claim_ir(op, ArithExactness::Wrapping)
+}
+
+/// What a fixture's integer operation says about its overflow: it wraps, or the
+/// engine proved it stays inside its window (lowered to the flag the node's
+/// signedness reads).
+#[derive(Clone, Copy)]
+enum ArithExactness {
+    Wrapping,
+    Proven,
+}
+
+impl ArithExactness {
+    fn safety(self) -> OverflowSafety {
+        match self {
+            ArithExactness::Wrapping => OverflowSafety::of(ArithOverflow::Wrapping),
+            ArithExactness::Proven => OverflowSafety {
+                meaning: ArithOverflow::Exact,
+                fit: Stamped::new(
+                    ArithFit::Proven,
+                    PassId::ArithFit,
+                    Reason::OperandsFitTheWindow,
+                ),
+            },
+        }
+    }
 }
 
 /// [`binop_over_two_params_ir`] with `exactness` stamped on the operation.
@@ -450,7 +479,7 @@ fn binop_with_claim_ir(op: ArithOp, exactness: ArithExactness) -> String {
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
             unified_ty: HirType::I32,
-            exactness,
+            exactness: exactness.safety(),
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(arith)), Span::dummy());
@@ -755,11 +784,7 @@ fn arith_char_add_compiles_as_i32() {
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
     let ir = m.ir_text();
-    assert!(
-        ir.contains("add i32"),
-        "char arith must reconcile to a well-typed `add i32` — IR was:\n{}",
-        ir,
-    );
+    assert_unproven_plain(&ir, "llvm.sadd.with.overflow.i32", "add i32");
 }
 
 /// Build `param >> 1` on `ty`, with `signedness` as the stamp, and return the
@@ -1016,6 +1041,7 @@ fn test_vector_complement_xors_every_lane_with_all_ones() {
         Span::dummy(),
         vec_ty.clone(),
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::BitNot,
             operand: Box::new(HirExpr::new(
                 HirNodeId::new(0),
@@ -1107,20 +1133,20 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
     );
 }
 
-/// Each claim transcribes to exactly its flags: `NoSignedWrap` is `nsw` and
-/// never `nuw` — `i + (-1)` is an unsigned wrap `nuw` would make poison — and
-/// `NoWrap` is both.
+/// A proven operation transcribes to the flag its node's signedness reads:
+/// `nsw` for a signed type and never `nuw` — `i + (-1)` is an unsigned wrap
+/// `nuw` would make poison.
 #[test]
-fn test_exactness_claim_transcribes_to_exactly_its_flags() {
-    let signed = binop_with_claim_ir(ArithOp::Add, ArithExactness::NoSignedWrap);
+fn test_proven_claim_transcribes_to_exactly_its_flags() {
+    let signed = binop_with_claim_ir(ArithOp::Add, ArithExactness::Proven);
     assert!(
         signed.contains("add nsw i32") && !signed.contains("nuw"),
-        "`NoSignedWrap` must be `nsw` alone:\n{signed}"
+        "a proven signed sum must be `nsw` alone:\n{signed}"
     );
-    let both = binop_with_claim_ir(ArithOp::Sub, ArithExactness::NoWrap);
+    let difference = binop_with_claim_ir(ArithOp::Sub, ArithExactness::Proven);
     assert!(
-        both.contains("sub nuw nsw i32"),
-        "`NoWrap` must be `nuw nsw`:\n{both}"
+        difference.contains("sub nsw i32") && !difference.contains("nuw"),
+        "a proven signed difference must be `nsw` alone:\n{difference}"
     );
     let none = binop_with_claim_ir(ArithOp::Add, ArithExactness::Wrapping);
     assert!(
@@ -1134,7 +1160,7 @@ fn test_exactness_claim_transcribes_to_exactly_its_flags() {
 /// a claim a writer could only have made in error.
 #[test]
 fn test_exactness_claim_on_a_product_emits_no_flag() {
-    let ir = binop_with_claim_ir(ArithOp::Mul, ArithExactness::NoWrap);
+    let ir = binop_with_claim_ir(ArithOp::Mul, ArithExactness::Proven);
     assert!(
         ir.contains("mul i32") && !ir.contains("nsw") && !ir.contains("nuw"),
         "a product stays wrapping:\n{ir}"
@@ -1309,6 +1335,7 @@ fn unary_over_param_ir(op: UnaryOp, operand: HirType, result: HirType) -> String
         Span::dummy(),
         result.clone(),
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: Default::default(),
             op,
             operand: Box::new(param),
         }),
@@ -1317,6 +1344,47 @@ fn unary_over_param_ir(op: UnaryOp, operand: HirType, result: HirType) -> String
     let mut f = fn_with("f", result, vec![ret]);
     push_params(&mut f, &[operand]);
     verified_ir(f)
+}
+
+/// `fn f(a : i32) : i32 { return -a; }` with `exactness` stamped on the negation.
+fn neg_with_claim_ir(exactness: ArithExactness) -> String {
+    let param = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let negation = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: exactness.safety(),
+            op: UnaryOp::Neg,
+            operand: Box::new(param),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(negation)), Span::dummy());
+    let mut f = fn_with("f", HirType::I32, vec![ret]);
+    push_params(&mut f, &[HirType::I32]);
+    verified_ir(f)
+}
+
+/// A negation whose operand sits above the minimum is a flagged `0 - a` with no
+/// overflow intrinsic and no trap block.
+#[test]
+fn test_neg_proven_emits_a_flagged_subtraction_and_no_overflow_intrinsic() {
+    let ir = neg_with_claim_ir(ArithExactness::Proven);
+    assert!(ir.contains("sub nsw i32 0,"), "IR was:\n{ir}");
+    assert!(!ir.contains("with.overflow"), "IR was:\n{ir}");
+}
+
+/// A negation nothing proved lowers as the plain operator does: the checked
+/// `0 - a` under a trapping policy, the plain `sub` under a wrapping one.
+#[test]
+fn test_neg_unproven_lowers_as_the_plain_operator() {
+    let unproven = unary_over_param_ir(UnaryOp::Neg, HirType::I32, HirType::I32);
+    assert_unproven_plain(&unproven, "llvm.ssub.with.overflow.i32", "sub i32 0,");
 }
 
 /// An unsigned `/` over parameters is `udiv`, and its guard is the zero-divisor test
@@ -1337,6 +1405,31 @@ fn test_div_unsigned_operands_emit_udiv_with_zero_guard_only() {
         !ir.contains("sdiv"),
         "an unsigned division must not lower to a signed one:\n{ir}"
     );
+}
+
+/// A signed `i32` division whose operands are both proven non-negative lowers to
+/// `udiv`, and its zero-divisor guard still names a division by zero of the
+/// written operation, never the unsigned instruction that carries it.
+#[test]
+fn test_div_signed_proven_nonneg_guard_message_names_no_signedness() {
+    let proven = |lo, hi| Stamped::conservative(ProvenRange::Proven(Interval::range(lo, hi)));
+    let ir = div_ir(
+        HirType::I32,
+        ArithOp::Div,
+        ScalarSignedness::Signed,
+        Some(DivFacts {
+            lhs_range: proven(0, 100),
+            rhs_range: proven(0, 100),
+            ..Default::default()
+        }),
+        HirExprKind::Param(ParamId::new(1)),
+    );
+    assert!(ir.contains("udiv i32 "), "IR was:\n{ir}");
+    assert!(
+        ir.contains("integer division: divisor is zero"),
+        "IR was:\n{ir}"
+    );
+    assert!(!ir.contains("unsigned division"), "IR was:\n{ir}");
 }
 
 /// An unsigned `%` is `urem`, never `srem`.
@@ -1587,11 +1680,12 @@ fn test_negate_float_emits_fneg() {
     assert!(!ir.contains("sub "), "IR was:\n{ir}");
 }
 
-/// Negating an integer is the two's-complement `0 - x`.
+/// Negating an integer is `0 - x`: a subtraction over a zero left operand, the
+/// overflow intrinsic's under a trapping policy.
 #[test]
 fn test_negate_int_subtracts_from_zero() {
     let ir = unary_over_param_ir(UnaryOp::Neg, HirType::I32, HirType::I32);
-    assert!(ir.contains("sub i32 0, "), "IR was:\n{ir}");
+    assert_unproven_plain(&ir, "llvm.ssub.with.overflow.i32(i32 0, ", "sub i32 0,");
     assert!(!ir.contains("fneg"), "IR was:\n{ir}");
 }
 
@@ -1640,6 +1734,7 @@ fn test_logical_not_over_bool_element_compares_the_stored_byte() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::LogicalNot,
             operand: Box::new(element),
         }),
@@ -2979,6 +3074,7 @@ fn test_unary_negate_float_carries_the_function_fast_math_mode() {
         let neg = typed(
             &ty,
             HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::Neg,
                 operand: Box::new(param_of(&ty, 0)),
             }),

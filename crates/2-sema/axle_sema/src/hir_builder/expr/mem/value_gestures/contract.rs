@@ -16,7 +16,7 @@ use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
-    PlaceRef, TypeId,
+    ParamId, PlaceRef, TypeId,
 };
 
 use super::functions::ValueGestureFns;
@@ -91,17 +91,21 @@ pub(crate) fn names_a_binding(value: &HirExpr) -> bool {
 /// Hold the arguments of a call to `callee` to what each parameter declares.
 ///
 /// An `own` parameter keeps the value, so a struct read out of a place into it
-/// is a whole read like any other. A parameter that only reads is lent the
-/// value: a `copy` or an `own` written for it would duplicate or give away
-/// something the function hands straight back.
+/// is a whole read like any other. What the caller wrote in front of each
+/// argument — nothing, `mut`, `own`, `copy` — is held to the right the
+/// parameter claims, and nothing else ([`DeclaredParameter::judge`]).
 ///
 /// `args` are the arguments of the callee's last parameters, so a receiver the
-/// call site does not write is skipped from the front.
+/// call site does not write is skipped from the front. A receiver the call
+/// site does write is the call's subject, not an argument: it is never asked
+/// for a marker.
 pub(crate) fn check_arguments(ctx: &mut LowerCtx, callee: FunctionId, args: &[HirExpr]) {
     let Some(function) = ctx.program.functions.get(callee.0 as usize) else {
         return;
     };
     let unwritten = function.params.len().saturating_sub(args.len());
+    let receiver = function.receiver_param();
+    let callee_name = function.name.clone();
     let declared: Vec<DeclaredParameter> = function
         .params
         .iter()
@@ -109,33 +113,54 @@ pub(crate) fn check_arguments(ctx: &mut LowerCtx, callee: FunctionId, args: &[Hi
         .map(|param| DeclaredParameter {
             ownership: param.ownership,
             name: param.name.clone(),
+            role: ParameterRole::of(receiver, param.id),
         })
         .collect();
     for (arg, parameter) in args.iter().zip(declared) {
         match parameter.ownership {
             OwnershipKind::Owned => note_whole_read(ctx, arg),
-            OwnershipKind::Borrowed | OwnershipKind::Mutable => {
-                if let Some(gesture) = gesture_of(&ctx.value_gestures, arg) {
-                    ctx.err(SemanticError::value_gesture_for_a_lent_parameter(
-                        gesture.keyword(),
-                        &parameter.name,
-                        arg.span,
-                    ));
-                }
+            OwnershipKind::Borrowed | OwnershipKind::Mutable => {}
+        }
+        match (parameter.role, parameter.ownership) {
+            // A `mut self` method writes the value it is called on, which a
+            // `let` keeps whole and a silent copy keeps apart from its place.
+            (ParameterRole::Receiver, OwnershipKind::Mutable) => {
+                ctx.refuse_write_into_a_held_value(arg, arg.span)
             }
+            (ParameterRole::Receiver, OwnershipKind::Borrowed | OwnershipKind::Owned) => {}
+            (ParameterRole::Written, _) => parameter.judge(ctx, arg, &callee_name),
         }
     }
 }
 
 /// What a callee declares about one parameter, taken out of the program so the
 /// arguments can be judged while it is written to.
-struct DeclaredParameter {
-    ownership: OwnershipKind,
-    name: String,
+pub(super) struct DeclaredParameter {
+    pub(super) ownership: OwnershipKind,
+    pub(super) name: String,
+    role: ParameterRole,
+}
+
+/// Whether a parameter is the call's subject or an argument the caller writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParameterRole {
+    /// `self`: written before the dot, never in the argument list.
+    Receiver,
+    Written,
+}
+
+impl ParameterRole {
+    /// The role of `param` in a callee whose receiver is `receiver`.
+    fn of(receiver: Option<ParamId>, param: ParamId) -> Self {
+        match receiver == Some(param) {
+            true => ParameterRole::Receiver,
+            false => ParameterRole::Written,
+        }
+    }
 }
 
 /// The gesture `arg` was written with, when it is one.
-fn gesture_of(gestures: &ValueGestureFns, arg: &HirExpr) -> Option<ValueGesture> {
+pub(super) fn gesture_of(gestures: &ValueGestureFns, arg: &HirExpr) -> Option<ValueGesture> {
     let HirExprKind::Call(call) = &arg.peel_casts().kind else {
         return None;
     };
@@ -165,7 +190,8 @@ pub(super) fn settle_reads(ctx: &mut LowerCtx) {
 /// wrong `false` lets two values name one buffer with nothing said.
 pub(crate) fn holds_a_resource(program: &HirProgram, ty: &HirType) -> bool {
     match ty {
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

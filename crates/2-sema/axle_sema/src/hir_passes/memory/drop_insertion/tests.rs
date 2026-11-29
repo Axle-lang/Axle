@@ -486,7 +486,7 @@ fn test_free_array_declaration_alias_through_deref_of_addr_of_freed_once() {
     assert_eq!(
         count_free_arrays(&prog.functions[0].body),
         1,
-        "`let mut b = *&a` names one buffer and must free it exactly once"
+        "`var b = *&a` names one buffer and must free it exactly once"
     );
 }
 
@@ -667,6 +667,7 @@ fn nested_weak_reassign(target: u32, src: u32) -> HirStmt {
             sp(),
             HirType::Unit,
             HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::Neg,
                 operand: Box::new(assign),
             }),
@@ -1698,7 +1699,7 @@ fn test_a_conditional_first_store_starts_null_and_is_released() {
 fn makeOk(n : i64) : i64[] { return new i64[n]; }
 
 fn branchy(b : bool) : i32 {
-    let mut a : i64[];
+    var a : i64[];
     if (b) { a = makeOk(4); } else { a = makeOk(4); }
     return a.length as i32;
 }
@@ -1734,7 +1735,7 @@ class Res {
 }
 
 fn make(n : i32) : Res[] {
-    let mut out : Res[] = new Res[n as i64];
+    var out : Res[] = new Res[n as i64];
     for (i of 0..n) { out[i as i64] = new Res(8); }
     return out;
 }
@@ -1790,14 +1791,14 @@ class Keeper {
 }
 
 fn make(n : i32) : Res[] {
-    let mut out : Res[] = new Res[n as i64];
+    var out : Res[] = new Res[n as i64];
     for (i of 0..n) { out[i as i64] = new Res(8); }
     return out;
 }
 
 fn caller() : i32 {
     let out : Res[] = make(3);
-    let mut k : Keeper = new Keeper();
+    var k : Keeper = new Keeper();
     k.kept = out[0];
     return out.length as i32;
 }
@@ -1845,7 +1846,7 @@ class Buf {
 }
 
 fn parse(b : Buf, n : i64) : Res[] {
-    let mut out : Res[] = new Res[n];
+    var out : Res[] = new Res[n];
     for (i of 0..n) { out[i] = new Res(8); }
     return out;
 }

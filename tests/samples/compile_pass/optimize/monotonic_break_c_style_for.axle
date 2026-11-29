@@ -6,9 +6,9 @@
 // `if (escaped) break;` — the result must stay 7 either way, and reading
 // `n` after the loop is what would catch a premature exit.
 fn escape_iter(limit : i32) : i32 {
-    let mut escaped : bool = false;
-    let mut n : i32 = 0;
-    for (let mut i : i32 = 0; i < limit; i = i + 1) {
+    var escaped : bool = false;
+    var n : i32 = 0;
+    for (var i : i32 = 0; i < limit; i = i + 1) {
         if (!escaped) {
             n = n + 1;
             if (n >= 7) { escaped = true; }

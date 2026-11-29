@@ -23,8 +23,8 @@ class Wrap {
 }
 
 fn f(n : i64) : i64 {
-    let mut prev : Wrap = new Wrap(0);
-    let mut acc : i64 = 0;
+    var prev : Wrap = new Wrap(0);
+    var acc : i64 = 0;
     for (i of 0 as i64..n) {
         let cur : Wrap = new Wrap(i + 1);
         // Reads the object the PREVIOUS iteration handed over: the seed

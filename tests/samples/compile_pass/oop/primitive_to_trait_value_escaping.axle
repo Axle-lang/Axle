@@ -11,9 +11,11 @@
 
 trait D {
     fn d(self) : i32;
+}
 
-    impl i32 : D {
-        d => 5,
+impl D for i32 {
+    fn d(self) : i32 {
+        return 5;
     }
 }
 
@@ -32,7 +34,7 @@ fn build(seed : i32) : Holder {
 }
 
 fn main() : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..50) {
         let h : Holder = build(7);
         acc = acc + h.val();

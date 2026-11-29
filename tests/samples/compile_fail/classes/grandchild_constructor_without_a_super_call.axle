@@ -26,14 +26,14 @@ class A {
     }
 }
 
-class B : A {
+class B extends A {
     constructor(v : i32) {
         super();
         self.x = v;
     }
 }
 
-class C : B {
+class C extends B {
     pub z : i32;
 
     constructor(w : i32) {

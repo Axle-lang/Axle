@@ -19,12 +19,12 @@ class Link {
     constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
     pub fn me(self) : Link {
-        let mut k : i32 = 0;
+        var k : i32 = 0;
         while (k < self.v) { k = k + 1; }
         return self;
     }
     pub fn pick(self, other : Link, first : bool) : Link {
-        let mut k : i32 = 0;
+        var k : i32 = 0;
         while (k < self.v) { k = k + 1; }
         if (first) { return self.me(); }
         return other.me();
@@ -47,7 +47,7 @@ fn test_call_result_naming_the_receiver_moved_releases_once() {
 fn scenario(log : Shared<Log>) : void {
     let a : Link = new Link(3, log);
     let b : Link = a.me();
-    eat(b);
+    eat(own b);
 }
 "#,
         ),
@@ -64,7 +64,7 @@ fn test_call_result_naming_the_receiver_moved_on_one_path_releases_once() {
 fn once(log : Shared<Log>, take : bool) : void {
     let a : Link = new Link(3, log);
     let b : Link = a.me();
-    if (take) { eat(b); }
+    if (take) { eat(own b); }
 }
 fn scenario(log : Shared<Log>) : void {
     once(log, true);
@@ -103,7 +103,7 @@ fn scenario(log : Shared<Log>) : void {
     let a : Link = new Link(3, log);
     let c : Link = new Link(4, log);
     let b : Link = a.pick(c, true);
-    eat(b);
+    eat(own b);
 }
 "#,
         ),
@@ -124,9 +124,9 @@ fn test_call_result_stored_into_a_name_then_moved_never_releases_twice() {
             r#"
 fn scenario(log : Shared<Log>) : void {
     let a : Link = new Link(3, log);
-    let mut b : Link = new Link(0, log);
+    var b : Link = new Link(0, log);
     b = a.me();
-    eat(b);
+    eat(own b);
 }
 "#,
         ),
@@ -159,7 +159,7 @@ fn test_drop_in_a_finally_releases_on_the_exit_before_it() {
         3,
         r#"
 fn once(log : Shared<Log>, at : i32) : i32 {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     if (at == 0) { return 1; }
     try {
         if (at == 1) { return 2; }
@@ -186,7 +186,7 @@ exception Boom {
     constructor(m : string) { super(m); }
 }
 fn once(log : Shared<Log>, raise : bool) : i32 ! Boom {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     try {
         if (raise) { throw Boom("x"); }
         a.v = a.v + 1;
@@ -214,7 +214,7 @@ fn test_drop_in_a_defer_after_a_reassignment_releases_both() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     a = new Node(2, log);
     defer { drop a; }
     let x : i32 = a.v;

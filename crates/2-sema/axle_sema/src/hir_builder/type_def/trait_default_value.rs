@@ -197,7 +197,8 @@ fn fill_default_bodies(
             continue;
         };
         let lowered = match visible {
-            VisibleTrait::Local(_) => {
+            VisibleTrait::Local(trait_decl) => {
+                let serves = ctx.naming.ids.lookup_type(&trait_decl.name);
                 let key = naming::qualify(decl.name, &m.name);
                 Some(function::convert_default_method(
                     ctx,
@@ -207,6 +208,7 @@ fn fill_default_bodies(
                         receiver,
                         method: m,
                         body: default_body,
+                        serves,
                     },
                     span,
                 ))
@@ -258,5 +260,5 @@ fn defaulted_grafts(decl: &ValueTypeDecl, scope: &TraitScope<'_, '_>) -> Vec<Def
 /// Whether the value type declares an inherent method named `method`, which
 /// wins over a trait default.
 fn type_provides_method(methods: &[FunctionDecl], method: &str) -> bool {
-    methods.iter().any(|m| m.name == method)
+    methods.iter().any(|m| m.member_name() == method)
 }

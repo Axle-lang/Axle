@@ -38,7 +38,7 @@ exception Mine {
     }
 }
 
-exception Wrapped : Mine {
+exception Wrapped extends Mine {
     constructor(m : string) {
         super(m, 1);
     }
@@ -80,7 +80,7 @@ fn describe(i : i64) : string {
 
 fn main() : i32 {
     let keep : string = labelled(9000);
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5000) {
         try {
             throwBuilt(i);
@@ -118,7 +118,7 @@ fn main() : i32 {
             return 7;
         }
 
-        let mut got : string = "";
+        var got : string = "";
         try {
             throwBuilt(i);
         } catch e : Mine {

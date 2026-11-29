@@ -381,6 +381,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(0)),
                 op: IncDecOp::PreInc,
             }),
@@ -518,6 +519,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Param(ParamId::new(0)),
                 op: IncDecOp::PreInc,
             }),

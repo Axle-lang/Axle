@@ -21,14 +21,16 @@ class Node {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn readNew(s : Shared<Node>, log : Shared<Log>) : i32 {
-    s = share new Node(9, log);
-    return s.v;
+    var curS = s;
+    curS = share new Node(9, log);
+    return curS.v;
 }
 fn maybeReplace(s : Shared<Node>, log : Shared<Log>, flag : bool) : i32 {
+    var curS = s;
     if (flag) {
-        s = share new Node(9, log);
+        curS = share new Node(9, log);
     }
-    return s.v;
+    return curS.v;
 }
 fn readOnly(s : Shared<Node>) : i32 {
     return s.v;

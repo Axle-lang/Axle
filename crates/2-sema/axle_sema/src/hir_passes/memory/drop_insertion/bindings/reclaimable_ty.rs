@@ -18,7 +18,7 @@ pub(in super::super) struct ReclaimableTypes<'a> {
     /// and whatever they held has no name left; the reclaim releases it before
     /// the store, and scope exit releases the final value.
     pub(in super::super) value_destructors: &'a HashSet<TypeId>,
-    /// The trait ids: a `dyn Trait` local is one heap object released by tag
+    /// The trait ids: a `Trait` local is one heap object released by tag
     /// dispatch, which the type alone cannot distinguish from a struct value.
     pub(in super::super) traits: &'a HashSet<TypeId>,
     /// The enums with an owning payload ([`axle_hir::HirType::enum_payload_owns_resource`]).
@@ -78,7 +78,8 @@ impl ReclaimableTypes<'_> {
             | HirType::HeapWeak(_) => false,
 
             // Nothing below holds an allocation this local releases outright.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

@@ -35,8 +35,8 @@ use std::ffi::runtime::ENV_VALUE_BYTES;
 fn main() : i32 ! IllegalStateException {
     // 10 bytes doubled twelve times: past the starting scratch size by a wide
     // margin, so the test does not turn on the exact capacity.
-    let mut long : string = "0123456789";
-    let mut doubled : i64 = 0;
+    var long : string = "0123456789";
+    var doubled : i64 = 0;
     while (doubled < 12) {
         long = long + long;
         doubled = doubled + 1;

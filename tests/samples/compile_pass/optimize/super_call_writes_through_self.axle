@@ -27,7 +27,7 @@ class Base {
 
 /// Delegates and stores nothing of its own — no occurrence of `self` in the
 /// body at all.
-class Mid : Base {
+class Mid extends Base {
     mark : i64;
 
     constructor(tag : i64) {
@@ -35,7 +35,7 @@ class Mid : Base {
     }
 }
 
-class Top : Mid {
+class Top extends Mid {
     pub(file) extra : i64;
 
     constructor(tag : i64) {
@@ -54,7 +54,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 4 * i) {
             return 1;

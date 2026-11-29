@@ -22,9 +22,9 @@ use std::sys::process::argc;
 fn main() : i32 {
     let seed : i32 = argc();
     let blocks : i32 = 4 * seed;
-    let mut words : i16[] = new i16[64 * blocks];
-    let mut bytes : u8[] = new u8[32 * blocks];
-    let mut longs : i32[] = new i32[16 * blocks];
+    var words : i16[] = new i16[64 * blocks];
+    var bytes : u8[] = new u8[32 * blocks];
+    var longs : i32[] = new i32[16 * blocks];
     for (i of 0..64 * blocks) {
         words[i] = ((i << 9) ^ (seed << 3) ^ (i + 7)) as i16;
     }
@@ -65,7 +65,7 @@ fn main() : i32 {
         mixed.storeCompressed(kept, 32 * block, mixed.gt(i16x32.splat(0)));
     }
 
-    let mut live : i32 = 0;
+    var live : i32 = 0;
     for (i of 0..8 * blocks) {
         live = live + pairs[i] + (packed[i] as i32);
     }

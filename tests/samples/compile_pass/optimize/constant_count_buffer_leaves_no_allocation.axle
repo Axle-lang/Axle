@@ -8,14 +8,14 @@
 // all; the IR guard `alloc_family_ir` reads that off the optimised module.
 
 fn pair(k : i32) : i32 {
-    let mut a : i32[] = new i32[9000];
+    var a : i32[] = new i32[9000];
     a[0] = k;
     a[1] = k + 1;
     return a[0] + a[1];
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (k of 0..3) {
         total += pair(k);
     }

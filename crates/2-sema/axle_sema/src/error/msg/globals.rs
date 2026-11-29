@@ -15,7 +15,7 @@ impl SemanticError {
     def_error!(
         global_const_not_a_constant(reader: &str, name: &str) = E0720,
         "Constant `{reader}` reads `{name}`, which is not a constant",
-        hint = "A constant is folded at compile time, so it may name only other constants. A function, a local, a parameter, a `let mut` global or a misspelt name is not one."
+        hint = "A constant is folded at compile time, so it may name only other constants. A function, a local, a parameter, a `var` global or a misspelt name is not one."
     );
 
     def_error!(

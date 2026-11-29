@@ -42,37 +42,44 @@ impl SemanticError {
     def_error!(
         readonly_param_lent_to_mut(name: &str, in_function: &str) = E0283,
         "Cannot pass the read-only parameter `{name}` to a `mut` parameter in `{in_function}`",
-        hint = "Declare it `mut {name}`: the callee writes the struct it is handed, and a                 read-only `{name}` is a copy the caller of `{in_function}` never sees."
+        hint = "Declare it `mut {name}`: the callee writes the struct it is handed, and a \
+                read-only `{name}` is a copy the caller of `{in_function}` never sees."
     );
 
     def_error!(
         mut_struct_param_in_constructor(name: &str, function: &str) = E0793,
         "`mut {name}` cannot write the caller's struct in the constructor `{function}`",
-        hint = "A constructor is handed a copy of each argument by the allocation site.                 Take `{name}` by value and keep what the object needs in a field."
+        hint = "A constructor is handed a copy of each argument by the allocation site. \
+                Take `{name}` by value and keep what the object needs in a field."
     );
 
     def_error!(
         mut_struct_param_in_async_fn(name: &str, function: &str) = E0793,
         "`mut {name}` cannot write the caller's struct in the `async fn` `{function}`",
-        hint = "An `async fn` owns its arguments in its own frame, which outlives the call                 that started it. Take `{name}` by value and return the new struct."
+        hint = "An `async fn` owns its arguments in its own frame, which outlives the call \
+                that started it. Take `{name}` by value and return the new struct."
     );
 
     def_error!(
         mut_struct_param_in_extern_fn(name: &str, function: &str) = E0793,
         "`mut {name}` cannot write the caller's struct in the `extern \"C\"` function `{function}`",
-        hint = "The C convention passes a struct by value. Take a `ptr<T>` to write through,                 or return the new struct."
+        hint = "The C convention passes a struct by value. Take a `ptr<T>` to write through, \
+                or return the new struct."
     );
 
     def_error!(
         mut_struct_param_in_lambda(name: &str) = E0793,
         "`mut {name}` cannot write the caller's struct in a lambda",
-        hint = "A lambda is called through a function value, which hands every argument                 over by value. Take `{name}` by value and return the new struct."
+        hint = "A lambda is called through a function value, which hands every argument \
+                over by value. Take `{name}` by value and return the new struct."
     );
 
     def_error!(
         mut_struct_param_spawned(function: &str, name: &str) = E0793,
         "`{function}` cannot be spawned: its `mut` parameter `{name}` writes the caller's struct",
-        hint = "A spawned task runs on a copy of its arguments, which the launching frame                 may not outlive. Give the task a function that takes `{name}` by value and                 returns the new struct."
+        hint = "A spawned task runs on a copy of its arguments, which the launching frame \
+                may not outlive. Give the task a function that takes `{name}` by value and \
+                returns the new struct."
     );
 
     def_error!(
@@ -242,10 +249,12 @@ impl SemanticError {
     );
 
     def_error!(
-        value_gesture_on_non_struct(gesture: &str, found: &str) = E0795,
-        "`{gesture}` applies to a struct value, and this is a `{found}`",
-        hint = "Remove `{gesture}`. A number or a `string` is copied by the assignment \
-                itself; an array or an object is handed over by it."
+        gesture_has_nothing_to_act_on(gesture: &str, found: &str) = E0795,
+        "`{gesture}` has nothing to say about a `{found}`",
+        hint = "Remove `{gesture}`. A number, a `string` or an enum is copied by the \
+                assignment itself, a `Shared<T>` is shared by the call itself (the callee \
+                takes a reference of its own), and `copy` takes a struct. `own` takes a \
+                struct, an object or an array; `mut` takes a value the callee can write."
     );
 
     def_error!(
@@ -256,10 +265,69 @@ impl SemanticError {
     );
 
     def_error!(
-        value_gesture_for_a_lent_parameter(gesture: &str, parameter: &str) = E0795,
-        "`{gesture}` is written for the parameter `{parameter}`, which only reads the struct",
+        call_mut_for_a_reading_parameter(parameter: &str) = E0795,
+        "`mut` is written for the parameter `{parameter}`, which only reads its argument",
+        hint = "Remove `mut`: the function does not write the value. Declare the parameter \
+                `mut` if it should."
+    );
+
+    def_error!(
+        call_own_for_a_reading_parameter(gesture: &str, parameter: &str) = E0795,
+        "`{gesture}` is written for the parameter `{parameter}`, which only reads its argument",
         hint = "Remove `{gesture}`: the function does not keep the value. Declare the \
-                parameter `own` if it should."
+                parameter `own` if it should, or write `drop` on the variable after the \
+                call to end the value's life."
+    );
+
+    def_error!(
+        call_grant_for_a_mut_parameter(gesture: &str, parameter: &str) = E0795,
+        "`{gesture}` is written for the parameter `{parameter}`, which writes its argument \
+         and does not keep it",
+        hint = "Write `mut` in front of the argument: the parameter is declared `mut`."
+    );
+
+    def_error!(
+        call_grant_for_an_own_parameter(gesture: &str, parameter: &str) = E0795,
+        "`{gesture}` is written for the parameter `{parameter}`, which takes its argument \
+         and does not write the caller's value",
+        hint = "Write `own` in front of the argument: the parameter is declared `own`."
+    );
+
+    def_error!(
+        call_grant_on_a_temporary(gesture: &str) = E0795,
+        "`{gesture}` names a variable the caller still holds, and this is a temporary",
+        hint = "Remove `{gesture}`: a value built in the argument is the callee's already, \
+                and nothing of the caller's is written or given up."
+    );
+
+    def_error!(
+        call_grant_outside_an_argument(gesture: &str) = E0795,
+        "`{gesture}` is written where no declared parameter claims it",
+        hint = "`{gesture}` goes in front of an argument of a call whose parameter is \
+                declared `{gesture}`. Remove it here."
+    );
+
+    def_error!(
+        call_grant_missing(gesture: &str, verb: &str, callee: &str, parameter: &str) = E0798,
+        "`{callee}` {verb} its argument `{parameter}`: write `{gesture}` before it at the call site",
+        hint = "The parameter `{parameter}` is declared `{gesture}`, so the caller grants it \
+                the same way: `{callee}({gesture} value)`."
+    );
+
+    def_error!(
+        write_into_a_silent_copy(name: &str) = E0799,
+        "`{name}` is a copy of the place it was read from, and this write changes the copy only",
+        hint = "Say which one you mean: `var {name} = copy …;` for a copy of your own, or write \
+                the place itself (`items[i].x = …`) to change it."
+    );
+
+    def_error!(
+        mut_parameter_has_nothing_to_write(parameter: &str, ty: &str) = E0797,
+        "the parameter `{parameter}` is declared `mut`, and a `{ty}` has nothing a callee \
+         can write through",
+        hint = "`mut` says the callee writes the caller's struct, object or array. Remove \
+                it: the callee reads the `{ty}`, and copies it into a `var` of its own name \
+                to change it."
     );
 
     def_error!(
@@ -286,4 +354,11 @@ impl SemanticError {
         hint = "Take '{name}' as `own` (transfer ownership) or `Shared<T>` (co-ownership) \
                 if it must outlive this function; a plain borrow cannot be returned or stored."
     );
+}
+
+/// Secondary-label text for the ownership family, kept out of the call site so
+/// it has a single home (mirrors `error::msg::types::decl_label`).
+pub mod copy_label {
+    /// The label on the read a `var` silently copied, shown beside an E0799.
+    pub const COPIED_WITHOUT_COPY: &str = "copied here, without `copy`";
 }

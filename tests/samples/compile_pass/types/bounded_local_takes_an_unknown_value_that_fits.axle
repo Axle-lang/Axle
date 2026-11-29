@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 9
+// `n` is only known at run time, so nothing stores it into `i32<0..28>` until a guard
+// has shown it fits: the `&&` guard in `through_a_local`, and the early `return` on
+// the opposite test in `main`, which leaves `n` inside the window for what follows.
+// The proof is made when the program is compiled, at every optimisation level; a
+// value no guard covers is a compile error, never a trap.
+fn through_a_local(n : i32) : i32 {
+    if (n >= 0 && n < 28) {
+        let c : i32<0..28> = n;
+        return c;
+    }
+    return 0;
+}
+
+fn through_a_parameter(c : i32<0..28>) : i32 {
+    return c;
+}
+
+fn main() : i32 {
+    let n : i32 = through_a_local(9);
+    if (n < 0 || n >= 28) {
+        return 1;
+    }
+    return through_a_parameter(n);
+}

@@ -10,7 +10,7 @@ fn shift(p : Point) : void {
 }
 
 fn main() : i32 {
-    let mut p = Point { x: 1 };
+    var p = Point { x: 1 };
     shift(p);
     return 0;
 }

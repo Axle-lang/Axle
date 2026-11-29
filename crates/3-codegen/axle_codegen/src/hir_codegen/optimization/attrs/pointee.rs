@@ -49,7 +49,8 @@ pub(in crate::hir_codegen) fn layout_of(
         | HirType::ArenaRef(_, _) => ty.peel_class_id(),
         // `HeapWeak` may already be freed and the rest are not pointer
         // wrappers over a class, so no byte count behind them is promised.
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

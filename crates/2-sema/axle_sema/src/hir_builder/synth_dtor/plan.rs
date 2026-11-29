@@ -57,7 +57,7 @@ pub(super) struct DtorFacts<'a> {
     pub(super) owned_string: &'a HashSet<FieldSlot>,
     /// `(class, field)` of every `string` field whose allocation it owns.
     pub(super) owned_strings: &'a HashSet<FieldSlot>,
-    /// Every type that names a trait: a `dyn Trait[]` field releases its slots
+    /// Every type that names a trait: a `Trait[]` field releases its slots
     /// through the trait's run-time dispatch, so its element type must be read
     /// as a trait and not as an opaque `User`.
     pub(super) trait_ids: &'a HashSet<TypeId>,

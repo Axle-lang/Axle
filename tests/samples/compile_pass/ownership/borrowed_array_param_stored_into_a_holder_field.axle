@@ -15,7 +15,7 @@ fn keep(a : i32[]) : Holder {
 }
 
 fn main() : i32 {
-    let mut arr : i32[] = new i32[4];
+    var arr : i32[] = new i32[4];
     arr[0] = 7;
     let h = keep(arr);
     if (h.data[0] != 7) {

@@ -26,6 +26,7 @@ use axle_sema_kernel::pass::{
 };
 
 use super::schedule_bounds::{bounds_rows, fault_rows};
+use super::schedule_calls::call_contract_rows;
 use super::schedule_row::{analysis, optional, rewrite, AnalysesCtx, Row};
 use super::*;
 use crate::hir_passes::idioms::realloc_idiom;
@@ -127,8 +128,6 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // Signedness of every scalar op. Mandatory: the `Signed` default is the
         // wrong instruction for an unsigned operand, in well-formed IR.
         analysis!("scalar_signedness", scalar_signedness::run),
-        // Div/mod guard elision on a divisor proven `>= 1`; unstamped keeps it.
-        optional(analysis!("div_guard", div_guard::compute)),
     ];
     rows.extend(bounds_rows());
     rows.extend(vec![
@@ -148,11 +147,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
     ]);
     rows.extend(fault_rows());
     rows.extend(vec![
-        // Div guard elision for a variable divisor `range` proved `>= 1`.
+        // Div guard elision for a variable divisor `range` proved `>= 1`. Folds into
+        // the plan the `div_guard` transform row wrote, which ran in an earlier
+        // phase and so cannot be named in a `requires`; the whole-pipeline order
+        // test pins that position.
         optional(analysis!(
             "positive_range",
             positive_range::run,
-            requires = &["div_guard", "range"]
+            requires = &["range"]
         )),
         // Magic-multiply for a loop-invariant divisor; a profitability gate only.
         optional(analysis!(
@@ -316,44 +318,9 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // `Lower`: the `new` lowering and the `spawn new` thunk read it, and
         // unstamped leaks the block on every raised edge.
         analysis!("abandoned_release", abandoned_release::run),
-        // Indirectly referenced functions — read by codegen's `fastcc` choice.
-        analysis!(
-            "address_taken",
-            address_taken::run,
-            requires = &["trait_dispatch_rows"],
-            flips = address_taken
-        ),
-        // Which functions may take `fastcc` — `Lower`: the declaration and every
-        // direct call read it, and unstamped is the C convention on both sides.
-        analysis!(
-            "call_convention",
-            call_convention::run,
-            requires = &["address_taken"]
-        ),
-        // Which signatures may carry the failure transport — `Lower`: the
-        // declaration and every call site read it, and unstamped is the plain
-        // signature on both sides. The post-fault refresh of the exception
-        // sets is optional, so it cannot be a `requires`: the rewrites before
-        // it replace a call with its callee's unchecked happy path, so it only
-        // removes raises, and a set read before it admits a transport a
-        // function no longer needs, on both sides of every call alike.
-        analysis!(
-            "failure_record",
-            failure_record::run,
-            requires = &["may_throw", "address_taken"]
-        ),
-        // What a return may claim about its pointer — `Lower`: the declaration
-        // reads it, and unstamped is no claim. After `trait_box_synth`, whose
-        // shims it covers, and on the exception sets: a function `may_throw`
-        // has not stamped reads as one that cannot raise, and would claim a
-        // value its unwind edge leaves undefined. A set read before the
-        // optional post-fault refresh, which only removes raises, claims less,
-        // never more.
-        analysis!(
-            "return_pointer_claim",
-            return_pointer_claim::run,
-            requires = &["main_signature", "trait_box_synth", "may_throw"]
-        ),
+    ]);
+    rows.extend(call_contract_rows());
+    rows.extend(vec![
         // Parameter non-negativity from every visible call site's interval.
         optional(analysis!(
             "nonneg_params",
@@ -469,7 +436,6 @@ mod tests {
         "field_len",
         "index_signedness",
         "scalar_signedness",
-        "div_guard",
         "range",
         "bounds_dom",
         "bounds_redundancy",
@@ -512,6 +478,7 @@ mod tests {
         "call_convention",
         "failure_record",
         "return_pointer_claim",
+        "window_claims",
         "nonneg_params",
         "short_trip",
         "unpredictable_branch",
@@ -545,6 +512,9 @@ mod tests {
         const READS: &[(&str, &str)] = &[
             ("failure_record", "may_throw"),
             ("return_pointer_claim", "may_throw"),
+            ("window_claims", "may_throw"),
+            ("window_claims", "address_taken"),
+            ("window_claims", "param_ref_attrs"),
             ("call_effects_post_fault", "callee_writes"),
             ("call_effects_post_fault", "may_throw_post_fault"),
         ];

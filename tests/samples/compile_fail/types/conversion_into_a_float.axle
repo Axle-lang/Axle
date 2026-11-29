@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0818
+// `from`, `clamp` and `exact` convert into an integer type. A float target has
+// no window to test against: an integer that fits it exactly converts
+// implicitly, and any other is written `as`.
+fn main() : i32 {
+    let n : i32 = 3;
+    let f : f64 = f64.clamp(n);
+    if (f > 0.0) { return 0; }
+    return 1;
+}

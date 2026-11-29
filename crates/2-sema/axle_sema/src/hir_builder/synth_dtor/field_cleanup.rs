@@ -28,7 +28,7 @@ use crate::hir_passes::LocalMinter;
 /// The element cleanup of an owned `T[]` reuses
 /// the shared [`ArrayElementCleanup::classify_with`] so a synthesised dtor
 /// and a local's scope-exit cleanup release the same element shape — including
-/// a `dyn Trait[]` field, whose slots are released by the trait's tag dispatch.
+/// a `Trait[]` field, whose slots are released by the trait's tag dispatch.
 ///
 /// `elements.strings` gates the `string[]` field: a collection backing array
 /// stamped element-owning at instantiation passes `SlotOwnership::Owned`
@@ -144,7 +144,8 @@ pub(crate) fn owned_field_cleanup(
         // `User` value with no teardown (a payload-free enum included),
         // a `TypeParam` in an uninstantiated template, and the error type: none is
         // heap this object owns.
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

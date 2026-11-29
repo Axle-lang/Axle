@@ -34,7 +34,7 @@ class Container {
 }
 
 fn take(k : i64) : Child {
-    let mut q : Child = new Child(1);
+    var q : Child = new Child(1);
     let c : Container = new Container(k);
     q = c.child;
     return q;

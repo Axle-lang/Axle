@@ -682,7 +682,7 @@ fn keep(mut bx : Box, xs : i64[]) : void {
     }
 }
 fn main() : void {
-    let mut buf : i64[] = new i64[2];
+    var buf : i64[] = new i64[2];
     let h = new Holder(buf);
 }
 ";
@@ -727,7 +727,7 @@ fn main() : void {
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[]) : void {
-    let mut t : i64[] = xs;
+    var t : i64[] = xs;
     bx.data = t;
 }
 ";
@@ -748,8 +748,8 @@ fn keep(mut bx : Box, xs : i64[]) : void {
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[]) : void {
-    let mut a : i64[] = xs;
-    let mut b : i64[] = a;
+    var a : i64[] = xs;
+    var b : i64[] = a;
     bx.data = b;
 }
 ";
@@ -817,8 +817,9 @@ fn keep(mut bx : Box, xs : i64[], k : i64) : void {
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(mut bx : Box, xs : i64[], ys : i64[]) : void {
-    ys = xs;
-    bx.data = ys;
+    var curYs = ys;
+    curYs = xs;
+    bx.data = curYs;
 }
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
@@ -853,7 +854,7 @@ fn make(xs : i64[]) : Holder {
     return new Holder(xs, 3);
 }
 fn main() : void {
-    let mut a : i64[] = new i64[2];
+    var a : i64[] = new i64[2];
     let h = make(a);
 }
 ";
@@ -877,10 +878,10 @@ fn park(mut bx : Box, xs : i64[]) : void {
     bx.data = xs;
 }
 fn middle(mut bx : Box, ys : i64[]) : void {
-    park(bx, ys);
+    park(mut bx, ys);
 }
 fn outer(mut bx : Box, zs : i64[]) : void {
-    middle(bx, zs);
+    middle(mut bx, zs);
 }
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
@@ -935,7 +936,7 @@ fn park(mut bx : Box, xs : i64[], n : i64) : void {
     if (n <= 0) {
         bx.data = xs;
     } else {
-        park(bx, xs, n - 1);
+        park(mut bx, xs, n - 1);
     }
 }
 ";
@@ -1009,7 +1010,7 @@ fn start(own h : Holder) : Future<i64> { return spawn read(h); }
 fn startShared(h : Shared<Holder>) : Future<i64> { return spawn readShared(h); }
 fn startNumber(n : i64) : Future<i64> { return spawn readNumber(n); }
 fn startBuffer(own xs : i32[]) : Future<i64> { return spawn readBuffer(xs); }
-fn forward(own h : Holder) : Future<i64> { return start(h); }
+fn forward(own h : Holder) : Future<i64> { return start(own h); }
 ";
 
     /// A task reads the object it was launched on for its whole run, so the
@@ -1096,9 +1097,9 @@ fn mid(mut s : Sink, xs : i64[]) {
     s.take(xs);
 }
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
-    let mut b : Box = new Box();
-    mid(b, a);
+    var a : i64[] = new i64[4];
+    var b : Box = new Box();
+    mid(mut b, a);
     return 0;
 }
 ",
@@ -1188,7 +1189,7 @@ fn measure(s : Shape, mut reg : Registry) : i64 {
 fn main() : i32 {
     let reg : Registry = new Registry();
     let c : Circle = new Circle(3);
-    return measure(c, reg) as i32;
+    return measure(c, mut reg) as i32;
 }
 ",
         )
@@ -1251,7 +1252,7 @@ fn peek(line : string) : i64 {
     constructor() { self.data = new i64[1]; }
 }
 fn keep(xs : i64[]) : void {
-    let mut bx : Box = new Box();
+    var bx : Box = new Box();
     bx.data = xs;
 }
 ";
@@ -1269,7 +1270,7 @@ fn keep(xs : i64[]) : void {
     #[test]
     fn test_build_a_named_callee_that_only_reads_retains_nothing() {
         let program = analyze_code(
-            "fn peek(xs : i64[]) : i64 {\n    return xs[0];\n}\nfn mid(xs : i64[]) : i64 {\n    return peek(xs);\n}\nfn main() : i32 {\n    let mut a : i64[] = new i64[4];\n    return mid(a) as i32;\n}\n",
+            "fn peek(xs : i64[]) : i64 {\n    return xs[0];\n}\nfn mid(xs : i64[]) : i64 {\n    return peek(xs);\n}\nfn main() : i32 {\n    var a : i64[] = new i64[4];\n    return mid(a) as i32;\n}\n",
         )
         .expect("the guard program analyses");
         assert_eq!(stored_params(&program, "mid"), vec![false]);

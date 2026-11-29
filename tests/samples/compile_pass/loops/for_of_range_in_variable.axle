@@ -1,0 +1,10 @@
+// EXPECTED_EXIT: 10
+// A range held in a variable is walked by the loop over the bounds it carries.
+fn main() : i32 {
+    let range = 0..5;
+    var total : i32 = 0;
+    for (i of range) {
+        total = total + i;
+    }
+    return total;
+}

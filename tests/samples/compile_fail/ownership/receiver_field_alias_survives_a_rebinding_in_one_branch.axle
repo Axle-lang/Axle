@@ -21,11 +21,11 @@ class Owner {
     holder : Holder,
     constructor(fresh : bool) {
         self.store = new Store();
-        let mut s : Store = self.store;
+        var s : Store = self.store;
         if (fresh) {
             s = new Store();
         }
-        self.holder = new Holder(s);
+        self.holder = new Holder(own s);
     }
 }
 

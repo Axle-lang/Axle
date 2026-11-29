@@ -168,7 +168,6 @@ mod tests {
             base: base.map(|b| AxleType::Named {
                 name: b.to_string(),
                 generic_args: Vec::new(),
-                is_dyn: false,
             }),
             members: fields.iter().map(|f| field(f)).collect(),
         }

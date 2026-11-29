@@ -25,8 +25,8 @@ class Buffer {
     }
 
     fn __growTo(mut self, newCap : i64) : void {
-        let mut i : i64 = 0;
-        let mut bigger : i64[] = new i64[newCap];
+        var i : i64 = 0;
+        var bigger : i64[] = new i64[newCap];
         while (i < self.len) {
             bigger[i] = self.data[i];
             i = i + 1;
@@ -50,7 +50,7 @@ class Buffer {
 
 fn main() : i32 {
     let b : Buffer = new Buffer();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     // Four grows (2 → 4 → 8 → 16 → 32): every element must survive every
     // single move, so element 0 has been carried across four times.
     while (i < 20) {
@@ -58,7 +58,7 @@ fn main() : i32 {
         i = i + 1;
     }
 
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 20) {
         if (b.at(k) != k * 3) { return 1; }
         k = k + 1;

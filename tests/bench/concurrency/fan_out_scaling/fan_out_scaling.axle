@@ -19,8 +19,8 @@
 // profiler.
 
 fn chain(steps : i64) : i64 {
-    let mut x : i64 = 1;
-    let mut i : i64 = 0;
+    var x : i64 = 1;
+    var i : i64 = 0;
     while (i < steps) {
         x = x * 6364136223846793005 + 1442695040888963407;
         i = i + 1;
@@ -44,8 +44,8 @@ fn main() : i32 {
         spawn chain(steps), spawn chain(steps),
     ];
 
-    let mut total : i64 = 0;
-    let mut k : i32 = 0;
+    var total : i64 = 0;
+    var k : i32 = 0;
     while (k < 32) {
         total = total + await fs[k];
         k = k + 1;

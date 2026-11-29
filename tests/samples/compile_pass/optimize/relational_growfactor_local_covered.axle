@@ -23,7 +23,7 @@ class Ring {
         self.buf = new i64[newCap];
     }
     pub fn insert(mut self, h : i64) : void {
-        let mut factor : i64 = 2;
+        var factor : i64 = 2;
         // Never taken (`zero(3)` is 0), and no analysis will ever say so: a
         // recursive call is opaque to an interval domain, and to a dead-branch
         // argument that reasons from a call site. So the pair keeps discriminating

@@ -13,7 +13,7 @@
 fn scaleF64(buf : f64[64], blocks : i64) : void {
     let two : f64x8 = f64x8.splat(2.0);
     let zero : f64x8 = f64x8.splat(0.0);
-    let mut b : i64 = 0;
+    var b : i64 = 0;
     while (b < blocks) {
         let v : f64x8 = f64x8.load(buf, b * 8);
         let scaled : f64x8 = v.fma(two, zero);
@@ -23,7 +23,7 @@ fn scaleF64(buf : f64[64], blocks : i64) : void {
 }
 
 fn copyBytes(ctrl : i8[64], blocks : i64) : void {
-    let mut b : i64 = 0;
+    var b : i64 = 0;
     while (b < blocks) {
         let v : i8x16 = i8x16.load(ctrl, b * 16);
         v.store(ctrl, b * 16);
@@ -32,9 +32,9 @@ fn copyBytes(ctrl : i8[64], blocks : i64) : void {
 }
 
 fn main() : i32 {
-    let mut f : f64[64] = f64[64];
-    let mut c : i8[64] = i8[64];
-    let mut i : i64 = 0;
+    var f : f64[64] = f64[64];
+    var c : i8[64] = i8[64];
+    var i : i64 = 0;
     while (i < 64) {
         f[i] = 1.0;
         c[i] = 7 as i8;

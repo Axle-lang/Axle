@@ -25,21 +25,21 @@ fn keep(n : i32) : Node { return new Node(n); }
 
 fn stored(n : i32) : i32 {
     let named : Node = keep(n);
-    let mut two : Two = Two { a: new Node(n), b: named };
+    var two : Two = Two { a: new Node(n), b: named };
     two.b = new Node(3);
     return two.a.n + two.b.n + named.n;
 }
 
 fn once(n : i32, take : bool) : i32 {
     let named : Node = keep(n);
-    let mut two : Two = Two { a: new Node(n), b: named };
+    var two : Two = Two { a: new Node(n), b: named };
     if (take) { two.b = new Node(5); }
     return two.b.n;
 }
 
 fn main() : i32 {
-    let mut straight : i32 = 0;
-    let mut branch : i32 = 0;
+    var straight : i32 = 0;
+    var branch : i32 = 0;
     for (r of 0..100) {
         straight = straight + stored(2);
         branch = branch + once(2, r % 2 == 0);

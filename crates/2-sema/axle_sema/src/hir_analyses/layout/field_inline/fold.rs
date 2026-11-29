@@ -376,7 +376,7 @@ fn main() : i32 {
     /// empty block where it stood.
     #[test]
     fn test_unwind_cleanup_of_a_folded_child_is_deleted() {
-        let src = r#"exception Boom : RuntimeException {
+        let src = r#"exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 class Leaf {

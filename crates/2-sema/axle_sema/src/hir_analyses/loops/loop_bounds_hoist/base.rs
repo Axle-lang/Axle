@@ -15,8 +15,8 @@
 //! `None` and the group is not prechecked.
 
 use axle_hir::{
-    ArithOp, CastKind, HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue, HirNodeId,
-    HirType, IncDecOp, LocalId,
+    ArithOp, ArithOverflow, CastKind, HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue,
+    HirNodeId, HirType, IncDecOp, LocalId, OverflowSafety,
 };
 
 use axle_hir_facts::loops::cursor::CursorStep;
@@ -137,7 +137,9 @@ impl Substitute<'_, '_> {
     }
 }
 
-/// `e + delta` in `e`'s own type — the wrapping sum the program computes.
+/// `e + delta` in `e`'s own type, taken modulo the width: the precheck argues
+/// about the formed index modulo `2^bits`, and it evaluates before the loop,
+/// where an exact sum would trap on a value the loop may never reach.
 fn plus(e: HirExpr, delta: i128) -> HirExpr {
     if delta == 0 {
         return e;
@@ -161,7 +163,7 @@ fn plus(e: HirExpr, delta: i128) -> HirExpr {
             signedness: ty.scalar_signedness(),
             unified_ty: ty,
             div: Default::default(),
-            exactness: Default::default(),
+            exactness: OverflowSafety::of(ArithOverflow::Wrapping),
         }),
     )
 }

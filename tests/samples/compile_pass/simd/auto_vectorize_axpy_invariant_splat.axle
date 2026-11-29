@@ -5,9 +5,9 @@
 // tail over [8,10). Result: Σ(k·a[i] + b[i]) = Σ(3·i + 1), i=0..9
 // = 3·45 + 10 = 145.
 fn main() : i32 {
-    let mut a : i32[] = new i32[10];
-    let mut b : i32[] = new i32[10];
-    let mut c : i32[] = new i32[10];
+    var a : i32[] = new i32[10];
+    var b : i32[] = new i32[10];
+    var c : i32[] = new i32[10];
     let k : i32 = 3;
 
     for (i of 0..10) {
@@ -21,7 +21,7 @@ fn main() : i32 {
         c[i] = k * a[i] + b[i]; // vectorised, k splatted
     }
 
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..10) {
         s = s + c[i]; // Σ(3i + 1), i=0..9 = 145
     }

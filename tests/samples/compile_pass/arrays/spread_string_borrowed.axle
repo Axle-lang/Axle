@@ -9,7 +9,7 @@ fn main() : i32 {
     let b : string[] = ["ef"];
     let all : string[] = [ ...a, ...b ];
     if (all.length as i32 != 3) { return 1; }
-    let mut ok : i32 = 0;
+    var ok : i32 = 0;
     if (all[0] == "ab") { ok = ok + 1; }
     if (all[1] == "cd") { ok = ok + 1; }
     if (all[2] == "ef") { ok = ok + 1; }

@@ -11,8 +11,8 @@
 // the loop, the sum would collapse to 0 and this sample would stop
 // returning 45 — the anti-miscompile tripwire.
 fn sum_below(n : i32) : i32 {
-    let mut acc : i32 = 0;
-    for (let mut i : i32 = 0; i < n; i = i + 1) {
+    var acc : i32 = 0;
+    for (var i : i32 = 0; i < n; i = i + 1) {
         acc = acc + i;
     }
     return acc;

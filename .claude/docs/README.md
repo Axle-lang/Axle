@@ -41,7 +41,7 @@ binary, linked with the four runtime staticlibs
 3. **`overview/crate-layout.md`** — the 27 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the two L0 kernels (pass scheduler, fixpoint / interval domain, guarded IR builder)
 5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
-6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
+6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `@derive`) and what is shipped vs design-only
 7. **`language.md`** — the shipped user surface: an index over one page per area in [`language/`](language/)
 
 ## Areas

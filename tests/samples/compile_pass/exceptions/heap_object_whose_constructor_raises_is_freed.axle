@@ -14,7 +14,7 @@
 //             4 — the construction that wrote a field first did not raise
 //             5 — the constructor that does not raise built a wrong object
 //             6 — the constructor that does not raise raised
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -23,7 +23,7 @@ fn refuse() : string ! Boom {
     throw Boom("refused");
 }
 
-exception Fussy : RuntimeException {
+exception Fussy extends RuntimeException {
     constructor(m : string) ! Boom { super(refuse()); }
 }
 

@@ -292,6 +292,7 @@ mod tests {
         let b = body(vec![
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(ID)),
                 op: CompoundOp::Arith(ArithOp::Add),
                 value: Box::new(lit(1)),
@@ -306,6 +307,7 @@ mod tests {
         let b = body(vec![
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(ID)),
                 op: IncDecOp::PreInc,
             }))),

@@ -2,11 +2,12 @@
 //!
 //! # Pipeline role
 //!
-//! Three analyses answer two independent questions about the same operand.
-//! [`crate::hir_analyses::div_guard`] and
-//! [`crate::hir_analyses::positive_range`] prove the divisor `>= 1` (no guard
-//! needed); [`crate::hir_analyses::loop_invariant_divisor`] proves it
-//! loop-invariant (a hoisted reciprocal pays off).
+//! Three passes answer two independent questions about the same operand.
+//! [`crate::hir_analyses::div_guard`] (a transform row, ahead of the motion rows)
+//! and [`crate::hir_analyses::positive_range`] (an analysis, after them) prove
+//! the divisor `>= 1` (no guard needed);
+//! [`crate::hir_analyses::loop_invariant_divisor`] proves it loop-invariant (a
+//! hoisted reciprocal pays off).
 //!
 //! [`DivGuard`] is the four-way answer to both at once, so neither half may
 //! *assign* it — a second writer that assigned would erase the first's proof

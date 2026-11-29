@@ -8,7 +8,7 @@
 //! displaced count and its scope-exit decrement — and a parameter is none.
 //!
 //! So the parameter gets the binding an author writes to reach those rules,
-//! `let mut s = s;` at the top of the body, and every naming of it moves onto
+//! `var s = s;` at the top of the body, and every naming of it moves onto
 //! the binding. The binding aliases the caller's reference, so it takes a share
 //! of its own. From its first statement on it holds a count it owns, whichever
 //! path stores: a store releases the count it displaces, the exit releases the
@@ -115,7 +115,7 @@ impl EntryBindings {
         Self { bindings }
     }
 
-    /// `let mut s = s;` for each binding, in parameter order.
+    /// `var s = s;` for each binding, in parameter order.
     fn declarations(&self, ids: &mut NodeIdAllocator) -> Vec<HirStmt> {
         self.bindings
             .iter()

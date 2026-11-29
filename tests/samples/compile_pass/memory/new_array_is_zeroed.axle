@@ -18,7 +18,7 @@ class Cell {
 }
 
 fn dirty(n : i32) : void {
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     for (i of 0..n) {
         a[i] = 7;
     }
@@ -28,14 +28,14 @@ fn dirty(n : i32) : void {
 fn main() : i32 {
     dirty(512);
     let b : i32[] = new i32[512];
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..512) {
         sum = sum + b[i];
     }
     if (sum != 0) {
         return 1;
     }
-    let mut cells : Cell[] = new Cell[4];
+    var cells : Cell[] = new Cell[4];
     cells[0] = new Cell(5);
     if (cells.length != 4) {
         return 2;

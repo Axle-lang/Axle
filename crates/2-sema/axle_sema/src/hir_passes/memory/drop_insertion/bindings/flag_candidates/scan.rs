@@ -4,6 +4,8 @@
 //! Entry: the body, with the door table the walk marks from. Exit: the owner
 //! sets every clause accepts.
 
+mod exits;
+
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -12,6 +14,7 @@ use axle_hir::{
     HirVariableDecl, LocalId, LocalRole,
 };
 
+use super::early_exits::EarlyExits;
 use super::joins::{CopyStore, StatementCopy};
 use super::parted::{PartingFacts, ReleaseSlot, ValueExit};
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
@@ -60,6 +63,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         statement_stores: HashMap::new(),
         statement_store_depths: HashMap::new(),
         parting: PartingFacts::default(),
+        early_exits: EarlyExits::default(),
     };
     scan.visit_block(&f.body);
     scan.verdict(departures)
@@ -117,6 +121,9 @@ pub(super) struct Scan<'a> {
     /// What decides whether a member stored into off the split parts from
     /// its set's value.
     pub(super) parting: PartingFacts,
+    /// The spine moves a `return`, `throw`, `break` or `continue` written
+    /// earlier can skip: conditional whatever their block depth.
+    pub(super) early_exits: EarlyExits,
 }
 
 impl Scan<'_> {
@@ -219,6 +226,7 @@ impl Scan<'_> {
             off_spine
                 || leaves_at_another_depth(self.moved_at.get(&member))
                 || leaves_at_another_depth(self.dropped_at.get(&member))
+                || self.early_exits.moved_after_an_exit(member)
         });
         let judged_by_the_set_it_joins = set.adopted_by.is_some();
         let a_store_parts_the_names = self.a_store_parts_the_names(set, departures);
@@ -400,6 +408,7 @@ impl HirVisit for Scan<'_> {
             self.parting
                 .note_value_leaving_by(&thrown.value, ValueExit::Throw);
         }
+        self.note_exits_of_statement(stmt);
         walk_hir_stmt(self, stmt);
     }
 
@@ -412,6 +421,9 @@ impl HirVisit for Scan<'_> {
             }
         }
         walk_hir_block(self, block);
+        if let Some(result) = &block.result {
+            self.note_exits_of_block_result(result);
+        }
         self.depth -= 1;
     }
 

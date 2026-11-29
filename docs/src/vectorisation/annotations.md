@@ -63,7 +63,7 @@ may already have rewritten a loop of this shape before LLVM sees it. See
 
 ```axle
 fn fold(table : i32[], n : i32) : i32 {
-    let mut state : i32 = 0;
+    var state : i32 = 0;
     @vectorize(disable)
     for (i of 0..n) { state = state * 31 + table[i]; }
     return state;
@@ -92,7 +92,7 @@ raised by `--target-cpu`, `--target-features` or `native`. See [SIMD](./simd.md#
 
 ```axle
 fn total(values : i32[], count : i32) : i32 {
-    let mut accum : i32 = 0;
+    var accum : i32 = 0;
     @unroll(4)
     for (i of 0..count) { accum = accum + values[i]; }
     return accum;
@@ -164,7 +164,7 @@ the closest one suggested. Writing a word on its own, as in `@fast`, `@cold` or
 ```axle
 @float(fast)
 fn sum(values : f64[]) : f64 {
-    let mut total : f64 = 0.0;
+    var total : f64 = 0.0;
     for (i of 0..values.length) {
         total = total + values[i];
     }
@@ -209,7 +209,7 @@ path.
 ```axle
 @inline(always)
 fn clamp(x : i32, lo : i32, hi : i32) : i32 {
-    let mut v : i32 = x;
+    var v : i32 = x;
     if (v < lo) { v = lo; }
     if (v > hi) { v = hi; }
     return v;

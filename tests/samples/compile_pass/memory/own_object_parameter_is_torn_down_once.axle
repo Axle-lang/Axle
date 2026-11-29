@@ -36,13 +36,13 @@ class Node {
         self.v = v;
         self.cell = c;
         unsafe {
-            let mut p : ptr<i32> = c as ptr<i32>;
+            var p : ptr<i32> = c as ptr<i32>;
             *p = *p + 1;
         }
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p - 1;
         }
     }
@@ -97,11 +97,11 @@ fn sink(own n : Node) : i64 {
 
 fn forwarded_via_alias(own n : Node) : i64 {
     let c = n;
-    return sink(c);
+    return sink(own c);
 }
 
 fn live(cell : i64) : i32 {
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     unsafe {
         let read : ptr<i32> = cell as ptr<i32>;
         seen = *read;
@@ -120,14 +120,14 @@ fn round(turn : i64, cell : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut init : ptr<i32> = cell as ptr<i32>;
+        var init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i, cell) != 6 * i) {
             unsafe {

@@ -20,7 +20,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 30) {
         let owned = new Cell(7);
         let s : Shared<Cell> = share owned; // count 1

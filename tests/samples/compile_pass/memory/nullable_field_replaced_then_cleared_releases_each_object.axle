@@ -32,7 +32,7 @@ fn make(v : i32, log : Shared<Log>) : Node {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut m : Maybe = new Maybe();
+    var m : Maybe = new Maybe();
     m.cur = make(1, log);
     m.cur = make(2, log);
     m.cur = null;

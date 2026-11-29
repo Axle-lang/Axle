@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// A `dyn Trait` local holds one heap object released by tag dispatch. Rebinding
+// A `Trait` local holds one heap object released by tag dispatch. Rebinding
 // it replaces that object, so the store must release the value it displaces and
 // scope exit releases the last one — one release per `new`.
 trait Cell {
@@ -20,7 +20,7 @@ class Big : Cell {
 }
 
 fn main() : i32 {
-    let mut c : Cell = new Big(1);
+    var c : Cell = new Big(1);
     c = new Big(2);
     return c.value() - 2;
 }

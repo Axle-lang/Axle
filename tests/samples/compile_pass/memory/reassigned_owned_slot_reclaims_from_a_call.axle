@@ -27,8 +27,8 @@
 
 /** Builds the buffer it returns: the caller owns it. */
 fn copyOf(buf : i8[], len : i64) : i8[] {
-    let mut out : i8[] = new i8[len + 1];
-    let mut i : i64 = 0;
+    var out : i8[] = new i8[len + 1];
+    var i : i64 = 0;
     while (i < len) {
         out[i] = buf[i];
         i = i + 1;
@@ -54,13 +54,13 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut src : i8[] = new i8[4];
+    var src : i8[] = new i8[4];
     src[0] = 7;
 
-    let mut local : i8[] = copyOf(src, 4);
+    var local : i8[] = copyOf(src, 4);
     let held : Buf = new Buf();
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 2000) {
         local = copyOf(src, 4);
         held.refill(src, 4);

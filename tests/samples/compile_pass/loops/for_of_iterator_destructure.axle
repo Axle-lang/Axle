@@ -28,9 +28,9 @@ class Squares {
 }
 
 fn main() : i32 {
-    let mut positions : i32 = 0;
-    let mut squares : i32 = 0;
-    let mut source : Squares = new Squares(5);
+    var positions : i32 = 0;
+    var squares : i32 = 0;
+    var source : Squares = new Squares(5);
     for ([index, square] of source) {
         positions = positions + index;
         squares = squares + square;

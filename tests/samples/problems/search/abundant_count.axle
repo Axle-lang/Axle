@@ -1,8 +1,8 @@
 // Count abundant numbers (proper divisor sum > n) below 1000.
 
 fn proper_divisor_sum(n : i32) : i32 {
-    let mut total : i32 = 1;
-    let mut i : i32 = 2;
+    var total : i32 = 1;
+    var i : i32 = 2;
     while (i * i <= n) {
         if (n % i == 0) {
             total = total + i;
@@ -17,7 +17,7 @@ fn proper_divisor_sum(n : i32) : i32 {
 }
 
 fn main() : void {
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     for (n of 1..1000) {
         if (proper_divisor_sum(n) > n) {
             count = count + 1;

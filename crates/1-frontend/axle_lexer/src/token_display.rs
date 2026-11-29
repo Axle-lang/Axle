@@ -29,6 +29,7 @@ impl Display for Token {
             Token::Fn => "fn",
             Token::Const => kw::CONST,
             Token::Let => kw::LET,
+            Token::Var => kw::VAR,
             Token::Class => "class",
             Token::Struct => "struct",
             Token::Trait => "trait",
@@ -117,6 +118,7 @@ impl Display for Token {
             // Multi-char operators
             Token::EqEq => "==",
             Token::StrictEqEq => "===",
+            Token::StrictNotEq => "!==",
             Token::NotIs => "!is",
             Token::NotEq => "!=",
             Token::LessEq => "<=",
@@ -181,6 +183,7 @@ mod tests {
         (Token::Fn, "`fn`"),
         (Token::Const, "`const`"),
         (Token::Let, "`let`"),
+        (Token::Var, "`var`"),
         (Token::Class, "`class`"),
         (Token::Struct, "`struct`"),
         (Token::Trait, "`trait`"),
@@ -269,6 +272,7 @@ mod tests {
         // Multi-char operators
         (Token::EqEq, "`==`"),
         (Token::StrictEqEq, "`===`"),
+        (Token::StrictNotEq, "`!==`"),
         (Token::NotIs, "`!is`"),
         (Token::NotEq, "`!=`"),
         (Token::LessEq, "`<=`"),

@@ -1,6 +1,6 @@
 use crate::declaration::{
     Annotation, ClassDecl, Declaration, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl,
-    TraitDecl, UseDecl,
+    TraitDecl, TraitImpl, UseDecl,
 };
 use crate::expression::Expression;
 use crate::pattern::Pattern;
@@ -29,6 +29,7 @@ pub trait AstVisitor {
     fn visit_exception(&mut self, _exception: &ExceptionDecl) {}
     fn visit_struct(&mut self, _strct: &StructDecl) {}
     fn visit_trait(&mut self, _trait_decl: &TraitDecl) {}
+    fn visit_impl(&mut self, _impl_decl: &TraitImpl) {}
     fn visit_enum(&mut self, _enum_decl: &EnumDecl) {}
     fn visit_use(&mut self, _use_decl: &UseDecl) {}
     fn visit_statement(&mut self, stmt: &Statement);

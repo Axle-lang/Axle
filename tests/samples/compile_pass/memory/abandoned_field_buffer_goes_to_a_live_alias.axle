@@ -56,11 +56,11 @@ class Holder {
 }
 
 fn round(turn : i64) : i64 {
-    let mut a = new Holder(new i64[4]);
+    var a = new Holder(new i64[4]);
     a.buf[0] = turn;
     let one = a.swap_after_a_closed_block(turn % 2 == 0);
 
-    let mut b = new Holder(new i64[4]);
+    var b = new Holder(new i64[4]);
     b.buf[0] = turn;
     let two = b.swap_in_one_block(turn);
 
@@ -68,7 +68,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 7 + 2 * i) {
             return 1;

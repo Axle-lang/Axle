@@ -16,8 +16,8 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue, HirType,
-    IncDecOp,
+    ArithOverflow, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue,
+    HirType, IncDecOp, OverflowSafety,
 };
 
 use super::coerce::{into_slot, slot_fit};
@@ -26,6 +26,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
+mod bounded_slot;
 mod classify;
 mod compound;
 mod narrowing;
@@ -78,6 +79,8 @@ pub(crate) fn assign(
                 op,
                 target: lv,
                 value: Box::new(rhs),
+                // `rmw::fold` admits the exact operators only.
+                exactness: OverflowSafety::of(ArithOverflow::Exact),
             }),
         );
     }
@@ -150,6 +153,10 @@ pub(crate) fn inc_dec(
     if matches!(lv, HirLValue::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
+    // A step stores with no window check, so a bounded slot refuses it.
+    if let Some(refusal) = bounded_slot::refuse_step(ctx, &lv, span) {
+        return refusal;
+    }
     let ty = lvalue_type(ctx, &lv);
     // Reject non-numeric operands. `Error` is the post-error
     // placeholder — a diagnostic was already emitted upstream, so
@@ -165,7 +172,11 @@ pub(crate) fn inc_dec(
     ctx.make_expr(
         span,
         ty,
-        HirExprKind::IncDec(HirIncDecExpr { target: lv, op }),
+        HirExprKind::IncDec(HirIncDecExpr {
+            target: lv,
+            op,
+            exactness: OverflowSafety::of(ArithOverflow::Exact),
+        }),
     )
 }
 

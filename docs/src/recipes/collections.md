@@ -150,7 +150,7 @@ use std::collections::ArrayList;
 use std::collections::HashMap;
 
 fn sum(list : ArrayList<i64>) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (x of list) {
         total = total + x;
     }
@@ -244,8 +244,8 @@ use std::collections::ArrayList;
 
 fn fibs(n : i32) : ArrayList<i64> {
     let out : ArrayList<i64> = new ArrayList<i64>();
-    let mut a : i64 = 0;
-    let mut b : i64 = 1;
+    var a : i64 = 0;
+    var b : i64 = 1;
     for (i of 0..n) {
         out.add(a);
         let next : i64 = a + b;
@@ -265,7 +265,7 @@ use std::collections::ArrayList;
 
 fn evens(list : ArrayList<i32>) : ArrayList<i32> {
     let out : ArrayList<i32> = new ArrayList<i32>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < list.size()) {
         let v : i32 = list.get(i) ?? 0;
         if (v % 2 == 0) {
@@ -278,7 +278,7 @@ fn evens(list : ArrayList<i32>) : ArrayList<i32> {
 
 fn squared(list : ArrayList<i32>) : ArrayList<i32> {
     let out : ArrayList<i32> = new ArrayList<i32>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < list.size()) {
         let v : i32 = list.get(i) ?? 0;
         out.add(v * v);
@@ -342,8 +342,8 @@ so that the sum cannot overflow an `i32`:
 use std::collections::ArrayList;
 
 fn binarySearch(xs : ArrayList<i32>, target : i32) : i64 {
-    let mut lo : i64 = 0;
-    let mut hi : i64 = xs.size() - 1;
+    var lo : i64 = 0;
+    var hi : i64 = xs.size() - 1;
     while (lo <= hi) {
         let mid : i64 = lo + (hi - lo) / 2;
         let v : i32 = xs.get(mid) ?? 0;
@@ -447,7 +447,7 @@ use std::collections::HashMap;
 
 fn wordCount(words : ArrayList<string>) : HashMap<string, i32> {
     let counts : HashMap<string, i32> = new HashMap<string, i32>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < words.size()) {
         let w : string = words.get(i) ?? "";
         counts.put(w, counts.getOrDefault(w, 0) + 1);
@@ -531,7 +531,7 @@ use std::collections::HashSet;
 fn unique(list : ArrayList<string>) : ArrayList<string> {
     let seen : HashSet<string> = new HashSet<string>();
     let out  : ArrayList<string> = new ArrayList<string>();
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < list.size()) {
         let v : string = list.get(i) ?? "";
         if (seen.add(v)) {         // true the first time v is seen
@@ -657,7 +657,7 @@ invariant, so route every mutation through one helper, as `add` does here.
 
 ```axle
 fn main() : i32 {
-    let mut buf : i32[16] = i32[16](0);          // 16 zeros
+    var buf : i32[16] = i32[16](0);          // 16 zeros
     buf[0] = 7;
     buf[15] = 42;
     return buf[0] + buf[15];                     // 49

@@ -7,14 +7,14 @@
 // flags, read them back, count `true`s, exit with the count.
 
 fn main() : i32 {
-    let mut flags : bool[10] = bool[10];
+    var flags : bool[10] = bool[10];
     flags[0] = true;
     flags[3] = true;
     flags[5] = true;
     flags[7] = true;
     flags[9] = true;
 
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     for (i of 0..10) {
         if (flags[i]) { count = count + 1; }
     }

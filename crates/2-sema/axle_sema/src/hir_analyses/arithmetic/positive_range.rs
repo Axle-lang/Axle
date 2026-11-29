@@ -30,9 +30,13 @@
 //!
 //! # Ordering
 //!
-//! Runs after [`super::div_guard`] (which owns the literal proof and whose
-//! assignment this must fold into) and [`crate::hir_analyses::range`] (which fills
-//! `nonneg_values`), both named in the schedule `requires`. No `AnalysesRun` bit:
+//! Runs after [`crate::hir_analyses::range`] (which fills `nonneg_values`),
+//! named in the schedule `requires`, and after [`super::div_guard`] (which owns the
+//! literal and bounded-slot proofs and whose assignment this must fold into).
+//! `div_guard` is a transform row, so it ran in an earlier phase and no
+//! `requires` here can name it; the whole-pipeline order test holds the
+//! position. This pass reads the flow facts `range` proved, so it must stay in the
+//! analyses phase, after every motion row. No `AnalysesRun` bit:
 //! it only ever adds a proven-safe node, so an un-run pass leaves the
 //! literal-divisor proof untouched — correct, just less elision.
 

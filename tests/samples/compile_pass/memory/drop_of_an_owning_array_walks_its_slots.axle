@@ -17,7 +17,7 @@ class Store {
 }
 
 fn main() : i32 {
-    let mut stores : Store[] = new Store[2];
+    var stores : Store[] = new Store[2];
     stores[0] = new Store();
     stores[1] = new Store();
     drop stores;

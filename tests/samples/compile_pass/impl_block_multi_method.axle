@@ -1,13 +1,17 @@
 // EXPECTED_EXIT: 21
-// A trait may declare several methods; each arm answers one. The bound is met
+// A trait may declare several methods; the block writes each. The bound is met
 // by the block, and both methods are callable through the type parameter.
 trait Maths {
     fn twice(self) : i32;
     fn thrice(self) : i32;
+}
 
-    impl i32 : Maths {
-        twice => self * 2,
-        thrice => self * 3,
+impl Maths for i32 {
+    fn twice(self) : i32 {
+        return self * 2;
+    }
+    fn thrice(self) : i32 {
+        return self * 3;
     }
 }
 

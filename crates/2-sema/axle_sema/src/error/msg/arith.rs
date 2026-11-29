@@ -8,6 +8,13 @@ use crate::error::{ErrorCode, SemanticError};
 
 impl SemanticError {
     def_error!(
+        arith_compound_non_numeric(target: &str) = E0001,
+        "a compound arithmetic assignment needs a number, and the target is `{target}`",
+        hint = "`x += y` updates a number or a SIMD vector in place, and `+=` appends to \
+                a `string`. Write the operation out for any other type."
+    );
+
+    def_error!(
         bitwise_non_integer(lhs: &str, rhs: &str) = E0001,
         "Bitwise operator requires integer operands, got {lhs} and {rhs}"
     );
@@ -55,17 +62,17 @@ impl SemanticError {
     );
 
     def_error!(
-        strict_equality_requires_same_type(lhs: &str, rhs: &str) = E0772,
-        "`===` compares two operands of the same type, got {lhs} and {rhs}",
-        hint = "`===` converts nothing, so `{lhs} === {rhs}` has no one type to \
-                compare in. Write `==` to let the wider of the two answer (it \
-                widens an `i32` to an `i64`, and floats a `T | null` against a \
-                concrete value), or cast one side so both are the same type."
+        identity_on_value(ty: &str) = E0772,
+        "`===` compares identity, and `{ty}` is a value: there is no \"same one\" to ask",
+        hint = "Use `==` (or `!=`) to compare what the two values hold. `===` and \
+                `!==` are for objects, arrays, `Shared<T>`, `Weak<T>` and trait \
+                objects, where two names may be the same instance."
     );
 
     def_error!(
         logical_compound_target_impure() = E0001,
-        "the target of `&&=` / `||=` / `??=` must be a plain variable or field chain",
+        "the target of `&&=` / `||=` / `??=`, or of `+=` on a `string`, must be a plain \
+         variable or field chain",
         hint = "An index or call in the target would be evaluated twice \
                 (once for the read, once for the write). Store the receiver \
                 in a local first, then assign through the local."

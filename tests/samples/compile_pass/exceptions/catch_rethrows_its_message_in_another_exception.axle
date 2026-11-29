@@ -41,7 +41,7 @@ fn rewrap(i : i64) : void ! Outer {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5000) {
         try {
             rewrap(i);

@@ -14,7 +14,7 @@ fn release(xs : i64[]) {
 }
 
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     release(a);
     return 0;

@@ -2,10 +2,10 @@
 // A `try` whose clauses cover everything the callee can raise enters the last
 // clause without a test; each class must still reach its own clause, the first
 // one included.
-exception Alpha : RuntimeException {
+exception Alpha extends RuntimeException {
     constructor(m : string) { super(m); }
 }
-exception Beta : RuntimeException {
+exception Beta extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

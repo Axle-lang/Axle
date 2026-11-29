@@ -26,7 +26,7 @@ class Node {
 // `out`, or leaves it untouched if the list lost an element.
 fn buildAndSum(base : i32, n : i32, out : AtomicI32) : void {
     let list : ArrayList<Shared<Node>> = new ArrayList<Shared<Node>>();
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) {
         let node : Shared<Node> = share new Node(base + i);
         acc = acc + node.v;

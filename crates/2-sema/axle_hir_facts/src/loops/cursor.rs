@@ -176,14 +176,17 @@ impl ScanScope<'_> {
 }
 
 /// One increment found in a statement, before the local's type is read.
-struct Step {
-    local: LocalId,
-    step: i128,
-    spelled: CursorStep,
+pub struct Step {
+    /// The local the statement advances.
+    pub local: LocalId,
+    /// The signed amount added to the local on each execution.
+    pub step: i128,
+    /// How the statement spells the increment (`c++`, `c += k`, `c = c + k`).
+    pub spelled: CursorStep,
 }
 
 /// `c = c + k` as the whole statement.
-fn whole_statement_step(e: &HirExpr) -> Option<Step> {
+pub fn whole_statement_step(e: &HirExpr) -> Option<Step> {
     let target = match &e.kind {
         HirExprKind::Assign(a) => &a.target,
         HirExprKind::Compound(c) => &c.target,

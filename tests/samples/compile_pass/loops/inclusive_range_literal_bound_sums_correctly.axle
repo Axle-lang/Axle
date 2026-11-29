@@ -5,35 +5,35 @@
 
 fn main() : i32 {
     // Small literal bound: 0 + 1 + ... + 100.
-    let mut sum = 0;
+    var sum = 0;
     for (i of 0..=100) {
         sum = sum + i;
     }
     if (sum != 5050) { return 1; }
 
     // A range that starts negative keeps its signed reading.
-    let mut balanced = 0;
+    var balanced = 0;
     for (i of -3..=3) {
         balanced = balanced + i;
     }
     if (balanced != 0) { return 2; }
 
     // One below the i32 maximum: the last step lands on the maximum itself.
-    let mut below = 0;
+    var below = 0;
     for (i of 2147483640..=2147483646) {
         below = below + 1;
     }
     if (below != 7) { return 3; }
 
     // Exactly the i32 maximum: the step past it must leave the loop.
-    let mut at_max = 0;
+    var at_max = 0;
     for (i of 2147483645..=2147483647) {
         at_max = at_max + 1;
     }
     if (at_max != 3) { return 4; }
 
     // An empty inclusive range never enters the body.
-    let mut empty = 0;
+    var empty = 0;
     for (i of 5..=4) {
         empty = empty + 1;
     }

@@ -29,7 +29,7 @@ fn boom() : void ! Bang {
 
 /** Raises past a `try` whose only clause accepts an unrelated class. */
 fn escapes() : i32 ! Bang {
-    let mut buf : i8[] = new i8[32];
+    var buf : i8[] = new i8[32];
     buf[0] = 3 as i8;
     try {
         boom();
@@ -41,7 +41,7 @@ fn escapes() : i32 ! Bang {
 
 /** The same shape with two clauses, neither accepting the raised class. */
 fn escapesPastTwoClauses() : i32 ! Bang {
-    let mut buf : i8[] = new i8[16];
+    var buf : i8[] = new i8[16];
     buf[0] = 4 as i8;
     try {
         boom();

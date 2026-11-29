@@ -11,7 +11,7 @@ fn is_prime(n : i32) : bool {
     if (n % 2 == 0) {
         return false;
     }
-    let mut i : i32 = 3;
+    var i : i32 = 3;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -22,8 +22,8 @@ fn is_prime(n : i32) : bool {
 }
 
 fn main() : void {
-    let mut count : i32 = 1;
-    let mut candidate : i32 = 1;
+    var count : i32 = 1;
+    var candidate : i32 = 1;
     while (count < 10001) {
         candidate = candidate + 2;
         if (is_prime(candidate)) {

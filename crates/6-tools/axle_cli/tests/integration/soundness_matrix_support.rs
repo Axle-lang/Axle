@@ -58,14 +58,15 @@ class Tag {
 /// the exit code.
 fn program(expect: &Expect, scenario: &str) -> String {
     let Expect { drops, value } = expect;
+    let log = super::arena_matrix_support::scenario_argument(scenario);
     format!(
         "{PRELUDE}
 {scenario}
 
 fn main() : i32 {{
     let log : Shared<Log> = share new Log();
-    let value : i32 = scenario(log);
-    let mut bad : i32 = 0;
+    let value : i32 = scenario({log});
+    var bad : i32 = 0;
     if (value != {value}) {{ bad = {VALUE_MISMATCH_PENALTY}; }}
     return (log.n - {drops}) + bad;
 }}

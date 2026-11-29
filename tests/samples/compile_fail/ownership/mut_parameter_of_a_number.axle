@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0797
+// A number has nothing a callee can write through: the caller's value never
+// changes, so `mut` would promise a write that cannot happen.
+
+fn grow(mut n : i32) : void {
+    var m = n;
+    m = m + 1;
+}
+
+fn main() : i32 {
+    grow(1);
+    return 0;
+}

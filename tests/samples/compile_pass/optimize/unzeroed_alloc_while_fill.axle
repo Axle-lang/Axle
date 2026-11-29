@@ -3,9 +3,9 @@
 // `dist` is overwritten by a counted `while` before any read; `partial` is read
 // first and keeps its zeroing. Read by the `unzeroed_alloc_while_fill_ir` test.
 fn main() : i32 {
-    let mut dist : i64[100000] = i64[100000];
+    var dist : i64[100000] = i64[100000];
     let inf : i64 = 1000000000000000000;
-    let mut d : i64 = 0;
+    var d : i64 = 0;
     while (d < 100000) {
         dist[d] = inf;
         d = d + 1;
@@ -13,9 +13,9 @@ fn main() : i32 {
     if (dist[0] != inf) { return 1; }
     if (dist[99999] != inf) { return 2; }
 
-    let mut partial : i64[100000] = i64[100000];
+    var partial : i64[100000] = i64[100000];
     let head : i64 = partial[7];
-    let mut e : i64 = 0;
+    var e : i64 = 0;
     while (e < 100000) {
         partial[e] = inf;
         e = e + 1;

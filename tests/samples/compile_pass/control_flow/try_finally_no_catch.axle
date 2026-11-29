@@ -2,7 +2,7 @@
 // `try { } finally { }` with zero catch clauses: the finally fires on
 // the normal exit path and control continues after the construct.
 fn main() : i32 {
-    let mut x : i32 = 0;
+    var x : i32 = 0;
     try {
         x = 1;
     } finally {

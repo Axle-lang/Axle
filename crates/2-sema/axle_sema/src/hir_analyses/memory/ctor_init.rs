@@ -606,6 +606,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target,
                 value: Box::new(value),

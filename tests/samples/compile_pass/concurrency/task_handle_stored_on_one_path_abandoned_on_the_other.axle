@@ -34,7 +34,7 @@ class ScalarBox {
 }
 
 fn runScalar(take : bool) : ScalarBox {
-    let mut b : ScalarBox = new ScalarBox();
+    var b : ScalarBox = new ScalarBox();
     let g : Future<i32> = spawn work();
     if (take) {
         b.f = g;
@@ -75,7 +75,7 @@ fn late(ch : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedExc
 }
 
 fn launch(take : bool, ch : UnboundedChannel, ctr : Shared<Counter>) : Holder ! InterruptedException {
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     let t : Future<Payload> = spawn late(ch, ctr);
     if (take) {
         h.f = t;
@@ -88,7 +88,7 @@ fn main() : i32 ! InterruptedException {
     let first : UnboundedChannel = new UnboundedChannel();
     let lost : Holder = launch(false, first, abandoned);
     first.send(7);
-    let mut waited : i32 = 0;
+    var waited : i32 = 0;
     while (abandoned.hits == 0 && waited < 5000) {
         await Async::sleep(1);
         waited = waited + 1;

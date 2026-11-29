@@ -9,13 +9,13 @@ use std::collections::ArrayList;
 
 fn main() : i32 {
     let scrambled : ArrayList<i64> = new ArrayList<i64>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         scrambled.add((i * 37) % 101);
         i = i + 1;
     }
     scrambled.sort();
-    let mut k : i32 = 1;
+    var k : i32 = 1;
     while (k < 200) {
         if ((scrambled.get(k - 1) ?? 0) > (scrambled.get(k) ?? 0)) { return 1; }
         k = k + 1;

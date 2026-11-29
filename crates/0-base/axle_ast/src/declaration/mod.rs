@@ -4,7 +4,7 @@
 //! The `Declaration` struct carries span, id, and annotations.
 //! Every concrete shape lives in a thematic submodule:
 //! [`function`], [`variable`], [`struct_decl`], [`class`],
-//! [`trait_decl`], [`enum_decl`], [`type_alias`], [`use_decl`],
+//! [`trait_decl`], [`trait_impl`], [`enum_decl`], [`type_alias`], [`use_decl`],
 //! [`annotation`], [`extern_abi`].
 
 mod annotation;
@@ -15,6 +15,7 @@ mod extern_abi;
 mod function;
 mod struct_decl;
 mod trait_decl;
+mod trait_impl;
 mod type_alias;
 mod use_decl;
 mod variable;
@@ -29,17 +30,16 @@ pub use annotation::{
     LINK_SYMBOL, TARGET, UPSERT, WAIT,
 };
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, DestructorDecl, WhenBlock};
-pub use enum_decl::{EnumDecl, EnumVariant};
+pub use enum_decl::{EnumDecl, EnumVariant, RawConversion, RAW_CONVERSION};
 pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
 pub use function::{
     ExternBlockOrigin, FunctionDecl, GenericParam, HasGenericParams, Parameter, ReceiverKind,
-    SELF_RECEIVER_NAME,
+    SELF_RECEIVER_NAME, TRAIT_PATH_SEP,
 };
 pub use struct_decl::{StructDecl, StructField};
-pub use trait_decl::{
-    ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypePattern,
-};
+pub use trait_decl::{TraitDecl, TraitMethod, TypePattern};
+pub use trait_impl::{ReservedSlot, TraitImpl, TraitImplBody, TraitImplMethod};
 pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKind, VariableDecl};
@@ -182,6 +182,7 @@ impl Declaration {
             | DeclarationKind::Variable(_)
             | DeclarationKind::Struct(_)
             | DeclarationKind::Trait(_)
+            | DeclarationKind::Impl(_)
             | DeclarationKind::Enum(_)
             | DeclarationKind::TypeAlias(_)
             | DeclarationKind::Use(_) => None,
@@ -201,7 +202,7 @@ pub struct ClassBody<'a> {
     /// The declared supertype: a class's base class, an exception's base
     /// exception. `None` when the declaration names none.
     pub base: Option<&'a AxleType>,
-    /// Traits written after the base. Always empty in practice on the
+    /// The traits the `:` list names. Always empty in practice on the
     /// exception side, where sema refuses them (E0609).
     pub traits: &'a [AxleType],
     pub members: &'a [ClassMember],
@@ -243,10 +244,10 @@ pub enum DeclarationKind {
     /// struct Name { fields }
     Struct(StructDecl),
 
-    /// class Name extends Base implements I1, I2 { members }
+    /// class Name extends Base : Trait1, Trait2 { members }
     Class(ClassDecl),
 
-    /// exception Name : Base { members }
+    /// exception Name extends Base { members }
     ///
     /// Its own kind, not a flagged class: what a `catch` matches and what a
     /// method call dispatches on are two circuits, and the keyword is what
@@ -255,6 +256,12 @@ pub enum DeclarationKind {
 
     /// trait Name<...> : Super { method signatures + defaults }
     Trait(TraitDecl),
+
+    /// impl Trait for Type { methods }
+    ///
+    /// Gives a type declared elsewhere — a primitive, `string`, a type of
+    /// another crate — a trait of this crate.
+    Impl(TraitImpl),
 
     /// enum Name { variants }
     Enum(EnumDecl),

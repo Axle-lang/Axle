@@ -650,15 +650,15 @@ mod tests {
     }
 }
 fn build(n : i64) : Cell | null {
-    let mut head : Cell | null = null;
+    var head : Cell | null = null;
     for (i of 0..n) {
-        head = new Cell(i, head);
+        head = new Cell(i, own head);
     }
     return head;
 }
 fn handOff(n : i64) : Cell | null {
     let head : Cell | null = new Cell(0, null);
-    let other : Cell | null = new Cell(n, head);
+    let other : Cell | null = new Cell(n, own head);
     return other;
 }
 class Tally {
@@ -670,7 +670,7 @@ class Tally {
     }
 }
 fn rebuildIgnoring(n : i64) : Tally | null {
-    let mut head : Tally | null = null;
+    var head : Tally | null = null;
     for (i of 0..n) {
         head = new Tally(i, head);
     }

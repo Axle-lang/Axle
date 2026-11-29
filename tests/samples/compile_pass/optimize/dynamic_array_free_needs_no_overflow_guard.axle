@@ -30,11 +30,11 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut last = new Cell(0);
-    let mut round : i64 = 0;
+    var last = new Cell(0);
+    var round : i64 = 0;
     while (round < 2) {
-        let mut a : i64[] = new i64[5000];
-        let mut i : i64 = 0;
+        var a : i64[] = new i64[5000];
+        var i : i64 = 0;
         while (i < 5000) {
             a[i] = i;
             i = i + 1;

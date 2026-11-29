@@ -83,7 +83,7 @@ fn test_sh_reassigned_handle_releases_the_old_object() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Shared<Node> = share new Node(1, log);
+    var a : Shared<Node> = share new Node(1, log);
     a = share new Node(2, log);
 }
 "#,
@@ -97,7 +97,7 @@ fn test_sh_reassigned_handle_with_an_alias_keeps_the_old_object() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Shared<Node> = share new Node(1, log);
+    var a : Shared<Node> = share new Node(1, log);
     let keep = a;
     a = share new Node(2, log);
 }
@@ -112,7 +112,7 @@ fn test_sh_handle_rebound_in_a_loop() {
         6,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Shared<Node> = share new Node(0, log);
+    var a : Shared<Node> = share new Node(0, log);
     for (i of 0..5) { a = share new Node(i, log); }
 }
 "#,
@@ -281,7 +281,7 @@ class Slot {
     constructor(log : Shared<Log>) { self.cur = share new Node(0, log); self.log = log; }
     pub fn set(mut self, v : i32) : void { self.cur = share new Node(v, self.log); }
 }
-fn scenario(log : Shared<Log>) : void { let mut s : Slot = new Slot(log); s.set(1); s.set(2); }
+fn scenario(log : Shared<Log>) : void { var s : Slot = new Slot(log); s.set(1); s.set(2); }
 "#,
     );
 }
@@ -299,7 +299,7 @@ class Slot {
 fn scenario(log : Shared<Log>) : void {
     let first : Shared<Node> = share new Node(1, log);
     let second : Shared<Node> = share new Node(2, log);
-    let mut s : Slot = new Slot(first);
+    var s : Slot = new Slot(first);
     s.cur = second;
 }
 "#,
@@ -398,7 +398,7 @@ fn test_sh_array_of_fresh_handles() {
         4,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Shared<Node>[] = new Shared<Node>[4];
+    var xs : Shared<Node>[] = new Shared<Node>[4];
     for (i of 0..4) { xs[i as i64] = share new Node(i, log); }
 }
 "#,
@@ -414,7 +414,7 @@ fn test_sh_array_slots_alias_two_nodes() {
 fn scenario(log : Shared<Log>) : void {
     let a : Shared<Node> = share new Node(1, log);
     let b : Shared<Node> = share new Node(2, log);
-    let mut xs : Shared<Node>[] = new Shared<Node>[4];
+    var xs : Shared<Node>[] = new Shared<Node>[4];
     xs[0] = a; xs[1] = b; xs[2] = a; xs[3] = b;
 }
 "#,
@@ -428,7 +428,7 @@ fn test_sh_array_slot_overwritten() {
         5,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Shared<Node>[] = new Shared<Node>[3];
+    var xs : Shared<Node>[] = new Shared<Node>[3];
     for (i of 0..3) { xs[i as i64] = share new Node(i, log); }
     xs[0] = share new Node(10, log);
     xs[1] = share new Node(11, log);
@@ -444,7 +444,7 @@ fn test_sh_array_element_read_into_a_local() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Shared<Node>[] = new Shared<Node>[3];
+    var xs : Shared<Node>[] = new Shared<Node>[3];
     for (i of 0..3) { xs[i as i64] = share new Node(i, log); }
     let first = xs[0];
     let again = xs[0];
@@ -460,7 +460,7 @@ fn test_sh_array_returned_from_a_function() {
         3,
         r#"
 fn build(log : Shared<Log>) : Shared<Node>[] {
-    let mut xs : Shared<Node>[] = new Shared<Node>[3];
+    var xs : Shared<Node>[] = new Shared<Node>[3];
     for (i of 0..3) { xs[i as i64] = share new Node(i, log); }
     return xs;
 }
@@ -603,7 +603,7 @@ fn test_sh_weak_alone_after_the_strong_dies() {
         1,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut w : Weak<Node> | null = null;
+    var w : Weak<Node> | null = null;
     { let s : Shared<Node> = share new Node(1, log); w = downgrade s; }
 }
 "#,
@@ -667,7 +667,7 @@ fn test_sh_weak_field_does_not_keep_alive() {
         r#"
 class Watcher { pub peer : Weak<Tag> | null = null; constructor() {} }
 fn scenario(log : Shared<Log>) : void {
-    let mut w : Watcher = new Watcher();
+    var w : Watcher = new Watcher();
     { let s : Shared<Tag> = share new Tag(2, log); w.peer = downgrade s; }
     let t : Tag = new Tag(1, log);
 }
@@ -726,7 +726,7 @@ fn test_sh_handle_across_an_exception() {
         "sh_handle_across_an_exception",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn risky(s : Shared<Node>) : i32 ! Boom { let t = s; if (t.v == 1) { throw Boom("x"); } return 0; }
 fn scenario(log : Shared<Log>) : void {
     let a : Shared<Node> = share new Node(1, log);
@@ -742,7 +742,7 @@ fn test_sh_handle_built_inside_a_failing_call() {
         "sh_handle_built_inside_a_failing_call",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : i32 ! Boom {
     let s : Shared<Node> = share new Node(1, log);
     let t = s;
@@ -778,7 +778,7 @@ fn test_sh_break_with_a_live_alias() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (true) {
         let a : Shared<Node> = share new Node(i, log);
         let b = a;
@@ -882,7 +882,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     constructor(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -904,9 +904,9 @@ class Link {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Shared<Link> = share new Link(log);
-    let mut b : Shared<Link> = share new Link(log);
-    let mut c : Shared<Link> = share new Link(log);
+    var a : Shared<Link> = share new Link(log);
+    var b : Shared<Link> = share new Link(log);
+    var c : Shared<Link> = share new Link(log);
     let d : Shared<Link> = share new Link(log);
     a.next = b; b.next = c; c.next = d;
 }
@@ -996,7 +996,7 @@ class Slot { pub cur : Shared<Node>; constructor(n : Shared<Node>) { self.cur = 
 fn scenario(log : Shared<Log>) : void {
     let a : Shared<Node> = share new Node(1, log);
     let b : Shared<Node> = share new Node(2, log);
-    let mut s : Slot = new Slot(a);
+    var s : Slot = new Slot(a);
     s.cur = log.n == 0 ? b : a;
 }
 "#,
@@ -1027,7 +1027,7 @@ fn test_sh_ternary_reassigned_handle() {
 fn scenario(log : Shared<Log>) : void {
     let a : Shared<Node> = share new Node(1, log);
     let b : Shared<Node> = share new Node(2, log);
-    let mut c : Shared<Node> = share new Node(3, log);
+    var c : Shared<Node> = share new Node(3, log);
     c = log.n == 0 ? a : b;
 }
 "#,
@@ -1086,7 +1086,7 @@ fn test_sh_nullable_handle_field_released_with_its_owner() {
         r#"
 class Holder { pub cur : Shared<Node> | null = null; constructor() {} }
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     h.cur = share new Node(1, log);
 }
 "#,
@@ -1101,7 +1101,7 @@ fn test_sh_nullable_handle_field_cleared() {
         r#"
 class Holder { pub cur : Shared<Node> | null = null; constructor() {} }
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     h.cur = share new Node(1, log);
     h.cur = null;
 }
@@ -1117,7 +1117,7 @@ fn test_sh_nullable_handle_field_replaced() {
         r#"
 class Holder { pub cur : Shared<Node> | null = null; constructor() {} }
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder();
+    var h : Holder = new Holder();
     h.cur = share new Node(1, log);
     h.cur = share new Node(2, log);
 }
@@ -1134,7 +1134,7 @@ fn test_sh_nullable_weak_field_released_with_its_owner() {
 class Watcher { pub peer : Weak<Node> | null = null; constructor() {} }
 fn scenario(log : Shared<Log>) : void {
     let s : Shared<Node> = share new Node(1, log);
-    let mut w : Watcher = new Watcher();
+    var w : Watcher = new Watcher();
     w.peer = downgrade s;
 }
 "#,
@@ -1188,7 +1188,7 @@ class Slot {
     constructor(log : Shared<Log>) { self.cur = share new Node(0, log); self.log = log; }
     pub fn bump(mut self) : void { let v : i32 = self.cur.v + 1; self.cur = share new Node(v, self.log); }
 }
-fn scenario(log : Shared<Log>) : void { let mut s : Slot = new Slot(log); s.bump(); s.bump(); }
+fn scenario(log : Shared<Log>) : void { var s : Slot = new Slot(log); s.bump(); s.bump(); }
 "#,
     );
 }
@@ -1200,7 +1200,7 @@ fn test_sh_void_function_tail_reassign() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Shared<Node> = share new Node(1, log);
+    var a : Shared<Node> = share new Node(1, log);
     a = share new Node(2, log);
 }
 "#,
@@ -1215,7 +1215,7 @@ fn test_sh_void_function_tail_store_through_a_handle() {
         r#"
 class Box2 { pub item : Shared<Node> | null = null; constructor() {} }
 fn scenario(log : Shared<Log>) : void {
-    let mut b : Shared<Box2> = share new Box2();
+    var b : Shared<Box2> = share new Box2();
     let n : Shared<Node> = share new Node(1, log);
     b.item = n;
     b.item = share new Node(2, log);
@@ -1238,9 +1238,9 @@ class Link {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Shared<Link> = share new Link(log);
-    let mut b : Shared<Link> = share new Link(log);
-    let mut c : Shared<Link> = share new Link(log);
+    var a : Shared<Link> = share new Link(log);
+    var b : Shared<Link> = share new Link(log);
+    var c : Shared<Link> = share new Link(log);
     a.next = b; b.prev = downgrade a;
     b.next = c; c.prev = downgrade b;
 }
@@ -1262,7 +1262,7 @@ class Tree {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn grow(depth : i32, log : Shared<Log>) : Shared<Tree> {
-    let mut t : Shared<Tree> = share new Tree(log);
+    var t : Shared<Tree> = share new Tree(log);
     if (depth > 1) { t.left = grow(depth - 1, log); t.right = grow(depth - 1, log); }
     return t;
 }
@@ -1285,7 +1285,7 @@ class Tree {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn grow(depth : i32, log : Shared<Log>) : Shared<Tree> {
-    let mut t : Shared<Tree> = share new Tree(log);
+    var t : Shared<Tree> = share new Tree(log);
     if (depth > 1) { t.left = grow(depth - 1, log); t.right = grow(depth - 1, log); }
     return t;
 }

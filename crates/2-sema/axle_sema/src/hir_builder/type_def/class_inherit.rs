@@ -77,36 +77,30 @@ pub(in crate::hir_builder) fn lower_class_inheritance(
     span: Span,
 ) -> InheritanceClause {
     let edges = ClassEdges { class_id, span };
-    // An `exception` states its base; a `class`'s `: …` clause leaves the base
-    // unset and lists every supertype in `traits`, each classified by the
-    // `class_type_ids` flag stamped at preregister (reliable for a forward ref).
-    if let Some(base_ty) = decl.base {
-        let base = resolve_inherited_type(ctx, base_ty, span);
-        let traits = decl
-            .traits
-            .iter()
-            .filter_map(|t| edges.resolve(ctx, t))
-            .map(|supertype| supertype.id)
-            .collect();
-        // The `extends Exception` (E0001) and cycle (E0032) rejections need
-        // the complete base chain (a forward-referenced base is still a
-        // placeholder here in pass 3), so they live in
-        // `passes::check_inheritance`, order-independent.
-        return InheritanceClause { base, traits };
-    }
-
-    let mut base: Option<TypeId> = None;
+    // The base is the one `extends` names. The `extends Exception` (E0001) and
+    // cycle (E0032) rejections need the complete base chain (a
+    // forward-referenced base is still a placeholder here in pass 3), so they
+    // live in `passes::check_inheritance`, order-independent.
+    let base = decl
+        .base
+        .and_then(|base_ty| resolve_inherited_type(ctx, base_ty, span));
+    // `:` means "implements": every entry must be a trait. A class there is
+    // refused and pointed at `extends`; it is told from a trait by the
+    // `class_type_ids` flag stamped at preregister (reliable for a forward
+    // reference).
     let mut traits: Vec<TypeId> = Vec::new();
     for t in decl.traits {
         let Some(supertype) = edges.resolve(ctx, t) else {
             continue;
         };
         match supertype.kind {
-            SupertypeKind::Class if base.is_some() => {
-                ctx.err(SemanticError::multiple_base_classes(decl.name, span));
-            }
-            SupertypeKind::Class => base = Some(supertype.id),
             SupertypeKind::Trait => traits.push(supertype.id),
+            SupertypeKind::Class => {
+                let named = ctx.pretty_type_id(supertype.id);
+                ctx.err(SemanticError::class_in_implemented_list(
+                    decl.name, &named, span,
+                ));
+            }
         }
     }
     InheritanceClause { base, traits }
@@ -252,7 +246,6 @@ mod tests {
         AxleType::Named {
             name: name.to_string(),
             generic_args: Vec::new(),
-            is_dyn: false,
         }
     }
 

@@ -109,7 +109,8 @@ fn query(ctx: &mut LowerCtx, span: Span, ty: HirType, field: Option<u32>) -> Hir
 /// compiler is free to revisit.
 fn is_measurable(ctx: &LowerCtx, ty: &HirType) -> bool {
     match ty {
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: PARSE
+// A binding the body reassigns is a `var`. `mut` marks a parameter a callee
+// writes through and nothing else, so `let mut` is refused by name and the
+// hint names `var`.
+
+fn main() : i32 {
+    let mut n : i32 = 0;
+    n = n + 1;
+    return n;
+}

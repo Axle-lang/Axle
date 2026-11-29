@@ -40,7 +40,7 @@ fn main() : i32 {
     let d : i32[] = [0, 0, 0, 0, 0, 0, 0, 0];
     let l : i32[] = [0, 0];
     let t = new Tally(l);
-    noteAll(d, s, t, 8);
+    noteAll(mut d, s, mut t, 8);
     if (d[0] != 10) { return 1; }
     if (d[1] != 10) { return 2; }
     if (d[3] != 25) { return 3; }

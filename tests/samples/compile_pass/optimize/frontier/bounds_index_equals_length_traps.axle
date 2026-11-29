@@ -11,7 +11,7 @@
 // the near-miss proof and trap (exit 1).
 fn main() : i32 {
     let a : i32[] = [10, 20, 30, 40];
-    let mut src : i64[] = new i64[1];
+    var src : i64[] = new i64[1];
     src[0] = 4;
     let i : i64 = src[0];
     if (i >= 0 && i <= a.length) {

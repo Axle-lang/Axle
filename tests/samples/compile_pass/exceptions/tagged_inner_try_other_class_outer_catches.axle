@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 0
 // Nested `try`: the inner one answers a different class, so the failure the
 // callee raises passes it and reaches the outer clause.
-exception Alpha : RuntimeException {
+exception Alpha extends RuntimeException {
     constructor(m : string) { super(m); }
 }
-exception Beta : RuntimeException {
+exception Beta extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

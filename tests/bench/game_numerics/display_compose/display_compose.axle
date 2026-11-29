@@ -52,7 +52,7 @@ const BLOOM_STRENGTH : f32 = 0.5;
 const BLOOM_GAIN : f32 = 0.3;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -133,15 +133,15 @@ fn compose(hdr : f32[], lv1 : f32[], tone : f32[], word : i32[], grain : i32[], 
         let rowA : i64 = ((clampIdx(by, HH) * HW) * 3) as i64;
         let rowB : i64 = ((clampIdx(by + ((y & 1) * 2 - 1), HH) * HW) * 3) as i64;
 
-        let mut pr : f32 = 0.0;
-        let mut pg : f32 = 0.0;
-        let mut pb : f32 = 0.0;
-        let mut cr : f32 = 0.0;
-        let mut cg : f32 = 0.0;
-        let mut cb : f32 = 0.0;
-        let mut nr : f32 = 0.0;
-        let mut ng : f32 = 0.0;
-        let mut nb : f32 = 0.0;
+        var pr : f32 = 0.0;
+        var pg : f32 = 0.0;
+        var pb : f32 = 0.0;
+        var cr : f32 = 0.0;
+        var cg : f32 = 0.0;
+        var cb : f32 = 0.0;
+        var nr : f32 = 0.0;
+        var ng : f32 = 0.0;
+        var nb : f32 = 0.0;
         if (bloom) {
             nr = lv1[rowA] * kNear + lv1[rowB] * kFar;
             ng = lv1[rowA + 1] * kNear + lv1[rowB + 1] * kFar;
@@ -150,12 +150,12 @@ fn compose(hdr : f32[], lv1 : f32[], tone : f32[], word : i32[], grain : i32[], 
             cg = ng;
             cb = nb;
         }
-        let mut at : i64 = ((y * W) * 3) as i64;
-        let mut o : i64 = (y * W) as i64;
+        var at : i64 = ((y * W) * 3) as i64;
+        var o : i64 = (y * W) as i64;
         for (x of 0..W) {
-            let mut r : f32 = hdr[at];
-            let mut g : f32 = hdr[at + 1];
-            let mut b : f32 = hdr[at + 2];
+            var r : f32 = hdr[at];
+            var g : f32 = hdr[at + 1];
+            var b : f32 = hdr[at + 2];
             if (inner && x > 0 && x < W - 1) {
                 r = sharp(r, hdr[at - 3], hdr[at + 3], hdr[at - row], hdr[at + row]);
                 g = sharp(g, hdr[at - 2], hdr[at + 4], hdr[at - row + 1], hdr[at + row + 1]);
@@ -203,7 +203,7 @@ fn compose(hdr : f32[], lv1 : f32[], tone : f32[], word : i32[], grain : i32[], 
             g = grey + (g - grey) * GRADE;
             b = grey + (b - grey) * GRADE;
             let m : f32 = maxf(maxf(r, maxf(g, b)), (0.0 as f32));
-            let mut gain : f32 = 0.0;
+            var gain : f32 = 0.0;
             if (m >= TONE_MAX) {
                 gain = (1.0 as f32) / ((1.0 as f32) + (0.25 as f32) * m);
             } else {
@@ -223,7 +223,7 @@ fn compose(hdr : f32[], lv1 : f32[], tone : f32[], word : i32[], grain : i32[], 
 }
 
 fn main() : void {
-    let mut hdr = new f32[1572864];
+    var hdr = new f32[1572864];
     for (y of 0..H) {
         for (x of 0..W) {
             let i0 : i32 = (y * W + x) * 3;
@@ -236,19 +236,19 @@ fn main() : void {
             hdr[i0 + 2] = u2 * u2 * (1.5 as f32) + ramp * (0.6 as f32);
         }
     }
-    let mut lv1 = new f32[393216];
+    var lv1 = new f32[393216];
     for (i of 0..393216) {
         let u : f32 = unit(hash32((i as u32) + 0x2b000000));
         lv1[i] = u * u * (2.0 as f32);
     }
-    let mut tone = new f32[4097];
+    var tone = new f32[4097];
     for (i of 0..4097) {
         let m : f32 = (i as f32) * (0.001953125 as f32);
         tone[i] = (1.0 as f32) / ((1.0 as f32) + (0.25 as f32) * m);
     }
-    let mut word = new i32[8193];
+    var word = new i32[8193];
     for (i of 0..8193) {
-        let mut v : f32 = 0.0;
+        var v : f32 = 0.0;
         if (i < TABLE) {
             v = (i as f32) * ((1.0 as f32) / WORD_LOW);
         } else {
@@ -257,17 +257,17 @@ fn main() : void {
         let e : f32 = minf(srgbEncode(minf(v, (1.0 as f32))), (1.0 as f32));
         word[i] = (e * (65280.0 as f32) + (0.5 as f32)) as i32;
     }
-    let mut grain = new i32[4096];
+    var grain = new i32[4096];
     for (i of 0..4096) {
         grain[i] = (hash32((i as u32) + 0x5bd1e995) >> 24) as i32;
     }
-    let mut out = new i32[524288];
+    var out = new i32[524288];
 
-    let mut total : i64 = 0;
-    let mut hot : i64 = 0;
+    var total : i64 = 0;
+    var hot : i64 = 0;
     for (pass of 0..PASSES) {
         let exposure : f32 = (0.5 as f32) + (pass as f32) * (0.0625 as f32);
-        compose(hdr, lv1, tone, word, grain, out, exposure);
+        compose(hdr, lv1, tone, word, grain, mut out, exposure);
         for (i of 0..524288) {
             total = total + (out[i] as i64);
             if ((out[i] & 255) == 255) {

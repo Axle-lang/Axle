@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 1
+// A lambda captures the bounded parameter by value and divides by it. The window
+// `0..9` contains zero, so the captured copy may be zero, and the guard on the
+// repeated `y / d` must survive being moved into the closure body. Exit 1 is the
+// trap; any other code means the guard went with the capture.
+fn through_lambda(x : i32, d : i32<0..9>) : i32 {
+    let g : (i32) => i32 = (y : i32) => y / d + y / d;
+    return g(x);
+}
+
+fn main() : i32 {
+    let xs : i32[] = [0, 100];
+    let z : i32 = xs[0];
+    if (z < 0 || z >= 9) { return 5; }
+    let d : i32<0..9> = z;
+    return through_lambda(xs[1], d);
+}

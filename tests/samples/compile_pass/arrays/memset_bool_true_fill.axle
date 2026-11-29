@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Memset of byte 0x01 for bool true.
 fn main() : i32 {
-    let mut arr : bool[100] = bool[100]; // calloc → all false
+    var arr : bool[100] = bool[100]; // calloc → all false
     for (i of 0..100) {
         arr[i] = true; // memset 0x01
     }

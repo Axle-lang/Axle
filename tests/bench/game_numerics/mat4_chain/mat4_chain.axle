@@ -161,7 +161,7 @@ struct M4 {
 }
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -175,11 +175,11 @@ fn unit(h : u32) : f32 {
 }
 
 fn main() : void {
-    let mut m : M4 = M4::identity();
-    let mut sx : i64 = 0;
-    let mut sy : i64 = 0;
-    let mut sz : i64 = 0;
-    let mut i : u32 = 0;
+    var m : M4 = M4::identity();
+    var sx : i64 = 0;
+    var sy : i64 = 0;
+    var sz : i64 = 0;
+    var i : u32 = 0;
     while (i < N_ITER) {
         let b : u32 = i * 8;
         let t1 : f32 = unit(hash32(b + 1)) * (2.0 as f32) - (1.0 as f32);

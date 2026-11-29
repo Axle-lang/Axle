@@ -30,8 +30,9 @@
 use crate::attributes::{
     apply_fn_alloc_kind, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
     apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
-    apply_return_align, apply_return_attr, apply_return_dereferenceable, set_call_conv,
-    AllocFnKind, AttrKind, MemoryEffectSpec, ProvenAlignment,
+    apply_param_range, apply_return_align, apply_return_attr, apply_return_dereferenceable,
+    apply_return_range, set_call_conv, AllocFnKind, AttrKind, MemoryEffectSpec, ProvenAlignment,
+    ValueRange,
 };
 use crate::builder::{Function, Types};
 use crate::ir::{IrError, IrResult};
@@ -56,6 +57,12 @@ const ALLOCSIZE_ARG_NOT_INT: &str = "allocsize operand is not an integer paramet
 /// so the later one lands on top of the earlier — the merge
 /// [`FnAttrPlan::param`] exists to prevent, reached around by a literal plan.
 const DUPLICATE_SLOT: &str = "apply_fn_plan: two parameter entries claim the same slot";
+
+/// A `range` names a slot that is not an integer of the range's width. LLVM's
+/// verifier rejects the attribute on any other type, far from the plan that
+/// asked for it.
+const RANGE_SLOT_NOT_INT_OF_WIDTH: &str =
+    "apply_fn_plan: a range names a slot that is not an integer of its width";
 
 /// `allocsize(elt_size_arg[, num_elts_arg])` — the argument *indices* LLVM
 /// reads the allocation size from, not the size itself.
@@ -114,6 +121,10 @@ pub struct ParamAttrPlan {
     /// alignment is undefined behaviour on the first access, and the cap on what
     /// may be claimed belongs to the proof, not to this plan.
     pub align: Option<ProvenAlignment>,
+    /// `range(iN lo, hi)`: every value passed in this integer slot lies in the
+    /// set. A [`ValueRange`] is never empty or full, but the *promise* is the
+    /// back-end's: a caller that can break it makes the argument `poison`.
+    pub range: Option<ValueRange>,
 }
 
 /// Everything the return position deserves.
@@ -126,6 +137,8 @@ pub struct ReturnAttrPlan {
     pub dereferenceable: Option<u64>,
     /// `align(n)` on the returned pointer — the pointee's ABI alignment.
     pub align: Option<ProvenAlignment>,
+    /// `range(iN lo, hi)` on the returned integer — see [`ParamAttrPlan::range`].
+    pub range: Option<ValueRange>,
 }
 
 /// The whole attribute set of one function, as data.
@@ -211,8 +224,7 @@ pub fn allocator_plan() -> FnAttrPlan {
         allocsize: Some(AllocSizePlan::bytes(0)),
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noalias],
-            dereferenceable: None,
-            align: None,
+            ..Default::default()
         },
         ..Default::default()
     }
@@ -308,6 +320,9 @@ pub fn apply_fn_plan<'ctx>(
         if let Some(align) = param.align {
             apply_param_align(types, function, align, param.slot);
         }
+        if let Some(range) = param.range {
+            apply_param_range(types, function, range, param.slot);
+        }
     }
 
     for kind in &plan.ret.attrs {
@@ -318,6 +333,29 @@ pub fn apply_fn_plan<'ctx>(
     }
     if let Some(align) = plan.ret.align {
         apply_return_align(types, function, align);
+    }
+    if let Some(range) = plan.ret.range {
+        apply_return_range(types, function, range);
+    }
+    Ok(())
+}
+
+/// Refuse a `range` whose slot is not an integer of the range's width.
+fn check_ranges(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
+    let signature = function.repr();
+    let params = signature.params();
+    let named = plan
+        .params
+        .iter()
+        .filter_map(|p| Some((p.range?, params.get(p.slot as usize).copied())));
+    let result = plan.ret.range.map(|range| (range, signature.returns()));
+    for (range, slot) in named.chain(result) {
+        if !range.describes(slot) {
+            return Err(IrError::shape_detail(
+                RANGE_SLOT_NOT_INT_OF_WIDTH,
+                format!("a range over {} bits", range.bits().bits()),
+            ));
+        }
     }
     Ok(())
 }
@@ -372,7 +410,7 @@ fn validate(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
             format!("argument {bad} is not an integer"),
         ));
     }
-    Ok(())
+    check_ranges(function, plan)
 }
 
 /// The first slot two parameter entries claim, if any. A plan is tiny — one

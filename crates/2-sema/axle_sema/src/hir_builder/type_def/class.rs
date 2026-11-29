@@ -96,7 +96,7 @@ fn lower_shared_body(
     }
 }
 
-/// `exception E : Base { … }` → [`HirTypeDef::Exception`].
+/// `exception E extends Base { … }` → [`HirTypeDef::Exception`].
 ///
 /// The same body lowering a class gets, on a distinct circuit: never
 /// tag-dispatched, matched through its own `subclass_closure`, rooted at

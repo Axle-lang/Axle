@@ -24,8 +24,8 @@ fn shift(mut p : Point) : void {
 }
 
 fn shift_twice(mut p : Point) : void {
-    shift(p);
-    shift(p);
+    shift(mut p);
+    shift(mut p);
 }
 
 fn bump_through(mut c : Counter) : void {
@@ -35,11 +35,11 @@ fn bump_through(mut c : Counter) : void {
 fn main() : i32 {
     let c : Counter = new Counter();
     c.bump();
-    bump_through(c);
+    bump_through(mut c);
     if (c.n != 2) { exit(1); }
 
-    let p : Point = Point { x : 0 };
-    shift_twice(p);
+    var p : Point = Point { x : 0 };
+    shift_twice(mut p);
     if (p.x != 2) { exit(2); }
     return 0;
 }

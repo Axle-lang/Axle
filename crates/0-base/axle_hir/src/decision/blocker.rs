@@ -306,7 +306,7 @@ pub enum Blocker {
     /// The class's layout is fixed outside this compilation unit, so it cannot
     /// carry a count.
     ClassLayoutIsFrozen,
-    /// The class is held through a `dyn Trait` slot, whose release is the
+    /// The class is held through a `Trait` slot, whose release is the
     /// owned tag dispatch and has no counted form.
     TraitObjectHasNoCountedRelease,
 

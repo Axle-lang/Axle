@@ -3,7 +3,7 @@
 // checks: writing arr[i] for i in [0, 15[ on a 10-element array is
 // rejected without needing a runtime check.
 fn main() : void {
-    let mut arr : i32[10] = i32[10];
+    var arr : i32[10] = i32[10];
     for (i of 0..15) {
         arr[i] = i;
     }

@@ -5,9 +5,9 @@
 // otherwise carries is elided. The elision must land on the real update node:
 // a guard written on a copy of the update is written nowhere the HIR holds.
 fn clear(mut a : i32[], n : i64) : i64 {
-    let mut count : i64 = 0;
+    var count : i64 = 0;
     if (n <= a.length) {
-        for (let mut i : i64 = 0; i + 1 < n; a[i] = 0) {
+        for (var i : i64 = 0; i + 1 < n; a[i] = 0) {
             i = i + 1;
             count = count + 1;
         }
@@ -17,5 +17,5 @@ fn clear(mut a : i32[], n : i64) : i64 {
 
 fn main() : i32 {
     let a : i32[] = [9, 9, 9, 9, 9];
-    return clear(a, 5) as i32;
+    return clear(mut a, 5) as i32;
 }

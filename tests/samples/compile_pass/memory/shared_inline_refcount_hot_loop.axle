@@ -28,7 +28,7 @@ fn main() : i32 {
 
     // Hot alias loop: `let d = c` incs on entry, drops (decs) at scope exit
     // each iteration.
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..1000) {
         let d = c;
         sum = sum + d.n; // 7 every iteration

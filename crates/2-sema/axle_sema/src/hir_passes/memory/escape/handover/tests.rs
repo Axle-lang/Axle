@@ -38,7 +38,7 @@ fn array_releases(program: &HirProgram, function: &str) -> usize {
 }
 
 const SUM: &str = "fn sum(a : i32[]) : i32 {
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (i of 0..a.length) { t = t + a[i]; }
     return t;
 }
@@ -50,7 +50,7 @@ const SUM: &str = "fn sum(a : i32[]) : i32 {
 fn test_handover_buffer_last_used_by_the_launch_is_transferred() {
     let src = format!(
         "{SUM}fn start(n : i32) : Future<i32> {{
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     for (i of 0..n) {{ a[i] = 1; }}
     return spawn sum(a);
 }}
@@ -78,9 +78,9 @@ fn test_handover_buffer_last_used_by_the_launch_is_transferred() {
 fn test_handover_buffer_read_after_the_launch_stays_with_the_frame() {
     let src = format!(
         "{SUM}fn start(n : i32) : i32 {{
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     a[0] = 1;
-    let mut f : Future<i32> = spawn sum(a);
+    var f : Future<i32> = spawn sum(a);
     let r : i32 = await f;
     return r + a[0];
 }}
@@ -105,7 +105,7 @@ fn test_handover_shared_name_is_co_owned_and_raised() {
     let src = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 fn read(c : Shared<Cell>) : i32 { return c.v; }
 fn start() : Future<i32> {
-    let mut c : Shared<Cell> = share new Cell(4);
+    var c : Shared<Cell> = share new Cell(4);
     return spawn read(c);
 }
 ";
@@ -129,8 +129,8 @@ fn test_handover_stdlib_handle_is_abandoned_by_the_frame() {
     let src = "use std::concurrent::AtomicI32;
 fn bump(a : AtomicI32) : i32 { return a.incrementAndGet(); }
 fn start() : Future<i32> {
-    let mut a : AtomicI32 = new AtomicI32(1);
-    let mut f : Future<i32> = spawn bump(a);
+    var a : AtomicI32 = new AtomicI32(1);
+    var f : Future<i32> = spawn bump(a);
     a.incrementAndGet();
     return f;
 }
@@ -162,7 +162,7 @@ fn owns_string(program: &HirProgram, function: &str, name: &str) -> bool {
 fn test_handover_string_last_used_by_the_launch_is_transferred() {
     let src = "fn measure(s : string) : i32 { return s.length; }
 fn start(x : string) : Future<i32> {
-    let mut s : string = x + \"!\";
+    var s : string = x + \"!\";
     return spawn measure(s);
 }
 ";
@@ -197,8 +197,8 @@ fn test_handover_argument_of_an_alias_returning_target_stays_with_the_frame() {
     let src = format!(
         "{HOLDER}fn start() : i32 {{
     let h : Holder = makeHolder();
-    let mut f : Future<Node> = spawn child(h);
-    let mut n : Node = await f;
+    var f : Future<Node> = spawn child(h);
+    var n : Node = await f;
     return n.v;
 }}
 "
@@ -220,8 +220,8 @@ fn test_handover_awaited_alias_is_not_handed_on() {
     let src = format!(
         "{HOLDER}fn start() : i32 {{
     let h : Holder = makeHolder();
-    let mut f : Future<Node> = spawn child(h);
-    let mut n : Node = await f;
+    var f : Future<Node> = spawn child(h);
+    var n : Node = await f;
     let g : Future<i32> = spawn readNode(n);
     let r : i32 = await g;
     return r + h.n.v;
@@ -282,7 +282,7 @@ fn test_handover_thread_array_result_is_walked_by_the_worker() {
 use std::lang::IllegalStateException;
 fn mk(v : i32) : i32[] { return [v, v + 1]; }
 fn start() : i32 ! IllegalStateException {
-    let mut t : Thread = Thread::run(mk, 1);
+    var t : Thread = Thread::run(mk, 1);
     t.join();
     return 0;
 }
@@ -306,7 +306,7 @@ use std::concurrent::Thread;
 use std::lang::IllegalStateException;
 fn openHandle() : AtomicI32 { return new AtomicI32(0); }
 fn start() : i32 ! IllegalStateException {
-    let mut t : Thread = Thread::run(openHandle);
+    var t : Thread = Thread::run(openHandle);
     t.join();
     return 0;
 }
@@ -333,7 +333,7 @@ fn fresh(v : i32) : Box { return new Box(v); }
 fn test_handover_thread_object_handed_back_from_an_own_parameter_is_walked() {
     let src = format!(
         "{OBJECT_ENTRIES}fn start() : i32 ! IllegalStateException {{
-    let mut t : Thread = Thread::run(forward, new Box(3));
+    var t : Thread = Thread::run(forward, new Box(3));
     t.join();
     return 0;
 }}
@@ -353,7 +353,7 @@ fn test_handover_thread_object_handed_back_from_an_own_parameter_is_walked() {
 fn test_handover_thread_control_fresh_object_result_is_left_to_its_kind() {
     let src = format!(
         "{OBJECT_ENTRIES}fn start() : i32 ! IllegalStateException {{
-    let mut t : Thread = Thread::run(fresh, 3);
+    var t : Thread = Thread::run(fresh, 3);
     t.join();
     return 0;
 }}
@@ -372,7 +372,7 @@ fn test_handover_thread_object_returned_from_a_borrow_is_refused() {
         "{OBJECT_ENTRIES}fn same(b : Box) : Box {{ return b; }}
 fn start() : i32 ! IllegalStateException {{
     let b : Box = new Box(3);
-    let mut t : Thread = Thread::run(same, b);
+    var t : Thread = Thread::run(same, b);
     t.join();
     return b.v;
 }}
@@ -395,8 +395,8 @@ fn test_handover_thread_result_of_an_alias_returning_entry_is_not_walked() {
 use std::lang::IllegalStateException;
 fn same(a : i32[]) : i32[] { return a; }
 fn start() : i32 ! IllegalStateException {
-    let mut a : i32[] = [1, 2];
-    let mut t : Thread = Thread::run(same, a);
+    var a : i32[] = [1, 2];
+    var t : Thread = Thread::run(same, a);
     t.join();
     return a[0];
 }
@@ -446,10 +446,10 @@ fn start() : Future<i32> {
 fn test_handover_buffer_launched_twice_is_lent_to_both_tasks() {
     let src = format!(
         "{SUM}fn start(n : i32) : i32 {{
-    let mut a : i32[] = new i32[n];
+    var a : i32[] = new i32[n];
     for (i of 0..n) {{ a[i] = 1; }}
-    let mut f : Future<i32> = spawn sum(a);
-    let mut g : Future<i32> = spawn sum(a);
+    var f : Future<i32> = spawn sum(a);
+    var g : Future<i32> = spawn sum(a);
     let r : i32 = await f;
     let s : i32 = await g;
     return r + s;
@@ -491,7 +491,7 @@ fn start() : Future<i32> {
     );
 }
 
-/// Every statement of `function` that releases an owned object, a `dyn Trait`
+/// Every statement of `function` that releases an owned object, a `Trait`
 /// value or a raw allocation.
 fn object_releases(program: &HirProgram, function: &str) -> usize {
     tests::count_stmts(program, function, |kind| {
@@ -612,7 +612,7 @@ fn test_handover_own_param_read_before_the_launch_stays_lent() {
 fn test_handover_own_param_launched_in_a_loop_stays_lent() {
     let src = format!(
         "{CELL}fn start(own c : Cell) : i32 {{
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..3) {{
         let f : Future<i32> = spawn read(c);
         total = total + await f;
@@ -629,12 +629,13 @@ fn test_handover_own_param_launched_in_a_loop_stays_lent() {
 /// not, or the object is released twice.
 #[test]
 fn test_handover_own_param_to_an_own_target_stays_lent() {
-    let src = format!("{CELL}fn start(own c : Cell) : Future<i32> {{ return spawn take(c); }}\n");
+    let src =
+        format!("{CELL}fn start(own c : Cell) : Future<i32> {{ return spawn take(own c); }}\n");
     let hir = tests::analyze_code(&src).expect("the fixture compiles");
     assert_eq!(only_handover(&hir), ArgHandover::Lent);
 }
 
-/// A `dyn Trait` parameter is released by the tag dispatch the frame's scope
+/// A `Trait` parameter is released by the tag dispatch the frame's scope
 /// exit would run.
 #[test]
 fn test_handover_own_trait_param_is_transferred_as_a_trait_release() {

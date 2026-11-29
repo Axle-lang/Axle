@@ -2,7 +2,7 @@
 // Reading a slot after `drop a[0]` reads released storage.
 
 fn main() : i32 {
-    let mut a : i32[][] = new i32[][2];
+    var a : i32[][] = new i32[][2];
     a[0] = new i32[2];
     a[0][0] = 7;
     drop a[0];

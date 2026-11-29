@@ -845,6 +845,9 @@ pub(crate) fn hir_type_to_ref_with_hir(
                 .collect(),
         ),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        // The wire type has no window: a stdlib signature declares none, and a
+        // window is a premise for the analyses of the body that declares it.
+        T::Bounded { base, .. } => hir_type_to_ref_with_hir(hir, base),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref_with_hir(hir, inner)))),
@@ -928,6 +931,9 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
         }
         T::Tuple(ts) => R::Tuple(ts.iter().map(hir_type_to_ref).collect()),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref(inner))),
+        // The wire type has no window: a stdlib signature declares none, and a
+        // window is a premise for the analyses of the body that declares it.
+        T::Bounded { base, .. } => hir_type_to_ref(base),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref(inner))),
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref(inner)))),

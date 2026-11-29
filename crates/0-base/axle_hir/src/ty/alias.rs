@@ -90,8 +90,10 @@ impl HirType {
     pub fn alias_class(&self) -> AliasClass {
         match self {
             // Every machine integer answers through its **width**, and
-            // deliberately not its signedness — see [`int_width_class`].
-            HirType::I8
+            // deliberately not its signedness — see [`int_width_class`]. A
+            // bounded integer is laid out as its base, so it is its base's class.
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -150,7 +152,8 @@ impl HirType {
         match self {
             // Same width rule as [`alias_class`]: a `u32` field and an `i32`
             // field at the same offset are the same four bytes.
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

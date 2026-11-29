@@ -1,6 +1,6 @@
 # Editor lints — `lints.rs`
 
-**What it is.** Two warnings the editor shows that the compiler itself does not emit: an unused binding and an unnecessary `mut`. **Why it matters.** They are cheap to see while typing and each has a quick fix. **How to use it.** Read the algorithm to see which fact each lint trusts.
+**What it is.** Two warnings the editor shows that the compiler itself does not emit: an unused binding and a `var` nothing reassigns. **Why it matters.** They are cheap to see while typing and each has a quick fix. **How to use it.** Read the algorithm to see which fact each lint trusts.
 
 The compiler returns only hard errors: every sema diagnostic is an `error`, and the `warning` and `note` severities are not used. The LSP therefore computes these two lints itself, from the HIR, in `crates/6-tools/axle_lsp/src/lints.rs`. They are appended to the published diagnostics for the active file only. In a multi-file unit, sibling files are not linted.
 
@@ -29,39 +29,39 @@ diagnostics::collect_for_source(report, source)
 | Code | Severity | Tag | Trigger |
 |---|---|---|---|
 | `axle.unused` | `WARNING` | `Unnecessary` (editors grey it out) | A local or a parameter that is never read and never written. |
-| `axle.unused-mut` | `HINT` | none | A `let mut` local that sema stamped `SlotClass::Direct`: it is never written and fits in an SSA value. |
+| `axle.unused-var` | `HINT` | none | A `var` local that sema stamped `SlotClass::Direct`: it is never written and fits in an SSA value, so a `let` says the same. |
 
-The unused-`mut` rule reads one stamp. `SlotClass::Direct` is the sema decision that the binding needs no addressable slot, which holds exactly when the binding is never written and its type fits an SSA value. No fact is re-derived in the LSP.
+The never-reassigned rule reads one stamp. `SlotClass::Direct` is the sema decision that the binding needs no addressable slot, which holds exactly when the binding is never written and its type fits an SSA value. No fact is re-derived in the LSP.
 
-An immutable `let` is never a candidate for `axle.unused-mut`, because there is no `mut` marker to drop.
+A `let` is never a candidate for `axle.unused-var`, because it is already the binding the fix would write.
 
 ## Algorithm
 
 `lints::collect(hir, source)` walks each user `HirFunction` whose span lies in `source`, and skips synthetic constructors and destructors (`naming::is_synthetic_function`). For each function, a `Usage` visitor (an `HirVisit` implementation) gathers:
 
 - **`locals` and `params`**: the ids read or written anywhere in the body. Assignment targets count as uses, so a binding that is only written is not flagged. The visitor also descends into the bodies of lambdas the function spawns. Lambdas live on `HirProgram.lambdas`, not inline in the expression tree, so the walk must enter them explicitly.
-- **`mut_locals`**: the ids introduced by a `let mut` declaration.
+- **`var_locals`**: the ids introduced by a `var` declaration.
 
 Then the lints apply:
 
 ```text
 for each param  p:  not in usage.params            → axle.unused
 for each local  l:  not in usage.locals            → axle.unused
-                    else mut_locals ∋ l
-                         and slot_class == Direct  → axle.unused-mut
+                    else var_locals ∋ l
+                         and slot_class == Direct  → axle.unused-var
 ```
 
 Three kinds of name are exempt from the unused check, through `skip_name`: a binding whose name starts with `_`, a compiler-synthesised name (`naming::is_internal`), and the implicit `self` receiver. The unused message suggests the `_` prefix as the silencing idiom.
 
 ## Wire-up
 
-`diagnostics.rs` appends the lints to the sema diagnostics on every (re)analysis. `code_actions` recognises the two stable `code` strings (`lints::UNUSED` and `lints::UNUSED_MUT`) and builds these quick fixes:
+`diagnostics.rs` appends the lints to the sema diagnostics on every (re)analysis. `code_actions` recognises the two stable `code` strings (`lints::UNUSED` and `lints::UNUSED_VAR`) and builds these quick fixes:
 
 | Diagnostic | Fix | Where |
 |---|---|---|
 | `axle.unused` (local) | **Prefix with `_`**, a zero-width insert at the name. **Remove unused `<name>`**, which deletes the whole `let … ;` statement. | `code_actions/unused.rs` |
 | `axle.unused` (parameter) | **Prefix with `_`** only. | `code_actions/unused.rs` |
-| `axle.unused-mut` | **Drop the `mut`**: the text from `let` up to the name is replaced by `let `. | `code_actions.rs`, `drop_mut_action` |
+| `axle.unused-var` | **Make it a `let`**: the text from `var` up to the name is replaced by `let `. | `code_actions.rs`, `var_to_let_action` |
 
 Removing a parameter would change the function's signature, so no removal is offered for one.
 

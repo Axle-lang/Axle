@@ -1,15 +1,19 @@
 // EXPECTED_EXIT: 22
-// `=>` is the single canonical arm arrow for `match`, an impl-block arm,
+// `=>` is the single canonical arm arrow for `match`,
 // and a lambda.
 trait H {
     fn hash(self) : i64;
+}
 
-    impl i32 : H {
-        hash => self as i64,
+impl H for i32 {
+    fn hash(self) : i64 {
+        return self as i64;
     }
+}
 
-    impl i64 : H {
-        hash => self,
+impl H for i64 {
+    fn hash(self) : i64 {
+        return self;
     }
 }
 

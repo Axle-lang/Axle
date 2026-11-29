@@ -181,8 +181,8 @@ fn test_joined_launch_a_launch_in_a_loop_without_a_join_leaves_it_escaping() {
     let verdict = verdict_of_probe(
         "fn probe() : i32 {
     let c : Cell = new Cell();
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         let f : Future<i32> = spawn read(c);
         if (i == 1) {
@@ -202,8 +202,8 @@ fn test_joined_launch_a_launch_joined_inside_its_loop_is_the_frames() {
     let verdict = verdict_of_probe(
         "fn probe() : i32 {
     let c : Cell = new Cell();
-    let mut total : i32 = 0;
-    let mut i : i32 = 0;
+    var total : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         let f : Future<i32> = spawn read(c);
         total = total + await f;
@@ -265,7 +265,7 @@ fn test_joined_launch_a_rebound_future_settles_nothing() {
     let verdict = verdict_of_probe(
         "fn probe() : i32 {
     let c : Cell = new Cell();
-    let mut f : Future<i32> = spawn read(c);
+    var f : Future<i32> = spawn read(c);
     f = spawn read(new Cell());
     return (await f) + c.n;
 }",
@@ -280,7 +280,7 @@ fn test_joined_launch_a_body_with_a_try_is_left_alone() {
         "fn probe() : i32 {
     let c : Cell = new Cell();
     let f : Future<i32> = spawn read(c);
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     try {
         r = risky(1);
     } catch e : IllegalStateException {
@@ -327,7 +327,7 @@ fn test_joined_launch_a_reassigned_local_awaited_at_every_exit_is_stamped() {
     let stamp = launch_joins_of(
         "fn sum(xs : i32[]) : i32 { return xs[0]; }
 fn probe() : i32 {
-    let mut s : i32[] = [7, 7];
+    var s : i32[] = [7, 7];
     let f : Future<i32> = spawn sum(s);
     s = [9, 9];
     return await f;
@@ -344,10 +344,10 @@ fn test_joined_launch_a_reassigned_local_in_a_body_with_a_try_is_not_stamped() {
     let stamp = launch_joins_of(
         "fn sum(xs : i32[]) : i32 { return xs[0]; }
 fn probe() : i32 {
-    let mut s : i32[] = [7, 7];
+    var s : i32[] = [7, 7];
     let f : Future<i32> = spawn sum(s);
     s = [9, 9];
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     try {
         r = risky(1);
     } catch e : IllegalStateException {
@@ -365,7 +365,7 @@ fn probe() : i32 {
 fn test_joined_launch_a_reassigned_local_no_launch_reads_is_not_stamped() {
     let stamp = launch_joins_of(
         "fn probe() : i32 {
-    let mut s : i32[] = [7, 7];
+    var s : i32[] = [7, 7];
     s = [9, 9];
     return s[0];
 }",

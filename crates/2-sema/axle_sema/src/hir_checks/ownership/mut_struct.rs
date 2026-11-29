@@ -179,8 +179,8 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut a = P { x : 1 };
-    let h : Holder = new Holder(a);
+    var a = P { x : 1 };
+    let h : Holder = new Holder(mut a);
     return a.x;
 }
 "#;
@@ -193,8 +193,8 @@ fn bump(mut p : P) : void {
 }
 
 fn main() : i32 {
-    let mut a = P { x : 1 };
-    bump(a);
+    var a = P { x : 1 };
+    bump(mut a);
     return a.x;
 }
 "#;

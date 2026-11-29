@@ -19,7 +19,7 @@ class Node {
 fn main() : i32 {
     let a : Shared<Node> = share new Node(3);
     let b : Shared<Node> = share new Node(4);
-    let mut src : Shared<Node>[] = new Shared<Node>[2];
+    var src : Shared<Node>[] = new Shared<Node>[2];
     src[0] = a;
     src[1] = b;
     // `all = { a, b, a }` — two spread slots and one plain element, each a

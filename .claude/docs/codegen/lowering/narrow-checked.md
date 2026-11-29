@@ -23,6 +23,12 @@ Sema emits the kind only where a check can fail. A window that holds every sourc
 value reaching this lowerer is reported as an internal error, so a drift between
 the sema decision and the type windows is loud.
 
+The target is always a plain integer type: this is the explicit `T.exact(x)`. A
+bounded integer (`i32<0..28>`) is a contract sema proves, so a `CheckedIntNarrowing`
+whose target declares a window is refused here as an internal error — the window
+proof withdraws every store check it shows to hold, and `E0820` refuses the rest
+([`../../sema/analyses/value-range.md`](../../sema/analyses/value-range.md#declared-windows--a-premise-and-its-proof)).
+
 ## The guard
 
 ```
@@ -74,6 +80,7 @@ runtime takes them apart with those same constants, so the encoding lives in
 ## See also
 
 - [`control-flow.md`](control-flow.md) — the other control-flow shapes
+- [`narrow-convert.md`](narrow-convert.md) — the conversions that answer `null` or saturate instead of trapping
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the integer widths the windows are built from
 - [`../types/labels.md`](../types/labels.md) — the `LL_NARROW_*` labels
 

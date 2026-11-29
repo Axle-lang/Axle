@@ -34,12 +34,12 @@ fn test_arena_object_per_iteration_borrowed_argument_drops_each_round() {
     let scenario = format!(
         "{HOLDER_CLASS}
 fn scenario(mut log : Shared<Log>) : void {{
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 1..4) {{
         let h : Holder = new Holder(new Tag(i, log));
         acc = acc + h.n;
     }}
-    expect_eq(log, acc, 6);
+    expect_eq(mut log, acc, 6);
 }}
 "
     );
@@ -79,13 +79,13 @@ fn test_arena_object_lent_to_a_scalar_callee_drops_with_its_round() {
 fn peek(t : Tag) : i32 {{ return t.v; }}
 
 fn scenario(mut log : Shared<Log>) : void {{
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 1..4) {{
         let t : Tag = new Tag(i, log);
         let h : Holder = new Holder(t);
         acc = acc + peek(t) + h.n;
     }}
-    expect_eq(log, acc, 12);
+    expect_eq(mut log, acc, 12);
 }}
 "
     );
@@ -104,12 +104,12 @@ fn test_arena_object_given_to_an_own_callee_drops_once_at_the_call() {
 fn eat(own t : Tag) : i32 { return t.v; }
 
 fn scenario(mut log : Shared<Log>) : void {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 1..4) {
         let t : Tag = new Tag(i, log);
-        acc = acc + eat(t);
+        acc = acc + eat(own t);
     }
-    expect_eq(log, acc, 6);
+    expect_eq(mut log, acc, 6);
 }
 "#,
     );
@@ -128,12 +128,12 @@ fn test_arena_object_returned_by_a_callee_drops_in_the_callers_round() {
 fn make(v : i32, log : Shared<Log>) : Tag { return new Tag(v, log); }
 
 fn scenario(mut log : Shared<Log>) : void {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 1..4) {
         let t : Tag = make(i, log);
         acc = acc + t.v;
     }
-    expect_eq(log, acc, 6);
+    expect_eq(mut log, acc, 6);
 }
 "#,
     );

@@ -14,7 +14,7 @@ class Guard {
 
 fn main() : i32 {
     let g : Guard = new Guard(0);
-    let mut count : i32 = 0;
+    var count : i32 = 0;
 
     for (i of 0..5) {
         synchronized (g) {

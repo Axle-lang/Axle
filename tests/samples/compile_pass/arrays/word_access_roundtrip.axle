@@ -27,7 +27,7 @@ fn check(buf : u8[]) : i32 {
 }
 
 fn main() : i32 {
-    let mut buf : u8[] = new u8[16];
+    var buf : u8[] = new u8[16];
     for (k of 0..16) {
         buf[k] = 0 as u8;
     }

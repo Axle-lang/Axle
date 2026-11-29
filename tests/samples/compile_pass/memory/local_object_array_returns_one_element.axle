@@ -10,7 +10,7 @@ class Item {
 
 @inline(never)
 fn choose(first : bool) : Item {
-    let mut all : Item[] = new Item[3];
+    var all : Item[] = new Item[3];
     all[0] = new Item(7);
     all[1] = new Item(8);
     all[2] = new Item(9);

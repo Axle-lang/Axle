@@ -285,6 +285,8 @@ impl VectorElem {
             HirType::U64 => Some(VectorElem::U64),
             HirType::F32 => Some(VectorElem::F32),
             HirType::F64 => Some(VectorElem::F64),
+            // A window narrows values, not the lane the integer is laid out as.
+            HirType::Bounded { base, .. } => Self::from_hir_type(base),
             HirType::Bool
             | HirType::Char
             | HirType::Unit

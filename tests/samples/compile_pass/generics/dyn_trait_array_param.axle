@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 12
 // ALLOC_UNBALANCED: a value held behind a trait is not released
-// A `dyn Trait[]` literal is materialised on the heap (a `[capacity|length]`-
+// A `Trait[]` literal is materialised on the heap (a `[capacity|length]`-
 // headered buffer) when it targets a dynamic `T[]` slot, so it flows into a
-// `dyn Mob[]` parameter and is bounds-checked / freed off its header. Inside
+// `Mob[]` parameter and is bounds-checked / freed off its header. Inside
 // `shockwave` the elements dispatch on the `Mob` contract, and a cross-trait
 // `is Flies` narrows the flyers. Goblin: hit(1). Bat: hit(1) + flee(10). = 12.
 trait Mob {
@@ -24,10 +24,10 @@ class Bat : Mob, Flies {
     fn flee(self) : i32 { return 10; }
 }
 
-fn shockwave(mobs : dyn Mob[], n : i32) : i32 {
-    let mut total : i32 = 0;
+fn shockwave(mobs : Mob[], n : i32) : i32 {
+    var total : i32 = 0;
     for (i of 0..n) {
-        let m : dyn Mob = mobs[i];
+        let m : Mob = mobs[i];
         total = total + m.hit();
         if (m is Flies) {
             total = total + (m as Flies).flee();
@@ -39,6 +39,6 @@ fn shockwave(mobs : dyn Mob[], n : i32) : i32 {
 fn main() : i32 {
     let g : Goblin = new Goblin();
     let b : Bat = new Bat();
-    let mobs : dyn Mob[] = [g, b];
+    let mobs : Mob[] = [g, b];
     return shockwave(mobs, 2);   // 1 + (1 + 10) = 12
 }

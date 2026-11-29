@@ -94,12 +94,12 @@ fn __hexDigitValue(c : i32) : i32 {
  * @return the packed address, or `-1`
  */
 fn __ipv4SpanValue(s : string, lo : i64, hi : i64) : i64 {
-    let mut value : i64 = 0;
-    let mut seen : i64 = 0;
-    let mut i : i64 = lo;
+    var value : i64 = 0;
+    var seen : i64 = 0;
+    var i : i64 = lo;
     while (seen < 4) {
         let start : i64 = i;
-        let mut octet : i64 = 0;
+        var octet : i64 = 0;
         while (i < hi && __isDecimalByte(s.byteAt(i))) {
             octet = octet * 10 + ((s.byteAt(i) - 48) as i64);
             i = i + 1;
@@ -130,7 +130,7 @@ fn __ipv4SpanValue(s : string, lo : i64, hi : i64) : i64 {
  * @param hi  one past its last byte
  */
 fn __spanHasDot(s : string, lo : i64, hi : i64) : bool {
-    let mut i : i64 = lo;
+    var i : i64 = lo;
     while (i < hi) {
         if (s.byteAt(i) == 46) { return true; }
         i = i + 1;
@@ -148,8 +148,8 @@ fn __spanHasDot(s : string, lo : i64, hi : i64) : bool {
 fn __hexGroupValue(s : string, lo : i64, hi : i64) : i64 {
     let digits : i64 = hi - lo;
     if (digits < 1 || digits > 4) { return -1; }
-    let mut value : i64 = 0;
-    let mut i : i64 = lo;
+    var value : i64 = 0;
+    var i : i64 = lo;
     while (i < hi) {
         let d : i32 = __hexDigitValue(s.byteAt(i));
         if (d < 0) { return -1; }
@@ -178,9 +178,9 @@ fn __hexGroupValue(s : string, lo : i64, hi : i64) : i64 {
  */
 fn __readIpv6Run(s : string, lo : i64, hi : i64, allowV4Tail : bool, mut out : i32[], at : i64) : i64 {
     if (lo >= hi) { return 0; }
-    let mut written : i64 = 0;
-    let mut i : i64 = lo;
-    let mut more : bool = true;
+    var written : i64 = 0;
+    var i : i64 = lo;
+    var more : bool = true;
     while (more) {
         let start : i64 = i;
         while (i < hi && s.byteAt(i) != 58) {
@@ -233,8 +233,8 @@ fn __parseIpv6(s : string, mut out : i32[]) : bool {
 
     // The single `::`, if the address elides. A second one would leave the
     // number of groups each stands for undecidable.
-    let mut elide : i64 = -1;
-    let mut i : i64 = 0;
+    var elide : i64 = -1;
+    var i : i64 = 0;
     while (i + 1 < n) {
         if (s.byteAt(i) == 58 && s.byteAt(i + 1) == 58) {
             if (elide >= 0) { return false; }
@@ -245,31 +245,31 @@ fn __parseIpv6(s : string, mut out : i32[]) : bool {
         }
     }
 
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < IPV6_GROUPS) {
         out[k] = 0;
         k = k + 1;
     }
     if (elide < 0) {
-        return __readIpv6Run(s, 0, n, true, out, 0) == IPV6_GROUPS;
+        return __readIpv6Run(s, 0, n, true, mut out, 0) == IPV6_GROUPS;
     }
 
     // The tail is read first and then slid to the end, which is what lets
     // the head be written over the slots it vacated — the alternative is a
     // second buffer for a value that is eight numbers long.
-    let tailLen : i64 = __readIpv6Run(s, elide + 2, n, true, out, 0);
+    let tailLen : i64 = __readIpv6Run(s, elide + 2, n, true, mut out, 0);
     if (tailLen < 0) { return false; }
-    let mut m : i64 = tailLen;
+    var m : i64 = tailLen;
     while (m > 0) {
         out[IPV6_GROUPS - tailLen + m - 1] = out[m - 1];
         m = m - 1;
     }
-    let mut z : i64 = 0;
+    var z : i64 = 0;
     while (z < IPV6_GROUPS - tailLen) {
         out[z] = 0;
         z = z + 1;
     }
-    let headLen : i64 = __readIpv6Run(s, 0, elide, false, out, 0);
+    let headLen : i64 = __readIpv6Run(s, 0, elide, false, mut out, 0);
     if (headLen < 0) { return false; }
     // `::` stands for at least one elided group, so an address that names
     // all eight leaves nothing for it to mean.
@@ -284,9 +284,9 @@ fn __isLocalhostName(host : string) : bool {
     let name : string = "localhost";
     let n : i64 = name.byteLength;
     if (host.byteLength != n) { return false; }
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut c : i32 = host.byteAt(i);
+        var c : i32 = host.byteAt(i);
         if (c >= 65 && c <= 90) { c = c + 32; }
         if (c != name.byteAt(i)) { return false; }
         i = i + 1;
@@ -317,7 +317,7 @@ fn isIpv4Literal(s : string) : bool {
  */
 fn isIpv6Literal(s : string) : bool {
     let groups : i32[] = new i32[IPV6_GROUPS];
-    return __parseIpv6(s, groups);
+    return __parseIpv6(s, mut groups);
 }
 
 /**
@@ -334,8 +334,8 @@ fn isLoopback(host : string) : bool {
         return packed / 16777216 == 127;
     }
     let groups : i32[] = new i32[IPV6_GROUPS];
-    if (!__parseIpv6(host, groups)) { return false; }
-    let mut i : i64 = 0;
+    if (!__parseIpv6(host, mut groups)) { return false; }
+    var i : i64 = 0;
     while (i < IPV6_GROUPS - 1) {
         if (groups[i] != 0) { return false; }
         i = i + 1;

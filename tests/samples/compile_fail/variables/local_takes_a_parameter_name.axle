@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0003
+// Inside the body a parameter's name keeps naming the value the caller passed,
+// so no local takes it: a copy the body changes is a local of its own name
+// (`var left = n;`).
+
+fn countdown(n : i32) : i32 {
+    var n = n;
+    while (n > 0) {
+        n = n - 1;
+    }
+    return n;
+}
+
+fn main() : i32 {
+    return countdown(3);
+}

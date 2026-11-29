@@ -42,9 +42,9 @@ class Sink {
 
 fn main() : i32 {
     let s : Sink = new Sink();
-    let mut seed : i64 = 12345;
-    let mut checked : i64 = 0;
-    let mut i : i64 = 0;
+    var seed : i64 = 12345;
+    var checked : i64 = 0;
+    var i : i64 = 0;
     while (i < 64) {
         seed = (seed * 48271) % 2147483647;
         s.store(seed % 1000);

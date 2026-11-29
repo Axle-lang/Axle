@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0798
+// `keep` is declared `own`, so it takes the object and the caller stops using
+// it. The call site says so in front of the argument: `keep(own c)`.
+
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn keep(own c : Cell) : i32 {
+    return c.v;
+}
+
+fn main() : i32 {
+    let c = new Cell(1);
+    return keep(c);
+}

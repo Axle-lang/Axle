@@ -10,9 +10,11 @@
 
 trait D {
     fn d(self) : i32;
+}
 
-    impl i32 : D {
-        d => 5,
+impl D for i32 {
+    fn d(self) : i32 {
+        return 5;
     }
 }
 
@@ -21,7 +23,7 @@ fn make(seed : i32) : D {
 }
 
 fn main() : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..50) {
         let x : D = make(7);
         acc = acc + x.d();

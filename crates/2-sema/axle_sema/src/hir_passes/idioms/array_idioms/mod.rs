@@ -81,7 +81,8 @@ use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, LocalId,
+    refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt,
+    HirStmtKind, LocalId, NodeIdAllocator,
 };
 use axle_hir_facts::place::counts::BufferCounts;
 
@@ -89,6 +90,7 @@ use alias::AliasMap;
 use recognise::NormalisedLoop;
 
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
+    let mut ids = program.take_node_id_allocator();
     // Per-body alias map: aliasing is a body-local property, so a
     // fresh `AliasMap` is built for each function and each top-level
     // lambda before its block is rewritten.
@@ -101,6 +103,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
             aliases: AliasMap::build(&f.body),
             buf_counts,
             decls: Vec::new(),
+            ids: &mut ids,
         };
         p.rewrite_block(&mut f.body);
     }
@@ -112,17 +115,37 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
             aliases: AliasMap::build(&lambda.body),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
+            ids: &mut ids,
         };
         p.rewrite_block(&mut lambda.body);
     }
+    program.restore_node_id_allocator(ids);
 }
 
-struct ArrayIdioms {
+struct ArrayIdioms<'ids> {
     aliases: AliasMap,
     buf_counts: HashMap<LocalId, u64>,
     /// The locals declared so far in each block being rewritten, innermost
     /// last.
     decls: Vec<HashSet<LocalId>>,
+    /// Mints the ids of a peeled bulk op's range, which is cloned from the
+    /// header the residual loop keeps.
+    ids: &'ids mut NodeIdAllocator,
+}
+
+impl ArrayIdioms<'_> {
+    /// Gives the bulk op of a fission its own node ids. Its range is a copy of
+    /// the loop header's, and the residual loop keeps the header: two live
+    /// nodes under one id is the duplicate node ids are unique to prevent, and
+    /// it aliases every node-keyed table onto the wrong node.
+    ///
+    /// The bulk op is always the first statement of a replacement, whatever its
+    /// length, so the refresh does not depend on how many statements follow it.
+    fn own_the_peeled_ids(&mut self, replacement: &mut [HirStmt]) {
+        if let Some(bulk) = replacement.first_mut() {
+            refresh_stmt_ids(bulk, self.ids);
+        }
+    }
 }
 
 /// What the matchers know about the body being rewritten.
@@ -151,7 +174,7 @@ impl<'a> BodyFacts<'a> {
     }
 }
 
-impl HirStmtRewrite for ArrayIdioms {
+impl HirStmtRewrite for ArrayIdioms<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         // Bottom-up: rewrite inner blocks first (via `rewrite_stmt`'s
         // descent below), then reconcile this block — a nested matchable
@@ -191,7 +214,10 @@ impl HirStmtRewrite for ArrayIdioms {
             match try_rewrite_for_of(&s, &facts)
                 .or_else(|| for_loop::try_rewrite_for_loop(&s, &facts))
             {
-                Some(replacement) => out.extend(replacement),
+                Some(mut replacement) => {
+                    self.own_the_peeled_ids(&mut replacement);
+                    out.extend(replacement);
+                }
                 None => out.push(s),
             }
             if let (Some(local), Some(frame)) = (declared, self.decls.last_mut()) {
@@ -377,6 +403,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
+            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -404,6 +431,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
+            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -638,6 +666,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
+            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -787,11 +816,11 @@ mod tests {
     #[test]
     fn test_growth_copy_into_a_fresh_array_is_one_checked_copy() {
         let src = "fn grow(old : u8[], n : i32) : u8[] {
-            let mut grown : u8[] = new u8[n * 2];
+            var grown : u8[] = new u8[n * 2];
             for (i of 0..n) { grown[i] = old[i]; }
             return grown;
 }
-            fn main() : i32 { let mut a : u8[] = new u8[4]; let mut b : u8[] = grow(a, 4); return b.length as i32; }
+            fn main() : i32 { var a : u8[] = new u8[4]; var b : u8[] = grow(a, 4); return b.length as i32; }
 ";
         let copies = copies_in(src, "grow");
         assert!(
@@ -806,12 +835,12 @@ mod tests {
     fn test_fresh_array_named_before_the_copy_keeps_the_loop() {
         let src = "fn peek(b : u8[]) : i32 { return b[0] as i32; }
             fn fill(old : u8[], n : i32) : i32 {
-            let mut grown : u8[] = new u8[16];
+            var grown : u8[] = new u8[16];
             let first : i32 = peek(grown);
             for (i of 0..n) { grown[i] = old[i]; }
             return first + (grown[0] as i32);
 }
-            fn main() : i32 { let mut a : u8[] = new u8[4]; return fill(a, 2); }
+            fn main() : i32 { var a : u8[] = new u8[4]; return fill(a, 2); }
 ";
         assert!(copies_in(src, "fill").is_empty());
     }
@@ -822,13 +851,13 @@ mod tests {
     #[test]
     fn test_fresh_array_declared_outside_an_enclosing_loop_keeps_the_loop() {
         let src = "fn twice(old : u8[], n : i32) : i32 {
-            let mut grown : u8[] = new u8[16];
+            var grown : u8[] = new u8[16];
             for (r of 0..2) {
                 for (i of 0..n) { grown[i] = old[i]; }
             }
             return grown[0] as i32;
 }
-            fn main() : i32 { let mut a : u8[] = new u8[4]; return twice(a, 2); }
+            fn main() : i32 { var a : u8[] = new u8[4]; return twice(a, 2); }
 ";
         assert!(copies_in(src, "twice").is_empty());
     }

@@ -20,7 +20,7 @@ struct Holder {
 
 fn main() : i32 {
     let h = Holder { cell: new Cell(11), buf: [1, 2] };
-    let mut g = copy h;
+    var g = copy h;
     if (g.cell.v != 11) { return 1; }
     g.cell.v = 12;
     if (h.cell.v != 11) { return 2; }

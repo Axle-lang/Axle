@@ -17,8 +17,8 @@
 // recomputed factorial, same two printed lines (count, then sum).
 
 fn factorial(n : i32) : i32 {
-    let mut f : i32 = 1;
-    let mut i : i32 = 2;
+    var f : i32 = 1;
+    var i : i32 = 2;
     while (i <= n) {
         f = f * i;
         i = i + 1;
@@ -27,8 +27,8 @@ fn factorial(n : i32) : i32 {
 }
 
 fn digit_factorial_sum(n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut x : i32 = n;
+    var total : i32 = 0;
+    var x : i32 = n;
     while (x > 0) {
         total = total + factorial(x % 10);
         x = x / 10;
@@ -39,9 +39,9 @@ fn digit_factorial_sum(n : i32) : i32 {
 fn main() : i32 {
     let N : i32 = 10000000;
 
-    let mut count : i64 = 0;
-    let mut total : i64 = 0;
-    let mut n : i32 = 3;
+    var count : i64 = 0;
+    var total : i64 = 0;
+    var n : i32 = 3;
     while (n < N) {
         if (digit_factorial_sum(n) == n) {
             count = count + 1;

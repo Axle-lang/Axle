@@ -91,10 +91,12 @@ pub(crate) fn catch_expr(
         &AxleType::Named {
             name: exception_name::BASE.to_string(),
             generic_args: vec![],
-            is_dyn: false,
         },
         span,
     );
+    if let Some(name) = binding {
+        ctx.refuse_parameter_name(name, span);
+    }
     let exc_local = ctx.alloc_local_id();
     let exc_name = binding
         .clone()
@@ -324,7 +326,7 @@ mod source_catch_tests {
 
     /// A function that throws on one input and returns on the other, so the
     /// guarded call is a real protected call.
-    const THROWING_READ: &str = r#"exception ConfigError : ParseException {
+    const THROWING_READ: &str = r#"exception ConfigError extends ParseException {
     constructor(message : string) {
         super(message);
     }

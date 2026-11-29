@@ -103,7 +103,7 @@ impl TerminationWalker<'_> {
         }
     }
 
-    /// Record the destructor edge of every concrete type a `dyn Trait`
+    /// Record the destructor edge of every concrete type a `Trait`
     /// teardown can reach. The set is the analysis' implementer closure, so
     /// this pass sees exactly the bodies codegen's `switch` arms call.
     fn record_trait_dtor_edges(&mut self, trait_id: TypeId) {

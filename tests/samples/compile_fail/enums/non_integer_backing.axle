@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0001
 // The backing type controls the tag width and must be a signed integer
 // (`i8`, `i16`, `i32`, `i64`). A `string` backing is rejected.
-enum Bad : string {
+enum Bad as string {
     X,
     Y,
 }

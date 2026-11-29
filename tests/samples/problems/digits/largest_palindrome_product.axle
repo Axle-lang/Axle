@@ -2,10 +2,11 @@
 // Largest palindrome made from the product of two 3-digit numbers.
 
 fn reverse_digits(n : i32) : i32 {
-    let mut r : i32 = 0;
-    while (n > 0) {
-        r = r * 10 + n % 10;
-        n = n / 10;
+    var curN = n;
+    var r : i32 = 0;
+    while (curN > 0) {
+        r = r * 10 + curN % 10;
+        curN = curN / 10;
     }
     return r;
 }
@@ -15,10 +16,10 @@ fn is_palindrome(n : i32) : bool {
 }
 
 fn main() : void {
-    let mut best : i32 = 0;
-    let mut a : i32 = 999;
+    var best : i32 = 0;
+    var a : i32 = 999;
     while (a >= 100) {
-        let mut b : i32 = 999;
+        var b : i32 = 999;
         while (b >= a) {
             let p : i32 = a * b;
             if (p > best && is_palindrome(p)) {

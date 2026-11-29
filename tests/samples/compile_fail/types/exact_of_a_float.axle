@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0819
+// `i32.exact` asserts an integer fits. A float has a fraction no integer
+// holds, so the question belongs to `i32.from`, which answers `null` for it.
+fn main() : i32 {
+    let f : f64 = 2.5;
+    return i32.exact(f);
+}

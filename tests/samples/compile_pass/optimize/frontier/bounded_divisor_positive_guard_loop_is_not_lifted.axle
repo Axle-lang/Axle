@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// The divisor is non-zero only under the loop's own test: `while (d > 0)`. That
+// is a fact about the position of the division, and lifting `let q = x / d` into
+// the loop's preheader moves it to where `d` can be zero. With `start == 0` the
+// loop never runs and the division must never run either.
+//
+// A fact true only at a position may not be read before the rewrites that move
+// positions; a window the program declares is the one kind that may.
+fn countdown(x : i32, start : i32) : i32 {
+    var d : i32 = start;
+    var acc : i32 = 0;
+    while (d > 0) {
+        let q : i32 = x / d;
+        acc = acc + q;
+        d = d - 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // The body never runs: no division, no trap.
+    if (countdown(60, 0) != 0) { return 1; }
+    // 60 / 3 + 60 / 2 + 60 / 1
+    if (countdown(60, 3) != 110) { return 2; }
+    return 0;
+}

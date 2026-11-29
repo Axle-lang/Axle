@@ -11,10 +11,10 @@
 // exit code 101 on a wrong sum.
 
 fn main() : i32 {
-    let mut acc : i32 = 0;
-    let mut i : i32 = 0;
+    var acc : i32 = 0;
+    var i : i32 = 0;
     while (i < 4) {
-        let mut cur : i32;
+        var cur : i32;
         cur = i;
         acc = acc + cur;
         i = i + 1;

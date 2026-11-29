@@ -16,6 +16,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§836` | Une `async fn` annulée fuit une valeur que libère un drapeau de libération | 🟢 | sema · async_lowering ; codegen + runtime · descripteur de frame |
+| `§862` | Un champ tableau dont la valeur entre une fois dans un littéral de struct ne libère plus jamais ce qu'un stockage déplace | 🟡 | sema · drop_insertion (plan de champ) |
 | `§841` | Une valeur rangée après coup dans un champ qu'un littéral de struct porte reste parfois sans libération | 🟢 | sema · drop_insertion |
 | `§842` | La charge d'un champ enum d'un struct n'est jamais libérée | 🟢 | sema · drop_insertion (plan de champ) × synth_dtor |
 | `§843` | L'environnement d'une fermeture passée directement en argument n'est jamais libéré en `-O 0` | 🟢 | sema · escape × drop_insertion (fermetures) |
@@ -48,10 +49,12 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§848` | Une clause `catch` qu'une clause précédente couvre déjà est acceptée et ne s'exécute jamais | 🟢 | sema · hir_checks/exceptions |
 | `§849` | `use … as Alias` est ignoré quand le nom importé est un type | 🟢 | sema · imports × résolution des types |
 | `§850` | Une fonction qui porte le nom d'un symbole importé produit un message « compiler bug » | 🟢 | sema · pré-passes |
-| `§851` | La garde d'une division `i32` par zéro dit « unsigned division » | 🟢 | codegen · div_guard |
 | `§853` | Un paramètre de type `void` est accepté | 🟢 | sema · paramètres |
 | `§854` | Un champ statique ou une variante d'enum atteint par `.` donne « Undefined variable » au lieu de E0027 | 🟢 | sema · accès aux champs |
 | `§855` | E0004 porte deux sens : écrire un immuable, atteindre un membre non visible | 🟢 | sema · codes de diagnostic |
+| `§860` | Un diagnostic ne dit pas de quel crate vient un trait homonyme | 🟢 | sema · rendu des types |
+| `§863` | Un `store` vectoriel dans un paramètre ne compte pas comme une écriture : E0281 fait retirer un `mut` exact | 🟡 | sema · règle `mut` |
+| `§864` | Un struct ou une méthode `pub(file)` déclarés plus bas dans le fichier sont introuvables | 🟢 | sema · ordre des déclarations |
 
 ## Fuites et libérations de mémoire
 
@@ -259,7 +262,7 @@ juste), donc la mémoire seule est perdue. Le même objet passé à un `spawn` e
 
 ```axle
 fn inc(mut v : i32) : void { v = v + 1; }
-let mut k = 1;
+var k = 1;
 inc(k);              // k vaut toujours 1 : la valeur est un mot, copiée
 ```
 
@@ -354,7 +357,7 @@ fige le comportement.
 ### §527 — Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite
 
 ```axle
-for q of points { q.x = 5; }   // E0004, et aucun `let mut` à écrire sur q
+for q of points { q.x = 5; }   // E0004, et aucun `var` à écrire sur q
 ```
 
 La variable de boucle est immuable parce qu'une écriture dans le nœud phi serait perdue
@@ -1036,54 +1039,6 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 
 ## Codegen — caches, IR et émission
 
-### §851 — La garde d'une division `i32` par zéro dit « unsigned division » 🟢
-
-```axle
-fn main() : i32 {
-    let z : i32 = 0;
-    let x : i32 = 10;
-    return x / z;        // stderr : « axle: unsigned division: divisor is zero »
-}
-```
-
-**Repro** : le programme ci-dessus s'arrête sur `unsigned division`, alors que les deux opérandes
-sont des `i32`. Avec un dividende de signe inconnu (`fn div(a : i32, b : i32) { return a / b; }`
-appelé sur `-10, 0`), le message dit `signed division: divisor is zero`.
-
-**Cause** : la garde se choisit sur la signature **de l'instruction** (`plan.signedness`), pas sur
-l'opération écrite. Quand les opérandes sont prouvés non négatifs, la division est émise en `udiv`
-(même résultat, moins cher), et `emit_unsigned_div_guard`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/ops/div_guard.rs`) pose `guard_msg::UNSIGNED_DIV`
-(`ops/guard_msg.rs`). Le message décrit l'abaissement choisi, que le lecteur n'a jamais écrit.
-
-**Ce qui bloque** : rien. Le message d'un diviseur nul doit nommer l'opération écrite (une division
-entière par zéro), quel que soit l'abaissement ; seul le cas `INT_MIN / -1` reste propre au signé.
-Vérifier qu'aucun test ni sample n'attend le texte actuel (`ops/tests.rs`, sorties attendues du
-corpus).
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ops/{div_guard,guard_msg,vector_div_guard}.rs`.
-
-**Garde** : un test de codegen qui fixe le message d'une division `i32` à opérandes prouvés non
-négatifs.
-
-**Sévérité** : 🟢 (arrêt correct, message trompeur).
-
-## Stdlib, runtime et surface
-
-## #glm — audit GLM (2026-11-01)
-
-*Passe d'audit menée en dehors des campagnes précédentes. Les entrées dont le
-mécanisme a été **vérifié** — code relu et, quand il se reproduit, repro rejoué
-sur `target/release/axle.exe` — ont été promues dans le corps du fichier, à leur
-famille, en gardant leur `§`. Restent ici celles dont le mécanisme n'a pas été
-rejoué.*
-
-## #glm — audit GLM, passe 2 (2026-11-01)
-
-*Même convention : les entrées vérifiées depuis ont rejoint le corps du fichier
-et gardent leur `§` ; restent ici les findings dont le mécanisme n'a pas été
-rejoué.*
-
 ### §414 — TLS : tous les échecs indistinguables, timeout négatif non spécifié 🟢
 
 Un certificat invalide, un timeout de handshake, un reset réseau et un handle
@@ -1322,7 +1277,7 @@ fn main() : i32 {
 
 ```axle
 async fn stored_after(c : i32, naps : i64) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     a = new Node(2);                  // la valeur propre de `a`, sous son propre drapeau
     await Async::sleep(naps);         // annulée ici : `Node(2)` fuit
@@ -1367,13 +1322,13 @@ struct Two {
 fn keep(n : i32) : Node { return new Node(n); }
 fn twice(n : i32) : i32 {
     let named : Node = keep(n);
-    let mut two : Two = Two { a: new Node(n), b: named };
+    var two : Two = Two { a: new Node(n), b: named };
     two.b = new Node(3);
     two.b = new Node(4);
     return two.a.n + named.n;
 }
 fn main() : i32 {
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (r of 0..100) { t = t + twice(2); }
     return t - 400;
 }
@@ -1399,6 +1354,76 @@ première vaut.
 un cas `assert_drop_count` dans `axle_cli/tests/integration/drop_releases.rs`.
 
 **Sévérité** : 🟢 (fuite, jamais une double libération).
+
+### §862 — Un champ tableau dont la valeur entre une fois dans un littéral de struct ne libère plus jamais ce qu'un stockage déplace 🟡
+
+```axle
+pub struct Planes {
+    data : f32[];
+}
+pub class Frame {
+    kept : f32[];
+    lent : f32[];
+    constructor() {
+        self.kept = new f32[1];
+        self.lent = new f32[1];
+    }
+    pub fn growKept(mut self, n : i64) : void { self.kept = new f32[n]; }
+    pub fn growLent(mut self, n : i64) : void { self.lent = new f32[n]; }
+    pub fn planes(self) : Planes { return Planes { data: self.lent }; }
+}
+fn main() : i32 {
+    let frame : Frame = new Frame();
+    for (k of 0..30) {
+        frame.growLent(10000000 + (k as i64));    // growKept : chaque ancien tableau est libéré
+    }
+    let p : Planes = frame.planes();
+    return (p.data.length as i32) - 10000029;
+}
+```
+
+**Repro** : `ludax/tools/axle_repro/shared_field_leak` (le même programme, chaque élément écrit pour que les
+pages soient engagées). `axle build -O 3`, puis le binaire sans argument : pic à 1 109 Mo (les 30 tableaux de
+40 Mo de `lent` restent tous) ; avec un argument (`kept`, même déclaration, mêmes stockages) : 77 Mo.
+`AXLE_OWNERSHIP_AUDIT=1 axle build` liste chaque stockage de `lent` en
+`Leaked { reason: DisplacedValueShared }`. Constaté avec `axle 0.23.0`.
+
+**Ce qu'on voit dans un vrai programme** : `ludax/examples/rendering/dusk`. Son régulateur de résolution
+agrandit l'image calculée par paliers (`LumenFrame.fit`, `LumenPost.fit`, `LuxUpscale.fit` remplacent leurs
+tampons en grandissant) ; les tampons sont aussi rangés dans des littéraux (`FilterPlane { pos: self.pos, … }`)
+ou rendus par un accesseur gardé (`return self.hdr`). Chaque palier fuit tout ce qu'il remplace : +150 Mo à
+chaque coin du monde où la charge baisse, 900 Mo atteints en jouant. Dans l'IR de `LumenFrame.fit`, seul
+`drawn` (jamais sorti de l'objet) a son `__axle_runtime_huge_free` ; `hdr`, `cur`, `alb`, `pos`, `sid` et les
+deux `FrameSet` sont stockés sans rien libérer.
+
+**Cause** : le plan de champ (`drop_insertion/fields/field_plan.rs`, condition 3) écarte pour **tout le
+programme** un champ dont la valeur est « aliasée dehors » quelque part : dans un littéral
+(`fields/disqualifier.rs`, `disqualify_carried_fields`, `disqualify_escaping`), par un `return` d'accesseur
+dont le résultat est gardé (`accessor_views.rs`), dans une liaison ou un argument déplacé. Un champ écarté
+voit chaque stockage classé `DisplacedValueShared`, une fuite déclarée : c'est voulu (libérer une valeur
+qu'un autre nom lit encore serait un use-after-free), mais rien ne le dit à l'auteur, et le coût n'est pas
+borné. Le littéral est la raison de fond : un struct se copie, chaque copie tient le tableau, et le plan ne
+suit pas où vont les copies ; une lecture qui ne vit que le temps d'une boucle (le littéral que l'appelant
+consomme avant le prochain stockage) suffit donc à tout écarter.
+
+**Piste** : (a) un diagnostic, au moins un avertissement sur le stockage, quand un champ d'un type tableau,
+objet ou `string` est classé `DisplacedValueShared`, qui nomme la sortie qui l'a écarté (le littéral, la
+ligne de l'accesseur) : l'auteur saurait quoi réécrire ; (b) restreindre la condition 3 aux sorties qui
+peuvent survivre à un stockage, comme `AccessorViews` le fait déjà pour un accesseur dont le résultat ne vit
+que dans une expression ou un local qu'aucun écrivain du champ ne peut dépasser : un littéral rendu par une
+méthode `self` en lecture seule, que l'appelant ne garde pas au-delà d'un stockage, ne devrait pas écarter
+le champ.
+
+**Contournement côté programme** : tenir les tampons dans une classe propriétaire dédiée et remplacer
+l'objet entier (`self.bufs = new Bufs(n)`, les littéraux lisant `self.bufs.data`) : le champ `bufs` ne sort
+jamais, l'ancien objet est rendu et son destructeur libère ses tableaux (mesuré : 154 Mo au pic pour deux
+tableaux de 40 Mo vivants, un thread tenant l'objet par un trait). Ou n'allouer qu'une fois, à la taille
+maximale.
+
+**Garde** : la forme ci-dessus en échantillon `compile_pass/memory/`, tenue par `alloc_balanced` une fois la
+piste (b) codée ; pour (a), un test de diagnostic sur la même forme.
+
+**Sévérité** : 🟡 (fuite non bornée dans un programme réel, jamais une double libération).
 
 ### §842 — La charge d'un champ enum d'un struct n'est jamais libérée 🟢
 
@@ -1440,6 +1465,71 @@ chaque littéral le prend (`LiteralTakeover::taken`), et le disqualifier dès qu
 par `alloc_balanced`.
 
 **Sévérité** : 🟢 (fuite, jamais une double libération).
+
+### §863 — Un `store` vectoriel dans un paramètre ne compte pas comme une écriture : E0281 fait retirer un `mut` exact 🟡
+
+```axle
+fn fill(mut o : f32[]) : void { f32x8.splat(1.0 as f32).store(o, 0); }
+```
+
+**Repro** : `axle check` → E0281 « `mut` parameter 'o' is never mutated ». La forme sans `mut` compile, et
+le paramètre déclaré en lecture écrit alors son tableau. Avec le miroir d'appel, l'appelant écrit
+`fill(o)` sans `mut` : la signature et l'appel disent « lit » pour une fonction qui écrit, et E0283 ne
+garde rien puisqu'il ne voit pas l'écriture non plus. Signalé par ludax (`AXLE_COMPILER_FINDINGS.md`,
+F12).
+
+**Cause** : l'écriture d'un builtin vectoriel (`store`, et les autres builtins qui écrivent leur tableau)
+n'est pas un lvalue ni un argument prêté à un paramètre `mut` : `hir_checks/ownership/mutate.rs`
+(`MutationTracker`) et `receiver_mut.rs` ne la comptent pas.
+**Piste** : le builtin déclare son tableau écrit ; E0281 et E0283 le lisent par la même porte que
+`lent_arguments`. À trancher avec le miroir : l'appel s'écrit-il `v.store(mut o, 0)` ? Traité sur une
+branche à part.
+**Garde** : `fill(mut o)` compile sans E0281 ; un `store` dans un paramètre sans `mut` est E0283.
+**Sévérité** : 🟡 (une signature qui ment, pas un mauvais binaire).
+
+### §864 — Un struct ou une méthode `pub(file)` déclarés plus bas dans le fichier sont introuvables 🟢
+
+```axle
+class Walker {
+    pub fn ray(self) : Ray { return Ray { ox: 1, oy: 2 }; }
+}
+struct Ray { ox : i32; oy : i32; }
+```
+
+**Repro** : `axle check` → E0016 « Field `ox` not found on type `Ray` », pour chaque champ. Déplacer le
+struct au-dessus de la classe corrige. Même dépendance à l'ordre pour `pub(file)` : une classe
+déclarée plus haut ne peut ni appeler une méthode `pub(file)` d'une autre ni lire son champ
+`pub(file)`. Signalé par ludax (F13, `examples/rendering/dusk`).
+
+**Cause** : les champs et la visibilité d'un type sont lus pendant que les corps se lowerent, avant que
+la déclaration plus basse soit enregistrée.
+**Piste** : enregistrer la forme de chaque type (champs, visibilités) avant de lower un corps, comme
+les signatures de fonctions le sont déjà.
+**Garde** : le repro compile ; une classe déclarée plus haut appelle une méthode `pub(file)` d'une
+classe déclarée plus bas.
+**Sévérité** : 🟢 (refus à tort, contournable par l'ordre).
+
+### §860 — Un diagnostic ne dit pas de quel crate vient un trait homonyme 🟢
+
+Avec deux traits `Shape` (un dans la dépendance `geo`, un dans `app`), les messages nomment `Shape` sans
+le crate :
+
+| Écriture | Message aujourd'hui |
+|---|---|
+| un objet du `Shape` d'`app` passé à `fn useGeo(s : Shape)` de `geo` | `Argument type mismatch: expected Shape, found Ci*` |
+| les deux traits fournissent `v` à `i32` | ``i32::v` is supplied by both `Shape` and `Shape`` |
+
+**Repro** : deux projets, `geo` (lib) et `app` qui en dépend, chacun déclarant `trait Shape` ; l'un des
+deux appels ci-dessus.
+
+**Cause** : le rendu d'un type (`pretty_type`, `pretty_type_id`) écrit le nom nu. Quand deux types visibles
+portent le même nom, le lecteur ne peut pas savoir lequel est attendu.
+**Piste** : qualifier par le crate (`geo::Shape`) quand le nom est ambigu dans le programme, et seulement
+alors, pour ne pas alourdir tous les messages.
+**Où** : `crates/2-sema/axle_sema/src/pretty/mod.rs`, `crates/2-sema/axle_sema/src/error/msg/types.rs`
+(`Argument type mismatch`), `crates/2-sema/axle_sema/src/error/msg/oop.rs` (`impl_method_ambiguous`).
+**Garde** : un test de diagnostic à deux crates qui exige `geo::Shape` dans le texte.
+**Sévérité** : 🟢 (message trompeur, jamais un mauvais binaire).
 
 ### §843 — L'environnement d'une fermeture passée directement en argument n'est jamais libéré en `-O 0` 🟢
 
@@ -1550,7 +1640,7 @@ colonne tranche ; une sonde verte devient un échantillon.
 | la règle d'échappement de `StructInit` est dite par deux portes aux prédicats différents | `hir_passes/memory/escape/collector/` | un littéral de struct qui capture une allocation rendue |
 | une fonction native qui rend son receveur reçoit `NoInput` | `hir_passes/memory/result_alias.rs` | une méthode native de la bibliothèque standard qui rend `self` |
 | le refus `Borrows` n'existe que sur la porte de décrément | `hir_codegen/alloc/refcount/dec.rs`, `inc.rs` | un incrément sur un paramètre emprunté |
-| la garde `if/while (i < xs.length)` posée à la construction reste valide quand `xs`, dont l'adresse est prise, est réécrit par pointeur avant l'accès | `hir_builder/bounds/**` (`invalidate_place` ne voit que `&xs` et une écriture par nom) | `let mut p = &xs; if (i < xs.length) { unsafe { *p = ys; } s = xs[i]; }` avec `ys` plus court : arrêt « out of bounds » attendu |
+| la garde `if/while (i < xs.length)` posée à la construction reste valide quand `xs`, dont l'adresse est prise, est réécrit par pointeur avant l'accès | `hir_builder/bounds/**` (`invalidate_place` ne voit que `&xs` et une écriture par nom) | `var p = &xs; if (i < xs.length) { unsafe { *p = ys; } s = xs[i]; }` avec `ys` plus court : arrêt « out of bounds » attendu |
 
 Les chemins sont sous `crates/2-sema/axle_sema/src/` sauf `hir_codegen` (`crates/3-codegen/axle_codegen/src/`).
 

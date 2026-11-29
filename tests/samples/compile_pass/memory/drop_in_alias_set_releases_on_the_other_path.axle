@@ -46,7 +46,7 @@ fn dropped_or_moved(c : i32) : i32 {
         return 1;
     }
     if (c > 2) {
-        return eat(a);
+        return eat(own a);
     }
     return 0;
 }

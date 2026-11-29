@@ -1353,15 +1353,15 @@ class Cell {
 }
 
 fn build(n : i64) : Cell | null {
-    let mut head : Cell | null = null;
+    var head : Cell | null = null;
     for (i of 0..n) {
-        head = new Cell(i, head);
+        head = new Cell(i, own head);
     }
     return head;
 }
 
 fn rest(c : Cell) : Cell | null {
-    let mut cur : Cell | null = new Cell(0, null);
+    var cur : Cell | null = new Cell(0, null);
     if (c.v > 0) {
         cur = c.next;
     }
@@ -1394,17 +1394,17 @@ struct Two {
     pub b : i64[];
 }
 fn carried(n : i64) : SB {
-    let mut xs = new i64[n];
+    var xs = new i64[n];
     for (i of 0..n) { xs[i] = i; }
     return SB { xs: xs, n: n };
 }
 fn twice(n : i64) : Two {
-    let mut xs = new i64[n];
+    var xs = new i64[n];
     xs[0] = n;
     return Two { a: xs, b: xs };
 }
 fn boundFirst(n : i64) : SB {
-    let mut xs = new i64[n];
+    var xs = new i64[n];
     xs[0] = n;
     let s : SB = SB { xs: xs, n: n };
     return s;
@@ -1464,7 +1464,7 @@ class Counter : Source<i32> {
 }
 
 fn make(seed : i32) : Source<i32> {
-    let mut c : Counter = new Counter(seed);
+    var c : Counter = new Counter(seed);
     return c;
 }
 

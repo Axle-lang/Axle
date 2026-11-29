@@ -20,8 +20,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut c : Cell = new Cell();
-    let mut i : i32 = 0;
+    var c : Cell = new Cell();
+    var i : i32 = 0;
     while (i < 1000) {
         synchronized (c) {
             c.n = c.n + 1;

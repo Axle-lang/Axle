@@ -213,6 +213,10 @@ pub(super) struct EntryBindings {
     pub(super) retargeted: Vec<RetargetedParam>,
     pub(super) read: Vec<RetargetedParam>,
     pub(super) scrutinised: Vec<RetargetedParam>,
+    /// The author's own `var` copies of a parameter, adopted as entry bindings:
+    /// reclaimed as `retargeted` ones are, but no reading of the parameter is
+    /// renamed onto them, because the parameter keeps its own value beside them.
+    pub(super) adopted: Vec<RetargetedParam>,
 }
 
 /// A solely-owned parameter the body writes, and the entry binding that names
@@ -247,12 +251,22 @@ impl Walker<'_> {
     /// release (`let b = xs;`) is written by the pass instead, and every exit
     /// path — returns, fall-through, the unwind edge — carries it without
     /// learning a second kind of name.
-    fn file_owned_params(&mut self, params: &[OwnedParam]) -> EntryBindings {
+    ///
+    /// A parameter the author copied into a `var` the body overwrites, and reads
+    /// nowhere else, is named by that copy instead (`adoptable`): the copy is the
+    /// entry binding written by hand, so it takes the claim, and every value it
+    /// is given later is an ordinary local's to release.
+    fn file_owned_params(
+        &mut self,
+        params: &[OwnedParam],
+        adoptable: &HashMap<ParamId, LocalId>,
+    ) -> EntryBindings {
         let mut entry = EntryBindings {
             stmts: Vec::new(),
             retargeted: Vec::new(),
             read: Vec::new(),
             scrutinised: Vec::new(),
+            adopted: Vec::new(),
         };
         for p in params {
             if p.handed_on {
@@ -263,6 +277,10 @@ impl Walker<'_> {
                     .releases
                     .withhold(Backed::Param(p.id), Withheld::MovedOut);
                 self.honour(displaced);
+                continue;
+            }
+            if let Some(copy) = adoptable.get(&p.id).copied() {
+                self.adopt_owned_copy(p, copy, &mut entry);
                 continue;
             }
             let span = self.fn_span;
@@ -320,6 +338,22 @@ impl Walker<'_> {
         entry
     }
 
+    /// Make the author's `var` copy of `p` its entry binding: the copy's
+    /// declaration reads the parameter, so it joins the backing the transfer
+    /// originated and files the claim, as the minted binding's would.
+    fn adopt_owned_copy(&mut self, p: &OwnedParam, copy: LocalId, entry: &mut EntryBindings) {
+        self.adopted_params.insert(copy);
+        if self.sole_object_params.contains(&p.id) {
+            self.sole_object_owners.insert(copy);
+        }
+        self.originate_transferred_param(p.id);
+        entry.adopted.push(RetargetedParam {
+            param: p.id,
+            binding: copy,
+            ty: p.ty.clone(),
+        });
+    }
+
     /// Give `f`'s body its entry: every `own` parameter's verdict filed, the
     /// bindings the claimed ones need spliced in at the top, and the written
     /// ones retargeted onto theirs.
@@ -344,7 +378,8 @@ impl Walker<'_> {
         .into_iter()
         .filter(|p| !bound.contains(&p.id))
         .collect();
-        let mut entry = self.file_owned_params(&owned_params);
+        let adoptable = f.copies_standing_for_their_parameter();
+        let mut entry = self.file_owned_params(&owned_params, &adoptable);
         self.bind_caller_owned_params(f, &mut entry);
         let through_binding: HashMap<ParamId, LocalId> = entry
             .retargeted
@@ -360,7 +395,9 @@ impl Walker<'_> {
         }
         .apply(&mut f.body);
         f.body.stmts.splice(0..0, entry.stmts);
-        self.reclaim_retargeted_params(f, &entry.retargeted);
+        let mut reclaimed = entry.retargeted;
+        reclaimed.extend(entry.adopted);
+        self.reclaim_retargeted_params(f, &reclaimed);
     }
 
     /// Hand the entry binding of each written parameter to the reclaim, so every
@@ -450,7 +487,7 @@ mod tests {
 }
 fn maybeSink(own xs : i64[], n : i64) : i64 {
     if (n > 0) {
-        return sink(xs);
+        return sink(own xs);
     }
     return 0;
 }
@@ -478,7 +515,7 @@ fn maybeSink(own xs : i64[], n : i64) : i64 {
 }
 fn sinkOrBack(own xs : i64[], n : i64) : i64[] {
     if (n > 0) {
-        sink(xs);
+        sink(own xs);
         return new i64[1];
     }
     return xs;
@@ -536,7 +573,7 @@ fn sinkOrBack(own xs : i64[], n : i64) : i64[] {
     return xs[0];
 }
 fn relaySink(own xs : i64[]) : i64 {
-    return sink(xs);
+    return sink(own xs);
 }
 ",
         );
@@ -681,8 +718,8 @@ fn relay(own s : Slot) : i32 {{
     fn test_own_array_param_read_as_numbers_is_released_when_a_pointer_leaves() {
         let program = tests::analyze_code_uninlined(
             "fn growCopy(own b : i8[], n : i64) : i8[] {
-    let mut m : i8[] = new i8[n];
-    let mut i : i64 = 0;
+    var m : i8[] = new i8[n];
+    var i : i64 = 0;
     while (i < b.length) {
         m[i] = b[i];
         i = i + 1;
@@ -703,9 +740,9 @@ fn relay(own s : Slot) : i32 {{
     return b;
 }
 fn firstOf(own b : i64[]) : i64[] {
-    let mut m : i64[] = new i64[2];
+    var m : i64[] = new i64[2];
     m[0] = b[0];
-    return identity(m, b[1]);
+    return identity(own m, b[1]);
 }
 fn identity(own xs : i64[], skipped : i64) : i64[] {
     return xs;
@@ -768,7 +805,7 @@ fn identity(own xs : i64[], skipped : i64) : i64[] {
     fn test_own_array_param_read_as_a_length_is_released_when_a_fresh_buffer_leaves() {
         let program = tests::analyze_code_uninlined(
             "fn lengths(own words : string[], n : i64) : i64[] {
-    let mut out : i64[] = new i64[n];
+    var out : i64[] = new i64[n];
     out[0] = words[0].length as i64;
     return out;
 }

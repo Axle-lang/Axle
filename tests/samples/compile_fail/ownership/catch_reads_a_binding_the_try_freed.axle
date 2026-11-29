@@ -4,7 +4,7 @@
 // the `throw`, and the raise is after it — the handler's read of `buf` is a use
 // after free, not a read of the binding as the block was entered.
 
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

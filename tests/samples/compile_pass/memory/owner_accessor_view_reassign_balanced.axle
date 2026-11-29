@@ -30,9 +30,9 @@ class Owner {
 }
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 1..11) {
-        let mut o : Owner = new Owner(i);
+        var o : Owner = new Owner(i);
         o.refill(i);
         sum = sum + o.output().data[0];
     }

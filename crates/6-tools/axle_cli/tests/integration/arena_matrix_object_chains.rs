@@ -36,9 +36,9 @@ class Node {
 const PLAIN_RUN: &str = "
 @inline(never)
 fn parked_run(n : i64) : i64 {
-    let mut prev : Node = new Node(0);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 1;
+    var prev : Node = new Node(0);
+    var acc : i64 = 0;
+    var i : i64 = 1;
     while (i <= n) {
         let cur : Node = new Node(i);
         acc = acc + prev.value;
@@ -129,8 +129,8 @@ fn flat_main(repeats: u64) -> String {
     format!(
         "
 fn main() : i32 {{
-    let mut acc : i64 = 0;
-    let mut r : i64 = 0;
+    var acc : i64 = 0;
+    var r : i64 = 0;
     while (r < {repeats}) {{
         acc = acc + parked_run({FLAT_RUN_LENGTH});
         r = r + 1;
@@ -184,8 +184,8 @@ class Cell {
 
 @inline(never)
 fn chain(n : i64) : i64 {
-    let mut prev : Cell = new Cell(0, 0);
-    let mut i : i64 = 1;
+    var prev : Cell = new Cell(0, 0);
+    var i : i64 = 1;
     while (i <= n) {
         let cur : Cell = new Cell(i, prev.b + i);
         if (cur.b != i * (i + 1) / 2) { return -1; }
@@ -236,10 +236,10 @@ class Big {
 
 @inline(never)
 fn interleave_pairs(n : i64) : i64 {
-    let mut s : Small = new Small(1);
-    let mut b : Big = new Big(2, 3 as i8);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 1;
+    var s : Small = new Small(1);
+    var b : Big = new Big(2, 3 as i8);
+    var acc : i64 = 0;
+    var i : i64 = 1;
     while (i <= n) {
         acc = acc + (s.a as i64) + b.b + (b.c as i64);
         s = new Small(i as i32);
@@ -282,9 +282,9 @@ class Probe {
 
 @inline(never)
 fn probe_run(n : i64) : i64 {
-    let mut prev : Probe = new Probe(10);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 1;
+    var prev : Probe = new Probe(10);
+    var acc : i64 = 0;
+    var i : i64 = 1;
     while (i <= n) {
         acc = acc + prev.id;
         prev = new Probe(10 + i);

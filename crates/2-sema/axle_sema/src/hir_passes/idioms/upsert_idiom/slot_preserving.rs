@@ -688,6 +688,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_a_compound_write_to_a_field_disturbs() {
         let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: field_lv(self_expr(), 0),
             value: Box::new(int(1)),
@@ -702,6 +703,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_a_compound_write_under_an_index_preserves() {
         let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: field_lv(index_of(arr(), int(0)), 1),
             value: Box::new(int(1)),
@@ -716,6 +718,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_an_incdec_on_a_field_disturbs() {
         let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            exactness: Default::default(),
             target: field_lv(self_expr(), 0),
             op: IncDecOp::PostInc,
         }));
@@ -729,6 +732,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_an_incdec_under_an_index_preserves() {
         let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            exactness: Default::default(),
             target: field_lv(index_of(arr(), int(0)), 1),
             op: IncDecOp::PreDec,
         }));

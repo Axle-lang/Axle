@@ -12,10 +12,10 @@ class Keeper {
 fn sink(own xs : i64[]) : void {}
 
 fn park(mut s : Keeper, n : i64) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 6;
     if (n > 0) {
-        sink(a);
+        sink(own a);
     } else {
         unsafe { s.data = *&a; }
     }
@@ -23,8 +23,8 @@ fn park(mut s : Keeper, n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut k : Keeper = new Keeper();
-    let x : i64 = park(k, 1);
-    let y : i64 = park(k, 0);
+    var k : Keeper = new Keeper();
+    let x : i64 = park(mut k, 1);
+    let y : i64 = park(mut k, 0);
     return (x + y) as i32;
 }

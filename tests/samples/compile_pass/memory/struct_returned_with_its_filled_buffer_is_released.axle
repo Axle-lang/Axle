@@ -20,7 +20,7 @@ struct SB {
 
 @inline(never)
 fn makeSB(n : i64) : SB {
-    let mut xs : i64[] = new i64[n];
+    var xs : i64[] = new i64[n];
     for (i of 0..n) {
         xs[i] = i;
     }
@@ -28,8 +28,8 @@ fn makeSB(n : i64) : SB {
 }
 
 fn main() : i32 {
-    let mut got : i64 = 0;
-    let mut want : i64 = 0;
+    var got : i64 = 0;
+    var want : i64 = 0;
     for (i of 0..50) {
         let k : i64 = i as i64 + 1;
         let s : SB = makeSB(k);

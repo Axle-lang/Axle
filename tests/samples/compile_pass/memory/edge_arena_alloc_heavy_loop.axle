@@ -15,7 +15,7 @@ class Box {
 }
 
 fn run() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..1000) {
         let b : Box = new Box(i);
         // touch the object so it is genuinely materialised each turn

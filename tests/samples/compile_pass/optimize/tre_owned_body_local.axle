@@ -10,7 +10,7 @@
 // (a double-free would show as exit None / SIGSEGV in the corpus).
 fn sum_down(n : i32, acc : i32) : i32 {
     if (n <= 0) { return acc; }
-    let mut buf : i32[] = new i32[4];
+    var buf : i32[] = new i32[4];
     buf[0] = n;
     let contrib : i32 = buf[0];
     return sum_down(n - 1, acc + contrib);

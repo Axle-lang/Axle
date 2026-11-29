@@ -164,9 +164,9 @@ mod tests {
 use std::collections::arraylist::ArrayList;
 
 fn main() : i32 {
-    let mut a : ArrayList<i64> = new ArrayList<i64>();
+    var a : ArrayList<i64> = new ArrayList<i64>();
     a.add(1);
-    return a.size();
+    return a.size() as i32;
 }
 "#;
         let hir = analyze_code(SRC).expect("analyze");

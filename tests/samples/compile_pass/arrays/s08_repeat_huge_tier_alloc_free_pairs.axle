@@ -24,8 +24,8 @@ fn zero_kernel() : i32 {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
-    let mut acc : i32 = 0;
+    var i : i32 = 0;
+    var acc : i32 = 0;
     while (i < 50) {
         acc = acc + fill_kernel();
         acc = acc + zero_kernel();

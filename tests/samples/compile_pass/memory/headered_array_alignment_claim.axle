@@ -21,14 +21,14 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut bytes : i8[] = new i8[32];
-    let mut i : i32 = 0;
+    var bytes : i8[] = new i8[32];
+    var i : i32 = 0;
     while (i < 32) {
         bytes[i] = (i + 1) as i8;
         i = i + 1;
     }
 
-    let mut table : Table = new Table();
+    var table : Table = new Table();
     for (j of 0..16) {
         let p : Pair = Pair { a: j as i64, b: (j * 2) as i64 };
         table.entries[j] = p;

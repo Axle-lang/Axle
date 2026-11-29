@@ -1,14 +1,10 @@
-// EXPECT_ERROR: E0513
+// EXPECT_ERROR: E0001
 // Sibling of `store_borrow_in_field.axle` for the *compound* store path.
-// A compound assignment (`self.item += it`) is a read-modify-write that
-// writes the combined value back into a field, so the `borrowed`
-// reference `it` on the right-hand side escapes its owner exactly as a
-// plain `self.item = it` would. The borrow-escape check must flag the
-// compound target, not only `=`.
-//
-// The constructor takes `own seed`, so the only escape in the program is
-// the compound store in `stash` — this sample pins the compound path in
-// isolation (exactly one E0513, on `it`).
+// `self.item += it` would write a combined value back into a field and let
+// the `borrowed` reference `it` escape. A compound arithmetic assignment
+// updates a number or a SIMD vector in place, both copied values, so on a
+// class target it is refused before any escape can be asked about: the
+// compound path stores no reference.
 class Node {
     pub(file) n : i32;
 
@@ -24,12 +20,12 @@ class Holder {
         self.item = seed;
     }
     fn stash(mut self, it : Node) : void {
-        self.item += it; // E0513: the borrow `it` is stored in a field
+        self.item += it; // E0001: a class has no `+=`
     }
 }
 
 fn main() : i32 {
     let leaf = new Node(3);
-    let h = new Holder(leaf);
+    let h = new Holder(own leaf);
     return h.item.n;
 }

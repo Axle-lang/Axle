@@ -9,7 +9,7 @@ struct Accum {
 }
 
 fn main() : i32 {
-    let mut a : Accum = Accum { sum: 0, sumsq: 0 };
+    var a : Accum = Accum { sum: 0, sumsq: 0 };
     for (i of 0..6) {
         a.sum = a.sum + i;
         a.sumsq = a.sumsq + i * i;

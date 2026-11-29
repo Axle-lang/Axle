@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// The wrapping intent methods take the result modulo 2^bits: `250u8 + 10` is
+// 4, `0u8 - 1` is 255, `i32.MAX * 2` is -2 and `-i32.MIN` is `i32.MIN`.
+// The operands come out of an array so the operations are emitted, not folded.
+fn main() : i32 {
+    let bytes : u8[] = [250, 10, 0, 1];
+    let sum : u8 = bytes[0].wrappingAdd(bytes[1]);
+    if (sum != 4) { return 1; }
+    let difference : u8 = bytes[2].wrappingSub(bytes[3]);
+    if (difference != 255) { return 2; }
+    let words : i32[] = [2147483647, 2, -2147483647 - 1];
+    let product : i32 = words[0].wrappingMul(words[1]);
+    if (product != -2) { return 3; }
+    let negated : i32 = words[2].wrappingNeg();
+    if (negated != words[2]) { return 4; }
+    return 0;
+}

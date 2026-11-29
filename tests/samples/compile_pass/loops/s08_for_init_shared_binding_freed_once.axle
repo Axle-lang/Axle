@@ -16,8 +16,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     for (let s : Shared<Cell> = share new Cell(7); i < 6; i = i + 1) {
         if (s.n != 7) { return 1; }
         sum = sum + s.n;

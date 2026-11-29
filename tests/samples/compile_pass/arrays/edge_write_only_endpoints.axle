@@ -4,7 +4,7 @@
 // computes the wrong base offset (writing the first/last slot would
 // stomp a neighbour) and confirms calloc zero-init holds for the gap.
 fn main() : i32 {
-    let mut arr : i32[8] = i32[8];
+    var arr : i32[8] = i32[8];
     arr[0] = 11;
     arr[7] = 99;
 

@@ -13,7 +13,7 @@
 // `sum_after_maybe_return` below indexes at the body's top level, but a
 // preceding `return` means the access does not run on every iteration.
 fn sum_prefix(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         if (i < 3) {
             total = total + a[i];
@@ -23,7 +23,7 @@ fn sum_prefix(a : i32[], n : i32) : i32 {
 }
 
 fn sum_after_maybe_return(a : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         if (i == 3) {
             return total;

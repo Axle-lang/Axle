@@ -233,6 +233,14 @@ three shapes where the machine has no value (a division by zero, a shift past
 the width, `INT_MIN / -1`). It is a fact rather than a policy: it folds nothing
 itself, which is what separates it from sema's `int_eval` below.
 
+`bounded_slots::BoundedSlots` answers, per function, the declared window of every
+bounded local and parameter the body never writes and never takes the address of.
+It is the one fact about an integer that holds wherever a code-motion pass moves a
+read, so it is the only interval a pass may read before `licm`. Recomputed per
+function and never persisted; an inverted window, a written or address-taken slot
+and an id declared twice each answer `None`, which costs an optimisation and never
+a guard.
+
 ### `loops/` — the counted shape of a loop
 
 `counted` is the one recogniser of a counted `for-of`, `while` and C-style `for`

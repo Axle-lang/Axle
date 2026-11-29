@@ -683,6 +683,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_compound_target_is_detected() {
         let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Index {
                 receiver: Box::new(local(2)),
@@ -703,6 +704,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_incdec_target_on_induction_is_false() {
         let inc = expr(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Index {
                 receiver: Box::new(local(2)),
                 idx: Box::new(local(0)),
@@ -723,6 +725,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_in_compound_value() {
         let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(LocalId::new(3)),
             value: Box::new(index_read(2, local(1))),

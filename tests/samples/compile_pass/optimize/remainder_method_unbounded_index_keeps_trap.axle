@@ -12,7 +12,7 @@ class RingView {
     }
 
     pub fn wrap(self, v : i32) : i32 {
-        let mut m : i32 = v - (v / 17) * 17;
+        var m : i32 = v - (v / 17) * 17;
         if (m < 0) {
             m += self.span;
         }
@@ -23,14 +23,14 @@ class RingView {
 fn main() : i32 {
     let seed : i32 = "@".byteAt(0);
     let view : RingView = new RingView(17);
-    let mut ring : i32[289] = i32[289];
+    var ring : i32[289] = i32[289];
     for (k of 0..16) {
         let z : i32 = (k - 8) * seed;
         let x : i32 = (3 - k) * seed;
         let slot : i32 = view.wrap(z) * 17 + view.wrap(x);
         ring[slot] = ring[slot] + 1;
     }
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (c of 0..289) {
         total = total + ring[c];
     }

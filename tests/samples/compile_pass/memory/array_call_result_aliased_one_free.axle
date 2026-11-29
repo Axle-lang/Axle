@@ -6,7 +6,7 @@
 // registers no release of its own. Freeing both would double-free; the
 // balanced tally proves neither release is missing.
 fn make() : i64[] {
-    let mut buf : i64[] = new i64[4];
+    var buf : i64[] = new i64[4];
     buf[0] = 9;
     return buf;
 }

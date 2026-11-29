@@ -174,8 +174,8 @@ the siblings and skips it; see [`../runtime/explicit-drop.md`](../runtime/explic
 | `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }`; no leak at teardown |
 | `User<MyClass>` with **no** `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk calls `libc::free(slot)` per non-null slot before `libc::free(arr)` — the object is a heap allocation, the destructor merely absent | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }`; codegen skips the absent destructor. A struct or enum element is stored inline and is **not** this row |
 | `User<MyClass>` with a `drop()`, in any other buffer | safe | safe **against a double free**, and it leaks the objects | The buffer is not proven the objects' only route, so no per-slot cleanup — see §"Element cleanup walk" |
-| `dyn Trait` (`User<trait>`), in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`) | walk dispatches on each non-null slot's `__type_id`: the implementer's destructor (when it has one) then `libc::free(slot)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::TraitObject(trait) }`; a `dyn Trait[]` **field** is walked by the class's synthesized destructor, and a generic container's move-in store is stamped `Consumes` |
-| `dyn Trait` in any other buffer | safe | safe **against a double free**, and it leaks the objects | No proof the slots are the objects' only route |
+| `Trait` (`User<trait>`), in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`) | walk dispatches on each non-null slot's `__type_id`: the implementer's destructor (when it has one) then `libc::free(slot)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::TraitObject(trait) }`; a `Trait[]` **field** is walked by the class's synthesized destructor, and a generic container's move-in store is stamped `Consumes` |
+| `Trait` in any other buffer | safe | safe **against a double free**, and it leaks the objects | No proof the slots are the objects' only route |
 | `U[]` (a `T[][]`) whose `U` owes no slot walk, in a local buffer this scope alone owns the inner buffers of | copy of the incoming pointer; a displaced inner buffer is released at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk releases each non-null slot through the tier dispatcher (`ptr - ARRAY_HEADER_SIZE`) before `libc::free(arr)`; a slot a hand `drop arr[i]` emptied is skipped | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeBuffer }`; every store a fresh `new U[n]` (or a clean temp, or a call that hands its buffer over), every other use a scalar read or write through a slot (`arr[i][j]`, `arr[i].length`) |
 | `U[]` (a `T[][]`) in any other buffer — a re-bound or aliased name, a slot handed on, a class field, an enum payload, or a `Shared<V>[][]` | safe | safe **against a double free**, and it leaks the inner buffers | The inner buffers stay the author's to free with `drop arr[i]`. A field or payload proof speaks for objects only (`ElementOwnership::buffers` stays `Borrowed`): a `drop()` may free its rows by hand |
 | Pointer / `ptr<T>` / opaque handles | safe | safe | The array owns the handle bytes, not what they point at |
@@ -339,8 +339,8 @@ handle:
 | `HeapWeak<U>` | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
 | User class with `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
 | Heap class with no `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `libc::free` — the slot owns an allocation whether or not the type registered a destructor |
-| `dyn Trait` (`User<trait>`) | `objects: Owned` | `TraitObject(trait)` | Per non-null slot: a `switch` on `__type_id`, the implementer's `__dtor()` (if registered), then `libc::free` |
-| User class or `dyn Trait` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
+| `Trait` (`User<trait>`) | `objects: Owned` | `TraitObject(trait)` | Per non-null slot: a `switch` on `__type_id`, the implementer's `__dtor()` (if registered), then `libc::free` |
+| User class or `Trait` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
 | Struct whose fields hold storage | `objects: Owned` | `ValueDtor(struct)` | Per slot: the struct's synthesised destructor on the slot's **address**. No load, no null test, no `libc::free` — the slot is the value, and an unwritten slot is a struct of null handles the destructor skips field by field |
 | Struct, any other case (plain data, `objects: Borrowed`, a nullable struct slot) | — | `None` | No per-slot work. Asked before the class rows: a struct id read as a class would have its slot's first word freed as an object pointer |
 | `string` | `strings: Owned` | `FreeString` | Per non-null slot: `axle_string_free` |
@@ -764,21 +764,25 @@ and the `test_own_array_param_*` cases of `own_params`.
 
 ### A written borrowed parameter
 
-A borrowed parameter names storage the caller owns and releases, and writing to
-it rebinds only the name inside the callee. The value it is given is therefore
-this body's, and nobody else will release it:
+A borrowed parameter names storage the caller owns and releases. Source code
+never re-binds a parameter (E0004): a body that evolves one copies it into a
+`var`, and a value stored into that copy is this body's, which nobody else will
+release:
 
 ```axle
 fn f(a : i32[]) : i32 {
-    let mut b = a;
-    a = new i32[1];     // owned by `f`, released at its exit
+    var cur = a;        // starts on the caller's array
+    var b = cur;
+    cur = new i32[1];   // owned by `f`, released at its exit
     return b[0];        // still the caller's array
 }
 ```
 
-`bindings/caller_owned_params` gives such a parameter an entry binding, as a
-written `own` parameter gets one, but the binding starts on the **caller-owned
-backing** and releases nothing. A store moves it onto a backing of its own
+`bindings/caller_owned_params` treats such a copy as the parameter's entry
+binding: it starts on the **caller-owned backing** and releases nothing. The
+author's `var` is adopted as that binding (`HirBlock::param_copies`); a
+parameter a pass writes in the HIR gets a synthesised one, as a written `own`
+parameter does. A store moves it onto a backing of its own
 (`rebind`, then the ordinary filing door) only when it is
 
 - a statement of the block that declares the binding, so no path reaches the

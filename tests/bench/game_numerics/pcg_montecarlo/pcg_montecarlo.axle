@@ -43,12 +43,12 @@ class Pcg {
 
 fn main() : void {
     let g : Pcg = new Pcg(0x853c49e6748fea9b);
-    let mut hist = new i64[6];
-    let mut inside : i64 = 0;
-    let mut sumF : f64 = 0.0;
-    let mut sumZ3 : f64 = 0.0;
+    var hist = new i64[6];
+    var inside : i64 = 0;
+    var sumF : f64 = 0.0;
+    var sumZ3 : f64 = 0.0;
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < N_ITER) {
         let u : f64 = g.unit();
         let v : f64 = g.unit();

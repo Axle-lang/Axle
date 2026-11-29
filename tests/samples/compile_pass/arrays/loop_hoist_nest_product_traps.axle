@@ -3,7 +3,7 @@
 // The same nest one row too far: the last row's reads run past the buffer and
 // the outer precheck aborts before the first iteration.
 fn gather(samples : i32[], lane : i32, rows : i32, cols : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (y of 0..rows) {
         for (x of 0..cols) {
             total = total + samples[(y * 4 + x) * 2 + lane];
@@ -13,7 +13,7 @@ fn gather(samples : i32[], lane : i32, rows : i32, cols : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut samples : i32[] = new i32[32];
+    var samples : i32[] = new i32[32];
     for (k of 0..32) {
         samples[k] = k;
     }

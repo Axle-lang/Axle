@@ -9,8 +9,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirLValue, HirType, LocalId, NodeBuilder, ScalarSignedness, VectorOp, VectorShape,
+    ArithOp, ArithOverflow, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr,
+    HirExprKind, HirLValue, HirType, LocalId, NodeBuilder, OverflowSafety, ScalarSignedness,
+    VectorOp, VectorShape,
 };
 
 use crate::hir_builder::expr::dispatch::calls::return_ty::vector_builtin_return_type;
@@ -64,7 +65,10 @@ impl Vectorizer<'_> {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty.clone(),
-                exactness: Default::default(),
+                // Lanes wrap. The vectoriser only rebuilds a user operation
+                // that wraps or is proven in range, and the one it synthesises
+                // (a lane index) is in range by construction.
+                exactness: OverflowSafety::of(ArithOverflow::Wrapping),
             }),
         )
     }

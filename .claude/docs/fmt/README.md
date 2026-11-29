@@ -244,21 +244,20 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
 `axle fmt` rewrites the file in place, so a construct the lowering forgets to
 print is a construct deleted from the user's source. Nothing goes red when that
 happens: the output still parses, and it still means *something* — a `static`
-field that became a per-instance slot, a `dyn` parameter that became a class of
-that name, an `extern "C"` class whose layout the compiler is free to rearrange, an enum whose methods are simply gone.
+field that became a per-instance slot, an `extern "C"` class whose layout the compiler is free to rearrange, an enum whose methods are simply gone.
 
 So the lowering must name every modifier the AST carries, and two tests hold it
 (`crates/6-tools/axle_fmt/tests/preserves_the_program.rs`):
 
-- **per construct** — `static`, `dyn`, a call's explicit type arguments, an
+- **per construct** — `static`, a call's explicit type arguments, an
   enum's methods, a class's `when T : Bound { … }` group, and the `extern`
   marker each survive a round trip;
 - **over the corpus** — every `.axle` file under `tests/samples/compile_pass`,
   `tests/programs` and `crates/5-stdlib` is formatted, and the count of
-  `static` / `dyn` / `extern` / `fn` must not drop. Those four can only be
+  `static` / `extern` / `fn` must not drop. Those three can only be
   *lost*; what the formatter is entitled to change — where a line breaks, how
   a list is spaced, `,` and `;` normalised between members — only ever adds
-  tokens, so comparing these four reports a deletion without reporting a
+  tokens, so comparing these three reports a deletion without reporting a
   reformat.
 
 The same corpus pass asserts the output re-parses and that formatting it again

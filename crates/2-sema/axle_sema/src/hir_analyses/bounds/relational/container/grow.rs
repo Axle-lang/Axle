@@ -325,7 +325,7 @@ mod tests {
     pub fn grow(mut self, n : i64) : void {{ self.__grow(n); }}
 }}
 fn main() : i32 {{
-    let mut b : Box = new Box();
+    var b : Box = new Box();
     b.grow(4);
     return 0;
 }}

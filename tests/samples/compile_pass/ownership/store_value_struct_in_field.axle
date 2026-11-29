@@ -70,7 +70,7 @@ class Board {
 
 fn main() : i32 {
     let b : Board = new Board();
-    let mut p : Point = Point { x: 3, y: 4 };
+    var p : Point = Point { x: 3, y: 4 };
 
     b.place(p);
     b.record(2, p);

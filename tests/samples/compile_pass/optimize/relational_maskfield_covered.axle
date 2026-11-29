@@ -22,8 +22,8 @@ class Ring {
         self.buf = new i64[newCap];
     }
     pub fn probe(self, h : i64) : i64 {
-        let mut probed : i64 = 0;
-        let mut pos : i64 = h & self.mask;
+        var probed : i64 = 0;
+        var pos : i64 = h & self.mask;
         while (probed < self.cap) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }

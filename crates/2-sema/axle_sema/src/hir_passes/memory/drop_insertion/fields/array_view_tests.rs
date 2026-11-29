@@ -16,7 +16,7 @@ const RING: &str = "class Ring {
     pub(file) cells : i64[];
     constructor(size : i64) { self.cells = new i64[size]; }
     pub fn grow(mut self, size : i64) : void {
-        let mut bigger : i64[] = new i64[size];
+        var bigger : i64[] = new i64[size];
         for (i of 0..self.cells.length) { bigger[i] = self.cells[i]; }
         self.cells = bigger;
     }
@@ -46,12 +46,12 @@ fn test_array_view_read_in_place_keeps_the_displaced_release() {
     assert!(displaced_buffer_is_released(
         "fn total(r : Ring) : i64 {
     let c : i64[] = r.cells;
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..c.length) { sum = sum + c[i]; }
     return sum;
 }
 fn main() : i32 {
-    let mut r : Ring = new Ring(4);
+    var r : Ring = new Ring(4);
     r.grow(8);
     return total(r) as i32;
 }
@@ -111,7 +111,7 @@ fn test_array_view_of_objects_drops_the_displaced_release() {
     return items.length;
 }}
 fn main() : i32 {{
-    let mut b : Bag = new Bag(2);
+    var b : Bag = new Bag(2);
     b.grow(4);
     return 0;
 }}

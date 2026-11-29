@@ -27,7 +27,7 @@ fn throwsItsArgument(tag : string) : void ! Bloom {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let mut k : i32 = 0;
+    var k : i32 = 0;
     while (k < 200) {
         try {
             let t : Thread = Thread::run(throwsItsArgument, "tagged");

@@ -25,19 +25,20 @@ pub use declaration::{
     link_symbol, Annotation, AnnotationArg, ClassBody, ClassDecl, ClassMember, ConstructorDecl,
     Declaration, DeclarationKind, DestructorDecl, DestructureBinding, DestructureDecl, EnumDecl,
     EnumVariant, ExceptionDecl, ExternAbi, ExternBlockOrigin, ExternLink, FunctionDecl,
-    GenericParam, Mutability, OwnershipKind, Parameter, ReceiverKind, ReservedSlot, StructDecl,
-    StructField, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypeAliasDecl,
-    TypePattern, VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK,
-    LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, UPSERT, WAIT,
+    GenericParam, Mutability, OwnershipKind, Parameter, RawConversion, ReceiverKind, ReservedSlot,
+    StructDecl, StructField, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
+    TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT, HEAT, INLINE,
+    LAYOUT, LINK, LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, TRAIT_PATH_SEP, UPSERT,
+    WAIT,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,
-    MatchTypeBody, StringPart, UnaryOp,
+    MatchTypeBody, PrimitiveTypeName, StringPart, UnaryOp,
 };
 pub use pattern::{ForPattern, Pattern};
 pub use program::Program;
 pub use statement::{Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind};
-pub use types::{tuple_syntax, AxleType};
+pub use types::{tuple_syntax, AxleType, TypeBound};
 pub use visitor::{
     walk_annotation, walk_block, walk_class, walk_declaration, walk_enum, walk_expression,
     walk_function, walk_pattern, walk_program, walk_statement, walk_struct, walk_trait, walk_type,

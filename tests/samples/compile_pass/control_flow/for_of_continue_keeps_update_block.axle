@@ -3,7 +3,7 @@
 // the increment runs after the continue jump. Verifies skipped
 // iterations leave their cells untouched.
 fn main() : i32 {
-    let mut arr : i32[10] = i32[10];
+    var arr : i32[10] = i32[10];
     for (i of 0..10) {
         if (i == 3) { continue; }
         if (i == 7) { continue; }

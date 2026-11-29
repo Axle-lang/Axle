@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0004
+// A `mut` parameter of an object lets the callee write the caller's object;
+// it does not re-bind the caller's name. `b = new Box(9)` would point the
+// parameter at a fresh object and leave the caller's untouched, so it is
+// refused. Only a `mut` parameter held by value (a struct) is stored whole,
+// because its name is the caller's value.
+
+class Box {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn reset(mut b : Box) : void {
+    b = new Box(9);
+}
+
+fn main() : i32 {
+    let a = new Box(5);
+    reset(mut a);
+    return a.v;
+}

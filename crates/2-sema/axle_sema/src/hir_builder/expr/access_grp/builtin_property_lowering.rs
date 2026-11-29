@@ -22,6 +22,7 @@ use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 use crate::hir_builder::bounds::len_source_of;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::lower_property_call;
+use crate::hir_builder::expr::primitive_members;
 
 /// `<receiver>.length` — the element count of an indexable, as `i64`.
 ///
@@ -65,6 +66,7 @@ pub(super) fn lower_builtin_property(
             lower_property_builtin(ctx, receiver, name, ret.clone(), span)
                 .unwrap_or_else(|| ctx.make_error(span, ret))
         }
+        PropertyLowering::CodePoint => primitive_members::char_code(ctx, receiver, span),
     }
 }
 

@@ -22,16 +22,16 @@ fn consume(own b : Box) : void {
 fn main() : i32 {
     let first : Box = new Box(5);
     let snap : i32 = first.value;
-    consume(first);
+    consume(own first);
     if (snap != 5) { return 1; }
 
     let second : Box = new Box(11);
-    consume(second);
+    consume(own second);
 
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
         let b : Box = new Box(i);
-        consume(b);
+        consume(own b);
         i = i + 1;
     }
     if (i != 50) { return 2; }

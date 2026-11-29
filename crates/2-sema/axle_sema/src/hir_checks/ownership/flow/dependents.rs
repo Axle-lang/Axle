@@ -349,84 +349,82 @@ fn pick(h : Holder) : Node { return h.n; }
 
     #[test]
     fn test_read_of_a_let_alias_after_the_drop_of_the_original_is_e0506() {
-        assert_read_after_release("let mut a : Node = new Node(1); let b = a; drop a; return b.v;");
+        assert_read_after_release("var a : Node = new Node(1); let b = a; drop a; return b.v;");
     }
 
     #[test]
     fn test_read_of_the_original_after_the_drop_of_a_let_alias_is_e0506() {
-        assert_read_after_release("let mut a : Node = new Node(1); let b = a; drop b; return a.v;");
+        assert_read_after_release("var a : Node = new Node(1); let b = a; drop b; return a.v;");
     }
 
     #[test]
     fn test_read_of_an_assignment_alias_after_the_drop_is_e0506() {
         assert_read_after_release(
-            "let mut a : Node = new Node(1); let mut b : Node = new Node(2); b = a; drop a; return b.v;",
+            "var a : Node = new Node(1); var b : Node = new Node(2); b = a; drop a; return b.v;",
         );
     }
 
     #[test]
     fn test_read_of_a_second_alias_after_the_drop_is_e0506() {
         assert_read_after_release(
-            "let mut a : Node = new Node(1); let b = a; let c = b; drop a; return c.v;",
+            "var a : Node = new Node(1); let b = a; let c = b; drop a; return c.v;",
         );
     }
 
     #[test]
     fn test_read_of_a_field_object_after_the_drop_of_its_owner_is_e0506() {
         assert_read_after_release(
-            "let mut h : Holder = new Holder(new Node(1)); let b = h.n; drop h; return b.v;",
+            "var h : Holder = new Holder(new Node(1)); let b = h.n; drop h; return b.v;",
         );
     }
 
     #[test]
     fn test_read_of_a_getter_result_returning_self_after_the_drop_is_e0506() {
         assert_read_after_release(
-            "let mut a : Node = new Node(1); let b = a.me(); drop a; return b.v;",
+            "var a : Node = new Node(1); let b = a.me(); drop a; return b.v;",
         );
     }
 
     #[test]
     fn test_read_of_a_getter_result_returning_a_field_after_the_drop_is_e0506() {
         assert_read_after_release(
-            "let mut h : Holder = new Holder(new Node(1)); let b = h.get(); drop h; return b.v;",
+            "var h : Holder = new Holder(new Node(1)); let b = h.get(); drop h; return b.v;",
         );
     }
 
     #[test]
     fn test_read_of_a_free_function_result_after_the_drop_is_e0506() {
         assert_read_after_release(
-            "let mut h : Holder = new Holder(new Node(1)); let b = pick(h); drop h; return b.v;",
+            "var h : Holder = new Holder(new Node(1)); let b = pick(h); drop h; return b.v;",
         );
     }
 
     #[test]
     fn test_read_of_the_alias_before_the_drop_is_accepted() {
-        assert_accepted(
-            "let mut a : Node = new Node(1); let b = a; let n = b.v; drop a; return n;",
-        );
+        assert_accepted("var a : Node = new Node(1); let b = a; let n = b.v; drop a; return n;");
     }
 
     #[test]
     fn test_alias_rebound_to_a_fresh_object_before_the_drop_is_accepted() {
         assert_accepted(
-            "let mut a : Node = new Node(1); let mut b : Node = a; b = new Node(7); drop a; return b.v;",
+            "var a : Node = new Node(1); var b : Node = a; b = new Node(7); drop a; return b.v;",
         );
     }
 
     #[test]
     fn test_original_rebound_before_the_drop_of_its_old_alias_is_accepted() {
         assert_accepted(
-            "let mut a : Node = new Node(1); let old = a; a = new Node(2); drop old; return a.v;",
+            "var a : Node = new Node(1); let old = a; a = new Node(2); drop old; return a.v;",
         );
     }
 
     #[test]
     fn test_getter_returning_a_fresh_object_names_no_storage_of_the_receiver() {
-        assert_accepted("let mut a : Node = new Node(1); let b = a.fresh(); drop a; return b.v;");
+        assert_accepted("var a : Node = new Node(1); let b = a.fresh(); drop a; return b.v;");
     }
 
     #[test]
     fn test_getter_returning_a_scalar_names_no_storage_of_the_receiver() {
-        assert_accepted("let mut a : Node = new Node(1); let n = a.value(); drop a; return n;");
+        assert_accepted("var a : Node = new Node(1); let n = a.value(); drop a; return n;");
     }
 }

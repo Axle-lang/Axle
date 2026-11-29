@@ -17,7 +17,7 @@ class Holder {
 }
 
 fn touch(h : Holder) : void {
-    let mut inner = h.cell;
+    var inner = h.cell;
     inner.bump();   // E0283 — `inner` is part of `h`: declare `mut h`
 }
 

@@ -150,7 +150,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     constructor(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -170,7 +170,7 @@ class Base {
     constructor(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     pub extra : i64[];
     constructor(log : Shared<Log>) { super(log); self.extra = new i64[8]; }
 }
@@ -189,7 +189,7 @@ class Base {
     inner : Node;
     constructor(log : Shared<Log>) { self.inner = new Node(1, log); }
 }
-class Sub : Base {
+class Sub extends Base {
     log : Shared<Log>;
     constructor(log : Shared<Log>) { super(log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
@@ -210,7 +210,7 @@ class Base {
     constructor(log : Shared<Log>) { self.a = new Node(1, log); self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Sub : Base {
+class Sub extends Base {
     b : Node;
     constructor(log : Shared<Log>) { super(log); self.b = new Node(2, log); }
     drop() { self.log.n = self.log.n + 1; }
@@ -272,7 +272,7 @@ class Slot {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = new Slot(log);
+    var s : Slot = new Slot(log);
     s.replace(1); s.replace(2);
 }
 "#,
@@ -306,7 +306,7 @@ class Scratch {
     log : Shared<Log>;
     constructor(log : Shared<Log>) { self.log = log; }
     drop() {
-        let mut tmp : i64[] = new i64[32];
+        var tmp : i64[] = new i64[32];
         tmp[0] = 1;
         self.log.n = self.log.n + tmp[0] as i32;
     }
@@ -468,7 +468,7 @@ class Link {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn chain(depth : i32, log : Shared<Log>) : Link {
-    let mut head : Link = new Link(log);
+    var head : Link = new Link(log);
     if (depth > 1) { head.next = chain(depth - 1, log); }
     return head;
 }
@@ -488,7 +488,7 @@ class Owner {
     constructor(own n : Node, log : Shared<Log>) { self.inner = n; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-fn wrap(own n : Node, log : Shared<Log>) : Owner { return new Owner(n, log); }
+fn wrap(own n : Node, log : Shared<Log>) : Owner { return new Owner(own n, log); }
 fn scenario(log : Shared<Log>) : void { let o : Owner = wrap(new Node(1, log), log); }
 "#,
     );
@@ -500,7 +500,7 @@ fn test_drop_with_a_try_catch_inside() {
         "drop_with_a_try_catch_inside",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn fail() : void ! Boom { throw Boom("x"); }
 class Careful {
     log : Shared<Log>;

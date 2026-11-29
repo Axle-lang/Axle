@@ -2,7 +2,7 @@
 // discharge of `n <= h.size()` for `Impl.process` is only sound in a *closed
 // world* — where every call site of `process` is enumerable. `process` is a
 // trait method (`Proc.process`), so besides the enumerable direct call
-// `im.process(h, h.size())` it is reachable through a `dyn Proc` receiver
+// `im.process(h, h.size())` it is reachable through a `Proc` receiver
 // (`p.process(v, 100)`), whose body codegen selects at runtime via the vtable —
 // a call site `collect_call_sites` cannot record. Trusting the entry-fact would
 // discharge `h.get(i) ?? 0`'s fault and retarget it to a raw read, so the trait
@@ -20,8 +20,8 @@ trait Proc {
 class Impl : Proc {
     constructor() {}
     pub fn process(self, h : ArrayList<i64>, n : i64) : i64 {
-        let mut total : i64 = 0;
-        let mut i : i64 = 0;
+        var total : i64 = 0;
+        var i : i64 = 0;
         while (i < n) {
             total = total + (h.get(i) ?? 0);
             i = i + 1;
@@ -39,7 +39,7 @@ fn main() : i32 {
     v.add(30);
     let im : Impl = new Impl();
     let d : i64 = direct(im, v);
-    let p : dyn Proc = im;
+    let p : Proc = im;
     let e : i64 = p.process(v, 100);
     return (d + e) as i32;
 }

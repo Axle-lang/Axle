@@ -58,6 +58,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::StringInterpolation(parts) => interpolation(cx, parts),
         ExpressionKind::Identifier(name) => text(name.clone()),
         ExpressionKind::SelfExpr => text("self"),
+        ExpressionKind::PrimitiveType(name) => text(name.spelling()),
         ExpressionKind::Binary { left, op, right } => binary(cx, left, op, right),
         ExpressionKind::Unary { op, operand } => concat(vec![
             text(unary_sym(op)),
@@ -172,6 +173,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::Upgrade(inner) => keyword_operand(cx, "upgrade", inner),
         ExpressionKind::Copy(inner) => keyword_operand(cx, "copy", inner),
         ExpressionKind::Own(inner) => keyword_operand(cx, "own", inner),
+        ExpressionKind::Mutable(inner) => keyword_operand(cx, "mut", inner),
         ExpressionKind::Await(inner) => keyword_operand(cx, "await", inner),
         ExpressionKind::AwaitAll(futures) => keyword_operand(cx, "await all", futures),
         ExpressionKind::AsyncBlock(block) => concat(vec![text("async "), lower_block(cx, block)]),

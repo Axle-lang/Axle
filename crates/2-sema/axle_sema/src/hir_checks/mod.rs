@@ -31,7 +31,6 @@ pub mod types;
 
 pub mod allocation_count;
 mod harness;
-pub mod impl_method_ambiguity;
 pub mod impl_target_shape;
 pub mod impl_unsupported_call;
 pub mod main_present;
@@ -40,12 +39,14 @@ mod zero_init_owner;
 
 pub use concurrency::{async_check, closure_capture, double_await};
 pub use exceptions::{exception_check, type_circuit};
-pub use ffi::{catalogued_import, extern_layout};
+pub use ffi::{bounded_foreign, catalogued_import, extern_layout};
 pub use ownership::closeable_check;
+pub(crate) use traits::trait_qualified_members;
+pub(crate) use traits::trait_redeclared_methods;
 pub use traits::{trait_conformance, trait_field_gate, value_trait_use};
 pub use types::{
-    aggregate_equality, enum_payload, nullable_repr, print_args, range_check, return_type,
-    shared_value_type,
+    aggregate_equality, carried_element_ops, enum_payload, nullable_repr, print_args, range_check,
+    return_type, shared_value_type, window_contract,
 };
 
 pub(crate) use traits::{edge_arity, trait_handle_dispatch};

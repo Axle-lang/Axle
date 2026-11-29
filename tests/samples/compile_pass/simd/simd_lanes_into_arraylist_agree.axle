@@ -34,7 +34,7 @@ fn main() : i32 {
     l.add(v[3]);
     if (l.size() != 4) { return 1; }
 
-    let mut folded : i32 = 0;
+    var folded : i32 = 0;
     for (i of 0..4) {
         folded = folded + (l.get(i) ?? 0);
     }

@@ -37,7 +37,7 @@ class Node {
 }
 
 fn reader(n : Shared<Node>, gate : AtomicI32) : i32 {
-    let mut spins : i64 = 0;
+    var spins : i64 = 0;
     while (gate.get() == 0) {
         spins = spins + 1;
     }

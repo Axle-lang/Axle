@@ -43,7 +43,7 @@ class Cell {
 fn main() : i32 {
     // Owned strings: each element is a heap string the array owns.
     let names : string[3] = ["alpha", "beta", "gamma"];
-    let mut chars = 0;
+    var chars = 0;
     for (round of 0..8) {
         for (n of names) {
             chars = chars + n.length;
@@ -54,7 +54,7 @@ fn main() : i32 {
     // Refcounted elements: 4 cells per round, destructed at the end of the
     // round's scope, so the counter must land on exactly 4 * 8.
     let ctr : Shared<Counter> = share new Counter();
-    let mut sum = 0;
+    var sum = 0;
     for (round of 0..8) {
         let cells : Shared<Cell>[] = [
             share new Cell(1, ctr),

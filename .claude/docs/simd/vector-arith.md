@@ -179,7 +179,7 @@ let sum  : f64x4 = a + b;          // fadd <4 x double>
 let quot : f64x4 = a / b;          // fdiv (IEEE-754: a zero lane gives ±Inf / NaN)
 let rem  : f64x4 = a % b;          // frem (IEEE remainder per lane)
 
-let mut v : u32x8 = u32x8.splat(4000000000);
+var v : u32x8 = u32x8.splat(4000000000);
 let hi : u32x8 = v >> 28;          // lshr <8 x i32>, count broadcast by sema
 let m  : u32x8 = (v & hi) ^ ~v;    // and / xor / xor-with-all-ones
 v >>= 1;                           // compound, same rule and same lshr

@@ -9,7 +9,7 @@ fn is_prime(n : i32) : bool {
     if (n % 2 == 0) {
         return n == 2;
     }
-    let mut i : i32 = 3;
+    var i : i32 = 3;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -21,22 +21,23 @@ fn is_prime(n : i32) : bool {
 
 // True iff `n` uses each of the digits 1..7 exactly once.
 fn is_pandigital_1to7(n : i32) : bool {
-    let mut seen : i32[8] = i32[8];
-    let mut count : i32 = 0;
-    while (n > 0) {
-        let d : i32 = n % 10;
+    var curN = n;
+    var seen : i32[8] = i32[8];
+    var count : i32 = 0;
+    while (curN > 0) {
+        let d : i32 = curN % 10;
         if (d == 0 || d > 7 || seen[d] == 1) {
             return false;
         }
         seen[d] = 1;
         count = count + 1;
-        n = n / 10;
+        curN = curN / 10;
     }
     return count == 7;
 }
 
 fn main() : void {
-    let mut candidate : i32 = 7654321;
+    var candidate : i32 = 7654321;
     while (candidate >= 1234567) {
         if (is_pandigital_1to7(candidate) && is_prime(candidate)) {
             println(candidate);

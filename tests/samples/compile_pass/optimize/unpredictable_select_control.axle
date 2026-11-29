@@ -13,8 +13,8 @@
 //
 // None of them may carry `!unpredictable`.
 fn running_minimum(a : i64[], n : i64) : i64 {
-    let mut best : i64 = 0;
-    let mut i : i64 = 1;
+    var best : i64 = 0;
+    var i : i64 = 1;
     while (i < n) {
         if (a[i] < a[best]) {
             best = i;
@@ -25,7 +25,7 @@ fn running_minimum(a : i64[], n : i64) : i64 {
 }
 
 fn store_arm(a : i64[], mut out : i64[], n : i64) : void {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i + 1 < n) {
         if (a[i] > a[i + 1]) {
             out[i] = i;
@@ -35,8 +35,8 @@ fn store_arm(a : i64[], mut out : i64[], n : i64) : void {
 }
 
 fn invariant_limit(limit : i64, bound : i64, n : i64) : i64 {
-    let mut chosen : i64 = 0;
-    let mut i : i64 = 0;
+    var chosen : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         if (limit < bound) {
             chosen = i;
@@ -47,7 +47,7 @@ fn invariant_limit(limit : i64, bound : i64, n : i64) : i64 {
 }
 
 fn outside_a_loop(a : i64[], left : i64, right : i64) : i64 {
-    let mut pick : i64 = left;
+    var pick : i64 = left;
     if (a[right] < a[left]) {
         pick = right;
     }
@@ -55,7 +55,7 @@ fn outside_a_loop(a : i64[], left : i64, right : i64) : i64 {
 }
 
 fn fill_descending(mut a : i64[], n : i64) : void {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         a[i] = (n - 1 - i) * 3 + 1;
         i = i + 1;
@@ -65,12 +65,12 @@ fn fill_descending(mut a : i64[], n : i64) : void {
 fn main() : i32 {
     let a : i64[] = new i64[8];
     let out : i64[] = new i64[8];
-    fill_descending(a, 8);
-    fill_descending(out, 8);
+    fill_descending(mut a, 8);
+    fill_descending(mut out, 8);
     if (running_minimum(a, 8) != 7) {
         return 1;
     }
-    store_arm(a, out, 8);
+    store_arm(a, mut out, 8);
     if (out[0] != 0) {
         return 2;
     }

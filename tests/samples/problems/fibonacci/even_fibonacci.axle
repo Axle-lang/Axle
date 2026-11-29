@@ -3,9 +3,9 @@
 // exceed four million.
 
 fn main() : void {
-    let mut a : i64 = 1;
-    let mut b : i64 = 2;
-    let mut total : i64 = 0;
+    var a : i64 = 1;
+    var b : i64 = 2;
+    var total : i64 = 0;
     while (b <= 4000000) {
         if (b % 2 == 0) {
             total = total + b;

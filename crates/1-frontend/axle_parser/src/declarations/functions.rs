@@ -2,13 +2,13 @@
 
 use axle_ast::{
     AxleType, Block, DeclarationKind, ExternAbi, ExternLink, FunctionDecl, OwnershipKind,
-    Parameter, Span, Visibility,
+    Parameter, Span, Visibility, TRAIT_PATH_SEP,
 };
 
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages::{ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES};
+use crate::messages::{self, ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES};
 use crate::parser::Parser;
 
 /// Leading method modifiers consumed by the caller (the top-level
@@ -24,6 +24,19 @@ pub(crate) struct FnModifiers {
     /// The rung the member probe read before it could tell a method from a
     /// field. Threaded rather than re-read: one spelling, parsed once.
     pub visibility: Visibility,
+    /// Where the function is declared: only a method of a type body may name
+    /// the trait it serves (`fn Shape::v`).
+    pub site: FnSite,
+}
+
+/// Where a function declaration stands.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum FnSite {
+    /// A free function of the module.
+    #[default]
+    Module,
+    /// A member of a class, struct, enum or exception body.
+    TypeBody,
 }
 
 /// Already-parsed signature pieces that `build_function_decl` finishes
@@ -136,7 +149,7 @@ impl Parser {
     ) -> Result<DeclarationKind, ParseError> {
         let extern_abi = self.parse_extern_marker()?;
         self.expect(Token::Fn)?;
-        let name = self.expect_identifier()?;
+        let name = self.parse_fn_name(mods.site)?;
         let generic_params = self.maybe_parse_generic_params()?;
 
         self.expect(Token::LParen)?;
@@ -169,6 +182,24 @@ impl Parser {
             },
             false,
         )
+    }
+
+    /// A function's name: an identifier, or in a type body the trait the
+    /// method serves before it (`Shape::v`, `geo::Shape::v`), kept whole.
+    fn parse_fn_name(&mut self, site: FnSite) -> Result<String, ParseError> {
+        let mut name = self.expect_identifier()?;
+        while self.check(&Token::ColonColon) {
+            if site == FnSite::Module {
+                return Err(self.error_hint(
+                    messages::ERR_QUALIFIED_FREE_FN,
+                    messages::HINT_QUALIFIED_FREE_FN,
+                ));
+            }
+            self.advance();
+            name.push_str(TRAIT_PATH_SEP);
+            name.push_str(&self.expect_identifier()?);
+        }
+        Ok(name)
     }
 
     /// Consume a leading `@noalias` annotation on a parameter, if

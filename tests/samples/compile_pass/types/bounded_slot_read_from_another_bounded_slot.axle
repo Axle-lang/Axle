@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 5
+// A value read out of a bounded slot is inside that slot's window, so it goes into
+// a slot with a wider window with no guard: `0..7` sits inside `0..28`. The result
+// window of a function is read the same way at its call.
+fn widen(day : i32<0..7>) : i32 {
+    let wide : i32<0..28> = day;
+    return wide;
+}
+
+fn same_day(day : i32<0..7>) : i32<0..7> {
+    return day;
+}
+
+fn main() : i32 {
+    let kept : i32<0..7> = same_day(5);
+    return widen(kept);
+}

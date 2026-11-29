@@ -14,7 +14,7 @@ fn build(n : i32) : string {
 }
 
 fn main() : i32 {
-    let mut a = build(1);
+    var a = build(1);
     let b = a;
     let c = build(2);
     a = c;

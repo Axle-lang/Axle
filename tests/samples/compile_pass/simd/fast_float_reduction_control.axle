@@ -23,12 +23,12 @@
 // exercises a real sequential float-add chain rather than a vacuous body.
 fn main() : i32 {
     let base : i32 = argc() - 1;
-    let mut arr : f64[] = new f64[17];
+    var arr : f64[] = new f64[17];
     arr[0] = base as f64;
     for (i of 1..17) {
         arr[i] = (i as f64) + (base as f64) * arr[i - 1];
     }
-    let mut acc : f64 = 0.0;
+    var acc : f64 = 0.0;
     for (i of 0..17) {
         acc = acc + arr[i];
     }

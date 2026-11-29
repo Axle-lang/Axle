@@ -22,6 +22,8 @@
 | `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | 🟢 | Feuille de route et surface CLI à venir |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit | 🟠 | Tests, fuzzing et CI |
 | `§X8` | `axle test` : trancher §74, et décider d'abord où tournent les tests | 🟠 | Tests, fuzzing et CI |
+| `§877` | `test_find_axle_lib_exhausted_search_reports_every_step` dépend de l'état de `target/` | 🟢 | Tests, fuzzing et CI |
+| `§865` | Pas d'`axle fix` : une rupture de syntaxe se migre à la main | 🟠 | Feuille de route et surface CLI à venir |
 | `§74` | Pas de `axle test` : un test utilisateur est un exemple à code de sortie | 🟡 | Tests, fuzzing et CI |
 | `§88` | Codegen multiplateforme (MSVC / ELF / Mach-O) : les tests sont minces | 🟡 | Tests, fuzzing et CI |
 | `§194` | Aucun test de bout en bout ne voit le `probe-stack` d'un thunk de `spawn` ou de `join` | 🟡 | Tests, fuzzing et CI |
@@ -407,6 +409,24 @@ pour ce que contient l'image.
 les images, volumes = les caches, /builds = les répertoires de travail) — puis
 appliquer le cron. Rien de tout ça n'est versionné ici — d'où cette entrée plutôt qu'un
 correctif.
+
+### §865 — Pas d'`axle fix` : une rupture de syntaxe se migre à la main 🟠
+
+Chaque rupture récente a été migrée par des scripts jetables qui lisaient les diagnostics : `let mut`
+→ `var`, les marques `mut` / `own` à l'appel (E0798, plus de 500 sites dans les samples, les tests
+Rust et la doc), `copy` (E0799). ludax en a encore 6 145 `let mut`, 4 703 paramètres `mut` dont les
+appels doivent écrire `mut`, et D2 (§866) en ajoute (`extends`, `enum E as T`, `impl … for`).
+
+**Cible** : `axle fix [--check] [chemins]` applique les corrections que le compilateur connaît déjà,
+portées par la charge structurée des diagnostics (`SemanticErrorData`, déjà lue par le LSP) : chaque
+diagnostic migrable déclare son remplacement (texte, étendue) ; `fix` les applique et relance jusqu'au
+point fixe. Les mêmes corrections deviennent des actions rapides de l'éditeur.
+
+**Où** : `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema/src/error/diag.rs`
+(`SemanticErrorData`), `crates/6-tools/axle_lsp` (actions rapides).
+**Garde** : un corpus avant / après par rupture migrable, `fix` idempotent (une seconde passe ne change
+rien).
+**Taille** : M. **Dépendances** : §499 (politique de rupture), §866.
 
 ### §X8 — `axle test` : trancher §74, et décider d'abord où tournent les tests 🟠
 
@@ -883,6 +903,16 @@ défectueux pour un thread non worker), `crates/4-runtime/axle_runtime/src/test_
 mourir, et assert qu'une tâche parquée par un autre thread est reprise.
 
 ---
+
+### §877 — `test_find_axle_lib_exhausted_search_reports_every_step` dépend de l'état de `target/` 🟢
+
+Au sein de `cargo test --workspace --no-fail-fast`, le test a compté 5 chemins de recherche là où il en
+attend 6 (`axle_codegen/src/binary/lib_lookup_tests.rs:542`), puis a passé trois fois de suite seul
+(`cargo test -p axle_codegen --lib -- lib_lookup`). La liste des candidats dépend donc de ce qui existe
+sous `target/debug` (le dossier `lib/axle` ou un lien du binaire) au moment du run. **Repro** : la
+suite complète juste après un `cargo build -p axle_cli` interrompu par le verrou sur `axle.exe`.
+**Garde** : le test lui-même, une fois la liste attendue calculée depuis les mêmes sondes que le code.
+**Taille** : S.
 
 ---
 

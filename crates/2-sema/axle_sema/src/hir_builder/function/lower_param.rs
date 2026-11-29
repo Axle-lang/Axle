@@ -2,7 +2,7 @@
 //! entry points, and the name binding lambdas share too.
 
 use axle_ast::declaration::Parameter;
-use axle_ast::Mutability;
+use axle_ast::{Mutability, OwnershipKind};
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
 use axle_hir::{HirParameter, HirType, ParamId};
@@ -22,8 +22,14 @@ use crate::hir_builder::types::resolve_type;
 /// nothing extra is needed here.
 pub(in crate::hir_builder) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
+    if p.ownership == OwnershipKind::Mutable && !ctx.program.has_something_to_write(&ty) {
+        let shown = ctx.pretty_type(&ty);
+        ctx.err(SemanticError::mut_parameter_has_nothing_to_write(
+            &p.name, &shown, p.span,
+        ));
+    }
     let id = ctx.alloc_param_id();
-    bind_param(ctx, &p.name, id, &ty, p.span);
+    bind_param(ctx, &p.name, id, &ty, p.ownership, p.span);
     // `noalias` is a source annotation carried here; `param_abi_attrs::run`
     // keeps it except on a native that does not speak for its symbol, and
     // derives the rest of `abi_attrs` from the type.
@@ -33,14 +39,19 @@ pub(in crate::hir_builder) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> 
 /// Bind a parameter's name in the current scope frame, for functions and
 /// lambdas alike. A repeat is E0003 and the first occurrence keeps the binding,
 /// so references agree with its ABI slot; [`fn_name::DISCARD_PARAM`] never binds,
-/// so reading `_` is an undefined variable. Bound `Mutable` whatever the prefix:
-/// the scope entry answers "may the name be re-bound in the body", and whether
-/// the callee writes the caller's value is `OwnershipKind`'s calling convention.
+/// so reading `_` is an undefined variable.
+///
+/// The binding's mutability answers the assignment door's one question about a
+/// parameter, whether `p = …` is legal. It is only for a `mut` parameter held by
+/// value (a struct, a tuple, a `T[N]`): that name is the caller's value, so the
+/// store writes the caller. Every other parameter is bound `Immutable` and never
+/// re-bound, since re-binding a handle would leave the caller's untouched.
 pub(in crate::hir_builder) fn bind_param(
     ctx: &mut LowerCtx,
     name: &str,
     id: ParamId,
     ty: &HirType,
+    ownership: OwnershipKind,
     span: Span,
 ) {
     if name == fn_name::DISCARD_PARAM {
@@ -50,12 +61,18 @@ pub(in crate::hir_builder) fn bind_param(
         ctx.err(SemanticError::duplicate_parameter(name, span));
         return;
     }
+    let writes_the_caller =
+        ownership == OwnershipKind::Mutable && ctx.program.is_aggregate_value(ty);
+    let mutability = match writes_the_caller {
+        true => Mutability::Mutable,
+        false => Mutability::Immutable,
+    };
     ctx.fn_ctx.scope.declare(
         name.to_string(),
         Symbol {
             kind: SymbolKind::Param(id),
             ty: ty.clone(),
-            mutability: Mutability::Mutable,
+            mutability,
         },
     );
 }

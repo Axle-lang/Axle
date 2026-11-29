@@ -117,7 +117,29 @@ impl SemanticError {
     );
     def_error!(
         immutable_assignment(name: &str) = E0004,
-        "Cannot assign to immutable variable '{name}'"
+        "Cannot assign to immutable variable '{name}'",
+        hint = "`{name}` is a `let`, which is never reassigned. Declare it `var {name}` if \
+                the body gives it a new value."
+    );
+    def_error!(
+        local_reuses_parameter_name(name: &str) = E0003,
+        "`{name}` is a parameter of this function, and a local cannot take its name",
+        hint = "Inside the body `{name}` keeps naming the value the caller passed. Name the \
+                local for what it holds: `var left = {name};` for a copy the body changes \
+                (`var left = copy {name};` for a struct it changes in part)."
+    );
+    def_error!(
+        let_value_written(name: &str) = E0004,
+        "`{name}` is a `let` holding a value, and this write changes it",
+        hint = "A struct, a tuple or a `T[N]` held by a `let` keeps its whole value. Declare \
+                it `var {name}` if the body changes it."
+    );
+    def_error!(
+        parameter_reassignment(name: &str) = E0004,
+        "Cannot reassign the parameter '{name}'",
+        hint = "A parameter keeps the value the caller passed. Copy it into a local of its \
+                own name the body reassigns: `var left = {name};` (`var left = copy {name};` \
+                for a struct it changes in part)."
     );
     def_error!(
         readonly_field_write(field: &str, class: &str) = E0004,

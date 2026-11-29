@@ -24,7 +24,7 @@ fn open2() : Pipe {
 }
 
 fn rebind() : void ! IOException {
-    let mut p : Pipe = open1();
+    var p : Pipe = open1();
     p = open2();
     p.close();
 }

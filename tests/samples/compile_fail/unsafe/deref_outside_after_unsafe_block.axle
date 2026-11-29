@@ -5,7 +5,7 @@
 // closes is rejected again — proving the gate is scoped, not a one-shot
 // toggle that stays open for the rest of the function.
 fn readTwice(p : ptr<i8>) : i32 {
-    let mut first : i32 = 0;
+    var first : i32 = 0;
     unsafe {
         first = (*p) as i32;
     }

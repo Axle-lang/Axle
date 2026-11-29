@@ -223,7 +223,6 @@ fn test_statement_try_catch() {
         exception_types: vec![AxleType::Named {
             name: "IOException".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         }],
         variable_name: "e".to_string(),
         body: catch_block,

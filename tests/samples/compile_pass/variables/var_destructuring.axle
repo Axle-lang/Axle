@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// One `var` covers every name a destructuring binding introduces — the syntax
+// has no per-name marker, and the initialiser is taken apart once.
+//
+// exit codes:
+//  101 — the swap lost a value
+//  102 — the second destructuring did not see the swapped pair
+
+fn pair() : (i32, i32) {
+    return (1, 2);
+}
+
+fn main() : i32 {
+    var (a, b) = pair();
+    let t : i32 = a;
+    a = b;
+    b = t;
+    if (a != 2 || b != 1) { return 101; }
+
+    let (c, d) = (a, b);
+    if (c != 2 || d != 1) { return 102; }
+    return 0;
+}

@@ -32,7 +32,7 @@ fn test_shared_reassigned_handle_drops_the_displaced_pointee() {
         Expect { drops: 2, value: 2 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut a : Shared<Node> = share new Node(1, log);
+    var a : Shared<Node> = share new Node(1, log);
     a = share new Node(2, log);
     return a.v;
 }
@@ -82,7 +82,7 @@ class Holder {
     constructor(log : Shared<Log>) { self.cur = share new Node(0, log); }
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     for (i of 0..3) { h.cur = share new Node(h.cur.v + 1, log); }
     return h.cur.v;
 }
@@ -100,8 +100,8 @@ fn test_shared_two_handles_swapped_through_a_temporary_drop_each_pointee_once() 
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut x : Shared<Node> = share new Node(1, log);
-    let mut y : Shared<Node> = share new Node(2, log);
+    var x : Shared<Node> = share new Node(1, log);
+    var y : Shared<Node> = share new Node(2, log);
     let t : Shared<Node> = x;
     x = y;
     y = t;
@@ -121,7 +121,7 @@ fn test_shared_array_slots_overwritten_drop_every_displaced_pointee() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Shared<Node>[] = new Shared<Node>[3];
+    var xs : Shared<Node>[] = new Shared<Node>[3];
     for (i of 0..3) { xs[i] = share new Node(i, log); }
     for (i of 0..3) { xs[i] = share new Node(i + 10, log); }
     return xs[0].v + xs[1].v + xs[2].v;
@@ -137,7 +137,7 @@ fn test_shared_handle_made_in_a_loop_with_break_drops_every_round() {
         Expect { drops: 3, value: 3 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (true) {
         let s : Shared<Node> = share new Node(i, log);
         i = i + 1;
@@ -195,7 +195,7 @@ fn test_weak_upgrade_after_the_owner_died_in_an_inner_block_is_null() {
         Expect { drops: 1, value: 1 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut w : Weak<Node>;
+    var w : Weak<Node>;
     {
         let s : Shared<Node> = share new Node(1, log);
         w = downgrade s;

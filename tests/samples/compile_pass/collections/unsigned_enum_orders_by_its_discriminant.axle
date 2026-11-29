@@ -4,7 +4,7 @@
 // eight bits read as signed.
 use std::collections::ArrayList;
 
-enum Level : u8 { Low = 1, High = 200 }
+enum Level as u8 { Low = 1, High = 200 }
 
 fn main() : i32 {
     if (compare(Level::High, Level::Low) != 1) { return 1; }

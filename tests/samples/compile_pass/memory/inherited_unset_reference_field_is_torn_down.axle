@@ -30,7 +30,7 @@ class Origin {
 
 /// Derived, so E0740 does not reach it — `r` is whatever `zero_init` left,
 /// which is null unless something assigns one.
-class Holder : Origin {
+class Holder extends Origin {
     pub(file) r   : Shared<Leaf>;
     pub(file) tag : i64;
 
@@ -46,7 +46,7 @@ fn round(turn : i64) : i64 {
 
     // The same class with the field filled: the guard is a no-op there rather
     // than the whole story.
-    let mut filled = new Holder(turn);
+    var filled = new Holder(turn);
     filled.r = share new Leaf();
     filled.r.v = turn + 1;
 
@@ -54,7 +54,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 3 * i + 1) {
             return 1;

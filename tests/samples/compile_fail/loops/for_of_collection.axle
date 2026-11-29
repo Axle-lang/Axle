@@ -22,7 +22,7 @@ class Bag {
 fn main() : i32 {
     let bag : Bag = new Bag();
 
-    let mut seen = 0;
+    var seen = 0;
     for (v of bag) {
         seen = seen + 1;
     }

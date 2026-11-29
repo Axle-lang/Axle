@@ -32,7 +32,7 @@ fn main() : i32 {
     // Each iteration hands over a fresh 4-byte string ("1000".."1004") and
     // the field keeps the last one. The displaced values are released by the
     // field reclaim, not by the caller.
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 5) {
         let v : string = (i + 1000).toString();
         k.keep(v);

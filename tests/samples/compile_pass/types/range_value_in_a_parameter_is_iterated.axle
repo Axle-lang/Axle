@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 10
+// `Range<i32>` is a type a parameter can be written with, and `for (i of r)` walks
+// the bounds the value carries. The exclusive range `0..5` and the inclusive
+// `0..=4` name the same five numbers, so both sums are `10`, one of them through
+// a range held in a local.
+fn sum(r : Range<i32>) : i32 {
+    var total : i32 = 0;
+    for (i of r) {
+        total = total + i;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let held = 0..=4;
+    return sum(0..5) + sum(held) - 10;
+}

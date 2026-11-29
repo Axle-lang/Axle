@@ -24,7 +24,7 @@ fn total(b : Buf) : i32 {
 
 fn main() : i32 {
     let a = Buf { buf: [11, 12], n: 1 };
-    let mut b = own a;
+    var b = own a;
     b.buf[1] = 20;
     if (total(b) != 21) { return 1; }
 

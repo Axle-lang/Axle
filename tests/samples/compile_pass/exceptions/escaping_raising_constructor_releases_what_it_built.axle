@@ -11,7 +11,7 @@
 //             2 — a construction that raised on its first child did not raise
 //             3 — the control built a wrong object
 //             4 — the control raised
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

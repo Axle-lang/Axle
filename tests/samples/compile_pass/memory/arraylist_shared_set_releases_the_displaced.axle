@@ -42,7 +42,7 @@ fn main() : i32 {
     let ctr : Shared<Counter> = share new Counter();
     // Inner scope so the list's teardown runs before `hits` is read.
     {
-        let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        var xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
         xs.add(share new Guard(ctr));
         // Displacing the first element releases it here; the replacement is
         // released by the list's teardown. Both must be destructed exactly once.

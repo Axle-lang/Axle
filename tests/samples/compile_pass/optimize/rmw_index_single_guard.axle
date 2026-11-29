@@ -18,18 +18,18 @@
 // assertion lives in
 // `crates/6-tools/axle_cli/tests/integration/rmw_single_eval_ir.rs`.
 fn main() : i32 {
-    let mut cell : i32 = 0;
+    var cell : i32 = 0;
     while (cell < 1) {
         cell = cell + 1;
     }
 
-    let mut seq : i32[4] = i32[4];
+    var seq : i32[4] = i32[4];
     seq[0] = 3;
     seq[1] = cell;
     seq[2] = 3;
     seq[3] = 0;
 
-    let mut count : i32[4] = i32[4];
+    var count : i32[4] = i32[4];
     for (i of 0..4) {
         count[seq[i]] = count[seq[i]] + 1;
     }

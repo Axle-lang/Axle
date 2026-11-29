@@ -8,6 +8,7 @@ operation no safe path reaches:
 
 - `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
 - `builder/flags.rs` — no constructor builds an `add` or `sub` carrying exactly the `nsw` / `nuw` a caller proved; `int_arith_flags` patches the bits on the instruction it just built, after checking its opcode
+- `attributes/value_range.rs` — no inkwell constructor builds a constant-range attribute, so `range(iN lo, hi)` is created through `llvm-sys` from a `ValueRange`, whose one constructor refuses the empty, full and reversed sets LLVM rejects; `apply_fn_plan` screens the slot's width before attaching it
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
 - `metadata/rewrite.rs` — a named metadata can be neither erased nor trimmed through LLVM's C API, so the strings a foreign toolchain left in `llvm.ident` are rewritten in place (`Module::overwrite_named_metadata_strings`, with `Module::rename_producer` as the producer-name door codegen calls after the fold)
 - `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle

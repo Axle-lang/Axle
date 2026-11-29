@@ -4,9 +4,9 @@
 // own end assigns it; that is one of the two ways into the update, not both.
 
 fn walk(n : i64, skip : bool) : i64 {
-    let mut step : i64;
-    let mut seen : i64 = 0;
-    for (let mut i : i64 = 0; i < n; i = i + step) {
+    var step : i64;
+    var seen : i64 = 0;
+    for (var i : i64 = 0; i < n; i = i + step) {
         if (skip) {
             continue;
         }

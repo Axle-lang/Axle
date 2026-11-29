@@ -924,8 +924,8 @@ mod tests {
             pub(file) fn first(self) : i32 { return self.xs[0]; }
 }
             fn main() : i32 {
-    let mut t : Table = new Table();
-            let mut q : Pair = t.at(1);
+    var t : Table = new Table();
+            var q : Pair = t.at(1);
     return q.a + t.name().length + t.first();
 }
 ";
@@ -1033,7 +1033,7 @@ struct Pair {
 }
 fn mk(p : i32) : Pair { return Pair { a: p, b: p }; }
 fn main() : i32 {
-    let mut q : Pair = mk(2);
+    var q : Pair = mk(2);
     return q.a;
 }
 ";
@@ -1057,7 +1057,7 @@ struct Pair {{
 }}
 fn mk(p : i32) : Pair {{ return Pair {{ a: p, b: p }}; }}
 fn main() : i32 {{
-    let mut q : Pair = mk(g(2));
+    var q : Pair = mk(g(2));
     return q.a;
 }}
 "

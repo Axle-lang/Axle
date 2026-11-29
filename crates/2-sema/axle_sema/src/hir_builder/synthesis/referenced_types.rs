@@ -65,6 +65,7 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 collect_named(return_type, out);
             }
             AxleType::Simd { lane, .. } => collect_named(lane, out),
+            AxleType::Bounded { base, .. } => collect_named(base, out),
             // Ground / sentinel types carry no nested named reference.
             // Enumerated (no bare `_`) so a new type-bearing `AxleType` variant
             // breaks compilation here instead of silently escaping the
@@ -116,7 +117,7 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                     collect_member_types(memb, decl.span, &push_type, &mut to_resolve);
                 }
             }
-            // The base carries the whole hierarchy here: `exception E : Base`
+            // The base carries the whole hierarchy here: `exception E extends Base`
             // names a stdlib exception this window must materialise before any
             // user id is reserved, exactly as a class base does. The trait
             // entries are pushed too — they are refused later, and the refusal
@@ -166,6 +167,23 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                     push_type(parent, decl.span, &mut to_resolve);
                 }
                 for m in &t.methods {
+                    collect_fn_signature_types(
+                        FnSignature {
+                            params: &m.params,
+                            return_type: &m.return_type,
+                            throws: &m.throws,
+                        },
+                        decl.span,
+                        &push_type,
+                        &mut to_resolve,
+                    );
+                }
+            }
+            // The target may be a stdlib type this window must materialise
+            // before the block is lowered against it.
+            DeclarationKind::Impl(block) => {
+                push_type(&block.target, decl.span, &mut to_resolve);
+                for m in &block.methods {
                     collect_fn_signature_types(
                         FnSignature {
                             params: &m.params,

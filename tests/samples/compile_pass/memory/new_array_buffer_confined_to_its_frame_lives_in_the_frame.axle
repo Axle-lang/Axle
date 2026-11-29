@@ -17,14 +17,14 @@
 
 @inline(never)
 fn indexed_sum(seed : i64) : i64 {
-    let mut buf : i64[] = new i64[16];
+    var buf : i64[] = new i64[16];
     if ((buf.length as i32) != 16) { return -1; }
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
         i = i + 1;
     }
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < 16) {
         sum = sum + buf[i];
@@ -35,10 +35,10 @@ fn indexed_sum(seed : i64) : i64 {
 
 @inline(never)
 fn indexed_per_round(rounds : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
-        let mut cell : i64[] = new i64[4];
+        var cell : i64[] = new i64[4];
         cell[0] = r;
         cell[1] = r * 2;
         cell[2] = r * 3;
@@ -51,8 +51,8 @@ fn indexed_per_round(rounds : i64) : i64 {
 
 @inline(never)
 fn sum_of(xs : i64[]) : i64 {
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < 16) {
         sum = sum + xs[i];
         i = i + 1;
@@ -62,8 +62,8 @@ fn sum_of(xs : i64[]) : i64 {
 
 @inline(never)
 fn lent_to_a_reader(seed : i64) : i64 {
-    let mut buf : i64[] = new i64[16];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[16];
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
         i = i + 1;
@@ -78,19 +78,19 @@ fn consume(own xs : i64[]) : i64 {
 
 @inline(never)
 fn handed_on(seed : i64) : i64 {
-    let mut buf : i64[] = new i64[16];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[16];
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
         i = i + 1;
     }
-    return consume(buf);
+    return consume(own buf);
 }
 
 @inline(never)
 fn handed_back(seed : i64) : i64[] {
-    let mut buf : i64[] = new i64[16];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[16];
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
         i = i + 1;
@@ -100,9 +100,9 @@ fn handed_back(seed : i64) : i64[] {
 
 @inline(never)
 fn freed_by_hand(seed : i64) : i64 {
-    let mut buf : i64[] = new i64[16];
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[16];
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
         sum = sum + buf[i];
@@ -114,14 +114,14 @@ fn freed_by_hand(seed : i64) : i64 {
 
 @inline(never)
 fn rebound(seed : i64) : i64 {
-    let mut buf : i64[] = new i64[16];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[16];
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = i;
         i = i + 1;
     }
     buf = new i64[16];
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < 16) {
         buf[i] = seed + i;
@@ -132,8 +132,8 @@ fn rebound(seed : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
-    let mut s : i64 = 0;
+    var total : i64 = 0;
+    var s : i64 = 0;
     while (s < 2000) {
         total = total + indexed_sum(s);
         s = s + 1;

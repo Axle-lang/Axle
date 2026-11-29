@@ -367,12 +367,12 @@ mod tests {
     fn test_returns_owned_string_returned_accumulator_is_owned() {
         assert!(owns_its_result(
             "fn grow(n : i32) : string {
-    let mut s : string = \"x\";
+    var s : string = \"x\";
     for (i of 0..n) { s = s + \"y\"; }
     return s;
 }
 fn main() : i32 {
-    let mut t : string = grow(3);
+    var t : string = grow(3);
     return t.length - 4;
 }
 ",
@@ -387,9 +387,9 @@ fn main() : i32 {
     fn test_returns_owned_string_renamed_accumulator_is_not_owned() {
         assert!(!owns_its_result(
             "fn renamed(n : i32) : string {
-    let mut s : string = \"x\";
+    var s : string = \"x\";
     for (i of 0..n) { s = s + \"y\"; }
-    let mut t : string = s;
+    var t : string = s;
     return t;
 }
 fn main() : i32 {
@@ -444,8 +444,9 @@ fn main() : i32 {
     fn test_returns_owned_string_written_own_parameter_is_not_owned() {
         assert!(!owns_its_result(
             "fn shout(own s : string) : string {
-    s = s + \"!\";
-    return s;
+    var curS = s;
+    curS = curS + \"!\";
+    return curS;
 }
 fn main() : i32 {
     let t : string = shout(\"x\" + \"y\");
@@ -464,7 +465,7 @@ fn main() : i32 {
     fn test_returns_owned_reassigned_concat_local_holding_a_borrow_is_not_owned() {
         assert!(!owns_its_result(
             "fn pick(s : string) : string {
-    let mut t : string = \"a\" + \"b\";
+    var t : string = \"a\" + \"b\";
     t = s;
     return t;
 }

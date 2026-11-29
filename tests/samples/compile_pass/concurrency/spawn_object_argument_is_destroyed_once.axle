@@ -48,7 +48,7 @@ fn lent(ctr : Shared<Counter>) : i32 {
 
 fn moved(ctr : Shared<Counter>) : i32 {
     let o : Obj = new Obj(8, ctr);
-    let f : Future<i32> = spawn keep(o);
+    let f : Future<i32> = spawn keep(own o);
     return await f;
 }
 

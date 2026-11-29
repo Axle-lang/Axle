@@ -49,17 +49,22 @@ fn identifier_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> HirLValue {
         ctx.err(SemanticError::undefined_variable(name, span));
         return HirLValue::Error;
     };
-    // Reject writes through an immutable binding (`x = v`, `x += v`,
-    // `x++`) — E0004. Only a binding declared without `mut` reaches that arm:
-    // `lower_param` stamps every parameter `Mutable` whatever its
-    // `OwnershipKind`, so a parameter rebinds the callee's own slot and never
-    // lands here.
-    if matches!(sym.mutability, Mutability::Immutable) {
-        ctx.err(SemanticError::immutable_assignment(name, span));
-    }
-    match sym.kind {
-        SymbolKind::Local(id) => HirLValue::Local(id),
-        SymbolKind::Param(id) => HirLValue::Param(id),
+    // Re-binding a `let` (`x = v`, `x += v`, `x++`) is E0004, and so is
+    // re-binding a parameter. The one parameter bound `Mutable` is a `mut`
+    // one held by value: its name is the caller's value, so the store writes
+    // the caller rather than re-binding anything (`bind_param`).
+    let writable = matches!(sym.mutability, Mutability::Mutable);
+    match (sym.kind, writable) {
+        (SymbolKind::Local(id), true) => HirLValue::Local(id),
+        (SymbolKind::Local(id), false) => {
+            ctx.err(SemanticError::immutable_assignment(name, span));
+            HirLValue::Local(id)
+        }
+        (SymbolKind::Param(id), true) => HirLValue::Param(id),
+        (SymbolKind::Param(id), false) => {
+            ctx.err(SemanticError::parameter_reassignment(name, span));
+            HirLValue::Param(id)
+        }
     }
 }
 
@@ -92,7 +97,6 @@ fn field_access_lvalue(
         ctx.err(SemanticError::cannot_mutate_temporary_field(span));
         return HirLValue::Error;
     }
-    check_const_root(ctx, &receiver, span);
     let written_through = if matches!(receiver.kind, HirExprKind::SelfExpr) {
         WrittenThrough::SelfValue
     } else {
@@ -122,6 +126,7 @@ fn field_access_lvalue(
     // relational engine, which drops any invariant whose fields are
     // written from outside the class.
     enforce_field_writable(ctx, id, index, written_through, field, span);
+    ctx.refuse_write_into_a_held_value(&receiver, span);
     HirLValue::Field {
         receiver: Box::new(receiver),
         index,
@@ -166,7 +171,7 @@ fn index_access_lvalue(
         &mut ctx.errors,
         span,
     );
-    check_const_root(ctx, &receiver, span);
+    ctx.refuse_write_into_a_held_value(&receiver, span);
     HirLValue::Index {
         receiver: Box::new(receiver),
         idx: Box::new(idx),
@@ -200,7 +205,6 @@ fn deref_lvalue(ctx: &mut LowerCtx, inner: &AstExpression, span: Span) -> HirLVa
         ctx.err(SemanticError::deref_non_pointer(&p, span));
         return HirLValue::Error;
     }
-    check_const_root(ctx, &inner_hir, span);
     HirLValue::Deref(Box::new(inner_hir))
 }
 
@@ -221,61 +225,6 @@ fn has_addressable_root(expr: &HirExpr) -> bool {
         HirExprKind::Index(i) => has_addressable_root(&i.receiver),
         _ => false,
     }
-}
-
-/// Walk projections (Field / SafeField / Index / Deref) to the root
-/// binding and emit `immutable_assignment` if that root is `Const`.
-/// Mirrors the check the bare `Identifier` path applies — without
-/// it, `MY_CONST.field = …`, `MY_CONST[0] = …`, and `*MY_CONST = …`
-/// would be silently accepted while `MY_CONST = …` is rejected.
-///
-/// A `Mutable` root is accepted; only a `Const` root is rejected here
-/// — re-binding `const x` is the error, not mutation through a mutable
-/// binding. (`readonly` is a field-level rule, enforced separately in
-/// `enforce_field_writable`.)
-fn check_const_root(ctx: &mut LowerCtx, expr: &HirExpr, span: Span) {
-    let const_name = const_root_name(ctx, expr);
-    if let Some(name) = const_name {
-        ctx.err(SemanticError::immutable_assignment(&name, span));
-    }
-}
-
-/// If `expr` projects through Field / SafeField / Index / Deref to a
-/// `Const` Local / Param root, return that binding's name (for the
-/// diagnostic). `None` means either no const root, or no root at all
-/// (temporary / call result — those are filtered earlier by
-/// `has_addressable_root` for Field, and meaningless to const-check
-/// for Index / Deref since codegen already errors).
-fn const_root_name(ctx: &LowerCtx, expr: &HirExpr) -> Option<String> {
-    match &expr.kind {
-        HirExprKind::Local(id) => match ctx.fn_ctx.scope.mutability_of_local(*id)? {
-            Mutability::Immutable => {
-                Some(name_of_local(ctx, *id).unwrap_or_else(|| "<local>".into()))
-            }
-            _ => None,
-        },
-        HirExprKind::Param(id) => match ctx.fn_ctx.scope.mutability_of_param(*id)? {
-            Mutability::Immutable => {
-                Some(name_of_param(ctx, *id).unwrap_or_else(|| "<param>".into()))
-            }
-            _ => None,
-        },
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => const_root_name(ctx, &f.receiver),
-        HirExprKind::Index(i) => const_root_name(ctx, &i.receiver),
-        HirExprKind::Deref(inner) => const_root_name(ctx, inner),
-        _ => None,
-    }
-}
-
-/// Reverse-lookup a local's source name by walking the scope frames.
-/// Linear in the number of in-scope bindings — only called on the
-/// error path, so the cost doesn't matter.
-fn name_of_local(ctx: &LowerCtx, id: axle_hir::LocalId) -> Option<String> {
-    ctx.fn_ctx.scope.find_local_name(id)
-}
-
-fn name_of_param(ctx: &LowerCtx, id: axle_hir::ParamId) -> Option<String> {
-    ctx.fn_ctx.scope.find_param_name(id)
 }
 
 /// The receiver a field write goes through.
@@ -357,7 +306,28 @@ mod tests {
     }
 
     #[test]
-    fn identifier_param_becomes_param_lvalue() {
+    fn test_lvalue_param_target_is_param_lvalue_and_e0004() {
+        let mut ctx = LowerCtx::new();
+        ctx.fn_ctx.scope.declare(
+            "p".into(),
+            Symbol {
+                kind: SymbolKind::Param(ParamId::new(2)),
+                ty: HirType::Bool,
+                mutability: Mutability::Immutable,
+            },
+        );
+        let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
+        let lv = convert(&mut ctx, &e);
+        assert!(matches!(lv, HirLValue::Param(id) if id.0 == 2));
+        assert!(
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
+            "re-binding a parameter is refused, got {:?}",
+            ctx.errors
+        );
+    }
+
+    #[test]
+    fn test_lvalue_param_bound_writable_is_stored_without_e0004() {
         let mut ctx = LowerCtx::new();
         ctx.fn_ctx.scope.declare(
             "p".into(),
@@ -370,6 +340,7 @@ mod tests {
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
         let lv = convert(&mut ctx, &e);
         assert!(matches!(lv, HirLValue::Param(id) if id.0 == 2));
+        assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
     }
 
     #[test]
@@ -394,10 +365,10 @@ mod tests {
     }
 
     #[test]
-    fn index_through_const_root_emits_immutable_assignment() {
-        // `let const arr : i32[] = …; arr[0] = 9;` — the bare
-        // identifier path already rejects `arr = …`; the projection
-        // path must reject `arr[0] = …` for the same reason.
+    fn test_lvalue_element_write_through_a_let_is_accepted() {
+        // `let arr : i32[] = …; arr[0] = 9;` — a `T[]` is a handle, so the
+        // `let` keeps the handle and the element stays writable. A `T[N]` is
+        // a value the `let` keeps whole (`let_fixed_array_element_is_not_written`).
         let mut ctx = LowerCtx::new();
         ctx.fn_ctx.scope.declare(
             "arr".into(),
@@ -405,7 +376,7 @@ mod tests {
                 kind: SymbolKind::Local(LocalId::new(7)),
                 ty: HirType::Array {
                     elem: Box::new(HirType::I32),
-                    size: ArraySize::Static(3),
+                    size: ArraySize::Dynamic,
                 },
                 mutability: Mutability::Immutable,
             },
@@ -426,12 +397,25 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
-        let _ = convert(&mut ctx, &e);
-        assert!(
-            ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
-            "expected E0004 (immutable assignment) on arr[0] = … through const root, got {:?}",
-            ctx.errors
+        let lv = convert(&mut ctx, &e);
+        assert!(matches!(lv, HirLValue::Index { .. }));
+        assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
+    }
+
+    #[test]
+    fn test_lvalue_reassigning_a_let_is_e0004() {
+        let mut ctx = LowerCtx::new();
+        ctx.fn_ctx.scope.declare(
+            "n".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(3)),
+                ty: HirType::I32,
+                mutability: Mutability::Immutable,
+            },
         );
+        let e = Expression::new(ExpressionKind::Identifier("n".into()), sp(), NodeId::new(0));
+        let _ = convert(&mut ctx, &e);
+        assert!(ctx.errors.iter().any(|d| d.code == ErrorCode::E0004));
     }
 
     /// Regression: `*<non-pointer> = …` must diagnose and return
@@ -537,8 +521,8 @@ mod tests {
     }
 
     #[test]
-    fn deref_through_const_root_emits_immutable_assignment() {
-        // `let const p : *i32 = …; *p = 1;` — same logic as above.
+    fn test_lvalue_deref_write_through_a_let_is_accepted() {
+        // `let p = …; *p = 1;` writes what `p` points at and re-binds nothing.
         let mut ctx = LowerCtx::new();
         ctx.fn_ctx.scope.declare(
             "p".into(),
@@ -557,11 +541,8 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
-        let _ = convert(&mut ctx, &e);
-        assert!(
-            ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
-            "expected E0004 on *p = … through const root, got {:?}",
-            ctx.errors
-        );
+        let lv = convert(&mut ctx, &e);
+        assert!(matches!(lv, HirLValue::Deref(_)));
+        assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
     }
 }

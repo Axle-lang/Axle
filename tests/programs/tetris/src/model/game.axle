@@ -51,7 +51,7 @@ class Game : World {
 
     /** Whether `(kind, rot)` at `(x, y)` overlaps a wall or a locked cell. */
     fn collides(self, kind : PieceKind, rot : i32, x : i32, y : i32) : bool {
-        let mut idx : i32 = 0;
+        var idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = x + pieceCellCol(kind, rot, idx);
             let cy : i32 = y + pieceCellRow(kind, rot, idx);
@@ -118,7 +118,7 @@ class Game : World {
 
     /** Stamp the piece into the well, clear lines, and spawn the next. */
     fn lockPiece(mut self) : void {
-        let mut idx : i32 = 0;
+        var idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = self.px + pieceCellCol(self.ptype, self.rot, idx);
             let cy : i32 = self.py + pieceCellRow(self.ptype, self.rot, idx);
@@ -148,7 +148,7 @@ class Game : World {
 
     /** Colour to draw at `(x, y)`: the falling piece overrides the well. */
     pub fn cellColorAt(self, x : i32, y : i32) : Color {
-        let mut idx : i32 = 0;
+        var idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = self.px + pieceCellCol(self.ptype, self.rot, idx);
             let cy : i32 = self.py + pieceCellRow(self.ptype, self.rot, idx);

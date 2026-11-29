@@ -22,13 +22,13 @@ class Node {
 }
 
 fn make(v : i64) : Node {
-    let mut n = new Node();
+    var n = new Node();
     n.v = v;
     return n;
 }
 
 fn round(turn : i64) : i64 {
-    let mut a = make(turn);
+    var a = make(turn);
     let c = make(turn + 1);
     let s : i64 = a.v + c.v;
     a = c;
@@ -36,7 +36,7 @@ fn round(turn : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200) {
         if (round(i) != 3 * i + 2) {
             return 1;

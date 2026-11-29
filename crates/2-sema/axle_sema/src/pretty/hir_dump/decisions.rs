@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn test_with_decisions_shows_the_value_and_its_provenance() {
         let src = "fn sift(a : i64[], n : i32) : i64 {\n\
-                   \x20   let mut p : i32 = (n - 1) / 2;\n\
+                   \x20   var p : i32 = (n - 1) / 2;\n\
                    \x20   return a[p];\n\
                    }";
         let hir = analyze_code(src).expect("the fixture compiles");

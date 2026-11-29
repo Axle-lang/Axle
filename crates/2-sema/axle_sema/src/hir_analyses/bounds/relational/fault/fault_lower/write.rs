@@ -400,8 +400,9 @@ impl Lower<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, DivFacts, DivGuard, HirArithBinary, HirIndexExpr, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, ParamId, PassId, Reason, ScalarSignedness, Stamped,
+        AccessBytes, ArithOp, ArithOverflow, DivFacts, DivGuard, HirArithBinary, HirIndexExpr,
+        HirLenSource, HirNodeId, HirType, IndexSignedness, OverflowSafety, ParamId, PassId, Reason,
+        ScalarSignedness, Stamped,
     };
 
     use axle_ast::Mutability;
@@ -928,10 +929,20 @@ mod tests {
     }
 
     #[test]
-    fn test_is_pure_accepts_an_addition_whose_divisor_stamp_is_checked() {
-        // Only `/` and `%` can trap; an addition carrying a checked divisor
-        // stamp has no trap to keep.
-        assert!(is_pure(&division(ArithOp::Add, DivGuard::Checked)));
+    fn test_is_pure_accepts_a_wrapping_addition_whose_divisor_stamp_is_checked() {
+        // A wrapping addition has no trap to keep, whatever divisor stamp it
+        // carries.
+        let mut addition = division(ArithOp::Add, DivGuard::Checked);
+        if let HirExprKind::ArithBinary(b) = &mut addition.kind {
+            b.exactness = OverflowSafety::of(ArithOverflow::Wrapping);
+        }
+        assert!(is_pure(&addition));
+    }
+
+    #[test]
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn test_is_pure_refuses_an_exact_addition_no_analysis_proved_to_fit() {
+        assert!(!is_pure(&division(ArithOp::Add, DivGuard::Checked)));
     }
 
     #[test]

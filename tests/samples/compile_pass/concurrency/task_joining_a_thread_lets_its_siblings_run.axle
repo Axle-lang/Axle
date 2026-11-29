@@ -15,7 +15,7 @@ use std::lang::IllegalStateException;
 
 /** The thread's verdict goes into `verdict`: `join` hands no value back. */
 fn waitForFlag(flag : AtomicBoolean, verdict : AtomicI32) : i32 {
-    let mut tries : i64 = 0;
+    var tries : i64 = 0;
     while (!flag.get()) {
         tries = tries + 1;
         if (tries > 4000000000) {

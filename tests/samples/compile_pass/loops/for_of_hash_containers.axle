@@ -18,7 +18,7 @@ fn main() : i32 {
     for (i of 0..50) {
         s.add(i * 3);
     }
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (v of s) {
         sum = sum + v;
     }
@@ -29,8 +29,8 @@ fn main() : i32 {
     for (i of 0..50) {
         if (i % 3 == 0) { s.remove(i * 3); }
     }
-    let mut left : i32 = 0;
-    let mut leftSum : i32 = 0;
+    var left : i32 = 0;
+    var leftSum : i32 = 0;
     for (v of s) {
         left = left + 1;
         leftSum = leftSum + v;
@@ -43,8 +43,8 @@ fn main() : i32 {
     for (i of 0..30) {
         m.put(i, i * i);
     }
-    let mut keys : i32 = 0;
-    let mut values : i32 = 0;
+    var keys : i32 = 0;
+    var values : i32 = 0;
     for (k of m) {
         keys = keys + k;
         values = values + (m.get(k) ?? 0);
@@ -54,7 +54,7 @@ fn main() : i32 {
     if (values != 8555) { return 5; }
 
     let none : HashMap<i32, i32> = new HashMap<i32, i32>();
-    let mut visits : i32 = 0;
+    var visits : i32 = 0;
     for (k of none) {
         visits = visits + 1;
     }

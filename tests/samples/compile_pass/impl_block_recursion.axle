@@ -1,16 +1,16 @@
 // EXPECTED_EXIT: 3
-// An arm may call itself: the row is recorded before its body is lowered.
+// A method may call itself: the row is recorded before its body is lowered.
 trait Count {
     fn steps(self) : i32;
+}
 
-    impl i32 : Count {
-        steps => {
-            if (self <= 0) {
-                return 0;
-            }
-            let next : i32 = self - 1;
-            return next.steps() + 1;
-        },
+impl Count for i32 {
+    fn steps(self) : i32 {
+        if (self <= 0) {
+            return 0;
+        }
+        let next : i32 = self - 1;
+        return next.steps() + 1;
     }
 }
 

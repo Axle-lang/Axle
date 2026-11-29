@@ -437,7 +437,7 @@ fn main() : void {
 
     const BREAK_UNDER_AN_IF_IN_A_WHILE: &str = r#"
 fn count_to_two() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 10) {
         i = i + 1;
         if (i == 2) {
@@ -451,8 +451,8 @@ fn main() : i32 { return count_to_two(); }
 
     const CONTINUE_UNDER_AN_IF_IN_A_WHILE: &str = r#"
 fn count_odd() : i32 {
-    let mut i : i32 = 0;
-    let mut n : i32 = 0;
+    var i : i32 = 0;
+    var n : i32 = 0;
     while (i < 4) {
         i = i + 1;
         if (i == 2) {

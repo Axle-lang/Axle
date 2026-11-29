@@ -157,7 +157,8 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
                     continue;
                 };
                 let lowered = match visible {
-                    VisibleTrait::Local(_) => {
+                    VisibleTrait::Local(trait_decl) => {
+                        let serves = ctx.naming.ids.lookup_type(&trait_decl.name);
                         let key = naming::qualify(&c.name, &m.name);
                         Some(function::convert_default_method(
                             ctx,
@@ -167,6 +168,7 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
                                 receiver: DefaultReceiver::Pointer,
                                 method: m,
                                 body: default_body,
+                                serves,
                             },
                             span,
                         ))
@@ -211,7 +213,7 @@ pub(super) fn ast_class_provides_method(
         let declares = cd
             .members
             .iter()
-            .any(|m| matches!(m, ClassMember::Method(meth) if meth.name == method));
+            .any(|m| matches!(m, ClassMember::Method(meth) if meth.member_name() == method));
         if declares {
             return true;
         }
@@ -314,56 +316,30 @@ class Shape : Area {\n\
         );
     }
 
-    /// KNOWN GAP, reported rather than silently patched:
-    /// `ast_class_provides_method`'s doc claims a base class that
-    /// declares the method makes the derived class's own graft redundant.
-    /// That base-chain walk reads `ClassDecl.base_class` off the **AST**,
-    /// but `parse_supertypes` (`axle_parser::declarations::structs`)
-    /// always leaves it `None` for the unified `class C : Base, Trait`
-    /// list — base vs. trait is classified later, only in HIR lowering
-    /// (`class_inherit::lower_class_inheritance`, keyed on `class_type_ids`), and
-    /// that classification is never written back onto the AST node. So for
-    /// every ordinary class (the `exception` form is the one AST shape that
-    /// does populate `base_class` directly), the walk's `current =
-    /// cd.base_class...` step is dead: it can only ever inspect `cd`
-    /// itself, never a real base. A class that implements a trait directly
-    /// while its base already provides the method still earns a spurious
-    /// graft here.
-    ///
-    /// This is not a miscompile: `resolve_type_method` /
-    /// `axle_hir_facts::call::trait_rows::build_table` both resolve the *real* class method
-    /// first and only fall back to `trait_default_impl_for` on a miss, so
-    /// the inherited body is what every call site and vtable row actually
-    /// dispatches to. The spurious graft is inert — reserved, lowered, and
-    /// never read — but it is exactly the "extra `FunctionId` + extra
-    /// lowered body for nothing" a compile-time-diet reader wouldn't
-    /// expect. This test locks the CURRENT (surprising) behaviour so a fix
-    /// to the base/trait classification shows up here as a test failure to
-    /// update, not a silent behaviour change.
+    /// A base class that declares the method makes the derived class's own
+    /// graft redundant: `ast_class_provides_method` walks `ClassDecl.base_class`,
+    /// which `extends` fills, so the inherited body is the one every call and
+    /// vtable row reaches and no default is lowered beside it.
     #[test]
-    fn test_trait_default_grafts_even_when_base_class_provides_method() {
-        let src = "\
-trait Area {\n\
-    fn base(self) : i32;\n\
-    fn describe(self) : i32 { return self.base() + 1; }\n\
-}\n\
-class Shape {\n\
-    constructor() {}\n\
-    fn describe(self) : i32 { return 999; }\n\
-}\n\
-class Circle : Shape, Area {\n\
-    constructor() {}\n\
-    fn base(self) : i32 { return 6; }\n\
-}\n\
+    fn test_trait_default_skips_a_method_the_base_class_provides() {
+        let src = "trait Area {
+    fn base(self) : i32;
+    fn describe(self) : i32 { return self.base() + 1; }
+}
+class Shape {
+    constructor() {}
+    fn describe(self) : i32 { return 999; }
+}
+class Circle extends Shape : Area {
+    constructor() {}
+    fn base(self) : i32 { return 6; }
+}
 ";
         let hir = analyze_code(src).expect("base-provides program compiles");
         let circle = class_id(&hir, "Circle");
-        assert_eq!(
-            grafts_for(&hir, circle).len(),
-            1,
-            "current behaviour: the base-chain skip in `ast_class_provides_method` \
-             never engages for a `class C : Base, Trait` declaration, so `describe` \
-             is (spuriously, but harmlessly) grafted onto Circle too"
+        assert!(
+            grafts_for(&hir, circle).is_empty(),
+            "the base class provides `describe`, so Circle earns no graft"
         );
     }
 
@@ -383,7 +359,8 @@ trait B {\n\
 }\n\
 class Combo : A, B {\n\
     constructor() {}\n\
-    fn base(self) : i32 { return 1; }\n\
+    fn A::base(self) : i32 { return 1; }\n\
+    fn B::base(self) : i32 { return 1; }\n\
 }\n\
 ";
         let hir = analyze_code(src).expect("diamond program compiles");

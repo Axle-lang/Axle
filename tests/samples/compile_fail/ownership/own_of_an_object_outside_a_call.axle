@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0795
+// `own` in front of an object is the grant a call writes for an `own`
+// parameter. A `let` is not a call: the assignment hands the object over
+// by itself.
+
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn main() : i32 {
+    let c = new Cell(1);
+    let d = own c;
+    return d.v;
+}

@@ -27,7 +27,7 @@
 // sample stopped testing its own guard the day the null check was added.
 
 fn sized(n : i64) : i32 {
-    let mut a : i8[] = new i8[n];
+    var a : i8[] = new i8[n];
     a[0] = 7;
     let v : i32 = a[0] as i32;
     drop a;

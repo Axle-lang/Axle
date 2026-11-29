@@ -3,7 +3,7 @@
 // tail. The dead-block / increment fold path must keep the loop
 // counting correctly up to the break.
 fn main() : i32 {
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     for (i of 0..100) {
         if (i == 5) { break; }
         count = count + 1;

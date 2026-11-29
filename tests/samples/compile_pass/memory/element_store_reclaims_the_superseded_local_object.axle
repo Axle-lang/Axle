@@ -24,9 +24,9 @@ class Big {
 }
 
 fn main() : i32 {
-    let mut k : Big[] = new Big[2];
+    var k : Big[] = new Big[2];
     k[0] = new Big(1);
     k[0] = new Big(2); // releases the Big(1)
     k[1] = new Big(3);
-    return k[0].v + k[1].v - 5; // 2 + 3 - 5
+    return (k[0].v + k[1].v - 5) as i32; // 2 + 3 - 5
 }

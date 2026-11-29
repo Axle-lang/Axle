@@ -9,8 +9,8 @@
 //   i=1..4: same, count grows to 5.
 //   i=5: i==5 true, count=5>0 → break.
 fn main() : i32 {
-    let mut count : i32 = 0;
-    let mut last_i : i32 = -1;
+    var count : i32 = 0;
+    var last_i : i32 = -1;
     for (i of 0..10) {
         if (i == 5) {
             if (count > 0) { break; }

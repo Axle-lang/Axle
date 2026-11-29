@@ -84,8 +84,8 @@ fn test_object_ternary_initialiser_in_a_loop_drops_one_per_iteration() {
         Expect { drops: 4, value: 6 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut acc : i32 = 0;
-    let mut i : i32 = 0;
+    var acc : i32 = 0;
+    var i : i32 = 0;
     while (i < 4) {
         let n : Node = i % 2 == 0 ? new Node(i, log) : new Node(i, log);
         acc = acc + n.v;
@@ -148,8 +148,8 @@ fn test_object_match_initialiser_in_a_loop_drops_one_per_iteration() {
         Expect { drops: 4, value: 6 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut acc : i32 = 0;
-    let mut i : i32 = 0;
+    var acc : i32 = 0;
+    var i : i32 = 0;
     while (i < 4) {
         let n : Node = match i { 0 => new Node(0, log), _ => new Node(i, log) };
         acc = acc + n.v;
@@ -238,7 +238,7 @@ fn test_object_three_step_reassignment_drops_each_displaced_object() {
         Expect { drops: 3, value: 3 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     a = new Node(2, log);
     a = new Node(3, log);
     return a.v;
@@ -257,7 +257,7 @@ fn test_object_reassignment_reads_the_old_value_before_it_is_displaced() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut a : Node = new Node(5, log);
+    var a : Node = new Node(5, log);
     a = new Node(a.v + 1, log);
     a = new Node(a.v + 5, log);
     return a.v;
@@ -273,7 +273,7 @@ fn test_object_reassigned_in_a_loop_from_the_previous_value_drops_each_displaced
         Expect { drops: 6, value: 5 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut cur : Node = new Node(0, log);
+    var cur : Node = new Node(0, log);
     for (i of 0..5) {
         cur = new Node(cur.v + 1, log);
     }
@@ -293,8 +293,8 @@ fn test_object_previous_equals_current_in_a_loop_drops_the_displaced_each_round(
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut prev : Node = new Node(0, log);
-    let mut acc : i32 = 0;
+    var prev : Node = new Node(0, log);
+    var acc : i32 = 0;
     for (i of 0..5) {
         let cur : Node = new Node(i + 1, log);
         acc = acc + prev.v;
@@ -316,8 +316,8 @@ fn test_object_swapped_through_a_temporary_drops_each_once() {
         },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut a : Node = new Node(1, log);
-    let mut b : Node = new Node(2, log);
+    var a : Node = new Node(1, log);
+    var b : Node = new Node(2, log);
     let t : Node = a;
     a = b;
     b = t;
@@ -372,8 +372,8 @@ class Base {
     constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Mid : Base { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
-class Leaf : Mid { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
+class Mid extends Base { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
+class Leaf extends Mid { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
 fn scenario(log : Shared<Log>) : i32 {
     let l : Leaf = new Leaf(3, log);
     return l.v;
@@ -392,7 +392,7 @@ class Base {
     pub(file) n : Node;
     constructor(own n : Node) { self.n = n; }
 }
-class Sub : Base {
+class Sub extends Base {
     pub(file) m : Node;
     constructor(log : Shared<Log>) { super(new Node(1, log)); self.m = new Node(2, log); }
 }

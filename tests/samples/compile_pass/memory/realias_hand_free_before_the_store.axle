@@ -11,11 +11,11 @@
 // integration tests.
 
 fn main() : i32 {
-    let mut a = new i64[4];
+    var a = new i64[4];
     a[0] = 1;
     drop a;
 
-    let mut c = new i64[4];
+    var c = new i64[4];
     c[0] = 2;
     a = c;
 

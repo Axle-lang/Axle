@@ -33,7 +33,7 @@ class Table {
 
 fn main() : i32 {
     let t : Table = new Table();
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (p of 0..64) {
         let q : Pair = t.at(p);
         s = s + q.a + q.b;

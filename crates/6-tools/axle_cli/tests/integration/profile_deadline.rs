@@ -52,7 +52,7 @@ fn fixture() -> PathBuf {
     fs::write(
         base.join("src").join("main.axle"),
         "fn main() : i32 {\n\
-         \x20   let mut n : i64 = 0;\n\
+         \x20   var n : i64 = 0;\n\
          \x20   let running : bool = true;\n\
          \x20   while (running) {\n\
          \x20       for (i of 0..2000000) { n = n + ((i * 7) as i64) % 11; }\n\
@@ -154,12 +154,12 @@ fn test_profile_names_the_functions_in_its_call_tree() {
     fs::write(
         base.join("src").join("main.axle"),
         "fn hotLoop(k : i32) : i64 {\n\
-         \x20   let mut t : i64 = 0;\n\
+         \x20   var t : i64 = 0;\n\
          \x20   for (i of 0..k) { t = t + ((i * 3) as i64) % 7; }\n\
          \x20   return t;\n\
          }\n\
          fn main() : i32 {\n\
-         \x20   let mut n : i64 = 0;\n\
+         \x20   var n : i64 = 0;\n\
          \x20   for (r of 0..40) { n = n + hotLoop(120000); }\n\
          \x20   return (n % 3) as i32;\n\
          }\n",

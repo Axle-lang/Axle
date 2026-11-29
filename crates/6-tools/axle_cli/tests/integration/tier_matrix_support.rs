@@ -59,11 +59,12 @@ class Tag {
 /// count minus `expected`, so a missing or a repeated `drop()` is a non-zero
 /// exit.
 pub(super) fn counted_source(expected: i32, scenario: &str) -> String {
+    let log = super::arena_matrix_support::scenario_argument(scenario);
     let main = format!(
         "
 fn main() : i32 {{
     let log : Shared<Log> = share new Log();
-    scenario(log);
+    scenario({log});
     return log.n - {expected};
 }}
 "

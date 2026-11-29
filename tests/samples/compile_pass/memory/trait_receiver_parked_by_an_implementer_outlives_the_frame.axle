@@ -38,8 +38,8 @@ fn fill(mut reg : Registry) : i64 {
 }
 
 fn clobber(n : i64) : i64 {
-    let mut pad : i64[8] = [n, n, n, n, n, n, n, n];
-    let mut sum : i64 = 0;
+    var pad : i64[8] = [n, n, n, n, n, n, n, n];
+    var sum : i64 = 0;
     for i of 0..8 {
         sum = sum + pad[i];
     }
@@ -48,7 +48,7 @@ fn clobber(n : i64) : i64 {
 
 fn main() : i32 {
     let reg : Registry = new Registry();
-    let a : i64 = fill(reg);
+    let a : i64 = fill(mut reg);
     let noise : i64 = clobber(77);
     let kept : Circle | null = reg.last;
     if (kept != null) {

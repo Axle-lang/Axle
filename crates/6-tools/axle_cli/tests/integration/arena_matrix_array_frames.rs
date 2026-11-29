@@ -27,7 +27,7 @@ use super::support::function_body;
 const REBOUND: &str = r#"
 @inline(never)
 fn rebound(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 1;
     a = new i64[n + 1];
     a[1] = 2;
@@ -36,7 +36,7 @@ fn rebound(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 30) {
         if (rebound(4) != 7) { return 1; }
         s = s + 1;
@@ -56,7 +56,7 @@ fn test_arena_control_rebound_array_stays_on_the_allocator_and_balances() {
 const HAND_FREED: &str = r#"
 @inline(never)
 fn hand_freed(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 7;
     let v : i64 = a[0];
     drop a;
@@ -64,7 +64,7 @@ fn hand_freed(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 30) {
         if (hand_freed(4 + s % 5) != 7) { return 1; }
         s = s + 1;
@@ -93,8 +93,8 @@ fn test_arena_control_small_constant_buffer_takes_a_frame_slot() {
 @inline(never)
 fn total16(xs : i64[]) : i64 {
     let len : i64 = xs.length;
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         sum = sum + xs[i];
         i = i + 1;
@@ -104,8 +104,8 @@ fn total16(xs : i64[]) : i64 {
 
 @inline(never)
 fn frame_slot(seed : i64) : i64 {
-    let mut buf : i64[] = new i64[16];
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[16];
+    var i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
         i = i + 1;
@@ -152,11 +152,11 @@ fn looped_source(rounds: u64) -> String {
     const TEMPLATE: &str = r#"
 @inline(never)
 fn looped_scratch(rounds : i64, n : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
-        let mut buf : i64[] = new i64[n];
-        let mut j : i64 = 0;
+        var buf : i64[] = new i64[n];
+        var j : i64 = 0;
         while (j < n) {
             buf[j] = r + j;
             j = j + 1;
@@ -232,12 +232,12 @@ class Cell {
 
 @inline(never)
 fn unrewound_scratch(rounds : i64, n : i64) : i64 {
-    let mut last = new Cell(0);
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var last = new Cell(0);
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
-        let mut buf : i64[] = new i64[n];
-        let mut j : i64 = 0;
+        var buf : i64[] = new i64[n];
+        var j : i64 = 0;
         while (j < n) {
             buf[j] = r + j;
             j = j + 1;
@@ -300,9 +300,9 @@ fn test_arena_control_returned_buffer_beside_a_scratch_splits_the_lifetimes() {
     const SOURCE: &str = r#"
 @inline(never)
 fn build_pair(n : i64) : i64[] {
-    let mut tmp : i64[] = new i64[n];
-    let mut out : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var tmp : i64[] = new i64[n];
+    var out : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         tmp[i] = i * i;
         i = i + 1;
@@ -318,7 +318,7 @@ fn build_pair(n : i64) : i64[] {
 fn main() : i32 {
     let first : i64[] = build_pair(6);
     let second : i64[] = build_pair(7);
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 100) {
         let n : i64 = 6 + s % 3;
         let r : i64[] = build_pair(n);

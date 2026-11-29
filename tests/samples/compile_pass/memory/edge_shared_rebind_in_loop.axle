@@ -14,8 +14,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut last : i32 = -1;
-    let mut i : i32 = 0;
+    var last : i32 = -1;
+    var i : i32 = 0;
     while (i < 200) {
         let c = share new Cell(i);
         last = c.n;

@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 25
+// An enum naming a trait in its header: `self` is the enum value, so `match self`
+// reads the variant; the same body runs through a trait-typed slot.
+enum Shape : Area {
+    Circle(i32),
+    Square(i32),
+
+    fn area(self) : i32 {
+        return match self {
+            Shape::Circle(r) => r * r,
+            Shape::Square(s) => s * s,
+        };
+    }
+}
+
+trait Area {
+    fn area(self) : i32;
+}
+
+fn compute(a : Area) : i32 {
+    return a.area();
+}
+
+fn main() : i32 {
+    let c : Shape = Shape::Circle(5);
+    return compute(c); // 25
+}

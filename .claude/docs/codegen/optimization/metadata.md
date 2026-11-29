@@ -409,9 +409,22 @@ argument (`CallEffect::arg_range`) and at a `Div` / `Mod` operand
 
 **The vehicle that would carry a flow-sensitive bound soundly** is LLVM 19+'s
 `range(iN lo, iN hi)` **call-site parameter attribute**, scoped to the one call
-rather than to the value's definition. It is not reachable. It is a ConstantRange
-attribute (`LLVMCreateConstantRangeAttribute`), and
-`axle_codegen_kernel::annotate::AttrKind` does not expose such a kind.
+rather than to the value's definition. A call-site range is not wired. The
+constant-range constructor itself is: `axle_codegen_kernel::annotate::ValueRange`
+builds the attribute through `LLVMCreateConstantRangeAttribute`, and the kernel
+states it on a *declaration* only, for a bounded integer parameter or result (see
+[`attrs-param.md`](attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here)).
+That promise is about every caller of a function this program owns, which is why
+it is an attribute and not `!range` on a load.
+
+### Why a bounded field's load carries no `!range`
+
+A window declared on a field (`i32<0..28>`) is a fact about the stores that pass
+the store check, and a load of the field can see a value that never did: a write
+through a raw address or by foreign code, and the zero an object starts with
+before any constructor has stored into the field, which a window excluding `0`
+does not hold. A false `!range` is poison on every use of the load, so the field
+read is left unannotated and only the interval analysis reads the window.
 
 ## `!invariant.load`
 

@@ -16,10 +16,10 @@ your head:
 | Receiver's declared type | How a method call is resolved |
 |---|---|
 | a class (`Point`, `Circle`) | **statically**, at compile time, on the declared type |
-| a `trait` or `dyn Trait` | **dynamically**, at run time, from the instance's concrete type |
+| a `trait` or `Trait` | **dynamically**, at run time, from the instance's concrete type |
 
-The canonical class header is `class Foo : Base, Trait`: one base class and any
-number of traits in a single `:` list. That list is the only supertype syntax.
+The class header is `class Foo extends Base : Trait`: `extends` names the one
+base class, `:` lists the traits the class implements.
 Generics are monomorphised, so each instantiation is compiled for its own
 element types, though you write them like ordinary generic types.
 
@@ -77,7 +77,7 @@ class Shape {
     }
 }
 
-class Circle : Shape {
+class Circle extends Shape {
     radius : f64;
 
     constructor(radius : f64) {
@@ -90,7 +90,7 @@ class Circle : Shape {
     }
 }
 
-class Square : Shape {
+class Square extends Shape {
     side : f64;
 
     constructor(side : f64) {
@@ -144,14 +144,14 @@ class A {
         self.x = x;
     }
 }
-class B : A {
+class B extends A {
     pub y : i32;
     constructor(x : i32, y : i32) {
         super(x);
         self.y = y;
     }
 }
-class C : B {
+class C extends B {
     pub z : i32;
     constructor(x : i32, y : i32, z : i32) {
         super(x, y);
@@ -238,11 +238,12 @@ fn main() : i32 {
   exception that can escape a trait-typed call must be handled, or declared in
   the caller's `!` set, exactly like a direct call. Otherwise it is **E0005**.
 
-### Unified class header: `class Foo : Base, Trait`
+### Class header: `class Foo extends Base : Trait`
 
-The `:` form lists the base class and the traits together, separated by commas,
-after a single `:`. Sema classifies each entry from its declaration. A class has
-at most one base class; a second one is **E0033**.
+`extends` names the base class — there is one at most — and `:` lists the
+traits the class implements, separated by commas. `:` means "implements" on
+every declaration, so a class named in that list is **E0033**, whose message
+gives the `extends` spelling.
 
 ```axle
 class Shape {
@@ -264,7 +265,7 @@ trait Serialisable {
 }
 
 // Shape is the base class; Renderable and Serialisable are traits.
-class Sprite : Shape, Renderable, Serialisable {
+class Sprite extends Shape : Renderable, Serialisable {
     x : i32;
     y : i32;
 
@@ -338,32 +339,27 @@ local is refused with **E0026** at the implementer; write the method there, or
 reduce the default. A class that implements a trait but ends up with no body
 for a method is always a compile error, never a failure when the call runs.
 
-### `impl` blocks: a type satisfies a trait without declaring it
+### `impl` blocks: a trait for a type declared elsewhere
 
-An `impl Type : Trait { method => body }` block, written inside the trait,
-lets a concrete type satisfy it **without a `: Trait` clause on the type**.
-This is how a primitive such as `i32` can satisfy a user trait's bound, and
-how a `struct` or `enum` can carry a trait without changing its declaration.
-The trait itself is still declared; the block is the trait author's side of
-the bargain.
-
-Each arm names the contract method it answers, so a trait may declare any
-number of methods:
+A type you declare names its traits in its header. A primitive such as `i32`,
+a `string`, or a type of another crate has no header you can write, so an
+`impl Trait for Type { … }` block at module level gives it a trait your crate
+declares. Its methods are ordinary methods, with the trait's signatures:
 
 ```axle
 trait Describable {
     fn describe(self) : string;
     fn size(self) : i32;
+}
 
-    impl i32 : Describable {
-        describe => "an integer",
-        size => 4,
-    }
+impl Describable for i32 {
+    fn describe(self) : string { return "an integer"; }
+    fn size(self) : i32 { return 4; }
+}
 
-    impl f64 : Describable {
-        describe => "a float",
-        size => 8,
-    }
+impl Describable for f64 {
+    fn describe(self) : string { return "a float"; }
+    fn size(self) : i32 { return 8; }
 }
 
 fn take(x : Describable) : string {
@@ -378,21 +374,23 @@ fn main() : i32 {
 }
 ```
 
-An arm body is one of three forms, plus a rejection marker:
+The rules of a block:
 
-| Form | Meaning |
+| Rule | Refusal |
 |---|---|
-| `size => 4` | an inline expression; `self` is the receiver value |
-| `size => { return 4; }` | a block |
-| `size => sizeOf(self)` | an ordinary call |
-| `size => unsupported "msg"` | the type satisfies a bound but cannot be called: a direct or bound call is **E0015** |
+| The trait is one this crate declares (the orphan rule) | **E0800** |
+| The type is declared elsewhere: a type of this crate writes `: Trait` in its header | **E0784** |
+| A class or an exception is never a target | **E0784**, **E0609** |
+| Each method has the trait's signature; the parameter names are yours | **E0029** |
+| Every method without a default is written | **E0782** |
+| A type gets a trait from one block | **E0783** |
+| The trait declares no type parameters, for now | **E0780** |
 
 A method with a default may be omitted; the default runs for that type. A
-class is **not** a target: it carries its own `: Trait` clause (**E0784**). A
-generic trait is refused for now (**E0780**): the contract names its type
-parameters and a bound does not bind its arguments yet.
+method the type cannot offer is written `fn size(self) : i32 { unsupported
+"why" }`: the type satisfies a bound, but a direct or bound call is **E0015**.
 
-A type in a block can also flow where a trait-typed value is expected: as an
+A type given a trait by a block can also flow where a trait-typed value is expected: as an
 argument (`take(42)`), as a variable (`let x : Describable = 42;`), or as a
 return value. At each such boundary the compiler boxes the value in a small
 synthesised wrapper that carries the type tag, so trait dispatch works
@@ -411,19 +409,19 @@ box's copy does not release.
 > stored in a trait-typed field) is kept alive rather than freed once. The cost
 > is a small, bounded leak. There is no dangling read and no double free.
 
-### `dyn Trait`: explicit trait objects
+### A trait name is a type
 
-`dyn Trait` is another spelling for a trait-typed receiver. It resolves to the
-same trait type and uses the same run-time dispatch, so there is no difference
-at run time.
+A parameter, a field or an array element typed by a trait holds any value
+that implements it, and a call dispatches at run time:
 
 ```axle
-fn process(r : dyn Reader) : i32 {    // same as fn process(r : Reader)
+fn process(r : Reader) : i32 {
     return r.read();
 }
 ```
 
-Use `dyn Trait` when you want the dynamic dispatch visible in a signature.
+There is no `dyn` prefix: `dyn Reader` is a parse error whose hint writes
+`Reader`.
 
 ### Value types implementing traits: `struct` and `enum`
 
@@ -433,9 +431,9 @@ implement a trait with the same `: Trait` clause a class uses. Conformance is
 checked the same way: E0026 for a missing contract method, E0029 for a
 signature mismatch.
 
-When the value type is not yours to edit, the trait's author can equip it from
-the trait with an [`impl` block](#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
-instead; the two routes are exclusive for one trait and one type (**E0783**).
+When the value type comes from another crate, your crate gives it your trait
+with an [`impl` block](#impl-blocks-a-trait-for-a-type-declared-elsewhere)
+instead.
 
 ```axle
 trait Area {
@@ -522,7 +520,7 @@ class Base {
     }
 }
 
-class Derived : Base {
+class Derived extends Base {
     extra : string;
     constructor(id : i32, extra : string) {
         super(id);                              // MUST be first
@@ -600,7 +598,7 @@ class Animal {
     }
 }
 
-class Dog : Animal {
+class Dog extends Animal {
     pub barks : i32;
     constructor(barks : i32) {
         super(4);
@@ -626,8 +624,8 @@ capability. The test asks whether the value's concrete type is among the types
 that implement the queried trait. A proven `is` narrows the binding to that
 trait view, so its methods resolve and dispatch through the type tag.
 
-A `dyn Trait[]` is a **heterogeneous** array: each element may be a different
-concrete implementer, stored behind the trait view. A `dyn Trait[]` literal (or
+A `Trait[]` is a **heterogeneous** array: each element may be a different
+concrete implementer, stored behind the trait view. A `Trait[]` literal (or
 a scalar `T[]` literal) is a **dynamic array**. It lives on the heap with a
 length header, so it can be passed to a `T[]` parameter and returned from a
 call, with bounds checks and a release driven by that header.
@@ -654,12 +652,12 @@ class Bat : Mob, Flies {
     pub fn flee(mut self) : void { self.hp = 0; }
 }
 
-fn shockwave(mut mobs : dyn Mob[], n : i32) : void {
+fn shockwave(mut mobs : Mob[], n : i32) : void {
     for (i of 0..n) {
-        let m : dyn Mob = mobs[i];
+        let m : Mob = mobs[i];
         m.hit();                       // the Mob contract: every element has it
         if (m is Flies) {              // does this element's concrete type fly?
-            (m as Flies).flee();       // proven: dyn Flies view, Flies dispatch
+            (m as Flies).flee();       // proven: Flies view, Flies dispatch
         }
     }
 }
@@ -667,8 +665,8 @@ fn shockwave(mut mobs : dyn Mob[], n : i32) : void {
 fn main() : i32 {
     let g : Goblin = new Goblin();     // Goblin : Mob
     let b : Bat    = new Bat();        // Bat : Mob, Flies
-    let mobs : dyn Mob[] = [g, b];     // heterogeneous: mixed concrete types
-    shockwave(mobs, 2);
+    let mobs : Mob[] = [g, b];     // heterogeneous: mixed concrete types
+    shockwave(mut mobs, 2);
     return 0;
 }
 ```
@@ -835,7 +833,7 @@ class Block {
     }
 }
 
-class Dirt : Block {
+class Dirt extends Block {
     depth : i32;
     constructor(depth : i32) {
         self.depth = depth;
@@ -859,8 +857,8 @@ behind a base-typed binding, narrow it with an `is` test
 |---|---|
 | Share fields and method bodies | a base class (`class Child : Base`) |
 | Document a contract several classes satisfy | a `trait`, satisfied with `: Trait` in the class header |
-| Runtime polymorphism (a different body per concrete type) | a `trait`-typed or `dyn Trait` parameter, or `is`-narrowing of a base binding |
-| A shared implementation a primitive or value type can opt into without a `: Trait` clause | a trait with an `impl Type : Trait` block |
+| Runtime polymorphism (a different body per concrete type) | a `trait`-typed or `Trait` parameter, or `is`-narrowing of a base binding |
+| A trait of your crate for a primitive or a type of another crate | an `impl Trait for Type` block |
 | Layered specialisation (Shape, then Circle, then ColoredCircle) | an inheritance chain |
 | Synthesise `equals`, `compareTo`, `hashCode`, `toString` or `clone` | `@derive(Eq, Ord, Hashable, ToString, Clone)` |
 
@@ -938,7 +936,7 @@ zero.
 ### Forgetting `super(…)` in a derived constructor
 
 ```axle
-class Derived : Base {
+class Derived extends Base {
     extra : string;
     constructor(extra : string) {
         self.extra = extra;        // E0777: the base constructor never runs
@@ -975,9 +973,10 @@ class A {
 }
 ```
 
-### Comparing class instances with `==`
+### Comparing class instances
 
 ```axle
+@derive(Eq)
 class Point {
     x : f64;
     y : f64;
@@ -990,15 +989,19 @@ class Point {
 fn main() : i32 {
     let a : Point = new Point(1.0, 2.0);
     let b : Point = new Point(1.0, 2.0);
-    if (a == b) {                                // identity check, not value
+    if (a === b) {                               // identity: two objects
         return 1;
     }
-    return 0;
+    if (a == b) {                                // content, through `equals`
+        return 0;
+    }
+    return 2;
 }
 ```
 
-`==` on class types compares pointer identity. For value equality, add an
-`equals(other : Point) : bool` method, or derive `Eq`.
+`==` on class types compares content through `equals`, which `@derive(Eq)` (or a
+hand-written `equals(other : Point) : bool`) provides; a class without one has no
+`==` (**E0761**). `===` and `!==` ask whether two names hold the same object.
 
 ## Limits / Uncabled
 

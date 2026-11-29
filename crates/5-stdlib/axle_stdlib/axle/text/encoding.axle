@@ -106,7 +106,7 @@ fn hexEncode(s : string) : string {
     let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
 
-    let mut buffer : i8[] = new i8[srcLen * 2];
+    var buffer : i8[] = new i8[srcLen * 2];
 
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
@@ -133,11 +133,11 @@ fn hexDecode(s : string) : string ! ParseException, IllegalArgumentException {
         throw ParseException("hexDecode: odd length");
     }
 
-    let mut bufferStore : i8[] = new i8[srcLen / 2];
+    var bufferStore : i8[] = new i8[srcLen / 2];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut pos : i64 = 0;
-    let mut outLen : i64 = 0;
+    var pos : i64 = 0;
+    var outLen : i64 = 0;
     while (pos < srcLen) {
         let high : i32 = hexVal(s.byteAt(pos) & 0xFF);
         let low : i32 = hexVal(s.byteAt(pos + 1) & 0xFF);
@@ -178,12 +178,12 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
     // enough; the URL-safe (unpadded) form simply writes fewer tail
     // characters.
     let cap : i64 = ((srcLen + 2) / 3) * 4;
-    let mut buffer : i8[] = new i8[cap];
+    var buffer : i8[] = new i8[cap];
 
     let SIX_BIT_MASK : i32 = 0x3F; // low 6 bits of a base64 symbol
 
-    let mut pos : i64 = 0;
-    let mut outLen : i64 = 0;
+    var pos : i64 = 0;
+    var outLen : i64 = 0;
     while (pos + 3 <= srcLen) {
         // full 3-byte groups → 4 chars
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
@@ -247,11 +247,11 @@ fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException, IllegalArg
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII
     // whitespace and `=` padding. `srcLen` bounds the kept-symbol count.
-    let mut symbols : i8[] = new i8[srcLen];
+    var symbols : i8[] = new i8[srcLen];
 
     let BYTE_MASK : i32 = 0xFF; // low 8 bits of a reconstructed byte
 
-    let mut symbolCount : i64 = 0;
+    var symbolCount : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let ch : i32 = s.byteAt(pos) & 0xFF;
         let skip : bool = isWhitespace(ch) || ch == PADDING_CHAR;
@@ -267,11 +267,11 @@ fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException, IllegalArg
 
     // Phase 2 — every 4 symbols → 3 bytes; a 2- or 3-symbol tail → 1
     // or 2 bytes; a lone trailing symbol is malformed.
-    let mut bufferStore : i8[] = new i8[symbolCount + 3];
+    var bufferStore : i8[] = new i8[symbolCount + 3];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
-    let mut symbolPos : i64 = 0;
+    var outLen : i64 = 0;
+    var symbolPos : i64 = 0;
     while (symbolPos + 4 <= symbolCount) {
         let sym0 : i32 = (symbols[symbolPos] as i32 & 0xFF);
         let sym1 : i32 = (symbols[symbolPos + 1] as i32 & 0xFF);

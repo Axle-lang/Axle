@@ -5,16 +5,17 @@
 // (base, scaled_exponent) pairs encoded as a single integer.
 
 fn canonical_base_log(a : i32) : i32 {
-    // Returns the exponent k such that a = (smallest_root)^k.
-    let mut root : i32 = 2;
-    while (root * root <= a) {
-        let mut candidate : i32 = root;
-        let mut exp : i32 = 1;
-        while (candidate < a) {
+    var curA = a;
+    // Returns the exponent k such that curA = (smallest_root)^k.
+    var root : i32 = 2;
+    while (root * root <= curA) {
+        var candidate : i32 = root;
+        var exp : i32 = 1;
+        while (candidate < curA) {
             candidate = candidate * root;
             exp = exp + 1;
         }
-        if (candidate == a) {
+        if (candidate == curA) {
             return exp;
         }
         root = root + 1;
@@ -23,9 +24,9 @@ fn canonical_base_log(a : i32) : i32 {
 }
 
 fn canonical_root(a : i32) : i32 {
-    let mut root : i32 = 2;
+    var root : i32 = 2;
     while (root * root <= a) {
-        let mut candidate : i32 = root;
+        var candidate : i32 = root;
         while (candidate < a) {
             candidate = candidate * root;
         }
@@ -40,8 +41,8 @@ fn canonical_root(a : i32) : i32 {
 fn main() : void {
     // Encode (root, scaled_exp) as root * 800 + b * k.
     // root <= 100, b <= 100, k <= 7, so key < 100 * 800 + 700 = 80700.
-    let mut seen : bool[81000] = bool[81000];
-    let mut count : i32 = 0;
+    var seen : bool[81000] = bool[81000];
+    var count : i32 = 0;
     for (a of 2..101) {
         let root : i32 = canonical_root(a);
         let k : i32 = canonical_base_log(a);

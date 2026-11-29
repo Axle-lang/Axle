@@ -12,7 +12,7 @@
 use std::sys::process::argc;
 
 fn window(a : i32[], d : i32, n : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 1..n) {
         s = s + a[i + d];
     }
@@ -20,7 +20,7 @@ fn window(a : i32[], d : i32, n : i32) : i32 {
 }
 
 fn wrapped(a : i32[], n : i32, big : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..n) {
         s = s + a[(i + big) + big + 2];
     }
@@ -28,7 +28,7 @@ fn wrapped(a : i32[], n : i32, big : i32) : i32 {
 }
 
 fn shifted(a : i32[], n : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..n) {
         s = s + a[i + 1];
     }
@@ -36,7 +36,7 @@ fn shifted(a : i32[], n : i32) : i32 {
 }
 
 fn backward(a : i32[], n : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 1..n) {
         s = s + a[i - 1];
     }
@@ -44,7 +44,7 @@ fn backward(a : i32[], n : i32) : i32 {
 }
 
 fn mirrored(a : i32[], n : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..n) {
         s = s + a[n - 1 - i];
     }
@@ -53,7 +53,7 @@ fn mirrored(a : i32[], n : i32) : i32 {
 
 fn main() : i32 {
     let one : i32 = argc();
-    let mut a : i32[] = new i32[16];
+    var a : i32[] = new i32[16];
     for (k of 0..16) {
         a[k] = k;
     }

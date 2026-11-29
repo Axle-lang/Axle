@@ -29,7 +29,7 @@ class Base {
     }
 }
 
-class Derived : Base {
+class Derived extends Base {
     tag : i32;
 
     constructor(v : i32) {
@@ -39,7 +39,7 @@ class Derived : Base {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
         let d = new Derived(i); // Derived::__dtor frees the inherited `inner`
         i = d.inner.n + 1;

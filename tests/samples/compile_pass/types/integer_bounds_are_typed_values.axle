@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// `T.MIN` and `T.MAX` are integer constants of `T`'s own type, so they flow into
+// a slot of `T` and compare against a literal like any value of `T`.
+//
+// exit codes: 1 i32 ceiling · 2 i32 floor · 3 u8 ceiling · 4 i64 ceiling ·
+// 5 i8 floor · 6 a bound stored in its own type
+fn main() : i32 {
+    if (i32.MAX != 2147483647) { return 1; }
+    if (i32.MIN != -2147483648) { return 2; }
+    if ((u8.MAX as i32) != 255) { return 3; }
+    if (i64.MAX != 9223372036854775807) { return 4; }
+    if ((i8.MIN as i32) != -128) { return 5; }
+
+    let m : u8 = u8.MAX;
+    if (m != 255) { return 6; }
+    return 0;
+}

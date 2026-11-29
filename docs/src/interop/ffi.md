@@ -151,10 +151,10 @@ get it wrong":
 use std::ffi::libm::sqrt;
 
 fn norm(xs : ptr<f64>, n : i64) : f64 {
-    let mut acc : f64 = 0.0;
+    var acc : f64 = 0.0;
     unsafe {
         let base : i64 = xs as i64;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < n) {
             let p : ptr<f64> = (base + i * 8) as ptr<f64>;
             let v : f64 = *p;
@@ -181,8 +181,8 @@ guard, the Axle counterpart of Rust's `slice::get_unchecked`:
 
 ```axle
 fn dot(a : f64[], b : f64[], n : i64) : f64 {
-    let mut acc : f64 = 0.0;
-    let mut i : i64 = 0;
+    var acc : f64 = 0.0;
+    var i : i64 = 0;
     unsafe {
         while (i < n) {                       // caller guarantees n <= len
             acc = acc + getUnchecked(a, i) * getUnchecked(b, i);
@@ -363,7 +363,7 @@ declared, initialised to `null`, cleared with `null`, and tested against
 ```axle
 struct Dispatch { pCreateBuffer : extern "C" (i64, ptr, ptr, ptr) => i32; }
 
-let mut table = Dispatch { pCreateBuffer: null };
+var table = Dispatch { pCreateBuffer: null };
 if (table.pCreateBuffer == null) { /* not loaded yet */ }
 table.pCreateBuffer = createBuffer;    // a named fn degrades
 ```
@@ -459,10 +459,10 @@ use std::ffi::libm::sqrt;
 
 // Euclidean norm over a C-allocated f64 buffer.
 fn norm(xs : ptr<f64>, n : i64) : f64 {
-    let mut acc : f64 = 0.0;
+    var acc : f64 = 0.0;
     unsafe {
         let base : i64 = xs as i64;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < n) {
             let p : ptr<f64> = (base + i * 8) as ptr<f64>;   // element i
             acc = acc + (*p) * (*p);
@@ -477,9 +477,9 @@ fn main() : i32 {
     unsafe {
         let base : i64 = raw as i64;
         // Write 3.0, 4.0, 12.0 through typed pointers into the block.
-        let mut p0 : ptr<f64> =  base       as ptr<f64>;   *p0 = 3.0;
-        let mut p1 : ptr<f64> = (base + 8)  as ptr<f64>;   *p1 = 4.0;
-        let mut p2 : ptr<f64> = (base + 16) as ptr<f64>;   *p2 = 12.0;
+        var p0 : ptr<f64> =  base       as ptr<f64>;   *p0 = 3.0;
+        var p1 : ptr<f64> = (base + 8)  as ptr<f64>;   *p1 = 4.0;
+        var p2 : ptr<f64> = (base + 16) as ptr<f64>;   *p2 = 12.0;
 
         let r : f64 = norm(base as ptr<f64>, 3);        // √(9+16+144)
         println("norm=" + r);                           // prints "norm=" and the value of r
@@ -501,8 +501,8 @@ Static methods live inside a class but take no implicit `self`:
 ```axle
 class StringUtil {
     pub static fn isAscii(s : string) : bool {
-        let mut i : i32 = 0;
-        let mut c : i32 = s.charAt(0);
+        var i : i32 = 0;
+        var c : i32 = s.charAt(0);
         while (c >= 0) {
             if (c >= 128) { return false; }
             i = i + 1;

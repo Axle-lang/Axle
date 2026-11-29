@@ -18,8 +18,8 @@ fn make(n : i32) : Buf {
 }
 
 fn total(xs : Buf[]) : i32 {
-    let mut t = 0;
-    let mut i = 0;
+    var t = 0;
+    var i = 0;
     while (i < xs.length) {
         t = t + xs[i].len;
         i = i + 1;
@@ -28,13 +28,13 @@ fn total(xs : Buf[]) : i32 {
 }
 
 fn main() : i32 {
-    let mut xs = new Buf[3];
+    var xs = new Buf[3];
     xs[0] = make(1);
     xs[1] = make(2);
     if (total(xs) != 4) { return 1; }
 
     xs[0].data = [9, 9, 9];
-    let mut i = 0;
+    var i = 0;
     while (i < 4) {
         xs[i % 2] = make(i);
         i = i + 1;

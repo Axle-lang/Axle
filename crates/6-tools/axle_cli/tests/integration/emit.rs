@@ -83,7 +83,7 @@ class Point {
 }
 
 fn main() {
-    let mut p : Point = new Point(1, 2);
+    var p : Point = new Point(1, 2);
     Console::println(p.x);
 }
 "#;
@@ -171,7 +171,7 @@ fn emit_ast_writes_the_parsed_declarations() {
 fn emit_decisions_carries_a_refusal_not_only_successes() {
     let source = r#"
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while i < 1000 {
         i = i + 1;
     }

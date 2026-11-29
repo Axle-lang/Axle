@@ -1,7 +1,7 @@
 # Traits, generics & monomorphisation
 
 How the shipped type-system surface — `trait`, `<T: Bound>` generics,
-`match type`, `dyn Trait`, `@derive` — lowers through sema. The founding
+`match type`, `Trait`, `@derive` — lowers through sema. The founding
 contract holds throughout: **sema decides, codegen transcribes** — none of
 these constructs reaches codegen as a distinct shape; each is resolved to
 an already-handled HIR form by an `axle_sema` pass.
@@ -23,9 +23,9 @@ names the pass for each row.
 
 | Page | Covers |
 |---|---|
-| [`traits-and-generics/traits.md`](traits-and-generics/traits.md) | Trait declaration, default bodies, `impl Self`, conformance checking (E0026/E0029) |
+| [`traits-and-generics/traits.md`](traits-and-generics/traits.md) | Trait declaration, default bodies, `impl Trait for Type`, conformance checking (E0026/E0029) |
 | [`traits-and-generics/generics.md`](traits-and-generics/generics.md) | Full monomorphisation, `<T: Bound>` bound checking, `when` blocks, E0601/E0603 |
-| [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) | `match type`, `dyn Trait`, trait-typed fields (E0605/E0709), trait arrays, `@derive` |
+| [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) | `match type`, `Trait`, trait-typed fields (E0605/E0709), trait arrays, `@derive` |
 
 ## Master summary
 
@@ -33,32 +33,32 @@ names the pass for each row.
 |---|---|---|---|
 | `trait` contract | `HirTypeDef::Trait` | `trait_def.rs`, conformance check → E0026/E0029 | table dispatch, no variant |
 | Default method | `has_default` field | `reserve_trait_default_grafts` (pass 1), `fill_trait_default_bodies` (pass 3) | via dispatch row slot |
-| `impl Type : Trait { m => body }` | `ImplMethod { trait, receiver, method, function }` rows + `trait_impl_targets` membership | `TraitImplLowering` validates and lowers one body per arm | no specialisation |
+| `impl Trait for Type { fn … }` | `ImplMethod { trait, receiver, method, function }` rows + `trait_impl_targets` membership | `TraitImplLowering` validates and lowers one body per method | no specialisation |
 | Trait-typed receiver | `HirCallTarget::TraitMethod` | dispatch row lookup by `(trait, class)` pair | read `__type_id`, index row |
-| `class : Base, Trait` | supertype list → classified | E0033 on 2+ bases; base-chain walk for conformance | no new code |
+| `class C extends Base : Trait` | base from `extends`, traits from `:` | E0033 on a class in the `:` list; base-chain walk for conformance | no new code |
 | `class : Trait<Args>` | `HirTypeDef::Trait::type_params` + `HirProgram::trait_edge_args` row (read through `edge_args_of`) | `lower_class_inheritance` records the row; conformance binds `TypeParam(i)` to `args[i]` before comparing | no new code |
 | `for (x of it)` over an `Iterator<T>` / `Iterable<T>` class | an ordinary `while` over the class's own methods | `loops::for_of_iteration` writes AST, recognition reads the declared methods | no new code |
 | Trait super-trait | trait chain | `trait_chain_reaches` walk for subtyping | unchanged |
 | Box-on-coercion | `HeapAlloc<box>` synthesised class | `try_box_coercion` at argument/field/return boundaries | unbox shim, zero ABI |
 | Generic monomorphisation | `TypeParam` → concrete type | `BodySubstituter` rewrite per instantiation | skip template bodies |
 | Generic stdlib class | `generic_body` in metadata | synthesise per use, monomorphise locally | local `define`, no external |
-| Bound satisfaction | 3-path check | `class_implements` ∪ `trait_impl_targets` ∪ structural conformance | structural gets graft |
+| Bound satisfaction | 4-path check | `class_implements` ∪ a value type's `:` closure ∪ `trait_impl_targets` ∪ structural conformance | structural gets graft |
 | Primitive bound call | `HirCallTarget::TraitMethod` | `bound_dispatch` retargets to the impl-block body | static dispatch |
 | `when T: Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
 | `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |
-| `dyn Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
+| `Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
 | Zero-implementor trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
-| `dyn Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
-| `dyn Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
-| `dyn Trait[]` literal | coerced elements | `array_init_with_target` + `try_box_coercion` per element | box/class pointer per slot |
+| `Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
+| `Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
+| `Trait[]` literal | coerced elements | `array_init_with_target` + `try_box_coercion` per element | box/class pointer per slot |
 | `@derive(Trait)` | synthesised method members and a `: Trait` supertype | parse-time expansion, normal lowering | normal method table |
 | Derived classes + bounds | `implements` path through the posted `: Trait`; structural match also satisfies | graft at instantiation for the structural case | via dispatch row |
 
 ## See also
 
-- [`assignability.md`](assignability.md) — the subtyping relation traits and `dyn Trait` ride on
+- [`assignability.md`](assignability.md) — the subtyping relation traits and `Trait` ride on
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — why a trait reuses the trait representation rather than a new layer
 - [`traits-and-generics/traits.md`](traits-and-generics/traits.md#limits--uncabled), [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md#limits--uncabled) — the open items of the trait surface
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — error codes E0001, E0014, E0026, E0029, E0033, E0601–E0610, E0714–E0718

@@ -8,8 +8,8 @@
 //! variant fails to compile until every visitor picks it up.
 
 use axle_ast::declaration::{
-    ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TypeAliasDecl,
-    UseDecl, VariableDecl,
+    ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TraitImpl,
+    TypeAliasDecl, UseDecl, VariableDecl,
 };
 use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_diagnostics::Span;
@@ -55,6 +55,7 @@ pub(super) trait DeclarationVisitor {
     ) {
     }
     fn on_trait(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _t: &TraitDecl, _span: Span) {}
+    fn on_impl(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _i: &TraitImpl, _span: Span) {}
     fn on_enum(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _e: &EnumDecl, _span: Span) {}
     fn on_type_alias(
         &mut self,
@@ -108,6 +109,7 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
             DeclarationKind::Class(c) => visitor.on_class(ctx, decl, c, decl.span),
             DeclarationKind::Exception(e) => visitor.on_exception(ctx, decl, e, decl.span),
             DeclarationKind::Trait(t) => visitor.on_trait(ctx, decl, t, decl.span),
+            DeclarationKind::Impl(i) => visitor.on_impl(ctx, decl, i, decl.span),
             DeclarationKind::Enum(e) => visitor.on_enum(ctx, decl, e, decl.span),
             DeclarationKind::TypeAlias(a) => visitor.on_type_alias(ctx, decl, a, decl.span),
             DeclarationKind::Variable(v) => visitor.on_variable(ctx, decl, v, decl.span),

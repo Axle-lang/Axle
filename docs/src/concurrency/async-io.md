@@ -228,7 +228,7 @@ use std::io::FileInputStream;
 fn loadLines(path : string) : i32 ! IOException, FileNotFoundException {
     let reader : BufferedReader = new BufferedReader(new FileInputStream(path));
     defer reader.close();
-    let mut n : i32 = 0;
+    var n : i32 = 0;
     while (reader.hasMoreLines()) {
         reader.readLine();
         n = n + 1;
@@ -240,10 +240,10 @@ fn loadLines(path : string) : i32 ! IOException, FileNotFoundException {
 // so `main` re-declares `! IOException, FileNotFoundException`.
 fn main() : i32 ! IOException, FileNotFoundException {
     let paths : string[3] = ["a.txt", "b.txt", "c.txt"];
-    let mut jobs : Future<i32>[3];
+    var jobs : Future<i32>[3];
     for (i of 0..3) { jobs[i] = spawn loadLines(paths[i]); }   // three tasks filed
 
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (j of 0..3) { total = total + await jobs[j]; }
     return total;
 }
@@ -279,7 +279,7 @@ fn main() : i32 ! IOException {
     ];
     // Array sizes are integer literals in Axle, so size the handle array
     // to the host count.
-    let mut lookups : Future<string>[3];
+    var lookups : Future<string>[3];
     for (i of 0..3) {
         lookups[i] = dnsResolveAsync(hosts[i]);   // all lookups queued now
     }
@@ -326,11 +326,11 @@ fn main() : i32 ! IOException {
         "https://api.service-b.com/data",
         "https://api.service-c.com/data",
     ];
-    let mut pending : Future<string>[3];
+    var pending : Future<string>[3];
     for (i of 0..3) {
         pending[i] = HttpClient::getAsync(urls[i]);   // all three filed as tasks
     }
-    let mut ok : i32 = 0;
+    var ok : i32 = 0;
     for (j of 0..3) {
         try {
             let body : string = await pending[j];

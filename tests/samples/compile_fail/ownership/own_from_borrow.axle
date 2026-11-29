@@ -16,7 +16,7 @@ fn drop_it(own b : Box) : void {
 }
 
 fn forward(b : Box) : void {
-    drop_it(b);
+    drop_it(own b);
 }
 
 fn main() : void {

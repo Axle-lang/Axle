@@ -372,7 +372,7 @@ mod tests {
         // Captures are by value, so a write through the lambda would not reach the
         // enclosing binding.
         let source = "fn main() : i32 { \
-                          let mut n : i32 = 0; \
+                          var n : i32 = 0; \
                           let f : (i32) => i32 = (x : i32) => { n = x; return n; }; \
                           return 0; \
                       }";

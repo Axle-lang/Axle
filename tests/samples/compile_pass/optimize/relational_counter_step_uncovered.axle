@@ -28,7 +28,7 @@ class Stack {
 }
 
 fn main() : i32 {
-    let mut s : Stack = new Stack();
+    var s : Stack = new Stack();
     for (v of 1..6) {
         s.push(v);
     }

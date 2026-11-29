@@ -4,7 +4,8 @@
 //!
 //! Straight-line code threads the environment left to right; an `if` starts
 //! each branch from the environment its condition allows ([`super::narrow`]) and
-//! joins the branch environments at the merge; a loop runs its body to a
+//! joins at the merge the environments of the branches that fall through (an arm
+//! that returns, throws or jumps does not reach it); a loop runs its body to a
 //! **fixpoint with 0-threshold widening** (so it terminates) and then
 //! stamps the body once with the converged loop-head invariant — an
 //! over-approximation of every iteration's state, which is what makes an
@@ -19,7 +20,8 @@
 //! `[lo, hi-1]` (or `[lo, hi]` when inclusive) — but only when the loop
 //! body never writes that variable, since a body reassignment would
 //! invalidate the loop-control range assumption (mirrors the demotion in
-//! `index_signedness`).
+//! `index_signedness`). A counter that body steps once per iteration is held to
+//! `[c0, c0 + step * trips]` there too, which the widening alone would lose.
 
 use std::collections::HashSet;
 
@@ -32,6 +34,9 @@ use axle_hir::{
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::Interval;
 
+use crate::hir_analyses::range::counter::{
+    counter_pins, stamp_trip_ceiling, trip_ceiling, CounterPin,
+};
 use crate::hir_analyses::range::env::{env_set, join_env, widen_env, Env};
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::eval_pure::eval_pure;
@@ -102,6 +107,9 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
                 None => Interval::top(),
             };
             env_set(&mut env, ctx, d.local, iv);
+            if let Some(init) = &d.init {
+                ctx.bind_held_range(&mut env, d.local, init);
+            }
             env
         }
         HirStmtKind::Expression(e) => {
@@ -129,13 +137,19 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
                 narrow_true(ctx, &mut on_true, &i.condition);
                 narrow_false(ctx, &mut on_false, &i.condition);
             }
+            let then_leaves = i.then_block.leaves_join();
+            let else_leaves = match &i.else_arm {
+                Some(HirElse::Block(b)) => b.leaves_join(),
+                Some(HirElse::ElseIf(s)) => s.leaves_join(),
+                None => false,
+            };
             let then_env = exec_block(ctx, &mut i.then_block, on_true, mode);
             let else_env = match &mut i.else_arm {
                 Some(HirElse::Block(b)) => exec_block(ctx, b, on_false, mode),
                 Some(HirElse::ElseIf(s)) => exec_stmt(ctx, s, on_false, mode),
                 None => on_false,
             };
-            join_env(&then_env, &else_env)
+            merge_branches(then_env, then_leaves, else_env, else_leaves)
         }
         HirStmtKind::While(w) => exec_while(ctx, w, env, mode),
         HirStmtKind::DoWhile(dw) => exec_do_while(ctx, dw, env, mode),
@@ -207,11 +221,27 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
     }
 }
 
+/// The state after an `if`: the join of the two arms, minus an arm that leaves
+/// the statement by a `return`, a `throw`, a `break` or a `continue` — what
+/// follows the `if` is reached only through the other arm, which is how
+/// `if (x < 0 || x >= 28) { return 0; }` proves `x` inside `[0, 27]` after it.
+///
+/// A jump hands its own state to its target when it executes
+/// ([`record_jump`]), so dropping the arm here loses nothing a loop needs. When
+/// both arms leave, nothing follows, and the join is the harmless answer.
+fn merge_branches(then_env: Env, then_leaves: bool, else_env: Env, else_leaves: bool) -> Env {
+    match (then_leaves, else_leaves) {
+        (true, false) => else_env,
+        (false, true) => then_env,
+        (true, true) | (false, false) => join_env(&then_env, &else_env),
+    }
+}
+
 /// `while (cond) { body }`: the guard is tested before every iteration, and the
 /// intervals of its operands are filed for `short_trip` on the stamping round.
 fn exec_while(ctx: &RangeCtx, w: &mut HirWhileStmt, env: Env, mode: RangeMode) -> Env {
     let first_test = loop_guard::entry_operands(ctx, &env, &mut w.condition, mode);
-    run_loop(ctx, env, None, mode, |c, e, s| {
+    run_loop(ctx, env, LoopSeeds::none(), mode, |c, e, s| {
         let mut e = e;
         loop_guard::file(c, first_test, &e, &mut w.condition, s);
         eval(c, &mut e, &mut w.condition, s);
@@ -228,7 +258,7 @@ fn exec_while(ctx: &RangeCtx, w: &mut HirWhileStmt, env: Env, mode: RangeMode) -
 
 /// `do { body } while (cond)`: the guard is tested after the body.
 fn exec_do_while(ctx: &RangeCtx, dw: &mut HirDoWhileStmt, env: Env, mode: RangeMode) -> Env {
-    run_loop(ctx, env, None, mode, |c, e, s| {
+    run_loop(ctx, env, LoopSeeds::none(), mode, |c, e, s| {
         let mut body = exec_loop_body(c, || exec_block(c, &mut dw.body, e, s));
         // A `continue` reaches the guard, so the guard reads the joined state.
         eval(c, &mut body.next_step, &mut dw.condition, s);
@@ -242,7 +272,7 @@ fn exec_for_loop(ctx: &RangeCtx, fl: &mut HirForLoopStmt, mut env: Env, mode: Ra
     if let Some(init) = &mut fl.init {
         env = exec_stmt(ctx, init, env, mode);
     }
-    run_loop(ctx, env, None, mode, |c, e, s| {
+    run_loop(ctx, env, LoopSeeds::none(), mode, |c, e, s| {
         let mut e = e;
         if let Some(cond) = &mut fl.condition {
             eval(c, &mut e, cond, s);
@@ -265,17 +295,57 @@ fn exec_for_of(ctx: &RangeCtx, fo: &mut HirForOfStmt, mut env: Env, mode: RangeM
     eval(ctx, &mut env, &mut fo.iterable, mode);
     let written = fo.body.binding_writes().locals;
     let induction = induction_seed(ctx, &env, &fo.pattern, &fo.iterable, &written);
-    run_loop(ctx, env, induction, mode, |c, e, s| {
-        exec_loop_body(c, || exec_block(c, &mut fo.body, e, s))
-    })
+    let ceiling = trip_ceiling(ctx, &env, fo);
+    let pins = counter_pins(ctx, &env, fo, ceiling);
+    if mode.stamps() {
+        stamp_trip_ceiling(fo, ceiling);
+    }
+    run_loop(
+        ctx,
+        env,
+        LoopSeeds {
+            induction,
+            pins: &pins,
+        },
+        mode,
+        |c, e, s| exec_loop_body(c, || exec_block(c, &mut fo.body, e, s)),
+    )
+}
+
+/// What a loop's control fixes on the environment at the head of every round:
+/// the `for-of` counter's range and the bound of each counter its body steps.
+struct LoopSeeds<'a> {
+    induction: Option<(LocalId, Interval)>,
+    pins: &'a [CounterPin],
+}
+
+impl LoopSeeds<'_> {
+    /// No loop control fixes anything: `while`, `do-while` and C-style `for`.
+    fn none() -> Self {
+        LoopSeeds {
+            induction: None,
+            pins: &[],
+        }
+    }
+
+    /// State the seeds on `env`.
+    fn confine(&self, ctx: &RangeCtx, env: &mut Env) {
+        if let Some((v, iv)) = self.induction {
+            env_set(env, ctx, v, iv);
+        }
+        for pin in self.pins {
+            pin.confine(ctx, env);
+        }
+    }
 }
 
 /// Solve a loop to a fixpoint over the environment, then stamp its body
 /// once with the converged loop-head invariant and return the post-loop
 /// environment.
 ///
-/// `induction` seeds a `for-of` counter to its range each round (the loop
-/// control owns it). `transfer` runs one iteration's env effect — what
+/// `seeds` fix what the loop control owns on every head: a `for-of` counter's
+/// range, and the bound of each counter the body steps once per iteration
+/// ([`super::counter`]). `transfer` runs one iteration's env effect — what
 /// reaches the next iteration, and what `break` carries out; it is
 /// called dry (`RangeMode::Measure`) during the fixpoint and once with the
 /// caller's mode for the final pass. On cap exhaustion the stamping
@@ -289,7 +359,7 @@ fn exec_for_of(ctx: &RangeCtx, fo: &mut HirForOfStmt, mut env: Env, mode: RangeM
 fn run_loop<F>(
     ctx: &RangeCtx,
     entry: Env,
-    induction: Option<(LocalId, Interval)>,
+    seeds: LoopSeeds<'_>,
     mode: RangeMode,
     mut transfer: F,
 ) -> Env
@@ -297,31 +367,37 @@ where
     F: FnMut(&RangeCtx, Env, RangeMode) -> BodyExit,
 {
     let mut head = entry.clone();
-    if let Some((v, iv)) = induction {
-        env_set(&mut head, ctx, v, iv);
-    }
+    seeds.confine(ctx, &mut head);
     let thresholds = ctx.widen_thresholds();
     let fx = iterate_to_fixpoint(head, WIDEN_ROUND_LIMIT, |head| {
         let body_exit = transfer(ctx, head.clone(), RangeMode::Measure).next_step;
         let mut cand = join_env(head, &body_exit);
-        if let Some((v, iv)) = induction {
+        if let Some((v, iv)) = seeds.induction {
             env_set(&mut cand, ctx, v, iv);
         }
-        widen_env(head, &cand, thresholds)
+        // The pins meet the widened head, not the candidate: they are what keeps a
+        // stepped counter from widening to ∞, and `head` already satisfies them, so
+        // the meet stays above `head` and the chain still ascends.
+        let mut next = widen_env(head, &cand, thresholds);
+        seeds.confine(ctx, &mut next);
+        next
     });
     let mut stamp_head = fx.trusted().unwrap_or_else(Env::new);
-    if let Some((v, iv)) = induction {
-        env_set(&mut stamp_head, ctx, v, iv);
-    }
+    seeds.confine(ctx, &mut stamp_head);
     let exit = transfer(ctx, stamp_head, mode);
     // Post-loop: the zero-iteration path (entry) joined with the body
     // exit and every `break`; the induction variable leaves scope, so it is
     // unconstrained back to ⊤ (which `MapLattice::set` drops from the map).
+    // A counter is still inside its pin on the way out: it took at most as many
+    // steps as the loop ran.
     let mut post = join_env(&entry, &exit.next_step);
     if let Some(broken) = &exit.broken {
         post = join_env(&post, broken);
     }
-    if let Some((v, _)) = induction {
+    for pin in seeds.pins {
+        pin.confine(ctx, &mut post);
+    }
+    if let Some((v, _)) = seeds.induction {
         post.set(v, Interval::top());
     }
     post
@@ -456,18 +532,24 @@ mod tests {
         let ctx = ctx_with_thresholds(vec![2147483646]);
         let mut entry = Env::new();
         env_set(&mut entry, &ctx, LocalId::new(0), Interval::constant(12345));
-        let result = run_loop(&ctx, entry, None, RangeMode::Stamp, |c, e, _mode| {
-            let mut e = e;
-            let seed = env_get(&e, c, LocalId::new(0));
-            let next = seed
-                .mul(Interval::constant(1103515245))
-                .rem_const(2147483647);
-            env_set(&mut e, c, LocalId::new(0), next);
-            BodyExit {
-                next_step: e,
-                broken: None,
-            }
-        });
+        let result = run_loop(
+            &ctx,
+            entry,
+            LoopSeeds::none(),
+            RangeMode::Stamp,
+            |c, e, _mode| {
+                let mut e = e;
+                let seed = env_get(&e, c, LocalId::new(0));
+                let next = seed
+                    .mul(Interval::constant(1103515245))
+                    .rem_const(2147483647);
+                env_set(&mut e, c, LocalId::new(0), next);
+                BodyExit {
+                    next_step: e,
+                    broken: None,
+                }
+            },
+        );
         let proven = env_get(&result, &ctx, LocalId::new(0));
         assert!(proven.is_nonneg(), "the LCG seed must stay provably >= 0");
         assert_eq!(proven, Interval::range(0, 2147483646));
@@ -483,21 +565,27 @@ mod tests {
         let ctx = ctx_with_thresholds((1..=64).collect());
         let mut entry = Env::new();
         env_set(&mut entry, &ctx, LocalId::new(0), Interval::constant(0));
-        let result = run_loop(&ctx, entry, None, RangeMode::Stamp, |c, e, _mode| {
-            let mut e = e;
-            let cur = env_get(&e, c, LocalId::new(0));
-            let next = match cur {
-                Interval::Range { hi, .. } if hi != NEG_INF && hi != POS_INF => {
-                    Interval::range(0, hi + 1)
+        let result = run_loop(
+            &ctx,
+            entry,
+            LoopSeeds::none(),
+            RangeMode::Stamp,
+            |c, e, _mode| {
+                let mut e = e;
+                let cur = env_get(&e, c, LocalId::new(0));
+                let next = match cur {
+                    Interval::Range { hi, .. } if hi != NEG_INF && hi != POS_INF => {
+                        Interval::range(0, hi + 1)
+                    }
+                    _ => Interval::top(),
+                };
+                env_set(&mut e, c, LocalId::new(0), next);
+                BodyExit {
+                    next_step: e,
+                    broken: None,
                 }
-                _ => Interval::top(),
-            };
-            env_set(&mut e, c, LocalId::new(0), next);
-            BodyExit {
-                next_step: e,
-                broken: None,
-            }
-        });
+            },
+        );
         assert_eq!(env_get(&result, &ctx, LocalId::new(0)), Interval::top());
     }
 
@@ -538,6 +626,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(i32_lit(17)),

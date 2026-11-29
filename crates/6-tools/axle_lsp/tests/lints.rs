@@ -37,31 +37,31 @@ fn flags_unused_param() {
 }
 
 #[test]
-fn flags_mut_that_is_never_written() {
-    let ls = lints_of("fn main() : i32 { let mut x = 1; return x; }");
+fn flags_var_that_is_never_reassigned() {
+    let ls = lints_of("fn main() : i32 { var x = 1; return x; }");
     assert!(
-        has(&ls, lints::UNUSED_MUT, "`x`"),
-        "a `mut` nothing writes should be reported"
+        has(&ls, lints::UNUSED_VAR, "`x`"),
+        "a `var` nothing reassigns should be reported"
     );
 }
 
 #[test]
-fn a_plain_let_is_never_flagged_as_unused_mut() {
-    // `let x` carries no marker to drop: reporting it would offer a fix that
-    // rewrites the source to itself.
+fn a_plain_let_is_never_flagged_as_unused_var() {
+    // `let x` is already the stronger promise: reporting it would offer a fix
+    // that rewrites the source to itself.
     let ls = lints_of("fn main() : i32 { let x = 1; return x; }");
     assert!(
-        !has(&ls, lints::UNUSED_MUT, "`x`"),
-        "an immutable binding has no `mut` to drop"
+        !has(&ls, lints::UNUSED_VAR, "`x`"),
+        "a `let` has no `var` to turn into one"
     );
 }
 
 #[test]
-fn written_mut_is_not_flagged() {
-    let ls = lints_of("fn main() : i32 { let mut x = 1; x = 2; return x; }");
+fn reassigned_var_is_not_flagged() {
+    let ls = lints_of("fn main() : i32 { var x = 1; x = 2; return x; }");
     assert!(
         !ls.iter().any(|l| l.message.contains("`x`")),
-        "a written `mut` must not be flagged: {:?}",
+        "a reassigned `var` must not be flagged: {:?}",
         ls.iter().map(|l| &l.message).collect::<Vec<_>>()
     );
 }
@@ -76,15 +76,15 @@ fn underscore_prefix_silences_unused() {
 }
 
 #[test]
-fn drop_mut_action_rewrites_let_mut_to_let() {
-    let src = "fn main() : i32 { let mut x = 1; return x; }";
+fn var_to_let_action_rewrites_var_to_let() {
+    let src = "fn main() : i32 { var x = 1; return x; }";
     let mut doc = Document::new(src, 1);
     doc.report = Some(analyze_once(src, PATH));
     let uri: Url = "file:///tmp/scratch.axle".parse().unwrap();
-    let xcol = (src.find("mut x").unwrap() + 4) as u32;
+    let xcol = (src.find("var x").unwrap() + 4) as u32;
     let diag = Diagnostic {
         range: Range::new(Position::new(0, xcol), Position::new(0, xcol + 1)),
-        code: Some(NumberOrString::String(lints::UNUSED_MUT.to_string())),
+        code: Some(NumberOrString::String(lints::UNUSED_VAR.to_string())),
         ..Default::default()
     };
     let params = CodeActionParams {
@@ -100,7 +100,7 @@ fn drop_mut_action_rewrites_let_mut_to_let() {
     };
     let actions = code_actions::actions(&doc, &params);
     let edit = actions.iter().find_map(|a| match a {
-        CodeActionOrCommand::CodeAction(ca) if ca.title.contains("Drop the `mut`") => ca
+        CodeActionOrCommand::CodeAction(ca) if ca.title.contains("Make it a `let`") => ca
             .edit
             .as_ref()
             .and_then(|e| e.changes.as_ref())
@@ -109,7 +109,7 @@ fn drop_mut_action_rewrites_let_mut_to_let() {
             .cloned(),
         _ => None,
     });
-    let edit = edit.expect("expected a drop-the-`mut` quick fix");
+    let edit = edit.expect("expected a `var` -> `let` quick fix");
     assert_eq!(edit.new_text, "let ");
     // Applied to the line, the edit leaves one space between `let` and the name.
     let start = edit.range.start.character as usize;

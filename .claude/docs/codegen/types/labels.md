@@ -26,6 +26,7 @@ folders of `hir_codegen/`.
 | `builtins.rs` | builtin call sites, FFI string cleanup, RTTI checks |
 | `concurrency.rs` | spawn, await, join, coroutines, atomics |
 | `control_flow.rs` | branches, loops, null-coalescing, printing, lvalue temporaries |
+| `conversions.rs` | `T.from`, `T.clamp` and `char.from`: the bound compares, the clamp selects, the float window test |
 | `exceptions.rs` | throw, the post-call unwind probe, failure transport, try/catch dispatch |
 | `factories.rs` | the indexed `ll_*` factories, one spelling per numbered name |
 | `functions.rs` | constructors, the entry block, profiler probes, function values, closures |

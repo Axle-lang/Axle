@@ -9,7 +9,7 @@ fn is_prime(n : i32) : bool {
     if (n % 2 == 0) {
         return n == 2;
     }
-    let mut i : i32 = 3;
+    var i : i32 = 3;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -22,13 +22,13 @@ fn is_prime(n : i32) : bool {
 fn main() : void {
     // Ring `r` (side = 2r+1) adds four new corners: the bottom-right
     // corner is (2r+1)^2; the other three are that minus 2r, 4r, 6r.
-    let mut primes : i32 = 0;
-    let mut diagonal : i32 = 1;   // the centre `1` is on the diagonals, not prime
-    let mut r : i32 = 1;
+    var primes : i32 = 0;
+    var diagonal : i32 = 1;   // the centre `1` is on the diagonals, not prime
+    var r : i32 = 1;
     while (true) {
         let side : i32 = 2 * r + 1;
         let corner : i32 = side * side;
-        let mut k : i32 = 1;
+        var k : i32 = 1;
         while (k <= 3) {
             if (is_prime(corner - k * 2 * r)) {
                 primes = primes + 1;

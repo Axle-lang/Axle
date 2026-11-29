@@ -12,6 +12,7 @@ use super::binding::{
 use super::body_keep::BodyKeep;
 use super::caller_elements::CallerElements;
 use super::param_passing::ParamPassing;
+use crate::ty::SlotWindow;
 use crate::verdict::PointerNullability;
 
 impl HirLocal {
@@ -112,6 +113,16 @@ impl HirParameter {
     /// `writeonly` / `nocapture`, in that order.
     pub fn set_abi_attrs(&mut self, abi_attrs: ParamAbiAttrs) {
         self.abi_attrs = abi_attrs;
+    }
+
+    /// Stamp [`ParamAbiAttrs::window`] — the fact's one write door.
+    /// `hir_analyses::window_claims` is the single pass that concludes it, over
+    /// the attributes the two passes before it already stamped.
+    pub fn set_entry_window(&mut self, window: Option<SlotWindow>) {
+        self.abi_attrs = ParamAbiAttrs {
+            window,
+            ..self.abi_attrs
+        };
     }
 
     /// Stamp [`Self::rc_convention`] — the fact's one write door.

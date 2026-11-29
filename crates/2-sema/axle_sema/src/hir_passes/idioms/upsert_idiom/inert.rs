@@ -265,6 +265,7 @@ mod tests {
     #[test]
     fn test_inert_refuses_the_receiver_nested_in_an_expression() {
         let nested = ex(HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            exactness: Default::default(),
             op: UnaryOp::Neg,
             operand: Box::new(local(RECV)),
         }));
@@ -308,6 +309,7 @@ mod tests {
     #[test]
     fn test_inert_refuses_a_compound_assignment_to_the_receiver() {
         let c = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(LocalId::new(RECV)),
             value: Box::new(local(9)),

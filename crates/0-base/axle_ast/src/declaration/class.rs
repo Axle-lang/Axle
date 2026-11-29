@@ -12,7 +12,9 @@ use crate::types::AxleType;
 #[derive(Debug, Clone)]
 pub struct ClassDecl {
     pub name: String,
+    /// The base class `extends` names, if any.
     pub base_class: Option<AxleType>,
+    /// The traits the `:` list names.
     pub traits: Vec<AxleType>,
     pub members: Vec<ClassMember>,
     pub generic_params: Vec<GenericParam>,

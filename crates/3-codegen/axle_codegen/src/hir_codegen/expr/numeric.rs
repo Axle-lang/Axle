@@ -48,7 +48,8 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
         // `Char` lowers to `i32` and reconciles widths through the integer path;
         // without this arm a mixed-width `char` / `int` op would feed two widths
         // to the integer ops, valid IR text a bitcode reader rejects.
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

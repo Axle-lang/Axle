@@ -11,10 +11,10 @@ use std::sys::process::argc;
 
 fn main() : i32 {
     let n : i64 = 256 + (argc() as i64) - 1;
-    let mut src : u32[] = new u32[n];
-    let mut dst : u32[] = new u32[n];
+    var src : u32[] = new u32[n];
+    var dst : u32[] = new u32[n];
 
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         // Every element is above `i32::MAX`, so a signed lane reads it as
         // negative and the division below answers differently.
@@ -26,7 +26,7 @@ fn main() : i32 {
         dst[k] = src[k] / 2;
     }
 
-    let mut bad : i64 = 0;
+    var bad : i64 = 0;
     for (k of 0..n) {
         let want : u32 = (4000000000 + (k as u32)) / 2;
         if (dst[k] != want) {

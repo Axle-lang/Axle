@@ -47,8 +47,8 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr,
-    ScalarSignedness, UnaryOp,
+    ArithOp, ArithOverflow, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr,
+    PlainOverflow, ScalarSignedness, UnaryOp,
 };
 
 mod bool_literal;
@@ -162,9 +162,12 @@ fn rewrite_arith(expr: &mut HirExpr) {
 
         // 0 - x → -x  (one instruction, no materialised zero). Reached
         // only for integers: at `x = +0.0` the float `0.0 - x` is `+0.0`
-        // while `-x` is `-0.0`, a difference IEEE observes.
-        ArithOp::Sub if lhs_zero => {
+        // while `-x` is `-0.0`, a difference IEEE observes. Only an exact
+        // subtraction: a unary negation is checked and traps on the minimum
+        // exactly where `0 - x` does, while a wrapping `0 - x` must not trap.
+        ArithOp::Sub if lhs_zero && ab.exactness.meaning == ArithOverflow::Exact => {
             expr.kind = HirExprKind::Unary(HirUnaryExpr {
+                exactness: ab.exactness,
                 op: UnaryOp::Neg,
                 operand: ab.rhs.clone(),
             });
@@ -252,11 +255,10 @@ fn rewrite_bitwise(expr: &mut HirExpr) {
     }
 }
 
-/// `-(-x)` → `x` and `~(~x)` → `x`. Both operators are involutions:
-/// arithmetic negation flips the sign bit (exact for wrapping integers,
-/// where `-(-i64::MIN)` is `i64::MIN`, and for IEEE floats, where the
-/// bit pattern is restored even for NaN and ±0.0); bitwise complement
-/// flips every bit. Caller guarantees `Unary`.
+/// `-(-x)` → `x` for a float and `~(~x)` → `x`. Both are involutions: float
+/// negation flips the sign bit (the bit pattern comes back even for NaN and
+/// ±0.0) and bitwise complement flips every bit. An integer negation is not
+/// collapsed: the inner one traps on the minimum. Caller guarantees `Unary`.
 fn collapse_involution(expr: &mut HirExpr) {
     let HirExprKind::Unary(outer) = &expr.kind else {
         return;
@@ -264,10 +266,13 @@ fn collapse_involution(expr: &mut HirExpr) {
     let HirExprKind::Unary(inner) = &outer.operand.kind else {
         return;
     };
-    let involutive = matches!(
-        (outer.op, inner.op),
-        (UnaryOp::Neg, UnaryOp::Neg) | (UnaryOp::BitNot, UnaryOp::BitNot)
-    );
+    // An integer negation traps on the minimum, so dropping the inner one
+    // would erase a trap: only a float negation collapses.
+    let involutive = match (outer.op, inner.op) {
+        (UnaryOp::Neg, UnaryOp::Neg) => !expr.ty.is_integer(),
+        (UnaryOp::BitNot, UnaryOp::BitNot) => true,
+        (UnaryOp::Neg | UnaryOp::BitNot | UnaryOp::LogicalNot, _) => false,
+    };
     if involutive {
         *expr = (*inner.operand).clone();
     }
@@ -380,16 +385,30 @@ fn literal_eq(expr: &HirExpr, target: i128) -> bool {
 /// The identity rewrites that *keep* their operand (`x + 0`, `x * 1`, …) stay
 /// on the weaker `is_pure_arith_leaf`, which the inliner also shares.
 fn is_droppable_arith(expr: &HirExpr) -> bool {
+    is_droppable_arith_under(expr, ArithOverflow::PLAIN_OPERATOR)
+}
+
+/// [`is_droppable_arith`] under an explicit overflow `policy`, so each policy's
+/// answer can be asked whatever the language chose.
+fn is_droppable_arith_under(expr: &HirExpr, policy: PlainOverflow) -> bool {
     match &expr.kind {
-        // A `Div` / `Mod` can trap; refuse it regardless of operands.
-        HirExprKind::ArithBinary(ab) if matches!(ab.op, ArithOp::Div | ArithOp::Mod) => false,
+        // A `Div` / `Mod` can trap; refuse it regardless of operands. So can an
+        // exact `+` / `-` / `*` that no pass proved to stay in its window.
+        HirExprKind::ArithBinary(ab)
+            if matches!(ab.op, ArithOp::Div | ArithOp::Mod)
+                || ab.can_trap_on_overflow_under(policy) =>
+        {
+            false
+        }
         // Otherwise a droppable node is a trivial-leaf shape whose
         // operands are themselves droppable (so a nested `Div` / `Mod`
         // deeper in the tree is still caught). A shape outside the
         // trivial-leaf whitelist (`Call`, `Index`, …) is `None` → refused.
-        _ => expr
-            .trivial_leaf_children()
-            .is_some_and(|children| children.into_iter().all(is_droppable_arith)),
+        _ => expr.trivial_leaf_children().is_some_and(|children| {
+            children
+                .into_iter()
+                .all(|child| is_droppable_arith_under(child, policy))
+        }),
     }
 }
 
@@ -399,7 +418,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         builtins, CallEffect, FunctionId, HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId,
-        LocalId, LogicOp,
+        LocalId, LogicOp, OverflowSafety,
     };
 
     use super::*;
@@ -461,6 +480,37 @@ mod tests {
                 unified_ty,
             }),
         )
+    }
+
+    /// An unproven plain sum may be dropped with the product it feeds only when
+    /// the plain operator wraps; both policies are asked directly.
+    #[test]
+    fn test_is_droppable_arith_unproven_plain_sum_follows_the_overflow_policy() {
+        let sum = arith(ArithOp::Add, var(), var());
+        assert!(is_droppable_arith_under(&sum, PlainOverflow::Wraps));
+        assert!(!is_droppable_arith_under(&sum, PlainOverflow::Traps));
+    }
+
+    #[test]
+    fn test_peephole_mul_by_zero_follows_the_plain_operator_policy_for_a_surviving_sum() {
+        let mut product = arith(ArithOp::Mul, arith(ArithOp::Add, var(), var()), lit(0));
+        try_rewrite_in_place(&mut product);
+        let erased = matches!(product.kind, HirExprKind::IntLiteral(0));
+        assert_eq!(
+            erased,
+            ArithOverflow::PLAIN_OPERATOR == PlainOverflow::Wraps
+        );
+    }
+
+    #[test]
+    fn test_peephole_mul_by_zero_erases_a_wrapping_sum() {
+        let mut sum = arith(ArithOp::Add, var(), var());
+        if let HirExprKind::ArithBinary(ab) = &mut sum.kind {
+            ab.exactness = OverflowSafety::of(ArithOverflow::Wrapping);
+        }
+        let mut product = arith(ArithOp::Mul, sum, lit(0));
+        try_rewrite_in_place(&mut product);
+        assert!(matches!(product.kind, HirExprKind::IntLiteral(0)));
     }
 
     #[test]
@@ -535,18 +585,21 @@ mod tests {
             Span::dummy(),
             ty,
             HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
                 op,
                 operand: Box::new(operand),
             }),
         )
     }
 
+    /// The inner negation of `-(-x)` traps on `i32::MIN`; collapsing it
+    /// would erase that trap.
     #[test]
-    fn double_negation_collapses_for_integers() {
+    fn double_negation_keeps_its_trap_for_integers() {
         let inner = unary(UnaryOp::Neg, HirType::I32, var());
         let mut e = unary(UnaryOp::Neg, HirType::I32, inner);
         try_rewrite_in_place(&mut e);
-        assert!(matches!(e.kind, HirExprKind::Local(_)));
+        assert!(matches!(e.kind, HirExprKind::Unary(_)));
     }
 
     /// Unlike every other float fold, `-(-x)` is exact: negation only
@@ -574,6 +627,18 @@ mod tests {
         let mut e = unary(UnaryOp::Neg, HirType::I32, inner);
         try_rewrite_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::Unary(_)));
+    }
+
+    /// A wrapping `0 - x` does not trap on the minimum, and a negation does:
+    /// the rewrite would add a trap the source never wrote.
+    #[test]
+    fn wrapping_zero_minus_x_stays_a_subtraction() {
+        let mut e = arith(ArithOp::Sub, lit(0), var());
+        if let HirExprKind::ArithBinary(ab) = &mut e.kind {
+            ab.exactness = OverflowSafety::of(ArithOverflow::Wrapping);
+        }
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 
     #[test]

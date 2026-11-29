@@ -466,7 +466,7 @@ mod tests {
         vec![bind, statement(store)]
     }
 
-    /// `let mut outer : T;` ahead of the loop.
+    /// `var outer : T;` ahead of the loop.
     fn declare_outer() -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {

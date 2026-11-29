@@ -38,8 +38,8 @@ const MAIN_CLEAN: &str = "\
 use crate::lib::Widget;
 fn run() : void {
   let w : Widget = new Widget();
-  let mut a : i32 = w.ping();
-  let mut b : i32 = w.ping();
+  var a : i32 = w.ping();
+  var b : i32 = w.ping();
 }
 ";
 
@@ -48,8 +48,8 @@ const MAIN_MISSING_SEMI: &str = "\
 use crate::lib::Widget;
 fn run() : void {
   let w : Widget = new Widget();
-  let mut a : i32 = w.ping()
-  let mut b : i32 = w.ping();
+  var a : i32 = w.ping()
+  var b : i32 = w.ping();
 }
 ";
 
@@ -59,7 +59,7 @@ use crate::lib::Widget;
 fn run() : void {
   let w : Widget = new Widget();
   %
-  let mut b : i32 = w.ping();
+  var b : i32 = w.ping();
 }
 ";
 

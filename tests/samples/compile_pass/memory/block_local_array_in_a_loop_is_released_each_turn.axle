@@ -2,9 +2,9 @@
 // A buffer made and dropped within one turn must not outlive it.
 
 fn main() : i32 {
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..5) {
-        let mut a : i64[] = new i64[8];
+        var a : i64[] = new i64[8];
         a[0] = i as i64;
         sum = sum + a[0];
     }

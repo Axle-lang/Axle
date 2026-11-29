@@ -14,7 +14,7 @@ use super::caller_elements::CallerElements;
 use super::param_passing::ParamPassing;
 pub use super::param_rc_convention::ParamRcConvention;
 use crate::ids::{LocalId, ParamId};
-use crate::ty::HirType;
+use crate::ty::{HirType, SlotWindow};
 use crate::verdict::PointerNullability;
 
 /// Storage class for a parameter — picked by sema's
@@ -204,6 +204,20 @@ pub struct ParamAbiAttrs {
     /// the bit `false`. Codegen applies it only on pointer-shaped slots.
     #[serde(default)]
     pub writeonly: bool,
+    /// The window every call hands this integer parameter, when sema proved that
+    /// every caller was held to it: the argument is stored through the window
+    /// check at each call this program emits, and no caller outside the program
+    /// can reach the function. Codegen lowers it to LLVM `range`.
+    ///
+    /// Stamped through [`HirParameter::set_entry_window`] by
+    /// `hir_analyses::window_claims` alone, after `address_taken`. `None` states
+    /// nothing, the direction that costs an optimisation and never a poison
+    /// value: the attribute is a promise about *every* caller, so one that cannot
+    /// be shown to be checked withholds it.
+    ///
+    /// Not persisted: it rests on the address-taken set of one compilation.
+    #[serde(skip)]
+    pub window: Option<SlotWindow>,
 }
 
 /// One local binding introduced inside a function body.
@@ -471,6 +485,7 @@ mod tests {
         assert!(!attrs.readonly);
         assert!(!attrs.nocapture);
         assert!(!attrs.writeonly);
+        assert_eq!(attrs.window, None);
     }
 
     /// A freshly built local carries no stamp: no FFI-string free, no frame

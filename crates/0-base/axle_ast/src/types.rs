@@ -2,6 +2,26 @@ use std::fmt;
 
 use crate::declaration::ExternAbi;
 
+/// One end of the window a bounded integer type declares in `i32<LO..HI>`:
+/// an integer literal (sign folded in) or the name of an integer constant that
+/// sema evaluates.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeBound {
+    /// A literal, negative ones included.
+    Literal(i128),
+    /// A named integer constant, resolved by sema.
+    Constant(String),
+}
+
+impl fmt::Display for TypeBound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TypeBound::Literal(value) => write!(f, "{value}"),
+            TypeBound::Constant(name) => write!(f, "{name}"),
+        }
+    }
+}
+
 /// Representation of an Axle type in the AST.
 /// At this stage, types are NOT yet resolved (no type-checking).
 #[derive(Debug, Clone, PartialEq)]
@@ -26,11 +46,6 @@ pub enum AxleType {
     Named {
         name: String,
         generic_args: Vec<AxleType>,
-        /// `true` when written `dyn Name` — the explicit trait-object
-        /// marker. A bare `Name` is `false`. Carried verbatim from the
-        /// parser; resolution treats both the same today, the marker is
-        /// the foundation a later `dyn` fat-pointer reads.
-        is_dyn: bool,
     },
 
     // === Compound ===
@@ -93,6 +108,19 @@ pub enum AxleType {
     Simd {
         lane: Box<AxleType>,
         lanes: u32,
+    },
+
+    /// Bounded integer: `i32<0..28>` (half-open) or `i32<0..=28>`
+    /// (inclusive). `base` is a primitive written by the parser; whether it is
+    /// an integer and whether the bounds fit it is sema's refusal, so the tree
+    /// keeps what was written.
+    Bounded {
+        base: Box<AxleType>,
+        // Boxed: an `i128` bound aligns to 16 bytes and would widen every
+        // `AxleType` (and every declaration holding one) for a rare variant.
+        lo: Box<TypeBound>,
+        hi: Box<TypeBound>,
+        inclusive: bool,
     },
 
     /// Unknown type (to be inferred) — used when var without explicit type
@@ -265,6 +293,15 @@ impl fmt::Display for AxleType {
                 write!(f, "): {}", return_type)?;
                 Ok(())
             }
+            AxleType::Bounded {
+                base,
+                lo,
+                hi,
+                inclusive,
+            } => {
+                let dots = if *inclusive { "..=" } else { ".." };
+                write!(f, "{base}<{lo}{dots}{hi}>")
+            }
             AxleType::Inferred => write!(f, "inferred"),
             AxleType::Simd { lane, lanes } => write!(f, "{}x{}", lane, lanes),
             AxleType::Error => write!(f, "error"),
@@ -319,7 +356,6 @@ mod tests {
         let custom = AxleType::Named {
             name: "MyClass".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert!(!custom.is_primitive());
         assert!(!AxleType::Pointer(Some(Box::new(AxleType::I32))).is_primitive());
@@ -366,7 +402,6 @@ mod tests {
         let named = AxleType::Named {
             name: "Point".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert!(!named.is_primitive());
     }
@@ -376,7 +411,6 @@ mod tests {
         let i32_type = AxleType::Named {
             name: "i32".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         let future = AxleType::Future(Box::new(i32_type));
         assert!(!future.is_primitive());
@@ -407,7 +441,6 @@ mod tests {
         let named = AxleType::Named {
             name: "Point".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert!(!named.is_builtin());
         assert!(!AxleType::Pointer(None).is_builtin());
@@ -420,32 +453,14 @@ mod tests {
     }
 
     #[test]
-    fn test_partial_eq_named_type_dyn_marker_distinguishes_otherwise_equal_types() {
-        let concrete = AxleType::Named {
-            name: "Shape".to_string(),
-            generic_args: vec![],
-            is_dyn: false,
-        };
-        let dyn_marked = AxleType::Named {
-            name: "Shape".to_string(),
-            generic_args: vec![],
-            is_dyn: true,
-        };
-        assert_ne!(concrete, dyn_marked);
-        assert_eq!(concrete, concrete.clone());
-    }
-
-    #[test]
     fn test_partial_eq_named_type_generic_args_distinguish() {
         let a = AxleType::Named {
             name: "Box".to_string(),
             generic_args: vec![AxleType::I32],
-            is_dyn: false,
         };
         let b = AxleType::Named {
             name: "Box".to_string(),
             generic_args: vec![AxleType::F64],
-            is_dyn: false,
         };
         assert_ne!(a, b);
     }
@@ -491,7 +506,6 @@ mod tests {
         let ty = AxleType::Named {
             name: "HashMap".to_string(),
             generic_args: vec![AxleType::String, AxleType::I32],
-            is_dyn: false,
         };
         assert_eq!(ty.to_string(), "HashMap<String, i32>");
     }
@@ -501,7 +515,6 @@ mod tests {
         let ty = AxleType::Named {
             name: "Point".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         };
         assert_eq!(ty.to_string(), "Point");
     }
@@ -601,6 +614,24 @@ mod tests {
             abi: None,
         };
         assert_eq!(ty.to_string(), "fn(...): void");
+    }
+
+    #[test]
+    fn test_display_bounded_renders_the_written_window() {
+        let half_open = AxleType::Bounded {
+            base: Box::new(AxleType::I32),
+            lo: Box::new(TypeBound::Literal(0)),
+            hi: Box::new(TypeBound::Literal(28)),
+            inclusive: false,
+        };
+        assert_eq!(half_open.to_string(), "i32<0..28>");
+        let inclusive = AxleType::Bounded {
+            base: Box::new(AxleType::U8),
+            lo: Box::new(TypeBound::Constant("LOW".to_string())),
+            hi: Box::new(TypeBound::Literal(-3)),
+            inclusive: true,
+        };
+        assert_eq!(inclusive.to_string(), "u8<LOW..=-3>");
     }
 
     #[test]

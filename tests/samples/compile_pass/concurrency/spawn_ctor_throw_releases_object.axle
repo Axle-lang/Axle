@@ -31,10 +31,10 @@ class Widget {
 }
 
 fn main() : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     for (i of 0..200) {
         try {
-            let mut id : i32 = 1;
+            var id : i32 = 1;
             if (i % 2 == 0) { id = -1; }
             let f : Future<Widget> = spawn new Widget(id);
             let w : Widget = await f;

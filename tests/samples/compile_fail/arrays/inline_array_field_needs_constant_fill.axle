@@ -15,7 +15,7 @@ class Buffer {
 }
 
 fn main() : i32 {
-    let mut b : Buffer = new Buffer();
+    var b : Buffer = new Buffer();
     b.fill(3);
     return 0;
 }

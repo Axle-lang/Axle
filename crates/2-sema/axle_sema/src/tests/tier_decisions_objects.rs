@@ -50,9 +50,9 @@ const LENT_OBJECT: &str = "fn f(k : i64) : i64 {
 /// leave their block and not their frame. The seeds the carriers start with are
 /// overwritten by those objects, so they share their tier.
 const ONCE: &str = "fn once(k : i64) : i64 {
-    let mut first : Wrap = new Wrap(0);
-    let mut second : Wrap = new Wrap(0);
-    let mut i : i64 = 0;
+    var first : Wrap = new Wrap(0);
+    var second : Wrap = new Wrap(0);
+    var i : i64 = 0;
     while (i < k) {
         let a : Wrap = new Wrap(i);
         let b : Wrap = new Wrap(i + 1);
@@ -75,7 +75,7 @@ const RETURNED_THROUGH_A_LOCAL: &str = "fn make(k : i64) : Wrap {
 /// The callee `eat` takes ownership, so the object is its to release.
 const GIVEN_TO_AN_OWNING_CALLEE: &str = "fn f(k : i64) : i64 {
     let w : Wrap = new Wrap(k);
-    return eat(w);
+    return eat(own w);
 }
 ";
 
@@ -100,16 +100,16 @@ fn f(c : bool) : i64 ! Coded {
 const SPAWNED: &str = "fn consume(own w : Wrap) : i64 { return w.value; }
 fn f(k : i64) : i64 {
     let w : Wrap = new Wrap(k);
-    let t : Future<i64> = spawn consume(w);
+    let t : Future<i64> = spawn consume(own w);
     return await t;
 }
 ";
 
 const MOVED_INTO_A_CONTAINER: &str = "fn f() : i32 {
     let l : ArrayList<Wrap> = new ArrayList<Wrap>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 3) {
-        let mut b : Wrap = new Wrap(i * 10);
+        var b : Wrap = new Wrap(i * 10);
         l.add(b);
         i = i + 1;
     }
@@ -122,7 +122,7 @@ const NULLABLE_FIELD: &str = "class Link {
     pub(file) next : Wrap | null;
 }
 fn f(k : i64) : i64 {
-    let mut l : Link = new Link();
+    var l : Link = new Link();
     l.tag = k;
     l.next = new Wrap(k);
     return l.tag;
@@ -132,7 +132,7 @@ fn f(k : i64) : i64 {
 /// `q` ends up naming the object `p` made, and `q` is returned.
 const LAUNDERED: &str = "fn f(k : i64) : Wrap {
     let p : Wrap = new Wrap(k);
-    let mut q : Wrap = new Wrap(0);
+    var q : Wrap = new Wrap(0);
     q = p;
     return q;
 }
@@ -151,9 +151,9 @@ const GUARDED_ARENA: &str = "class Token {
     drop() { }
 }
 fn once(k : i64) : i64 {
-    let mut first : Token = new Token(0);
-    let mut second : Token = new Token(0);
-    let mut i : i64 = 0;
+    var first : Token = new Token(0);
+    var second : Token = new Token(0);
+    var i : i64 = 0;
     while (i < k) {
         let a : Token = new Token(i);
         let b : Token = new Token(i + 1);
@@ -441,7 +441,7 @@ fn test_tier_user_drop_object_superseded_by_a_reassignment_shares_the_arena() {
         &[
             LOGGED,
             "fn f(k : i64) : i64 {
-                let mut prev : Logged = new Logged(k);
+                var prev : Logged = new Logged(k);
                 let cur : Logged = new Logged(k + 1);
                 prev = cur;
                 return prev.v;
@@ -467,7 +467,7 @@ fn test_tier_user_drop_object_stored_into_an_outer_local_from_a_loop_shares_the_
         &[
             LOGGED,
             "fn f(k : i64) : i64 {
-                let mut first : Logged = new Logged(100);
+                var first : Logged = new Logged(100);
                 for (i of 0..k) {
                     let a : Logged = new Logged(i);
                     first = a;
@@ -490,7 +490,7 @@ fn test_tier_user_drop_object_stored_into_an_outer_local_from_a_loop_shares_the_
 fn test_tier_trivial_object_stored_into_an_outer_local_from_a_loop_keeps_the_arena() {
     let program = program_with_classes(
         "fn f(k : i64) : i64 {
-            let mut first : Wrap = new Wrap(100);
+            var first : Wrap = new Wrap(100);
             for (i of 0..k) {
                 let a : Wrap = new Wrap(i);
                 first = a;

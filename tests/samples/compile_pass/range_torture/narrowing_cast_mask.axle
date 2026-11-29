@@ -7,15 +7,15 @@
 // Self-verifying histogram guards both the narrowing-cast range rule and the
 // mask: bins must sum to K.
 fn main() : i32 {
-    let mut count : i32[32] = i32[32];
-    let mut i : i32 = 0;
+    var count : i32[32] = i32[32];
+    var i : i32 = 0;
     while (i < 32) {
         count[i] = 0;
         i = i + 1;
     }
 
-    let mut acc : i64 = 1;
-    let mut k : i32 = 0;
+    var acc : i64 = 1;
+    var k : i32 = 0;
     while (k < 120000) {
         acc = acc * 6364136223846793005 + 1442695040888963407; // i64 LCG, wraps i64
         let low : i32 = (acc as i32) & 31; // truncate then mask → [0, 31]
@@ -23,8 +23,8 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    let mut total : i32 = 0;
-    let mut j : i32 = 0;
+    var total : i32 = 0;
+    var j : i32 = 0;
     while (j < 32) {
         total = total + count[j];
         j = j + 1;

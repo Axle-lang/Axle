@@ -32,7 +32,7 @@ class Bag {
 
 fn main() : i32 {
     let n : i64 = "@".byteAt(0);
-    let mut b : Bag = new Bag(n + 1);
+    var b : Bag = new Bag(n + 1);
     b.buf[0] = 10;
     b.buf[1] = 20;
     if (b.buf[0] + b.buf[1] != 30) { return 1; }

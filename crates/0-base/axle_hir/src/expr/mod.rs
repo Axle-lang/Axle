@@ -43,6 +43,7 @@ mod effect;
 mod evaluation;
 mod field_leaves;
 mod field_write;
+mod float_width;
 mod hand_off;
 mod int_extremum;
 mod new_array;
@@ -120,8 +121,16 @@ pub struct HirExpr {
 }
 
 impl HirExpr {
+    /// The `ty` of a node is the type of the *value* it yields, so a bounded
+    /// slot's type is peeled to its base here: the window belongs to the slot
+    /// and is kept by the store, never claimed of a read.
     pub fn new(id: HirNodeId, span: Span, ty: HirType, kind: HirExprKind) -> Self {
-        Self { id, span, ty, kind }
+        Self {
+            id,
+            span,
+            ty: ty.into_peeled_bounds(),
+            kind,
+        }
     }
 
     /// Construct an `Error` placeholder expression — used when sema
@@ -131,7 +140,7 @@ impl HirExpr {
         Self {
             id,
             span,
-            ty,
+            ty: ty.into_peeled_bounds(),
             kind: HirExprKind::Error,
         }
     }

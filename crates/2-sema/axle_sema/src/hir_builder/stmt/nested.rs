@@ -26,6 +26,9 @@ pub(super) fn lower(ctx: &mut LowerCtx, decl: &Declaration, span: Span) -> HirSt
         DeclarationKind::Struct(_) => SemanticError::nested_type_not_implemented("struct", span),
         DeclarationKind::Enum(_) => SemanticError::nested_type_not_implemented("enum", span),
         DeclarationKind::Trait(_) => SemanticError::nested_type_not_implemented("trait", span),
+        DeclarationKind::Impl(_) => {
+            SemanticError::declaration_not_allowed_here("`impl` block", span)
+        }
         DeclarationKind::TypeAlias(_) => {
             SemanticError::nested_type_not_implemented("type alias", span)
         }

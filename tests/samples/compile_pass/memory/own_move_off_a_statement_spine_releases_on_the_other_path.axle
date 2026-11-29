@@ -18,7 +18,7 @@ fn eat(own n : Node) : i32 {
 
 fn behind_and(c : i32) : i32 {
     let a = new Node(c);
-    if (c > 5 && eat(a) > 0) {
+    if (c > 5 && eat(own a) > 0) {
         return 1;
     }
     return 0;
@@ -27,7 +27,7 @@ fn behind_and(c : i32) : i32 {
 fn in_an_initialiser(c : i32) : i32 {
     let a = new Node(c);
     if (c > 5) {
-        let got = eat(a);
+        let got = eat(own a);
         return got;
     }
     return 0;
@@ -36,7 +36,7 @@ fn in_an_initialiser(c : i32) : i32 {
 fn in_a_return(c : i32) : i32 {
     let a = new Node(c);
     if (c > 5) {
-        return eat(a);
+        return eat(own a);
     }
     return 2;
 }

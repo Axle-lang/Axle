@@ -96,6 +96,7 @@ impl DependencyGraft<'_> {
                 contract: &contract,
                 method: self.method,
                 body,
+                serves: self.trait_id,
             },
             span,
         ))
@@ -269,7 +270,8 @@ impl BodyShape<'_> {
             }
             ExpressionKind::NewArray { .. }
             | ExpressionKind::SizeOf(_)
-            | ExpressionKind::OffsetOf { .. } => {
+            | ExpressionKind::OffsetOf { .. }
+            | ExpressionKind::PrimitiveType(_) => {
                 Some(CarryRefusal::Construct("a type written by name"))
             }
             ExpressionKind::New { .. } | ExpressionKind::ArenaAllocate { .. } => {
@@ -294,7 +296,10 @@ impl BodyShape<'_> {
             | ExpressionKind::Downgrade(_)
             | ExpressionKind::Upgrade(_)
             | ExpressionKind::Copy(_)
-            | ExpressionKind::Own(_) => Some(CarryRefusal::Construct("an ownership transition")),
+            | ExpressionKind::Own(_)
+            | ExpressionKind::Mutable(_) => {
+                Some(CarryRefusal::Construct("an ownership transition"))
+            }
             ExpressionKind::Cast { .. } | ExpressionKind::TypeCheck { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))
             }

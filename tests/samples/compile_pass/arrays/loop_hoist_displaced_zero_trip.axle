@@ -4,7 +4,7 @@
 // ceiling reads `1000000 > 4`. The check must sit behind a runtime `n > start`
 // test, or it aborts a correct program. `n` comes from `a.length`, not a literal.
 fn sum_from(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[base + i];
     }

@@ -26,10 +26,10 @@ fn step(mut b : Box, doThrow : bool) : i32 ! Boom {
 
 fn main() : i32 ! Boom {
     let b = new Box();
-    let r1 : i32 = step(b, false); // normal: returns 1, finally → b.value = 10
-    let mut r2 : i32 = 0;
+    let r1 : i32 = step(mut b, false); // normal: returns 1, finally → b.value = 10
+    var r2 : i32 = 0;
     try {
-        let x : i32 = step(b, true); // throws: finally → b.value = 20
+        let x : i32 = step(mut b, true); // throws: finally → b.value = 20
     } catch e : Boom {
         r2 = 2;
     }

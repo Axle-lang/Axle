@@ -7,7 +7,7 @@
 // storage == map, so the widening is a no-op; this locks the compound
 // read-modify-write through the array GEP and its forwarding cache.
 fn main() : i32 {
-    let mut arr : i32[4] = i32[4];
+    var arr : i32[4] = i32[4];
     arr[0] = 12;
     arr[0] |= 3; // 12 | 3 = 15
     if (arr[0] != 15) { return 1; }

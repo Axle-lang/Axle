@@ -62,8 +62,8 @@ fn test_for_of_user_iterator_lowers_to_a_while_loop() {
     let src = format!(
         "{COUNTER}
          fn main() : i32 {{
-             let mut total : i32 = 0;
-             let mut c : Counter = new Counter(3);
+             var total : i32 = 0;
+             var c : Counter = new Counter(3);
              for x of c {{ total = total + x; }}
              return total;
          }}"
@@ -82,7 +82,7 @@ fn test_for_of_call_result_iterator_is_accepted() {
         "{COUNTER}
          fn make(n : i32) : Counter {{ return new Counter(n); }}
          fn main() : i32 {{
-             let mut total : i32 = 0;
+             var total : i32 = 0;
              for x of make(4) {{ total = total + x; }}
              return total;
          }}"
@@ -96,8 +96,8 @@ fn test_for_of_call_result_iterator_is_accepted() {
 fn test_for_of_iterator_class_declared_after_the_loop_is_accepted() {
     let src = format!(
         "fn main() : i32 {{
-             let mut total : i32 = 0;
-             let mut c : Counter = new Counter(3);
+             var total : i32 = 0;
+             var c : Counter = new Counter(3);
              for x of c {{ total = total + x; }}
              return total;
          }}
@@ -117,8 +117,8 @@ fn test_for_of_iterator_destructures_a_tuple_element() {
             pub fn next(mut self) : (i32, i32) { self.i = self.i + 1; return (self.i, self.i); }
         }
         fn main() : i32 {
-            let mut total : i32 = 0;
-            let mut p : Pairs = new Pairs();
+            var total : i32 = 0;
+            var p : Pairs = new Pairs();
             for [a, b] of p { total = total + a + b; }
             return total;
         }";
@@ -138,8 +138,8 @@ fn test_iterator_clause_with_matching_argument_conforms() {
             pub fn next(mut self) : i32 { self.i = self.i + 1; return self.i; }
         }
         fn main() : i32 {
-            let mut total : i32 = 0;
-            let mut c : Counter = new Counter();
+            var total : i32 = 0;
+            var c : Counter = new Counter();
             for x of c { total = total + x; }
             return total;
         }";
@@ -178,10 +178,10 @@ fn test_for_of_array_list_is_accepted() {
     let src = "
         use std::collections::ArrayList;
         fn main() : i32 {
-            let mut xs : ArrayList<i32> = new ArrayList<i32>();
+            var xs : ArrayList<i32> = new ArrayList<i32>();
             xs.add(1);
             xs.add(2);
-            let mut total : i32 = 0;
+            var total : i32 = 0;
             for x of xs { total = total + x; }
             return total;
         }";
@@ -195,11 +195,11 @@ fn test_for_of_hash_containers_are_accepted() {
         use std::collections::HashMap;
         use std::collections::HashSet;
         fn main() : i32 {
-            let mut s : HashSet<i32> = new HashSet<i32>();
+            var s : HashSet<i32> = new HashSet<i32>();
             s.add(1);
-            let mut m : HashMap<i32, i32> = new HashMap<i32, i32>();
+            var m : HashMap<i32, i32> = new HashMap<i32, i32>();
             m.put(2, 3);
-            let mut total : i32 = 0;
+            var total : i32 = 0;
             for x of s { total = total + x; }
             for k of m { total = total + k; }
             return total;
@@ -218,7 +218,7 @@ fn test_for_of_half_a_protocol_is_refused() {
             pub fn hasNext(self) : bool { return false; }
         }
         fn main() : void {
-            let mut g : Guard = new Guard();
+            var g : Guard = new Guard();
             for x of g { }
         }";
     let errors = analyze_code(src).expect_err("`hasNext` alone is not an iterator");
@@ -273,7 +273,7 @@ fn test_for_of_method_of_the_wrong_shape_is_not_a_protocol() {
                  pub fn {step} {{ {step_body} }}
              }}
              fn main() : void {{
-                 let mut o : Odd = new Odd();
+                 var o : Odd = new Odd();
                  for x of o {{ }}
              }}"
         );
@@ -288,7 +288,7 @@ fn test_for_of_nullable_iterable_is_refused() {
     let src = format!(
         "{COUNTER}
          fn count(c : Counter | null) : i32 {{
-             let mut n : i32 = 0;
+             var n : i32 = 0;
              for x of c {{ n = n + 1; }}
              return n;
          }}"
@@ -306,7 +306,7 @@ fn test_for_of_trait_typed_iterator_is_refused() {
             fn next(self) : i32;
         }
         fn drain(s : Source) : i32 {
-            let mut n : i32 = 0;
+            var n : i32 = 0;
             for x of s { n = n + x; }
             return n;
         }";
@@ -319,8 +319,8 @@ fn test_for_of_vectorize_on_a_protocol_loop_is_refused() {
     let src = format!(
         "{COUNTER}
          fn main() : i32 {{
-             let mut c : Counter = new Counter(3);
-             let mut total : i32 = 0;
+             var c : Counter = new Counter(3);
+             var total : i32 = 0;
              @vectorize
              for x of c {{ total = total + x; }}
              return total;
@@ -358,7 +358,7 @@ fn test_for_of_slot_protocol_declares_its_cursor() {
         use std::collections::ArrayList;
         fn main() : i32 {
             let xs : ArrayList<i32> = new ArrayList<i32>();
-            let mut total : i32 = 0;
+            var total : i32 = 0;
             for x of xs { total = total + x; }
             return total;
         }";
@@ -385,23 +385,41 @@ fn test_for_of_array_and_protocol_accept_the_same_iterable_forms() {
     let src = format!(
         "{COUNTER}
          fn sumArray(xs : i32[]) : i32 {{
-             let mut t : i32 = 0;
+             var t : i32 = 0;
              for x of xs {{ t = t + x; }}
              return t;
          }}
          fn sumCounter(mut c : Counter) : i32 {{
-             let mut t : i32 = 0;
+             var t : i32 = 0;
              for x of c {{ t = t + x; }}
              return t;
          }}
          fn main() : i32 {{
              let local : i32[] = [1, 2];
-             let mut c : Counter = new Counter(2);
-             let mut t : i32 = 0;
+             var c : Counter = new Counter(2);
+             var t : i32 = 0;
              for x of local {{ t = t + x; }}
              for x of c {{ t = t + x; }}
-             return t + sumArray(local) + sumCounter(c);
+             return t + sumArray(local) + sumCounter(mut c);
          }}"
     );
     analyze_code(&src).expect("a parameter and a local iterate in both forms");
+}
+
+/// A range held in a variable is walked by two loops, one per range operator,
+/// each lowering the body: a mistake in the body is still reported once.
+#[test]
+fn test_for_of_held_range_reports_a_body_error_once() {
+    let errors = analyze_code(
+        "fn main() : i32 {
+            let r = 0..3;
+            for (i of r) {
+                let s : string = i;
+            }
+            return 0;
+        }",
+    )
+    .expect_err("a string slot refuses an i32");
+    let mismatches = errors.iter().filter(|e| e.code == ErrorCode::E0001).count();
+    assert_eq!(mismatches, 1, "{errors:?}");
 }

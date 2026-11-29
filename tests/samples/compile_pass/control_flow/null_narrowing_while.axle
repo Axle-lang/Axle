@@ -9,10 +9,10 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut p : Box = new Box();
+    var p : Box = new Box();
     p.value = 7;
-    let mut q : Box | null = p;
-    let mut result : i32 = 0;
+    var q : Box | null = p;
+    var result : i32 = 0;
     while (q != null) {
         // Narrowed by the loop guard: q proven non-null here.
         result = q.value;

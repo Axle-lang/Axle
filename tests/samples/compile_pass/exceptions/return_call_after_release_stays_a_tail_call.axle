@@ -25,7 +25,7 @@ class Token {
     drop() { }
 }
 
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

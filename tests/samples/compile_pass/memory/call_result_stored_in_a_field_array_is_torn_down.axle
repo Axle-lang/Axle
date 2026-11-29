@@ -28,7 +28,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h = new Holder();
+    var h = new Holder();
     h.fill(0, 3);
     h.fill(1, 30);
     return h.total();

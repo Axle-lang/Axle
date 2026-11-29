@@ -20,10 +20,10 @@
 // EXPECTED_EXIT: 35
 
 fn main() : i32 {
-    let mut a : i32[] = i32[8](0);
+    var a : i32[] = i32[8](0);
     a[0] = 7;
 
-    let mut b : i32[] = new i32[4];
+    var b : i32[] = new i32[4];
     b[0] = 100;
 
     // From here `a` names `b`'s buffer.

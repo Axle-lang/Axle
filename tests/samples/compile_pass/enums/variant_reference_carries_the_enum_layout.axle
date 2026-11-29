@@ -15,7 +15,7 @@
 // value back out of the slot it crossed into, so a tag that landed at the
 // wrong shape is an exit code and not a silent pass.
 
-enum Kind : i32 {
+enum Kind as i32 {
     None = 0,
     Quit = 1,
     Resize = 9,
@@ -46,7 +46,7 @@ fn main() : i32 {
     if (e.seen != Kind::None) { return 2; }
 
     // An annotated `let`, then an assignment into that same slot.
-    let mut k : Kind = Kind::None;
+    var k : Kind = Kind::None;
     if (k != Kind::None) { return 3; }
     k = Kind::Resize;
     if (k != Kind::Resize) { return 4; }

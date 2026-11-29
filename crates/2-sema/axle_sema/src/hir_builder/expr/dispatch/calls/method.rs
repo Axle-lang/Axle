@@ -26,7 +26,7 @@ use std::iter;
 pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
 pub(crate) use safe_method::safe_method_call;
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::{Expression as AstExpression, ExpressionKind, TRAIT_PATH_SEP};
 use axle_diagnostics::Span;
 use axle_hir::{
     primitive_methods, HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType,
@@ -37,14 +37,16 @@ use super::CalledMethod;
 use super::{named_args, trait_dispatch, trait_fallback};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
+use crate::hir_builder::expr::dispatch::calls::resolution::{
+    resolve_method, resolve_overload, ResolvedMethod,
+};
 use crate::hir_builder::expr::dispatch::calls::signature::check_indirect_signature;
 use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;
 use crate::hir_builder::expr::dispatch::calls::{
     arg_slots, primitives, task_methods, vector_builtins,
 };
 use crate::hir_builder::expr::mem::array_concat;
-use crate::hir_builder::expr::{access, convert_expression};
+use crate::hir_builder::expr::{access, convert_expression, primitive_members};
 use crate::hir_builder::null_scope;
 
 /// Lower `obj.method(args)` (or static-style `ClassName.method(args)`) into a
@@ -71,6 +73,12 @@ pub(crate) fn method_call(
         args,
         span,
     } = call;
+
+    // `i8.from(x)`: the head is a type, so the member is looked up on the type
+    // and no receiver is lowered.
+    if let ExpressionKind::PrimitiveType(name) = &object.kind {
+        return primitive_members::call(ctx, *name, method, args, span);
+    }
 
     // A `.` on a bare-identifier receiver is static access only via a SIMD
     // vector builtin (`f32x8.splat`); every other static receiver needs `::`,
@@ -271,6 +279,13 @@ pub(crate) fn method_call(
         resolve_overload(ctx, id, method, id, &user_hir_args)
             .or_else(|| resolve_method(ctx, id, method))
     });
+    let resolution = match (resolution, receiver_class_id) {
+        (None, Some(id)) => match trait_qualified_member(ctx, id, method, &user_hir_args, span) {
+            Ok(found) => found,
+            Err(refused) => return *refused,
+        },
+        (found, _) => found,
+    };
 
     // The shared tail prepends the value receiver as `self` for an instance
     // method, or drops it for a static one (rare on a value receiver — the
@@ -344,6 +359,55 @@ pub(crate) fn method_call(
 /// receiver and calls the resulting function value indirectly, checking the
 /// arguments against the field's stamped `FunctionSig`. Returns `None` when the
 /// receiver has no concrete class, no such field, or a non-function field.
+/// A bare `recv.method()` the class answers only through members that name a
+/// trait (`fn Shape::v`): one such member is the call's body; two leave the
+/// call naming neither, refused (E0785) with the qualified call
+/// `Trait::method(value)` as the way to say which. Inside a trait's default
+/// body, that trait's member is the one meant.
+fn trait_qualified_member(
+    ctx: &mut LowerCtx,
+    class: TypeId,
+    method: &str,
+    user_args: &[HirExpr],
+    span: Span,
+) -> Result<Option<ResolvedMethod>, Box<HirExpr>> {
+    let mut keys = ctx.program.trait_qualified_members(class, method);
+    if let Some(serving) = ctx.fn_ctx.serving_trait {
+        let of_serving: Vec<String> = keys
+            .iter()
+            .filter(|key| {
+                key.rsplit_once(TRAIT_PATH_SEP)
+                    .is_some_and(|(path, _)| ctx.program.path_names_trait(path, serving))
+            })
+            .cloned()
+            .collect();
+        if of_serving.len() == 1 {
+            keys = of_serving;
+        }
+    }
+    match keys.as_slice() {
+        [] => Ok(None),
+        [key] => Ok(resolve_overload(ctx, class, key, class, user_args)
+            .or_else(|| resolve_method(ctx, class, key))),
+        [first, second, ..] => {
+            let target = ctx.program.type_def(class).name().to_string();
+            let trait_of = |key: &str| {
+                key.rsplit_once(TRAIT_PATH_SEP)
+                    .map_or(key, |(path, _)| path)
+                    .to_string()
+            };
+            ctx.err(SemanticError::impl_method_ambiguous(
+                &target,
+                method,
+                &trait_of(first),
+                &trait_of(second),
+                span,
+            ));
+            Err(Box::new(ctx.make_error(span, HirType::Error)))
+        }
+    }
+}
+
 fn fn_field_call(
     ctx: &mut LowerCtx,
     receiver: &HirExpr,

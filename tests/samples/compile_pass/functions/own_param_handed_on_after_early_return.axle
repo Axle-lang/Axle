@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// An `own` parameter handed to a callee by a statement of the body's own block,
+// after an early `return`: the returning path still owes the object, and the
+// path that hands it on owes nothing. Every allocation is released once.
+
+class Node {
+    pub v : i32;
+    constructor() { self.v = 0; }
+}
+
+fn consume(own a : Node) : void {
+    a.v = a.v + 1;
+}
+
+fn maybeConsume(own a : Node, skip : i32) : void {
+    if (skip == 0) { return; }
+    consume(own a);
+}
+
+fn main() : i32 {
+    let first = new Node();
+    maybeConsume(own first, 0);
+    let second = new Node();
+    maybeConsume(own second, 1);
+    return 0;
+}

@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 42
+// `E::from(raw)` converts a representation back to the enum, and answers
+// `null` for a value no variant has. It compares against the discriminants
+// sema computes: written, auto-incremented, and folded from an expression.
+enum Level as i8 {
+    Low = 1,
+    Mid,
+    High = 1 << 3,
+}
+
+enum Plain {
+    A,
+    B,
+}
+
+fn main() : i32 {
+    let high = Level::from(8 as i8) ?? Level::Low;
+    let mid = Level::from(2 as i8) ?? Level::Low;
+    let missing = Level::from(7 as i8);
+    var score = 0;
+    if (high == Level::High) { score = score + 30; }
+    if (mid == Level::Mid) { score = score + 10; }
+    if (missing == null) { score = score + 1; }
+    if ((Plain::from(1) ?? Plain::A) == Plain::B) { score = score + 1; }
+    return score;
+}

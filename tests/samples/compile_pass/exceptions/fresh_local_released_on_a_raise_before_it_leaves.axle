@@ -31,7 +31,7 @@ fn keep(own l : Leaf) : i32 {
 }
 
 fn returned(x : i32) : Leaf ! Boom {
-    let mut t = new Leaf(x);
+    var t = new Leaf(x);
     t.v = t.v + check(x);
     return t;
 }
@@ -46,7 +46,7 @@ fn stored(mut h : Holder, x : i32) : i32 ! Boom {
 fn handed(x : i32) : i32 ! Boom {
     let t = new Leaf(x);
     let y = check(x);
-    return keep(t) + y;
+    return keep(own t) + y;
 }
 
 fn try_returned(x : i32) : i32 {
@@ -59,9 +59,9 @@ fn try_returned(x : i32) : i32 {
 }
 
 fn try_stored(x : i32) : i32 {
-    let mut h = new Holder();
+    var h = new Holder();
     try {
-        return stored(h, x);
+        return stored(mut h, x);
     } catch e : Boom {
         return 0;
     }

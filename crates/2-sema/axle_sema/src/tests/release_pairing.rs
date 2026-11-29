@@ -31,8 +31,8 @@ const BREAK_AND_ITERATION_END: usize = 2;
 /// in a local that outlives the iteration, so it reaches the arena and stays in
 /// its frame.
 const ONCE: &str = "fn once(k : i64) : i64 {
-    let mut kept : Wrap = new Wrap(0);
-    let mut i : i64 = 0;
+    var kept : Wrap = new Wrap(0);
+    var i : i64 = 0;
     while (i < k) {
         let a : Wrap = new Wrap(i);
         kept = a;
@@ -43,8 +43,8 @@ const ONCE: &str = "fn once(k : i64) : i64 {
 ";
 
 const ONCE_WITH_EARLY_RETURN: &str = "fn once(k : i64) : i64 {
-    let mut kept : Wrap = new Wrap(0);
-    let mut i : i64 = 0;
+    var kept : Wrap = new Wrap(0);
+    var i : i64 = 0;
     while (i < k) {
         let a : Wrap = new Wrap(i);
         kept = a;
@@ -56,8 +56,8 @@ const ONCE_WITH_EARLY_RETURN: &str = "fn once(k : i64) : i64 {
 ";
 
 const ARENA_OBJECTS_WITH_BREAK: &str = "fn rounds(n : i64) : i64 {
-    let mut kept : Wrap = new Wrap(0);
-    let mut i : i64 = 0;
+    var kept : Wrap = new Wrap(0);
+    var i : i64 = 0;
     while (i < n) {
         let a : Wrap = new Wrap(i);
         if (a.value > n) { break; }
@@ -69,7 +69,7 @@ const ARENA_OBJECTS_WITH_BREAK: &str = "fn rounds(n : i64) : i64 {
 ";
 
 const ARENA_BUFFER_WITH_EARLY_RETURN: &str = "fn f(n : i64, c : bool) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     if (c) { return b[0]; }
     return b[0] + 1;
@@ -77,7 +77,7 @@ const ARENA_BUFFER_WITH_EARLY_RETURN: &str = "fn f(n : i64, c : bool) : i64 {
 ";
 
 const HEAP_BUFFER_WITH_EARLY_RETURN: &str = "fn f(n : i64, c : bool) : i64 {
-    let mut b : string[] = new string[n];
+    var b : string[] = new string[n];
     if (c) { return 1; }
     return b.length;
 }
@@ -85,10 +85,10 @@ const HEAP_BUFFER_WITH_EARLY_RETURN: &str = "fn f(n : i64, c : bool) : i64 {
 
 /// A loop-body buffer a second name reaches, so it keeps the heap and its release.
 const LOOP_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut k : i64 = 0;
+    var s : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
-        let mut b : i64[] = new i64[n];
+        var b : i64[] = new i64[n];
         b[0] = k;
         let pinned : i64[] = b;
         s = s + b[0];
@@ -100,10 +100,10 @@ const LOOP_BUFFER: &str = "fn f(n : i64) : i64 {
 
 /// The same buffer reached by its own name alone: the iteration keeps it.
 const LOOP_ARENA_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut k : i64 = 0;
+    var s : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
-        let mut b : i64[] = new i64[n];
+        var b : i64[] = new i64[n];
         b[0] = k;
         s = s + b[0];
         k = k + 1;
@@ -113,9 +113,9 @@ const LOOP_ARENA_BUFFER: &str = "fn f(n : i64) : i64 {
 ";
 
 const LOOP_BUFFER_WITH_BREAK: &str = "fn f(n : i64) : i64 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut b : i64[] = new i64[n];
+        var b : i64[] = new i64[n];
         b[0] = i;
         let pinned : i64[] = b;
         if (b[0] > 3) { break; }
@@ -129,10 +129,10 @@ const LOOP_BUFFER_WITH_BREAK: &str = "fn f(n : i64) : i64 {
 /// with its tier, since a dynamic `T[]` is released through the runtime's own
 /// mapping record instead.
 const HUGE_LOOP_BUFFER: &str = "fn f(n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut k : i64 = 0;
+    var s : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
-        let mut b = i64[COUNT](0 as i64);
+        var b = i64[COUNT](0 as i64);
         b[0] = k;
         s = s + b[0];
         k = k + 1;
@@ -151,7 +151,7 @@ fn early(c : bool) : i64 {
     return x.value;
 }
 fn scan(n : i64) : i64 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let x : Wrap = hand_back(new Wrap(i));
         if (x.value > 3) { break; }
@@ -168,7 +168,7 @@ const STACK_ONLY: &str = "fn f(k : i64) : i64 {
 ";
 
 const LIBC_BUFFER_ONLY: &str = "fn f(n : i64) : i64[] {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     return b;
 }
@@ -179,11 +179,11 @@ const CALLS_AN_ARENA_FUNCTION: &str = "fn caller(n : i64) : i64 { return once(n)
 /// The carrier is a local of the outer body and the carried object is made in
 /// the inner loop: the object dies with the outer turn.
 const ROUNDS: &str = "fn rounds(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut cur : Wrap = new Wrap(0);
-        let mut j : i64 = 0;
+        var cur : Wrap = new Wrap(0);
+        var j : i64 = 0;
         while (j < n) {
             let w : Wrap = new Wrap(j);
             cur = w;
@@ -197,11 +197,11 @@ const ROUNDS: &str = "fn rounds(n : i64) : i64 {
 ";
 
 const LENDING_ROUNDS: &str = "fn rounds(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut cur : Wrap = new Wrap(0);
-        let mut j : i64 = 0;
+        var cur : Wrap = new Wrap(0);
+        var j : i64 = 0;
         while (j < n) {
             let w : Wrap = new Wrap(j);
             cur = w;
@@ -215,9 +215,9 @@ const LENDING_ROUNDS: &str = "fn rounds(n : i64) : i64 {
 ";
 
 const FOR_OF_ROUNDS: &str = "fn rounds(n : i64) : i64 {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..n) {
-        let mut cur : Wrap = new Wrap(0);
+        var cur : Wrap = new Wrap(0);
         for (j of 0..n) {
             let w : Wrap = new Wrap(j);
             cur = w;
@@ -230,9 +230,9 @@ const FOR_OF_ROUNDS: &str = "fn rounds(n : i64) : i64 {
 
 /// The arena value `a` is carried into `prev`, which outlives the iteration.
 const STORED_OUTSIDE: &str = "fn rounds(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut prev : Wrap = new Wrap(0);
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var prev : Wrap = new Wrap(0);
+    var i : i64 = 0;
     while (i < n) {
         let a : Wrap = new Wrap(i);
         let b : Wrap = new Wrap(i + 1);
@@ -249,10 +249,10 @@ const STORED_OUTSIDE: &str = "fn rounds(n : i64) : i64 {
 /// own scope: the outer loop cannot tell that write from one leaving the turn,
 /// so only the middle loop rewinds.
 const NESTED_ROUNDS: &str = "fn grid(n : i64) : i64 {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..n) {
         for (j of 0..n) {
-            let mut cur : Wrap = new Wrap(0);
+            var cur : Wrap = new Wrap(0);
             for (m of 0..n) {
                 let w : Wrap = new Wrap(m);
                 cur = w;
@@ -265,8 +265,8 @@ const NESTED_ROUNDS: &str = "fn grid(n : i64) : i64 {
 ";
 
 const PLAIN_LOOP: &str = "fn count(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         acc = acc + i;
         i = i + 1;
@@ -276,11 +276,11 @@ const PLAIN_LOOP: &str = "fn count(n : i64) : i64 {
 ";
 
 const SIBLING_LOOPS: &str = "fn both(n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut cur : Wrap = new Wrap(0);
-        let mut j : i64 = 0;
+        var cur : Wrap = new Wrap(0);
+        var j : i64 = 0;
         while (j < n) {
             let w : Wrap = new Wrap(j);
             cur = w;
@@ -289,7 +289,7 @@ const SIBLING_LOOPS: &str = "fn both(n : i64) : i64 {
         acc = acc + cur.value;
         i = i + 1;
     }
-    let mut q : i64 = 0;
+    var q : i64 = 0;
     while (q < n) {
         acc = acc + q;
         q = q + 1;

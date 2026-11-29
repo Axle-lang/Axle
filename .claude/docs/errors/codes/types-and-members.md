@@ -12,8 +12,8 @@ edit to the source and never a change the emitted code has to absorb.
 
 The codes group by the mistake a user makes:
 
-- **Mixing types** — E0001, E0019, E0037, E0038: an operand, a conversion or a
-  division whose type does not carry the operation.
+- **Mixing types** — E0001, E0019, E0037, E0038, E0815 to E0819: an operand, a
+  conversion or a division whose type does not carry the operation.
 - **Naming something that is not there** — E0002, E0014 to E0018, E0028, E0036,
   E0756: a name, type, member or import that resolves to nothing.
 - **Constructing or reading a class or struct wrongly** — E0027, E0740, E0741,
@@ -45,8 +45,8 @@ fn main() : i32 {
 |---|---|---|---|---|
 | E0001 | A type, shape or annotation does not fit its site; the generic code of the factories listed below | factory-specific, e.g. `Type mismatch: declared {declared}, initializer is {initializer}` | `error::msg::{types, arith, flow, access, exception, annotation}` | `arrays/dynamic_buffer_into_a_static_field.axle` |
 | E0002 | A value-position name resolves to no binding, or a class member is imported as a free function | `Undefined variable: {name}` | `error::msg::name` (`undefined_variable`, `imported_name_is_method`) | unit test `test_call_undefined_function_reports_e0002` in `hir_builder/expr/dispatch/calls/path/free_function.rs` |
-| E0003 | A top-level name is declared twice, or a global collides with a function | `Duplicate declaration: {name}` | `error::msg::name` (`duplicate_declaration`), raised by `is_name_taken` | `duplicate_declaration.axle` |
-| E0004 | An assignment or call that the declared mutability or visibility refuses | `Cannot assign to immutable variable '{name}'`; `Cannot assign to readonly field '{field}' of '{class}' outside its constructor`; `Cannot access field ...`; `Cannot call ...` | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` | `classes/readonly_write_outside_ctor.axle`, `classes/method_not_visible_from_main.axle` |
+| E0003 | A top-level name is declared twice, or a global collides with a function; a local takes the name of a parameter of its function | `Duplicate declaration: {name}`; `` `{name}` is a parameter of this function, and a local cannot take its name `` | `error::msg::name` (`duplicate_declaration`, `local_reuses_parameter_name`), raised by `is_name_taken` and `LowerCtx::refuse_parameter_name` | `duplicate_declaration.axle`, `variables/local_takes_a_parameter_name.axle` |
+| E0004 | An assignment or call that the declared assignability or visibility refuses: re-binding a `let` or a parameter (a `mut` struct parameter is stored whole, not re-bound), writing part of a value (struct, tuple, `T[N]`) a `let` keeps, a `readonly` field written outside its constructor, a member the rung hides | `Cannot assign to immutable variable '{name}'`; `Cannot reassign the parameter '{name}'`; `` `{name}` is a `let` holding a value, and this write changes it ``; `Cannot assign to readonly field '{field}' of '{class}' outside its constructor`; `Cannot access field ...`; `Cannot call ...` | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` | `variables/let_is_not_reassigned.axle`, `variables/parameter_is_not_reassigned.axle`, `variables/mut_parameter_is_not_reassigned.axle`, `variables/let_struct_field_is_not_written.axle`, `variables/let_struct_mut_self_is_not_called.axle`, `variables/let_fixed_array_element_is_not_written.axle`, `classes/readonly_write_outside_ctor.axle`, `classes/method_not_visible_from_main.axle` |
 | E0005 | A call, throw or handle consumption raises an exception that is neither caught nor declared in the `!` set | `call to `{callee}` may raise `{exception}`, which is neither caught nor declared in this function's `!` error set` | `error::msg::exception` | `exceptions/finally_throws_unhandled.axle` |
 | E0006 | Call site with the wrong number of arguments | `Wrong number of arguments: expected {expected}, found {found}` | `error::msg::access` (`wrong_argument_count`) | `constructor_wrong_arity.axle` |
 | E0008 | `break` with no enclosing loop; a `break` in a loop's own test, update or `for` init counts against the loop around it | `break outside loop` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
@@ -120,41 +120,97 @@ E0029 has two factories: the signature half is the mismatch a reader expects,
 and the throws half is the same contract applied to `!` sets, so a method that
 throws beyond what the trait declares fails the same way.
 
-### E0779–E0786 — impl-block diagnostics
+### E0780–E0786, E0800 — impl-block diagnostics
 
-An `impl Type : Trait { method => body }` block is validated at its
-declaration. One wrong arm, a wrong header or a wrong target drops the whole
-block, and every slot it reserved is written with an error body so the
-write-once function table keeps no placeholder.
+An `impl Trait for Type { … }` block is validated at its declaration. One
+wrong method or a wrong target drops the whole block, and every slot it
+reserved is written with an error body so the write-once function table keeps
+no placeholder. E0779, which refused a block naming another trait than the one
+it was written in, is retired: a block is written at module level and the
+trait it names is the one it gives.
 
 | Code | Trigger |
 |---|---|
-| `E0779` | the header names a trait other than the enclosing one |
-| `E0780` | the enclosing trait declares type parameters |
-| `E0781` | an arm names a method the contract does not declare |
-| `E0782` | a required method has neither an arm nor a default |
-| `E0783` | the target is equipped twice, or already carries the trait in its `:` clause |
-| `E0784` | the target is a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
-| `E0785` | two traits supply one method on one target |
-| `E0786` | one method is answered twice in one block |
+| `E0800` | the trait is not declared in the crate (the orphan rule) |
+| `E0780` | the trait declares type parameters, or is named with type arguments |
+| `E0781` | a method names one the trait does not declare |
+| `E0782` | a required method has neither a method in the block nor a default |
+| `E0783` | the type is given the trait by two blocks |
+| `E0784` | the target is a type the crate declares, a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
+| `E0786` | one method is written twice in one block |
+| `E0029` | a method's signature is not the trait's (parameter names excepted) |
 
 ```axle
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;
+}
 
-    impl i32 : Two {      // E0782: `b` is never answered
-        a => 1,
-    }
+impl Two for i32 {      // E0782: `b` is never written
+    fn a(self) : i32 { return 1; }
 }
 ```
 
-- **Emitted by:** `hir_builder::type_def::TraitImplLowering` (E0779, E0780,
-  E0781, E0782, E0783 for a repeated block, E0784 for a shape that is wrong by
-  kind, E0786), `hir_checks::impl_target_shape` (E0783 for a target that names
-  the trait in its `:` clause, E0784 for a generic struct — both need the
-  resolved definition) and `hir_checks::impl_method_ambiguity` (E0785).
+- **Emitted by:** `hir_builder::passes::lower_decls` (`on_impl`, E0800),
+  `hir_builder::type_def::TraitImplLowering` (E0780, E0781, E0782, E0029,
+  E0783 for a repeated block, E0784 for a target the crate declares or that is
+  wrong by kind, E0786) and `hir_checks::impl_target_shape` (E0784 for a
+  generic struct of another crate, which needs the resolved definition).
 - **Held by:** the `oop/impl_block_*.axle` compile-fail samples.
+
+### E0801, E0802 — a method that names its trait
+
+In a class, struct or enum body, `fn Shape::v(self)` gives the slot `v` of
+`Shape` its own body. The path is matched against the implemented traits by
+its last segment.
+
+| Code | Trigger |
+|---|---|
+| `E0801` | the path names no trait the type implements, or a trait that declares no such method |
+| `E0802` | two implemented traits declare the method and one plain member answers both |
+
+```axle
+trait Shape { fn v(self) : i32; }
+trait Score { fn v(self) : i32; }
+
+class Board : Shape, Score {   // E0802: name each trait
+    constructor() { }
+    fn v(self) : i32 { return 1; }
+}
+```
+
+- **Emitted by:** `hir_checks::traits::trait_qualified_members`.
+- **Held by:** `compile_fail/oop/trait_qualified_member_serves_nothing.axle`,
+  `compile_fail/oop/trait_shared_method_unqualified.axle`.
+
+### E0803 — a redeclaration that changes the inherited signature
+
+A trait may redeclare a method of a trait it extends, to document it in its
+own terms (`InputStream` redeclares `Closeable`'s `close`). It is the same
+contract, so the receiver, the parameters, the return type and the `!` set
+stay those of the supertrait. A generic trait on either side is not compared.
+
+```axle
+trait Flush { fn flush(self) : i32; }
+trait Sink : Flush {
+    fn flush(self) : i64;   // E0803: Flush declares flush(self) : i32
+}
+```
+
+- **Emitted by:** `hir_checks::traits::trait_redeclared_methods`.
+- **Held by:** `compile_fail/oop/trait_redeclaration_changes_signature.axle`.
+
+### E0785 — a bare call two traits answer
+
+Two traits may each give one type a method of the same name: an
+`impl A for i32` and an `impl B for i32` that both write `run`. A call through
+a trait-typed slot or a bound names its trait and is unambiguous; a bare
+`5.run()` names none, and is refused at the call with the qualified form,
+`A::run(5)`, in the hint.
+
+- **Emitted by:** `calls::traits::trait_fallback::try_impl_method`.
+- **Held by:** `compile_fail/oop/impl_block_method_ambiguous.axle`,
+  `compile_pass/oop/two_traits_one_method_name.axle`.
 
 ### E0774 — an ambiguous constructor call
 
@@ -286,9 +342,10 @@ Two exemptions, both because no join happens:
 - **Integer with float.** `u32 + f64` is `f64`, as `i32 + f64` is. The rule is
   about two integers.
 
-A bare integer literal is not a mix: written against an unsigned operand it
+A bare integer literal is not a mix: written against an integer operand it
 takes that operand's type when the value fits, so `n != 4000000000` compares
-two `u32`s. Only an operand with a type of its own can conflict.
+two `u32`s and `s + 1` on an `i8` is an `i8`. Only an operand with a type of its
+own can conflict.
 
 **Fix:** convert one side explicitly, `… as u32`, so the program says which
 reading it means.
@@ -316,6 +373,30 @@ notice is to already suspect it.
 `~x` stays legal on unsigned and is the useful one (`~(0 as u64)` is
 `u64::MAX`); `0 - x` stays legal too, because a subtraction from zero says out
 loud that it is one.
+
+## Written numeric conversions (E0815–E0819)
+
+`T.from(x)`, `T.clamp(x)` and `T.exact(x)` convert a number into an integer type
+(`char.from(n)` into a character) and `T.MIN` / `T.MAX` name an integer type's
+bounds; the head is a type, so every mistake is about what the type offers or what
+it was handed.
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0815 | A conversion's argument is not a number | `` `{target}.{call}` converts a number, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/from_of_a_string.axle` |
+| E0816 | A member a primitive type does not have, or the type written as a value | `` `{target}` has no member `{member}` `` | `hir_builder/expr/primitive_members/mod.rs` | `types/primitive_type_has_no_such_member.axle` |
+| E0817 | A conversion called with other than one argument | `` `{target}.{call}` takes one argument, found {found} `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_with_two_arguments.axle` |
+| E0818 | A conversion on a type that is not an integer (or `from` on a type that is neither an integer nor `char`) | `` `{target}.{call}` does not exist: the target is not an integer type `` | `hir_builder/expr/primitive_members/convert.rs` | `types/conversion_into_a_float.axle` |
+| E0819 | `T.exact` given a float | `` `{target}.exact` takes an integer, found `{found}` `` | `hir_builder/expr/primitive_members/convert.rs` | `types/exact_of_a_float.axle` |
+
+```axle
+let n : i8 | null = i8.from("12");   // E0815: a string is not a number
+let w : i32 = i32.WIDTH;             // E0816: no such member
+let k : i8 = i8.exact(2.5);          // E0819: a float names no exact integer
+```
+
+**Fix:** pass an integer or a float, call the member the type has, and for a
+float use `T.from(x)` (`null` for a fraction) or round it first.
 
 ## Shared allocation & construction (E0031, E0034, E0039, E0789)
 
@@ -388,6 +469,7 @@ codegen.
 | E0746 | retired (see Limits / Uncabled) | — | — | — |
 | E0747 | `Name { …, ..base }` where `base` is not a `Name` | `` `..base` in a `{expected} { ... }` literal must supply a `{expected}`, but the base has type `{found}` `` | `hir_builder/expr/mem/struct_literal.rs` (`fill_from_spread`) | `structs/struct_spread_wrong_type.axle` |
 | E0760 | A `struct` field default that the expression alone does not settle | `the default for `{name}.{field}` is not a constant — a struct default is evaluated at every literal that omits the field` | `hir_builder/type_def/field_default.rs` | `structs/field_default_reads_a_name.axle` |
+| E0804 | A call reaching a stdlib generic body that compares (`==`), hashes (`hash_key`) or orders (`compare`, `sortKey`) a value with no word: a struct, a tuple, a `T[N]`, a vector, a function value | `` `{callee}` {verb}, and a `{ty}` has no number, tag or address to do it with `` | `hir_checks/types/carried_element_ops.rs` | `generics/collection_of_structs_compared.axle` |
 | E0761 | `a == b` / `a != b` where an operand is an aggregate (a struct, tuple, `T[N]`, vector or function value) | `` `{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are `` | `hir_checks/types/aggregate_equality.rs` | `operators/struct_equality_has_no_lowering.axle`, `operators/function_equality_has_no_lowering.axle` |
 
 **E0740 and E0777 explained.** Both codes name the same zero-initialised state.
@@ -463,16 +545,73 @@ another struct built from those, and an array literal in either shape
 the constructor, one place and one scope, so `px : i32[] = new i32[8]` stays
 legal there.
 
-**E0761.** Equality lowers to a comparison of two words: a numeric compare on a
-scalar, a pointer identity on a class, `__stringEquals` on a `string`, an enum's
-tag on an `enum`. An aggregate is none of those, and no derivation could supply
-one, since which fields make up a value's identity is the author's decision.
-Fix by comparing the parts that make up the identity, or by declaring the type a
-`class` and deriving `Eq` for an `equals` method. `x == null` on a nullable
-aggregate stays legal: it is a present-flag test and never looks at the payload.
+**E0761.** `==` is content equality. It lowers to a numeric compare on a scalar,
+`__stringEquals` on a `string`, the tag of a payload-free `enum`, or — for a
+struct, an enum with a payload and a class — a call of the type's `equals`. A
+type with none of those has no `==`: an enum with a payload is never compared by
+tag alone, two objects are never compared by address. Fix by `@derive(Eq)` on the
+type (or a hand-written `equals`), by comparing the parts, or by `===` when the
+address is what is meant. A tuple, a `T[N]`, a vector and a function value are
+refused too. `x == null` on a nullable aggregate stays legal: it is a
+present-flag test and never looks at the payload.
+
+**E0804.** A stdlib generic body is written once over `T` and carried into the
+program per instance. Its `==`, `hash_key`, `compare` and `sortKey` act on a
+word: a number, a string, an enum's tag, a class's address. An instance over a
+struct has none, and the refusal is placed at the user's call that reaches such
+a body, directly or through another carried body (`contains` calls `indexOf`).
+An instance nobody calls is dropped before codegen, so `ArrayList<P>` with
+`add` and `get` alone compiles.
 
 **Fix (E0027):** write `<Type>::<method>(...)`. The `.` operator is for instance
 members.
+
+## Integer intents (E0810–E0811)
+
+`wrappingAdd`, `wrappingSub`, `wrappingMul`, `wrappingNeg`, `saturating*` and
+`checked*` state what an overflow means for **one** integer width, so the receiver
+and the operand are the same integer type (a literal takes it when it fits). Both
+mistakes are refused where the call is lowered
+(`hir_builder/expr/dispatch/calls/intrinsics/integer_intents.rs`).
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0810 | An operand that is not the receiver's own integer type | `` `{method}` needs an operand of the receiver's own type `{receiver}`, found `{operand}` `` | `error::msg::integer_intent` (`integer_intent_operand_mismatch`) | `operators/int_intent_operand_of_another_type_is_e0810.axle` |
+| E0811 | The wrong number of arguments: `wrappingNeg` takes none, the others one | `` `{method}` takes {expected} argument(s), found {found} `` | `error::msg::integer_intent` (`integer_intent_arity`) | `operators/int_intent_wrong_argument_count_is_e0811.axle` |
+
+**Fix:** convert the operand to the receiver's type first (`x.wrappingAdd(y as i32)`),
+or convert the receiver; give each method the argument count it takes.
+
+## Bounded integers (E0805–E0809, E0820–E0822)
+
+A type written `i32<0..28>` is an integer slot with a window (see
+[`../../language/types.md`](../../language/types.md)). The window is checked where
+the type is read into a `TypeId` (E0805–E0807, E0809, `hir_builder/types/`), where a
+constant meets it (E0808, `hir_builder/expr/coerce/window_store.rs`), where a cast
+names it (E0821, `hir_builder/expr/coerce/type_ops.rs`), by the contract check that
+follows the window proof (E0820, `hir_checks/types/window_contract.rs`) and by the
+foreign-boundary check (E0822, `hir_checks/ffi/bounded_foreign.rs`).
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0805 | The window holds no value: `lo..hi` with `hi <= lo`, or `lo..=hi` with `hi < lo` | `` `{ty}` holds no value: its window is empty `` | `error::msg::bounded` (`empty_bounded_window`) | `types/bounded_window_is_empty.axle` |
+| E0806 | A bound outside the base type's values, or a name that is no integer constant | `` the bound `{bound}` is outside the values of `{base}`, which holds `{lowest}` through `{highest}` ``; `` `{name}` is not an integer constant, so it cannot bound a type `` | `error::msg::bounded` (`bound_outside_base`, `bound_not_an_integer_constant`) | `types/bounded_bound_outside_the_base_type.axle` |
+| E0807 | A window on a type that is not an integer | `` only an integer type takes a window, and `{base}` is not one `` | `error::msg::bounded` (`window_on_non_integer`) | `types/bounded_window_on_a_float.axle` |
+| E0808 | A constant stored into a bounded slot outside its window | `` the value `{value}` is outside the window of `{ty}` `` | `error::msg::bounded` (`constant_outside_window`) | `types/bounded_constant_outside_its_window.axle` |
+| E0809 | A bounded integer where no store checks it, or a `++` / `--` / path-less compound assignment into a bounded slot | `` `{ty}` is a bounded integer, written where no store checks its window ``; `this read-modify-write stores into `{ty}`, a bounded integer, with no check of its window` | `error::msg::bounded` (`window_where_nothing_checks_it`, `step_of_bounded_slot`) | `types/bounded_window_in_an_element_type.axle` (the window), `types/bounded_step_is_e0809.axle` (the step) |
+| E0820 | A value stored into a bounded slot that no guard proves inside its window | `` the value stored here is not proven to be inside `{ty}` `` | `error::msg::bounded` (`value_not_proven_inside_window`) | `types/bounded_local_takes_an_unknown_value.axle` |
+| E0821 | `as` written into a bounded integer type | `` `as {ty}` would put a value into a bounded type without proving it fits `` | `error::msg::bounded` (`cast_into_bounded`) | `types/bounded_cast_skips_the_proof.axle` |
+| E0822 | A bounded integer on an `extern` declaration or an `extern "C"` function | `` `{ty}` is a bounded integer on a function a foreign caller can reach `` | `error::msg::bounded` (`bounded_across_the_foreign_boundary`) | `types/bounded_across_the_c_boundary.axle` |
+
+**A bounded type is a contract proven at compile time.** A value that is not a
+constant and cannot be shown inside the window is **E0820**, never a run-time trap:
+the interval analysis runs in every configuration (`-O0`, `axle check`, the editor),
+so a program is refused alike at every optimisation level. Guards that prove a
+store, in `types/bounded_param_proven_by_an_early_return.axle`,
+`types/bounded_local_proven_by_a_conjunction.axle`,
+`types/bounded_remainder_of_a_guarded_value.axle`,
+`types/bounded_slot_read_from_another_bounded_slot.axle` and
+`types/bounded_parameter_passed_on_to_another.axle`.
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases, E0040–E0041 `super`)
 
@@ -487,7 +626,7 @@ the constructor the call reaches.
 | E0001 | A user `class` subclasses `Exception`, directly or transitively | `` `class {name}` cannot extend `Exception` (or one of its subclasses) — declare it with `exception {name} { … }` instead `` | `error::msg::exception` (`class_extends_exception_forbidden`) | `classes/class_extends_exception_forbidden.axle` |
 | E0001 | An `exception` whose first field is not a `string` (it declares `message` after another field) | `` `exception {name}` starts with a `{found}` field, but an exception's first field is its `message : string` `` | `error::msg::exception` (`exception_message_slot`) | `exceptions/exception_message_declared_after_another_field.axle` |
 | E0032 | An inheritance cycle: a class's base chain reaches itself | `class `{name}` is part of an inheritance cycle — following its base chain reaches `{name}` again` | `inheritance_check.rs` | `classes/inheritance_cycle_with_new_terminates.axle` |
-| E0033 | More than one base class in a `:` supertype list | `class `{name}` lists more than one base class in its `:` supertype list` | `inheritance_check.rs` (via the `name → DeclarationKind` registry) | `oop/multiple_base_classes.axle` |
+| E0033 | A class named in a `:` list, which holds the traits a type implements; a base class is written `extends` | `` `{base}` is a class, and the `:` list of `{name}` names the traits it implements `` | `hir_builder/type_def/class_inherit.rs` (`lower_class_inheritance`) | `oop/class_in_the_implemented_list.axle` |
 | E0040 | `super(...)` in a class that declares no base class | `` `super(...)` in `{class}`, which declares no base class `` | `hir_builder/stmt/super_call.rs` | `classes/super_in_class_without_base.axle` |
 | E0041 | `super(...)` where no class from the base up the chain declares a constructor | `` `super(...)` calls a constructor of `{base}`, and no class from there up the base chain declares one `` | `hir_builder/stmt/super_call.rs` | `classes/super_base_declares_no_constructor.axle` |
 | E0777 | A derived constructor may complete without reaching any `super(...)`, and the nearest ancestor with constructors has no zero-argument entry | `` `{class}` may complete construction without ever calling a `{base}` constructor `` | `hir_checks/ctor_field_init/` (the E0740 dataflow) | `classes/derived_constructor_without_a_super_call.axle` |
@@ -502,7 +641,7 @@ that merely descend into it, so the error count is the cycle size.
 
 ```axle
 class A : B { }
-class B : A { }     // E0032: A -> B -> A
+class B extends A { }     // E0032: A -> B -> A
 ```
 
 E0040 and E0041 describe a single supertype and a missing constructor:
@@ -617,7 +756,7 @@ lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, an operator over constants, another constant; a call, an unknown name or a cycle is refused) | `Top-level global `{name}` must be initialised by a constant expression`; a name that is not a constant (a function, a local, a misspelt name or a file-scope `let mut`): `Constant `{reader}` reads `{name}`, which is not a constant` | `hir_builder/passes/global_const_eval.rs`, `hir_builder/passes/global_constants.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle`, `globals/const_cycle.axle`, `globals/const_mutable_global.axle` |
+| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, an operator over constants, another constant; a call, an unknown name or a cycle is refused) | `Top-level global `{name}` must be initialised by a constant expression`; a name that is not a constant (a function, a local, a misspelt name or a file-scope `var`): `Constant `{reader}` reads `{name}`, which is not a constant` | `hir_builder/passes/global_const_eval.rs`, `hir_builder/passes/global_constants.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle`, `globals/const_cycle.axle`, `globals/const_mutable_global.axle` |
 
 A type clash between the annotation and the constant (`Top-level global `{name}` is declared `{expected}` but its initializer is `{found}``), two operands with no common type (`Constant `{name}`: `{lhs}` and `{rhs}` cannot meet under `{op}``) and a result outside its type or a shift count outside the width are **E0001**; each is reported once.
 

@@ -34,7 +34,8 @@ fn operand_of(expr: &Expression) -> &Expression {
         | ExpressionKind::Downgrade(inner)
         | ExpressionKind::Upgrade(inner)
         | ExpressionKind::Copy(inner)
-        | ExpressionKind::Own(inner) => inner,
+        | ExpressionKind::Own(inner)
+        | ExpressionKind::Mutable(inner) => inner,
         other => panic!("expected an ownership verb, got {other:?}"),
     }
 }
@@ -274,6 +275,34 @@ fn test_copy_and_own_are_arguments_of_a_call() {
     };
     assert!(matches!(args[0].kind, ExpressionKind::Copy(_)));
     assert!(matches!(args[1].kind, ExpressionKind::Own(_)));
+}
+
+#[test]
+fn test_mut_of_a_name_is_a_write_grant() {
+    let e = parse("mut a");
+    assert!(matches!(e.kind, ExpressionKind::Mutable(_)));
+    assert!(is_identifier(operand_of(&e), "a"));
+}
+
+#[test]
+fn test_mut_takes_a_postfix_chain_and_is_an_argument_of_a_call() {
+    let e = parse("mut h.inner");
+    assert!(matches!(
+        operand_of(&e).kind,
+        ExpressionKind::FieldAccess { .. }
+    ));
+    let e = parse("reset(mut a, own b)");
+    let ExpressionKind::FunctionCall { args, .. } = &e.kind else {
+        panic!("expected a call, got {:?}", e.kind);
+    };
+    assert!(matches!(args[0].kind, ExpressionKind::Mutable(_)));
+    assert!(matches!(args[1].kind, ExpressionKind::Own(_)));
+}
+
+#[test]
+fn test_mut_with_no_operand_is_refused() {
+    let tokens = tokenize("mut").expect("the source lexes");
+    assert!(Parser::new(tokens).parse_expression().is_err());
 }
 
 #[test]

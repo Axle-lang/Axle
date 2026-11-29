@@ -4,14 +4,14 @@
 // a pointer: nothing it returns can have been read through the parameter. The
 // buffer a loop body rebinds through such a call is released once per turn.
 fn grow(own b : i8[], n : i64) : i8[] {
-    let mut m : i8[] = new i8[n];
+    var m : i8[] = new i8[n];
     m[0] = 1 as i8;
     return m;
 }
 
 fn growCopy(own b : i8[], n : i64) : i8[] {
-    let mut m : i8[] = new i8[n];
-    let mut i : i64 = 0;
+    var m : i8[] = new i8[n];
+    var i : i64 = 0;
     while (i < b.length) {
         m[i] = b[i];
         i = i + 1;
@@ -20,13 +20,13 @@ fn growCopy(own b : i8[], n : i64) : i8[] {
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
-    let mut k : i64 = 0;
+    var total : i64 = 0;
+    var k : i64 = 0;
     while (k < 10) {
-        let mut buf : i8[] = new i8[100 + k];
+        var buf : i8[] = new i8[100 + k];
         buf[0] = 1 as i8;
-        buf = grow(buf, 200 + k);
-        buf = growCopy(buf, 300 + k);
+        buf = grow(own buf, 200 + k);
+        buf = growCopy(own buf, 300 + k);
         total = total + buf[0] as i64;
         k = k + 1;
     }

@@ -18,7 +18,7 @@ fn raise(seed : i32) : i32 ! IOException {
 
 fn leaves_the_function(seed : i32) : i32 ! IOException {
     try {
-        let mut buf : i32[] = new i32[20000];
+        var buf : i32[] = new i32[20000];
         buf[0] = seed;
         try {
             throw IOException("boom");
@@ -32,9 +32,9 @@ fn leaves_the_function(seed : i32) : i32 ! IOException {
 }
 
 fn caught_by_the_outer_try(seed : i32) : i32 {
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     try {
-        let mut buf : i32[] = new i32[20000];
+        var buf : i32[] = new i32[20000];
         buf[0] = seed;
         try {
             throw IOException("boom");
@@ -49,7 +49,7 @@ fn caught_by_the_outer_try(seed : i32) : i32 {
 
 fn raised_by_a_call(seed : i32) : i32 ! IOException {
     try {
-        let mut buf : i32[] = new i32[20000];
+        var buf : i32[] = new i32[20000];
         buf[0] = seed;
         try {
             buf[1] = raise(seed);
@@ -63,7 +63,7 @@ fn raised_by_a_call(seed : i32) : i32 ! IOException {
 }
 
 fn main() : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     for (round of 0..ROUNDS) {
         try {
             caught = caught + leaves_the_function(round);

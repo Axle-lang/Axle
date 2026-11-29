@@ -160,8 +160,8 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
     if ctx.is_subclass_or_same(n, d) {
         return narrowed;
     }
-    // Trait capability refinement: with `m : dyn Mob`, `if (m is Flies)` reads
-    // `m` as `dyn Flies`, so `m.flee()` resolves against the Flies contract and
+    // Trait capability refinement: with `m : Mob`, `if (m is Flies)` reads
+    // `m` as `Flies`, so `m.flee()` resolves against the Flies contract and
     // `m as Flies` collapses to an identity reinterpret — sound where the `is`
     // proved true. Skipped when `d` already satisfies `n` (downward-only).
     if ctx.program.is_trait(n) && !ctx.is_subclass_or_same(d, n) {

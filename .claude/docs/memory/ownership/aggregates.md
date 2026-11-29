@@ -131,7 +131,7 @@ gives the field back to a value the struct does not own. The store may run on on
 drop flag:
 
 ```
-let mut two : Two = Two { a: new Node(1), b: named };
+var two : Two = Two { a: new Node(1), b: named };
 let __moved$two = true;                  // b holds a value it does not own
 if (c) {
     two.b = new Node(3);
@@ -243,7 +243,7 @@ the body, so an indirect call and a trait call agree.
 
 ```axle
 fn shift(mut p : Point) { p.x = p.x + 10; }
-shift(a);            // a `let` or `let mut` variable: accepted, the signature carries the permission
+shift(a);            // a `let` or `var` variable: accepted, the signature carries the permission
 shift(h.pos);        // a field: the field's address
 shift(a[i]);         // an element: the element's address, bounds checked at the call
 shift(make());       // a temporary: a hidden copy, the write is lost, no error
@@ -340,8 +340,11 @@ not accepted on an array or an object.
   (`apply_store_consume` and `apply_alloc_consume`, see [`transitions.md`](transitions.md)), and which one applies
   depends on a transform's shape; an explicit node removes that dependence.
 
-Reading a whole aggregate field into a binding (`let p = h.pos;`) and copying an element (`a[i] = a[j]`) are refused
-for the same reason. The author reads `h.pos.x`, lends `h.pos` to a function, or builds a new value.
+Copying an element (`a[i] = a[j]`) is refused for the same reason. Reading a whole aggregate field into a binding
+(`let p = h.pos;`) stays a read: a `let` of a struct keeps its whole value (E0004 on a field write), so the copy
+cannot be mistaken for the field, and a `var` read out of a place and then written in part must say `copy`
+(E0799). The narrowing is D1-bis of the v0.23 syntax review; the door is
+[`../../language/declarations.md`](../../language/declarations.md)'s `value_write`.
 
 ### Sharing a value
 

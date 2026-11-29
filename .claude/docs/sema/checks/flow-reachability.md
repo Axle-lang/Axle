@@ -145,12 +145,12 @@ own assignments do not leak into the main flow.
 
 ```axle
 fn f() : i32 {
-    let mut x : i32;
+    var x : i32;
     return x;                    // E0010: read before assignment
 }
 
 fn g() : i32 {
-    let mut x : i32;
+    var x : i32;
     if (cond) { x = 1; } else { x = 2; }
     return x;                    // OK — assigned on every path
 }

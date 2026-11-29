@@ -19,7 +19,7 @@ fn boom() : void ! IllegalStateException {
 }
 
 fn escapes(count : i32) : i32 ! IllegalStateException {
-    let mut buf : i8[] = new i8[count];
+    var buf : i8[] = new i8[count];
     buf[0] = 3 as i8;
     try {
         boom();

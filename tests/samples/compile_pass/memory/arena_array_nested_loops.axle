@@ -9,21 +9,21 @@ use std::sys::process::argc;
 
 @inline(never)
 fn nested(rounds : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
         let outer_n : i64 = 8 + r % 4;
-        let mut outer : i64[] = new i64[outer_n];
-        let mut j : i64 = 0;
+        var outer : i64[] = new i64[outer_n];
+        var j : i64 = 0;
         while (j < outer_n) {
             outer[j] = r + j;
             j = j + 1;
         }
-        let mut s : i64 = 0;
+        var s : i64 = 0;
         while (s < 30) {
             let inner_n : i64 = 4 + s % 5;
-            let mut inner : i64[] = new i64[inner_n];
-            let mut q : i64 = 0;
+            var inner : i64[] = new i64[inner_n];
+            var q : i64 = 0;
             while (q < inner_n) {
                 inner[q] = s * q;
                 q = q + 1;
@@ -47,16 +47,16 @@ fn nested(rounds : i64) : i64 {
 
 fn main() : i32 {
     let rounds : i64 = 599 + (argc() as i64);
-    let mut inner_per_round : i64 = 0;
-    let mut s : i64 = 0;
+    var inner_per_round : i64 = 0;
+    var s : i64 = 0;
     while (s < 30) {
         let n : i64 = 4 + s % 5;
         // s * (0 + ... + (n - 1))
         inner_per_round = inner_per_round + s * (n * (n - 1) / 2);
         s = s + 1;
     }
-    let mut want : i64 = 0;
-    let mut r : i64 = 0;
+    var want : i64 = 0;
+    var r : i64 = 0;
     while (r < rounds) {
         let n : i64 = 8 + r % 4;
         want = want + inner_per_round + n * r + n * (n - 1) / 2;

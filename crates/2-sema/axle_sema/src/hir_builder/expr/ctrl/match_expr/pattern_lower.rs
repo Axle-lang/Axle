@@ -16,12 +16,13 @@ use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::{access, convert_expression};
+use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
-/// Convert an AST pattern to a HIR pattern. Shapes that codegen
-/// does not lower surface as [`HirPattern::Unsupported`] so the
-/// codegen side can emit `CodegenError::Unsupported` instead of
-/// silently matching `false`.
+/// Convert an AST pattern to a HIR pattern. A shape codegen does not lower
+/// is refused here with a diagnostic and carried as
+/// [`HirPattern::Unsupported`], which an errored program never hands to
+/// codegen.
 ///
 /// `Binding(name)` allocates a fresh `LocalId` bound to the
 /// scrutinee type and pushes it into the current scope +
@@ -67,9 +68,15 @@ pub(super) fn convert_pattern(
             }
         },
         AstPattern::Literal(expr) => match &expr.kind {
-            AstKind::IntLiteral(n) => HirPattern::IntLiteral(*n),
-            AstKind::BoolLiteral(b) => HirPattern::BoolLiteral(*b),
-            AstKind::CharLiteral(c) => HirPattern::CharLiteral(*c),
+            AstKind::IntLiteral(n) => int_literal_pattern(ctx, *n, scrutinee_ty, span),
+            AstKind::BoolLiteral(b) => match scrutinee_ty {
+                HirType::Bool | HirType::Error => HirPattern::BoolLiteral(*b),
+                _ => literal_kind_mismatch(ctx, pat_msg::BOOL_LITERAL_KIND, scrutinee_ty, span),
+            },
+            AstKind::CharLiteral(c) => match scrutinee_ty {
+                HirType::Char | HirType::Error => HirPattern::CharLiteral(*c),
+                _ => literal_kind_mismatch(ctx, pat_msg::CHAR_LITERAL_KIND, scrutinee_ty, span),
+            },
             AstKind::NullLiteral => {
                 // A non-nullable scrutinee never equals `null`: the arm is dead,
                 // refused here (E0001) instead of emitting an `is_null` that
@@ -82,7 +89,13 @@ pub(super) fn convert_pattern(
                     HirPattern::NullLiteral
                 }
             }
-            AstKind::FloatLiteral(_) => HirPattern::Unsupported(pat_msg::FLOAT_LITERAL.to_string()),
+            AstKind::FloatLiteral(_) => {
+                ctx.err(SemanticError::pattern_form_unsupported(
+                    pat_msg::FLOAT_LITERAL,
+                    span,
+                ));
+                HirPattern::Unsupported(pat_msg::FLOAT_LITERAL.to_string())
+            }
             AstKind::StringLiteral(s) => {
                 // Content equality against a `string`. Nullability is stamped here
                 // because codegen sees the scrutinee untyped and `__stringEquals`
@@ -99,7 +112,13 @@ pub(super) fn convert_pattern(
                     }
                 }
             }
-            _ => HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR.to_string()),
+            _ => {
+                ctx.err(SemanticError::pattern_form_unsupported(
+                    pat_msg::NON_LITERAL_EXPR,
+                    span,
+                ));
+                HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR.to_string())
+            }
         },
         AstPattern::Variant { name, bindings } => {
             convert_variant_pattern(ctx, name, bindings, scrutinee_ty, span)
@@ -116,6 +135,49 @@ pub(super) fn convert_pattern(
     }
 }
 
+/// An integer literal arm: one `icmp eq` against the scrutinee, so the
+/// scrutinee is an integer and the literal fits its width. A literal that does
+/// not fit would be truncated to it and match another value.
+fn int_literal_pattern(
+    ctx: &mut LowerCtx,
+    value: i128,
+    scrutinee_ty: &HirType,
+    span: Span,
+) -> HirPattern {
+    if matches!(scrutinee_ty, HirType::Error) {
+        return HirPattern::IntLiteral(value);
+    }
+    if !scrutinee_ty.is_integer() {
+        return literal_kind_mismatch(ctx, pat_msg::INT_LITERAL_KIND, scrutinee_ty, span);
+    }
+    if let Some(range) = limits::signed_range_of(scrutinee_ty) {
+        if value < range.0 || value > range.1 {
+            ctx.err(SemanticError::int_literal_out_of_range(
+                value,
+                scrutinee_ty,
+                range,
+                span,
+            ));
+        }
+    }
+    HirPattern::IntLiteral(value)
+}
+
+/// Refuse a literal arm whose kind the scrutinee's type does not take: the
+/// comparison would have no operand of that kind to compare.
+fn literal_kind_mismatch(
+    ctx: &mut LowerCtx,
+    literal: &'static str,
+    scrutinee_ty: &HirType,
+    span: Span,
+) -> HirPattern {
+    let pretty = ctx.pretty_type(scrutinee_ty);
+    ctx.err(SemanticError::literal_pattern_kind_mismatch(
+        literal, &pretty, span,
+    ));
+    HirPattern::Unsupported(literal.to_string())
+}
+
 /// Declare a fresh pattern binding: allocate a `LocalId`, register it in
 /// the current scope under `name` (so the arm body resolves references to
 /// it) and push it onto `current_locals` at `ty`. The single point for the
@@ -128,6 +190,7 @@ pub(super) fn declare_pattern_local(
     mutability: Mutability,
     span: Span,
 ) -> LocalId {
+    ctx.refuse_parameter_name(name, span);
     let local = ctx.alloc_local_id();
     ctx.fn_ctx.scope.declare(
         name.to_string(),

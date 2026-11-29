@@ -66,9 +66,9 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
 
     if (len <= 0) { return -1; }
 
-    let mut isHex : bool = false;
-    let mut pos : i64 = start;
-    let mut remaining : i64 = len;
+    var isHex : bool = false;
+    var pos : i64 = start;
+    var remaining : i64 = len;
     let first : i32 = s.byteAt(start) & 0xFF;
     if (first == LOWER_X_CHAR || first == UPPER_X_CHAR) {
         isHex = true;
@@ -77,10 +77,10 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
         if (remaining <= 0) { return -1; }
     }
 
-    let mut value : i64 = 0;
+    var value : i64 = 0;
     for (i of (0 as i64)..remaining) {
         let ch : i32 = s.byteAt(pos + i) & 0xFF;
-        let mut digit : i32 = -1;
+        var digit : i32 = -1;
         if (ch >= DIGIT_0_CHAR && ch <= DIGIT_9_CHAR) {
             // '0'..'9'
             digit = ch - DIGIT_0_CHAR;
@@ -127,10 +127,10 @@ fn htmlEscape(s : string) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is `"` → `&quot;` (6 bytes per input byte).
-    let mut bufferStore : i8[] = new i8[srcLen * 6];
+    var bufferStore : i8[] = new i8[srcLen * 6];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == AMPERSAND_CHAR) {
@@ -185,11 +185,11 @@ fn htmlUnescape(s : string) : string {
 
     // Every reference decodes to no more bytes than it occupies, so
     // the input length is a sufficient upper bound.
-    let mut bufferStore : i8[] = new i8[srcLen];
+    var bufferStore : i8[] = new i8[srcLen];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
-    let mut pos : i64 = 0;
+    var outLen : i64 = 0;
+    var pos : i64 = 0;
     // A reference jumps `pos` to just past its `;`, so the advance is
     // variable — this stays a `while` rather than a counted `for`.
     while (pos < srcLen) {
@@ -233,7 +233,7 @@ fn htmlUnescape(s : string) : string {
                         outLen = putUtf8(buffer, outLen, codepoint as i32);
                     } else {
                         // Unrecognised numeric form — copy `&...;` verbatim.
-                        let mut copy : i64 = pos;
+                        var copy : i64 = pos;
                         while (copy <= semi) {
                             bufferStore[outLen] = (s.byteAt(copy) & 0xFF) as i8;
                             outLen = outLen + 1;
@@ -242,7 +242,7 @@ fn htmlUnescape(s : string) : string {
                     }
                 } else {
                     // Unknown named reference — copy `&...;` verbatim.
-                    let mut copy : i64 = pos;
+                    var copy : i64 = pos;
                     while (copy <= semi) {
                         bufferStore[outLen] = (s.byteAt(copy) & 0xFF) as i8;
                         outLen = outLen + 1;
@@ -274,10 +274,10 @@ fn shellQuotePosix(s : string) : string {
 
     // Worst case is every byte being `'` → `'\''` (4 bytes), plus the
     // two wrapping quotes.
-    let mut bufferStore : i8[] = new i8[srcLen * 4 + 2];
+    var bufferStore : i8[] = new i8[srcLen * 4 + 2];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     bufferStore[outLen] = SINGLE_QUOTE_CHAR as i8;
     outLen = outLen + 1; // opening '
     for (pos of (0 as i64)..srcLen) {
@@ -310,10 +310,10 @@ fn shellQuoteWindows(s : string) : string {
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
-    let mut bufferStore : i8[] = new i8[srcLen * 2 + 2];
+    var bufferStore : i8[] = new i8[srcLen * 2 + 2];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     bufferStore[outLen] = DOUBLE_QUOTE_CHAR as i8;
     outLen = outLen + 1; // opening "
     for (pos of (0 as i64)..srcLen) {
@@ -348,9 +348,9 @@ fn sqlEscapeLiteral(s : string) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte being `'` → `''` (2 bytes).
-    let mut buffer : i8[] = new i8[srcLen * 2];
+    var buffer : i8[] = new i8[srcLen * 2];
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         buffer[outLen] = byte as i8;

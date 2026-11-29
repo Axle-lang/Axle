@@ -2,8 +2,10 @@
 //!
 //! Three questions, answered over a loop body: which locals / params does
 //! the body *change or own* (so a value built from them is not invariant)
-//! — [`collect`] — is a given initialiser a pure, non-trapping arithmetic
-//! tree whose operands all come from **outside** the loop —
+//! — [`collect`] — is a given initialiser a pure arithmetic tree whose
+//! operations cannot trap (a division the stamps do not clear, an unproven
+//! overflow under a trapping policy) and whose operands all come from
+//! **outside** the loop —
 //! [`is_hoistable_init`] + [`operands_all_external`] — and is a `Call`
 //! target proven pure and non-throwing, so the whole call may join it —
 //! [`is_hoistable_call`]. [`SubexprExtractor`] is the wider-tree sibling
@@ -18,8 +20,9 @@ use axle_ast::Mutability;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    record_binding_write, ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern,
-    HirStmt, HirStmtKind, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    record_binding_write, ArithOp, ArithOverflow, FunctionId, HirBlock, HirExpr, HirExprKind,
+    HirForPattern, HirStmt, HirStmtKind, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    PlainOverflow, UnaryOp,
 };
 
 use super::load_hoist::{computes_something, contains_trapping_load};
@@ -109,33 +112,71 @@ pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
 /// excluded, so hoisting never moves a trap ahead of a guard or into a zero-trip
 /// loop.
 ///
-/// Integer overflow safety: `Add` / `Sub` / `Mul` do not trap. Where sema's
-/// `ArithExactness` stamped a no-overflow claim the instruction carries
-/// `nsw` / `nuw`, and overflow then yields poison rather than a trap (see
-/// `axle_codegen::hir_codegen::ops::arith` — the instruction is what moves,
-/// so the claim moves with it, and a poison computed into a loop that never
-/// runs is simply unused). Hoisting one ahead of a possibly-zero-trip loop
-/// therefore moves *when* the value is computed, never *whether* the
-/// expression traps. If Axle ever
-/// gains a trapping / checked-arithmetic mode, this predicate must add an
-/// "operands provably in range, or arithmetic is wrapping" condition,
-/// exactly as it already special-cases `Div` / `Mod`.
+/// Integer overflow is a trap exactly where `ArithOverflow::PLAIN_OPERATOR` makes
+/// the plain operator trap: an exact `+ - *` that no analysis proved to stay
+/// inside its window is then excluded for the same reason. A wrapping,
+/// saturating, reporting or proven operation always has a result, and its flag
+/// or instruction moves with the node.
 pub(super) fn is_hoistable_init(e: &HirExpr) -> bool {
-    e.trivial_leaf_children().is_some_and(|c| !c.is_empty())
-        && e.is_pure_arith_leaf()
-        && !contains_trapping_div_mod(e)
+    hoistable_init(e, OverflowTraps::Refused)
 }
 
-fn contains_trapping_div_mod(e: &HirExpr) -> bool {
-    if let HirExprKind::ArithBinary(ab) = &e.kind {
-        if matches!(ab.op, ArithOp::Div | ArithOp::Mod) && !ab.division_cannot_trap() {
+/// [`is_hoistable_init`], also accepting an exact `+ - *` no analysis proved to
+/// fit. Sound only for a statement certain to run first on the loop's first
+/// iteration (`first_iteration`): the trap then fires at the same point of the
+/// run as before, once, instead of every iteration. A `Div` / `Mod` or a
+/// negation that can trap stays refused.
+pub(super) fn is_hoistable_trapping_init(e: &HirExpr) -> bool {
+    hoistable_init(e, OverflowTraps::Carried)
+}
+
+/// Whether a hoist may carry an unproven exact `+ - *` out of the loop.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OverflowTraps {
+    /// The hoist moves no overflow trap: the check stays where it ran.
+    Refused,
+    /// The hoist is certain to run the trap first, so it may move it.
+    Carried,
+}
+
+/// The hoist question under the language's plain-operator policy.
+fn hoistable_init(e: &HirExpr, overflow: OverflowTraps) -> bool {
+    hoistable_init_under(e, overflow, ArithOverflow::PLAIN_OPERATOR)
+}
+
+/// The hoist question under an explicit overflow `policy`, so each policy's
+/// answer can be asked whatever the language chose.
+fn hoistable_init_under(e: &HirExpr, overflow: OverflowTraps, policy: PlainOverflow) -> bool {
+    e.trivial_leaf_children().is_some_and(|c| !c.is_empty())
+        && e.is_pure_arith_leaf()
+        && !contains_refused_trap(e, overflow, policy)
+}
+
+fn contains_refused_trap(e: &HirExpr, overflow: OverflowTraps, policy: PlainOverflow) -> bool {
+    match &e.kind {
+        HirExprKind::ArithBinary(ab) => {
+            let divides = matches!(ab.op, ArithOp::Div | ArithOp::Mod);
+            if divides && !ab.division_cannot_trap() {
+                return true;
+            }
+            if ab.can_trap_on_overflow_under(policy) && overflow == OverflowTraps::Refused {
+                return true;
+            }
+        }
+        // A negation traps on the minimum exactly where its overflow verdict says so.
+        HirExprKind::Unary(u)
+            if matches!(u.op, UnaryOp::Neg)
+                && e.ty.is_integer()
+                && u.exactness.can_trap_under(policy) =>
+        {
             return true;
         }
+        _ => {}
     }
     e.trivial_leaf_children()
         .into_iter()
         .flatten()
-        .any(contains_trapping_div_mod)
+        .any(|child| contains_refused_trap(child, overflow, policy))
 }
 
 /// `true` when `e` only reads memory and computes something — the wider
@@ -157,7 +198,7 @@ fn contains_trapping_div_mod(e: &HirExpr) -> bool {
 pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
     e.is_read_only_expr()
         && computes_something(e)
-        && !contains_trapping_div_mod(e)
+        && !contains_refused_trap(e, OverflowTraps::Refused, ArithOverflow::PLAIN_OPERATOR)
         && !contains_trapping_load(e)
 }
 
@@ -373,8 +414,9 @@ impl SubexprExtractor<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, BoundsCheckPolicy, HirArithBinary, HirLValue, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, LoadAbiAttrs, ScalarSignedness, Stamped, TypeId,
+        AccessBytes, ArithFit, ArithOverflow, BoundsCheckPolicy, HirArithBinary, HirLValue,
+        HirLenSource, HirNodeId, HirType, IndexSignedness, LoadAbiAttrs, OverflowSafety, PassId,
+        Reason, ScalarSignedness, Stamped, TypeId,
     };
 
     use super::*;
@@ -413,9 +455,91 @@ mod tests {
         )
     }
 
+    /// `arith`, under the overflow verdict the test is about.
+    fn arith_under(safety: OverflowSafety, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        let mut e = arith(op, lhs, rhs);
+        if let HirExprKind::ArithBinary(b) = &mut e.kind {
+            b.exactness = safety;
+        }
+        e
+    }
+
+    fn proven_to_fit() -> OverflowSafety {
+        let mut safety = OverflowSafety::default();
+        safety.set_fit(Stamped::new(
+            ArithFit::Proven,
+            PassId::ArithFit,
+            Reason::OperandsFitTheWindow,
+        ));
+        safety
+    }
+
     #[test]
-    fn test_is_hoistable_init_accepts_pure_mul() {
-        assert!(is_hoistable_init(&arith(ArithOp::Mul, local(0), local(1))));
+    fn test_is_hoistable_init_accepts_wrapping_mul() {
+        let product = arith_under(
+            OverflowSafety::of(ArithOverflow::Wrapping),
+            ArithOp::Mul,
+            local(0),
+            local(1),
+        );
+        assert!(is_hoistable_init(&product));
+    }
+
+    #[test]
+    fn test_is_hoistable_init_accepts_a_mul_proven_to_fit() {
+        let product = arith_under(proven_to_fit(), ArithOp::Mul, local(0), local(1));
+        assert!(is_hoistable_init(&product));
+    }
+
+    /// An exact product no analysis bounded aborts on overflow: moving it ahead
+    /// of a loop that may run zero times would raise that abort for a program
+    /// that never evaluated it.
+    #[test]
+    fn test_is_hoistable_init_refuses_an_unproven_exact_mul_under_a_trapping_policy() {
+        let product = arith(ArithOp::Mul, local(0), local(1));
+        assert!(!hoistable_init_under(
+            &product,
+            OverflowTraps::Refused,
+            PlainOverflow::Traps
+        ));
+    }
+
+    /// Under the policy where the plain operator wraps, an unproven exact
+    /// product has no overflow trap, so it hoists like any pure arithmetic.
+    #[test]
+    fn test_is_hoistable_init_accepts_an_unproven_exact_mul_under_a_wrapping_policy() {
+        let product = arith(ArithOp::Mul, local(0), local(1));
+        assert!(hoistable_init_under(
+            &product,
+            OverflowTraps::Refused,
+            PlainOverflow::Wraps
+        ));
+    }
+
+    /// The public entry point asks the language's own policy.
+    #[test]
+    fn test_is_hoistable_init_entry_point_follows_the_plain_operator_policy() {
+        let product = arith(ArithOp::Mul, local(0), local(1));
+        assert_eq!(
+            is_hoistable_init(&product),
+            ArithOverflow::PLAIN_OPERATOR == PlainOverflow::Wraps
+        );
+    }
+
+    /// Whatever the overflow policy, a division that can trap stays refused for
+    /// a hoist certain to run first, and the same product is accepted.
+    #[test]
+    fn test_is_hoistable_trapping_init_carries_only_the_overflow_trap() {
+        assert!(is_hoistable_trapping_init(&arith(
+            ArithOp::Mul,
+            local(0),
+            local(1)
+        )));
+        assert!(!is_hoistable_trapping_init(&arith(
+            ArithOp::Div,
+            local(0),
+            local(1)
+        )));
     }
 
     #[test]

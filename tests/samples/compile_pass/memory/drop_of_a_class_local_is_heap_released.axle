@@ -22,12 +22,12 @@ class Node {
 }
 
 fn main() : i32 {
-    let mut c : Node = new Node(7);
+    var c : Node = new Node(7);
     let seen : i32 = c.n;
     drop c;
 
-    let mut prev : Node = new Node(0);
-    let mut i : i32 = 1;
+    var prev : Node = new Node(0);
+    var i : i32 = 1;
     while (i < 4) {
         let cur : Node = new Node(i);
         drop prev;

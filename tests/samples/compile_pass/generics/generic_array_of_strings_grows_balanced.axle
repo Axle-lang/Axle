@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 13
+// A generic growable array holding strings, then objects, copies its elements
+// into a bigger buffer twice per kind. Each element is released once: no double
+// free at the growth, no leak of the buffers it replaces.
+
+class Vec<T> {
+    items : T[];
+    used : i32 = 0;
+    room : i32;
+
+    constructor() {
+        self.room = 2;
+        self.items = new T[2];
+    }
+
+    pub fn push(mut self, own v : T) : void {
+        if (self.used == self.room) {
+            self.grow();
+        }
+        self.items[self.used as i64] = v;
+        self.used = self.used + 1;
+    }
+
+    fn grow(mut self) : void {
+        let bigger : T[] = new T[(self.room * 2) as i64];
+        for (i of 0..self.used) {
+            bigger[i as i64] = self.items[i as i64];
+        }
+        self.items = bigger;
+        self.room = self.room * 2;
+    }
+
+    pub fn at(self, i : i32) : T {
+        return self.items[i as i64];
+    }
+
+    pub fn len(self) : i32 {
+        return self.used;
+    }
+}
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn main() : i32 {
+    var words = new Vec<string>();
+    for (i of 0..10) {
+        words.push("s" + i.toString());
+    }
+    var nodes = new Vec<Node>();
+    for (i of 0..10) {
+        nodes.push(new Node(i));
+    }
+    return words.len() + nodes.at(3).v;
+}

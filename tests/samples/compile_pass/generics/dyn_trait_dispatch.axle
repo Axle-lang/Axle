@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 42
-// `dyn Trait` is the explicit trait-object form. A trait-typed value
-// already dispatches dynamically off the RTTI header, so `dyn Reader` is
+// `Trait` is the explicit trait-object form. A trait-typed value
+// already dispatches dynamically off the RTTI header, so `Reader` is
 // the familiar, explicit spelling of the same `Reader` receiver type —
 // it reuses the
 // existing dispatch and conformance machinery unchanged. `Mem` and
-// `Const` flow into the same `dyn Reader` slot and select different
+// `Const` flow into the same `Reader` slot and select different
 // `read` bodies. Exit = 30 (Mem) + 12 (Const) = 42.
 trait Reader {
     fn read(self) : i32;

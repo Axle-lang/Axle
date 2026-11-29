@@ -9,12 +9,12 @@ class Bird {
     pub wings : i32;
 }
 
-class Eagle : Bird {
+class Eagle extends Bird {
     pub talons : i32;
 }
 
 fn main() : i32 {
-    let mut b : Bird = new Bird();
+    var b : Bird = new Bird();
     b.wings = 2;
     let e : Eagle = b as Eagle;
     return e.talons;

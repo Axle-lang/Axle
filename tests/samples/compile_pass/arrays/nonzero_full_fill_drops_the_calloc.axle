@@ -10,7 +10,7 @@
 // buffer whose tier registers no free, must keep its calloc. Reading both
 // ends catches a fill that stopped short.
 fn main() : i32 {
-    let mut a : i32[] = i32[20000];
+    var a : i32[] = i32[20000];
     for (i of 0..20000) {
         a[i] = -1;
     }

@@ -92,7 +92,7 @@ pub struct Class {
     pub name: String,
     pub generics: String,
     /// Raw header text between the class name + generics and the
-    /// opening `{` — the `: Base, TraitA, TraitB` supertype clause.
+    /// opening `{` — the `extends Base : TraitA, TraitB` supertype clause.
     /// Empty when the class has no parent / no traits.
     pub header: String,
     pub fields: Vec<Field>,
@@ -175,7 +175,7 @@ mod tests {
     fn test_extract_exception_renders_as_class() {
         // An `exception` body uses class grammar — fields, a
         // `constructor`, and methods all render like a class.
-        let src = "exception Foo : IOException {\n\
+        let src = "exception Foo extends IOException {\n\
                    code : i32,\n\
                    constructor(code : i32) { self.code = code; }\n\
                    fn detail(self) : i32 { return self.code; }\n}";
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(module.classes.len(), 1, "exception renders as one class");
         let class = &module.classes[0];
         assert_eq!(class.name, "Foo");
-        assert_eq!(class.header, ": IOException");
+        assert_eq!(class.header, "extends IOException");
         assert!(class
             .fields
             .iter()
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(module.classes.len(), 1);
         let class = &module.classes[0];
         assert_eq!(class.name, "NotReady");
-        assert_eq!(class.header, ": Exception", "implicit Exception base");
+        assert_eq!(class.header, "extends Exception", "implicit Exception base");
         assert!(class.fields.is_empty());
         assert!(class.constructors.is_empty());
     }
@@ -210,7 +210,7 @@ mod tests {
         // This pins the shared surface: what the real parser accepts must
         // extract to the same name/base/field/ctor shape, so the sample follows
         // the grammar.
-        let src = "exception Foo : IOException {
+        let src = "exception Foo extends IOException {
                    code : i32,
                    constructor(code : i32) { self.code = code; }
 }";
@@ -221,7 +221,7 @@ mod tests {
         let module = extract_module("std/test", src).expect("extract");
         let class = &module.classes[0];
         assert_eq!(class.name, "Foo");
-        assert_eq!(class.header, ": IOException");
+        assert_eq!(class.header, "extends IOException");
         assert_eq!(class.constructors.len(), 1);
     }
 

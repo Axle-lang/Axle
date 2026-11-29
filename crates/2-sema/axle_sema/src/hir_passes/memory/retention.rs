@@ -121,7 +121,7 @@ class Registry {
 }
 class Node {
     pub tag : i32;
-    constructor(mut reg : Registry) { self.tag = 1; park(reg, self); }
+    constructor(mut reg : Registry) { self.tag = 1; park(mut reg, self); }
 }
 @inline(never)
 fn park(mut reg : Registry, n : Node) : void { reg.last = n; }
@@ -159,7 +159,7 @@ fn main() : i32 { let g = new Gauge(1); return g.level; }
     const RESULT_NAMES_THE_RECEIVER: &str = "\
 class Node {
     pub tag : i32;
-    constructor() { self.tag = 1; let mut me = self.me(); me.tag = 2; }
+    constructor() { self.tag = 1; var me = self.me(); me.tag = 2; }
     fn me(self) : Node { return self; }
 }
 fn main() : i32 { let n = new Node(); return n.tag - 2; }
@@ -250,7 +250,7 @@ class Boot {
     pub problem : string = \"\";
     constructor(mut reg : Registry) {
         self.spot = Spot { dir: \"x\" };
-        let r : string = self.spot.park(reg);
+        let r : string = self.spot.park(mut reg);
         self.problem = r;
     }
 }
@@ -316,7 +316,7 @@ class Base {
     pub a : i32;
     constructor(a : i32) { self.a = a; }
 }
-class Derived : Base {
+class Derived extends Base {
     constructor(a : i32) { super(a); }
 }
 fn main() : i32 { let d = new Derived(2); return d.a; }
@@ -335,12 +335,12 @@ class Registry {
 }
 class Base {
     pub a : i32;
-    constructor(mut reg : Registry) { self.a = 1; park(reg, self); }
+    constructor(mut reg : Registry) { self.a = 1; park(mut reg, self); }
 }
 @inline(never)
 fn park(mut reg : Registry, b : Base) : void { reg.last = b; }
-class Derived : Base {
-    constructor(mut reg : Registry) { super(reg); }
+class Derived extends Base {
+    constructor(mut reg : Registry) { super(mut reg); }
 }
 fn main() : i32 { return 0; }
 ";

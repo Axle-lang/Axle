@@ -57,7 +57,7 @@ fn scenario(log : Shared<Log>) : void {
     );
 }
 
-/// A `dyn Trait` value cannot be released by naming its class: the worker
+/// A `Trait` value cannot be released by naming its class: the worker
 /// dispatches on the object's type tag, as the frame's scope exit would.
 #[test]
 fn test_own_trait_value_launched_on_a_thread_is_released_once() {
@@ -82,7 +82,7 @@ fn launch(own job : Job) : Thread ! IllegalStateException { return Thread::run(w
 fn scenario(log : Shared<Log>) : void {
     try {
         let job : Counted = new Counted(log);
-        let t : Thread = launch(job);
+        let t : Thread = launch(own job);
         t.join();
     } catch e : IllegalStateException {}
 }
@@ -104,9 +104,9 @@ fn work(xs : i64[]) : void { let v : i64 = xs[0]; }
 fn launch(own xs : i64[]) : Thread ! IllegalStateException { return Thread::run(work, xs); }
 fn scenario(log : Shared<Log>) : void {
     try {
-        let mut xs : i64[] = new i64[8];
+        var xs : i64[] = new i64[8];
         xs[0] = 3;
-        let t : Thread = launch(xs);
+        let t : Thread = launch(own xs);
         t.join();
     } catch e : IllegalStateException {}
 }
@@ -278,11 +278,11 @@ class Holder {
 
 fn scenario(log : Shared<Log>) : void {
     for (round of 0..ROUNDS) {
-        let mut h : Holder = new Holder(log);
+        var h : Holder = new Holder(log);
         for (i of 0..30) { h.resume(log); }
     }
     for (spin of 0..4000) {
-        let mut seen : i32 = 0;
+        var seen : i32 = 0;
         synchronized (log) { seen = log.n; }
         if (seen >= ROUNDS * GATES_PER_ROUND) { break; }
         sleep(1);

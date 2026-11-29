@@ -67,8 +67,8 @@ fn lcg(s : i64) : i64 {
 // Insert `rounds` entries into `m`, threading and returning the seed so
 // the caller keeps the deterministic stream going.
 fn stir(mut m : HashMap<i64, i64>, seed : i64, rounds : i64, keyspace : i64) : i64 {
-    let mut s : i64 = seed;
-    let mut i : i64 = 0;
+    var s : i64 = seed;
+    var i : i64 = 0;
     while (i < rounds) {
         s = lcg(s);
         let key : i64 = s % keyspace;
@@ -81,9 +81,9 @@ fn stir(mut m : HashMap<i64, i64>, seed : i64, rounds : i64, keyspace : i64) : i
 
 // `count` single-probe lookups; returns the checksum of the hits.
 fn probe(m : HashMap<i64, i64>, seed : i64, count : i64, keyspace : i64) : i64 {
-    let mut s : i64 = seed;
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = seed;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < count) {
         s = lcg(s);
         let k : i64 = s % keyspace;
@@ -99,10 +99,10 @@ fn probe(m : HashMap<i64, i64>, seed : i64, count : i64, keyspace : i64) : i64 {
 // scalar checksum so the map itself never escapes this frame.
 fn brew(seed : i64, outer : i64, inner : i64, keyspace : i64) : i64 {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut s : i64 = seed;
-    let mut a : i64 = 0;
+    var s : i64 = seed;
+    var a : i64 = 0;
     while (a < outer) {
-        s = stir(m, s, inner, keyspace);
+        s = stir(mut m, s, inner, keyspace);
         a = a + 1;
     }
     let hits : i64 = probe(m, s, 30, keyspace);
@@ -114,7 +114,7 @@ fn brew(seed : i64, outer : i64, inner : i64, keyspace : i64) : i64 {
 // the caller — the map ESCAPES this frame.
 fn forge(seed : i64, rounds : i64, keyspace : i64) : HashMap<i64, i64> {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
-    stir(m, seed, rounds, keyspace);
+    stir(mut m, seed, rounds, keyspace);
     return m;
 }
 
@@ -122,10 +122,10 @@ fn forge(seed : i64, rounds : i64, keyspace : i64) : HashMap<i64, i64> {
 // LCG from `seed0` and accumulating a checksum + the total live-key
 // volume.
 fn concoct(reps : i64, keyspace : i64, seed0 : i64) : i64 {
-    let mut total : i64 = 0;
-    let mut volume : i64 = 0;
-    let mut seed : i64 = seed0;
-    let mut r : i64 = 0;
+    var total : i64 = 0;
+    var volume : i64 = 0;
+    var seed : i64 = seed0;
+    var r : i64 = 0;
     while (r < reps) {
         seed = lcg(seed);
         let outer : i64 = 2 + (seed % 3);
@@ -154,9 +154,9 @@ fn main() : i32 {
     // allocating, rehashing, and (for the locals) freeing its three
     // internal buffers. Sized so the workload stays well under the
     // per-run budget while remaining clear of timer noise.
-    let mut grand : i64 = 0;
-    let mut seed : i64 = 777767;
-    let mut run : i64 = 0;
+    var grand : i64 = 0;
+    var seed : i64 = 777767;
+    var run : i64 = 0;
     while (run < outer_runs) {
         seed = lcg(seed);
         grand = grand + concoct(reps, keyspace, seed);

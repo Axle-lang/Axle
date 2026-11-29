@@ -12,7 +12,7 @@ fn bump_and_share(mut n : Node) : Shared<Node> {
 }
 
 fn main() : i32 {
-    let mut n : Node = new Node(1);
-    let s : Shared<Node> = bump_and_share(n);
+    var n : Node = new Node(1);
+    let s : Shared<Node> = bump_and_share(mut n);
     return s.v - 2;
 }

@@ -12,11 +12,11 @@
 use std::concurrent::AtomicI32;
 
 fn sum(a : i32[], gate : AtomicI32) : i32 {
-    let mut spins : i64 = 0;
+    var spins : i64 = 0;
     while (gate.get() == 0) {
         spins = spins + 1;
     }
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (i of 0..a.length) {
         t = t + a[i];
     }
@@ -24,7 +24,7 @@ fn sum(a : i32[], gate : AtomicI32) : i32 {
 }
 
 fn open(gate : AtomicI32) : Future<i32> {
-    let mut a : i32[] = new i32[4];
+    var a : i32[] = new i32[4];
     for (i of 0..4) {
         a[i] = 7;
     }

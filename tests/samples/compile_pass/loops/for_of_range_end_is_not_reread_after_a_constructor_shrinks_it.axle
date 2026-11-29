@@ -22,7 +22,7 @@ class Shrinker {
 
 fn main() : i32 {
     let c = new Counter(5);
-    let mut turns = 0;
+    var turns = 0;
     for (i of 0..c.n) {
         let s = new Shrinker(c);
         turns = turns + s.seen;

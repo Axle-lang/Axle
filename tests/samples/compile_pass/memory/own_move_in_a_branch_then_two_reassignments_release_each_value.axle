@@ -10,9 +10,9 @@ class Node {
 }
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>, c : bool) : i32 {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     if (c) {
-        eat(a);
+        eat(own a);
     }
     a = new Node(2, log);
     a = new Node(3, log);

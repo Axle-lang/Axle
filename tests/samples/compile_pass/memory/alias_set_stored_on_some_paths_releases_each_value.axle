@@ -36,53 +36,53 @@ fn check(c : i32) : i32 ! Refused {
 }
 
 fn replaced_in_a_branch(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     if (c > 5) {
         a = new Node(2);
     }
-    return a.n + eat(b);
+    return a.n + eat(own b);
 }
 
 fn alias_replaced_in_a_branch(c : i32) : i32 {
     let a = new Node(c);
-    let mut b = a;
+    var b = a;
     if (c > 5) {
         b = new Node(2);
     }
     if (c > 8) {
         return b.n;
     }
-    return b.n + eat(a);
+    return b.n + eat(own a);
 }
 
 fn replaced_twice(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
     a = new Node(2);
     a = new Node(3);
     if (c > 5) {
-        return a.n + eat(b);
+        return a.n + eat(own b);
     }
     return a.n;
 }
 
 fn replaced_in_a_loop(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
-    for (let mut i = 0; i < 4; i = i + 1) {
+    for (var i = 0; i < 4; i = i + 1) {
         a = new Node(i);
         if (i == c) {
             break;
         }
     }
-    return a.n + eat(b);
+    return a.n + eat(own b);
 }
 
 fn replaced_then_raised(c : i32) : i32 {
-    let mut a = new Node(c);
+    var a = new Node(c);
     let b = a;
-    let mut r = 0;
+    var r = 0;
     try {
         if (c > 5) {
             a = new Node(2);
@@ -91,7 +91,7 @@ fn replaced_then_raised(c : i32) : i32 {
     } catch e : Refused {
         r = 100;
     }
-    return r + a.n + eat(b);
+    return r + a.n + eat(own b);
 }
 
 fn main() : i32 {

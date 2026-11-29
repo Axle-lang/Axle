@@ -11,7 +11,7 @@
 use std::collections::ArrayList;
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 100000) {
         let l : ArrayList<string> = new ArrayList<string>();
         l.add("elem_" + i.toString());

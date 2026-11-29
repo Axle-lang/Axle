@@ -65,7 +65,7 @@ pub(in super::super) struct ProgramFacts {
     /// they held loses its last name at that store.
     value_destructors: HashSet<TypeId>,
     /// Every type that names a trait. The drop classifier needs it to tell a
-    /// `dyn Trait` value — whose concrete class, and therefore whose
+    /// `Trait` value — whose concrete class, and therefore whose
     /// destructor, is known only at run time — from a class reference carrying
     /// the same `User(TypeId)` spelling.
     trait_ids: HashSet<TypeId>,

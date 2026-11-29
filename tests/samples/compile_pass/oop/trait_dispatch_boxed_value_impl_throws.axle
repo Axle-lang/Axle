@@ -9,7 +9,7 @@
 //  1 — the class implementer answered wrongly
 //  2 — the boxed struct's value was wrong
 //  3 — the boxed struct's exception was not caught
-exception Negative : ParseException {
+exception Negative extends ParseException {
     constructor(message : string) {
         super(message);
     }

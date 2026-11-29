@@ -11,8 +11,8 @@ fn main() : i32 {
     m.put(2, 0);
 
     // Single probe + smart-cast: sum the present values, skip misses.
-    let mut sum : i64 = 0;
-    let mut k : i64 = 0;
+    var sum : i64 = 0;
+    var k : i64 = 0;
     while (k < 4) {
         let v : i64 | null = m.get(k);
         if (v != null) { sum = sum + v; } // v reads as i64 inside the guard

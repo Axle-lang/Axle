@@ -6,10 +6,11 @@
 //!
 //! ## Overflow
 //!
-//! The step emits the same `add` / `sub` as bare `x = x + 1`, with no `nsw` /
-//! `nuw`: `x++` on `i32::MAX` wraps to `i32::MIN` and never traps (the wrap
-//! semantics `axle_sema::hir_builder::expr::binary::arith` documents). Float
-//! `x++` follows IEEE 754 (saturates at ±Inf).
+//! The step is the exact operation, the same as `x = x + 1`: its overflow
+//! follows `ArithOverflow::PLAIN_OPERATOR` unless the node carries the range
+//! engine's proof that it cannot leave the width (the semantics `ops::overflow`
+//! lowers from the node's `exactness`). Float `x++` follows IEEE 754 (overflows
+//! to ±Inf).
 
 use axle_hir::{ArithOp, HirIncDecExpr, HirType, IncDecOp};
 
@@ -73,6 +74,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
             rhs: one,
             rhs_ty: result_ty,
             result_ty,
+            exactness: step.exactness,
         },
     )?;
     // No-op for the numeric element types that reach here.

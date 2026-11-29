@@ -18,16 +18,16 @@
 //  1 — the straight-line truncation did not wrap
 //  2 — the loop truncation did not see the written value
 fn main() : i32 {
-    let mut straight : i32 = 300;
+    var straight : i32 = 300;
     let narrowed : i8 = straight as i8;
     straight = 5;
     if (narrowed as i32 + straight != 49) {
         return 1;
     }
 
-    let mut carried : i32 = 300;
-    let mut n : i32 = 0;
-    let mut last : i8 = 0 as i8;
+    var carried : i32 = 300;
+    var n : i32 = 0;
+    var last : i8 = 0 as i8;
     while (n < 2) {
         last = carried as i8;
         carried = 5;

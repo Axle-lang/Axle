@@ -412,7 +412,7 @@ class Shrinker {
 }
 fn main() : i32 {
     let c = new Counter(5);
-    let mut turns = 0;
+    var turns = 0;
     for (i of 0..c.n) {
         let s = new Shrinker(c);
         turns = turns + s.seen;
@@ -430,9 +430,9 @@ fn test_run_binds_a_field_end_when_the_body_constructs() {
 /// The end is a name the body never writes, but the function hands out its
 /// address and the body stores through that pointer.
 const POINTER_SHRINKS_THE_END: &str = "fn main() : i32 {
-    let mut n : i32 = 5;
-    let mut p = &n;
-    let mut turns = 0;
+    var n : i32 = 5;
+    var p = &n;
+    var turns = 0;
     for (i of 0..n) {
         unsafe { *p = 1; }
         turns = turns + 1;
@@ -454,7 +454,7 @@ const LAMBDA_LOOPS_TO_A_CALL: &str = "fn limit() : i32 { return 3; }
 fn main() : i32 {
     let k : i32 = 1;
     let f : (i32) => i32 = (x : i32) => {
-        let mut t : i32 = 0;
+        var t : i32 = 0;
         for (i of 0..limit()) { t = t + x + k; }
         return t;
     };
@@ -505,9 +505,9 @@ fn main_guards_every_access(source: &str) -> bool {
 /// The loop counts to the length of the array it reads, and the body rebinds
 /// that array to a shorter one after reading it.
 const REBIND_AFTER_THE_READ: &str = "fn main() : i32 {
-    let mut xs : i32[] = [1, 2, 3, 4, 5];
+    var xs : i32[] = [1, 2, 3, 4, 5];
     let ys : i32[] = [9];
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..xs.length) {
         s = s + xs[i];
         xs = ys;
@@ -517,10 +517,10 @@ const REBIND_AFTER_THE_READ: &str = "fn main() : i32 {
 
 /// The same rebind, on the first turn only.
 const REBIND_ON_THE_FIRST_TURN: &str = "fn main() : i32 {
-    let mut xs : i32[] = [1, 2, 3, 4, 5];
+    var xs : i32[] = [1, 2, 3, 4, 5];
     let ys : i32[] = [9];
-    let mut s : i32 = 0;
-    let mut k : i32 = 0;
+    var s : i32 = 0;
+    var k : i32 = 0;
     for (i of 0..xs.length) {
         s = s + xs[i];
         if (k == 0) { xs = ys; }
@@ -531,7 +531,7 @@ const REBIND_ON_THE_FIRST_TURN: &str = "fn main() : i32 {
 
 /// The rebind after a store through the index.
 const REBIND_AFTER_THE_STORE: &str = "fn main() : i32 {
-    let mut xs : i32[] = [1, 2, 3, 4, 5];
+    var xs : i32[] = [1, 2, 3, 4, 5];
     let ys : i32[] = [9];
     for (i of 0..xs.length) {
         xs[i] = 7;
@@ -543,7 +543,7 @@ const REBIND_AFTER_THE_STORE: &str = "fn main() : i32 {
 /// The array is never rebound: its length bounds every turn.
 const NEVER_REBOUND: &str = "fn main() : i32 {
     let xs : i32[] = [1, 2, 3, 4, 5];
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..xs.length) {
         s = s + xs[i];
     }

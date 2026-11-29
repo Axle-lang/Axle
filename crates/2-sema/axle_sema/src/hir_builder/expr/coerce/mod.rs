@@ -5,7 +5,8 @@
 //! function shape it coerces a value into (`slot_fit`), a struct read
 //! through the address that names it (`struct_value`), and the
 //! slot's type reaching every literal of a constant integer expression
-//! (`const_int`).
+//! (`const_int`), and the check a bounded integer slot keeps on every store
+//! (`window_store`).
 
 mod cast_classify;
 pub mod const_int;
@@ -16,6 +17,7 @@ pub mod string_concat;
 pub mod struct_value;
 pub mod type_ops;
 pub mod unary;
+pub mod window_store;
 
 // The `(source, target) → CastKind` question, re-exported from its classifier
 // so a lowering outside this folder asks it rather than keeping a second table:

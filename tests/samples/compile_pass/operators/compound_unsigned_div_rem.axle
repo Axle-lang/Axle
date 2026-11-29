@@ -6,41 +6,41 @@
 // exit codes name the case that disagreed.
 
 fn main() : i32 {
-    let mut a : u32 = 2000000000;
+    var a : u32 = 2000000000;
     a += 2000000000;
     a /= 2;
     if (a != 2000000000) { return 1; }
 
-    let mut b : u32 = 2000000000;
+    var b : u32 = 2000000000;
     b += 2000000000;
     let half : u32 = 1500000000;
-    let mut big : u32 = half;
+    var big : u32 = half;
     big += half;
     b %= big;
     if (b != 1000000000) { return 2; }
 
-    let mut c : u64 = 9000000000000000000;
+    var c : u64 = 9000000000000000000;
     c += 9000000000000000000;
     c /= 2;
     if (c != 9000000000000000000) { return 3; }
 
-    let mut d : u64 = 9000000000000000000;
+    var d : u64 = 9000000000000000000;
     d += 9000000000000000000;
-    let mut m : u64 = 5000000000000000000;
+    var m : u64 = 5000000000000000000;
     m += 5000000000000000000;
     d %= m;
     if (d != 8000000000000000000) { return 4; }
 
-    let mut e : u8 = 200;
+    var e : u8 = 200;
     e /= 2;
     if (e != 100) { return 5; }
 
-    let mut f : u8 = 250;
+    var f : u8 = 250;
     f %= 200;
     if (f != 50) { return 6; }
 
     let divisor : u32 = 3;
-    let mut g : u32 = 2000000000;
+    var g : u32 = 2000000000;
     g += 2000000000;
     g /= divisor;
     if (g != 1333333333) { return 7; }

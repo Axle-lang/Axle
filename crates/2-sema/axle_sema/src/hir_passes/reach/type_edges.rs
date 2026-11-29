@@ -121,8 +121,8 @@ impl TypeEdges {
         for (trait_id, destroyer) in &program.trait_destroy_fns {
             self.keep_function(*trait_id, *destroyer);
         }
-        for ((trait_id, _), dispatcher) in &program.trait_call_dispatchers {
-            self.keep_function(*trait_id, *dispatcher);
+        for (slot, dispatcher) in &program.trait_call_dispatchers {
+            self.keep_function(slot.receiver_trait, *dispatcher);
         }
     }
 }

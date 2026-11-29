@@ -10,10 +10,10 @@ class Box {
 }
 
 fn main() : i32 {
-    let mut fallback : Box = new Box();
+    var fallback : Box = new Box();
     fallback.value = 7;
 
-    let mut live : Box = new Box();
+    var live : Box = new Box();
     live.value = 9;
 
     // null lhs -> fallback taken -> 7.

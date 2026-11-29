@@ -1,13 +1,16 @@
 // EXPECT_ERROR: E0609
-// An exception carries its runtime tag in another slot; a block cannot equip it.
+// An exception carries its runtime tag in another slot; a block cannot give it
+// a trait.
 exception Boom {
 }
 
 trait One {
     fn a(self) : i32;
+}
 
-    impl Boom : One {
-        a => 1,
+impl One for Boom {
+    fn a(self) : i32 {
+        return 1;
     }
 }
 

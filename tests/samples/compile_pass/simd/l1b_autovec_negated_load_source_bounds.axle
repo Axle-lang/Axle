@@ -14,8 +14,8 @@
 // `s`, and the program runs to completion instead — a different exit code,
 // which is what this sample locks.
 fn main() : i32 {
-    let mut d : i32[] = new i32[16];
-    let mut s : i32[] = new i32[8];
+    var d : i32[] = new i32[16];
+    var s : i32[] = new i32[8];
 
     for (i of 0..8) {
         s[i] = i + 1;
@@ -27,7 +27,7 @@ fn main() : i32 {
     }
 
     // Unreachable: the loop above traps at i == 8.
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..16) {
         sum = sum + d[i];
     }

@@ -80,6 +80,7 @@ pub(crate) fn len_source_of(ty: &HirType) -> HirLenSource {
         | HirType::Nullable(_)
         | HirType::ArenaRef(..)
         | HirType::Ptr(_)
+        | HirType::Bounded { .. }
         | HirType::I8
         | HirType::I16
         | HirType::I32

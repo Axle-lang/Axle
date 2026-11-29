@@ -42,5 +42,5 @@ class Row {
 fn main() : i32 {
     let row : Row = new Row();
     row.refill();
-    return row.total() - 70; // 30 + 40 - 70
+    return (row.total() - 70) as i32; // 30 + 40 - 70
 }

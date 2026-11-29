@@ -536,6 +536,7 @@ mod tests {
         let bump = HirStmt::new(
             HirStmtKind::Expression(expr(
                 HirExprKind::IncDec(HirIncDecExpr {
+                    exactness: Default::default(),
                     target: HirLValue::Local(LocalId::new(0)),
                     op: IncDecOp::PostInc,
                 }),

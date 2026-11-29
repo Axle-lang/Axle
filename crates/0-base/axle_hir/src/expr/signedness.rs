@@ -206,7 +206,7 @@ pub enum ScalarSignedness {
     Signed,
     /// Unsigned integer op — `udiv`/`urem`, the `U*` order predicates,
     /// `zext` widening, `uitofp`. The witness `u8`…`u64` and an unsigned
-    /// `enum` backing (`enum E : u8`) carry.
+    /// `enum` backing (`enum E as u8`) carry.
     Unsigned,
 }
 
@@ -286,11 +286,12 @@ pub enum NarrowingFit {
     /// The operand's proven range fits the target width, so the narrowing keeps
     /// the signed value: `sext (trunc x) == x`, which is `nsw`.
     ///
-    /// Only the signed reading is claimed. `nuw` would additionally need the
-    /// operand proven non-negative, and no `zext` of a truncation exists to fold
-    /// today — every Axle scalar integer is signed, so the widening back is
-    /// always a `sext`. The day an unsigned scalar type appears, that path wants
-    /// its own variant rather than a second reading of this one.
+    /// Only the signed reading is stamped. `nuw` would additionally need the
+    /// operand proven non-negative, and no `zext` of a truncation is folded: an
+    /// unsigned reading of the operand is not modelled here, so the truncation
+    /// of an unsigned value carries no flag at all and keeps the plain
+    /// truncation. An unsigned fit wants its own variant rather than a second
+    /// reading of this one.
     SignedValue,
 }
 

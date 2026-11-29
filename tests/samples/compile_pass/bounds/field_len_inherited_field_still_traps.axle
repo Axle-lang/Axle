@@ -28,7 +28,7 @@ class Base {
     }
 }
 
-class Sub : Base {
+class Sub extends Base {
     constructor() {
         super();
     }

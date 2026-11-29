@@ -15,8 +15,8 @@
 //  102 — outer trip count wrong
 
 fn main() : i32 {
-    let mut count : i32 = 0;
-    let mut outer_trips : i32 = 0;
+    var count : i32 = 0;
+    var outer_trips : i32 = 0;
     for (i of 0..3) {
         outer_trips = outer_trips + 1;
         for (j of 0..3) {

@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// A character is a code point. `c.code` reads it (a `u32`), `char.from(n)`
+// builds one and answers `null` for a number that names none: negative, past
+// U+10FFFF, or inside the surrogate block. `'a' as i32` is the forced reading,
+// the same bits, with nothing checked.
+//
+// exit codes: 1 code · 2 from · 3 surrogate · 4 past the last code point ·
+// 5 negative · 6 as · 7 the last code point itself
+fn main() : i32 {
+    let a : char = 'a';
+    if (a.code != 97) { return 1; }
+
+    let b : char = char.from(98) ?? 'z';
+    if (b.code != 98) { return 2; }
+
+    if (char.from(55296) != null) { return 3; }
+    if (char.from(1114112) != null) { return 4; }
+    if (char.from(-1) != null) { return 5; }
+    if (('a' as i32) != 97) { return 6; }
+    if (char.from(1114111) == null) { return 7; }
+    return 0;
+}

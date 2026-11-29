@@ -302,6 +302,9 @@ fn hir_type_to_ref_with_hir(hir: &HirProgram, ty: &HirType) -> HirTypeRef {
                 .collect(),
         ),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        // The wire type has no window: a runtime signature declares none, and a
+        // window is a premise for the analyses of the body that declares it.
+        T::Bounded { base, .. } => hir_type_to_ref_with_hir(hir, base),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::I8 => R::I8,
         T::I16 => R::I16,

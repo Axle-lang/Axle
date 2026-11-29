@@ -66,7 +66,7 @@ fn test_shared_handle_replaced_in_a_loop_destroys_each_object_with_its_last_hand
         EXPECTED_LOG,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut cur : Shared<Tag> = share new Tag(0, log);
+    var cur : Shared<Tag> = share new Tag(0, log);
     for (i of 1..4) {
         let keep = cur;
         cur = share new Tag(i, log);
@@ -107,8 +107,8 @@ class Kid {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut p : Shared<Parent> = share new Parent(log);
-    let mut k : Shared<Kid> = share new Kid(log);
+    var p : Shared<Parent> = share new Parent(log);
+    var k : Shared<Kid> = share new Kid(log);
     k.up = downgrade p;
     p.kid = k;
 }
@@ -132,7 +132,7 @@ fn test_shared_array_of_aliases_destroys_the_node_after_the_array() {
         r#"
 fn scenario(log : Shared<Log>) : void {
     let n : Shared<Tag> = share new Tag(7, log);
-    let mut xs : Shared<Tag>[] = new Shared<Tag>[4];
+    var xs : Shared<Tag>[] = new Shared<Tag>[4];
     for (i of 0..4) { xs[i as i64] = n; }
     let tail : Tag = new Tag(1, log);
 }
@@ -156,7 +156,7 @@ fn test_shared_array_slot_overwrite_releases_the_displaced_handle_at_the_store()
         EXPECTED_DROPS,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Shared<Node>[] = new Shared<Node>[2];
+    var xs : Shared<Node>[] = new Shared<Node>[2];
     xs[0] = share new Node(1, log);
     xs[1] = share new Node(2, log);
     xs[0] = share new Node(3, log);

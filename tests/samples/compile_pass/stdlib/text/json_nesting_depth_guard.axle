@@ -30,7 +30,7 @@ fn main() : i32 ! ParseException {
 
     // One level past: refused with the typed exception, and `false` is not an
     // acceptable answer — the refusal is a policy signal, not a syntax error.
-    let mut refused : bool = false;
+    var refused : bool = false;
     try {
         if (jsonValidate(nestedArrays(MAX_JSON_NESTING_DEPTH + 1))) { return 2; }
     } catch e : ParseException {
@@ -39,7 +39,7 @@ fn main() : i32 ! ParseException {
     if (!refused) { return 3; }
 
     // A document nested far past the bound: refused, and no crash.
-    let mut deepRefused : bool = false;
+    var deepRefused : bool = false;
     try {
         if (jsonValidate(nestedArrays(10000))) { return 4; }
     } catch e : ParseException {

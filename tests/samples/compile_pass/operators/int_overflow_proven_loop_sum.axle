@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 0
+// A sum inside its window needs no trap and still answers exactly: the loop adds
+// one a hundred times to an `i32`, and the result is the exact count.
+fn main() : i32 {
+    var sum : i32 = 0;
+    for (i of 0..100) {
+        sum = sum + 1;
+    }
+    if (sum != 100) { return 1; }
+    return 0;
+}

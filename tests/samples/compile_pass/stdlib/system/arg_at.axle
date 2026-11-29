@@ -17,7 +17,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     // An out-of-range index raises IndexOutOfBoundsException; the
     // native raise must surface through the post-call poll to the catch.
-    let mut threw : i32 = 0;
+    var threw : i32 = 0;
     try {
         let bad : string = argAt(argc() + 100);
         if (bad.length == 0) { return 2; }

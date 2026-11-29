@@ -7,8 +7,8 @@
 @inline(never)
 fn consume(own xs : i64[]) : i64 {
     let len : i64 = xs.length;
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < len) {
         sum = sum + xs[i];
         i = i + 1;
@@ -18,17 +18,17 @@ fn consume(own xs : i64[]) : i64 {
 
 @inline(never)
 fn give_away(n : i64) : i64 {
-    let mut xs : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var xs : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) {
         xs[i] = i;
         i = i + 1;
     }
-    return consume(xs);
+    return consume(own xs);
 }
 
 fn main() : i32 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < 2000) {
         let n : i64 = 3 + s % 9;
         // 0 + ... + (n - 1)

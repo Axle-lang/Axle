@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A bare constant beside a typed unsigned value takes that value's width, in the
+// two branches of a ternary and in the arms of a match alike, so both forms yield
+// a `u8` and the `let` accepts them.
+fn pick_match(k : i32, x : u8) : u8 {
+    let z : u8 = match k { 0 => x, _ => 255 };
+    return z;
+}
+
+fn pick_ternary(k : i32, x : u8) : u8 {
+    let z : u8 = k == 0 ? x : 255;
+    return z;
+}
+
+fn main() : i32 {
+    if (pick_match(0, 7) != 7) { return 1; }
+    if (pick_match(1, 7) != 255) { return 2; }
+    if (pick_ternary(0, 7) != 7) { return 3; }
+    if (pick_ternary(1, 7) != 255) { return 4; }
+    return 0;
+}

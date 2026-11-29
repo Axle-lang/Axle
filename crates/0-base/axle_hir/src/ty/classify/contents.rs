@@ -73,7 +73,9 @@ impl HirType {
                 .iter()
                 .chain(iter::once(sig.return_type.as_ref()))
                 .collect(),
-            HirType::I8
+            // The window carries no type of its own to descend into.
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

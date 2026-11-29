@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0803
+// `Sink` extends `Flush` and redeclares `flush`: a redeclaration restates the
+// inherited contract, and this one changes its return type.
+trait Flush {
+    fn flush(self) : i32;
+}
+
+trait Sink : Flush {
+    fn put(self, v : i32) : void;
+    fn flush(self) : i64;
+}
+
+class Buffer : Sink {
+    constructor() { }
+
+    fn put(self, v : i32) : void { }
+
+    fn flush(self) : i64 {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

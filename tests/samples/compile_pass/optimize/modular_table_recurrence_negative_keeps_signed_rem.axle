@@ -8,14 +8,14 @@
 // the only reading, so the final comparison fails if the table loop's `%` drifts
 // from it.
 fn main() : i32 {
-    let mut ways : i64[2000] = i64[2000](-5);
+    var ways : i64[2000] = i64[2000](-5);
     for (a of 2..2000) {
         ways[a] = (ways[a - 1] + ways[a - 2]) % 1000000007;
     }
 
-    let mut x : i64 = -5;
-    let mut y : i64 = -5;
-    let mut k : i32 = 2;
+    var x : i64 = -5;
+    var y : i64 = -5;
+    var k : i32 = 2;
     while (k < 2000) {
         let z : i64 = (x + y) % 1000000007;
         x = y;

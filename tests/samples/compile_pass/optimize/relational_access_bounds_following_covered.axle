@@ -11,9 +11,9 @@
 //
 // 1667 multiples of 3 below 5000 fit the 2000 slots; their sum is 4165833.
 fn main() : i32 {
-    let mut seen : i64[2000] = i64[2000];
-    let mut nseen : i64 = 0;
-    let mut t : i64 = 0;
+    var seen : i64[2000] = i64[2000];
+    var nseen : i64 = 0;
+    var t : i64 = 0;
     while (t < 5000) {
         if (t % 3 == 0) {
             seen[nseen] = t;
@@ -21,8 +21,8 @@ fn main() : i32 {
         }
         t = t + 1;
     }
-    let mut sum : i64 = 0;
-    let mut i : i64 = 0;
+    var sum : i64 = 0;
+    var i : i64 = 0;
     while (i < nseen) {
         sum = sum + seen[i];
         i = i + 1;

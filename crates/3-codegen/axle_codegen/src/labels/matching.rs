@@ -38,7 +38,7 @@ pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 /// the implementor rows were opened.
 pub const LL_TRAIT_CASE: &str = "trait.case";
 
-// ── Trait teardown (RTTI switch on an owned `dyn Trait` value) ────────────
+// ── Trait teardown (RTTI switch on an owned `Trait` value) ────────────
 pub const LL_TRAIT_DROP_TAG_LOAD: &str = "trait.drop.tag";
 pub const LL_TRAIT_DROP_CASE: &str = "trait.drop.case";
 pub const LL_TRAIT_DROP_MERGE: &str = "trait.drop.merge";

@@ -154,6 +154,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
             HirType::Char => self.types.int(IntBits::B32).into(),
             HirType::String => self.pointer_type().into(),
 
+            // A window narrows the values a slot holds, not its width.
+            HirType::Bounded { base, .. } => self.map(base)?,
+
             // `i8` gives `Unit` a size-1 footprint distinct from LLVM's `void`.
             HirType::Unit => self.types.int(IntBits::B8).into(),
 

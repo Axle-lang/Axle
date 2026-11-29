@@ -28,18 +28,18 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     // Probe buffers, distinct from every payload the maps will own.
-    let mut probe : string[] = new string[500];
-    let mut p : i64 = 0;
+    var probe : string[] = new string[500];
+    var p : i64 = 0;
     while (p < 500) {
         probe[p] = p.toString();
         p = p + 1;
     }
 
-    let mut outer : i64 = 0;
-    let mut total : i64 = 0;
+    var outer : i64 = 0;
+    var total : i64 = 0;
     while (outer < 200) {
         let m : HashMap<string, i64> = new HashMap<string, i64>();
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < 500) {
             // Producer argument: handed over, never copied.
             m.put(i.toString(), i);
@@ -49,7 +49,7 @@ fn main() : i32 {
 
         // Read every stored key back, through a buffer the map does not own, so
         // this compares the *stored* payload's bytes rather than a pointer.
-        let mut j : i64 = 0;
+        var j : i64 = 0;
         while (j < 500) {
             let v : i64 = m.getOrDefault(probe[j], -1);
             if (v != j) { return 2; }

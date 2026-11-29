@@ -50,7 +50,7 @@ fn test_store_verdicts_nullable_coalescing_store_is_declared() {
     let errors = internal_errors(
         "fn main() : i32 {
     let filler : Node = new Node(5);
-    let mut s : Node | null = null;
+    var s : Node | null = null;
     s ??= filler;
     if (s == null) { return 1; }
     return s.n;
@@ -64,7 +64,7 @@ fn test_store_verdicts_local_rebound_to_another_local_is_declared() {
     let errors = internal_errors(
         "fn main() : i32 {
     let p = new Node(1);
-    let mut q : Node | null = null;
+    var q : Node | null = null;
     q = p;
     if (q == null) { return 1; }
     return q.n;
@@ -77,13 +77,14 @@ fn test_store_verdicts_local_rebound_to_another_local_is_declared() {
 fn test_store_verdicts_store_into_a_returned_borrowed_param_is_declared() {
     let errors = internal_errors(
         "fn f(a : i32[]) : i32[] {
-    a = new i32[2];
-    return a;
+    var curA = a;
+    curA = new i32[2];
+    return curA;
 }
 fn main() : i32 {
     let x : i32[] = new i32[4];
     let r : i32[] = f(x);
-    return r.length - 2;
+    return (r.length - 2) as i32;
 }",
     );
     assert!(errors.is_empty(), "{errors:?}");
@@ -93,7 +94,7 @@ fn main() : i32 {
 fn test_store_verdicts_buffer_element_store_is_declared() {
     let errors = internal_errors(
         "fn main() : i32 {
-    let mut a : i32[][] = new i32[][2];
+    var a : i32[][] = new i32[][2];
     a[0] = new i32[4];
     a[0][0] = 1;
     return a[0][0];

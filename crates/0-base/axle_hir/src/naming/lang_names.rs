@@ -23,6 +23,22 @@ pub const SELF_PARAM_NAME: &str = fn_name::SELF_RECEIVER;
 /// it; the runtime door dispatches on the backing, not on the type.
 pub const FUTURE_TYPE_NAME: &str = "Future";
 
+/// Built-in single-arg generic type `Range<T>` — the value `a..b` / `a..=b`
+/// materialises, writable as a parameter, field, local or return type. A user
+/// type of the same name shadows it.
+pub const RANGE_TYPE_NAME: &str = "Range";
+
+/// The three fields of a `Range<T>` value, in layout order: where it starts,
+/// where it stops, and whether the stop belongs to it. The position of a name
+/// here is the index of the field in the materialised
+/// `{ T start, T end, i1 inclusive }`.
+pub const RANGE_FIELD_NAMES: [&str; 3] = ["start", "end", "inclusive"];
+
+/// The index of the `inclusive` flag among [`RANGE_FIELD_NAMES`]: the one field
+/// that is a `bool` where the others hold the element. It is the last name, so
+/// the position follows the table rather than restating it.
+pub const RANGE_INCLUSIVE_FIELD: u32 = (RANGE_FIELD_NAMES.len() - 1) as u32;
+
 /// The keyword launching a stackful task (`spawn f(args)`), for the
 /// diagnostics and dumps that name the door a program went through. The lexer
 /// owns the token; this is its spelling where the HIR, which has no token,
@@ -95,3 +111,14 @@ pub const STDLIB_EXCEPTION_NAMES: &[&str] = &[
     "OutOfMemoryError",
     "StackOverflowError",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_range_inclusive_field_indexes_the_inclusive_name() {
+        let position = usize::try_from(RANGE_INCLUSIVE_FIELD).expect("a field index fits usize");
+        assert_eq!(RANGE_FIELD_NAMES.get(position), Some(&"inclusive"));
+    }
+}

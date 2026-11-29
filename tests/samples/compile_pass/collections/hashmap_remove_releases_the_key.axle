@@ -16,9 +16,9 @@ use std::collections::HashSet;
 
 fn main() : i32 {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut tour : i64 = 0;
+    var tour : i64 = 0;
     while (tour < 8) {
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < 60) { m.put("key-" + tour.toString() + "-" + i.toString(), i); i = i + 1; }
         i = 0;
         // Leave a third of each tour's keys live, so the rehash has both live
@@ -34,7 +34,7 @@ fn main() : i32 {
     if ((m.get("key-0-50") ?? 0) != 777) { return 2; }
 
     let s : HashSet<string> = new HashSet<string>();
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < 100) { s.add("s" + j.toString()); j = j + 1; }
     j = 0;
     while (j < 90) { s.remove("s" + j.toString()); j = j + 1; }
@@ -43,7 +43,7 @@ fn main() : i32 {
 
     // A POD-element map removes nothing per slot; it must still behave.
     let p : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 100) { p.put(k, k * 2); k = k + 1; }
     k = 0;
     while (k < 90) { p.remove(k); k = k + 1; }

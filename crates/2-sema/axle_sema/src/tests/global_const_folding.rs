@@ -204,11 +204,25 @@ fn test_const_operand_mismatch_message_does_not_mention_a_declaration() {
 }
 
 /// **A constant is carried into its slot by a local binding's rule**: `u32`
-/// does not reach `i64`, because widening never crosses signedness.
+/// reaches the wider `i64`, because every `u32` value fits it.
 #[test]
-fn test_const_unsigned_into_a_wider_signed_slot_is_refused() {
+fn test_const_unsigned_into_a_wider_signed_slot_is_accepted() {
+    let program = analyse("const U : u32 = 5;\nconst WIDE : i64 = U;\n");
+    let wide = global(&program, "WIDE");
+    assert_eq!(wide.ty, HirType::I64);
+    assert!(
+        matches!(wide.init, HirConstValue::Int(5)),
+        "{:?}",
+        wide.init
+    );
+}
+
+/// **A lossy crossing of signedness is still refused**: `u64` does not reach
+/// `i64`, because its upper half has no `i64` value.
+#[test]
+fn test_const_unsigned_into_a_same_width_signed_slot_is_refused() {
     only_error(
-        "const U : u32 = 5;\nconst WIDE : i64 = U;\n",
+        "const U : u64 = 5;\nconst SAME : i64 = U;\n",
         ErrorCode::E0001,
     );
 }
@@ -277,16 +291,16 @@ fn test_const_unsigned_shift_right_of_negative_folds() {
     assert_eq!(int_of(&program, "LOGICAL"), i128::from(i32::MAX));
 }
 
-/// **A file-scope `let mut` is not a constant**: reading it is one E0720, from
+/// **A file-scope `var` is not a constant**: reading it is one E0720, from
 /// either side of the reader.
 #[test]
 fn test_const_reading_a_mutable_global_is_one_diagnostic() {
     only_error(
-        "let mut COUNTER : i32 = 1;\nconst NEXT : i32 = COUNTER + 1;\n",
+        "var COUNTER : i32 = 1;\nconst NEXT : i32 = COUNTER + 1;\n",
         ErrorCode::E0720,
     );
     only_error(
-        "const NEXT : i32 = COUNTER + 1;\nlet mut COUNTER : i32 = 1;\n",
+        "const NEXT : i32 = COUNTER + 1;\nvar COUNTER : i32 = 1;\n",
         ErrorCode::E0720,
     );
 }

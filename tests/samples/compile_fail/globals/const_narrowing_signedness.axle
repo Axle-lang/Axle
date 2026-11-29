@@ -1,9 +1,10 @@
 // EXPECT_ERROR: E0001
-// A constant is carried into its slot by the rule a local binding applies:
-// `let wide : i64 = u;` over a `u32` is refused because implicit widening never
-// crosses signedness, and so is the constant that names one.
+// A constant is carried into its slot by the rule a local binding applies: an
+// implicit conversion must be lossless. A `u32` widens into an `i64` (every
+// value fits), but a `u64` does not — its upper half has no `i64` value — and
+// so is the constant that names one refused.
 
-const U : u32 = 5;
+const U : u64 = 5;
 const WIDE : i64 = U;
 
 fn main() : i32 { return 0; }

@@ -15,7 +15,7 @@
 //
 // 100 + 40 - 98 + 4 + 9 - 3 = 52.
 fn sum(v : i64[]) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (i of 0..v.length) {
         total = total + v[i];
     }
@@ -23,7 +23,7 @@ fn sum(v : i64[]) : i64 {
 }
 
 fn widest(v : u64[]) : u64 {
-    let mut best : u64 = 0;
+    var best : u64 = 0;
     for (i of 0..v.length) {
         if (v[i] > best) {
             best = v[i];

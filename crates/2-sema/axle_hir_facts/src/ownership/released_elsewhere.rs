@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn test_drop_outside_every_deferred_body_is_not_reported() {
         let names = freed_by_deferred(
-            "let mut a : i32[] = new i32[20000];\n    a[0] = 1;\n    try { a[0] = 2; } finally { a[0] = 3; }\n    drop a;",
+            "var a : i32[] = new i32[20000];\n    a[0] = 1;\n    try { a[0] = 2; } finally { a[0] = 3; }\n    drop a;",
         );
         assert!(names.is_empty());
     }

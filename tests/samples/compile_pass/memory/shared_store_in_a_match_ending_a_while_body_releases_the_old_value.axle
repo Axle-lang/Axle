@@ -21,8 +21,8 @@ class Wrap {
 }
 
 fn main() : i32 {
-    let mut held : Shared<Wrap> = share new Wrap(0);
-    let mut i : i32 = 0;
+    var held : Shared<Wrap> = share new Wrap(0);
+    var i : i32 = 0;
     while (i < 6) {
         let turn : i32 = i;
         i = i + 1;

@@ -3,7 +3,7 @@
 // collapses both muls to one SSA value, but the runtime semantics
 // must stay 2*(r*3).
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (r of 0..5) {
         total = total + (r * 3) + (r * 3);
     }

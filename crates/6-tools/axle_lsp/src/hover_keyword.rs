@@ -93,19 +93,20 @@ fn lookup(spelling: &str) -> Option<&'static str> {
 const KEYWORD_DOCS: &[(&str, &str)] = &[
     // — Declarations —
     ("fn", "Declares a function. A return type is written `: T` after the parameter list; omit the body for an `extern \"C\"` signature."),
-    ("let", "Declares an immutable local binding: `let x : T = value;`. Every write through it is refused (E0004) — write `let mut x` for a binding the body reassigns. The type annotation is required."),
+    ("let", "Declares a local binding that is never reassigned: `let x : T = value;`. `x = …` is refused (E0004); writing a field, an element or calling a `mut self` method through it is not reassigning it. Write `var x` for a binding the body reassigns."),
+    ("var", "Declares a local binding the body may reassign: `var n = 0;` allows `n = n + 1;`. A binding never reassigned is a `let`."),
     ("const", "Declares a file-scope constant. The value must fold at compile time (E0720) and is inlined at every use site, not stored."),
     ("class", "Declares a heap-allocatable reference type with fields, methods, a `constructor`, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),
     ("struct", "Declares a value type laid out inline — copied by value, no heap allocation, no destructor."),
     ("trait", "Declares a capability contract: a set of method signatures a type satisfies, optionally with default bodies and impl blocks. Used as a polymorphic parameter / field type and a `<T : Trait>` bound."),
-    ("dyn", "Marks a trait type used as an existential, vtable-dispatched value: `dyn Printable`. The concrete type is erased at the call site; method calls go through the vtable at runtime."),
+    ("dyn", "Not written: a trait name is already the type of any value implementing it (`s : Printable`). Kept reserved so `dyn Printable` is refused with that spelling."),
     ("enum", "Declares a tagged union. A payload-free enum is a plain integer tag; a variant may also carry fields."),
     ("type", "Declares a transparent alias for an existing type — `type Id = i64;`."),
     ("exception", "Declares an exception class usable in `throw` / `catch` and a function's `! E` error set."),
     // — OOP —
     ("new", "Heap-constructs a class instance: `new Point(1, 2)` yields an `own` pointer (or `share new Point(...)` for a refcounted one). `new T[n]` allocates a heap buffer of `n` zeroed slots; the caller owns it and releases it with `drop`."),
     ("own", "Unique-ownership tier. An `own<T>` pointer is freed deterministically when its binding goes out of scope — no refcount, no GC."),
-    ("mut", "After a `let`, the binding is writable: `let mut x = 0;` allows `x = 1;`. In a parameter list it is the ownership prefix declaring a mutable borrow, allowing in-place mutation through the reference. One word on two channels."),
+    ("mut", "On a parameter or a receiver: the callee writes what the caller passed — `fn reset(mut c : Counter)`, `fn bump(mut self)`. A parameter without it is read only (E0283). A number, a `bool` or a `string` has nothing to write through, so `mut` on one is refused (E0797). The caller grants it in front of the argument: `reset(mut c)` (E0798 when left out)."),
     ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
     ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),

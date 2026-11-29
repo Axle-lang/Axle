@@ -75,16 +75,16 @@ fn readHead(inp : Wire, spill : i8[], have : i64) : HttpHead ! IOException {
     // Clamped to `cap`, which the refusal above already put `have` under —
     // so the unguarded copy below always fits, and growth never has to
     // shrink a buffer that started over the ceiling.
-    let mut size : i64 = have + readChunk();
+    var size : i64 = have + readChunk();
     if (size > cap) { size = cap; }
-    let mut buf : i8[] = new i8[size];
-    let mut used : i64 = 0;
+    var buf : i8[] = new i8[size];
+    var used : i64 = 0;
     while (used < have) {
         buf[used] = spill[used];
         used = used + 1;
     }
-    let mut end : i64 = findHeadEnd(buf, used, 0);
-    let mut scanned : i64 = used;
+    var end : i64 = findHeadEnd(buf, used, 0);
+    var scanned : i64 = used;
 
     while (end < 0) {
         if (used >= capacityOf(buf)) {
@@ -111,8 +111,8 @@ fn readHead(inp : Wire, spill : i8[], have : i64) : HttpHead ! IOException {
     // in the wrong place — and would raise `IndexOutOfBoundsException`,
     // which this function does not declare.
     let nl : i64 = findCrLf(buf, end, 0);
-    let mut lineEnd : i64 = end;
-    let mut fieldsStart : i64 = end;
+    var lineEnd : i64 = end;
+    var fieldsStart : i64 = end;
     if (nl >= 0) {
         lineEnd = nl;
         fieldsStart = nl + 2;
@@ -132,8 +132,8 @@ fn readHead(inp : Wire, spill : i8[], have : i64) : HttpHead ! IOException {
 /** Number of field lines in a header block. */
 fn countHeaders(headers : string) : i64 {
     let n : i64 = headers.byteLength;
-    let mut count : i64 = 0;
-    let mut lineStart : i64 = 0;
+    var count : i64 = 0;
+    var lineStart : i64 = 0;
     while (lineStart < n) {
         count = count + 1;
         lineStart = fieldLineEnd(headers, lineStart) + 2;
@@ -154,8 +154,8 @@ fn countHeaders(headers : string) : i64 {
  */
 fn headerBlockWithout(headers : string, name : string) : string {
     let n : i64 = headers.byteLength;
-    let mut kept : string = "";
-    let mut lineStart : i64 = 0;
+    var kept : string = "";
+    var lineStart : i64 = 0;
     while (lineStart < n) {
         let lineEnd : i64 = fieldLineEnd(headers, lineStart);
         let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);
@@ -183,9 +183,9 @@ fn headerBlockWithout(headers : string, name : string) : string {
  */
 fn headerValuesAgree(headers : string, name : string) : bool {
     let n : i64 = headers.byteLength;
-    let mut first : string = "";
-    let mut seen : bool = false;
-    let mut lineStart : i64 = 0;
+    var first : string = "";
+    var seen : bool = false;
+    var lineStart : i64 = 0;
     while (lineStart < n) {
         let lineEnd : i64 = fieldLineEnd(headers, lineStart);
         let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);
@@ -218,7 +218,7 @@ fn headerValuesAgree(headers : string, name : string) : bool {
  */
 fn fieldLineEnd(headers : string, from : i64) : i64 {
     let n : i64 = headers.byteLength;
-    let mut i : i64 = from;
+    var i : i64 = from;
     while (i + 1 < n) {
         if (headers.byteAt(i) == 13 && headers.byteAt(i + 1) == 10) {
             return i;
@@ -234,7 +234,7 @@ fn fieldLineEnd(headers : string, from : i64) : i64 {
  * tells a malformed line from a field with an empty name.
  */
 fn fieldNameEnd(headers : string, from : i64, to : i64) : i64 {
-    let mut i : i64 = from;
+    var i : i64 = from;
     while (i < to) {
         if (headers.byteAt(i) == 58) { return i; }
         i = i + 1;
@@ -255,7 +255,7 @@ fn fieldNameEnd(headers : string, from : i64, to : i64) : i64 {
  */
 fn headerValue(headers : string, name : string) : string {
     let n : i64 = headers.byteLength;
-    let mut lineStart : i64 = 0;
+    var lineStart : i64 = 0;
     while (lineStart < n) {
         let lineEnd : i64 = fieldLineEnd(headers, lineStart);
         let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);

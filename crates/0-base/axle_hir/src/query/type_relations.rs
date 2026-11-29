@@ -7,8 +7,7 @@
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
 use crate::{
-    naming, FunctionId, HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, ImplMethod,
-    TypeId,
+    naming, FunctionId, HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId,
 };
 
 impl HirProgram {
@@ -77,12 +76,18 @@ impl HirProgram {
             .map(|m| m.function)
     }
 
-    /// The impl-block row `receiver` gives `method`, whichever trait supplies
-    /// it.
-    pub fn receiver_impl_row(&self, receiver: &HirType, method: &str) -> Option<&ImplMethod> {
-        self.impl_methods
-            .iter()
-            .find(|m| &m.receiver == receiver && m.method == method)
+    /// The traits whose impl blocks give `receiver` a method named `method`,
+    /// each once, in the order their rows were recorded. More than one is a
+    /// bare `value.method()` no trait can answer alone.
+    pub fn traits_giving(&self, receiver: &HirType, method: &str) -> Vec<TypeId> {
+        let mut traits: Vec<TypeId> = Vec::new();
+        for row in &self.impl_methods {
+            if &row.receiver == receiver && row.method == method && !traits.contains(&row.trait_id)
+            {
+                traits.push(row.trait_id);
+            }
+        }
+        traits
     }
 
     /// The type of the injected `self` parameter of an impl-block or grafted

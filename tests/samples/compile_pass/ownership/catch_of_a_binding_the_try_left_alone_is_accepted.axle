@@ -6,7 +6,7 @@
 // them touched joins to itself — a wider entry here would refuse a program in
 // which no path reads a released binding.
 
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) {
         super(m);
     }

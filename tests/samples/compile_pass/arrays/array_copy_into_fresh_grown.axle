@@ -13,11 +13,11 @@ class Sink {
     }
 
     fn grow(mut self, needed : i32) : void {
-        let mut capacity : i32 = (self.bytes.length as i32) * 2;
+        var capacity : i32 = (self.bytes.length as i32) * 2;
         if (capacity < needed) {
             capacity = needed;
         }
-        let mut grown : u8[] = new u8[capacity];
+        var grown : u8[] = new u8[capacity];
         for (i of 0..self.length) {
             grown[i] = self.bytes[i];
         }
@@ -38,7 +38,7 @@ fn main() : i32 {
     for (k of 0..100) {
         sink.put(k);
     }
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (k of 0..100) {
         total = total + (sink.bytes[k] as i32);
     }

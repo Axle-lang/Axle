@@ -13,7 +13,7 @@
 // The match yields nothing, the arm's value is discarded, and the assignment
 // still happens.
 
-enum Signal : i8 {
+enum Signal as i8 {
     None = 0,
     Go = 1,
     Stop = 2,
@@ -21,7 +21,7 @@ enum Signal : i8 {
 
 fn main() : i32 {
     let s : Signal = Signal::Stop;
-    let mut running : bool = true;
+    var running : bool = true;
 
     match s {
         Signal::Stop => {

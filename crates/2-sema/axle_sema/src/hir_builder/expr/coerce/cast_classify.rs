@@ -22,7 +22,7 @@ pub(super) enum UserCastVerdict {
 pub(super) enum UserCastReject {
     /// A cast sound only at runtime with a covering `is` proof: a class
     /// downcast (`Parent as Child`) or a trait capability query
-    /// (`dyn Mob as Flies`). A proven source already reads as the target
+    /// (`Mob as Flies`). A proven source already reads as the target
     /// (smart-cast), so the cast classifies as identity there — a
     /// `Downcast` reaching this point is therefore always unproven.
     Downcast,
@@ -33,7 +33,7 @@ pub(super) enum UserCastReject {
 
 /// User↔User cast classification. Covers both the class `base` chain
 /// (`dog as Animal`) and cross-trait / trait-object capability queries
-/// (`mob as Flies`, where `mob : dyn Mob`). Peels pointer / arena
+/// (`mob as Flies`, where `mob : Mob`). Peels pointer / arena
 /// wrappers from both sides so `let a : Animal* = dog as Animal*` is
 /// accepted (HeapOwned<Dog> → HeapOwned<Animal> when Dog has Animal in
 /// its base chain). Returns:
@@ -44,7 +44,7 @@ pub(super) enum UserCastReject {
 ///   its tag are unchanged, only the static view widens.
 /// * `Some(Reject(Downcast))` when the cast is sound only at runtime —
 ///   a class downcast (`Parent as Child`) or a trait capability query
-///   (`dyn Mob as Flies`): both require a covering `is` proof, which
+///   (`Mob as Flies`): both require a covering `is` proof, which
 ///   narrows the source so it re-classifies as the identity Reinterpret
 ///   above.
 /// * `Some(Reject(Unrelated))` when both sides are classes with no
@@ -84,7 +84,7 @@ pub(super) fn classify_user_cast(
         return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
     }
     // Otherwise the concrete type is only known at runtime — a capability
-    // query (`dyn Mob as Flies`) accepted only once a covering `is` has
+    // query (`Mob as Flies`) accepted only once a covering `is` has
     // proven it (the `is`-narrowing then makes this the identity case).
     Some(UserCastVerdict::Reject(UserCastReject::Downcast))
 }
@@ -111,6 +111,9 @@ pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
             Ordering::Greater => CastKind::IntTruncation,
             Ordering::Equal => CastKind::Reinterpret,
         });
+    }
+    if let Some(kind) = char_integer_cast(from, to) {
+        return Some(kind);
     }
     let kind = match (from, to) {
         // int→float for every pair, lossy ones included: the conversion is total
@@ -139,6 +142,28 @@ pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         _ => return None,
     };
     Some(kind)
+}
+
+/// Width of a `char`: a Unicode codepoint held in 32 bits.
+const CHAR_BITS: u32 = 32;
+
+/// The cast between a `char` and an integer, read off the two widths like every
+/// integer cast: a codepoint is a 32-bit unsigned number, so `'a' as i32` is the
+/// same bits, `'a' as u8` keeps the low byte and `'a' as i64` extends it.
+///
+/// `as` forces the conversion and checks nothing, so `n as char` may name no
+/// codepoint; `char.from(n)` is the spelling that refuses one.
+fn char_integer_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
+    let ordering = match (from, to) {
+        (HirType::Char, other) => CHAR_BITS.cmp(&other.int_kind()?.bits()),
+        (other, HirType::Char) => other.int_kind()?.bits().cmp(&CHAR_BITS),
+        _ => return None,
+    };
+    Some(match ordering {
+        Ordering::Less => CastKind::IntWidening,
+        Ordering::Greater => CastKind::IntTruncation,
+        Ordering::Equal => CastKind::Reinterpret,
+    })
 }
 
 /// Cast-side superset of [`HirType::is_pointer_like`] — adds

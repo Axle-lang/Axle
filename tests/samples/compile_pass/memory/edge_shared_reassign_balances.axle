@@ -15,7 +15,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut a = share new Cell(11);
+    var a = share new Cell(11);
     let b = share new Cell(22);
 
     a = b; // a's old Cell(11) released; a, b alias Cell(22)

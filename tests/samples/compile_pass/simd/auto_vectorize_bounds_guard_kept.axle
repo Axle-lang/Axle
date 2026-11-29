@@ -5,13 +5,13 @@
 // This sample verifies that a runtime-bounded loop over a statically-sized
 // buffer still compiles and runs correctly (no vectorisation elides the guard).
 fn main() : i32 {
-    let mut d : i32[] = new i32[8];
+    var d : i32[] = new i32[8];
     // A constant trip count of exactly 8 with hi proven == static_buf_count(d):
     // this IS safe to vectorise (Elided policy on scalar store too).
     for (i of 0..8) {
         d[i] = i * 2;
     }
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..8) {
         s = s + d[i];
     }

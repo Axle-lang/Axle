@@ -10,8 +10,8 @@ use std::collections::ArrayList;
 fn main() : i32 {
     let list : ArrayList<i64> = new ArrayList<i64>();
     list.add(5);
-    let mut i : i64 = 0;
-    let mut total : i64 = 0;
+    var i : i64 = 0;
+    var total : i64 = 0;
     while (i < list.size()) {
         i = i + 100;
         let v : i64 = list.get(i) ?? 7;

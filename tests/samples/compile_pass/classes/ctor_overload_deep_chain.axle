@@ -6,11 +6,11 @@ class A {
     constructor(a : i32) { self.v = a; }
     constructor(a : i32, b : i32) { self.v = a + b; }
 }
-class B : A {
+class B extends A {
     constructor(a : i32) { super(a, 100); }
     constructor(a : i32, b : i32) { super(a, b); }
 }
-class C : B {
+class C extends B {
     pub tag : i32;
     constructor(a : i32) { super(a); self.tag = 1; }
     constructor(a : i32, b : i32) { super(a, b); self.tag = 2; }

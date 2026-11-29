@@ -11,7 +11,7 @@
 // 1024 iterations is exactly 128 full cycles of `0..7`, so the sum is a closed
 // form: an off-by-one in the mask width (`& 3` or `& 15`) changes it.
 fn main() : i32 {
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..1024) {
         sum = sum + (i % 8);
     }

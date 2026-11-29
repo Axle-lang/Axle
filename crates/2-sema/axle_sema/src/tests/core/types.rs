@@ -74,7 +74,7 @@ fn test_array_initialization() {
 #[test]
 fn test_struct_instantiation() {
     assert!(analyze_code(
-        "struct Point { x : i32, y : i32 } fn main() : void { let mut p = Point { x: 1, y: 2 }; }"
+        "struct Point { x : i32, y : i32 } fn main() : void { var p = Point { x: 1, y: 2 }; }"
     )
     .is_ok());
 }
@@ -155,6 +155,6 @@ fn test_narrowing_cast_provably_out_of_range_errors() {
 fn test_narrowing_cast_byte_pattern_and_unbounded_operand_are_accepted() {
     analyze_code("fn f(n : i32) : i8 { return n as i8; }")
         .expect("an unbounded operand narrows as `as` says");
-    analyze_code("fn main() : i32 { let mut b : i8 = 0xFF as i8; return b as i32; }")
+    analyze_code("fn main() : i32 { var b : i8 = 0xFF as i8; return b as i32; }")
         .expect("a byte pattern is some value of the width");
 }

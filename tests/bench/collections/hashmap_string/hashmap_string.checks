@@ -1,4 +1,4 @@
-# bounds checks — 9 kept (3 in loops), 0 other guards, 33 proven, 0 waived
+# bounds checks — 2 kept (2 in loops), 0 other guards, 22 proven, 0 waived
 ## kept
 [loop 1] main hashmap_string.axle:88 read keys[seed % keyspace]
     length read from the header; index sign unknown
@@ -8,34 +8,8 @@
     length read from the header; index sign unknown
     refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-[loop 1] HashMap<string, i64>.nextSlot - read self.field#0[local#0]
-    length read from the header; index sign unknown
-    refused: loop_bounds_hoist NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): preheader precheck coverage
-    refused: relational IndexNotProvenNonNegative — prove the index non-negative (a guard, or a non-negative source): #0 idx=k1 shift=None off=0 bound=Key(4) upper=true lower=false
-[loop 0] HashMap<string, i64>.elementAt - read self.field#0[param#1]
-    length read from the header; index sign unknown
-    no verdict filed for nodes 1068 (access), 1069 (receiver), 1071 (index)
-[loop 0] HashMap<string, i64>.elementAt - read self.field#1[param#1]
-    length read from the header; index sign unknown
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(3) upper=false lower=false
-[loop 0] HashMap<string, i64>.elementAtChecked - read self.field#0[param#1]
-    length read from the header; index sign unknown
-    no verdict filed for nodes 1110 (access), 1111 (receiver), 1113 (index)
-[loop 0] HashMap<string, i64>.__valueAt - read self.field#2[param#1]
-    length read from the header; index sign unknown
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
-[loop 0] HashMap<string, i64>.__valueAtOr - read self.field#2[param#1]
-    length read from the header; index sign unknown
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=true
-[loop 0] HashMap<string, i64>.__setValueAt - store self.field#2[param#1] = param#2
-    length read from the header; index sign unknown
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #0 idx=k1 shift=None off=0 bound=Key(2) upper=false lower=false
 ## proven
 [loop 1] main hashmap_string.axle:78 store keys[p] = p.toString()
-    Elided by Relational (RelationalUpperAndLower)
-[loop 0] HashMap<string, i64>.elementAtChecked - read self.field#1[param#1]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 1] HashMap<string, i64>.clear - store self.field#0[local#3] = local#1
     Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashMap<string, i64>.put - read self.field#1[local#22]
     Elided by Relational (RelationalUpperAndLower)
@@ -73,27 +47,9 @@
     Elided by Relational (RelationalUpperAndLower)
 [loop 1] HashMap<string, i64>.__rehashInto - read local#5[local#8]
     Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.containsKey - read self.field#1[local#14]
-    Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashMap<string, i64>.get - read self.field#1[local#14]
     Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashMap<string, i64>.get - read self.field#2[local#14]
     Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.getOrDefault - read self.field#1[local#14]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.getOrDefault - read self.field#2[local#14]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.__locate - read self.field#1[local#14]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.remove - read self.field#1[local#16]
-    Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.remove - store self.field#0[local#16] = local#17
-    Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.remove - store self.field#0[(local#16 + self.field#3)] = local#17
-    Elided by Relational (RelationalUpperAndLower)
-[loop 2] HashMap<string, i64>.remove - read self.field#1[local#16]
-    Elided by Lowering (SynthesisedInBounds)
-[loop 2] HashMap<string, i64>.remove - store self.field#1[local#16] = null
-    Elided by Lowering (SynthesisedInBounds)
 [loop 1] HashMap<string, i64>::__ctor - store self.field#0[local#4] = local#2
     Elided by Relational (RelationalUpperAndLower)

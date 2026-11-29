@@ -6,7 +6,7 @@
 // actually happened: every slot but the last takes its right neighbour's
 // original value, and the last slot is untouched.
 fn main() : i32 {
-    let mut a : i32[8] = i32[8];
+    var a : i32[8] = i32[8];
     for (i of 0..8) {
         a[i] = i * 10;
     }

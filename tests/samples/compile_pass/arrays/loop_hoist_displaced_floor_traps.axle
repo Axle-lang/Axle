@@ -4,7 +4,7 @@
 // `0 <= base + start` must fail. The ceiling `base + n = 1` is in range; a
 // ceiling-only check would miss it.
 fn sum_from(a : i32[], base : i32, n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..n) {
         total = total + a[base + i];
     }

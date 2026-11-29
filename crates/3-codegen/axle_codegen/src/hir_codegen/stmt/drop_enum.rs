@@ -62,7 +62,7 @@ struct OwningVariant<'ctx, 'hir> {
     /// The tag value the active variant stored.
     ///
     /// Bounded by the backing's own range, sign included: a signed `i32`
-    /// backing reaches here carrying `-1` (`enum E : i32 { Red = -1 }`).
+    /// backing reaches here carrying `-1` (`enum E as i32 { Red = -1 }`).
     ///
     /// The case constant goes through `const_exact` at the tag's width, the
     /// door `aggregates::enum_ctor` writes the tag with, and `expr::match_enum`

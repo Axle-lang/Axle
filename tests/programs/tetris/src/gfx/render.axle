@@ -13,7 +13,7 @@ use std::text::StringBuilder;
 
 /** Append `n` copies of `s` to `sb`. */
 fn repeat(mut sb : StringBuilder, s : string, n : i32) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         sb.append(s);
         i = i + 1;
@@ -27,13 +27,13 @@ fn render(game : Game) : void {
     let sb : StringBuilder = new StringBuilder();
 
     // Cells are two characters wide, so the border spans 2*w + 2.
-    repeat(sb, "#", w * 2 + 2);
+    repeat(mut sb, "#", w * 2 + 2);
     sb.append("\n");
 
-    let mut y : i32 = 0;
+    var y : i32 = 0;
     while (y < h) {
         sb.append("#");
-        let mut x : i32 = 0;
+        var x : i32 = 0;
         while (x < w) {
             sb.append(cell(game.cellColorAt(x, y)));
             x = x + 1;
@@ -42,7 +42,7 @@ fn render(game : Game) : void {
         y = y + 1;
     }
 
-    repeat(sb, "#", w * 2 + 2);
+    repeat(mut sb, "#", w * 2 + 2);
     sb.append("\n");
     sb.append("Score: ");
     sb.appendI32(game.score);

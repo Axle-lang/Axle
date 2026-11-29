@@ -64,7 +64,7 @@ fn test_enumerated_calls_overridden_method_and_its_ancestor_are_refused() {
         "class Base { pub(file) cap : i64;\n\
          pub fn resize(mut self, n : i64) : void { self.cap = n; }\n\
          }\n\
-         class Derived : Base {\n\
+         class Derived extends Base {\n\
          pub fn resize(mut self, n : i64) : void { self.cap = n + 1; }\n\
          }\n\
          fn main() : i32 { let d : Derived = new Derived(); d.resize(4); return 0; }",
@@ -92,7 +92,7 @@ fn test_enumerated_calls_function_used_as_a_value_is_refused() {
     let (hir, calls) = oracle(
         "fn scale(n : i64) : i64 { return n * 2; }\n\
          fn main() : i32 {\n\
-         let mut f : (i64) => i64 = scale;\n\
+         var f : (i64) => i64 = scale;\n\
          return f(3) as i32;\n\
          }",
     );

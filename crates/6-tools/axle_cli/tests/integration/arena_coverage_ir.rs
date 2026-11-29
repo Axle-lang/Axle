@@ -45,7 +45,7 @@ pub(super) const SEED: i64 = 99;
 const READERS: &str = r#"
 @inline(never)
 fn total(xs : i64[]) : i64 {
-    let mut s : i64 = 0; let mut i : i64 = 0;
+    var s : i64 = 0; var i : i64 = 0;
     while (i < xs.length) { s = s + xs[i]; i = i + 1; }
     return s;
 }
@@ -183,7 +183,7 @@ fn test_arena_coverage_scratch_lent_to_two_readers_is_bumped_and_rewound() {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
+    var buf : i64[] = new i64[n];
     buf[0] = n;
     return total(buf) + first(buf);
 }",
@@ -201,10 +201,10 @@ fn test_arena_coverage_scratch_filled_then_summed_is_bumped_and_rewound() {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
-    let mut i : i64 = 0;
+    var b : i64[] = new i64[n];
+    var i : i64 = 0;
     while (i < n) { b[i] = i; i = i + 1; }
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     i = 0;
     while (i < n) { s = s + b[i]; i = i + 1; }
     return s;
@@ -224,7 +224,7 @@ fn test_arena_coverage_recursive_scratch_rewinds_at_every_level() {
 @inline(never)
 fn f(depth : i64) : i64 {
     if (depth == 0) { return 0; }
-    let mut b : i64[] = new i64[8 + depth];
+    var b : i64[] = new i64[8 + depth];
     b[0] = depth;
     return b[0] + f(depth - 1);
 }",
@@ -243,18 +243,18 @@ fn test_arena_coverage_helper_called_in_a_loop_rewinds_per_call() {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = n;
     return b[0] + b.length;
 }
 @inline(never)
 fn drive(n : i64) : i64 {
-    let mut t : i64 = 0; let mut i : i64 = 0;
+    var t : i64 = 0; var i : i64 = 0;
     while (i < n) { t = t + f(i % 32 + 1); i = i + 1; }
     return t;
 }",
         seed: 999,
-        check: "let mut want : i64 = 0; let mut i : i64 = 0;
+        check: "var want : i64 = 0; var i : i64 = 0;
     while (i < n) { want = want + 2 * (i % 32 + 1); i = i + 1; }
     if (drive(n) != want) { return 1; }",
         placement: Placement::Arena,
@@ -270,7 +270,7 @@ fn test_arena_coverage_constant_past_the_stack_cap_is_bumped() {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut b : i64[] = new i64[10000];
+    var b : i64[] = new i64[10000];
     b[0] = n;
     return b[0] + b[9999];
 }",
@@ -290,7 +290,7 @@ class Acc {
     pub k : i64;
     constructor(k : i64) { self.k = k; }
     pub fn sum(self, xs : i64[]) : i64 {
-        let mut s : i64 = 0; let mut i : i64 = 0;
+        var s : i64 = 0; var i : i64 = 0;
         while (i < xs.length) { s = s + xs[i] * self.k; i = i + 1; }
         return s;
     }
@@ -299,7 +299,7 @@ class Acc {
 @inline(never)
 fn f(n : i64) : i64 {
     let a : Acc = new Acc(2);
-    let mut b : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     b[0] = 1;
     return a.sum(b);
 }",
@@ -318,7 +318,7 @@ fn test_arena_coverage_constant_small_buffer_is_a_frame_slot() {
         program: "
 @inline(never)
 fn f(n : i64) : i64 {
-    let mut buf : i64[] = new i64[8];
+    var buf : i64[] = new i64[8];
     buf[0] = n;
     return total(buf);
 }",

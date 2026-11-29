@@ -21,14 +21,17 @@ pub mod indices;
 pub mod local_collect;
 pub mod local_mentions;
 pub mod memory_effects;
+pub mod param_copies;
 pub mod place_peel;
 pub mod probes;
 pub mod return_sites;
 pub mod span_index;
 pub mod trip_count;
 pub mod type_relations;
+pub mod window_checks;
 
 pub use call_result::CallResult;
 pub use field_slot_writes::FieldSlotWrites;
 pub use local_collect::{record_binding_write, value_escapes_block, BindingReads, BindingWrites};
 pub use memory_effects::MemoryEffects;
+pub use param_copies::ParamCopy;

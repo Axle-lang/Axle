@@ -12,7 +12,7 @@ class Base {
         self.x = x;
     }
 }
-class Derived : Base {
+class Derived extends Base {
     y : i32;
 
     constructor(x : i32, y : i32) {
@@ -25,10 +25,10 @@ fn touch(mut b : Base) : void {
 }
 fn run(mut d : Derived) : i32 {
     d.x = 5;
-    touch(d);
+    touch(mut d);
     return d.x;
 }
 fn main() : i32 {
     let d : Derived = new Derived(0, 0);
-    return run(d);
+    return run(mut d);
 }

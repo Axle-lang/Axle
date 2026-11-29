@@ -41,9 +41,9 @@ class Pair {
 }
 
 fn f(n : i64) : i64 {
-    let mut last : Wrap = new Wrap(0);
-    let mut acc : i64 = 0;
-    let mut i : i64 = 0;
+    var last : Wrap = new Wrap(0);
+    var acc : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let cur : Wrap = new Wrap(i * 2);
         let p : Pair = new Pair(cur, cur);

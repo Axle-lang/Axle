@@ -17,7 +17,7 @@ class Big {
 
 fn main() : i32 {
     {
-        let mut xs : Shared<Big>[] = new Shared<Big>[2];
+        var xs : Shared<Big>[] = new Shared<Big>[2];
         xs[0] = share new Big(1);
         xs[1] = share new Big(2);
         xs[0] = share new Big(3);

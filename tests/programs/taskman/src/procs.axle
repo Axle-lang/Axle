@@ -149,7 +149,7 @@ class Table {
 
     /** The slot holding `pid`, or `-1`. */
     pub fn find(self, pid : i64) : i32 {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.count) {
             if (self.pid[i] == pid) {
                 return i;
@@ -166,16 +166,16 @@ class Table {
      * a hole in the row.
      */
     fn intern(mut self, src : i64, chars : i32) : i32 {
-        let mut n : i32 = chars;
+        var n : i32 = chars;
         if (n > NAME_MAX) {
             n = NAME_MAX;
         }
         if (self.poolUsed + (n as i64) >= POOL_CAP) {
             return 0;
         }
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < n) {
-            let mut c : i32 = readU16(src, (i as i64) * 2);
+            var c : i32 = readU16(src, (i as i64) * 2);
             if (c < 32 || c > 126) {
                 c = 63;
             }
@@ -197,7 +197,7 @@ class Table {
         if (self.snap == 0 || self.pool == 0) {
             return;
         }
-        let mut st : i32 = snapshotInto(self.snap, self.snapCap);
+        var st : i32 = snapshotInto(self.snap, self.snapCap);
         while (st == STATUS_INFO_LENGTH_MISMATCH && self.snapCap < SNAP_MAX) {
             freeBytes(self.snap);
             self.snapCap = self.snapCap * 2;
@@ -212,7 +212,7 @@ class Table {
             return;
         }
 
-        let mut dt : i64 = 0;
+        var dt : i64 = 0;
         if (self.stamp != 0 && stamp > self.stamp) {
             dt = ((stamp - self.stamp) * 10000000) / freq;
         }
@@ -224,12 +224,12 @@ class Table {
         }
         self.gen = self.gen + 1;
 
-        let mut mem : i64 = 0;
-        let mut threads : i64 = 0;
-        let mut handles : i64 = 0;
-        let mut idle : i64 = 0;
-        let mut off : i64 = 0;
-        let mut more : bool = true;
+        var mem : i64 = 0;
+        var threads : i64 = 0;
+        var handles : i64 = 0;
+        var idle : i64 = 0;
+        var off : i64 = 0;
+        var more : bool = true;
         while (more) {
             let e : i64 = self.snap + off;
             let pid : i64 = readI64(e, SPI_PID);
@@ -277,7 +277,7 @@ class Table {
 
     /** Fold one snapshot record into its slot, minting the slot if new. */
     fn fold(mut self, e : i64, pid : i64, cpu : i64, dt : i64, repool : bool) : void {
-        let mut s : i32 = self.find(pid);
+        var s : i32 = self.find(pid);
         let fresh : bool = s < 0;
         if (fresh) {
             if (self.count >= MAX_PROCS) {
@@ -317,7 +317,7 @@ class Table {
      * is rebuilt), so the order of the storage carries no meaning.
      */
     fn sweep(mut self) : void {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.count) {
             if (self.seen[i] != self.gen) {
                 let last : i32 = self.count - 1;
@@ -344,7 +344,7 @@ class Table {
     /** Append the current load to the two sparkline rings. */
     fn push(mut self) : void {
         if (self.histLen >= HIST) {
-            let mut i : i32 = 0;
+            var i : i32 = 0;
             while (i < HIST - 1) {
                 self.cpuHist[i] = self.cpuHist[i + 1];
                 self.memHist[i] = self.memHist[i + 1];
@@ -379,8 +379,8 @@ class Table {
      * processes report the same figure.
      */
     pub fn rebuild(mut self, needle : i64, needleLen : i32, key : i32, desc : bool) : void {
-        let mut n : i32 = 0;
-        let mut i : i32 = 0;
+        var n : i32 = 0;
+        var i : i32 = 0;
         while (i < self.count) {
             if (needleLen == 0 || self.matches(i, needle, needleLen)) {
                 self.order[n] = i;
@@ -390,10 +390,10 @@ class Table {
         }
         self.view = n;
 
-        let mut a : i32 = 1;
+        var a : i32 = 1;
         while (a < n) {
             let v : i32 = self.order[a];
-            let mut b : i32 = a - 1;
+            var b : i32 = a - 1;
             while (b >= 0 && self.after(self.order[b], v, key, desc)) {
                 self.order[b + 1] = self.order[b];
                 b = b - 1;
@@ -426,11 +426,11 @@ class Table {
 
     /** Case-insensitive comparison of two slots' names. */
     fn cmpName(self, x : i32, y : i32) : i32 {
-        let mut n : i32 = self.nameLen[x];
+        var n : i32 = self.nameLen[x];
         if (self.nameLen[y] < n) {
             n = self.nameLen[y];
         }
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < n) {
             let a : i32 = lower(readU8Byte(self.pool, self.nameOff[x] + (i as i64)));
             let b : i32 = lower(readU8Byte(self.pool, self.nameOff[y] + (i as i64)));
@@ -448,10 +448,10 @@ class Table {
         if (needleLen > len) {
             return false;
         }
-        let mut start : i32 = 0;
+        var start : i32 = 0;
         while (start <= len - needleLen) {
-            let mut i : i32 = 0;
-            let mut hit : bool = true;
+            var i : i32 = 0;
+            var hit : bool = true;
             while (i < needleLen && hit) {
                 let a : i32 = lower(readU8Byte(self.pool, self.nameOff[s] + ((start + i) as i64)));
                 let b : i32 = lower(readU8Byte(needle, i as i64));
@@ -470,7 +470,7 @@ class Table {
 
     /** Position of `pid` in the current view, or `-1`. */
     pub fn rowOf(self, pid : i64) : i32 {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < self.view) {
             if (self.pid[self.order[i]] == pid) {
                 return i;

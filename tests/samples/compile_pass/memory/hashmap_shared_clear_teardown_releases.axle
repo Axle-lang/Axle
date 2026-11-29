@@ -28,23 +28,23 @@ class Guard {
     constructor(c : i64) { self.cell = c; }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut i : ptr<i32> = cell as ptr<i32>;
+        var i : ptr<i32> = cell as ptr<i32>;
         *i = 0;
     }
-    let mut afterClear : i32 = 0;
+    var afterClear : i32 = 0;
     {
         let m : HashMap<i32, Shared<Guard>> = new HashMap<i32, Shared<Guard>>();
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < 10) {
             let g : Shared<Guard> = share new Guard(cell);
             m.put(i, g);
@@ -57,7 +57,7 @@ fn main() : i32 {
         }
         let z : i32 = 0;
     }
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     unsafe {
         let r : ptr<i32> = cell as ptr<i32>;
         seen = *r;

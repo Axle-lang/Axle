@@ -11,10 +11,10 @@
 // realias 50 times turns a regression into a crash; exit 0 proves one
 // release per shared buffer.
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
-        let mut a : i32[] = new i32[4];
-        let mut c : i32[] = new i32[4];
+        var a : i32[] = new i32[4];
+        var c : i32[] = new i32[4];
         a[0] = 1;
         c[0] = 7;
         a = c; // a now aliases c's buffer; free c once, not twice

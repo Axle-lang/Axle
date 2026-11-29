@@ -28,8 +28,8 @@ fn main() : i32 {
     let OFFSET : i64 = 750000;
 
     let a : HashSet<i64> = new HashSet<i64>();
-    let mut seed : i64 = 11111;
-    let mut i : i64 = 0;
+    var seed : i64 = 11111;
+    var i : i64 = 0;
     while (i < NA) {
         seed = (seed * 48271) % 2147483647;
         a.add(seed % SPACE_A);
@@ -37,8 +37,8 @@ fn main() : i32 {
     }
 
     let b : HashSet<i64> = new HashSet<i64>();
-    let mut seed_b : i64 = 22222;
-    let mut j : i64 = 0;
+    var seed_b : i64 = 22222;
+    var j : i64 = 0;
     while (j < NB) {
         seed_b = (seed_b * 48271) % 2147483647;
         b.add(OFFSET + seed_b % SPACE_B);
@@ -48,9 +48,9 @@ fn main() : i32 {
     // Replay stream B and count each element of the overlap once. The
     // `counted` set is what makes "once" precise without iterating B.
     let counted : HashSet<i64> = new HashSet<i64>();
-    let mut overlap : i64 = 0;
+    var overlap : i64 = 0;
     seed_b = 22222;
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < NB) {
         seed_b = (seed_b * 48271) % 2147483647;
         let v : i64 = OFFSET + seed_b % SPACE_B;

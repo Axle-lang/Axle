@@ -61,7 +61,7 @@ fn main() : i32 {
     let cfg : ArrayList<string> = loadConfig("app.conf") catch _ {
         new ArrayList<string>();         // a value statement of the guarded type
     };
-    return cfg.size();
+    return cfg.size() as i32;
 }
 ```
 
@@ -271,7 +271,7 @@ fn copyFile(src : string, dst : string)
     let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let mut b : i32 = input.read();
+    var b : i32 = input.read();
     while (b >= 0) {
         output.write(b);
         b = input.read();
@@ -318,8 +318,8 @@ fn worker(mut c : Shared<Counter>) : i32 {
 fn main() : i32 ! InterruptedException {
     let c : Shared<Counter> = share new Counter();
 
-    let f1 : Future<i32> = spawn worker(c);
-    let f2 : Future<i32> = spawn worker(c);
+    let f1 : Future<i32> = spawn worker(mut c);
+    let f2 : Future<i32> = spawn worker(mut c);
 
     await f1;
     await f2;
@@ -484,7 +484,7 @@ process exit code:
 ```axle
 // Checks compound assignment on locals.
 fn main() : i32 {
-    let mut x : i32 = 40;
+    var x : i32 = 40;
     x += 2;
     if (x == 42) { return 0; }       // 0 = pass
     return 1;                        // non-zero = which check failed

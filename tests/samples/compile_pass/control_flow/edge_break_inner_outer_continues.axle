@@ -21,8 +21,8 @@
 //  102 — outer continued the wrong number of times
 
 fn main() : i32 {
-    let mut hits : i32 = 0;
-    let mut tails : i32 = 0;
+    var hits : i32 = 0;
+    var tails : i32 = 0;
     for (r of 0..3) {
         for (c of 0..5) {
             if (r == c) { break; }

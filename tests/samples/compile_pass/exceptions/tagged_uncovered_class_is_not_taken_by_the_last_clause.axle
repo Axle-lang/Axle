@@ -2,13 +2,13 @@
 // The control of the sample above: the callee can raise a class no clause of
 // the inner `try` names, so the chain must keep falling through to the outer
 // one instead of entering the last clause with an object of another class.
-exception Alpha : RuntimeException {
+exception Alpha extends RuntimeException {
     constructor(m : string) { super(m); }
 }
-exception Beta : RuntimeException {
+exception Beta extends RuntimeException {
     constructor(m : string) { super(m); }
 }
-exception Gamma : RuntimeException {
+exception Gamma extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

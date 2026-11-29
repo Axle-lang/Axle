@@ -8,8 +8,8 @@ class Node {
 }
 
 fn main() : i32 {
-    let mut a : Node = new Node(1);
-    let mut b : Node = new Node(2);
+    var a : Node = new Node(1);
+    var b : Node = new Node(2);
     b = a;
     drop a;
     return b.v;            // E0506

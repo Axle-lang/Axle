@@ -159,7 +159,7 @@ pub enum HirTypeDef {
         name: String,
         /// Parent exception. `None` only for the root `Exception`.
         base: Option<TypeId>,
-        /// Traits declared after the base in `exception E : Base, Trait`.
+        /// Traits declared after the base in `exception E extends Base : Trait`.
         traits: Vec<TypeId>,
         fields: Vec<HirField>,
         /// Same contract as [`HirTypeDef::Class`]'s `methods`.

@@ -10,11 +10,11 @@ use std::ffi::libc::mem::libc_free;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(2);
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     unsafe {
-        let mut p0 : ptr<i8> = raw as ptr<i8>;
+        var p0 : ptr<i8> = raw as ptr<i8>;
         let base : i64 = p0 as i64;
-        let mut p1 : ptr<i8> = (base + 1) as ptr<i8>;
+        var p1 : ptr<i8> = (base + 1) as ptr<i8>;
         *p0 = 4 as i8;
         *p1 = 5 as i8;
         sum = (*p0) as i32 + (*p1) as i32;

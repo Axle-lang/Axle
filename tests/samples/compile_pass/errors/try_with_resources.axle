@@ -54,7 +54,7 @@ class Res {
     }
 
     pub fn close(mut self) : void {
-        record(self.log, self.id);
+        record(mut self.log, self.id);
     }
 }
 

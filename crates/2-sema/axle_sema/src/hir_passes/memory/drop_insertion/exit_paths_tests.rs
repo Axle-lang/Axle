@@ -138,8 +138,8 @@ fn assert_return_value_is_computed_before_the_release(f: &HirFunction) {
 /// The shape a tail-returning function with two arrays and an early return takes.
 const TWO_ARRAYS_EARLY_RETURN: &str = "
 fn early(n : i64, c : bool) : i64 {
-    let mut a : i64[] = new i64[n];
-    let mut b : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     a[0] = 1;
     b[0] = 2;
     let pinned_a : i64[] = a;
@@ -155,8 +155,8 @@ fn test_return_of_one_owner_skips_it_and_releases_the_other_on_that_path() {
     let program = analyze_code_uninlined(
         "
 fn pick(n : i64, c : bool) : i64[] {
-    let mut a : i64[] = new i64[n];
-    let mut b : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
+    var b : i64[] = new i64[n];
     if (c) { return a; }
     return b;
 }
@@ -197,12 +197,12 @@ fn test_break_releases_the_loop_body_owner_and_not_the_one_outside_it() {
     let program = analyze_code_uninlined(
         "
 fn scan(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 2;
     let pinned_outer : i64[] = outer;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut inner : i64[] = new i64[n];
+        var inner : i64[] = new i64[n];
         inner[0] = 1;
         let pinned_inner : i64[] = inner;
         if (c) { break; }
@@ -229,12 +229,12 @@ fn test_continue_releases_the_loop_body_owner_and_not_the_one_outside_it() {
     let program = analyze_code_uninlined(
         "
 fn skip(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 2;
     let pinned_outer : i64[] = outer;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut inner : i64[] = new i64[n];
+        var inner : i64[] = new i64[n];
         inner[0] = 1;
         let pinned_inner : i64[] = inner;
         if (c) { continue; }
@@ -260,11 +260,11 @@ fn test_return_from_a_nested_block_releases_the_inner_owner_then_the_outer() {
     let program = analyze_code_uninlined(
         "
 fn nested(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 1;
     let pinned_outer : i64[] = outer;
     if (c) {
-        let mut inner : i64[] = new i64[n];
+        var inner : i64[] = new i64[n];
         inner[0] = 2;
         let pinned_inner : i64[] = inner;
         return 1;
@@ -289,7 +289,7 @@ fn test_explicit_drop_then_return_releases_the_array_once() {
     let program = analyze_code_uninlined(
         "
 fn dropped(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 1;
     drop a;
     return 0;
@@ -317,9 +317,9 @@ fn consume(own xs : i64[]) : i64 {
 }
 
 fn caller(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 3;
-    return consume(a);
+    return consume(own a);
 }
 ",
     );
@@ -356,6 +356,60 @@ fn guard(own xs : i64[], c : bool) : i64 {
     );
 }
 
+/// The callee the next three cases hand their `own` parameter to.
+const OWN_EATER: &str = "fn eat(own xs : i64[]) : void {}
+";
+
+/// An `own` parameter handed on by a statement of the body's own block, after
+/// an early `return`, is owed on the path that returned: the hand-off is
+/// conditional although no block separates it from the binding. Without the
+/// early exit counting as a reason, the scan sees one unconditional move, the
+/// parameter keeps its body-wide withholding, and the `return` releases nothing.
+#[test]
+fn test_own_parameter_handed_on_after_an_early_return_is_flagged() {
+    let program = analyze_code_uninlined(&format!(
+        "{OWN_EATER}fn guard(own xs : i64[], n : i64) : void {{
+    if (n == 0) {{ return; }}
+    eat(own xs);
+}}
+"
+    ));
+    let guard = user_fn(&program, "guard");
+    assert_eq!(flagged_names(guard), vec!["__owned_xs".to_string()]);
+    assert!(
+        !releases_in(&guard.body).is_empty(),
+        "the path that returned releases the parameter"
+    );
+}
+
+/// The same shape through a call to the function itself.
+#[test]
+fn test_own_parameter_handed_to_a_self_call_after_an_early_return_is_flagged() {
+    let program = analyze_code_uninlined(
+        "fn descend(own xs : i64[], n : i64) : void {
+    if (n == 0) { return; }
+    descend(own xs, n - 1);
+}
+",
+    );
+    let descend = user_fn(&program, "descend");
+    assert_eq!(flagged_names(descend), vec!["__owned_xs".to_string()]);
+}
+
+/// An exit written **after** the hand-off skips nothing: the move runs on every
+/// path, which the withholding already answers.
+#[test]
+fn test_own_parameter_handed_on_before_an_exit_is_not_flagged() {
+    let program = analyze_code_uninlined(&format!(
+        "{OWN_EATER}fn guard(own xs : i64[], n : i64) : void {{
+    eat(own xs);
+    if (n == 0) {{ return; }}
+}}
+"
+    ));
+    assert!(flagged_names(user_fn(&program, "guard")).is_empty());
+}
+
 /// A borrowed parameter belongs to the caller, so its callee releases nothing.
 #[test]
 fn test_borrowed_array_parameter_is_not_released_by_its_callee() {
@@ -382,7 +436,7 @@ fn test_reassigned_array_releases_the_displaced_buffer_after_the_store() {
     let program = analyze_code_uninlined(
         "
 fn swap(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 1;
     a = new i64[n + 1];
     a[0] = 2;
@@ -426,8 +480,8 @@ fn test_declaration_alias_is_released_once_on_each_exit_path() {
     let program = analyze_code_uninlined(
         "
 fn alias(n : i64, c : bool) : i64 {
-    let mut a : i64[] = new i64[n];
-    let mut b : i64[] = a;
+    var a : i64[] = new i64[n];
+    var b : i64[] = a;
     b[0] = 1;
     if (c) { return 0; }
     return 1;
@@ -472,11 +526,11 @@ fn test_block_scoped_array_is_released_at_its_block_end() {
     let program = analyze_code_uninlined(
         "
 fn scoped(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 2;
     let pinned_outer : i64[] = outer;
     if (c) {
-        let mut t : i64[] = new i64[n];
+        var t : i64[] = new i64[n];
         t[0] = 1;
         let pinned_t : i64[] = t;
     }
@@ -501,10 +555,10 @@ fn test_confined_arrays_outside_a_loop_are_not_released() {
     let program = analyze_code_uninlined(
         "
 fn scoped(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 2;
     if (c) {
-        let mut t : i64[] = new i64[n];
+        var t : i64[] = new i64[n];
         t[0] = 1;
     }
     return 0;
@@ -525,9 +579,9 @@ fn test_confined_array_in_a_rewinding_loop_is_released_on_no_path() {
     let program = analyze_code_uninlined(
         "
 fn scan(n : i64, c : bool) : i64 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut inner : i64[] = new i64[n];
+        var inner : i64[] = new i64[n];
         inner[0] = 1;
         if (c) { break; }
         i = i + 1;
@@ -549,12 +603,12 @@ fn test_early_return_inside_a_loop_releases_the_body_owner_then_the_outer() {
     let program = analyze_code_uninlined(
         "
 fn find(n : i64) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 3;
     let pinned_outer : i64[] = outer;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut t : i64[] = new i64[n];
+        var t : i64[] = new i64[n];
         t[0] = i;
         let pinned_t : i64[] = t;
         if (i == 2) { return 1; }
@@ -581,7 +635,7 @@ fn test_early_return_in_an_else_arm_releases_on_that_arm_only() {
     let program = analyze_code_uninlined(
         "
 fn either(n : i64, c : bool) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 1;
     let pinned_a : i64[] = a;
     if (c) { a[0] = 2; } else { return 0; }
@@ -609,10 +663,10 @@ fn test_owner_outside_a_loop_is_released_once_per_exit_not_per_iteration() {
     let program = analyze_code_uninlined(
         "
 fn loopExit(n : i64, c : bool) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 1;
     let pinned_a : i64[] = a;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         if (c) { return 1; }
         i = i + 1;
@@ -637,17 +691,17 @@ fn test_nested_loops_break_releases_only_the_inner_body_owner() {
     let program = analyze_code_uninlined(
         "
 fn nest(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 1;
     let pinned_outer : i64[] = outer;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut mid : i64[] = new i64[n];
+        var mid : i64[] = new i64[n];
         mid[0] = 2;
         let pinned_mid : i64[] = mid;
-        let mut j : i64 = 0;
+        var j : i64 = 0;
         while (j < n) {
-            let mut inner : i64[] = new i64[n];
+            var inner : i64[] = new i64[n];
             inner[0] = 3;
             let pinned_inner : i64[] = inner;
             if (c) { break; }
@@ -679,16 +733,16 @@ fn test_early_return_from_a_deep_block_releases_innermost_first_across_three_fra
     let program = analyze_code_uninlined(
         "
 fn deep(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 1;
     let pinned_outer : i64[] = outer;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
-        let mut t : i64[] = new i64[n];
+        var t : i64[] = new i64[n];
         t[0] = 2;
         let pinned_t : i64[] = t;
         if (c) {
-            let mut u : i64[] = new i64[n];
+            var u : i64[] = new i64[n];
             u[0] = 3;
             let pinned_u : i64[] = u;
             return 1;
@@ -719,7 +773,7 @@ fn test_scalar_return_read_through_an_owner_is_computed_before_it_is_freed() {
     let program = analyze_code_uninlined(
         "
 fn read(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 4;
     let pinned_a : i64[] = a;
     let r : i64 = a[0];
@@ -737,7 +791,7 @@ fn test_element_read_returned_through_an_owner_is_computed_before_it_is_freed() 
     let program = analyze_code_uninlined(
         "
 fn first(n : i64) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 4;
     let pinned_a : i64[] = a;
     return a[0];
@@ -757,7 +811,7 @@ fn make(n : i64) : i64 { return n; }
 
 fn stamp(n : i64) : i64 {
     let x : i64 = make(n);
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = x;
     let pinned_a : i64[] = a;
     let y : i64 = make(n);
@@ -785,11 +839,11 @@ fn test_call_after_an_inner_block_closes_replays_only_the_outer_owner() {
 fn make(n : i64) : i64 { return n; }
 
 fn after(n : i64, c : bool) : i64 {
-    let mut outer : i64[] = new i64[n];
+    var outer : i64[] = new i64[n];
     outer[0] = 1;
     let pinned_outer : i64[] = outer;
     if (c) {
-        let mut t : i64[] = new i64[n];
+        var t : i64[] = new i64[n];
         t[0] = 2;
         let pinned_t : i64[] = t;
     }
@@ -822,7 +876,7 @@ fn consume(own xs : i64[]) : i64 {
 }
 
 fn pick(own xs : i64[], c : bool) : i64 {
-    if (c) { return consume(xs); }
+    if (c) { return consume(own xs); }
     let n : i64 = xs.length;
     return n;
 }
@@ -855,7 +909,7 @@ fn test_explicit_drop_in_a_branch_releases_again_only_behind_its_flag() {
     let program = analyze_code_uninlined(
         "
 fn dropThen(n : i64, c : bool) : i64 {
-    let mut a : i64[] = new i64[n];
+    var a : i64[] = new i64[n];
     a[0] = 1;
     if (c) { drop a; return 0; }
     return 1;

@@ -40,7 +40,7 @@ fn viaChain() : i8[] {
 
 /// Did `borrowed` survive a fresh 64-byte allocation beside it?
 fn survives(borrowed : i8[]) : bool {
-    let mut fresh : i8[] = new i8[64];
+    var fresh : i8[] = new i8[64];
     for (i of 0..64) { fresh[i] = 1; }
     let intact : bool = borrowed[0] == 7 && borrowed[63] == 7;
     drop fresh;

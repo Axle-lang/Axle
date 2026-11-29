@@ -20,7 +20,7 @@ class Tag {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Tag[] = new Tag[2];
+    var xs : Tag[] = new Tag[2];
     xs[0] = new Tag(1, log);
     xs[1] = new Tag(2, log);
     xs[0] = new Tag(9, log);

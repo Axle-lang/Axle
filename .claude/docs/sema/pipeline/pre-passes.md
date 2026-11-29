@@ -21,7 +21,7 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | [`preregister_field_layouts`](#preregister_field_layouts) | Compute the flattened, base-first field layout of every class body. |
 | [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
 | `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032); a chain that exhausts the depth bound is refused as too deep rather than called a cycle. The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
-| [`preregister_inheritance`](#preregister_inheritance) | Resolve every class's and exception's `: Base, Trait` clause onto its reserved slot, once. |
+| [`preregister_inheritance`](#preregister_inheritance) | Resolve every class's and exception's `extends Base : Trait` clause onto its reserved slot, once. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
 **A refused declaration is skipped by every later pass.** When pass 1 refuses a
@@ -83,7 +83,7 @@ methods would read as missing in cascade after the one error that mattered.
 
 ### `preregister_inheritance`
 
-- Resolves the `: Base, Trait` clause of every user `class` and `exception`
+- Resolves the `extends Base : Trait` clause of every user `class` and `exception`
   and writes `base` and `traits` onto the reserved slot
   (`HirProgram::set_reserved_inheritance`). It also records each trait edge's
   type arguments, which the trait-application half of assignability reads.
@@ -99,7 +99,7 @@ methods would read as missing in cascade after the one error that mattered.
 
 ## A `class` and an `exception` are two declarations, one body grammar
 
-`exception E : Base { … }` is [`axle_ast::ExceptionDecl`](../../../../crates/0-base/axle_ast/src/declaration/exception.rs),
+`exception E extends Base { … }` is [`axle_ast::ExceptionDecl`](../../../../crates/0-base/axle_ast/src/declaration/exception.rs),
 its own `DeclarationKind`, not a `ClassDecl` carrying a flag. It declares a
 name, a base, the traits it may not have, its members and its annotations —
 and nothing else: no type parameters it would only be refused for, no `when`

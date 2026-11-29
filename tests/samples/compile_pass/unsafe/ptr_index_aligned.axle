@@ -18,9 +18,9 @@ fn readThrough(p : ptr<i64>) : i64 {
 }
 
 fn main() : i32 {
-    let mut slot : i64 = 5;
+    var slot : i64 = 5;
     unsafe {
-        let mut p : ptr<i64> = (&slot) as ptr<i64>;
+        var p : ptr<i64> = (&slot) as ptr<i64>;
         if (p[0] != 5) { return 1; }
         p[0] = 11;
         if (readThrough(p) != 11) { return 2; }

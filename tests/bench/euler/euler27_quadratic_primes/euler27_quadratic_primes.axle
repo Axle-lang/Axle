@@ -22,7 +22,7 @@ fn is_prime(v : i64) : i32 {
     if (v % 2 == 0) {
         return 0;
     }
-    let mut d : i64 = 3;
+    var d : i64 = 3;
     while (d * d <= v) {
         if (v % d == 0) {
             return 0;
@@ -36,15 +36,15 @@ fn main() : i32 {
     let A : i64 = 2200;
     let B : i64 = 2200;
 
-    let mut best_product : i64 = 0;
-    let mut max_chain : i64 = 0;
+    var best_product : i64 = 0;
+    var max_chain : i64 = 0;
 
-    let mut a : i64 = -A;
+    var a : i64 = -A;
     while (a <= A) {
-        let mut b : i64 = -B;
+        var b : i64 = -B;
         while (b <= B) {
-            let mut n : i64 = 0;
-            let mut len : i64 = 0;
+            var n : i64 = 0;
+            var len : i64 = 0;
             while (is_prime(n * n + a * n + b) == 1) {
                 len = len + 1;
                 n = n + 1;

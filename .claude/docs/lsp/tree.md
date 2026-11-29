@@ -107,7 +107,7 @@ src/
   analysis.rs                                187
   call_hierarchy.rs                          190
   capabilities.rs                            107
-  code_actions.rs                            350
+  code_actions.rs                            345
   code_actions_gen.rs                        388
   code_lens.rs                               221
   conversions.rs                              57
@@ -116,13 +116,13 @@ src/
   doc_comments.rs                            205
   document.rs                                150
   document_link.rs                           109
-  document_symbols.rs                        222
+  document_symbols.rs                        210
   folding.rs                                  72
   goto.rs                                    171
   highlight.rs                                71
   hover.rs                                   335
   hover_docs.rs                              199
-  hover_keyword.rs                           153
+  hover_keyword.rs                           154
   imports.rs                                  77
   inlay_hints.rs                             368
   lib.rs                                      95
@@ -145,15 +145,15 @@ src/
     axle-lsp.rs                               22
   code_actions/                              160  (1 fichiers)
     unused.rs                                160
-  completion/                               1977  (9 fichiers)
+  completion/                               1974  (9 fichiers)
     context.rs                               211
     doc_tags.rs                               70
     import.rs                                242
-    members.rs                               336
+    members.rs                               337
     mod.rs                                   258
     scope.rs                                 431
     scoped.rs                                163
-    snippets.rs                              211
+    snippets.rs                              207
     type_ref.rs                               55
   hover/                                     214  (2 fichiers)
     arguments.rs                              84
@@ -188,12 +188,12 @@ src/
   use_paths.rs                               280
   use_sig.rs                                  53
   version_req.rs                             138
-  ports/                                    1121  (7 fichiers)
+  ports/                                    1126  (7 fichiers)
     audit.rs                                 179
     mod.rs                                    67
     resolve.rs                               167
     select.rs                                185
-    surface.rs                               255
+    surface.rs                               260
     table.rs                                 268
     testing.rs                                35  [test]
   workspace/                                 512  (3 fichiers)

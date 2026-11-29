@@ -6,7 +6,7 @@ use std::collections::ArrayList;
 fn main() : i32 {
     let list : ArrayList<i32> = new ArrayList<i32>();
     list.add(1);
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for x of list {
         list.add(x + 1);
         sum = sum + x;

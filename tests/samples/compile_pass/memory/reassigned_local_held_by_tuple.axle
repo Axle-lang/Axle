@@ -3,7 +3,7 @@
 // free the buffer the tuple still reads. The reclaim pass frees the superseded
 // value before the store; eligibility therefore ends at the aggregate operand.
 fn main() : i32 {
-    let mut values : i64[] = new i64[4];
+    var values : i64[] = new i64[4];
     values[0] = 7;
     let held = (values, 1);
     values = new i64[8];

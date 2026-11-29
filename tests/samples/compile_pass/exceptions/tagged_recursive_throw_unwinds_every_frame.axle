@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A recursive fallible function raises at the bottom; every frame forwards the
 // failure and runs its `finally` on the way out.
-exception Deep : RuntimeException {
+exception Deep extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -14,7 +14,7 @@ class Unwound {
 fn descend(mut u : Unwound, n : i32) : i32 ! Deep {
     try {
         if (n == 0) { throw Deep("bottom"); }
-        return descend(u, n - 1) + 1;
+        return descend(mut u, n - 1) + 1;
     } finally {
         u.bump();
     }
@@ -23,7 +23,7 @@ fn descend(mut u : Unwound, n : i32) : i32 ! Deep {
 fn main() : i32 {
     let u : Unwound = new Unwound();
     try {
-        let v : i32 = descend(u, 25);
+        let v : i32 = descend(mut u, 25);
         return 1;
     } catch e : Deep {
         if (u.n != 26) { return 2; }

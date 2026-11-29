@@ -13,7 +13,7 @@ fn is_prime(n : i32) : bool {
     if (n % 2 == 0) {
         return false;
     }
-    let mut i : i32 = 3;
+    var i : i32 = 3;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -24,13 +24,13 @@ fn is_prime(n : i32) : bool {
 }
 
 fn main() : void {
-    let mut best_count : i32 = 0;
-    let mut best_product : i32 = 0;
-    let mut a : i32 = -999;
+    var best_count : i32 = 0;
+    var best_product : i32 = 0;
+    var a : i32 = -999;
     while (a < 1000) {
-        let mut b : i32 = -1000;
+        var b : i32 = -1000;
         while (b <= 1000) {
-            let mut n : i32 = 0;
+            var n : i32 = 0;
             while (is_prime(n * n + a * n + b)) {
                 n = n + 1;
             }

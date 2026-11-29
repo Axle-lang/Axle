@@ -150,7 +150,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     stamp_dtor_origins(program, &synthesised);
 }
 
-/// Every type that names a trait: a `dyn Trait[]` field releases its slots
+/// Every type that names a trait: a `Trait[]` field releases its slots
 /// through the trait's run-time dispatch, so the element type alone
 /// (`User(id)`) cannot tell such a slot from a class slot.
 fn trait_ids(program: &HirProgram) -> HashSet<TypeId> {

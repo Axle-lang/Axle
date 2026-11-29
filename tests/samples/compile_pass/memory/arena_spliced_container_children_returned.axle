@@ -36,7 +36,7 @@ fn build(n : i32) : Pair {
 }
 
 fn main() : i32 {
-    let mut total = 0;
+    var total = 0;
     for (i of 0..4) {
         let q = build(i);
         total = total + q.left.v + q.right.v + q.tag;

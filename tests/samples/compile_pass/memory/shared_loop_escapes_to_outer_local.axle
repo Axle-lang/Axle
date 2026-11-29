@@ -33,9 +33,9 @@ class Wrap {
 }
 
 fn main() : i32 {
-    let mut prev : Shared<Wrap> = share new Wrap(0);
-    let mut crossIter : i32 = 0;
-    let mut inIter : i32 = 0;
+    var prev : Shared<Wrap> = share new Wrap(0);
+    var crossIter : i32 = 0;
+    var inIter : i32 = 0;
 
     for (i of 0..5) {
         // Read the PREVIOUS iteration's object through the outer alias.

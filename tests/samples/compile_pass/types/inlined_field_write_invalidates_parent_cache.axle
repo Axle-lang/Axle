@@ -21,7 +21,7 @@ class Pair {
 }
 
 fn main() : i32 {
-    let mut p : Pair = new Pair();
+    var p : Pair = new Pair();
     p.a.value = 5;
     let before : i64 = p.a.value;
     p.a = new Wrap();

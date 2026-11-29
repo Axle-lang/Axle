@@ -11,18 +11,18 @@ class Buf {
         for (i of 0..4) { self.data[i] = i; }
     }
     fn copyBigger(self) : i32[] {
-        let mut bigger : i32[] = new i32[(self.data.length + 4) as i64];
+        var bigger : i32[] = new i32[(self.data.length + 4) as i64];
         for (i of 0..self.data.length) { bigger[i] = self.data[i]; }
         return bigger;
     }
     pub fn grow(mut self) : void { self.data = self.copyBigger(); }
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut b : Buf = new Buf();
+    var b : Buf = new Buf();
     for (k of 0..20) { b.grow(); }
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..b.data.length) { s = s + b.data[i]; }
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     if (s != 6) { bad = 1; }
     if (b.data.length != 84) { bad = bad + 2; }
     return bad;

@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0033
+// `:` lists the traits a type implements. A class named there is a base class
+// written in the wrong place: a base is `extends`, and there is only one.
+
+class A { constructor() {} }
+class B { constructor() {} }
+
+class C extends B : A {
+    constructor() {}
+}
+
+fn main() : i32 {
+    return 0;
+}

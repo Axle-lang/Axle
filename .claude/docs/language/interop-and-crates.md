@@ -255,7 +255,7 @@ initialised to `null`, assigned `null` to clear it, and compared against
 ```axle
 struct Dispatch { pCreateBuffer : extern "C" (i64, ptr, ptr, ptr) => i32; }
 
-let mut table = Dispatch { pCreateBuffer: null };
+var table = Dispatch { pCreateBuffer: null };
 if (table.pCreateBuffer == null) { … }
 table.pCreateBuffer = createBuffer;        // a named fn degrades, as above
 ```

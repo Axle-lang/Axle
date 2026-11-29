@@ -662,7 +662,7 @@ mod raise_tests {
     #[test]
     fn test_callee_may_raise_follows_the_declared_set() {
         let hir = analyze_code(
-            "exception Boom : RuntimeException {\n    constructor(m : string) { super(m); }\n}\nfn fail() : void ! Boom {\n    throw Boom(\"x\");\n}\nfn calm() : i32 {\n    return 1;\n}\nfn main() : i32 {\n    calm();\n    return 0;\n}\n",
+            "exception Boom extends RuntimeException {\n    constructor(m : string) { super(m); }\n}\nfn fail() : void ! Boom {\n    throw Boom(\"x\");\n}\nfn calm() : i32 {\n    return 1;\n}\nfn main() : i32 {\n    calm();\n    return 0;\n}\n",
         )
         .expect("compiles");
         assert!(callee_may_raise(&function_of(&hir, "fail")));

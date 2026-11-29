@@ -14,13 +14,13 @@
 // exit codes 101..103 map one-to-one to the three checks.
 
 fn straight() : i32 {
-    let mut x : i32;
+    var x : i32;
     x = 5;
     return x;
 }
 
 fn both_branches(flag : bool) : i32 {
-    let mut x : i32;
+    var x : i32;
     if (flag) {
         x = 1;
     } else {
@@ -30,7 +30,7 @@ fn both_branches(flag : bool) : i32 {
 }
 
 fn diverging_else(flag : bool) : i32 {
-    let mut x : i32;
+    var x : i32;
     if (flag) {
         x = 9;
     } else {

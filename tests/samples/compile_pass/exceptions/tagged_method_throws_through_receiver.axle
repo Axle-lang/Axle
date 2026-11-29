@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A fallible method: the receiver and the arguments keep their slots, and the
 // failure comes back through the tag.
-exception Empty : RuntimeException {
+exception Empty extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

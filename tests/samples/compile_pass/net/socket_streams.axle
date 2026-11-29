@@ -47,7 +47,7 @@ fn main() : i32 {
 
         // ── Bytes: 0x80 is not valid UTF-8 on its own. The string form
         // would replace it with U+FFFD; the byte form must not.
-        let mut payload : i8[] = new i8[3];
+        var payload : i8[] = new i8[3];
         payload[0] = 0x00 as i8;
         payload[1] = 0x80 as i8;
         payload[2] = 0xFF as i8;

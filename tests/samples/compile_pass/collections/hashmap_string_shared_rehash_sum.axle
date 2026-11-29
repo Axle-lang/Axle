@@ -38,7 +38,7 @@ class Node {
 
 fn main() : i32 {
     let m : HashMap<string, Shared<Node>> = new HashMap<string, Shared<Node>>();
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
 
     for (i of 0..64) {
         let n : Shared<Node> = share new Node(i * 2);

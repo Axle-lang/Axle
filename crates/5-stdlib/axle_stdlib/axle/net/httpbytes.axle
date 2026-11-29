@@ -80,15 +80,15 @@ fn readChunk() : i64 {
  *              `buf[0..used)`
  */
 fn grow(own buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
-    let mut size : i64 = used * 2;
+    var size : i64 = used * 2;
     if (size < want) { size = want; }
     if (size < readChunk()) { size = readChunk(); }
     if (size > cap) { size = cap; }
     // The copy below is bounded by `used`: a ceiling under it would be a
     // write past the new buffer's end, not a smaller buffer.
     if (size < used) { size = used; }
-    let mut next : i8[] = new i8[size];
-    let mut i : i64 = 0;
+    var next : i8[] = new i8[size];
+    var i : i64 = 0;
     while (i < used) {
         next[i] = buf[i];
         i = i + 1;
@@ -120,7 +120,7 @@ fn capacityOf(buf : i8[]) : i64 {
  * @param from  first index to consider
  */
 fn findHeadEnd(buf : i8[], used : i64, from : i64) : i64 {
-    let mut i : i64 = from;
+    var i : i64 = from;
     if (i < 0) { i = 0; }
     while (i + 3 < used) {
         if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
@@ -139,7 +139,7 @@ fn findHeadEnd(buf : i8[], used : i64, from : i64) : i64 {
  * @param from  first index to consider
  */
 fn findCrLf(buf : i8[], used : i64, from : i64) : i64 {
-    let mut i : i64 = from;
+    var i : i64 = from;
     if (i < 0) { i = 0; }
     while (i + 1 < used) {
         if (buf[i] == 13 && buf[i + 1] == 10) {
@@ -160,12 +160,12 @@ fn findCrLf(buf : i8[], used : i64, from : i64) : i64 {
  * answer is what makes it visible as a missing field.
  */
 fn sliceToString(buf : i8[], from : i64, to : i64) : string {
-    let mut lo : i64 = from;
+    var lo : i64 = from;
     let hi : i64 = to;
     if (lo < 0) { lo = 0; }
     if (hi <= lo) { return ""; }
-    let mut out : i8[] = new i8[hi - lo + 1];
-    let mut i : i64 = lo;
+    var out : i8[] = new i8[hi - lo + 1];
+    var i : i64 = lo;
     while (i < hi) {
         out[i - lo] = buf[i];
         i = i + 1;
@@ -189,13 +189,13 @@ fn sliceToString(buf : i8[], from : i64, to : i64) : string {
  */
 fn byteSlice(s : string, from : i64, to : i64) : string {
     let n : i64 = s.byteLength;
-    let mut lo : i64 = from;
-    let mut hi : i64 = to;
+    var lo : i64 = from;
+    var hi : i64 = to;
     if (lo < 0) { lo = 0; }
     if (hi > n) { hi = n; }
     if (hi <= lo) { return ""; }
-    let mut out : i8[] = new i8[hi - lo + 1];
-    let mut i : i64 = lo;
+    var out : i8[] = new i8[hi - lo + 1];
+    var i : i64 = lo;
     while (i < hi) {
         out[i - lo] = s.byteAt(i) as i8;
         i = i + 1;
@@ -227,8 +227,8 @@ fn noSpill() : i8[] {
  */
 fn spillFrom(buf : i8[], from : i64, len : i64) : i8[] {
     if (len <= 0) { return noSpill(); }
-    let mut out : i8[] = new i8[len + 1];
-    let mut i : i64 = 0;
+    var out : i8[] = new i8[len + 1];
+    var i : i64 = 0;
     while (i < len) {
         out[i] = buf[from + i];
         i = i + 1;
@@ -248,8 +248,8 @@ fn spillFrom(buf : i8[], from : i64, len : i64) : i8[] {
 fn parseDecimal(s : string) : i64 {
     let n : i64 = s.byteLength;
     if (n <= 0) { return -1; }
-    let mut value : i64 = 0;
-    let mut i : i64 = 0;
+    var value : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let c : i32 = s.byteAt(i);
         if (c < 48 || c > 57) { return -1; }
@@ -270,15 +270,15 @@ fn parseDecimal(s : string) : i64 {
  */
 fn parseChunkSize(s : string) : i64 {
     let n : i64 = s.byteLength;
-    let mut value : i64 = 0;
-    let mut digits : i64 = 0;
-    let mut i : i64 = 0;
+    var value : i64 = 0;
+    var digits : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let c : i32 = s.byteAt(i);
         // A `;` opens chunk extensions, which carry no framing meaning.
         if (c == 59) { break; }
         if (c == 32 || c == 9) { break; }
-        let mut d : i32 = -1;
+        var d : i32 = -1;
         if (c >= 48 && c <= 57) { d = c - 48; }
         if (c >= 97 && c <= 102) { d = c - 87; }
         if (c >= 65 && c <= 70) { d = c - 55; }
@@ -307,7 +307,7 @@ fn parseChunkSize(s : string) : i64 {
  */
 fn hasControlByte(s : string) : bool {
     let n : i64 = s.byteLength;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let c : i32 = s.byteAt(i);
         if (c == 13 || c == 10 || c == 0) { return true; }
@@ -335,7 +335,7 @@ fn hasRequestLineDelimiter(s : string) : bool {
 /** Whether `s` carries a space or a horizontal tab. */
 fn hasSpaceOrTab(s : string) : bool {
     let n : i64 = s.byteLength;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         let c : i32 = s.byteAt(i);
         if (c == 32 || c == 9) { return true; }

@@ -25,7 +25,7 @@ fn bump(mut n : Node) : void {
 
 fn scenario(log : Shared<Log>) : i32 {
     let n : Node = new Node(1, log);
-    bump(n);
+    bump(mut n);
     if (n.v != 3) {
         return 1;
     }

@@ -13,16 +13,16 @@ use std::sys::process::argc;
 
 @inline(never)
 fn scratch_sum(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut untouched : i64 = 0;
-    let mut i : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var untouched : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         untouched = untouched + buf[i];
         buf[i] = i * 2;
         i = i + 1;
     }
     let len : i64 = buf.length;
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < len) {
         sum = sum + buf[i];
@@ -37,9 +37,9 @@ fn main() : i32 {
     // 2 * (0 + 1 + ... + 99)
     if (scratch_sum(n) != 9900) { return 1; }
 
-    let mut got : i64 = 0;
-    let mut want : i64 = 0;
-    let mut s : i64 = 0;
+    var got : i64 = 0;
+    var want : i64 = 0;
+    var s : i64 = 0;
     while (s < 3000) {
         let k : i64 = 1 + s % 40;
         got = got + scratch_sum(k);

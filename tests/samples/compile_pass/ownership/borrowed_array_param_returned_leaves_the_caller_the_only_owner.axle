@@ -6,7 +6,7 @@ fn same(a : i32[]) : i32[] {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[2];
+    var a : i32[] = new i32[2];
     a[0] = 3;
     let b = same(a);
     if (b[0] != 3) {

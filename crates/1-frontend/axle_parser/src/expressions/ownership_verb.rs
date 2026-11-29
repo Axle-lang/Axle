@@ -4,8 +4,8 @@
 //! operand in it; a word that is not a verb is `None`, so the dispatch has no
 //! arm that could turn an unknown word into one.
 //!
-//! `own` is the one verb that is not a word: it is reserved for the parameter
-//! prefix, so it reaches the expression parser as its own token.
+//! `own` and `mut` are the verbs that are not words: both are reserved for the
+//! parameter prefix, so they reach the expression parser as their own tokens.
 
 use axle_ast::{Expression, ExpressionKind};
 
@@ -19,11 +19,12 @@ pub(super) enum OwnershipVerb {
     Upgrade,
     Copy,
     Own,
+    Mut,
 }
 
 impl OwnershipVerb {
-    /// The verb `word` spells when it is an identifier. `own` is absent: the
-    /// lexer never yields it as one.
+    /// The verb `word` spells when it is an identifier. `own` and `mut` are
+    /// absent: the lexer never yields them as one.
     pub(super) fn from_word(word: &str) -> Option<Self> {
         match word {
             "share" => Some(Self::Share),
@@ -43,6 +44,7 @@ impl OwnershipVerb {
             Self::Upgrade => ExpressionKind::Upgrade(operand),
             Self::Copy => ExpressionKind::Copy(operand),
             Self::Own => ExpressionKind::Own(operand),
+            Self::Mut => ExpressionKind::Mutable(operand),
         }
     }
 }

@@ -15,7 +15,7 @@ fn take(own w : Widget) : void {
 }
 
 fn relay(w : Widget) : void {
-    take(w);                 // w is only borrowed here — cannot transfer
+    take(own w);                 // w is only borrowed here — cannot transfer
 }
 
 fn main() : void {

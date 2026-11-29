@@ -685,6 +685,7 @@ mod tests {
     fn compound_into(target: HirLValue, value: HirExpr) -> HirExpr {
         node(
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                exactness: Default::default(),
                 op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
                 target,
                 value: Box::new(value),
@@ -1206,7 +1207,7 @@ fn scale(n : i32) : i32 { return n * 2; }
     #[test]
     fn test_bind_args_leaves_a_loop_condition() {
         let source = "fn scenario() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (peek(new Tag(1)) > i) { i = i + 1; }
     return i;
 }";

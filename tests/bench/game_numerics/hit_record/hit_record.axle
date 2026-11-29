@@ -28,7 +28,7 @@ const PARALLEL : f32 = 1.0e-6;
 const T_MAX : f32 = 0.75;
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -122,15 +122,15 @@ class Tracer {
         let cy : i32 = ay + ifloor(oy);
         let cz : i32 = az + ifloor(oz);
 
-        let mut stepX : i32 = 1;
-        let mut stepY : i32 = 1;
-        let mut stepZ : i32 = 1;
-        let mut tdx : f32 = NEVER;
-        let mut tdy : f32 = NEVER;
-        let mut tdz : f32 = NEVER;
-        let mut tmx : f32 = NEVER;
-        let mut tmy : f32 = NEVER;
-        let mut tmz : f32 = NEVER;
+        var stepX : i32 = 1;
+        var stepY : i32 = 1;
+        var stepZ : i32 = 1;
+        var tdx : f32 = NEVER;
+        var tdy : f32 = NEVER;
+        var tdz : f32 = NEVER;
+        var tmx : f32 = NEVER;
+        var tmy : f32 = NEVER;
+        var tmz : f32 = NEVER;
         if (dx > PARALLEL) {
             tdx = (1.0 as f32) / dx;
             tmx = (((cx + 1 - ax) as f32) - ox) * tdx;
@@ -156,14 +156,14 @@ class Tracer {
             tmz = (oz - ((cz - az) as f32)) * tdz;
         }
 
-        let mut t : f32 = tmx;
-        let mut x : i32 = cx;
-        let mut y : i32 = cy;
-        let mut z : i32 = cz;
-        let mut face : i32 = 0;
-        let mut nx : f32 = 0.0;
-        let mut ny : f32 = 0.0;
-        let mut nz : f32 = 0.0;
+        var t : f32 = tmx;
+        var x : i32 = cx;
+        var y : i32 = cy;
+        var z : i32 = cz;
+        var face : i32 = 0;
+        var nx : f32 = 0.0;
+        var ny : f32 = 0.0;
+        var nz : f32 = 0.0;
         if (tmx <= tmy && tmx <= tmz) {
             x = cx + stepX;
             face = stepX > 0 ? 5 : 4;
@@ -220,12 +220,12 @@ class Tracer {
 
 fn main() : void {
     let tr : Tracer = new Tracer();
-    let mut hits : i64 = 0;
-    let mut sumT : i64 = 0;
-    let mut sumX : i64 = 0;
-    let mut sumFace : i64 = 0;
-    let mut sumColor : i64 = 0;
-    let mut r : u32 = 0;
+    var hits : i64 = 0;
+    var sumT : i64 = 0;
+    var sumX : i64 = 0;
+    var sumFace : i64 = 0;
+    var sumColor : i64 = 0;
+    var r : u32 = 0;
     while (r < N_RAYS) {
         let b : u32 = r * 8;
         let ox : f32 = unit(hash32(b + 1)) * (64.0 as f32);

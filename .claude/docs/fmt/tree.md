@@ -57,12 +57,11 @@ intent:
 `axle fmt` rewrites the file in place, so a construct the lowering forgets to
 print is a construct **deleted** from the user's source. Nothing goes red when
 that happens — the output still parses and still means *something*: a `static`
-field that became a per-instance slot, a `dyn` parameter that became a class of
-that name, an `extern "C"` class whose layout the compiler may now rearrange, an
+field that became a per-instance slot, an `extern "C"` class whose layout the compiler may now rearrange, an
 enum whose methods are simply gone. The guard is a **test**, not a construction:
 `crates/6-tools/axle_fmt/tests/preserves_the_program.rs` round-trips each
 modifier per construct and, over the repository corpus, asserts the count of
-`static` / `dyn` / `extern` / `fn` never drops — those four can only be *lost*,
+`static` / `extern` / `fn` never drops — those three can only be *lost*,
 since what the formatter is entitled to change only ever adds tokens — and that
 the output re-parses and formats to itself.
 
@@ -121,25 +120,25 @@ src/
   lower/                                    3931  (20 fichiers)
     align.rs                                  33
     braces.rs                                 64
-    decls.rs                                 349
+    decls.rs                                 352
     mod.rs                                   185
     punct.rs                                 206
     sequence.rs                              319
     stmts.rs                                 400
-    types.rs                                 126
+    types.rs                                 123
     uses.rs                                  238
     verbatim.rs                               52
-    decls/                                   775  (4 fichiers)
-      aggregates.rs                          260
+    decls/                                   770  (4 fichiers)
+      aggregates.rs                          255
       extern_block.rs                        233
       member_span.rs                          38
       members.rs                             244
-    exprs/                                  1184  (6 fichiers)
-      atoms.rs                               201
+    exprs/                                  1189  (6 fichiers)
+      atoms.rs                               204
       calls.rs                               353
       from_source.rs                         117
       matching.rs                             59
-      mod.rs                                 401
+      mod.rs                                 403
       patterns.rs                             53
 ```
 

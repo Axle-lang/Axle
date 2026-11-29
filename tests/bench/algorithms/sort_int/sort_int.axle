@@ -17,15 +17,15 @@ fn main() : i32 {
     let n : i64 = 2000000;
     let l : ArrayList<i64> = new ArrayList<i64>();
     l.reserve(n); // pre-size the buffer, mirroring C++ `reserve` / Rust `with_capacity`
-    let mut seed : i64 = 12345;
-    let mut i : i64 = 0;
+    var seed : i64 = 12345;
+    var i : i64 = 0;
     while (i < n) {
         seed = (seed * 48271) % 2147483647;
         l.add(seed % 1000000);
         i = i + 1;
     }
     l.sort();
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     i = 0;
     while (i < n) {
         sum = sum + (l.get(i) ?? 0);

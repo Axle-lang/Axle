@@ -444,6 +444,111 @@ qui ne garde plus `tail[…]`.
 **Coût** : 🟡.
 **Dépendances** : §1.12 pour les deux projections ; la règle de `range` est libre.
 
+### 1.14 — Un champ borné dont l'adresse est prise, et le bras mort de `r.inclusive`
+
+Deux restes de la lecture des fenêtres de champ et des ranges tenus. (1) Un champ borné dont l'adresse
+est prise (`&c.v`) se lit encore comme sa fenêtre, alors qu'une écriture par cette adresse saute la porte de
+stockage ; un paramètre a le même précédent, un local est empoisonné sur `&`. Il faut un ensemble
+`AddrOf(Field)` du programme entier. (2) `for (i of r)` sur un range tenu écrit deux boucles sous
+`if (r.inclusive)` ; le bras inclusif est mort à l'exécution quand le constructeur est un `lo..hi`, mais
+`0..=4` sur un `i32[4]` y garde son test. **Repro** : `let r = 0..4; for (i of r) { s += a[i]; }`, premier
+`Index` du HIR `Checked`. **Fait manquant** : la valeur de `r.inclusive` connue au constructeur et la notion
+de bras inatteignable dans l'interpréteur. **Garde** : à écrire. **Coût** : 🟡.
+
+### 1.15 — Les stamps de range arrivent après les transforms qui les liraient
+
+Ce que `range` prouve est un fait de flux, posé en phase 5 après `cse`, `licm` et `auto_vectorize` : ces trois
+rangées ne le voient pas (un diviseur borné seulement par `range`, comme l'induction de `for (d of 1..n)`,
+n'est ni hissé ni fusionné), et le plafond que `range` stampe sur un `for` (`range/counter.rs`) arrive après
+`loop_unroll` et `auto_vectorize/legality.rs`, donc il n'atteint que le poids `!prof`. `index_signedness` tourne
+avant `range` et ne lit pas ses intervalles : `seed & 255` reste `Signed` et un `lo..hi` borné par `range`
+reste `MixedSigned`. **Repro** : `let i : i32 = seed & 255; a[i]` attend un `zext` ; `for (i of 0..n)` avec
+`n` seulement borné par les sites d'appel garde son `loop_unroll` d'origine.
+
+**Ce qui est décidé.** Faire tourner `range` avant les mouvements est **faux** : un fait de flux est vrai à
+la position du nœud, et `licm` déplace un `let` vers un préheader de boucle qui peut ne jamais tourner (un
+diviseur `≥ 1` seulement sous `while (d > 0)`, hissé, devient un `sdiv` par 0). Tant que la dernière
+rangée de mouvement n'a pas tourné, le HIR ne porte que des faits **indépendants de la position** :
+littéraux, et fenêtres déclarées de slots que le corps n'écrit ni ne prend par adresse (`BoundedSlots`, qui
+alimente déjà `div_guard`, `trip_count`, `LaneSpan::is_profitable` et `window_seed`). Les faits de flux restent
+posés après les mouvements, sur le nœud, par `range`.
+
+**Ce qui reste (P, zéro interprétation de plus).** `range` relève sur le nœud, monotone et par une porte
+chacune : `idx_signedness` vers `KnownNonNeg` et `RangeBinary.signedness` vers `BothNonNeg`. Rejetés : une
+passe d'intervalles avant les transforms (non sûre), la même passe deux fois (double le coût de `range`), une
+pré-passe incrémentale (le `len_source` manque avant). **Garde** : à écrire, un test où `range` relève
+`idx_signedness` sans jamais l'abaisser. **Mesure avant de commencer** : temps de compilation sur
+`tests/programs/jpeg`, `md5`, `mario3d` (`axle build -O 2 --timings`, médiane de 5) et `--emit=decisions`
+avant/après. **Coût** : 🟡.
+
+### 1.16 — Ce que le plafond d'une boucle n'atteint toujours pas
+
+Le `trip_count` est stampé depuis les intervalles pour un `for` (`range/counter.rs`), mais
+`short_trip` ne raffine que `while` ; `auto_vectorize/bounds.rs` (`owed_prechecks`) refuse un départ runtime
+même `i32<0..3>` et ne retire pas le precheck quand `n : i32<0..N>` couvre le buffer ; `array_move.rs` refuse
+tout memset/memmove à borne runtime ; `bind_induction_range` ne lie que des bornes littérales ;
+`mul_induction.rs` ignore la fenêtre de la variable ; `licm/load_hoist.rs` traite tout `Index` comme
+trappant même `Elided`. **Repro** : `for i of 0..n { t = t + a[i]; }` avec `n : i32<0..6>` puis `memmove`
+sur la même plage. **Fait manquant** : lire l'intervalle de `hi` dans chacun. **Piège** : `AtMost` est un
+majorant ; un range vide se clampe. **Coût** : 🟡.
+
+### 1.17 — La non-négativité est réécrite, et `range` n'alimente pas `index_signedness`
+
+`range` enregistre maintenant les indices et les bornes de boucle prouvés `≥ 0` dans `nonneg_values`, et une
+fenêtre `lo >= 0` sème `index_signedness` ; rien ne lit encore ces entrées. Restent : l'ordre
+(`index_signedness` tourne avant `range`, voir 1.15), et les lectures littérales seules de
+`strength_reduce.rs` (`dividend_is_nonneg`), `loop_bounds_hoist/exactness.rs` et `keys.rs`. **Repro** :
+`let i : i32 = seed & 255; a[i]` attend un `zext`. **Fait manquant** : que `index_signedness` lise le fait
+d'intervalle par la porte unique `nonneg_facts`. **Coût** : 🟡.
+
+### 1.19 — Les faits que LLVM ne reçoit pas
+
+Trois restes. (1) `NarrowingFit` n'a pas de lecture non signée : un `UnsignedValue` donnerait `trunc nuw`
+quand l'intervalle de l'opérande tient dans `[0, 2^N − 1]`, quel que soit le signe du type source, et
+`range/carry.rs::narrowing_fit` (`settle_value_fit(fits: bool)`) est le seul écrivain, à étendre à trois
+verdicts ; `casts.rs::narrow` lirait la variante. **Repro** : `let b : u8 = (n & 255) as u8` avec `n : u64`
+sort `trunc` sans `nuw`. **Fait manquant** : la variante et son stamp, un opérande dont l'intervalle est
+non négatif étant le seul cas où la lecture non signée égale la lecture signée. (2) Un champ borné ne porte
+aucun `!range` à la lecture, délibérément : une écriture étrangère ou `unsafe`, et le zéro d'un objet neuf,
+fausseraient la promesse ; il dépend de §1.21. (3) La fenêtre n'est annoncée que sur une fonction que seuls
+des appels directs atteignent (`HirFunction::windows_are_kept`) : une valeur-fonction, une ligne de dispatch
+de trait ou une cible de `spawn` n'en reçoit pas, bien que leurs appelants passent par la même porte
+(`check_indirect_signature`, l'égalité exacte des signatures de trait et d'une valeur-fonction). **Repro** :
+`fn f(c : i32<0..28>) : i32 { … } let g = f; g(3)` — `f` sort sans `range`. **Fait manquant** : une preuve que
+chaque appelant émis hors du coercer d'arguments (la table de dispatch, le thunk de `spawn`, le pilote de
+coroutine) passe des valeurs déjà tenues à la fenêtre. **Coût** : 🟡.
+
+### 1.20 — Décisions de langage que les fenêtres rendent possibles
+
+À ne pas décider seul. `match` sur `i32<0..2>` sans `_` (l'exhaustivité ne lit aucune fenêtre ; la couverture
+d'intervalles vit au kernel, `Window::declared`) ; `E::from(r)` avec `r` dans l'ensemble des discriminants
+(le `null` final est inatteignable) ; plafond d'un `new T[n]` connu (`CountCeiling`) pour choisir la pile
+(`alloc_routing` tourne avant `range`) ; champs bornés empaquetés (`i32<0..28>` en un octet, impact ABI
+`extern "C"`) ; `E0809` levé pour `i32<0..28>[]` et `Range<i32<0..28>>` ; surface stdlib en `Range<T>` (aucun
+`Range<` dans la stdlib). **Coût** : 🟠 par point.
+
+### 1.21 — Un champ borné dont la fenêtre exclut 0 n'est pas une prémisse
+
+Un objet naît à zéro : une classe sans constructeur qui l'affecte, ou `var s : S;` pour un struct laissé
+par défaut, écrit 0 dans le champ sans passer par la porte de stockage. Une fenêtre `[1, 5]` est donc fausse
+au premier instant, et `range` ne lit une fenêtre de champ que si elle contient 0. **Repro** :
+`class Cell { pub v : i32<1..5>; } … a[new Cell().v - 1]` indexait −1 quand le champ était lu `[1, 5]`.
+**Fait manquant** : exiger, pour un tel champ, une affectation à chaque constructeur (le contrôle d'E0740
+sur les champs dont le zéro est un propriétaire pendant, étendu au zéro hors fenêtre) ou une valeur par
+défaut, et refuser `var s : S;` d'un struct qui en porte un. Alors la fenêtre devient une prémisse pour tout
+champ. **Garde** : un `compile_fail` pour l'affectation manquante et l'échantillon
+`bounded_field_window_without_zero_stays_checked`. **Coût** : 🟡.
+
+### 1.22 — Dettes de forme laissées par le travail sur les fenêtres
+
+`range/eval.rs` est à 447 lignes de production (plafond 450) avec un `eval` d'environ 400 lignes : le
+couper par famille (arithmétique, conteneurs, contrôle, appels, champs). `HirUnaryExpr.exactness` n'a de
+sens que pour `Neg` entier mais chaque unaire le porte : une charge utile de négation. La signature
+exportée d'un module de la stdlib perd `Bounded` (`build_modules/metadata.rs`, `build/metadata.rs`) : un
+appelant lit le type de base et saute le contrôle sur lequel repose la prémisse du paramètre ; inerte tant
+qu'aucune source de la stdlib n'emploie de type borné, à refuser à la porte d'export le jour où une le
+fera. `tables/builtin_properties.rs::code_property` est une fonction libre (CONV-041). **Coût** : 🟢.
+
 ---
 
 ## 2. La forme des boucles

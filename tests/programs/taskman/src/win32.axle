@@ -154,7 +154,7 @@ fn readI64(base : i64, off : i64) : i64 {
 /** Store the 32-bit word `v` at `base + off`. */
 fn writeI32(base : i64, off : i64, v : i32) : void {
     unsafe {
-        let mut slot : ptr<i32> = (base + off) as ptr<i32>;
+        var slot : ptr<i32> = (base + off) as ptr<i32>;
         *slot = v;
     }
 }
@@ -162,7 +162,7 @@ fn writeI32(base : i64, off : i64, v : i32) : void {
 /** Store the low byte of `v` at `base + off`. */
 fn writeU8(base : i64, off : i64, v : i32) : void {
     unsafe {
-        let mut slot : ptr<i8> = (base + off) as ptr<i8>;
+        var slot : ptr<i8> = (base + off) as ptr<i8>;
         *slot = v as i8;
     }
 }

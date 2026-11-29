@@ -16,12 +16,12 @@ fn total(own items : Item[]) : i32 {
 
 @inline(never)
 fn relay(own items : Item[]) : i32 {
-    return total(items);
+    return total(own items);
 }
 
 fn main() : i32 {
-    let mut items : Item[] = new Item[2];
+    var items : Item[] = new Item[2];
     items[0] = new Item(3);
     items[1] = new Item(4);
-    return relay(items) - 7;
+    return relay(own items) - 7;
 }

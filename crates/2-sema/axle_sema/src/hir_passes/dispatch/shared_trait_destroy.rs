@@ -1,8 +1,8 @@
-//! One release function per trait, for `dyn Trait` values.
+//! One release function per trait, for `Trait` values.
 //!
 //! A `DropTraitObject` lowers to a `switch` over the trait's implementer
 //! closure. Emitted at every release site it duplicates the same arms: a widget
-//! tree releases rows of `dyn Widget[]` on every layout, and each synthesized
+//! tree releases rows of `Widget[]` on every layout, and each synthesized
 //! destructor repeated a switch over the same hundred implementers.
 //!
 //! This pass moves the switch into one function per trait and rewrites the
@@ -30,7 +30,7 @@
 //! a call everywhere else.
 //!
 //! The function is null-safe on purpose (`nullable: true`): a release site whose
-//! operand is a `Nullable<dyn Trait>` no longer has to carry its own guard, and
+//! operand is a `Nullable<Trait>` no longer has to carry its own guard, and
 //! the one function serves both spellings.
 //!
 //! # The stdlib build
@@ -38,7 +38,7 @@
 //! This transform does not run when the stdlib is compiled (`is_stdlib_module`):
 //! its functions are exported as declarations, and a dispatcher appended there
 //! would name a body the user program does not receive. A carried generic body
-//! that releases a trait (a `dyn Trait[]` element walk) is instantiated in the
+//! that releases a trait (a `Trait[]` element walk) is instantiated in the
 //! user program, where the table exists.
 
 use std::collections::{HashMap, HashSet};

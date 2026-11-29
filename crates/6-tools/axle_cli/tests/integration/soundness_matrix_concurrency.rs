@@ -36,7 +36,7 @@ fn test_spawn_one_task_per_round_releases_every_owned_argument() {
         r#"
 fn work(log : Shared<Log>, n : Node) : i32 { return n.v; }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..50) {
         let t = spawn work(log, new Node(i, log));
         total = total + await t;
@@ -57,7 +57,7 @@ fn test_spawn_shared_handle_argument_keeps_the_pointee_alive_for_the_task() {
         },
         r#"
 fn touch(s : Shared<Node>) : i32 {
-    let mut t : i32 = 0;
+    var t : i32 = 0;
     for (i of 0..100) { t = t + s.v; }
     return t;
 }
@@ -96,7 +96,7 @@ fn test_spawn_borrowing_a_local_object_reads_it_before_the_launcher_releases_it(
         },
         r#"
 fn work(log : Shared<Log>, n : Node) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     for (i of 0..200) { s = s + n.v; }
     return s;
 }

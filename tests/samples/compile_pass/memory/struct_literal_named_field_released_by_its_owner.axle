@@ -48,7 +48,7 @@ fn weigh(pair : Pair) : i32 {
 
 fn shared_across_turns(n : i32) : i32 {
     let node : Node = new Node(n);
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (turn of 0..2) {
         let pair : Pair = Pair { a: node, k: turn };
         sum = sum + weigh(pair);
@@ -57,7 +57,7 @@ fn shared_across_turns(n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (round of 0..50) {
         total = total + fresh(4) + named(4) + shared_across_turns(4);
     }

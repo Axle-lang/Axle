@@ -13,12 +13,12 @@ use std::sys::process::argc;
 
 @inline(never)
 fn descend(depth : i64, n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut r : i64 = 0;
+    var acc : i64 = 0;
+    var r : i64 = 0;
     while (r < 3) {
-        let mut scratch : i64[] = new i64[n + depth];
+        var scratch : i64[] = new i64[n + depth];
         let len : i64 = scratch.length;
-        let mut j : i64 = 0;
+        var j : i64 = 0;
         while (j < len) {
             scratch[j] = depth * 100 + r * 10 + j;
             j = j + 1;
@@ -26,7 +26,7 @@ fn descend(depth : i64, n : i64) : i64 {
         if (depth > 0) {
             acc = acc + descend(depth - 1, n);
         }
-        let mut sum : i64 = 0;
+        var sum : i64 = 0;
         j = 0;
         while (j < len) {
             sum = sum + scratch[j];
@@ -40,8 +40,8 @@ fn descend(depth : i64, n : i64) : i64 {
 
 /// The same total, computed without any buffer.
 fn expected(depth : i64, n : i64) : i64 {
-    let mut acc : i64 = 0;
-    let mut r : i64 = 0;
+    var acc : i64 = 0;
+    var r : i64 = 0;
     while (r < 3) {
         if (depth > 0) {
             acc = acc + expected(depth - 1, n);

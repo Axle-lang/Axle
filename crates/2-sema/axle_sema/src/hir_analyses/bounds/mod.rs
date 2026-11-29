@@ -146,9 +146,9 @@ fn probeDominated(i : i64) : i32 {
     return x + y;
 }
 fn probeRelational(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (n <= a.length) {
-        for (let mut i : i64 = 0; i < n; i = i + 1) {
+        for (var i : i64 = 0; i < n; i = i + 1) {
             s = s + (a[i] as i64);
         }
     }
@@ -170,9 +170,9 @@ fn probeRelational(a : i32[], n : i64) : i64 {
         let p = lowered(
             r#"
 fn probeCovered(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (n <= a.length) {
-        for (let mut i : i64 = 0; i < n; i = i + 1) {
+        for (var i : i64 = 0; i < n; i = i + 1) {
             s = s + (a[i] as i64);
         }
     }
@@ -194,9 +194,9 @@ fn probeCovered(a : i32[], n : i64) : i64 {
         let p = lowered(
             r#"
 fn probeNarrowGuarded(a : i32[], n : i32) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (n as i64 <= a.length) {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < n) {
             s = s + (a[i] as i64);
             i = i + 1;
@@ -219,9 +219,9 @@ fn probeNarrowGuarded(a : i32[], n : i32) : i64 {
         let p = lowered(
             r#"
 fn probeNarrowWraps(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (n <= a.length) {
-        let mut i : i8 = 0;
+        var i : i8 = 0;
         while (i < n) {
             s = s + (a[i] as i64);
             i += 1;
@@ -243,9 +243,9 @@ fn probeNarrowWraps(a : i32[], n : i64) : i64 {
         let p = lowered(
             r#"
 fn probeSteppedTwice(a : i32[], n : i32) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (n as i64 <= a.length) {
-        let mut i : i32 = 0;
+        var i : i32 = 0;
         while (i < n) {
             s = s + (a[i] as i64);
             i += 1;
@@ -268,9 +268,9 @@ fn probeSteppedTwice(a : i32[], n : i32) : i64 {
         let p = lowered(
             r#"
 fn probeInclusive(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (n <= a.length) {
-        for (let mut i : i64 = 0; i <= n; i = i + 1) {
+        for (var i : i64 = 0; i <= n; i = i + 1) {
             s = s + (a[i] as i64);
         }
     }
@@ -290,12 +290,13 @@ fn probeInclusive(a : i32[], n : i64) : i64 {
         // lets `i` run past the length the guard measured.
         let p = lowered(
             r#"
-fn probeGrownBound(a : i32[], mut n : i64) : i64 {
-    let mut s : i64 = 0;
-    if (n <= a.length) {
-        for (let mut i : i64 = 0; i < n; i = i + 1) {
+fn probeGrownBound(a : i32[], n : i64) : i64 {
+    var curN = n;
+    var s : i64 = 0;
+    if (curN <= a.length) {
+        for (var i : i64 = 0; i < curN; i = i + 1) {
             s = s + (a[i] as i64);
-            n = n + 1;
+            curN = curN + 1;
         }
     }
     return s;
@@ -315,11 +316,12 @@ fn probeGrownBound(a : i32[], mut n : i64) : i64 {
         let p = lowered(
             r#"
 fn probeReallocated(mut a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
-    if (n <= a.length) {
-        for (let mut i : i64 = 0; i < n; i = i + 1) {
-            a = new i32[1];
-            s = s + (a[i] as i64);
+    var curA = a;
+    var s : i64 = 0;
+    if (n <= curA.length) {
+        for (var i : i64 = 0; i < n; i = i + 1) {
+            curA = new i32[1];
+            s = s + (curA[i] as i64);
         }
     }
     return s;
@@ -340,7 +342,7 @@ fn probeReallocated(mut a : i32[], n : i64) : i64 {
         let p = lowered(
             r#"
 fn probeForOfSame(a : i32[]) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     for (i of 0..a.length) {
         s = s + (a[i] as i64);
     }
@@ -361,10 +363,11 @@ fn probeForOfSame(a : i32[]) : i64 {
         let p = lowered(
             r#"
 fn probeForOfRealloc(mut a : i32[]) : i64 {
-    let mut s : i64 = 0;
+    var curA = a;
+    var s : i64 = 0;
     for (i of 0..a.length) {
-        a = new i32[1];
-        s = s + (a[i] as i64);
+        curA = new i32[1];
+        s = s + (curA[i] as i64);
     }
     return s;
 }
@@ -385,8 +388,8 @@ fn probeForOfRealloc(mut a : i32[]) : i64 {
         let p = lowered(
             r#"
 fn probeWhileIncrement(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         i = i + 1;
         s = s + (a[i] as i64);
@@ -407,8 +410,8 @@ fn probeWhileIncrement(a : i32[], n : i64) : i64 {
         let p = lowered(
             r#"
 fn probeWhileDecrement(a : i32[], n : i64) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = n;
+    var s : i64 = 0;
+    var i : i64 = n;
     while (i >= 0) {
         i = i - 1;
         s = s + (a[i] as i64);
@@ -468,7 +471,7 @@ fn probeStaticTwice(i : i64) : i32 {
         let p = lowered(
             r#"
 fn probeStaticRebound(i : i64) : i32 {
-    let mut j : i64 = i;
+    var j : i64 = i;
     let a : i32[8] = i32[8];
     let x : i32 = a[j];
     j = i + 1;
@@ -491,7 +494,7 @@ fn probeStaticRebound(i : i64) : i32 {
         let p = lowered(
             r#"
 fn probeStaticStoreKeeps(i : i64) : i32 {
-    let mut a : i32[8] = i32[8];
+    var a : i32[8] = i32[8];
     let x : i32 = a[i];
     a[0] = 5;
     let y : i32 = a[i];
@@ -578,7 +581,7 @@ class Probe {
         let p = lowered(
             r#"
 fn probeBranch(a : i32[], i : i64, c : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (c > 0) {
         s = a[i] as i64;
     }
@@ -598,7 +601,7 @@ fn probeBranch(a : i32[], i : i64, c : i64) : i64 {
         let p = lowered(
             r#"
 fn probeElseJoin(a : i32[], i : i64, c : i64) : i64 {
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     if (c > 0) {
         s = c;
     } else {
@@ -648,7 +651,7 @@ fn probeCondWrite(mut a : i32[], i : i64, v : i32) : i32 {
         let p = lowered(
             r#"
 fn probeCondElse(a : i32[], i : i64, c : i32) : i32 {
-    let mut s : i32 = 0;
+    var s : i32 = 0;
     if (a[i] > c) {
         s = 1;
     } else {

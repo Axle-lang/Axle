@@ -69,11 +69,7 @@ fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Ve
     };
     let row: Vec<FunctionId> = methods
         .iter()
-        .filter_map(|m| {
-            program
-                .resolve_class_method_fid(class_id, &m.name)
-                .or_else(|| program.trait_default_impl_for(class_id, &m.name))
-        })
+        .filter_map(|m| program.trait_slot_body(class_id, iface, &m.name))
         .collect();
     (row.len() == methods.len()).then_some(row)
 }

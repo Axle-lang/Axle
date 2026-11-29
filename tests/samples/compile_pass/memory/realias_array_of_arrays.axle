@@ -14,13 +14,13 @@
 // is the guard.
 
 fn main() : i32 {
-    let mut a : i32[][] = new i32[][2];
+    var a : i32[][] = new i32[][2];
     a[0] = new i32[4];
     a[1] = new i32[4];
     a[0][0] = 1;
     let b = a;
 
-    let mut c : i32[][] = new i32[][2];
+    var c : i32[][] = new i32[][2];
     c[0] = new i32[4];
     c[1] = new i32[4];
     c[0][0] = 2;

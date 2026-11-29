@@ -16,7 +16,9 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use axle_hir::{FunctionId, HirCallTarget, HirProgram, HirReturnBound, MethodId, TypeId};
+use axle_hir::{
+    FieldSlot, FunctionId, HirCallTarget, HirProgram, HirReturnBound, MethodId, TypeId,
+};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -31,15 +33,87 @@ type MethodTable = HashMap<(TypeId, MethodId), FunctionId>;
 pub(crate) struct CalleeSummaries {
     bounds: HashMap<FunctionId, HirReturnBound>,
     methods: Rc<MethodTable>,
+    /// The window each function's signature declares for its result. Every
+    /// `return` stores through the window check, so a call to the function yields
+    /// a value inside it whatever any summary says.
+    return_windows: Rc<HashMap<FunctionId, Interval>>,
+    /// The window each bounded field declares, by the slot a field read names.
+    /// Like a result window it is a premise: every store into the slot — a
+    /// literal, an assignment, a constructor argument — passes the store check,
+    /// and a bounded field of an `extern "C"` record is refused, so no store this
+    /// program can see leaves the window. A store through a raw address is the
+    /// one channel the check does not see.
+    ///
+    /// Only a window that contains `0` is recorded. A field starts zero-filled —
+    /// a class no constructor assigns it, a struct left default — and that
+    /// implicit store passes no check, so a window excluding `0` is not a promise
+    /// about every read of the slot.
+    field_windows: Rc<HashMap<FieldSlot, Interval>>,
 }
 
 impl CalleeSummaries {
-    /// The summaries `program` carries so far and its method table.
+    /// The summaries `program` carries so far, its method table and the result
+    /// windows its signatures declare.
     pub(crate) fn of(program: &HirProgram) -> Self {
         Self {
             bounds: program.fn_return_bounds.clone(),
-            methods: Rc::new(program.method_functions().collect()),
+            ..Self::declared_windows_of(program)
         }
+    }
+
+    /// No summary, only what the signatures declare: the method table that
+    /// resolves a call, and the result window of each function that has one.
+    /// What a body proven under this reads is independent of every optional
+    /// analysis.
+    pub(crate) fn declared_windows_of(program: &HirProgram) -> Self {
+        let return_windows = program
+            .functions
+            .iter()
+            .filter_map(|f| {
+                let window = f.return_type.declared_window()?.window()?;
+                Some((f.id, window.interval()))
+            })
+            .collect();
+        let field_windows = program
+            .types
+            .iter()
+            .flat_map(|(origin, def)| {
+                (0..def.declared_fields().len()).filter_map(move |slot| {
+                    let index = u32::try_from(slot).ok()?;
+                    let window = program.field_window(*origin, index)?.window()?;
+                    Self::field_premise(
+                        FieldSlot {
+                            origin: *origin,
+                            index,
+                        },
+                        window.interval(),
+                    )
+                })
+            })
+            .collect();
+        Self {
+            bounds: HashMap::new(),
+            methods: Rc::new(program.method_functions().collect()),
+            return_windows: Rc::new(return_windows),
+            field_windows: Rc::new(field_windows),
+        }
+    }
+
+    /// `window` as the premise of `slot`, or `None` when it excludes `0`: the
+    /// zero state of a field is an implicit store that passes no window check.
+    fn field_premise(slot: FieldSlot, window: Interval) -> Option<(FieldSlot, Interval)> {
+        match window.excludes_zero() {
+            true => None,
+            false => Some((slot, window)),
+        }
+    }
+
+    /// The window the field `index` of `origin` declares and every read of it
+    /// holds, `None` for a field with none or one that excludes `0`.
+    pub(crate) fn field_window(&self, origin: TypeId, index: u32) -> Option<Interval> {
+        self.field_windows
+            .get(&FieldSlot { origin, index })
+            .copied()
     }
 
     /// `true` when no function carries a summary yet.
@@ -78,6 +152,8 @@ impl CalleeSummaries {
                 .filter_map(|callee| Some((*callee, self.summary_of_function(*callee)?)))
                 .collect(),
             methods: Rc::clone(&self.methods),
+            return_windows: Rc::clone(&self.return_windows),
+            field_windows: Rc::clone(&self.field_windows),
         }
     }
 
@@ -95,15 +171,25 @@ impl CalleeSummaries {
     /// proved, so a summary can never be read under weaker assumptions than the
     /// ones it was derived under. The receiver of a method is no integer argument
     /// and takes no part in it.
+    ///
+    /// Met with the window the callee's signature declares for its result: that
+    /// one holds without a premise.
     pub(crate) fn return_range(&self, target: &HirCallTarget, int_args: &[Interval]) -> Interval {
-        let Some(bound) = self.summary_of(target) else {
-            return Interval::top();
-        };
-        if int_args.iter().all(|iv| iv.le(bound.premise)) {
-            bound.result
-        } else {
-            Interval::top()
+        let declared = self.declared_result(target);
+        match self.summary_of(target) {
+            Some(bound) if int_args.iter().all(|iv| iv.le(bound.premise)) => {
+                bound.result.meet(declared)
+            }
+            Some(_) | None => declared,
         }
+    }
+
+    /// The result window of the one function `target` names, ⊤ when it names none
+    /// or the function declares no window.
+    fn declared_result(&self, target: &HirCallTarget) -> Interval {
+        self.callee_of(target)
+            .and_then(|function| self.return_windows.get(&function).copied())
+            .unwrap_or(Interval::top())
     }
 
     /// The summaries `bounds` over the method slots `methods`, for a test that
@@ -116,6 +202,26 @@ impl CalleeSummaries {
         Self {
             bounds: bounds.into_iter().collect(),
             methods: Rc::new(methods.into_iter().collect()),
+            return_windows: Rc::default(),
+            field_windows: Rc::default(),
+        }
+    }
+
+    /// These summaries with `windows` as the declared field windows, for a test
+    /// that builds no program.
+    #[cfg(test)]
+    pub(crate) fn with_field_windows(
+        self,
+        windows: impl IntoIterator<Item = (FieldSlot, Interval)>,
+    ) -> Self {
+        Self {
+            field_windows: Rc::new(
+                windows
+                    .into_iter()
+                    .filter_map(|(slot, window)| Self::field_premise(slot, window))
+                    .collect(),
+            ),
+            ..self
         }
     }
 }
@@ -264,6 +370,35 @@ mod tests {
                 target.describe()
             );
         }
+    }
+
+    const FIELD_CLASS: TypeId = TypeId(50);
+
+    fn slot(index: u32) -> FieldSlot {
+        FieldSlot {
+            origin: FIELD_CLASS,
+            index,
+        }
+    }
+
+    #[test]
+    fn test_field_window_containing_zero_is_recorded() {
+        let callees =
+            CalleeSummaries::default().with_field_windows([(slot(0), Interval::range(0, 27))]);
+        assert_eq!(
+            callees.field_window(FIELD_CLASS, 0),
+            Some(Interval::range(0, 27))
+        );
+    }
+
+    #[test]
+    fn test_field_window_excluding_zero_is_not_recorded() {
+        let callees = CalleeSummaries::default().with_field_windows([
+            (slot(0), Interval::range(1, 5)),
+            (slot(1), Interval::range(-5, -1)),
+        ]);
+        assert_eq!(callees.field_window(FIELD_CLASS, 0), None);
+        assert_eq!(callees.field_window(FIELD_CLASS, 1), None);
     }
 
     #[test]

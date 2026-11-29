@@ -25,7 +25,7 @@ class Node {
 // values into `out`, or leaves it untouched if the map lost an entry.
 fn buildAndSum(base : i32, n : i32, out : AtomicI32) : void {
     let m : HashMap<i64, Shared<Node>> = new HashMap<i64, Shared<Node>>();
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) {
         let node : Shared<Node> = share new Node(base + i);
         acc = acc + node.v;

@@ -37,10 +37,10 @@ fn make(mut c : Shared<Counter>) : Shared<Store> {
 
 fn main() : i32 {
     let c : Shared<Counter> = share new Counter();
-    let mut slots : Shared<Store>[] = new Shared<Store>[2];
+    var slots : Shared<Store>[] = new Shared<Store>[2];
     slots[0] = share new Store(1);
     slots[1] = share new Store(2);
-    let r : i32 = slots[pos(c)].tag(make(c));
+    let r : i32 = slots[pos(c)].tag(make(mut c));
     if (r != 19) {
         return 1;
     }

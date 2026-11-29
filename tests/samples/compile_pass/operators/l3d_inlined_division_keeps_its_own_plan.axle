@@ -30,13 +30,13 @@ fn remainder(a : i64, b : i64) : i64 {
 
 fn main() : i32 {
     // neg == -7, pos == 7, two == 2 — built, not spelled.
-    let mut neg : i64 = 0;
-    let mut pos : i64 = 0;
+    var neg : i64 = 0;
+    var pos : i64 = 0;
     for (i of 0..7) {
         neg = neg - 1;
         pos = pos + 1;
     }
-    let mut two : i64 = 0;
+    var two : i64 = 0;
     for (j of 0..2) {
         two = two + 1;
     }

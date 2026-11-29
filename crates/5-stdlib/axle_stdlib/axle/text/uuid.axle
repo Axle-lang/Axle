@@ -47,7 +47,7 @@ fn uuidIsValid(s : string) : bool {
     let DASH_CHAR : i32 = 45; // '-'
 
     let srcLen : i64 = s.byteLength;
-    let mut count : i64 = 0;
+    var count : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte != DASH_CHAR) {
@@ -78,7 +78,7 @@ fn uuidNormalize(s : string) : string ! ParseException {
     let scratch : i32[8] = i32[8];
     let buffer : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
-    let mut outLen : i64 = 0;
+    var outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte != DASH_CHAR) {

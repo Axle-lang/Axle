@@ -9,7 +9,7 @@ use std::lang::IOException;
 const ROUNDS : i32 = 200;
 
 fn leave(seed : i32) : i32 ! IOException {
-    let mut buf : i32[] = new i32[20000];
+    var buf : i32[] = new i32[20000];
     buf[0] = seed;
     try {
         throw IOException("boom");
@@ -20,7 +20,7 @@ fn leave(seed : i32) : i32 ! IOException {
 }
 
 fn main() : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     for (round of 0..ROUNDS) {
         try {
             caught = caught + leave(round);

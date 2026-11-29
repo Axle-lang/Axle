@@ -120,6 +120,7 @@ impl SemaPipeline<'_> {
             return;
         }
         self.run_owned_string_elems();
+        self.drop_unemittable_bodies();
         self.lower_async();
         self.drop_unreached_bodies();
         self.run_post_check();
@@ -212,6 +213,16 @@ impl SemaPipeline<'_> {
                 });
             }
         }
+    }
+
+    /// Strip to a declaration every carried library body that applies an
+    /// operation to a value without a word (`hir_checks::carried_element_ops`).
+    ///
+    /// After the blocking checks, which refused every user call into one, and
+    /// in every build: a dump keeps unreached bodies, but no build may hand
+    /// codegen a body it cannot lower.
+    fn drop_unemittable_bodies(&mut self) {
+        checks::carried_element_ops::UnemittableBodies::drop_bodies(&mut self.ctx.program);
     }
 
     /// Rewrite every `async fn` into its coroutine state machine and every call

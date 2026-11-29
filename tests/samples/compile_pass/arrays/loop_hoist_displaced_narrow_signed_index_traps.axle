@@ -5,7 +5,7 @@
 // `2^15`, the `i16` limit, and traps: checked against the length alone, the
 // wrapped index would reach an unguarded GEP.
 fn gather(a : i32[], base : i16, n : i16) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0 as i16..n) {
         total = total + a[base + i];
     }

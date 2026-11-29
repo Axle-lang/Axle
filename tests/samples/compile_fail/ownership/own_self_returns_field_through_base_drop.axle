@@ -6,7 +6,7 @@ class A {
     constructor() { self.buf = new i32[2]; }
     drop() { println("A drop"); }
 }
-class B : A {
+class B extends A {
     constructor() { super(); }
     pub fn take(own self) : i32[] { return self.buf; }
 }

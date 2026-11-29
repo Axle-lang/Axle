@@ -10,7 +10,7 @@ class Node {
 }
 
 fn pick(flag : bool) : i32 {
-    let mut n : Node = flag ? new Node(1) : new Node(2);
+    var n : Node = flag ? new Node(1) : new Node(2);
     let first : i32 = n.v;
     n = new Node(10);
     return first + n.v;

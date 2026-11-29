@@ -12,7 +12,7 @@ class Car {
 }
 
 fn main() : i32 {
-    let mut c : Cat = new Cat();
+    var c : Cat = new Cat();
     c.whiskers = 8;
     // Cat and Car share no base class — impossible cast.
     let v : Car = c as Car;

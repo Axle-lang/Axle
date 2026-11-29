@@ -20,8 +20,8 @@ use std::text::bytesToString;
 
 @inline(never)
 fn digits(n : i64) : string {
-    let mut raw : i8[] = new i8[n];
-    let mut i : i64 = 0;
+    var raw : i8[] = new i8[n];
+    var i : i64 = 0;
     while (i < n) {
         raw[i] = (48 + i % 10) as i8;
         i = i + 1;
@@ -35,8 +35,8 @@ fn main() : i32 {
     // Index 10 holds the digit `0`, index 11 the digit `1`.
     if (a.byteAt(10) != 48 || a.byteAt(11) != 49) { return 2; }
 
-    let mut total : i64 = 0;
-    let mut k : i64 = 0;
+    var total : i64 = 0;
+    var k : i64 = 0;
     while (k < 200) {
         let s : string = digits(1 + k % 30);
         total = total + (s.length as i64);

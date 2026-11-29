@@ -168,7 +168,7 @@ gated by `class_is_throwable`).
 > `throw` and `catch` upstream of the match, and a cross-module
 > stdlib↔user throw is reconciled by `axle_native_throw(name, …)`. A user
 > subtype of a stdlib exception caught by a parent
-> (`exception MyIO : IOException` caught by `catch e : Exception`) is the
+> (`exception MyIO extends IOException` caught by `catch e : Exception`) is the
 > seam where the two could drift; `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
 > pins it.
 >

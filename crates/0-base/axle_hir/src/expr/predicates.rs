@@ -15,6 +15,7 @@ use crate::expr::writes::ExprWrite;
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use crate::ids::{FunctionId, LocalId};
 use crate::ops::CastKind;
+use crate::verdict::{ArithOverflow, PlainOverflow};
 use crate::visitor::{walk_hir_expr, HirVisit};
 
 impl HirExpr {
@@ -200,17 +201,32 @@ impl HirExpr {
     /// still abort ([`crate::expr::HirArithBinary::can_trap`]).
     ///
     /// Purity alone is the wrong test for removal: a division is pure in value
-    /// and still ends the program on a zero divisor, so an unread `a / b` is the
-    /// only place that trap is written. Which way it errs: a division whose
-    /// guards a pass has not yet proven away reads as trapping and is kept.
+    /// and still ends the program on a zero divisor, and a plain sum can abort
+    /// on an overflow when the plain operator traps, so an unread `a / b` or
+    /// `a + b` is the only place that trap is written. An integer negation
+    /// follows its own overflow verdict the same way. Which way it errs: an
+    /// operation whose guards a pass has not yet proven away reads as trapping
+    /// and is kept.
     pub fn can_be_discarded(&self) -> bool {
+        self.can_be_discarded_under(ArithOverflow::PLAIN_OPERATOR)
+    }
+
+    /// [`Self::can_be_discarded`] under an explicit `policy` rather than the
+    /// language's.
+    pub fn can_be_discarded_under(&self, policy: PlainOverflow) -> bool {
         if let HirExprKind::ArithBinary(arith) = &self.kind {
-            if arith.can_trap() {
+            if arith.can_trap_under(policy) {
                 return false;
             }
         }
-        self.trivial_leaf_children()
-            .is_some_and(|children| children.into_iter().all(HirExpr::can_be_discarded))
+        if self.is_trapping_negation_under(policy) {
+            return false;
+        }
+        self.trivial_leaf_children().is_some_and(|children| {
+            children
+                .into_iter()
+                .all(|child| child.can_be_discarded_under(policy))
+        })
     }
 
     /// `true` when `self` reads a strong `Shared<T>` handle out of a field or
@@ -384,8 +400,9 @@ mod tests {
     use crate::ops::{ArithOp, UnaryOp};
     use crate::ty::HirType;
     use crate::{
-        CastKind, DivFacts, DivGuard, HirAssignExpr, HirCastExpr, HirNodeId, LocalId, ParamId,
-        PassId, Reason, ScalarSignedness, Stamped,
+        ArithFit, ArithOverflow, CastKind, DivFacts, DivGuard, HirAssignExpr, HirCastExpr,
+        HirNodeId, LocalId, OverflowSafety, ParamId, PassId, PlainOverflow, Reason,
+        ScalarSignedness, Stamped,
     };
 
     const LITERAL: i128 = 42;
@@ -574,10 +591,78 @@ mod tests {
         assert!(!literal.is_pure_arith_leaf());
     }
 
+    /// `arith_with`, under the overflow verdict the test is about.
+    fn arith_under(safety: OverflowSafety, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        let mut e = arith_with(ArithOp::Add, None, lhs, rhs);
+        if let HirExprKind::ArithBinary(b) = &mut e.kind {
+            b.exactness = safety;
+        }
+        e
+    }
+
     #[test]
-    fn test_can_be_discarded_plain_arithmetic_is_discardable() {
-        let e = arith_with(ArithOp::Add, None, local_read(), int_literal(LITERAL));
+    fn test_can_be_discarded_wrapping_arithmetic_is_discardable() {
+        let e = arith_under(
+            OverflowSafety::of(ArithOverflow::Wrapping),
+            local_read(),
+            int_literal(LITERAL),
+        );
         assert!(e.can_be_discarded());
+    }
+
+    #[test]
+    fn test_can_be_discarded_exact_sum_proven_to_fit_is_discardable() {
+        let mut safety = OverflowSafety::default();
+        safety.set_fit(Stamped::new(
+            ArithFit::Proven,
+            PassId::ArithFit,
+            Reason::OperandsFitTheWindow,
+        ));
+        let e = arith_under(safety, local_read(), int_literal(LITERAL));
+        assert!(e.can_be_discarded());
+    }
+
+    /// Dropping an unproven plain sum drops the trap it raises on overflow, when
+    /// the plain operator traps; a wrapping one has nothing to lose. Both
+    /// policies are asked directly, so neither answer depends on the language's
+    /// current choice.
+    #[test]
+    fn test_can_be_discarded_unproven_plain_sum_follows_the_policy() {
+        let e = arith_under(
+            OverflowSafety::default(),
+            local_read(),
+            int_literal(LITERAL),
+        );
+        assert!(!e.can_be_discarded_under(PlainOverflow::Traps));
+        assert!(e.can_be_discarded_under(PlainOverflow::Wraps));
+        assert_eq!(
+            e.can_be_discarded(),
+            ArithOverflow::PLAIN_OPERATOR == PlainOverflow::Wraps
+        );
+    }
+
+    fn negation_under(safety: OverflowSafety) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(local_read()),
+                exactness: safety,
+            }),
+        )
+    }
+
+    /// An integer negation is dropped only once its own verdict says it cannot
+    /// abort: wrapping, proven to fit, or a policy that wraps.
+    #[test]
+    fn test_can_be_discarded_integer_negation_follows_its_verdict() {
+        let unproven = negation_under(OverflowSafety::default());
+        assert!(!unproven.can_be_discarded_under(PlainOverflow::Traps));
+        assert!(unproven.can_be_discarded_under(PlainOverflow::Wraps));
+        let wrapping = negation_under(OverflowSafety::of(ArithOverflow::Wrapping));
+        assert!(wrapping.can_be_discarded_under(PlainOverflow::Traps));
     }
 
     /// An unstamped division keeps both guards, and dropping the read would drop
@@ -751,6 +836,7 @@ mod tests {
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::Neg,
                 operand: Box::new(local_read()),
+                exactness: Default::default(),
             }),
         );
         assert_eq!(negated.trivial_leaf_children().map(|c| c.len()), Some(1));

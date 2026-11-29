@@ -1,23 +1,67 @@
-//! Runtime panic messages for the integer division divisor guards, baked into the
-//! binary through `axle_panic_msg`. Shared by the scalar and lane-wise vector
-//! guards so the same failure reads the same on both.
+//! Runtime panic messages for the integer division divisor guards and the integer
+//! overflow guards, baked into the binary through `axle_panic_msg`. Shared by the
+//! scalar and lane-wise vector guards so the same failure reads the same on both.
+//!
+//! A message names the failure the source can hit, never the instruction that
+//! carries the division: a signed division whose operands are proven
+//! non-negative lowers to `udiv`, and its zero divisor is still a division by
+//! zero of an `i32`.
 
-/// Scalar signed `/` `%`: zero divisor or `INT_MIN / -1` overflow.
-pub(super) const SIGNED_DIV: &str =
-    "signed division: divisor is zero or operands trigger INT_MIN / -1 overflow";
+/// Scalar `/` `%` whose divisor may be zero and whose operands may form
+/// `MIN / -1`, the one signed quotient that does not fit its type.
+pub(super) const DIV_ZERO_OR_OVERFLOW: &str =
+    "integer division: divisor is zero, or MIN / -1 overflows";
 
-/// Scalar signed `/` `%` whose operands cannot form `INT_MIN / -1`: zero divisor.
-pub(super) const SIGNED_DIV_ZERO: &str = "signed division: divisor is zero";
+/// Scalar `/` `%` whose divisor may be zero, and nothing else.
+pub(super) const DIV_ZERO: &str = "integer division: divisor is zero";
 
-/// Scalar unsigned `/` `%`: zero divisor. No `INT_MIN / -1` case —
-/// that shape is not UB for `udiv`/`urem`.
-pub(super) const UNSIGNED_DIV: &str = "unsigned division: divisor is zero";
+/// Vector `/` `%` with a lane divisor that may be zero, and nothing else.
+pub(super) const VEC_DIV_ZERO: &str = "vector integer division: a lane divisor is zero";
 
-/// Vector unsigned int `/` `%`: a lane divisor is zero (no
-/// `INT_MIN / -1` case — not UB for `udiv`/`urem`).
-pub(super) const VEC_UNSIGNED_DIV: &str = "vector unsigned division: a lane divisor is zero";
+/// Vector `/` `%` with a lane divisor that may be zero or form `MIN / -1`.
+pub(super) const VEC_DIV_ZERO_OR_OVERFLOW: &str =
+    "vector integer division: a lane divisor is zero, or MIN / -1 overflows";
 
-/// Vector signed int `/` `%`: a lane divisor is zero or the
-/// `INT_MIN / -1` overflow shape.
-pub(super) const VEC_SIGNED_DIV: &str =
-    "vector signed division: a lane divisor is zero or triggers INT_MIN / -1 overflow";
+/// What a trapping integer operation is called in its message.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum OverflowingOperation {
+    Addition,
+    Subtraction,
+    Multiplication,
+    Negation,
+}
+
+impl OverflowingOperation {
+    fn noun(self) -> &'static str {
+        match self {
+            OverflowingOperation::Addition => "addition",
+            OverflowingOperation::Subtraction => "subtraction",
+            OverflowingOperation::Multiplication => "multiplication",
+            OverflowingOperation::Negation => "negation",
+        }
+    }
+}
+
+/// `integer overflow in i32 addition`: the operation whose exact result did not
+/// fit, and the type that could not hold it. `ty` is the source spelling of the
+/// integer type (`i32`, `u8`).
+pub(super) fn integer_overflow(ty: &str, operation: OverflowingOperation) -> String {
+    format!("integer overflow in {ty} {}", operation.noun())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_integer_overflow_names_the_type_and_the_operation() {
+        assert_eq!(
+            integer_overflow("i32", OverflowingOperation::Addition),
+            "integer overflow in i32 addition"
+        );
+        assert_eq!(
+            integer_overflow("u8", OverflowingOperation::Negation),
+            "integer overflow in u8 negation"
+        );
+    }
+}

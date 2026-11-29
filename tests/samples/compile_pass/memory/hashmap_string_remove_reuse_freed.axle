@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     let m : HashMap<string, i32> = new HashMap<string, i32>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 100000) {
         let k : string = "rk_" + "const";
         m.put(k, i as i32);

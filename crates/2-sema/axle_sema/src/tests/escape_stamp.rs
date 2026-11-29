@@ -48,8 +48,8 @@ fn verdicts(program: &HirProgram, function: &str) -> Vec<AllocEscape> {
 fn test_escape_stamp_separates_a_returned_allocation_from_a_local_one() {
     let program = analyze_code(
         "class Box { pub(file) v : i64; }\n\
-         fn kept() : Box { let mut b = new Box(); b.v = 1; return b; }\n\
-         fn dropped() : i64 { let mut b = new Box(); b.v = 2; return b.v; }\n",
+         fn kept() : Box { var b = new Box(); b.v = 1; return b; }\n\
+         fn dropped() : i64 { var b = new Box(); b.v = 2; return b.v; }\n",
     )
     .expect("the fixture compiles");
 
@@ -76,9 +76,9 @@ fn test_escape_stamp_leaves_no_allocation_unproven() {
         // what keeps a class with a self-referential field out of E0740.
         "class Node { pub(file) v : i64; pub(file) next : Node | null; }\n\
          pub fn chain(n : i64) : i64 {\n\
-             let mut head = new Node();\n\
+             var head = new Node();\n\
              head.v = n;\n\
-             let mut tail = new Node();\n\
+             var tail = new Node();\n\
              tail.v = n + 1;\n\
              let last : i64 = tail.v;\n\
              head.next = tail;\n\
@@ -114,7 +114,7 @@ fn test_escape_stamp_reassigned_objects_outlive_their_slot_and_stay_the_frames()
         &[
             LOGGED,
             "fn f(k : i64) : i64 {
-                let mut prev : Logged = new Logged(k);
+                var prev : Logged = new Logged(k);
                 let cur : Logged = new Logged(k + 1);
                 prev = cur;
                 return prev.v;
@@ -140,7 +140,7 @@ fn test_escape_stamp_reassigned_object_that_is_returned_escapes() {
         &[
             LOGGED,
             "fn f(k : i64) : Logged {
-                let mut prev : Logged = new Logged(k);
+                var prev : Logged = new Logged(k);
                 let cur : Logged = new Logged(k + 1);
                 prev = cur;
                 return prev;

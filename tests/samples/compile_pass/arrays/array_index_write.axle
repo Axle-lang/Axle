@@ -4,7 +4,7 @@
 // `mem::compute_index_gep`, so the write mirrors the read.
 
 fn main() : i32 {
-    let mut arr = [10, 20, 30];
+    var arr = [10, 20, 30];
     arr[1] = 99;
     return arr[1];
 }

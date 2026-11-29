@@ -1,11 +1,15 @@
 // EXPECT_ERROR: E0781
-// An arm must name a method the contract declares.
+// A method of the block must name a method the contract declares.
 trait One {
     fn a(self) : i32;
+}
 
-    impl i32 : One {
-        a => 1,
-        ghost => 2,
+impl One for i32 {
+    fn a(self) : i32 {
+        return 1;
+    }
+    fn ghost(self) {
+        return 2;
     }
 }
 

@@ -77,7 +77,8 @@ impl HirProgram {
             | HirType::Bool
             | HirType::Char
             | HirType::Unit
-            | HirType::String => ObjectAddress::Absent,
+            | HirType::String
+            | HirType::Bounded { .. } => ObjectAddress::Absent,
             HirType::Nullable(inner)
             | HirType::Range(inner)
             | HirType::Array { elem: inner, .. }

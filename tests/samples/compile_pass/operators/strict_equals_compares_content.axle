@@ -1,16 +1,16 @@
 // EXPECTED_EXIT: 0
-// `===` on two `string`s compares content, not addresses. Every string below
+// `==` on two `string`s compares content, not addresses. Every string below
 // is assembled at run time from two halves, so each lives at an address no
 // other one shares — an identity comparison would answer false for all of
 // them.
 //
 // exit codes:
-//  101 — two equal contents were not equal under `===`
-//  102 — two different contents compared equal under `===`
+//  101 — two equal contents were not equal under `==`
+//  102 — two different contents compared equal under `==`
 //  103 — a string did not compare equal to itself
 
 fn equal(a : string, b : string) : bool {
-    return a === b;
+    return a == b;
 }
 
 fn main() : i32 {
@@ -19,7 +19,7 @@ fn main() : i32 {
 
     if (!equal(left, right)) { exit(101); }
     if (equal(left, "creeper!")) { exit(102); }
-    if (!(left === left)) { exit(103); }
+    if (!(left == left)) { exit(103); }
 
     println("ok");
     return 0;

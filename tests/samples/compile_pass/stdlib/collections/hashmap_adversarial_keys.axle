@@ -17,12 +17,12 @@ fn main() : i32 ! NoSuchElementException {
 
     // String family — common-prefix keys, distinct concatenations.
     let sm : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut s : i64 = 0;
+    var s : i64 = 0;
     while (s < n) {
         sm.put("common_prefix_payload_" + s.toString(), s * 3);
         s = s + 1;
     }
-    let mut t : i64 = 0;
+    var t : i64 = 0;
     while (t < n) {
         if (sm.get("common_prefix_payload_" + t.toString()) != t * 3) {
             return 5;
@@ -33,12 +33,12 @@ fn main() : i32 ! NoSuchElementException {
 
     // Family 1 — multiples of 1024.
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {
         m.put(i * 1024, i * 7);
         i = i + 1;
     }
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < n) {
         if (m.get(j * 1024) != j * 7) { return 1; }
         j = j + 1;
@@ -47,12 +47,12 @@ fn main() : i32 ! NoSuchElementException {
 
     // Family 2 — dense low run, reusing the same map (forces rehash
     // churn alongside the sparse multiples already present).
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < n) {
         m.put(-(k + 1), k);
         k = k + 1;
     }
-    let mut q : i64 = 0;
+    var q : i64 = 0;
     while (q < n) {
         if (m.get(-(q + 1)) != q) { return 3; }
         q = q + 1;

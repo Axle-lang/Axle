@@ -4,8 +4,8 @@
 // (`source + 2 == 9`): the precheck `max + 1 <= length` fails before the loop,
 // the same abort the guard on `px[9]` would raise.
 fn luma(px : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut source : i32 = 1;
+    var total : i32 = 0;
+    var source : i32 = 1;
     for (i of 0..n) {
         total = total + px[source] + px[source + 1] + px[source + 2];
         source = source + 3;
@@ -14,7 +14,7 @@ fn luma(px : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut px : i32[] = new i32[9];
+    var px : i32[] = new i32[9];
     for (k of 0..9) {
         px[k] = k;
     }

@@ -24,7 +24,7 @@ class Tag {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut first : Tag = new Tag(9, log);
+    var first : Tag = new Tag(9, log);
     for (i of 0..3) {
         let a : Tag = new Tag(i, log);
         first = a;

@@ -205,7 +205,7 @@ fn test_dependent_subclass_row_reaches_the_base_class_graft() {
         WIDGET_LIBRARY,
         "use dep::Widget;
 class Base : Widget { pub fn measure(self) : i32 { return 2; } }
-class Derived : Base { }
+class Derived extends Base { }
 ",
     );
     let widget = type_named(&hir, "Widget");

@@ -52,11 +52,11 @@ fn record_early(mut t : Trace, bail : i32) : void {
 
 fn main() : i32 {
     let a : Trace = new Trace();
-    record(a);
+    record(mut a);
     if (a.value != 21) { exit(101); }
 
     let b : Trace = new Trace();
-    record_early(b, 1);
+    record_early(mut b, 1);
     if (b.value != 21) { exit(102); }
 
     return 0;

@@ -4,8 +4,8 @@
 // divisors(n+1) when n is even, else divisors(n) * divisors((n+1)/2).
 
 fn count_divisors(n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut i : i32 = 1;
+    var total : i32 = 0;
+    var i : i32 = 1;
     while (i * i <= n) {
         if (n % i == 0) {
             total = total + 2;
@@ -19,10 +19,10 @@ fn count_divisors(n : i32) : i32 {
 }
 
 fn main() : void {
-    let mut n : i32 = 1;
+    var n : i32 = 1;
     while (true) {
-        let mut a : i32 = n;
-        let mut b : i32 = n + 1;
+        var a : i32 = n;
+        var b : i32 = n + 1;
         if (a % 2 == 0) {
             a = a / 2;
         } else {

@@ -43,7 +43,7 @@ class Counter : Iterator<i32> {
 }
 
 fn sumTo(n : i32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (x of new Counter(0, n)) {
         total = total + x;
     }
@@ -51,7 +51,7 @@ fn sumTo(n : i32) : i32 {
 }
 
 fn firstAbove(limit : i32) : i32 {
-    let mut source : Counter = new Counter(0, 100);
+    var source : Counter = new Counter(0, 100);
     for (x of source) {
         if (x > limit) {
             return x;
@@ -65,8 +65,8 @@ fn main() : i32 {
     if (sumTo(0) != 0) { return 2; }
     if (firstAbove(7) != 8) { return 3; }
 
-    let mut seen : i32 = 0;
-    let mut held : Counter = new Counter(0, 10);
+    var seen : i32 = 0;
+    var held : Counter = new Counter(0, 10);
     for (x of held) {
         if (x == 4) { break; }
         seen = seen + 1;
@@ -74,20 +74,20 @@ fn main() : i32 {
     if (seen != 4) { return 4; }
 
     // `held` stopped after yielding 4, so the next loop starts at 5.
-    let mut rest : i32 = 0;
+    var rest : i32 = 0;
     for (x of held) {
         rest = rest + x;
     }
     if (rest != 35) { return 5; }
 
-    let mut odd : i32 = 0;
+    var odd : i32 = 0;
     for (x of new Counter(0, 10)) {
         if (x % 2 == 0) { continue; }
         odd = odd + x;
     }
     if (odd != 25) { return 6; }
 
-    let mut cells : i32 = 0;
+    var cells : i32 = 0;
     for (i of new Counter(0, 3)) {
         for (j of new Counter(0, 4)) {
             cells = cells + 1 + (i - i) + (j - j);

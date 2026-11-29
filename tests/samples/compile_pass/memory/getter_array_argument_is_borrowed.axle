@@ -17,7 +17,7 @@ class Frame {
 }
 
 fn fill(mut buf : i32[], v : i32) : void {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 8) {
         buf[i] = v;
         i = i + 1;
@@ -26,7 +26,7 @@ fn fill(mut buf : i32[], v : i32) : void {
 
 fn main() : i32 {
     let f = new Frame();
-    let mut turn : i32 = 0;
+    var turn : i32 = 0;
     while (turn < 200) {
         fill(f.pixels(), turn);
         turn = turn + 1;

@@ -54,6 +54,10 @@ pub(super) const ASSIGNMENT_VALUE_NOT_ARITHMETIC: &str =
     "the assignment's value is not an arithmetic operation";
 /// The accumulator is folded with an operator other than `+`.
 pub(super) const ACCUMULATOR_OPERATOR_NOT_PLUS: &str = "the accumulator operator is not `+`";
+/// An integer sum that traps on overflow cannot fold in lanes: the lane sums wrap,
+/// and the element that overflowed the exact running sum is not visible in the lane sums.
+pub(super) const CHECKED_SUM_CANNOT_FOLD_IN_LANES: &str =
+    "the sum traps on overflow and neither wraps nor is proven in range";
 /// A float sum reassociates when the lanes fold, and the function has not opted
 /// into `@fp(fast)`.
 pub(super) const FLOAT_SUM_REASSOCIATES_WITHOUT_FAST: &str =

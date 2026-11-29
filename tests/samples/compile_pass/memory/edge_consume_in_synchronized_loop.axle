@@ -29,11 +29,11 @@ fn sink(own b : Box) : void {
 
 fn main() : i32 {
     let g : Guard = new Guard(0);
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 3) {
         synchronized (g) {
             let x : Box = new Box(i);
-            sink(x);
+            sink(own x);
         }
         i = i + 1;
     }

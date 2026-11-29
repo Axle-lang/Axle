@@ -31,7 +31,7 @@ class Vec<T> {
             }
         }
         unsafe {
-            let mut slot : ptr<T> = (self.data + (self.len as i64) * 8) as ptr<T>;
+            var slot : ptr<T> = (self.data + (self.len as i64) * 8) as ptr<T>;
             *slot = value;
         }
         self.len = self.len + 1;
@@ -65,7 +65,7 @@ fn main() : i32 {
     if (w.get(1) != 2000000000000) { return 4; }
 
     // Force resize: push 30 ints, then sample.
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 30) {
         v.add(i * 3);
         i = i + 1;

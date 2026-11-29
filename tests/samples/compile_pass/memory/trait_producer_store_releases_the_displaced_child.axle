@@ -13,11 +13,11 @@ trait Widget {
 }
 
 trait Maker {
-    fn make(self) : dyn Widget;
+    fn make(self) : Widget;
 }
 
 trait Recycler {
-    fn reuse(self) : dyn Widget;
+    fn reuse(self) : Widget;
 }
 
 /** What a widget asks for: two numbers, and no storage at all. */
@@ -42,45 +42,45 @@ class Card : Widget {
 }
 
 class Doubler : Maker {
-    fn make(self) : dyn Widget {
+    fn make(self) : Widget {
         return new Card(2);
     }
 }
 
 class Holder {
-    maker : dyn Maker[];
-    kid : dyn Widget[];
+    maker : Maker[];
+    kid : Widget[];
 
-    constructor(own m : dyn Maker) {
-        self.maker = new dyn Maker[1 as i64];
+    constructor(own m : Maker) {
+        self.maker = new Maker[1 as i64];
         self.maker[0] = m;
-        self.kid = new dyn Widget[1 as i64];
-        let d : dyn Maker = self.maker[0];
+        self.kid = new Widget[1 as i64];
+        let d : Maker = self.maker[0];
         self.kid[0] = d.make();
     }
 
     pub fn sync(mut self) : void {
-        let d : dyn Maker = self.maker[0];
+        let d : Maker = self.maker[0];
         self.kid[0] = d.make();
     }
 
     pub fn cost(self) : i32 {
-        let c : dyn Widget = self.kid[0];
+        let c : Widget = self.kid[0];
         return c.cost();
     }
 
     /** The child's size — the call hands back a value, not a name for `kid`. */
     pub fn measure(self) : Size {
-        let c : dyn Widget = self.kid[0];
+        let c : Widget = self.kid[0];
         return c.measure();
     }
 }
 
 class Shelf : Widget, Recycler {
-    kept : dyn Widget[];
+    kept : Widget[];
 
     constructor() {
-        self.kept = new dyn Widget[1 as i64];
+        self.kept = new Widget[1 as i64];
         self.kept[0] = new Card(3);
     }
 
@@ -92,25 +92,25 @@ class Shelf : Widget, Recycler {
         return Size { w: 0 };
     }
 
-    fn reuse(self) : dyn Widget {
+    fn reuse(self) : Widget {
         return self.kept[0];
     }
 }
 
 class Aliased {
-    shelf : dyn Recycler[];
-    kid : dyn Widget[];
+    shelf : Recycler[];
+    kid : Widget[];
 
-    constructor(own s : dyn Recycler) {
-        self.shelf = new dyn Recycler[1 as i64];
+    constructor(own s : Recycler) {
+        self.shelf = new Recycler[1 as i64];
         self.shelf[0] = s;
-        self.kid = new dyn Widget[1 as i64];
-        let r : dyn Recycler = self.shelf[0];
+        self.kid = new Widget[1 as i64];
+        let r : Recycler = self.shelf[0];
         self.kid[0] = r.reuse();
     }
 
     pub fn sync(mut self) : void {
-        let r : dyn Recycler = self.shelf[0];
+        let r : Recycler = self.shelf[0];
         self.kid[0] = r.reuse();
     }
 }

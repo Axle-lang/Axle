@@ -62,7 +62,7 @@ fn earlyOut(v : i32) : i32 {
 
 fn main() : i32 {
     // A nested block: the value dies at the inner brace, not the outer.
-    let mut outer : i32 = 0;
+    var outer : i32 = 0;
     {
         let inner : Buf = Buf { a: [1, 2], n: 3 };
         if (inner.a[1] != 2) { return 1; }
@@ -81,7 +81,7 @@ fn main() : i32 {
     }
 
     // A loop that leaves early: the value of the last iteration still dies.
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 100) {
         let each : Buf = Buf { a: [i, i], n: i };
         if (each.n >= 9) { break; }
@@ -94,7 +94,7 @@ fn main() : i32 {
     // released at scope exit. Two allocations, two releases, and the teardown
     // must not run over the first — the local is the storage, so it releases
     // whatever the fields hold at the moment it runs.
-    let mut rebound : Buf = Buf { a: [10, 11], n: 12 };
+    var rebound : Buf = Buf { a: [10, 11], n: 12 };
     rebound = Buf { a: [13, 14], n: 15 };
     if (rebound.a[1] != 14) { return 5; }
 

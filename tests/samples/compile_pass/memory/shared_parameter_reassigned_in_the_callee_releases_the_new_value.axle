@@ -1,5 +1,6 @@
 // EXPECTED_EXIT: 0
-// A `Shared<T>` parameter the callee stores a new value into: the caller keeps
+// A `Shared<T>` parameter copied into a `var` the callee stores a new value
+// into (a parameter is never re-bound itself): the caller keeps
 // and releases what it passed, and the callee releases every value it stored —
 // at the next store, at its exit, or by handing the last one back.
 //
@@ -26,19 +27,22 @@ class Node {
 }
 
 fn readNew(s : Shared<Node>, log : Shared<Log>) : i32 {
-    s = share new Node(9, log);
-    return s.v;
+    var curS = s;
+    curS = share new Node(9, log);
+    return curS.v;
 }
 
 fn replaceTwice(s : Shared<Node>, log : Shared<Log>) : i32 {
-    s = share new Node(1, log);
-    s = share new Node(2, log);
-    return s.v;
+    var curS = s;
+    curS = share new Node(1, log);
+    curS = share new Node(2, log);
+    return curS.v;
 }
 
 fn handBack(s : Shared<Node>, log : Shared<Log>) : Shared<Node> {
-    s = share new Node(4, log);
-    return s;
+    var curS = s;
+    curS = share new Node(4, log);
+    return curS;
 }
 
 fn scenario(log : Shared<Log>) : i32 {

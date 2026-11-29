@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// An `i32` has no element to index.
+fn main() : i32 {
+    let n : i32 = 5;
+    let v = n[0];
+    return 0;
+}

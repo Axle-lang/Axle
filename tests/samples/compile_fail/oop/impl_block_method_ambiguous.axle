@@ -1,21 +1,23 @@
 // EXPECT_ERROR: E0785
-// The same method on one target may be supplied by only one trait.
+// Two traits may each give `i32` a method `run`; the blocks are accepted. Only
+// the bare call names neither trait, and it is refused where it is written.
 trait A {
     fn run(self) : i32;
-
-    impl i32 : A {
-        run => 1,
-    }
 }
 
 trait B {
     fn run(self) : i32;
+}
 
-    impl i32 : B {
-        run => 2,
-    }
+impl A for i32 {
+    fn run(self) : i32 { return 1; }
+}
+
+impl B for i32 {
+    fn run(self) : i32 { return 2; }
 }
 
 fn main() : i32 {
-    return 0;
+    let n : i32 = 5;
+    return n.run();
 }

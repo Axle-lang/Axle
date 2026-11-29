@@ -182,7 +182,6 @@ fn test_decl_class_with_base() {
         base_class: Some(AxleType::Named {
             name: "Animal".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         }),
         traits: vec![],
         members: vec![],
@@ -209,7 +208,6 @@ fn test_decl_trait() {
         generic_params: vec![],
         supertraits: vec![],
         methods: vec![],
-        impls: vec![],
         annotations: Vec::new(),
         span: Span::new(0, 20),
     };
@@ -241,6 +239,7 @@ fn test_decl_enum() {
         variants: vec![var_a, var_b],
         methods: vec![],
         implements: vec![],
+        raw_conversion: RawConversion::NotOffered,
     };
     let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 20), NodeId::new(9));
     assert!(matches!(

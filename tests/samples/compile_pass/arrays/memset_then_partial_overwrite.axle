@@ -4,7 +4,7 @@
 // cleared by emit_memset_for_range) and the partial stores forward
 // their own values.
 fn main() : i32 {
-    let mut arr : i32[8] = i32[8](999);
+    var arr : i32[8] = i32[8](999);
     for (i of 0..8) {
         arr[i] = 0; // memset 0
     }

@@ -43,7 +43,7 @@ class Heap {
     }
 
     pub fn push(mut self, key : i64) : void {
-        let mut i : i32 = self.size;
+        var i : i32 = self.size;
         self.size = i + 1;
         self.data[i] = key;
         while (i > 0) {
@@ -64,13 +64,13 @@ class Heap {
         self.size = n;
         if (n > 0) {
             self.data[0] = self.data[n];
-            let mut i : i32 = 0;
+            var i : i32 = 0;
             while (true) {
                 let l : i32 = 2 * i + 1;
                 if (l >= n) {
                     break;
                 }
-                let mut smallest : i32 = l;
+                var smallest : i32 = l;
                 if (l + 1 < n && self.data[l + 1] < self.data[l]) {
                     smallest = l + 1;
                 }
@@ -88,7 +88,7 @@ class Heap {
 }
 
 fn hash32(x : u32) : u32 {
-    let mut h : u32 = x;
+    var h : u32 = x;
     h = h ^ (h >> 16);
     h = h * 0x7feb352d;
     h = h ^ (h >> 15);
@@ -106,7 +106,7 @@ fn manhattan(a : i32, b : i32) : i32 {
 }
 
 fn pickOpen(blocked : u8[], seed : u32) : i32 {
-    let mut c : i32 = (hash32(seed) % (CELLS as u32)) as i32;
+    var c : i32 = (hash32(seed) % (CELLS as u32)) as i32;
     while (blocked[c] != 0) {
         c = (c + 1) % CELLS;
     }
@@ -114,18 +114,18 @@ fn pickOpen(blocked : u8[], seed : u32) : i32 {
 }
 
 fn main() : void {
-    let mut blocked = new u8[262144];
+    var blocked = new u8[262144];
     for (i of 0..CELLS) {
         if (hash32((i as u32) + 0x7a000000) % 100 < 27) {
             blocked[i] = 1;
         }
     }
-    let mut g = new i32[262144];
-    let mut openStamp = new i32[262144];
-    let mut closedStamp = new i32[262144];
+    var g = new i32[262144];
+    var openStamp = new i32[262144];
+    var closedStamp = new i32[262144];
     let heap : Heap = new Heap(1048576);
-    let mut dxs = new i32[4];
-    let mut dys = new i32[4];
+    var dxs = new i32[4];
+    var dys = new i32[4];
     dxs[0] = 1;
     dxs[1] = -1;
     dxs[2] = 0;
@@ -135,9 +135,9 @@ fn main() : void {
     dys[2] = 1;
     dys[3] = -1;
 
-    let mut reached : i64 = 0;
-    let mut pathTotal : i64 = 0;
-    let mut expanded : i64 = 0;
+    var reached : i64 = 0;
+    var pathTotal : i64 = 0;
+    var expanded : i64 = 0;
     for (q of 1..=QUERIES) {
         let start : i32 = pickOpen(blocked, (q as u32) * 2 + 0xa0000000);
         let goal : i32 = pickOpen(blocked, (q as u32) * 2 + 0xa0000001);
@@ -146,7 +146,7 @@ fn main() : void {
         openStamp[start] = q;
         let h0 : i32 = manhattan(start, goal);
         heap.push(((h0 as i64) << 40) | ((h0 as i64) << 20) | (start as i64));
-        let mut found : i32 = -1;
+        var found : i32 = -1;
         while (!heap.isEmpty()) {
             let key : i64 = heap.pop();
             let node : i32 = (key & 0xFFFFF) as i32;
@@ -187,15 +187,15 @@ fn main() : void {
     }
 
     // BFS flood fills over a ring queue, distances in g, visited by stamp.
-    let mut ring = new i32[262144];
-    let mut floodCells : i64 = 0;
-    let mut floodDist : i64 = 0;
+    var ring = new i32[262144];
+    var floodCells : i64 = 0;
+    var floodDist : i64 = 0;
     for (f of 1..=FLOODS) {
         let stamp : i32 = QUERIES + f;
         let src : i32 = pickOpen(blocked, (f as u32) + 0xb0000000);
-        let mut head : i32 = 0;
-        let mut tail : i32 = 0;
-        let mut count : i32 = 0;
+        var head : i32 = 0;
+        var tail : i32 = 0;
+        var count : i32 = 0;
         ring[tail] = src;
         tail = (tail + 1) & (CELLS - 1);
         count = count + 1;

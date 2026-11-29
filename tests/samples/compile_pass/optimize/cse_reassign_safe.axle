@@ -4,7 +4,7 @@
 // computed before and after `a = 10`, so the two results differ; `(b*b)
 // + (b*b)` repeats with stable operands and is folded to one evaluation.
 fn main() : i32 {
-    let mut a : i32 = 3;
+    var a : i32 = 3;
     let b : i32 = 5;
     let x : i32 = a * b;
     a = 10;

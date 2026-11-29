@@ -59,7 +59,7 @@ fn guarded(mut w : Witness) : i32 ! Boom {
 fn main() : i32 {
     let w : Witness = new Witness();
     try {
-        guarded(w);
+        guarded(mut w);
         return 1;
     } catch e : Boom {
         if (w.hit != 1) { return 2; }

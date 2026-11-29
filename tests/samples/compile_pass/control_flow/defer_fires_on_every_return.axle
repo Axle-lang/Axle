@@ -51,10 +51,10 @@ fn pick(mut t : Tally, n : i32) : i32 {
 fn main() : i32 {
     let t : Tally = new Tally();
 
-    guard(t, -1); // early return
-    guard(t, 7);  // fall-through return
-    pick(t, -3);  // then-arm return
-    pick(t, 5);   // else-arm return
+    guard(mut t, -1); // early return
+    guard(mut t, 7);  // fall-through return
+    pick(mut t, -3);  // then-arm return
+    pick(mut t, 5);   // else-arm return
 
     if (t.count < 4) { exit(101); }
     if (t.count > 4) { exit(102); }

@@ -376,6 +376,7 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
             | DeclarationKind::Variable(_)
             | DeclarationKind::Struct(_)
             | DeclarationKind::Trait(_)
+            | DeclarationKind::Impl(_)
             | DeclarationKind::Enum(_)
             | DeclarationKind::TypeAlias(_)
             | DeclarationKind::Use(_) => {}
@@ -463,7 +464,7 @@ mod tests {
     /// the divergence surfaces at link time instead of here.
     #[test]
     fn test_collect_axle_native_names_exception_body_yields_entries() {
-        let src = "exception Foo : RuntimeException { extern \"C\" fn bar() : void; }";
+        let src = "exception Foo extends RuntimeException { extern \"C\" fn bar() : void; }";
         let result = collect_axle_native_names(src);
         assert!(result.is_ok(), "expected Ok but got: {:?}", result.err());
         let refs = result.unwrap();
@@ -481,7 +482,7 @@ mod tests {
     /// rather than about every exception being collected.
     #[test]
     fn test_collect_axle_native_names_exception_without_extern_yields_none() {
-        let refs = collect_axle_native_names("exception Empty : RuntimeException {}")
+        let refs = collect_axle_native_names("exception Empty extends RuntimeException {}")
             .expect("a body with no extern fn parses");
         assert!(refs.is_empty(), "no extern fn, no native ref");
     }

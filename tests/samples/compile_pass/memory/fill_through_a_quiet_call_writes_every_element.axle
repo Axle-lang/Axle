@@ -11,7 +11,7 @@
 // shows in the exit code.
 
 fn step(i : i32) : i32 {
-    let mut v : i32 = i;
+    var v : i32 = i;
     for (k of 0..3) {
         v = v + i;
     }
@@ -19,11 +19,11 @@ fn step(i : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[20000];
+    var a : i32[] = new i32[20000];
     for (i of 0..20000) {
         a[i] = step(i);
     }
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (i of 0..20000) {
         total = total + (a[i] as i64);
     }

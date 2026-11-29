@@ -45,10 +45,10 @@ use crate::hir_passes::loops::auto_vectorize::legality::{is_pure_bound, select_l
 use crate::hir_passes::loops::auto_vectorize::refusal::{
     ACCUMULATOR_IS_A_LOOP_BOUND, ACCUMULATOR_NOT_A_LOCAL, ACCUMULATOR_OPERATOR_NOT_PLUS,
     ADDEND_NOT_A_SAME_INDEX_REBUILD, ADDEND_READS_ACCUMULATOR, ASSIGNMENT_VALUE_NOT_ARITHMETIC,
-    BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN, BOUND_NOT_PURE, EXACTLY_ONE_OPERAND_READS_ACCUMULATOR,
-    FLOAT_SUM_REASSOCIATES_WITHOUT_FAST, NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_COUNTER_TYPE_ON_RANGE,
-    NO_LANE_WIDTH_FILLS_TRIP_COUNT, NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION,
-    PRECHECK_BOUNDS_ABOVE_ONLY,
+    BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN, BOUND_NOT_PURE, CHECKED_SUM_CANNOT_FOLD_IN_LANES,
+    EXACTLY_ONE_OPERAND_READS_ACCUMULATOR, FLOAT_SUM_REASSOCIATES_WITHOUT_FAST, NOT_A_FOR_OF_RANGE,
+    NOT_A_RANGE, NO_COUNTER_TYPE_ON_RANGE, NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+    NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION, PRECHECK_BOUNDS_ABOVE_ONLY,
 };
 use crate::hir_passes::loops::auto_vectorize::{
     exhausted, shape_refusal, Refusal, VecCtx, Vectorizer,
@@ -150,6 +150,9 @@ impl Vectorizer<'_> {
         if add.unified_ty.is_float() && self.fp_mode != FpMode::Fast {
             return Err(shape_refusal(FLOAT_SUM_REASSOCIATES_WITHOUT_FAST));
         }
+        if !add.is_modular_safe() {
+            return Err(shape_refusal(CHECKED_SUM_CANNOT_FOLD_IN_LANES));
+        }
         // Exactly one operand is a bare read of the accumulator; the other
         // is the per-iteration addend fed into the vector accumulator.
         let addend = match (add.lhs.is_local(acc), add.rhs.is_local(acc)) {
@@ -169,10 +172,11 @@ impl Vectorizer<'_> {
         if elem.is_float() && self.fp_mode != FpMode::Fast {
             return Err(shape_refusal(FLOAT_SUM_REASSOCIATES_WITHOUT_FAST));
         }
-        let lanes = select_lanes(self.caps, elem, LaneSpan::of_range(range)).ok_or(Refusal {
-            blocker: Blocker::TripCountBelowVectorFloor,
-            detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
-        })?;
+        let lanes =
+            select_lanes(self.lane_target(), elem, LaneSpan::of_range(range)).ok_or(Refusal {
+                blocker: Blocker::TripCountBelowVectorFloor,
+                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+            })?;
         let shape = VectorShape::new(elem, lanes);
         // Verify the addend vectorises into `Vec<elem, lanes>`. `iv ==
         // induction` is a discardable placeholder — only the `Some`/`None`
@@ -442,6 +446,7 @@ mod tests {
         AccessBytes, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr,
         HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator, Stamped,
     };
+    use axle_hir_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
 
     use super::*;
@@ -469,6 +474,7 @@ mod tests {
             // Hand-built receivers with no `HirLocal` table behind them, so no
             // count is ever consulted.
             counts: HashMap::new(),
+            slots: BoundedSlots::default(),
             next_local: 100,
             caps: SimdCapabilities::baseline(),
             fp_mode,
@@ -525,7 +531,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty,
-                exactness: Default::default(),
+                exactness: axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
             }),
         )
     }

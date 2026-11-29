@@ -24,7 +24,7 @@ async fn connectClient(port : i32) : i32 ! IOException {
     await Async::sleep(1); // suspension before connect
     let s : Socket = new Socket("localhost", port);
     await s.connectAsync(); // offload resolve + connect
-    let mut ok : i32 = 0;
+    var ok : i32 = 0;
     if (s.isConnected()) { ok = 1; }
     s.close();
     return ok;

@@ -25,8 +25,8 @@ fn drop_one_branch(own b : Box, cond : bool) : void {
 
 fn main() : i32 {
     let b1 : Box = new Box(1);
-    drop_one_branch(b1, true);
+    drop_one_branch(own b1, true);
     let b2 : Box = new Box(2);
-    drop_one_branch(b2, false);
+    drop_one_branch(own b2, false);
     return 0;
 }

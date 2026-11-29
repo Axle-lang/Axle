@@ -119,9 +119,9 @@ fn countLines(path : string) : i32 ! IOException, FileNotFoundException {
     let reader : BufferedReader = new BufferedReader(new FileInputStream(path));
     defer reader.close();
 
-    let mut count : i32 = 0;
+    var count : i32 = 0;
     // readLine() returns "" at end of stream.
-    let mut line : string = reader.readLine();
+    var line : string = reader.readLine();
     while (!line.isEmpty()) {
         count = count + 1;
         line = reader.readLine();
@@ -177,7 +177,7 @@ fn writeLines(
     let writer : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
     defer writer.close();                       // close flushes too, and closes the wrapped stream
 
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < lines.size()) {
         writer.writeLine(lines.get(i) ?? "");   // in range: never null
         i = i + 1;
@@ -208,7 +208,7 @@ fn sumIntegers() : i64 ! IOException, ParseException {
     let scanner : Scanner = new Scanner();
     defer scanner.close();
 
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     while (scanner.hasNextLine()) {
         sum = sum + scanner.nextI64();
     }
@@ -257,7 +257,7 @@ fn copyStream(src : string, dst : string) : void ! IOException, FileNotFoundExce
     let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let mut b : i32 = input.read();          // next byte 0..255, or -1 at end
+    var b : i32 = input.read();          // next byte 0..255, or -1 at end
     while (b >= 0) {
         output.write(b);                 // writes the low 8 bits of b
         b = input.read();
@@ -307,7 +307,7 @@ fn copyThroughMemory(payload : string) : string ! IOException {
     let output : ByteArrayOutputStream = new ByteArrayOutputStream();
     defer output.close();
 
-    let mut b : i32 = input.read();              // next byte, or -1 at end
+    var b : i32 = input.read();              // next byte, or -1 at end
     while (b >= 0) {
         output.write(b);
         b = input.read();

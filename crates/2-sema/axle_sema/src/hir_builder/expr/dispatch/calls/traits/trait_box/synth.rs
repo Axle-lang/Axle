@@ -182,10 +182,7 @@ fn resolve_body(
     ctx.program
         .impl_method(trait_id, &boxable.field_ty, name)
         .or_else(|| match boxable.kind {
-            BoxKind::ValueType(vid) => ctx
-                .program
-                .resolve_value_method_fid(vid, name)
-                .or_else(|| ctx.program.trait_default_impl_for(vid, name)),
+            BoxKind::ValueType(vid) => ctx.program.trait_slot_body(vid, trait_id, name),
             BoxKind::Primitive => None,
         })
 }

@@ -31,7 +31,7 @@ fn test_huge_returned_buffer_is_mapped_by_the_factory_and_released_by_the_dispat
     const SOURCE: &str = r#"
 @inline(never)
 fn make_huge() : i64[] {
-    let mut b : i64[] = new i64[300000];
+    var b : i64[] = new i64[300000];
     b[0] = 7;
     b[299999] = 11;
     return b;
@@ -73,19 +73,19 @@ fn test_huge_buffer_holds_writes_across_its_whole_length() {
     const SOURCE: &str = r#"
 @inline(never)
 fn total(own b : i64[]) : i64 {
-    let mut sum : i64 = 0;
-    let mut k : i64 = 0;
+    var sum : i64 = 0;
+    var k : i64 = 0;
     while (k < 300) { sum = sum + b[k * 1000]; k = k + 1; }
     return sum + b[299999] + b[299998];
 }
 
 @inline(never)
 fn stripes() : i64 {
-    let mut b : i64[] = new i64[300000];
-    let mut k : i64 = 0;
+    var b : i64[] = new i64[300000];
+    var k : i64 = 0;
     while (k < 300) { b[k * 1000] = k; k = k + 1; }
     b[299999] = 5;
-    return total(b);
+    return total(own b);
 }
 
 fn main() : i32 {
@@ -125,13 +125,13 @@ fn read_and_release(own b : i64[]) : i64 {
 
 @inline(never)
 fn round(k : i64) : i64 {
-    let mut b : i64[] = new i64[300000];
+    var b : i64[] = new i64[300000];
     b[299999] = k;
-    return read_and_release(b);
+    return read_and_release(own b);
 }
 
 fn main() : i32 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     for (i of 0..4) { total = total + round(i as i64); }
     return total as i32;
 }
@@ -167,10 +167,10 @@ fn read_and_release(own b : i64[]) : i64 {
 
 @inline(never)
 fn below() : i64 {
-    let mut b = new i64[200000];
+    var b = new i64[200000];
     b[199999] = 5;
     b[1] = 2;
-    return read_and_release(b);
+    return read_and_release(own b);
 }
 
 fn main() : i32 {

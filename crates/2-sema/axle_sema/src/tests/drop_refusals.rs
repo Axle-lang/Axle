@@ -14,7 +14,7 @@ const CELL: &str = "class Cell {
 #[test]
 fn test_drop_of_a_static_array_is_refused_as_not_releasable() {
     let errors =
-        analyze_code("fn main() : i32 { let mut a : i32[4] = [0, 0, 0, 0]; drop a; return 0; }")
+        analyze_code("fn main() : i32 { var a : i32[4] = [0, 0, 0, 0]; drop a; return 0; }")
             .expect_err("an inline array has no allocation to release");
     assert!(
         errors
@@ -26,10 +26,9 @@ fn test_drop_of_a_static_array_is_refused_as_not_releasable() {
 
 #[test]
 fn test_drop_of_a_nullable_value_is_refused_with_the_null_assignment_as_the_way() {
-    let errors = analyze_code(
-        "fn main() : i32 { let mut a : i32[] | null = new i32[2]; drop a; return 0; }",
-    )
-    .expect_err("a nullable value is released by assigning null");
+    let errors =
+        analyze_code("fn main() : i32 { var a : i32[] | null = new i32[2]; drop a; return 0; }")
+            .expect_err("a nullable value is released by assigning null");
     assert!(
         errors
             .iter()
@@ -58,7 +57,7 @@ fn test_drop_of_an_owned_object_field_is_accepted() {
     let source = format!(
         "{CELL}
          fn main() : i32 {{
-             let mut h : Cell = new Cell();
+             var h : Cell = new Cell();
              drop h.buf;
              return 0;
          }}"

@@ -26,12 +26,12 @@ class Holder {
     }
     drop() {
         unsafe {
-            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            var p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
     pub fn park(mut self) : i8[] {
-        let mut fresh : i8[] = new i8[64];
+        var fresh : i8[] = new i8[64];
         for (i of 0..64) {
             fresh[i] = 7;
         }
@@ -46,16 +46,16 @@ fn viaPark(cell : i64) : i8[] {
 }
 
 fn main() : i32 {
-    let mut cell : i64 = 0;
+    var cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let mut init : ptr<i32> = cell as ptr<i32>;
+        var init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 
     let result : i8[] = viaPark(cell);
 
-    let mut torn_down : i32 = 0;
+    var torn_down : i32 = 0;
     unsafe {
         let read : ptr<i32> = cell as ptr<i32>;
         torn_down = *read;

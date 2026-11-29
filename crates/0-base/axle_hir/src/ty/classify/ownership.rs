@@ -105,7 +105,8 @@ impl HirType {
                 ArraySize::Dynamic => EnumPayloadDrop::DynArray,
                 ArraySize::Static(_) => EnumPayloadDrop::None,
             },
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -168,6 +169,7 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::Ptr(_)
             | HirType::TypeParam(_)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -208,7 +210,8 @@ impl HirType {
             // A `Nullable<HeapShared<T>>` shares the strong-refcount path;
             // any other nullable inner does not.
             HirType::Nullable(inner) => matches!(inner.as_ref(), HirType::HeapShared(_)),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -294,6 +297,7 @@ impl HirType {
                 size: ArraySize::Static(_),
                 ..
             }
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -335,7 +339,8 @@ impl HirType {
                 elem,
                 size: ArraySize::Static(_),
             } => elem.may_carry_a_struct_value(),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64
@@ -388,7 +393,8 @@ impl HirType {
             HirType::Nullable(inner) => inner.names_heap_storage(),
             HirType::HeapOwned(_) | HirType::String => true,
             HirType::Array { .. } => self.is_dynamic_array(),
-            HirType::I8
+            HirType::Bounded { .. }
+            | HirType::I8
             | HirType::I16
             | HirType::I32
             | HirType::I64

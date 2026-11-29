@@ -24,7 +24,7 @@ fn work(own n : Node) : i32 {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..50) {
         let t : Future<i32> = spawn work(new Node(i, log));
         total = total + await t;

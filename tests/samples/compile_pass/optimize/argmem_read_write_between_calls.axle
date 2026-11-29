@@ -22,7 +22,7 @@ fn read_box(b : Box) : i32 {
 }
 
 fn main() : i32 {
-    let mut b = new Box(10);
+    var b = new Box(10);
     let first : i32 = read_box(b);  // 10
     b.n = 20;                       // write through the same argmem
     let second : i32 = read_box(b); // must observe 20, not the cached 10

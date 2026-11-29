@@ -9,7 +9,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : i32 {
     let a : Node = new Node(0, log);
     while (true) {
-        for (let mut k : i32 = 0; k < 10; match k { 3 => { eat(a); break; } _ => { k = k + 1; } }) {
+        for (var k : i32 = 0; k < 10; match k { 3 => { eat(own a); break; } _ => { k = k + 1; } }) {
         }
     }
     return a.v;

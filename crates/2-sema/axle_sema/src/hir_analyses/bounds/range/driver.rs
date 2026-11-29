@@ -2,7 +2,7 @@
 //! publishes the non-negativity and loop-guard facts it recorded.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::{HirFunction, HirLoopGuardRanges, HirNodeId, HirProgram, LocalId, ParamId};
@@ -11,6 +11,7 @@ use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
 
 use super::collect::{collect_poisoned, collect_rewritten_params, collect_widen_thresholds};
+use super::env::param_slot;
 use super::{env, interp, sealed_tables, CalleeSummaries, RangeCtx, RangeMode};
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every provably
@@ -26,16 +27,42 @@ pub(crate) fn run(program: &mut HirProgram) {
     // one id outside that space from being a key at all.
     let mut nonneg_all: HashMap<HirNodeId, Interval> = HashMap::new();
     let mut loop_guards_all: HashMap<HirNodeId, HirLoopGuardRanges> = HashMap::new();
+    // Only what the signatures and field types declare: a declared window holds
+    // without a premise, so reading it needs no summary and no other analysis.
+    // Taken before the loop, which holds the bodies mutably.
+    let declared = CalleeSummaries::declared_windows_of(program);
     for f in program.iter_rewritable_functions_mut() {
         // The intraprocedural pass seeds no parameter: a `Param` read is ⊤,
         // so nothing is proven from a parameter's value. `nonneg_params`
         // supplies the interprocedural seeds in a later re-interpretation.
-        let marks = interpret_function(f, HashMap::new(), CalleeSummaries::default());
+        let marks = interpret_function(f, HashMap::new(), declared.clone(), RangeMode::Stamp);
         nonneg_all.extend(marks.nonneg);
         loop_guards_all.extend(marks.loop_guards);
     }
     program.set_nonneg_values(nonneg_all);
     program.set_loop_guard_ranges(loop_guards_all);
+}
+
+/// The window proof: interpret every body that holds a store check of a bounded
+/// slot and withdraw each one its interval proves.
+///
+/// Mandatory, unlike [`run`]: it reads nothing an optional pass produces — no
+/// parameter seed, no callee summary beyond the windows the signatures declare —
+/// so the verdict is the same at every optimisation level and in the editor.
+/// It elides no bounds check and records no fact: [`RangeMode::Window`] writes
+/// the one thing it exists to write.
+pub(crate) fn prove_windows(program: &mut HirProgram) {
+    let callees = CalleeSummaries::declared_windows_of(program);
+    for f in program
+        .functions
+        .iter_mut()
+        .filter(|f| f.is_window_judged_body())
+    {
+        if !f.holds_window_checks() {
+            continue;
+        }
+        let _ = interpret_function(f, HashMap::new(), callees.clone(), RangeMode::Window);
+    }
 }
 
 /// Re-interpret a single stamped function with `param_seeds` initialising its
@@ -61,7 +88,7 @@ pub(crate) fn interpret_with_param_seeds(
     if !f.is_rewritable_body() {
         return RangeMarks::default();
     }
-    interpret_function(f, param_seeds, callees.clone())
+    interpret_function(f, param_seeds, callees.clone(), RangeMode::Stamp)
 }
 
 /// Interpret one function body to the range fixpoint under `param_ranges`
@@ -77,21 +104,48 @@ pub(super) fn interpret_function(
     f: &mut HirFunction,
     mut param_ranges: HashMap<ParamId, Interval>,
     callees: CalleeSummaries,
+    mode: RangeMode,
 ) -> RangeMarks {
-    let local_ranges: HashMap<LocalId, Interval> = f
+    let mut local_ranges: HashMap<LocalId, Interval> = f
         .locals
         .iter()
         .filter_map(|l| int_type_range(&l.ty).map(|iv| (l.id, iv)))
         .collect();
+    // A guard narrows a parameter in the environment under its slot, which a store
+    // confines to the parameter's type like a local's.
+    local_ranges.extend(f.params.iter().filter_map(|p| {
+        let slot = param_slot(p.id)?;
+        let window = int_type_range(&p.ty)?;
+        Some((slot, window))
+    }));
+    let declared_windows: HashMap<LocalId, Interval> = f
+        .locals
+        .iter()
+        .filter_map(|l| {
+            let window = l.ty.declared_window()?.window()?;
+            Some((l.id, window.interval()))
+        })
+        .collect();
     let rewritten = collect_rewritten_params(&f.body);
+    let rewritten_locals = f.body.binding_writes().locals;
+    let held_ranges: HashSet<LocalId> = f
+        .locals
+        .iter()
+        .filter(|l| l.ty.range_elem().is_some() && !rewritten_locals.contains(&l.id))
+        .map(|l| l.id)
+        .collect();
     param_ranges.retain(|id, _| !rewritten.contains(id));
+    seed_declared_windows(f, &mut param_ranges);
     let poisoned = collect_poisoned(&f.body);
     let widen_thresholds = collect_widen_thresholds(&f.body, &callees);
     let mut ctx = RangeCtx {
         poisoned,
         local_ranges,
+        declared_windows,
         widen_thresholds,
         param_ranges,
+        rewritten_params: rewritten,
+        held_ranges,
         element_ranges: RefCell::new(HashMap::new()),
         nonneg: RefCell::new(HashMap::new()),
         ret_ranges: RefCell::new(HashMap::new()),
@@ -106,7 +160,7 @@ pub(super) fn interpret_function(
     // expression is a return value and has to be recorded as one, and only a
     // caller holding the `HirFunction` can tell it apart from a nested block's
     // value.
-    let _ = interp::exec_function_body(&ctx, f, env::Env::new(), RangeMode::Stamp);
+    let _ = interp::exec_function_body(&ctx, f, env::Env::new(), mode);
     let marks = RangeMarks {
         nonneg: ctx.nonneg.into_inner(),
         returns: ctx.ret_ranges.into_inner(),
@@ -122,6 +176,30 @@ pub(super) fn interpret_function(
          so a node recorded outside it is one the producer will never join over"
     );
     marks
+}
+
+/// Seed every bounded parameter with its declared window, met with whatever
+/// seed the interprocedural pass already holds for it.
+///
+/// Added **after** the rewritten parameters are dropped from the seeds, because a
+/// window is a promise about every value the parameter holds, not only the one it
+/// entered with: each store into it goes through the window check. The premise
+/// stands for each call because every argument went through the same check on
+/// the way in.
+fn seed_declared_windows(f: &HirFunction, param_ranges: &mut HashMap<ParamId, Interval>) {
+    for param in &f.params {
+        let Some(declared) = param.ty.declared_window() else {
+            continue;
+        };
+        let Some(window) = declared.window() else {
+            continue;
+        };
+        let window = window.interval();
+        param_ranges
+            .entry(param.id)
+            .and_modify(|seed| *seed = seed.meet(window))
+            .or_insert(window);
+    }
 }
 
 /// What one body's interpretation recorded.

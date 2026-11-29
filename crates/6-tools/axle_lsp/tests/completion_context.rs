@@ -157,7 +157,7 @@ fn dot_context_suppresses_keywords() {
 fn dot_context_numeric_proposes_to_string() {
     // A numeric receiver proposes the primitive `toString()` method
     // (mirrors sema's `try_numeric_method`), not statement keywords.
-    let src = "fn main() : void { let mut n = 1; let mut s = n.toString(); }";
+    let src = "fn main() : void { var n = 1; var s = n.toString(); }";
     let doc = doc_with(src);
     let dot = src.find("n.toString").unwrap() + 2; // right after `n.`
     let items = completion::items(&doc, Position::new(0, dot as u32), false);
@@ -185,7 +185,7 @@ fn dot_context_numeric_proposes_to_string() {
 /// names a method only the string table carries.
 #[test]
 fn dot_context_string_proposes_a_string_only_method() {
-    let src = r#"fn main() : void { let mut s = "ab"; let mut n = s.toI32(); }"#;
+    let src = r#"fn main() : void { var s = "ab"; var n = s.toI32(); }"#;
     let doc = doc_with(src);
     let dot = src.find("s.toI32").unwrap() + 2; // right after `s.`
     let items = completion::items(&doc, Position::new(0, dot as u32), false);

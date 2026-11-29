@@ -18,7 +18,7 @@ class Lock {
 
 fn main() : i32 {
     let g : Lock = new Lock(0);
-    let mut counter : i32 = 0;
+    var counter : i32 = 0;
     synchronized (g) {
         counter = counter + 2;
         counter = counter + 3;

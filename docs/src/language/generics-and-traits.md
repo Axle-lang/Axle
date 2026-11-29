@@ -1,7 +1,7 @@
 ---
 title: "Generics and traits"
 description: "Generic classes and bounds, monomorphisation, compile-time type switches, and @derive — the type-system surface, with the current limits called out."
-tags: ["generics", "traits", "bounds", "derive", "match type", "dyn", "when"]
+tags: ["generics", "traits", "bounds", "derive", "match type", "when"]
 ---
 
 # Generics and traits
@@ -45,7 +45,7 @@ by providing the methods.
 | Can be instantiated (`new`) | Yes | No |
 | Reads as | *is a thing* | *can do a thing* |
 
-Trait declaration, default bodies, and `dyn Trait` live in the
+Trait declaration, default bodies, and `Trait` live in the
 [OOP recipe](../recipes/oop.md#traits); this page uses traits as **bounds**
 on generics.
 
@@ -82,8 +82,8 @@ trait Drawable { draw; area }         vtable rows (trait Drawable):
 |---|---|---|
 | Concrete type known at | Compile time | Runtime |
 | Cost | None (direct call) | One tag read + one indexed load |
-| Triggered by | Class-typed receiver | Trait-typed / `dyn Trait` receiver |
-| Rust analogue | Generic / `impl Trait` | `dyn Trait` |
+| Triggered by | Class-typed receiver | Trait-typed / `Trait` receiver |
+| Rust analogue | Generic / `impl Trait` | `Trait` |
 
 ### Monomorphisation — one compiled copy per type argument
 
@@ -213,13 +213,15 @@ an **acceptance gate** checked at the instantiation site:
 ```axle
 trait Marker {
     fn mark(self) : i32;
+}
 
-    impl i32 : Marker {
-        mark => markI32(self),   // i32 satisfies Marker through this block
+impl Marker for i32 {                // i32 satisfies Marker through this block
+    fn mark(self) : i32 {
+        return markI32(self);
     }
 }
 
-// The arm calls an ordinary function, passing the receiver value first.
+// The method calls an ordinary function, passing the receiver value first.
 fn markI32(x : i32) : i32 {
     return 1;
 }
@@ -371,23 +373,23 @@ class Width<T> {
 }
 ```
 
-## `impl` blocks — equipping a type with a trait
+## `impl` blocks — giving a trait to a type declared elsewhere
 
-An `impl Type : Trait { method => body }` block, written **inside the
-trait**, lets a type carry the trait's methods without a `: Trait` clause.
-It is how a primitive, a `string`, a `struct` or an `enum` satisfies a trait
-the trait's own crate declares. Each arm names the contract method it
-answers, so a trait may declare any number of methods:
+A type you declare names its traits in its own header (`struct Rect : Area`).
+A type declared elsewhere — a primitive, a `string`, a type of another crate —
+has no header you can write, so an `impl Trait for Type { … }` block at module
+level gives it a trait of your crate. Its methods are ordinary methods with
+the trait's signatures:
 
 ```axle
 trait Doubler {
     fn double(self) : i32;
     fn triple(self) : i32;
+}
 
-    impl i32 : Doubler {
-        double => self * 2,        // `self` is the receiver value
-        triple => self * 3,
-    }
+impl Doubler for i32 {
+    fn double(self) : i32 { return self * 2; }   // `self` is the receiver value
+    fn triple(self) : i32 { return self * 3; }
 }
 
 fn main() : i32 {
@@ -396,20 +398,77 @@ fn main() : i32 {
 }
 ```
 
-The header names the type and the trait. Inside the trait the trait name is
-repeated on purpose: it is the place a generic application will carry its
-arguments (`impl i32 : Source<i32>`), and it keeps the block readable when
-quoted outside the declaration. A class is **not** a target — it carries its
-own `: Trait` clause (**E0784**) — and a generic trait is refused for now
-(**E0780**).
+The block obeys the **orphan rule**: the trait is one this crate declares
+(**E0800** otherwise), so two crates can never give the same type the same
+trait twice. A type this crate declares is refused as a target — it writes
+the trait in its header (**E0784**) — and so is a class or an exception. A
+method's signature is the trait's, parameter names excepted (**E0029**), and a
+generic trait is refused for now (**E0780**).
 
-A method with a default may be omitted; the default runs for that type. An
-arm body is an expression, a `{ block }`, or `unsupported "msg"` (the target
-satisfies a bound, but a call to the method, direct or through the bound, is
-**E0015**). Delegation is an ordinary call: `double => twice(self)`.
+A method with a default may be omitted; the default runs for that type. A
+method the type cannot offer is written `fn stop(self) : i32 { unsupported
+"msg" }`: the type satisfies a bound, but a call to the method, direct or
+through the bound, is **E0015**.
 
-See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
-for the arm forms and the box path into a trait slot.
+### Two traits, one method name — `Trait::method(value)`
+
+Two traits may each give a type a method of the same name. Both blocks are
+accepted; what a call needs is to say which trait it means:
+
+```axle
+trait Metric { fn size(self) : i32; }
+trait Label { fn size(self) : i32; }
+
+impl Metric for i32 { fn size(self) : i32 { return self; } }
+impl Label for i32 { fn size(self) : i32 { return 3; } }
+
+fn main() : i32 {
+    let n : i32 = 40;
+    return Metric::size(n) + Label::size(n) - 1;   // 40 + 3 - 1 = 42
+}
+```
+
+A value typed by the trait (`m : Metric`) or a bound (`<T : Metric>`) names
+the trait already. Only the bare `n.size()` names none, and it is refused
+where it is written (**E0785**), with the qualified form in the hint. The
+qualified call works on any value the trait reaches: a value given it by a
+block, a class implementing it, a struct or enum naming it in its header.
+
+A class, struct or enum that implements both traits gives each its own body
+by naming the trait before the method:
+
+```axle
+trait Shape { fn v(self) : i32; }
+trait Score { fn v(self) : i32; }
+
+class Board : Shape, Score {
+    constructor() { }
+    fn Shape::v(self) : i32 { return 1; }
+    fn Score::v(self) : i32 { return 2; }
+}
+
+fn main() : i32 {
+    let b = new Board();
+    return Shape::v(b) * 10 + Score::v(b);   // 12
+}
+```
+
+The rules:
+
+| You write | Result |
+|---|---|
+| one plain `fn v` for two traits that both declare `v` | refused (**E0802**): each trait gets its own `fn Trait::v` |
+| `fn Score::v` in a type that does not implement `Score`, or a `Score` without `v` | refused (**E0801**) |
+| `fn Shape::v` when only `Shape` declares `v` | accepted, and `b.v()` still calls it |
+| `b.v()` when the type has `fn Shape::v` and `fn Score::v` | refused (**E0785**), write `Shape::v(b)` |
+| `fn Shape::v` outside a type body | parse error |
+| `trait InputStream : Closeable` declaring `close` again | accepted with `Closeable`'s signature, refused (**E0803**) with another |
+
+The trait may be written with its module path (`fn geo::Shape::v`); it is
+matched by its last segment.
+
+See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere)
+for the box path into a trait slot.
 
 ## Conditional methods — `when T : Bound`
 
@@ -512,11 +571,18 @@ duplicates that object by calling its class's `clone()` — the derived one or
 one you wrote — so a class with `@derive(Clone)` can sit in a struct that is
 copied. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied).
 
-`@derive` applies to a **concrete `class`** only. The parser refuses it
-on an `exception` — an exception implements no trait — and on a generic
-class, whose synthesised members would have to carry the class's own type
-arguments. On a `struct` or an `enum` sema rejects it with **E0012**, the
-same error an annotation on the wrong site earns anywhere else.
+`@derive` applies to a **concrete `class`**, and `@derive(Eq, Hashable)` to a
+concrete `struct` or `enum` as well. A struct folds its fields; an enum
+compares the tag, then the payload (and hashes the variant position, then the
+payload). The parser refuses it on an `exception` — an exception implements no
+trait — on a generic class, struct or enum, whose synthesised members would
+have to carry the type's own arguments, and on a struct or enum for any trait
+but `Eq` and `Hashable`. On a function it is **E0012**, the error an annotation
+on the wrong site earns anywhere else.
+
+`==` is what makes the derived `equals` useful: on a struct, an enum with a
+payload or a class, `a == b` is `a.equals(b)`, and `!=` its negation. A type
+with no `equals` has no `==` (**E0761**), and `===` asks about identity.
 
 Three more parse errors surround it: a name that is not a derivable trait,
 a non-identifier argument (`@derive("Eq")`), and a collision with a
@@ -557,7 +623,7 @@ class Counter : Iterator<i32> {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (x of new Counter(0, 4)) {
         total = total + x;
     }
@@ -581,7 +647,7 @@ returns:
 
 ```axle
 // doc-check: skip — an excerpt continuing the `Counter` block above, which compiles the same loop
-let mut c : Counter = new Counter(0, 4);
+var c : Counter = new Counter(0, 4);
 for (x of c) { println(x.toString()); }      // 0 1 2 3
 ```
 
@@ -604,13 +670,14 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 |---|---|---|
 | `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Refused (**E0517**) | Take the concrete class as the parameter type |
 | `@derive` on a generic class | Refused by the parser | Write the members by hand |
-| `@derive` on an `exception` or on a `struct` / `enum` | Refused (**E0012** for struct / enum) | Write the members by hand |
+| `@derive` on an `exception` | Refused | Write the members by hand |
+| `@derive(Ord, ToString, Clone)` on a `struct` / `enum` | Refused | `@derive(Eq, Hashable)` are the traits a struct or enum derives |
 | Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
 | A generic trait carrying an impl block | Refused (**E0780**) | Apply the trait at the type site, or drop the type parameter |
 | A class as an impl-block target | Refused (**E0784**) | Declare `: Trait` on the class |
 | Structural conformance that relies on a trait default, without declaring the trait | Refused (**E0606**) | Declare the trait in the class header (`: Trait`) |
 | Trait with no implementor used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add an implementer, or drop the trait-typed slot |
-| `exception` declaration that names a trait after its base (`exception E : Base, Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
+| `exception` declaration that names a trait after its base (`exception E extends Base : Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
 | Stdlib handle class (a class whose instances are native registry handles) implementing a trait | Refused (**E0610**) | Wrap the handle in a plain class of your own |
 | Trait-typed field whose trait has a class implementer | Refused (**E0709**) | Store the concrete class type in the field instead of the trait |
 | `when T : Bound` method called on an instantiation that does not satisfy the bound | Absent, call refused (**E0015**) | Check the bound, or instantiate with a satisfying type |
@@ -620,7 +687,7 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 
 ## See also
 
-- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, impl blocks, `dyn Trait`, `class : Base, Trait`
+- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, impl blocks, `Trait`, `class Foo extends Base : Trait`
 - [Enums](./enums.md) — value-type variants, payloads, methods, and trait implementation
 - [Pattern matching](./pattern-matching.md) — the value `match` that `match type T` mirrors
 - [Collections recipe](../recipes/collections.md) — using generic stdlib containers

@@ -40,7 +40,7 @@ class Vec {
 }
 
 fn fill(mut h : Vec, n : i32) : void ! IndexOutOfBoundsException {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < n) {
         h.set(i, (i as i64) + 100);
         i = i + 1;
@@ -54,7 +54,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     v.add(3);
     let n : i32 = 2;
     if (n <= v.size()) {
-        fill(v, n);
+        fill(mut v, n);
     }
     return (v.get(0) ?? 0) as i32;
 }

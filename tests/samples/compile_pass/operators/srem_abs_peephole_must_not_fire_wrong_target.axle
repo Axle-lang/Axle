@@ -5,7 +5,7 @@
 // not v itself.
 fn main() : i32 {
     let other : i32 = -1;
-    let mut v : i32 = 17 % 5;         // 17 % 5 = 2
+    var v : i32 = 17 % 5;         // 17 % 5 = 2
     if (other < 0) { v = -v; } // condition on `other`, NOT `v`
     // Peephole would wrongly fire if it didn't check the local id —
     // it would replace `v` with `abs(17 % 5) = 2`, which happens to

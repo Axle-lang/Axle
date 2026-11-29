@@ -49,7 +49,7 @@ fn test_enum_payload_replaced_by_another_payload_is_released() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     s = Slot::Full(new Node(2, log));
 }
 "#,
@@ -63,7 +63,7 @@ fn test_enum_payload_replaced_by_the_empty_variant_is_released() {
         1,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     s = Slot::Empty;
 }
 "#,
@@ -77,8 +77,8 @@ fn test_enum_payload_replaced_on_every_loop_iteration_is_released() {
         4,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(0, log));
-    let mut i : i32 = 1;
+    var s : Slot = Slot::Full(new Node(0, log));
+    var i : i32 = 1;
     while (i <= 3) {
         s = Slot::Full(new Node(i, log));
         i = i + 1;
@@ -95,7 +95,7 @@ fn test_enum_payload_survives_a_trip_through_the_empty_variant() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     s = Slot::Empty;
     s = Slot::Full(new Node(2, log));
 }
@@ -110,7 +110,7 @@ fn test_enum_payload_read_by_a_match_is_released_when_replaced() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     match s {
         Slot::Full(n) => { let seen : i32 = n.v; }
         Slot::Empty => { }
@@ -130,9 +130,9 @@ fn test_enum_payload_moved_out_by_a_match_binder_is_not_released_twice() {
 fn take(own n : Node) : void { }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     match s {
-        Slot::Full(n) => { take(n); }
+        Slot::Full(n) => { take(own n); }
         Slot::Empty => { }
     }
     s = Slot::Full(new Node(2, log));
@@ -152,7 +152,7 @@ fn make(v : i32, log : Shared<Log>) : Slot {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = make(1, log);
+    var s : Slot = make(1, log);
     s = make(2, log);
 }
 "#,
@@ -166,7 +166,7 @@ fn test_enum_payload_replaced_by_another_enum_local_is_released_once() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     let t : Slot = Slot::Full(new Node(2, log));
     s = t;
 }
@@ -183,7 +183,7 @@ fn test_enum_shared_payload_replaced_is_released() {
 enum Cell { Void, Held(Shared<Node>) }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Cell = Cell::Held(share new Node(1, log));
+    var s : Cell = Cell::Held(share new Node(1, log));
     s = Cell::Held(share new Node(2, log));
 }
 "#,
@@ -208,7 +208,7 @@ class Node {
 enum Slot { Empty, Full(Node) }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     let t : Slot = s;
     s = Slot::Full(new Node(2, log));
 }
@@ -249,7 +249,7 @@ fn mk(n : i32) : i8[] ! IllegalArgumentException {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut buf : i8[] = new i8[64];
+    var buf : i8[] = new i8[64];
     buf[0] = 7;
     try {
         buf = mk(9);
@@ -278,7 +278,7 @@ fn make(n : i32, log : Shared<Log>) : Slot ! IllegalArgumentException {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = Slot::Full(new Node(1, log));
+    var s : Slot = Slot::Full(new Node(1, log));
     try {
         s = make(9, log);
     } catch e : IllegalArgumentException {
@@ -295,7 +295,7 @@ fn test_enum_field_replaced_then_holder_dropped_releases_both_payloads() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     h.s = Slot::Full(new Node(2, log));
 }
 "#,
@@ -322,7 +322,7 @@ fn test_enum_field_replaced_twice_releases_every_payload() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     h.s = Slot::Full(new Node(2, log));
     h.s = Slot::Full(new Node(3, log));
 }
@@ -337,7 +337,7 @@ fn test_enum_field_replaced_by_the_empty_variant_releases_the_payload_once() {
         1,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     h.s = Slot::Empty;
 }
 "#,
@@ -351,7 +351,7 @@ fn test_enum_field_read_through_a_match_binder_is_released_once() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     let seen : i32 = h.peek();
     h.s = Slot::Full(new Node(2, log));
 }
@@ -384,7 +384,7 @@ class Holder {
 }
 
 fn scenario(log : Shared<Log>) : i32 {
-    let mut h : Holder = new Holder(log);
+    var h : Holder = new Holder(log);
     let copy : Slot = h.s;
     h.s = Slot::Full(new Node(2, log));
     match copy {

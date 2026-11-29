@@ -9,7 +9,7 @@ fn bump(mut p : P) : void { p.x = p.x + 1; }
 fn apply(f : (P) => void, p : P) : void { f(p); }
 
 fn main() : i32 {
-    let mut a = P { x : 1 };
+    var a = P { x : 1 };
     apply(bump, a);
     return a.x;
 }

@@ -5,8 +5,8 @@
 
 fn main() : void {
     let limit : i32 = 1000000;
-    let mut phi : i32[1000001] = i32[1000001];
-    let mut i : i32 = 0;
+    var phi : i32[1000001] = i32[1000001];
+    var i : i32 = 0;
     while (i <= limit) {
         phi[i] = i;
         i = i + 1;
@@ -15,7 +15,7 @@ fn main() : void {
     while (i <= limit) {
         if (phi[i] == i) {
             // i is prime: scale every multiple by (1 - 1/i).
-            let mut j : i32 = i;
+            var j : i32 = i;
             while (j <= limit) {
                 phi[j] = phi[j] - phi[j] / i;
                 j = j + i;
@@ -24,13 +24,13 @@ fn main() : void {
         i = i + 1;
     }
 
-    let mut best_n : i32 = 1;
-    let mut n : i32 = 2;
+    var best_n : i32 = 1;
+    var n : i32 = 2;
     while (n <= limit) {
         // n/phi[n] > best_n/phi[best_n]  <=>  n*phi[best_n] > best_n*phi[n].
-        let mut lhs : i64 = n;
+        var lhs : i64 = n;
         lhs = lhs * phi[best_n];
-        let mut rhs : i64 = best_n;
+        var rhs : i64 = best_n;
         rhs = rhs * phi[n];
         if (lhs > rhs) {
             best_n = n;

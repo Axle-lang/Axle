@@ -3,7 +3,7 @@
 // span `(hi - lo) * size` bytes. Indices outside the range stay
 // untouched.
 fn main() : i32 {
-    let mut arr : i32[20] = i32[20](7);
+    var arr : i32[20] = i32[20](7);
     for (i of 5..15) {
         arr[i] = 0;
     }

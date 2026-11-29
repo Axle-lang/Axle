@@ -50,6 +50,7 @@ impl HirType {
             | HirType::Borrow(_)
             | HirType::Nullable(_)
             | HirType::ArenaRef(..)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32

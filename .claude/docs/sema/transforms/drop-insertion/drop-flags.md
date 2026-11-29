@@ -124,8 +124,8 @@ statement of its own or a block's tail. The walk asks the same ownership
 question again at the declaration (`Walker::flag_intent`), so a pre-walk answer that was too
 generous costs a withholding, never a release.
 
-A departure is conditional when it sits in another block than the declaration, or off the spine
-of its statement. The spine is what runs whenever the statement runs: an expression statement or
+A departure is conditional when it sits in another block than the declaration, when an earlier
+`return`, `throw`, `break` or `continue` can skip it, or when it is off the spine of its statement. The spine is what runs whenever the statement runs: an expression statement or
 a block's tail, a `let` initialiser, a `return` value, through a store's value and the store
 itself, a call's arguments, a constructor's arguments, an enum payload, a `share` operand, the
 future an `await` waits on, and both operands of an arithmetic, comparison, bitwise or unary
@@ -164,7 +164,7 @@ still read, and leaving its release with the stored name would free the new valu
 that moved the old one:
 
 ```
-let mut a = new T();   let __moved$a = false;
+var a = new T();   let __moved$a = false;
 let b = a;
 let old = a;           let __moved$a2 = false;   // ahead of the store
 a = new T();
@@ -190,7 +190,7 @@ A member stored into under a branch or in a loop **parts from the value**
 so the shared value's release cannot stay with it, nor go to a snapshot taken at the store:
 
 ```
-let mut a = new T();  let __moved$a = false;
+var a = new T();  let __moved$a = false;
 let held = a;                                    // the shared value's release, from here
 let __moved$a2 = true;                           // a's own flag: no value of its own yet
 let b = a;
@@ -346,6 +346,13 @@ The binding is then an ordinary flagged local: the candidate scan reads its role
 `Walker::flag_intent` mints its flag (`Walker::adopted_params` answers for the transfer), and
 `Walker::adopt_bound_params` files the transfer against the parameter's backing instead of
 minting a second binding.
+
+A hand-off is also conditional when a `return`, `throw`, `break` or `continue` written earlier can
+skip it, whatever block it sits in (`flag_candidates::early_exits`, read in walk order; a block's tail
+counts after its statements). `if (n == 0) { return; } descend(own a, n - 1);` hands `a` on in the body's
+own block, yet the early `return` leaves with `a` still owed, so the binding is flagged and that path
+releases it. An exit written after the hand-off skips nothing and changes no verdict. The same rule
+serves any local, not only a parameter.
 
 A parameter is bound only when every position that hands it on is a door the walk marks, which is
 asked of a copy of the body: bound there, every door of the binding must be one the walk marks

@@ -371,7 +371,7 @@ fn test_unknown_type_in_signature_emits_once() {
 fn test_new_shared_handle_class_rejected_e0031() {
     let result = analyze_code(
         "use std::concurrent::AtomicI32; \
-         fn main() : void { let mut a = share new AtomicI32(0); }",
+         fn main() : void { var a = share new AtomicI32(0); }",
     );
     let errs = result.expect_err("share new on a handle class must be rejected");
     assert!(
@@ -386,13 +386,13 @@ fn test_new_shared_handle_class_rejected_e0031() {
 #[test]
 fn test_compound_division_by_literal_zero_over_integer_rejected_e0019() {
     for op in ["/=", "%="] {
-        let source = format!("fn main() : void {{ let mut y : i32 = 8; y {op} 0; }}");
+        let source = format!("fn main() : void {{ var y : i32 = 8; y {op} 0; }}");
         let errs = analyze_code(&source).expect_err("an integer `y op= 0` must be rejected");
         assert!(
             errs.iter().any(|e| e.code == ErrorCode::E0019),
             "`y {op} 0`: expected E0019, got {errs:#?}",
         );
     }
-    analyze_code("fn main() : void { let mut y : f64 = 8.0; y /= 0.0; y /= 0; }")
+    analyze_code("fn main() : void { var y : f64 = 8.0; y /= 0.0; y /= 0; }")
         .expect("a float compound division by zero is IEEE-754, not an error");
 }

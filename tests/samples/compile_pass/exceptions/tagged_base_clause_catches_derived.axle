@@ -1,12 +1,12 @@
 // EXPECTED_EXIT: 0
 // A clause naming an ancestor answers a descendant raised by a fallible callee.
-exception Base : RuntimeException {
+exception Base extends RuntimeException {
     constructor(m : string) { super(m); }
 }
-exception Mid : Base {
+exception Mid extends Base {
     constructor(m : string) { super(m); }
 }
-exception Leaf : Mid {
+exception Leaf extends Mid {
     constructor(m : string) { super(m); }
 }
 

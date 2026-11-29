@@ -6,8 +6,8 @@
 // must not elide on the loop shape alone. Same result (`n = 6 = a.length`, so
 // the reads are in fact in bounds and the sum is `0+1+2+3+4+5 = 15`).
 fn sum(a : i32[], n : i64) : i64 {
-    let mut i : i64 = 0;
-    let mut s : i64 = 0;
+    var i : i64 = 0;
+    var s : i64 = 0;
     while (true) {
         if (i >= n) {
             break;

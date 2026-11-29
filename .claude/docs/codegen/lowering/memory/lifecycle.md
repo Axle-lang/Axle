@@ -14,7 +14,7 @@
 | `HirStmtKind::DropArray { ptr, has_header, free_size }` | `alloc/array_free.rs` | a POD or value buffer, through the stamped tier |
 | `HirStmtKind::FreeArray { ptr, element_cleanup }` | `alloc/array_free.rs` | a buffer of elements, each cleaned, then the buffer |
 | `HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` | `alloc/` | one heap object: destructor, then `free` |
-| `HirStmtKind::DropTraitObject { trait_id, ptr, nullable }` | `alloc/trait_drop.rs` | a `dyn Trait` value, dispatched on its concrete class |
+| `HirStmtKind::DropTraitObject { trait_id, ptr, nullable }` | `alloc/trait_drop.rs` | a `Trait` value, dispatched on its concrete class |
 | `HirStmtKind::DropEnumPayload { local, enum_ty }` | `stmt/drop_enum.rs` | the owned fields of a payload-bearing enum local |
 | `HirStmtKind::StackDtor { class, ptr }` | `stmt/cleanup.rs`, `lower_stack_dtor` | a destructor on a stack-promoted object, no `free` |
 | `HirStmtKind::ReclaimSlot { place, cleanup }` | `mem/reclaim_slot.rs` | the displaced element of an owned slot, before it is overwritten |
@@ -29,7 +29,7 @@ scope exit (or an explicit release)
    │
    ├─ owned T[] ───────► DropArray / FreeArray ─► element walk (FreeArray) ─► emit_buffer_free
    ├─ owned object ────► DropOwnedObject ───────► __dtor (if any) ───────────► libc free
-   ├─ dyn Trait ───────► DropTraitObject ───────► switch on __type_id ──────► __dtor + free
+   ├─ Trait ───────► DropTraitObject ───────► switch on __type_id ──────► __dtor + free
    ├─ enum local ──────► DropEnumPayload ───────► switch on tag ───────────► per-field teardown
    ├─ stack object ────► StackDtor ─────────────► __dtor (frame reclaims the slot)
    └─ Shared / Weak ───► refcount / weak dec ───► see transitions.md
@@ -75,7 +75,7 @@ compare ends it at once on a corrupted header. The rule and its exception are on
 | `DtorThenFree(class)` | a heap class, with or without `drop()` | `<class>::__dtor(slot)` when the class has one, then `free(slot)` |
 | `FreeString` | an owned `string` | `axle_string_free(slot)`. Safe on a literal and on a zeroed null slot |
 | `WeakDec` | a non-owning `Weak<U>` | `axle_weak_decrement(slot)`, never a strong release |
-| `TraitObject(trait)` | a `dyn Trait` | the trait-object release, once per non-null slot |
+| `TraitObject(trait)` | a `Trait` | the trait-object release, once per non-null slot |
 | `ValueDtor(struct)` | a struct whose fields hold storage | `<struct>::__dtor` on the slot's address. The walk steps by the struct's size and neither loads nor null-tests the slot |
 | `FreeBuffer` | an inner buffer of a `T[][]` | `emit_free_buffer_slot`: the base at `slot − ARRAY_HEADER_SIZE` (`dynamic_array_alloc_base`), then the same tier-dispatching free the outer buffer takes, typed by the element. No inner walk: the arm is named only when the inner slots owe nothing. `ReclaimSlot` calls the same emitter on a displaced slot, and an async frame's array thunk reaches it through `lower_free_array_ptr` |
 
@@ -112,7 +112,7 @@ buffer symbol, and they must never reach a heap-buffer free site.
 
 ## Trait objects — `alloc/trait_drop.rs`
 
-`DropTraitObject` frees a `dyn Trait` value whose concrete class is known only at run time.
+`DropTraitObject` frees a `Trait` value whose concrete class is known only at run time.
 
 1. An optional null guard, when `nullable`.
 2. Load the object's leading `__type_id`.
@@ -188,7 +188,7 @@ Codegen loads the current value and skips a null slot, the same null skip the
 `FreeArray` walk applies over sparse capacity. It then dispatches on the stamped
 `ArrayElementCleanup` through the per-slot emitters: `emit_free_string_slot`,
 `emit_refcount_dec_with_drop`, `emit_dtor_then_free`, and `trait_drop::release` for a
-`dyn Trait` slot. The current block continues at `reclaim.cont`, so the following
+`Trait` slot. The current block continues at `reclaim.cont`, so the following
 store lowers into a live block. This is one iteration of the element walk, without
 the loop.
 

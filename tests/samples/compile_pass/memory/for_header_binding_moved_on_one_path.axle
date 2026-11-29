@@ -15,10 +15,10 @@ fn eat(own n : Node) : i32 {
 }
 
 fn moved_in_the_body(c : i32) : i32 {
-    let mut t = 0;
+    var t = 0;
     for (let a = new Node(c); t < 1; t = t + 1) {
         if (c > 5) {
-            return eat(a);
+            return eat(own a);
         }
     }
     return 0;

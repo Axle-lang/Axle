@@ -28,6 +28,6 @@ fn swapIn(mut target : Pair, own replacement : Wrap) : void {
 
 fn main() : i32 {
     let p = new Pair(3);
-    swapIn(p, new Wrap(9));
+    swapIn(mut p, new Wrap(9));
     return p.a.v + p.b.v - 13;
 }

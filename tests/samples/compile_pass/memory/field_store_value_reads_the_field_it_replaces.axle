@@ -14,7 +14,7 @@ class Ring {
     constructor(size : i64) {
         self.size = size;
         self.cells = new i64[size];
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < size) {
             self.cells[i] = i + 1;
             i = i + 1;
@@ -22,8 +22,8 @@ class Ring {
     }
 
     fn enlarged(mut self) : i64[] {
-        let mut bigger = new i64[self.size + 1];
-        let mut i : i64 = 0;
+        var bigger = new i64[self.size + 1];
+        var i : i64 = 0;
         while (i < self.size) {
             bigger[i] = self.cells[i];
             i = i + 1;
@@ -38,8 +38,8 @@ class Ring {
     }
 
     pub fn sum(mut self) : i64 {
-        let mut total : i64 = 0;
-        let mut i : i64 = 0;
+        var total : i64 = 0;
+        var i : i64 = 0;
         while (i < self.size) {
             total = total + self.cells[i];
             i = i + 1;
@@ -49,8 +49,8 @@ class Ring {
 }
 
 fn main() : i32 {
-    let mut ring : Ring = new Ring(3);
-    let mut turn : i64 = 0;
+    var ring : Ring = new Ring(3);
+    var turn : i64 = 0;
     while (turn < 20) {
         ring.grow();
         let n : i64 = ring.size;

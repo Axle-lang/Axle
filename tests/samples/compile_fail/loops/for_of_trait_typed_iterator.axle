@@ -10,7 +10,7 @@ trait Source {
 }
 
 fn drain(s : Source) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (x of s) {
         total = total + x;
     }

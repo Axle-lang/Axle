@@ -367,7 +367,7 @@ mod tests {
     fn test_rearm_after_hand_release_follows_the_value_a_drop_released() {
         let program = tests::analyze_code_uninlined(
             "fn caller() : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
     drop b;

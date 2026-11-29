@@ -271,10 +271,11 @@ fn main() : i32 {
 A field store takes one reference of its own, and so does a `return`: a
 `Shared<T>` parameter — borrowed or `own` — may be stored into a field or
 handed back, and either way the count goes up by one, so the caller's handle
-and the stored or returned one are released separately. `own` on a
-`Shared<T>` hands the callee **one more reference**, not the object: the
+and the stored or returned one are released separately. An `own`
+`Shared<T>` parameter takes **one more reference**, not the object: the
 caller's handle stays live, which is why `c` is handed to both services
-above. The same holds for a `Shared<T>` field of
+above, and why the call site writes no `own` in front of it — the caller
+gives nothing away. The same holds for a `Shared<T>` field of
 `self` handed on (`new Service(self.cache)`). Each `Service` holds its own
 count on the cache; destroying a `Service` releases its reference, and the
 last drop frees the `Cache`.
@@ -380,7 +381,7 @@ class Cache {
 }
 
 fn build_cache() : Shared<Cache> {
-    let mut c = share new Cache(); // refcount = 1
+    var c = share new Cache(); // refcount = 1
     c.hits = 1;                     // populate its fields directly
     return c;                       // count NOT dec'd here —
                                     // ownership transferred
@@ -425,7 +426,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut h = share new Holder(64);
+    var h = share new Holder(64);
     h.data[0] = 7;
     return h.data[0] - 7;
 }                                        // last drop → the synthesised
@@ -722,7 +723,7 @@ class Observer {
 fn main() : i32 {
     let cell = share new Cell(42);
     let obs = new Observer(cell);
-    return obs.read();                        // → 42, cell still alive
+    return obs.read() as i32;                 // → 42, cell still alive
 }
 ```
 
@@ -741,10 +742,10 @@ class Node {
 
 fn main() : i32 {
     let a = share new Node(7);
-    let mut head = new Node(1);
+    var head = new Node(1);
     head.next = a;                 // nullable strong link accepts a Shared<Node>
     let n = head.next;
-    if (n != null) { return n.v; } // → 7
+    if (n != null) { return n.v as i32; } // → 7
     return 0;
 }
 ```

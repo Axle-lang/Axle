@@ -51,18 +51,33 @@ pub enum DataInit {
     Unzeroed,
 }
 
-/// Mutability qualifier on variable / parameter bindings.
+/// Whether a binding's name may be re-bound — assignability, not the
+/// mutability of what it holds.
+///
+/// Writing a field, an element or through a `mut self` method is allowed
+/// through either kind of local; what a callee may write through a parameter
+/// is the parameter's [`OwnershipKind`], a separate axis.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mutability {
-    /// A binding whose name may be re-bound and whose body may be written
-    /// directly: `let mut`, and every parameter and `self` whatever their
-    /// ownership prefix.
+    /// A `var` binding, re-bound by the body. Every parameter and `self` carry
+    /// it too, so that an analysis reasoning from it stays conservative
+    /// about them; refusing to re-bind a parameter is sema's own check.
     #[default]
     Mutable,
-    /// A `let` binding — every write that bottoms out on it is rejected at
-    /// sema (E0004), and because the value cannot change sema carries its
-    /// inferred range across the whole scope.
+    /// A `let` binding — re-binding it is rejected at sema (E0004). A scalar
+    /// has nothing to write but itself, so a scalar `let` never changes and
+    /// sema carries its inferred range across the whole scope.
     Immutable,
+}
+
+impl Mutability {
+    /// The keyword a local of this kind is declared with.
+    pub fn binding_keyword(&self) -> &'static str {
+        match self {
+            Mutability::Mutable => "var",
+            Mutability::Immutable => "let",
+        }
+    }
 }
 
 /// Ownership kind for function parameters.

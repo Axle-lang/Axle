@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 7
+// `if (x < 0 || x >= 28) { return 0; }` leaves the code after it with `x` inside
+// `0..28`: the arm that returns does not reach it, and the false edge of `||` holds
+// both bounds. The store into the bounded local is proven from the guard alone.
+fn index_of(x : i32) : i32 {
+    if (x < 0 || x >= 28) {
+        return 0;
+    }
+    let a : i32<0..28> = x;
+    return a;
+}
+
+fn main() : i32 {
+    return index_of(7);
+}

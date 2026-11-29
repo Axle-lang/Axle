@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0802
+// `Shape` and `Score` both declare `v`, and one plain `fn v` would answer both:
+// two contracts that only share a name. Each gets its own `fn Trait::v`.
+trait Shape {
+    fn v(self) : i32;
+}
+
+trait Score {
+    fn v(self) : i32;
+}
+
+class Board : Shape, Score {
+    constructor() { }
+
+    fn v(self) : i32 {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    return Shape::v(new Board());
+}

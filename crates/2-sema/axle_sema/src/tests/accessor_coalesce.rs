@@ -84,7 +84,7 @@ fn probe({receiver} : ArrayList<i64>, k : i32, d : i32) : i64 {{ return {probe_b
 fn main() : i32 {{
     let h : ArrayList<i64> = new ArrayList<i64>();
     h.add(4);
-    return (probe(h, 0, 2) + probe(h, 9, 3)) as i32;
+    return (probe({receiver}, 0, 2) + probe({receiver}, 9, 3)) as i32;
 }}
 "#
     );
@@ -111,11 +111,23 @@ fn test_coalesce_with_arithmetic_index_becomes_a_guarded_read() {
     assert_eq!(shape.ternaries, 1);
 }
 
+/// `2 * k + 1` over an unbounded parameter can leave its width and then traps:
+/// like a division, it keeps the generic lowering rather than being evaluated
+/// in the guard and again in the happy path.
+#[test]
+#[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+fn test_coalesce_with_an_unproven_exact_index_keeps_the_generic_lowering() {
+    let program = probe_program("", "h.get(2 * k + 1) ?? 7");
+    let shape = shape_of(&program, "probe");
+    assert_eq!(shape.get_calls, 1, "an overflow trap would run twice");
+    assert_eq!(shape.ternaries, 0);
+}
+
 #[test]
 fn test_coalesce_default_with_an_effect_stays_on_the_out_of_range_arm() {
     let program = probe_program(
         "fn bump(mut h : ArrayList<i64>) : i64 { h.add(1); return 1; }",
-        "h.get(k) ?? bump(h)",
+        "h.get(k) ?? bump(mut h)",
     );
     let shape = shape_of(&program, "probe");
     assert_eq!(shape.ternaries, 1);
@@ -150,8 +162,8 @@ fn scan_program(index: &str) -> HirProgram {
 use std::collections::ArrayList;
 
 fn scan(h : ArrayList<i64>, n : i64) : i64 {{
-    let mut total : i64 = 0;
-    let mut i : i64 = 0;
+    var total : i64 = 0;
+    var i : i64 = 0;
     while (i < n) {{
         total = total + (h.get({index}) ?? 1);
         i = i + 1;
@@ -215,8 +227,8 @@ fn test_coalesce_a_discharged_get_is_left_to_the_retarget() {
 use std::collections::ArrayList;
 
 fn total(h : ArrayList<i64>) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i64 = 0;
+    var s : i64 = 0;
+    var i : i64 = 0;
     while (i < h.size()) {
         s = s + (h.get(i) ?? 0);
         i = i + 1;
@@ -252,8 +264,8 @@ fn test_coalesce_a_narrow_counter_against_a_wider_size_keeps_the_lower_guard() {
 use std::collections::ArrayList;
 
 fn total(h : ArrayList<i64>) : i64 {
-    let mut s : i64 = 0;
-    let mut i : i32 = 0;
+    var s : i64 = 0;
+    var i : i32 = 0;
     while (i < h.size()) {
         s = s + (h.get(i) ?? 0);
         i = i + 1;

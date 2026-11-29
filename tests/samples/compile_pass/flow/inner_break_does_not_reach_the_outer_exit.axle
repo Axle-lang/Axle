@@ -4,7 +4,7 @@
 // assignment, so `x` is assigned after the outer loop.
 
 fn pick() : i64 {
-    let mut x : i64;
+    var x : i64;
     while (true) {
         while (true) {
             break;

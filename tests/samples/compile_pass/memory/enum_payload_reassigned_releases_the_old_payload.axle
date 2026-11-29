@@ -19,22 +19,22 @@ fn make(v : i32) : Slot {
 }
 
 fn main() : i32 {
-    let mut a : Slot = Slot::Full(new Node(1));
+    var a : Slot = Slot::Full(new Node(1));
     a = Slot::Full(new Node(2));
     a = Slot::Empty;
     a = Slot::Full(new Node(3));
 
-    let mut looped : Slot = Slot::Full(new Node(0));
-    let mut i : i32 = 1;
+    var looped : Slot = Slot::Full(new Node(0));
+    var i : i32 = 1;
     while (i <= 3) {
         looped = Slot::Full(new Node(i));
         i = i + 1;
     }
 
-    let mut made : Slot = make(1);
+    var made : Slot = make(1);
     made = make(2);
 
-    let mut target : Slot = Slot::Full(new Node(1));
+    var target : Slot = Slot::Full(new Node(1));
     let source : Slot = Slot::Full(new Node(2));
     target = source;
     return 0;

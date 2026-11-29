@@ -6,7 +6,7 @@ fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }
-    let mut i : i32 = 2;
+    var i : i32 = 2;
     while (i * i <= n) {
         if (n % i == 0) {
             return false;
@@ -17,14 +17,14 @@ fn is_prime(n : i32) : bool {
 }
 
 fn main() : void {
-    let mut target : i32 = 2;
+    var target : i32 = 2;
     while (target < 200) {
-        let mut ways : i32[201] = i32[201];
+        var ways : i32[201] = i32[201];
         ways[0] = 1;
-        let mut p : i32 = 2;
+        var p : i32 = 2;
         while (p <= target) {
             if (is_prime(p)) {
-                let mut amount : i32 = p;
+                var amount : i32 = p;
                 while (amount <= target) {
                     ways[amount] = ways[amount] + ways[amount - p];
                     amount = amount + 1;

@@ -37,13 +37,13 @@ use std::text::bytesToString;
 /** Drain the request head so the client's write always completes. */
 fn drainHead(inp : SocketInputStream) : void ! IOException {
     let buf : i8[] = new i8[2048];
-    let mut used : i64 = 0;
-    let mut seen : bool = false;
+    var used : i64 = 0;
+    var seen : bool = false;
     while (!seen && used < 2000) {
         let got : i64 = inp.readBytes(buf, used, 2000 - used);
         if (got <= 0) { return; }
         used = used + got;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i + 3 < used) {
             if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
                 seen = true;

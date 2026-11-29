@@ -185,6 +185,34 @@ fn present<'ctx>(
     Ok(agg.into())
 }
 
+/// `{ present, payload }` for a tagged nullable `target`, the flag being a test
+/// computed at run time rather than the constant `true` of [`lift_into_slot`].
+///
+/// The payload is stored whether or not the flag holds: a reader consults the
+/// flag first, so what sits beside an absent flag is never read. Refuses a
+/// target that is not a tagged nullable, since a pointer-shaped one has no flag
+/// to carry.
+pub(in crate::hir_codegen) fn present_when<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    target: &HirType,
+    present: Cond<'ctx>,
+    payload: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let Some(pair) = tagged_pair_type(cg, target)? else {
+        return Err(internal_err(msg::NULLABLE_VALUE_NOT_IN_SLOT_SHAPE));
+    };
+    let agg = cg.ir().insert_field(
+        pair.undef(),
+        present.as_int(),
+        0,
+        labels::LL_NULLABLE_PRESENT,
+    )?;
+    let agg = cg
+        .ir()
+        .insert_field(agg, payload, 1, labels::LL_NULLABLE_VALUE)?;
+    Ok(agg.into())
+}
+
 /// The `present` flag (`i1`) of a tagged nullable value, or `None` when `v` is
 /// not a struct. The caller has established from the HIR type that the operand
 /// is a tagged nullable, so a struct here is unambiguous.

@@ -76,11 +76,11 @@ fn break_edge(mut t : Trace) : void {
 
 fn main() : i32 {
     let a : Trace = new Trace();
-    continue_edge(a);
+    continue_edge(mut a);
     if ((a.value % 10000) != 3214) { return 101; }
 
     let b : Trace = new Trace();
-    break_edge(b);
+    break_edge(mut b);
     if ((b.value % 10000) != 3214) { return 102; }
 
     return 0;

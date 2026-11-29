@@ -14,7 +14,7 @@ fn read(n : Node) : i32 {
 }
 
 fn launch(n : Node) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..2) {
         let f : Future<i32> = spawn read(n);
         total = total + await f;

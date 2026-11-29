@@ -38,15 +38,15 @@ fn assert_balanced_and_correct(tag: &str, source: &str) {
 fn grow_program(body: &str) -> String {
     format!(
         "fn grow(total : i32) : i32 {{
-    let mut buf : i8[] = new i8[64];
+    var buf : i8[] = new i8[64];
     buf[0] = 7;
-    let mut used : i32 = 1;
+    var used : i32 = 1;
     {body}
     if (buf[0] != 7) {{ return 1; }}
     return 0;
 }}
 fn main() : i32 {{
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (k of 0..10) {{ bad = bad + grow(1000); }}
     return bad;
 }}
@@ -58,7 +58,7 @@ fn main() : i32 {{
 fn test_buffer_replaced_by_a_loop_local_stays_readable_and_balances() {
     let source = grow_program(
         "while (used < total) {
-        let mut bigger : i8[] = new i8[(used + 128) as i64];
+        var bigger : i8[] = new i8[(used + 128) as i64];
         for (i of 0..used) { bigger[i] = buf[i]; }
         buf = bigger;
         used = used + 64;
@@ -72,7 +72,7 @@ fn test_buffer_replaced_under_an_if_balances_when_taken() {
     let source = grow_program(
         "while (used < total) {
         if (used + 64 > buf.length) {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             for (i of 0..used) { bigger[i] = buf[i]; }
             buf = bigger;
         }
@@ -87,7 +87,7 @@ fn test_buffer_replaced_under_an_if_balances_when_never_taken() {
     let source = grow_program(
         "while (used < total) {
         if (used + 64 > 100000) {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             for (i of 0..used) { bigger[i] = buf[i]; }
             buf = bigger;
         }
@@ -104,7 +104,7 @@ fn test_buffer_replaced_in_an_else_branch_balances() {
         if (used < 0) {
             used = used + 1;
         } else {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             for (i of 0..used) { bigger[i] = buf[i]; }
             buf = bigger;
         }
@@ -119,7 +119,7 @@ fn test_buffer_replaced_from_a_nested_block_balances() {
     let source = grow_program(
         "while (used < total) {
         {
-            let mut bigger : i8[] = new i8[(used + 128) as i64];
+            var bigger : i8[] = new i8[(used + 128) as i64];
             for (i of 0..used) { bigger[i] = buf[i]; }
             buf = bigger;
         }
@@ -133,7 +133,7 @@ fn test_buffer_replaced_from_a_nested_block_balances() {
 fn test_buffer_replaced_before_a_break_and_a_continue_balances() {
     let source = grow_program(
         "while (used < total) {
-        let mut bigger : i8[] = new i8[(used + 128) as i64];
+        var bigger : i8[] = new i8[(used + 128) as i64];
         for (i of 0..used) { bigger[i] = buf[i]; }
         if (used > 500) {
             buf = bigger;
@@ -151,11 +151,11 @@ fn test_buffer_replaced_before_a_break_and_a_continue_balances() {
 #[test]
 fn test_buffer_abandoned_by_an_early_return_before_the_store_balances() {
     let source = "fn grow(total : i32) : i32 {
-    let mut buf : i8[] = new i8[64];
+    var buf : i8[] = new i8[64];
     buf[0] = 7;
-    let mut used : i32 = 1;
+    var used : i32 = 1;
     while (used < total) {
-        let mut bigger : i8[] = new i8[(used + 128) as i64];
+        var bigger : i8[] = new i8[(used + 128) as i64];
         if (used > 400) { return buf[0] as i32 - 7; }
         for (i of 0..used) { bigger[i] = buf[i]; }
         buf = bigger;
@@ -164,7 +164,7 @@ fn test_buffer_abandoned_by_an_early_return_before_the_store_balances() {
     return buf[0] as i32 - 7;
 }
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (k of 0..10) { bad = bad + grow(1000); }
     return bad;
 }
@@ -175,14 +175,14 @@ fn main() : i32 {
 #[test]
 fn test_buffer_replaced_through_a_call_that_reads_it_balances() {
     let source = "fn growTo(buf : i8[], used : i32, room : i32) : i8[] {
-    let mut n : i8[] = new i8[room as i64];
+    var n : i8[] = new i8[room as i64];
     for (i of 0..used) { n[i] = buf[i]; }
     return n;
 }
 fn grow(total : i32) : i32 {
-    let mut buf : i8[] = new i8[64];
+    var buf : i8[] = new i8[64];
     buf[0] = 7;
-    let mut used : i32 = 1;
+    var used : i32 = 1;
     while (used < total) {
         buf = growTo(buf, used, used + 128);
         used = used + 64;
@@ -191,7 +191,7 @@ fn grow(total : i32) : i32 {
     return 0;
 }
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (k of 0..10) { bad = bad + grow(1000); }
     return bad;
 }
@@ -204,8 +204,8 @@ fn main() : i32 {
 #[test]
 fn test_buffer_transfer_chain_between_locals_releases_each_buffer_once() {
     let source = "fn run() : i32 {
-    let mut a : i8[] = new i8[16];
-    let mut b : i8[] = new i8[32];
+    var a : i8[] = new i8[16];
+    var b : i8[] = new i8[32];
     let c : i8[] = new i8[48];
     a[0] = 1; b[0] = 2;
     a = b;
@@ -220,7 +220,7 @@ fn main() : i32 { return run(); }
 #[test]
 fn test_buffer_self_assignment_is_a_no_op_for_the_release() {
     let source = "fn run() : i32 {
-    let mut a : i8[] = new i8[16];
+    var a : i8[] = new i8[16];
     a[0] = 5;
     a = a;
     return a[0] as i32 - 5;
@@ -233,13 +233,13 @@ fn main() : i32 { return run(); }
 #[test]
 fn test_buffer_replaced_in_a_function_that_may_throw_balances() {
     let source =
-        "exception Oops : ParseException { constructor(message : string) { super(message); } }
+        "exception Oops extends ParseException { constructor(message : string) { super(message); } }
 fn grow(total : i32) : i32 ! Oops {
-    let mut buf : i8[] = new i8[64];
+    var buf : i8[] = new i8[64];
     buf[0] = 7;
-    let mut used : i32 = 1;
+    var used : i32 = 1;
     while (used < total) {
-        let mut bigger : i8[] = new i8[(used + 128) as i64];
+        var bigger : i8[] = new i8[(used + 128) as i64];
         for (i of 0..used) { bigger[i] = buf[i]; }
         buf = bigger;
         if (used > 700) { throw Oops(\"late\"); }
@@ -248,7 +248,7 @@ fn grow(total : i32) : i32 ! Oops {
     return buf[0] as i32 - 7;
 }
 fn main() : i32 {
-    let mut bad : i32 = 0;
+    var bad : i32 = 0;
     for (k of 0..4) {
         try { bad = bad + grow(1000); } catch e : Oops { bad = bad + 0; }
     }
@@ -269,7 +269,7 @@ fn test_object_reassigned_from_another_local_drains_both_objects_newest_first() 
         21,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut prev : Tag = new Tag(1, log);
+    var prev : Tag = new Tag(1, log);
     let cur : Tag = new Tag(2, log);
     prev = cur;
 }
@@ -284,7 +284,7 @@ fn test_object_reassigned_from_a_block_local_runs_every_destructor_once() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut outer : Node = new Node(0, log);
+    var outer : Node = new Node(0, log);
     if (true) {
         let inner : Node = new Node(9, log);
         outer = inner;
@@ -301,7 +301,7 @@ fn test_object_chain_between_locals_in_a_loop_runs_every_destructor_once() {
         4,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut first : Node = new Node(100, log);
+    var first : Node = new Node(100, log);
     for (i of 0..3) {
         let a : Node = new Node(i, log);
         first = a;
@@ -318,7 +318,7 @@ fn test_object_self_assignment_runs_one_destructor() {
         1,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     a = a;
 }
 "#,

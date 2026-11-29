@@ -4,7 +4,7 @@
 //! inc-dec whose target is a `HirLValue::Param(id)`, and for a parameter
 //! lent on by address (`&p`, the shape `param_passing` gives an argument
 //! bound to a `mut` struct parameter), or lent on as an argument the callee
-//! takes `mut` (`c.inc()`, `bump(p)`): the callee may write it. Any `mut<T>`
+//! takes `mut` (`c.inc()`, `bump(p)`, `super(p)`): the callee may write it. Any `mut<T>`
 //! parameter whose id never appears as one of these surfaces as E0281.
 //!
 //! A write through a local that may name the parameter's storage is a write to
@@ -19,10 +19,10 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirTraitMethod, ParamId,
-    RootBinding,
+    naming, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
+    HirSuperCall, HirTraitMethod, ParamId, RootBinding,
 };
 
 use axle_hir_facts::place::result_sources::ResultSources;
@@ -160,6 +160,37 @@ impl HirVisit for MutationTracker<'_> {
             }
         }
         walk_hir_expr(self, expr);
+    }
+
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            for lent in self.lent_to_the_base_constructor(call) {
+                self.mark_lent(lent);
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+}
+
+impl MutationTracker<'_> {
+    /// The arguments of `super(…)` the base constructor takes `mut`: it may
+    /// write them, as any callee may write what it is lent. The constructor's
+    /// receiver is not written in the call, so it pairs with no argument.
+    fn lent_to_the_base_constructor<'c>(&self, call: &'c HirSuperCall) -> Vec<&'c HirExpr> {
+        let Some(base) = call.base_ctor else {
+            return Vec::new();
+        };
+        let Some(ctor) = self.program.functions.get(base.0 as usize) else {
+            return Vec::new();
+        };
+        let receiver = ctor.receiver_param();
+        ctor.params
+            .iter()
+            .filter(|param| Some(param.id) != receiver)
+            .zip(&call.args)
+            .filter(|(param, _)| param.ownership == OwnershipKind::Mutable)
+            .map(|(_, arg)| arg)
+            .collect()
     }
 }
 

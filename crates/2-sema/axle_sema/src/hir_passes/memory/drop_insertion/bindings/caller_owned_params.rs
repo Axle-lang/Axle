@@ -24,14 +24,18 @@
 //! to a retaining callee, drops it) gets no entry binding: the receiver of that
 //! hand-off releases it, and a second release here would free it twice.
 //!
+//! Source code never re-binds a parameter: a body that evolves one copies it,
+//! `var cur = a;`. That copy is the same entry binding written by the author, so
+//! it is adopted under the same conditions rather than given a second one.
+//!
 //! Entry: the body as the author wrote it. Exit: the stores that qualify have
 //! moved their binding onto a fresh backing and filed its release in the
 //! declaring block; every other store is untouched.
 
 use axle_common::{Mutability, OwnershipKind};
 use axle_hir::{
-    naming, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirVariableDecl,
-    LocalId, NodeBuilder,
+    naming, HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind,
+    HirVariableDecl, LocalId, NodeBuilder,
 };
 use axle_hir_facts::ownership::param::capture::MatchOverParam;
 use axle_sema_kernel::ownership::decide::LeakReason;
@@ -48,7 +52,9 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 impl Walker<'_> {
     /// Add an entry binding to `entry` for every borrowed parameter of `f` that
     /// the body overwrites and never hands on, and remember it as caller-owned
-    /// until a store gives it a value of its own.
+    /// until a store gives it a value of its own. A `var` the author declared
+    /// from such a parameter and overwrites is that binding already, and is
+    /// adopted as one.
     ///
     /// Only an array or an owned object qualifies, and only in a body whose
     /// frame this walk owns: an `async` body moves its parameters into a
@@ -57,7 +63,7 @@ impl Walker<'_> {
         if f.is_async {
             return;
         }
-        let written = f.body.binding_writes().params;
+        let written = f.body.binding_writes();
         let captured = captured_by_body(
             f,
             self.tables.exit_retention.facts,
@@ -65,14 +71,28 @@ impl Walker<'_> {
         );
         let surrendered = SurrenderedScrutinees::of(f);
         let receiver = f.receiver_param();
+        let kept_in_this_body = |p: &HirParameter| {
+            !captured.contains(&p.id) && !surrendered.contains(&p.id) && receiver != Some(p.id)
+        };
+        for copy in f.body.param_copies() {
+            let Some(p) = f.params.iter().find(|p| p.id == copy.param) else {
+                continue;
+            };
+            let overwritten_copy = written.locals.contains(&copy.local)
+                && !written.params.contains(&p.id)
+                && kept_in_this_body(p);
+            if self.lends_releasable_storage(p) && overwritten_copy {
+                self.caller_owned_entries.insert(copy.local);
+                entry.adopted.push(RetargetedParam {
+                    param: p.id,
+                    binding: copy.local,
+                    ty: p.ty.clone(),
+                });
+            }
+        }
         for p in &f.params {
-            let borrowed = matches!(p.ownership, OwnershipKind::Borrowed);
-            let releasable = p.ty.is_dynamic_array() || self.owned_object_drop(&p.ty).is_some();
-            let overwritten_here = written.contains(&p.id)
-                && !captured.contains(&p.id)
-                && !surrendered.contains(&p.id)
-                && receiver != Some(p.id);
-            if !(borrowed && releasable && overwritten_here) {
+            let overwritten_here = written.params.contains(&p.id) && kept_in_this_body(p);
+            if !(self.lends_releasable_storage(p) && overwritten_here) {
                 continue;
             }
             let span = self.fn_span;
@@ -97,6 +117,13 @@ impl Walker<'_> {
                 span,
             ));
         }
+    }
+
+    /// `true` for a borrowed parameter whose storage this body could release:
+    /// an array or an owned object.
+    fn lends_releasable_storage(&self, p: &HirParameter) -> bool {
+        let borrowed = matches!(p.ownership, OwnershipKind::Borrowed);
+        borrowed && (p.ty.is_dynamic_array() || self.owned_object_drop(&p.ty).is_some())
     }
 
     /// The entry binding `store` writes and the value it writes, when that value

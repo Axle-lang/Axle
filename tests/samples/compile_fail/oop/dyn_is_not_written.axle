@@ -1,0 +1,14 @@
+// EXPECT_ERROR: PARSE
+// A trait name is already the type of any value implementing it, so `dyn`
+// adds nothing and is refused: the hint writes `Shape`.
+trait Shape {
+    fn area(self) : i32;
+}
+
+fn total(s : dyn Shape) : i32 {
+    return s.area();
+}
+
+fn main() : i32 {
+    return 0;
+}

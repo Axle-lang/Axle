@@ -1,16 +1,18 @@
 // EXPECTED_EXIT: 0
-// An `unsupported` arm answers the contract: the type still satisfies a
+// An `unsupported` method answers the contract: the type still satisfies a
 // `<T : Trait>` bound even though that method is not callable. A call to it,
 // direct or through the bound, is E0015 (see impl_block_unsupported_not_callable
 // and impl_block_unsupported_bound_call).
 trait Partial {
     fn run(self) : i32;
     fn stop(self) : i32;
+}
 
-    impl i32 : Partial {
-        run => 4,
-        stop => unsupported "i32 cannot stop",
+impl Partial for i32 {
+    fn run(self) : i32 {
+        return 4;
     }
+    fn stop(self) : i32 { unsupported "i32 cannot stop" }
 }
 
 class Slot<T : Partial> {

@@ -39,7 +39,6 @@ fn test_type_named() {
     let named = AxleType::Named {
         name: "Point".to_string(),
         generic_args: vec![],
-        is_dyn: false,
     };
 
     assert!(matches!(named, AxleType::Named { .. }));

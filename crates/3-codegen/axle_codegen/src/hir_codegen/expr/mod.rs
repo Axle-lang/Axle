@@ -18,6 +18,7 @@ pub mod logic;
 mod match_enum;
 pub mod match_expr;
 mod match_pattern;
+mod narrow_convert;
 mod narrow_guard;
 pub mod numeric;
 mod payload_lowerers;

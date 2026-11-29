@@ -24,7 +24,7 @@ class Bag<T> {
 
     pub fn add(mut self, own v : T) : void {
         if (self.used == self.room) {
-            let mut bigger : T[] = new T[(self.room * 2) as i64];
+            var bigger : T[] = new T[(self.room * 2) as i64];
             for (i of 0..self.used) {
                 bigger[i as i64] = self.items[i as i64];
             }
@@ -47,7 +47,7 @@ fn main() : i32 {
     }
     // Every grow moved the live prefix, and the freed strings were recycled by
     // the later allocations. Read the whole range back.
-    let mut bytes : i64 = 0;
+    var bytes : i64 = 0;
     for (i of 0..64) {
         let text : string = b.at(i);
         if (text.byteLength < 6) {

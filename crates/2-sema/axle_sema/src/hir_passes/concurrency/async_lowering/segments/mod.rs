@@ -265,6 +265,7 @@ impl<'a> Segmenter<'a> {
             span,
             HirType::Bool,
             HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(is_done),
             }),

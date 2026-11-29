@@ -54,6 +54,7 @@ impl HirType {
             HirType::Ptr(None)
             | HirType::TypeParam(_)
             | HirType::User(_)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32
@@ -105,6 +106,7 @@ impl HirType {
             }
             HirType::Ptr(None)
             | HirType::TypeParam(_)
+            | HirType::Bounded { .. }
             | HirType::I8
             | HirType::I16
             | HirType::I32

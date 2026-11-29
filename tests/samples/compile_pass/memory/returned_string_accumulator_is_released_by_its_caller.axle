@@ -15,7 +15,7 @@
 //  3 — an accumulator renamed before its return was released twice
 
 fn grow(n : i32) : string {
-    let mut s : string = "x";
+    var s : string = "x";
     for (i of 0..n) {
         s = s + "y";
     }
@@ -23,7 +23,7 @@ fn grow(n : i32) : string {
 }
 
 fn renamed(n : i32) : string {
-    let mut s : string = "x";
+    var s : string = "x";
     for (i of 0..n) {
         s = s + "y";
     }
@@ -32,7 +32,7 @@ fn renamed(n : i32) : string {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (k of 0..64) {
         let t : string = grow(8);
         total = total + t.length;

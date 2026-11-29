@@ -18,8 +18,8 @@ fn isqrt(n : i64) : i64 {
     if (n < 2) {
         return n;
     }
-    let mut x : i64 = n;
-    let mut y : i64 = (x + 1) / 2;
+    var x : i64 = n;
+    var y : i64 = (x + 1) / 2;
     while (y < x) {
         x = y;
         y = (x + n / x) / 2;
@@ -30,10 +30,10 @@ fn isqrt(n : i64) : i64 {
 fn main() : i32 {
     let N : i64 = 3200;
 
-    let mut checksum : i64 = 0;
-    let mut a : i64 = 1;
+    var checksum : i64 = 0;
+    var a : i64 = 1;
     while (a < N) {
-        let mut b : i64 = a + 1;
+        var b : i64 = a + 1;
         while (b < N) {
             let c2 : i64 = a * a + b * b;
             let c : i64 = isqrt(c2);

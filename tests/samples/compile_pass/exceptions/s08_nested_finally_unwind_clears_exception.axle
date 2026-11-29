@@ -42,7 +42,7 @@ fn inner(mut c : Counter) : void ! Exception {
 fn main() : i32 {
     let c : Counter = new Counter();
     try {
-        inner(c);
+        inner(mut c);
         return 2; // not reached — inner always throws
     } catch e : Exception {
         if (c.n == 2) {

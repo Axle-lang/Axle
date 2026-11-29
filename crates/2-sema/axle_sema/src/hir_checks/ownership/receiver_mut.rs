@@ -235,7 +235,7 @@ class Node {
     constructor() { self.n = 1; }
     pub fn cell(self) : Node { return self; }
     pub fn fresh(self) : Node {
-        let mut r = new Node();
+        var r = new Node();
         r.n = self.n;
         return r;
     }
@@ -268,26 +268,22 @@ fn pick(o : Wrap) : Node { return o.inner; }
 
     #[test]
     fn test_write_through_a_getter_result_returning_self_is_e0283() {
-        assert_refused_as_e0283(
-            "fn w(h : Node) : i32 { let mut d = h.cell(); d.n = 0; return h.n; }",
-        );
+        assert_refused_as_e0283("fn w(h : Node) : i32 { var d = h.cell(); d.n = 0; return h.n; }");
     }
 
     #[test]
     fn test_write_through_a_getter_result_returning_a_field_is_e0283() {
-        assert_refused_as_e0283("fn w(o : Wrap) : i32 { let mut d = o.get(); d.n = 0; return 0; }");
+        assert_refused_as_e0283("fn w(o : Wrap) : i32 { var d = o.get(); d.n = 0; return 0; }");
     }
 
     #[test]
     fn test_write_through_a_chain_of_getters_is_e0283() {
-        assert_refused_as_e0283(
-            "fn w(o : Wrap) : i32 { let mut d = o.deeper(); d.n = 0; return 0; }",
-        );
+        assert_refused_as_e0283("fn w(o : Wrap) : i32 { var d = o.deeper(); d.n = 0; return 0; }");
     }
 
     #[test]
     fn test_write_through_a_free_function_result_is_e0283() {
-        assert_refused_as_e0283("fn w(o : Wrap) : i32 { let mut d = pick(o); d.n = 0; return 0; }");
+        assert_refused_as_e0283("fn w(o : Wrap) : i32 { var d = pick(o); d.n = 0; return 0; }");
     }
 
     #[test]
@@ -297,14 +293,12 @@ fn pick(o : Wrap) : Node { return o.inner; }
 
     #[test]
     fn test_mutating_call_on_a_getter_result_is_e0283() {
-        assert_refused_as_e0283(
-            "fn w(h : Node) : i32 { let mut d = h.cell(); d.bump(); return 0; }",
-        );
+        assert_refused_as_e0283("fn w(h : Node) : i32 { var d = h.cell(); d.bump(); return 0; }");
     }
 
     #[test]
     fn test_getter_result_returning_a_fresh_object_is_writable() {
-        assert_accepted("fn w(h : Node) : i32 { let mut d = h.fresh(); d.n = 0; return h.n; }");
+        assert_accepted("fn w(h : Node) : i32 { var d = h.fresh(); d.n = 0; return h.n; }");
     }
 
     #[test]
@@ -314,13 +308,13 @@ fn pick(o : Wrap) : Node { return o.inner; }
 
     #[test]
     fn test_getter_result_of_a_mut_parameter_is_writable() {
-        assert_accepted("fn w(mut h : Node) : i32 { let mut d = h.cell(); d.n = 0; return h.n; }");
+        assert_accepted("fn w(mut h : Node) : i32 { var d = h.cell(); d.n = 0; return h.n; }");
     }
 
     #[test]
     fn test_getter_result_of_another_object_is_writable() {
         assert_accepted(
-            "fn w(h : Node, mut other : Wrap) : i32 { let mut d = other.get(); d.n = h.n; return 0; }",
+            "fn w(h : Node, mut other : Wrap) : i32 { var d = other.get(); d.n = h.n; return 0; }",
         );
     }
 }

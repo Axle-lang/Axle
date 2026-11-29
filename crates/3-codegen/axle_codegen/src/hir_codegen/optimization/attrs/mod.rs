@@ -18,6 +18,8 @@
 //! - [`names`] — the allocator `alloc-family` string-attribute key, whose values
 //!   are the Axle-specific allocator partitions the layer-agnostic kernel cannot
 //!   name.
+//! - [`value_window`] — the `range` a bounded integer parameter or result earns,
+//!   from sema's stamp and the build's linkage.
 
 pub mod call_conv;
 pub mod inline_hint;
@@ -27,6 +29,7 @@ pub mod param_attrs;
 pub mod pointee;
 pub mod return_attrs;
 pub mod runtime_attrs;
+pub mod value_window;
 
 /// The attributes whose condition holds, from a table of
 /// `(condition, attribute)` rows.

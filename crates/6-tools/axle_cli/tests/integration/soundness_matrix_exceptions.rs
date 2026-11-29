@@ -52,8 +52,8 @@ fn risky(mut log : Shared<Log>, c : bool) : i32 ! Boom {
 }
 fn scenario(mut log : Shared<Log>) : i32 {
     try {
-        let a : i32 = risky(log, false);
-        let b : i32 = risky(log, true);
+        let a : i32 = risky(mut log, false);
+        let b : i32 = risky(mut log, true);
         return a + b;
     } catch e : Boom { return -1; }
 }
@@ -70,7 +70,7 @@ fn test_exception_caught_in_every_loop_round_releases_that_rounds_object() {
 exception Boom { constructor(m : string) { super(m); } }
 fn boom(v : i32) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     for (i of 0..5) {
         let n : Node = new Node(i, log);
         try { boom(n.v); } catch e : Boom { caught = caught + 1; }
@@ -89,7 +89,7 @@ fn test_exception_try_body_object_is_released_by_the_finally_path() {
         r#"
 fn scenario(log : Shared<Log>) : i32 {
     let n : Node = new Node(1, log);
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     try {
         let m : Node = new Node(5, log);
         seen = n.v + m.v;
@@ -150,7 +150,7 @@ fn test_exception_reassignment_inside_a_try_with_finally_drops_both_objects() {
         Expect { drops: 2, value: 2 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     try { a = new Node(2, log); } finally { }
     return a.v;
 }
@@ -168,7 +168,7 @@ fn test_exception_break_out_of_a_try_in_a_loop_runs_finally_and_releases() {
         },
         r#"
 fn scenario(mut log : Shared<Log>) : i32 {
-    let mut seen : i32 = 0;
+    var seen : i32 = 0;
     for (i of 0..10) {
         try {
             let n : Node = new Node(i, log);
@@ -221,7 +221,7 @@ fn dive(log : Shared<Log>, d : i32) : i32 ! Boom {
     return dive(log, d - 1) + n.v;
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let mut caught : i32 = 0;
+    var caught : i32 = 0;
     try { dive(log, 5); } catch e : Boom { caught = 3; }
     return caught;
 }

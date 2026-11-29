@@ -10,7 +10,7 @@ class Node {
 }
 
 fn keep(n : Node) : void {
-    let mut xs : Node[] = new Node[1];
+    var xs : Node[] = new Node[1];
     xs[0] = n;
 }
 

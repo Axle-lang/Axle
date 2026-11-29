@@ -10,7 +10,7 @@ class Counter {
 }
 
 fn main() : void {
-    let mut c : Counter = new Counter(0);
+    var c : Counter = new Counter(0);
     // rvalue side: access.rs should emit E0016 + return HirExpr::Error
     let v : i32 = c.no_such_field;
     // lvalue side: lvalue.rs should emit E0016 + return HirLValue::Error

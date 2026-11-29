@@ -13,12 +13,41 @@
 //! (`env_set`) and the modulus / mask threshold widening (`widen_env`, the loop
 //! termination guarantee).
 
-use axle_hir::LocalId;
+use axle_hir::{LocalId, ParamId};
 
 use axle_sema_kernel::interval::{Interval, POS_INF};
 use axle_sema_kernel::MapLattice;
 
 use crate::hir_analyses::range::RangeCtx;
+
+/// First key of the parameter slots in the environment. A parameter a guard
+/// narrows needs an entry beside the locals, and the keys from here up cannot
+/// meet a local's: a body does not declare two billion of them.
+const PARAM_SLOT_BASE: u32 = 1 << 31;
+
+/// The environment key of parameter `id`, or `None` for an id with no room above
+/// the base: two such ids would otherwise alias one key and one's narrowing would
+/// answer for the other. A parameter with no key is read as its seed alone and
+/// narrowed by no guard.
+pub(crate) fn param_slot(id: ParamId) -> Option<LocalId> {
+    PARAM_SLOT_BASE.checked_add(id.0).map(LocalId::new)
+}
+
+/// Read a parameter's interval: its entry seed (the declared window, or the
+/// interprocedural premise) met with what the guards on the path narrowed it to.
+///
+/// A parameter the body writes reads its seed alone, whatever the environment
+/// holds — the environment follows no store through a parameter.
+pub(crate) fn param_get(env: &Env, ctx: &RangeCtx, id: ParamId) -> Interval {
+    let seed = ctx.param_range(id);
+    if ctx.writes_param(id) {
+        return seed;
+    }
+    let Some(slot) = param_slot(id) else {
+        return seed;
+    };
+    seed.meet(env_get(env, ctx, slot))
+}
 
 /// Per-program-point abstract state: each tracked local's proven interval,
 /// over the kernel's canonical map lattice. An absent key is ⊤ (see the module
@@ -29,12 +58,18 @@ pub(crate) type Env = MapLattice<LocalId, Interval>;
 /// Read a local's interval, honouring the poison set: an address-taken
 /// (aliased) local is ⊤ because a store through the alias is invisible to
 /// this value-blind pass. Off the poison path this is [`MapLattice::get`],
-/// whose absent-key default is `Interval::top()`.
+/// whose absent-key default is `Interval::top()`, met with the window the
+/// local's type declares: every store into it was checked, so a join or a
+/// widening that lost the stored interval did not lose the window.
 pub(crate) fn env_get(env: &Env, ctx: &RangeCtx, id: LocalId) -> Interval {
     if ctx.is_poisoned(id) {
         return Interval::top();
     }
-    env.get(&id)
+    let held = env.get(&id);
+    match ctx.declared_window_of(id) {
+        Some(window) => held.meet(window),
+        None => held,
+    }
 }
 
 /// Write a local's interval, keeping the map canonical: a poisoned local is
@@ -135,6 +170,15 @@ mod tests {
 
     fn empty_ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())
+    }
+
+    #[test]
+    fn test_param_slot_id_without_room_has_no_key() {
+        assert_eq!(
+            param_slot(ParamId(3)),
+            Some(LocalId::new(PARAM_SLOT_BASE + 3))
+        );
+        assert_eq!(param_slot(ParamId(u32::MAX)), None);
     }
 
     #[test]

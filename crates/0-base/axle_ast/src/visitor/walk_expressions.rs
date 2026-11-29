@@ -52,7 +52,8 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::Downgrade(inner)
         | ExpressionKind::Upgrade(inner)
         | ExpressionKind::Copy(inner)
-        | ExpressionKind::Own(inner) => walk_expression(visitor, inner),
+        | ExpressionKind::Own(inner)
+        | ExpressionKind::Mutable(inner) => walk_expression(visitor, inner),
 
         // Both measurements name a type and hold no sub-expression. The
         // field of an `offsetof` is a name resolved against that type, not
@@ -211,6 +212,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::NullLiteral
         | ExpressionKind::Identifier(_)
         | ExpressionKind::SelfExpr
+        | ExpressionKind::PrimitiveType(_)
         | ExpressionKind::Error => {}
     }
 }
@@ -246,6 +248,14 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         }
         AxleType::Simd { lane, lanes: _ } => {
             walk_type(visitor, lane);
+        }
+        AxleType::Bounded {
+            base,
+            lo: _,
+            hi: _,
+            inclusive: _,
+        } => {
+            walk_type(visitor, base);
         }
         AxleType::Function {
             params,
@@ -604,13 +614,14 @@ mod tests {
     /// the formatter and the editor.
     #[test]
     fn test_walk_expression_ownership_verbs_visit_their_operand() {
-        let verbs: [fn(Box<Expression>) -> ExpressionKind; 6] = [
+        let verbs: [fn(Box<Expression>) -> ExpressionKind; 7] = [
             ExpressionKind::Share,
             ExpressionKind::Unshare,
             ExpressionKind::Downgrade,
             ExpressionKind::Upgrade,
             ExpressionKind::Copy,
             ExpressionKind::Own,
+            ExpressionKind::Mutable,
         ];
         for build in verbs {
             let expr = Expression::new(build(Box::new(int(7))), Span::new(0, 1), NodeId::new(0));
@@ -1251,7 +1262,6 @@ mod tests {
             &AxleType::Named {
                 name: "Map".to_string(),
                 generic_args: vec![AxleType::String, AxleType::I32],
-                is_dyn: false,
             },
         );
         assert_eq!(
@@ -1272,7 +1282,6 @@ mod tests {
             &AxleType::Named {
                 name: "Point".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             },
         );
         assert_eq!(v.events, vec!["t:Point".to_string()]);

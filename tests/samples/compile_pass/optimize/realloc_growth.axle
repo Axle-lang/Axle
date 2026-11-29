@@ -24,7 +24,7 @@ class Buffer {
         self.data = new i64[newCap];
         self.cap = newCap;
 
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.len) {
             self.data[i] = oldData[i];
             i = i + 1;
@@ -46,7 +46,7 @@ class Buffer {
 
 fn main() : i32 {
     let b : Buffer = new Buffer();
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     // Four grows (2 → 4 → 8 → 16 → 32): the prefix is carried across
     // each one, so element 0 must survive every single move.
     while (i < 20) {
@@ -54,7 +54,7 @@ fn main() : i32 {
         i = i + 1;
     }
 
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 20) {
         if (b.at(k) != k * 2) { return 1; }
         k = k + 1;

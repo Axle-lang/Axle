@@ -70,6 +70,7 @@ fn incr_idx(idx: u32) -> HirStmt {
             sp(),
             HirType::Unit,
             HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(idx)),
                 op: IncDecOp::PostInc,
             }),
@@ -1270,6 +1271,7 @@ fn test_unzeroed_alloc_tail_mutates_induction_keeps_calloc() {
         sp(),
         HirType::I32,
         HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(1)),
             op: IncDecOp::PostInc,
         }),

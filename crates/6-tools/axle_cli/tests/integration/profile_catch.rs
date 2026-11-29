@@ -24,12 +24,12 @@ const PROGRAM: &str = "exception Boom {\n\
     }\n\
     fn thrower(n : i32) : i32 ! Boom { if (n > 0) { throw Boom(\"x\"); } return 1; }\n\
     fn afterwards(n : i32) : i32 {\n\
-    \x20   let mut t : i32 = 0;\n\
+    \x20   var t : i32 = 0;\n\
     \x20   for (i of 0..n) { t = t + i % 3; }\n\
     \x20   return t;\n\
     }\n\
     fn catcher(n : i32) : i32 {\n\
-    \x20   let mut r : i32 = 0;\n\
+    \x20   var r : i32 = 0;\n\
     \x20   try { r = thrower(n); } catch e : Boom { r = 2; }\n\
     \x20   return r + afterwards(n);\n\
     }\n\

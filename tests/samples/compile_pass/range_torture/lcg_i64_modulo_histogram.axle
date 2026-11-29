@@ -8,15 +8,15 @@
 // sibling, THIS one is genuinely elidable, so it also guards the recovered
 // optimisation from silently regressing to a wrong result.
 fn main() : i32 {
-    let mut count : i64[4096] = i64[4096];
-    let mut i : i64 = 0;
+    var count : i64[4096] = i64[4096];
+    var i : i64 = 0;
     while (i < 4096) {
         count[i] = 0;
         i = i + 1;
     }
 
-    let mut seed : i64 = 12345;
-    let mut k : i64 = 0;
+    var seed : i64 = 12345;
+    var k : i64 = 0;
     while (k < 300000) {
         seed = (seed * 48271) % 2147483647; // stays in [0, 2147483646]
         let idx : i64 = seed % 4096;          // provably [0, 4095]
@@ -24,8 +24,8 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    let mut total : i64 = 0;
-    let mut j : i64 = 0;
+    var total : i64 = 0;
+    var j : i64 = 0;
     while (j < 4096) {
         total = total + count[j];
         j = j + 1;

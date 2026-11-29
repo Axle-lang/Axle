@@ -10,7 +10,7 @@
 // exit codes: 1 — the construction that must raise did not
 //             2 — the control built a wrong object
 //             3 — the control raised
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 

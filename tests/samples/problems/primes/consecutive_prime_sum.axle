@@ -4,12 +4,12 @@
 
 fn main() : void {
     let limit : i32 = 1000000;
-    let mut composite : bool[1000000] = bool[1000000];
+    var composite : bool[1000000] = bool[1000000];
 
-    let mut i : i32 = 2;
+    var i : i32 = 2;
     while (i * i < limit) {
         if (!composite[i]) {
-            let mut j : i32 = i * i;
+            var j : i32 = i * i;
             while (j < limit) {
                 composite[j] = true;
                 j = j + i;
@@ -19,9 +19,9 @@ fn main() : void {
     }
 
     // Collect the primes below the limit into a dense list.
-    let mut primes : i32[80000] = i32[80000];
-    let mut nprimes : i32 = 0;
-    let mut p : i32 = 2;
+    var primes : i32[80000] = i32[80000];
+    var nprimes : i32 = 0;
+    var p : i32 = 2;
     while (p < limit) {
         if (!composite[p]) {
             primes[nprimes] = p;
@@ -30,12 +30,12 @@ fn main() : void {
         p = p + 1;
     }
 
-    let mut best_len : i32 = 0;
-    let mut best_prime : i32 = 0;
-    let mut start : i32 = 0;
+    var best_len : i32 = 0;
+    var best_prime : i32 = 0;
+    var start : i32 = 0;
     while (start < nprimes) {
-        let mut sum : i32 = 0;
-        let mut k : i32 = start;
+        var sum : i32 = 0;
+        var k : i32 = start;
         while (k < nprimes) {
             sum = sum + primes[k];
             if (sum >= limit) {

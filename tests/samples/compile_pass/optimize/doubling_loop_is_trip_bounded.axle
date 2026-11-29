@@ -10,7 +10,7 @@
 // module; this half proves the bounded loop still computes the right
 // capacity.
 fn grow(need : i64, start : i64) : i64 {
-    let mut newcap : i64 = start;
+    var newcap : i64 = start;
     if (newcap < 16) { newcap = 16; }
     while (newcap < need) {
         newcap = newcap * 2;

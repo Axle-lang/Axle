@@ -93,6 +93,7 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
         // Ground types carry no nested `TypeId`. Enumerated (no `_`) so a
         // new `HirType` variant breaks compilation here.
         HirType::TypeParam(_)
+        | HirType::Bounded { .. }
         | HirType::I8
         | HirType::I16
         | HirType::I32
@@ -175,7 +176,8 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
             args: applied.iter().map(|a| substitute(a, args)).collect(),
         },
         // Ground types unchanged.
-        HirType::I8
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

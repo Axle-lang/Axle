@@ -11,7 +11,7 @@ use std::sys::process;
 fn main() : i32 {
     let name : string = process::programName(); // runtime string, not foldable
     let n : i64 = name.length;                   // axle_string_char_count_prefix
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..n) {
         acc = acc + (name.byteAt(i) as i64);     // axle_string_byte_at
     }

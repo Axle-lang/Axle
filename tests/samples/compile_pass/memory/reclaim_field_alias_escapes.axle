@@ -18,7 +18,7 @@ class Box {
 
 fn main() : i32 {
     let b : Box = new Box();
-    let mut taken : i8[] = b.swap();
+    var taken : i8[] = b.swap();
     taken[0] = 5 as i8;
     return taken[0] as i32;
 }

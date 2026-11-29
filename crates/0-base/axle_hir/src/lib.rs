@@ -91,7 +91,9 @@ pub mod visitor;
 // the `query/` + `tables/` grouping, so external consumers are untouched.
 pub use query::{array_fill, control_flow, span_index};
 pub use tables::vector_math::{VectorLane, VectorMath};
-pub use tables::{builtin_properties, builtins, intrinsics, primitive_methods, vector_math};
+pub use tables::{
+    builtin_properties, builtins, integer_intents, intrinsics, primitive_methods, vector_math,
+};
 
 // === Re-exports: new HIR ===
 pub use build::{
@@ -133,15 +135,15 @@ pub use program::{
     HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound,
     HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest, IntrinsicLowering,
     LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress, OwnedChild,
-    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
-    TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
+    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow, TraitCallArm,
+    TraitCallSlot, TraitDefaultImpl, TraitEdgeArgs, TraitRowTooShort, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
 pub use query::trip_count::const_trip_count;
 pub use query::{
     record_binding_write, value_escapes_block, BindingReads, BindingWrites, FieldSlotWrites,
-    MemoryEffects,
+    MemoryEffects, ParamCopy,
 };
 pub use stamp::{PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
@@ -155,16 +157,17 @@ pub use stmt::{
     LoopUnrollDirective, NestedItemRef, SlotOwnership, StmtSideEffect,
 };
 pub use ty::nullable;
+pub use ty::Conversion;
 pub use ty::{
-    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
-    PrintRendering, RecordPacking, TupleLabels, TupleShape,
+    AliasClass, ArraySize, BoundedWindow, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
+    PrintRendering, RecordPacking, SlotWindow, TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithExactness, CalleeWrites, ClassOrigin,
-    ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot, Finalization,
-    FrameConfinement, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow,
-    ReturnPointerClaim, RttiLayout, SelfAbiKind, SharingSite, SharingWitness, SharingWitnessKind,
-    TraitReleaseBody,
+    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithFit, ArithOverflow, CalleeWrites,
+    ClassOrigin, ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot,
+    Finalization, FrameConfinement, LastDrop, MonitorExclusion, OverflowSafety, PlainOverflow,
+    PointerNullability, ProvenRange, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind,
+    SharingSite, SharingWitness, SharingWitnessKind, TraitReleaseBody,
 };
 
 pub use axle_common::VectorizeHint;

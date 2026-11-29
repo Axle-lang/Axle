@@ -134,7 +134,7 @@ a directory being no file. Whether the thing at the path can be *read* is
 | `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
 | `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
 
-## `enum FileOpenMode : i32`
+## `enum FileOpenMode as i32`
 
 `READ = 0`, `WRITE = 1`, `APPEND = 2`. The write-open mode for
 `FileOutputStream` (`File.openWrite` passes `WRITE`, `File.openAppend`

@@ -39,10 +39,10 @@ async fn never() : i32 {
 }
 
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
 
     // 40 completions, each frees its owned string at the DONE state.
-    let mut cs : Future<i32>[40];
+    var cs : Future<i32>[40];
     for (i of 0..40) {
         cs[i] = done(i);
     }

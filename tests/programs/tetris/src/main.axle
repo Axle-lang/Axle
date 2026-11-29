@@ -29,7 +29,7 @@ fn main() : void {
     hideCursor();
 
     let game : Game = new Game();
-    let mut running : bool = true;
+    var running : bool = true;
 
     while (running && !game.finished()) {
         render(game);

@@ -225,12 +225,12 @@ mod tests {
     fn test_string_accumulator_store_releases_the_superseded_value() {
         let program = tests::analyze_code_uninlined(
             "fn grow(n : i32) : string {
-    let mut s : string = \"x\";
+    var s : string = \"x\";
     for (i of 0..n) { s = s + \"y\"; }
     return s;
 }
 fn main() : i32 {
-    let mut t : string = grow(3);
+    var t : string = grow(3);
     return t.length - 4;
 }
 ",
@@ -258,7 +258,7 @@ fn throwBuilt(i : i64) : void ! Mine {
     fn test_string_accumulator_nullable_kept_from_a_handler_is_released() {
         let program = tests::analyze_code_uninlined(&format!(
             "{MINE_PRELUDE}fn main() : i32 {{
-    let mut kept : string | null = null;
+    var kept : string | null = null;
     try {{ throwBuilt(1); }} catch e : Mine {{ kept = e.message; }}
     if (kept == null) {{ return 1; }}
     return 0;
@@ -278,7 +278,7 @@ fn throwBuilt(i : i64) : void ! Mine {
     fn test_string_accumulator_nullable_read_through_coalesce_is_not_taken_over() {
         let program = tests::analyze_code_uninlined(&format!(
             "{MINE_PRELUDE}fn main() : i32 {{
-    let mut kept : string | null = null;
+    var kept : string | null = null;
     try {{ throwBuilt(1); }} catch e : Mine {{ kept = e.message; }}
     let got : string = kept ?? \"\";
     return got.length - 5;
@@ -299,8 +299,8 @@ fn throwBuilt(i : i64) : void ! Mine {
     fn test_string_accumulator_aliased_by_a_binding_is_not_taken_over() {
         let program = tests::analyze_code_uninlined(
             "fn keep(n : i32) : string {
-    let mut s : string = \"x\";
-    let mut t : string = s;
+    var s : string = \"x\";
+    var t : string = s;
     for (i of 0..n) { s = s + \"y\"; }
     return t;
 }

@@ -84,12 +84,26 @@ pub(super) fn post_check_schedule(
             body: RowBody::Rewrite(safe_field_narrow::run),
         }
         .into_entry(),
+        // Proves a division's divisor `>= 1` from what the program states (a
+        // literal, or a bounded slot nobody writes), so the three motion rows below
+        // see a division that cannot trap. After the folds, so a literal divisor
+        // is already a literal; before every motion, because a flow fact stays
+        // true only at the position it was computed at and `licm` moves positions.
+        Row {
+            label: "div_guard",
+            tier: PassTier::Optimise,
+            destroys: FactSet::NONE,
+            requires: &["peephole_cleanup"],
+            gate: |t, _| t.div_guard,
+            body: RowBody::Rewrite(div_guard::compute),
+        }
+        .into_entry(),
         // Hoists the canonical shape the cleanup leaves.
         Row {
             label: "licm",
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
-            requires: &["peephole_cleanup"],
+            requires: &["peephole_cleanup", "div_guard"],
             gate: |t, _| t.licm,
             body: RowBody::Rewrite(licm::run),
         }
@@ -98,7 +112,7 @@ pub(super) fn post_check_schedule(
             label: "cse",
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
-            requires: &["licm"],
+            requires: &["licm", "div_guard"],
             gate: |t, _| t.cse,
             body: RowBody::Rewrite(cse::run),
         }
@@ -150,7 +164,7 @@ pub(super) fn post_check_schedule(
             label: "auto_vectorize",
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
-            requires: &["dce", "monotonic_break"],
+            requires: &["dce", "monotonic_break", "div_guard"],
             gate: |t, _| t.auto_vectorize,
             body: RowBody::WithInputs(|p, x| auto_vectorize::run(p, x.simd)),
         }

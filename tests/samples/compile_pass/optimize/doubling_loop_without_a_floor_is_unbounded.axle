@@ -11,7 +11,7 @@
 // Without this half, a pass that stamped every doubling loop regardless of
 // positivity would look exactly as correct as one that proves it.
 fn grow_unproven(need : i64, start : i64) : i64 {
-    let mut newcap : i64 = start;
+    var newcap : i64 = start;
     while (newcap < need) {
         newcap = newcap * 2;
     }

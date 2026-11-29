@@ -30,9 +30,9 @@ fn releases(program: &HirProgram, function: &str) -> usize {
     })
 }
 
-const REBIND: &str = "fn borrowed(xs : i64[]) : i64 { let mut b = xs; return b[0]; }\n\
-                      fn borrowed_twice(xs : i64[]) : i64 { let mut b = xs; let mut c = b; return c[0]; }\n\
-                      fn owned(own xs : i64[]) : i64 { let mut b = xs; return b[0]; }\n";
+const REBIND: &str = "fn borrowed(xs : i64[]) : i64 { var b = xs; return b[0]; }\n\
+                      fn borrowed_twice(xs : i64[]) : i64 { var b = xs; var c = b; return c[0]; }\n\
+                      fn owned(own xs : i64[]) : i64 { var b = xs; return b[0]; }\n";
 
 /// A borrowed parameter's buffer belongs to the caller, however many names the
 /// callee gives it.
@@ -90,21 +90,21 @@ const OWNED: &str = "class Box { pub(file) v : i64; constructor(v : i64) { self.
      class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }\n\
      fn sink(own ys : i64[]) : i64 { return ys[0]; }\n\
      fn arr_bare(own xs : i64[]) : i64 { return xs[0]; }\n\
-     fn arr_rebound(own xs : i64[]) : i64 { let mut b = xs; return b[0]; }\n\
-     fn arr_rebound_twice(own xs : i64[]) : i64 { let mut b = xs; let mut c = b; return c[0]; }\n\
+     fn arr_rebound(own xs : i64[]) : i64 { var b = xs; return b[0]; }\n\
+     fn arr_rebound_twice(own xs : i64[]) : i64 { var b = xs; var c = b; return c[0]; }\n\
      fn arr_freed(own xs : i64[]) : i64 { let v = xs[0]; drop xs; return v; }\n\
-     fn arr_rebound_then_freed(own xs : i64[]) : i64 { let mut b = xs; let v = b[0]; drop xs; return v; }\n\
-     fn arr_forwarded(own xs : i64[]) : i64 { return sink(xs); }\n\
-     fn arr_rebound_then_forwarded(own xs : i64[]) : i64 { let mut b = xs; let v = b[0]; return sink(xs) + v - v; }\n\
+     fn arr_rebound_then_freed(own xs : i64[]) : i64 { var b = xs; let v = b[0]; drop xs; return v; }\n\
+     fn arr_forwarded(own xs : i64[]) : i64 { return sink(own xs); }\n\
+     fn arr_rebound_then_forwarded(own xs : i64[]) : i64 { var b = xs; let v = b[0]; return sink(own xs) + v - v; }\n\
      fn arr_handed_back(own xs : i64[]) : i64[] { return xs; }\n\
      fn arr_parked(own xs : i64[]) : i64 { let h = new Holder(xs); return h.buf[0]; }\n\
      fn obj_bare(own b : Box) : i64 { return b.v; }\n\
-     fn obj_rebound(own b : Box) : i64 { let mut c = b; return c.v; }\n\
+     fn obj_rebound(own b : Box) : i64 { var c = b; return c.v; }\n\
      fn obj_handed_back(own b : Box) : Box { return b; }\n\
-     fn borrowed_rebound(xs : i64[]) : i64 { let mut b = xs; return b[0]; }\n\
-     fn shared_kept(own s : Shared<Box>) : i64 { let mut c = s; return c.v; }\n\
+     fn borrowed_rebound(xs : i64[]) : i64 { var b = xs; return b[0]; }\n\
+     fn shared_kept(own s : Shared<Box>) : i64 { var c = s; return c.v; }\n\
      fn hand_back(own b : Box) : Box { return b; }\n\
-     fn hand_back_rebound(own b : Box) : Box { let mut c = b; if (c.v < 0) { return c; } return b; }\n\
+     fn hand_back_rebound(own b : Box) : Box { var c = b; if (c.v < 0) { return c; } return b; }\n\
      fn caller_of_hand_back() : i64 { let x = hand_back(new Box(1)); return x.v; }\n\
      fn caller_of_hand_back_rebound() : i64 { let x = hand_back_rebound(new Box(1)); return x.v; }\n";
 
@@ -187,11 +187,11 @@ fn test_drop_insertion_own_parameter_parked_in_a_container_is_freed_by_it() {
 #[test]
 fn test_drop_insertion_own_parameter_written_by_the_body_releases_each_value() {
     let program = analyze_code(
-        "fn churn(own xs : i64[]) : i64 {\n\
-             xs = new i64[4];\n\
-             xs[0] = 2;\n\
-             xs = new i64[4];\n\
-             return xs[0];\n\
+        "fn churn(own xs : i64[]) : i64 { var curXs = xs;\n\
+             curXs = new i64[4];\n\
+             curXs[0] = 2;\n\
+             curXs = new i64[4];\n\
+             return curXs[0];\n\
          }\n",
     )
     .expect("the fixture compiles");
@@ -280,7 +280,7 @@ fn test_drop_insertion_object_returned_from_self_stays_an_alias() {
              drop() { }
              pub fn chain(self) : Node { return self; }
          }
-         fn use_it() : i64 { let mut n = new Node(1); let mut c = n.chain(); return c.v; }
+         fn use_it() : i64 { var n = new Node(1); var c = n.chain(); return c.v; }
 ",
     )
     .expect("the fixture compiles");

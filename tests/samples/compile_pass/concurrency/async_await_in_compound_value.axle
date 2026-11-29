@@ -8,7 +8,7 @@ async fn four() : i32 {
 }
 
 async fn add() : i32 {
-    let mut x : i32 = 1;
+    var x : i32 = 1;
     x += await four();
     return x - 5;
 }

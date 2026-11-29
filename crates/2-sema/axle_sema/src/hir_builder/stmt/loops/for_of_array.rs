@@ -90,7 +90,7 @@ pub(super) fn desugar(
         // `bounds::check_index_access` stamp that read `Elided`.
         super::bind_induction_range(ctx, &pattern, &range);
 
-        let elem_local = super::declare_iter_binding(ctx, name, &elem_ty);
+        let elem_local = super::declare_iter_binding(ctx, name, &elem_ty, span);
         ctx.push_local(elem_local, name, elem_ty.clone(), span);
         let element = index_element(ctx, &iter, index_local, span);
         let elem_decl = LoopLocal::immutable(name, elem_ty.clone(), span)

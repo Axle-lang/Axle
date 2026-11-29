@@ -15,8 +15,8 @@
 //           out of range with no guard, and the program completed.
 
 fn main() : i32 {
-    let mut a : i32[4] = i32[4];
-    let mut i : i64 = 1;
+    var a : i32[4] = i32[4];
+    var i : i64 = 1;
 
     // Establishes the dominating proof for `a[i]` in the enclosing region.
     let seen : i32 = a[i];

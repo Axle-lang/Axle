@@ -9,14 +9,14 @@ class Keeper {
 }
 
 fn park(mut s : Keeper) : i64 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 6;
     s.data = a;
     return 0;
 }
 
 fn main() : i32 {
-    let mut k : Keeper = new Keeper();
-    park(k);
+    var k : Keeper = new Keeper();
+    park(mut k);
     return 3;
 }

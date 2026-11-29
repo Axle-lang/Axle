@@ -7,7 +7,7 @@ async fn inner(x : i32) : i32 {
 }
 
 async fn sumAll(n : i32) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) {
         acc = acc + (await inner(i));
     }

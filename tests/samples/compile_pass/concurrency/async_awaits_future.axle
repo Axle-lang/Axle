@@ -4,7 +4,7 @@
 // re-entry consumes it through the runtime's unified door.
 
 fn crunch(n : i32) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..n) {
         acc = acc + i;
     }

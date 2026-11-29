@@ -7,7 +7,7 @@ Payload-bearing enums as inline tagged unions, and the `match` forms that destru
 ## Enums
 
 ```axle
-enum Color : i32 {
+enum Color as i32 {
     Red,
     Green = 5,
     Blue,
@@ -15,7 +15,7 @@ enum Color : i32 {
 ```
 
 An enum is a value type — a named integer tag, never heap-allocated. The
-optional `: T` annotation sets the **backing** integer type (`i8` / `i16` /
+optional `as T` clause sets the **backing** integer type (`i8` / `i16` /
 `i32` / `i64`, `u8`…`u64`, default `i32`); the tag is stored at that width,
 and an `as` cast to a wider integer reads it by that type's signedness — a
 `u8` repr zero-extends, so `E::B = 200` widens to `200` and not to `-56`
@@ -27,6 +27,15 @@ Each variant carries a **discriminant** (its runtime tag): an explicit
 otherwise one more than the previous variant (`Red` → 0, `Green` → 5,
 `Blue` → 6). Two variants may not share a discriminant, and each must fit
 the backing type.
+
+An enum whose variants carry no payload also receives `E::from(raw) : E | null`,
+synthesised by the parser (`axle_parser::declarations::structs::enum_from`):
+one `if (raw == (E::V as T)) { return E::V; }` per variant, then `null`, over
+the backing type `T`. Casting each variant rather than spelling its value
+compares against the discriminants sema computes. The method sits in the
+enum's `methods`, flagged by `EnumDecl::raw_conversion` so the formatter
+prints only the written ones (`EnumDecl::written_methods`); a written `from`
+is refused (`ERR_ENUM_FROM_DECLARED`).
 
 A variant is referenced as `Color::Green` and compared with `==` / `!=`.
 `match` dispatches on the tag and supports per-variant patterns:
@@ -129,7 +138,7 @@ under `tests/samples/compile_pass/enums/`.
 
 ## Pattern matching
 
-`=>` is the only arm arrow (for `match`, `match type`, an impl-block arm,
+`=>` is the only arm arrow (for `match`, `match type`,
 and a lambda).
 
 ```axle
@@ -192,7 +201,7 @@ a binding inside an or-pattern branch) are listed under the limits below.
 | `null` arm on a non-nullable scrutinee | dead arm | E0001 (`null_pattern_on_non_nullable`) | none; unit test `null_pattern_on_non_nullable_errors` in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` |
 | range `'a'..9` | mixed `char` and numeric bounds | E0001 (`range_pattern_bound_mismatch`) | `compile_fail/match_range_bounds_mixed.axle` |
 | binding inside an or-pattern | would read an unset slot | E0001 (`or_pattern_binding`) | `compile_fail/enums/or_pattern_nested_binding.axle`, `compile_fail/enums/or_pattern_two_bindings.axle` |
-| `enum E : i8 { X = 200 }` | discriminant does not fit the backing | E0001 (`enum_discriminant_out_of_range`) | none; unit test `test_enum_discriminant_out_of_range_for_backing_reports_e0001` in `crates/2-sema/axle_sema/src/hir_builder/type_def/enum_.rs` |
+| `enum E as i8 { X = 200 }` | discriminant does not fit the backing | E0001 (`enum_discriminant_out_of_range`) | none; unit test `test_enum_discriminant_out_of_range_for_backing_reports_e0001` in `crates/2-sema/axle_sema/src/hir_builder/type_def/enum_.rs` |
 | `Red = 1, Green = 1` | two variants share a tag | E0001 (`duplicate_enum_discriminant`) | `compile_fail/enums/duplicate_discriminant.axle` |
 | payload of a payload-bearing enum | inline union cannot nest | E0001 (`enum_payload_unsupported`) | `compile_fail/enums/payload_carries_payload_enum.axle` |
 

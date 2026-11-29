@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// A held inclusive range whose end is the largest value of its element type is
+// walked in full: `0..=255` over `u8` has 256 members, and no `end + 1` is
+// formed that would wrap the end to `0` and run the loop zero times.
+fn count(r : Range<u8>) : i32 {
+    var total : i32 = 0;
+    for (i of r) {
+        total = total + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let lo : u8 = 0;
+    let hi : u8 = 255;
+    let held = lo..=hi;
+    return count(held) - 256;
+}

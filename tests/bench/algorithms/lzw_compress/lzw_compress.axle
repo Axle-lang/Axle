@@ -34,9 +34,9 @@ fn main() : i32 {
     let LAG : i64 = 4096;
     let MOD : i64 = 1000000007;
 
-    let mut data : i32[4000000] = i32[4000000];
-    let mut seed : i64 = 13579;
-    let mut i : i64 = 0;
+    var data : i32[4000000] = i32[4000000];
+    var seed : i64 = 13579;
+    var i : i64 = 0;
     while (i < L) {
         seed = (seed * 48271) % 2147483647;
         if (i < LAG || seed % 5 == 0) {
@@ -48,13 +48,13 @@ fn main() : i32 {
     }
 
     let dict : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut next_code : i64 = 256;
+    var next_code : i64 = 256;
 
-    let mut emitted : i64 = 0;
-    let mut checksum : i64 = 0;
+    var emitted : i64 = 0;
+    var checksum : i64 = 0;
 
-    let mut cur : i64 = data[0] as i64;
-    let mut k : i64 = 1;
+    var cur : i64 = data[0] as i64;
+    var k : i64 = 1;
     while (k < L) {
         let sym : i64 = data[k] as i64;
         let key : i64 = cur * 256 + sym;

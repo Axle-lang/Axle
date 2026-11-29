@@ -27,14 +27,14 @@ fn pick(tables : i32[], i : i32) : i32[] {
 
 fn main() : i32 {
     let c : Counter = new Counter();
-    let mut grown : i32[] = new i32[8];
+    var grown : i32[] = new i32[8];
     for (i of 0..8) {
         grown[i] = c.next()[i];
     }
     if (c.calls != 8) {
         return 1;
     }
-    let mut again : i32[] = new i32[8];
+    var again : i32[] = new i32[8];
     for (i of 0..8) {
         again[i] = pick(grown, i)[i];
     }

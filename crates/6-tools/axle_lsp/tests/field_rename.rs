@@ -19,7 +19,7 @@ fn uri() -> Url {
 }
 
 const SRC: &str =
-    "class C { val : i32 }\nfn main() : i32 {\n    let mut c : C = new C();\n    return c.val;\n}\n";
+    "class C { val : i32 }\nfn main() : i32 {\n    var c : C = new C();\n    return c.val;\n}\n";
 
 #[test]
 fn test_field_references_include_declaration_and_access() {
@@ -66,7 +66,7 @@ fn test_field_rename_leaves_unrelated_same_named_local_untouched() {
     let src = "class C { val : i32 }\n\
                fn main() : i32 {\n\
                let val : i32 = 7;\n\
-               let mut c : C = new C();\n\
+               var c : C = new C();\n\
                return c.val + val;\n\
                }\n";
     let doc = doc_with(src);

@@ -31,7 +31,7 @@ struct Mixed {
 }
 
 fn main() : i32 {
-    let mut m = Mixed { a: 1, w: 2, b: 3 };
+    var m = Mixed { a: 1, w: 2, b: 3 };
     m.a = 4;
     m.w = 5;
     m.b = 6;

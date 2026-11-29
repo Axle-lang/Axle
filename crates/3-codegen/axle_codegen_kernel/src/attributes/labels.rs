@@ -16,6 +16,8 @@ pub(super) const LL_DEREFERENCEABLE: &str = "dereferenceable";
 pub(super) const LL_DEREFERENCEABLE_OR_NULL: &str = "dereferenceable_or_null";
 /// LLVM spelling of the integer-valued `align` param attribute.
 pub(super) const LL_ALIGN: &str = "align";
+/// LLVM spelling of the constant-range `range` param / return attribute.
+pub(super) const LL_RANGE: &str = "range";
 /// LLVM spelling of the call-site list of vector routines a scalar call may
 /// be widened into.
 pub(super) const LL_VECTOR_VARIANT: &str = "vector-function-abi-variant";

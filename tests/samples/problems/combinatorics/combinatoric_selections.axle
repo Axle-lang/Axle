@@ -5,12 +5,12 @@
 
 fn main() : void {
     let clamp : i32 = 1000001;
-    let mut c : i32[101] = i32[101];
+    var c : i32[101] = i32[101];
     c[0] = 1;
-    let mut count : i32 = 0;
-    let mut n : i32 = 1;
+    var count : i32 = 0;
+    var n : i32 = 1;
     while (n <= 100) {
-        let mut r : i32 = n;
+        var r : i32 = n;
         while (r >= 1) {
             c[r] = c[r] + c[r - 1];
             if (c[r] > 1000000) {
@@ -18,7 +18,7 @@ fn main() : void {
             }
             r = r - 1;
         }
-        let mut s : i32 = 0;
+        var s : i32 = 0;
         while (s <= n) {
             if (c[s] > 1000000) {
                 count = count + 1;

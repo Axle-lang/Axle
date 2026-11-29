@@ -61,6 +61,8 @@ fn align_rank(program: &HirProgram, ty: &HirType, depth: u8) -> u8 {
         // the packing lost to the order it replaced. (A class-typed `User` is a
         // pointer — `HirTypeDef::param_abi_is_pointer` — and falls through.)
         HirType::User(id) => type_rank(program, *id, depth),
+        // A window narrows the values, not the storage: ranked as its base.
+        HirType::Bounded { base, .. } => align_rank(program, base, depth),
         HirType::I64
         | HirType::U64
         | HirType::F64

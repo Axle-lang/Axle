@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// `extends` names a class's one base class, and `:` lists the traits it
+// implements. An exception names its base with `extends` too, and an enum its
+// representation with `as`, its traits after `:`.
+//
+// exit codes:
+//   1 — a method inherited from the base was not reached
+//   2 — a trait method was not dispatched through the trait
+//   3 — the exception was not caught as its base
+//   4 — the enum's representation was not its tag type
+//   5 — an enum trait method was not reached
+
+trait Describe {
+    fn code(self) : i32;
+}
+
+class Shape {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    pub fn sides(self) : i32 { return self.n; }
+}
+
+class Square extends Shape : Describe {
+    constructor() { super(4); }
+    pub fn code(self) : i32 { return 40; }
+}
+
+exception Missing extends RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+enum Level as u8 : Describe {
+    Low = 1,
+    High = 2,
+
+    pub fn code(self) : i32 { return 7; }
+}
+
+fn describe(d : Describe) : i32 {
+    return d.code();
+}
+
+fn main() : i32 {
+    let s = new Square();
+    if (s.sides() != 4) { return 1; }
+    if (describe(s) != 40) { return 2; }
+    var caught = 0;
+    try {
+        throw Missing("gone");
+    } catch e : RuntimeException {
+        caught = 1;
+    }
+    if (caught != 1) { return 3; }
+    if ((Level::High as u8) != 2) { return 4; }
+    if (Level::Low.code() != 7) { return 5; }
+    return 0;
+}

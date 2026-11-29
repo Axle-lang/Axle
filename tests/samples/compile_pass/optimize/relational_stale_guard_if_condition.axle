@@ -19,7 +19,7 @@ fn main() : i32 {
     list.add(5);
     let i : i64 = 0;
     if (i < list.size()) {
-        if (shrink(list)) {
+        if (shrink(mut list)) {
             let v : i64 = list.get(i) ?? 42;
             return v as i32;
         }

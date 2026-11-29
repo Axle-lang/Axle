@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn test_release_slot_in_unsafe_with_an_array_is_accepted() {
         let (_, errors) = analyze_code_recovering(
-            "fn main() : void { let mut a : i32[] = new i32[4]; unsafe { releaseSlot(a, 0); } }\n",
+            "fn main() : void { var a : i32[] = new i32[4]; unsafe { releaseSlot(a, 0); } }\n",
         );
         assert!(
             !errors

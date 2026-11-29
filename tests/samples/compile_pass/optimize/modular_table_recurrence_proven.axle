@@ -11,18 +11,18 @@
 // `modular_table_recurrence_negative_keeps_signed_rem.axle` start the cells below
 // zero, which no unsigned remainder may be used for.
 fn main() : i32 {
-    let mut ways : i64[2000] = i64[2000];
+    var ways : i64[2000] = i64[2000];
     ways[0] = 1;
     ways[1] = 1;
     for (a of 2..2000) {
         ways[a] = (ways[a - 1] + ways[a - 2]) % 1000000007;
     }
 
-    let mut x : i64 = 1;
-    let mut y : i64 = 1;
-    let mut k : i32 = 2;
+    var x : i64 = 1;
+    var y : i64 = 1;
+    var k : i32 = 2;
     while (k < 2000) {
-        let mut s : i64 = x + y;
+        var s : i64 = x + y;
         if (s >= 1000000007) {
             s = s - 1000000007;
         }

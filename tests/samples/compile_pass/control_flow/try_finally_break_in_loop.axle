@@ -2,8 +2,8 @@
 // A `break` inside a try body runs the finally before leaving the
 // loop (emit_finallies_above_depth on the abrupt edge), exactly once.
 fn main() : i32 {
-    let mut x : i32 = 0;
-    let mut i : i32 = 0;
+    var x : i32 = 0;
+    var i : i32 = 0;
     while (i < 5) {
         try {
             x = x + 1;

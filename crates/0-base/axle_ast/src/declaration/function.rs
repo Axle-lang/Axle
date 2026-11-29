@@ -19,6 +19,10 @@ use crate::types::AxleType;
 /// codegen sides so the three can never disagree on it.
 pub const SELF_RECEIVER_NAME: &str = fn_name::SELF_RECEIVER;
 
+/// The separator between a trait path and the method name a type body gives
+/// it (`fn geo::Shape::v`), the path separator of the language.
+pub const TRAIT_PATH_SEP: &str = "::";
+
 /// The receiver a method declares in its first parameter position.
 ///
 /// First-class encoding of what today is spread across a `self`-named,
@@ -124,6 +128,25 @@ pub struct FunctionDecl {
 }
 
 impl FunctionDecl {
+    /// The method's own name: `v` for `fn v` and for `fn geo::Shape::v`.
+    ///
+    /// A method of a type body may name the trait it serves before its name,
+    /// so two traits that each declare `v` get one body each. `name` keeps the
+    /// whole spelling, which is the member's key: two such methods are two
+    /// members, and a bare call `c.v()` does not reach either by that key.
+    pub fn member_name(&self) -> &str {
+        match self.name.rsplit_once(TRAIT_PATH_SEP) {
+            Some((_, member)) => member,
+            None => &self.name,
+        }
+    }
+
+    /// The trait path a method names before its own name (`geo::Shape` for
+    /// `fn geo::Shape::v`), or `None` for a plain method.
+    pub fn served_trait(&self) -> Option<&str> {
+        self.name.rsplit_once(TRAIT_PATH_SEP).map(|(path, _)| path)
+    }
+
     /// The receiver this function *syntactically* declares, independent of
     /// the `static` modifier. Reads the leading `self`-named,
     /// [`AxleType::Inferred`] parameter and maps its [`OwnershipKind`] to a

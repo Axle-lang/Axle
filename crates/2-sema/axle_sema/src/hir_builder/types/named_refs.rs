@@ -43,6 +43,8 @@ pub(super) fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
         // A SIMD lane is a primitive, but descend anyway so a
         // named lane is synthesised rather than silently missed.
         AxleType::Simd { lane, .. } => collect_named_refs(lane, out),
+        // The base is a primitive; descending keeps the walk total.
+        AxleType::Bounded { base, .. } => collect_named_refs(base, out),
         // Leaves carry no named reference. Enumerated (no `_`) so a
         // new `AxleType` variant bearing a named sub-type breaks
         // compilation here instead of being silently skipped.
@@ -73,7 +75,6 @@ mod tests {
         AxleType::Named {
             name: n.to_string(),
             generic_args: vec![],
-            is_dyn: false,
         }
     }
 
@@ -89,7 +90,6 @@ mod tests {
         let ty = AxleType::Named {
             name: "ArrayList".to_string(),
             generic_args: vec![named("Bar")],
-            is_dyn: false,
         };
         let mut out = Vec::new();
         collect_named_refs(&ty, &mut out);

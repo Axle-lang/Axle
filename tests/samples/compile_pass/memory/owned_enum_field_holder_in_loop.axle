@@ -14,10 +14,10 @@ class Holder {
 }
 
 fn main() : i32 {
-    let mut sum : i32 = 0;
-    let mut i : i32 = 0;
+    var sum : i32 = 0;
+    var i : i32 = 0;
     while (i < 100) {
-        let mut h : Holder = new Holder(i);
+        var h : Holder = new Holder(i);
         h.slot = Slot::Full(new Node(i + 1));
         sum = sum + match h.slot { Slot::Full(n) => n.v, Slot::Empty => 0 };
         i = i + 1;

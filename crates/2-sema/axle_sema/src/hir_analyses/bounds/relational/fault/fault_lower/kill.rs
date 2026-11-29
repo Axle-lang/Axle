@@ -239,6 +239,7 @@ mod tests {
 
     fn inc(target: HirLValue) -> HirExprKind {
         HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target,
             op: IncDecOp::PostInc,
         })

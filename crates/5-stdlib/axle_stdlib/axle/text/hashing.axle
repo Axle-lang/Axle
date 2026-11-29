@@ -36,9 +36,9 @@ fn fnv1aBytes(s : string) : i64 {
     let FNV_OFFSET_BASIS : i64 = -3750763034362895579;
     let FNV_PRIME : i64 = 1099511628211; // 0x100000001b3
 
-    let mut h : i64 = FNV_OFFSET_BASIS;
+    var h : i64 = FNV_OFFSET_BASIS;
     let length : i64 = s.byteLength;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
 
     while (i < length) {
         let byte : i64 = __string_byte_at(s, i) as i64;
@@ -59,9 +59,9 @@ fn djb2Bytes(s : string) : i64 {
     let DJB2_SEED : i64 = 5381;
     let DJB2_MULTIPLIER : i64 = 33;
 
-    let mut h : i64 = DJB2_SEED;
+    var h : i64 = DJB2_SEED;
     let length : i64 = s.byteLength;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
 
     while (i < length) {
         let byte : i64 = __string_byte_at(s, i) as i64;
@@ -218,7 +218,7 @@ fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
     // Whole 64-bit blocks, one load each. `i < blocks` gives
     // `i * 8 + 8 <= length`, which is `__string_word_at`'s obligation.
     let blocks : i64 = length / 8;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < blocks) {
         state.absorb(__string_word_at(s, i * 8));
         i = i + 1;
@@ -229,7 +229,7 @@ fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
     // remaining bytes sit below it: at most 7, so they never reach byte 7.
     let done : i64 = blocks * 8;
     let rem : i64 = length - done;
-    let mut b : i64 = (length & 255) << 56;
+    var b : i64 = (length & 255) << 56;
     if (rem > 0) {
         if (length >= 8) {
             // One overlapping load instead of up to 7 byte loads: the word at
@@ -299,7 +299,7 @@ fn hashI64(v : i64) : i64 {
     let SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687; // 0xbf58476d1ce4e5b9
     let SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685; // 0x94d049bb133111eb
 
-    let mut h : i64 = v;
+    var h : i64 = v;
     h = (h ^ (h >>> 30)) * SPLITMIX_MULTIPLIER_1;
     h = (h ^ (h >>> 27)) * SPLITMIX_MULTIPLIER_2;
     return h ^ (h >>> 31);

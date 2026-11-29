@@ -46,7 +46,7 @@ fn main() : i32 ! InterruptedException {
     let ch : UnboundedChannel = new UnboundedChannel();
     let done : UnboundedChannel = new UnboundedChannel();
     let t : Future<Payload> = spawn late(ch, done, ctr);
-    let mut expired : bool = false;
+    var expired : bool = false;
     try {
         let p : Payload = t.timeout(10);
         if (p.v != 0) { return 1; }
@@ -56,7 +56,7 @@ fn main() : i32 ! InterruptedException {
     if (!expired) { return 1; }
     ch.send(7);
     if (done.receive() != 7) { return 2; }
-    let mut waited : i32 = 0;
+    var waited : i32 = 0;
     while (ctr.hits == 0 && waited < 5000) {
         await Async::sleep(1);
         waited = waited + 1;

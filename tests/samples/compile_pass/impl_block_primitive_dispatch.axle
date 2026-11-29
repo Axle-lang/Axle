@@ -1,10 +1,12 @@
 // EXPECTED_EXIT: 42
-// An impl-block arm is an ordinary static body for a concrete receiver.
+// An impl-block method is an ordinary static body for a concrete receiver.
 trait Doubler {
     fn double(self) : i32;
+}
 
-    impl i32 : Doubler {
-        double => self * 2,
+impl Doubler for i32 {
+    fn double(self) : i32 {
+        return self * 2;
     }
 }
 

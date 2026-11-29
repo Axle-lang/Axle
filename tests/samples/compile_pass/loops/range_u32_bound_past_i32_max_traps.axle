@@ -5,7 +5,7 @@
 // four-element array. Compared signed, the bound reads negative, the loop runs
 // no iteration and `sum` returns 0.
 fn sum(a : i32[], n : u32) : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0 as u32..n) {
         total = total + a[i];
     }

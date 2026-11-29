@@ -4,9 +4,9 @@
 // into one repeated value, so the peel must decline and the loop must stay
 // scalar.
 fn main() : i32 {
-    let mut a : u8[8] = u8[8](0);
-    let mut v : u8 = 5;
-    for (let mut i : i32 = 0; i < 8; i = i + 1) {
+    var a : u8[8] = u8[8](0);
+    var v : u8 = 5;
+    for (var i : i32 = 0; i < 8; i = i + 1) {
         a[i] = v;
         v = v + 1;
     }

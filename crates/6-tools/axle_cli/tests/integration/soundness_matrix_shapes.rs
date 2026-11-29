@@ -115,7 +115,7 @@ fn test_shape_explicit_drop_of_an_array_element_runs_one_destructor() {
         Expect { drops: 2, value: 2 },
         r#"
 fn scenario(log : Shared<Log>) : i32 {
-    let mut xs : Node[] = new Node[2];
+    var xs : Node[] = new Node[2];
     xs[0] = new Node(1, log);
     xs[1] = new Node(2, log);
     drop xs[0];
@@ -137,7 +137,7 @@ fn scenario(log : Shared<Log>) : i32 {
     l.add(share new Node(1, log));
     l.add(share new Node(2, log));
     l.add(share new Node(3, log));
-    let mut gone : i32 = 0;
+    var gone : i32 = 0;
     try {
         let taken : Shared<Node> = l.removeAt(0);
         gone = taken.v;

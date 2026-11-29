@@ -22,7 +22,7 @@ class Holder {
     }
 
     pub fn go(self, fresh : bool) : Future<i64> {
-        let mut n : Node = self.node;
+        var n : Node = self.node;
         if (fresh) {
             n = new Node(7);
         }

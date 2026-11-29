@@ -21,7 +21,7 @@ class Node {
 }
 
 fn make(log : Shared<Log>) : Weak<Node> {
-    let mut w : Weak<Node>;
+    var w : Weak<Node>;
     {
         let s : Shared<Node> = share new Node(1, log);
         w = downgrade s;

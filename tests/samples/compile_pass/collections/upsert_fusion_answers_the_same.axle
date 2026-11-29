@@ -41,7 +41,7 @@ class Tally {
 
     @upsert("probe")
     fn find(self, key : i64) : i64 {
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.used) {
             if (self.keys[i] == key) {
                 return i;
@@ -66,7 +66,7 @@ class Tally {
 
     @upsert("lookup")
     pub fn read(self, key : i64, fallback : i64) : i64 {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 return self.vals[slot];
@@ -78,7 +78,7 @@ class Tally {
 
     @upsert("insert")
     pub fn write(mut self, key : i64, value : i64) : void {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 self.vals[slot] = value;
@@ -123,7 +123,7 @@ class Audited {
 
     @upsert("probe")
     fn find(self, key : i64) : i64 {
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < self.used) {
             if (self.keys[i] == key) {
                 return i;
@@ -149,7 +149,7 @@ class Audited {
 
     @upsert("lookup")
     pub fn read(self, key : i64, fallback : i64) : i64 {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 return self.vals[slot];
@@ -161,7 +161,7 @@ class Audited {
 
     @upsert("insert")
     pub fn write(mut self, key : i64, value : i64) : void {
-        let mut slot : i64 = 0;
+        var slot : i64 = 0;
         while (slot < self.used) {
             if (self.keys[slot] == key) {
                 self.vals[slot] = value;
@@ -184,7 +184,7 @@ fn main() : i32 {
     // paths of the fused branch run: "a" misses then hits twice, "b" misses.
     let counts : HashMap<string, i64> = new HashMap<string, i64>();
     let words : string[4] = ["a", "b", "a", "a"];
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 4) {
         let w : string = words[i];
         let c : i64 = counts.getOrDefault(w, 0);
@@ -215,7 +215,7 @@ fn main() : i32 {
     // only through a monomorphisation is invisible to every other sample.
     let hits : HashMap<i64, i64> = new HashMap<i64, i64>();
     let ids : i64[4] = [10 as i64, 20 as i64, 10 as i64, 10 as i64];
-    let mut h : i64 = 0;
+    var h : i64 = 0;
     while (h < 4) {
         let id : i64 = ids[h];
         let n : i64 = hits.getOrDefault(id, 0);
@@ -239,7 +239,7 @@ fn main() : i32 {
     // in this file, so nothing about it is known to the compiler in advance.
     let tally : Tally = new Tally();
     let keys : i64[4] = [10 as i64, 20 as i64, 10 as i64, 10 as i64];
-    let mut k : i64 = 0;
+    var k : i64 = 0;
     while (k < 4) {
         let key : i64 = keys[k];
         let seen : i64 = tally.read(key, 0);
@@ -263,8 +263,8 @@ fn main() : i32 {
     // seeing the same values.
     let spaced : HashMap<string, i64> = new HashMap<string, i64>();
     let spacedKey : string = "k";
-    let mut distinct : i64 = 0;
-    let mut j : i64 = 0;
+    var distinct : i64 = 0;
+    var j : i64 = 0;
     while (j < 3) {
         let c : i64 = spaced.getOrDefault(spacedKey, 0);
         if (c == 0) {
@@ -286,7 +286,7 @@ fn main() : i32 {
     let opaque : HashMap<string, i64> = new HashMap<string, i64>();
     let opaqueKey : string = "k";
     let noise : ArrayList<i64> = new ArrayList<i64>();
-    let mut n : i64 = 0;
+    var n : i64 = 0;
     while (n < 3) {
         let c : i64 = opaque.getOrDefault(opaqueKey, 0);
         noise.add(c);
@@ -356,7 +356,7 @@ fn main() : i32 {
     // fusion that took the declaration at its word.
     let audited : Audited = new Audited();
     let auditKeys : i64[4] = [10 as i64, 20 as i64, 10 as i64, 10 as i64];
-    let mut a : i64 = 0;
+    var a : i64 = 0;
     while (a < 4) {
         let key : i64 = auditKeys[a];
         let seen : i64 = audited.read(key, 0);

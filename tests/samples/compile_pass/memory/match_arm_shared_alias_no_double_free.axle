@@ -24,8 +24,8 @@ fn pick(k : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
-    let mut acc : i32 = 0;
+    var i : i32 = 0;
+    var acc : i32 = 0;
     while (i < 200) {
         acc = acc + pick(0);
         i = i + 1;

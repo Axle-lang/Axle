@@ -154,8 +154,8 @@ fn produce(ch : UnboundedChannel) : void ! InterruptedException {
 }
 
 fn consume(ch : UnboundedChannel) : i32 ! InterruptedException {
-    let mut total : i32 = 0;
-    let mut v : i32 = ch.receive();
+    var total : i32 = 0;
+    var v : i32 = ch.receive();
     while (v != -1) {
         total = total + v;
         v = ch.receive();
@@ -215,10 +215,10 @@ fn bump(mut c : Shared<Counter>, times : i32) : void {
 fn main() : i32 {
     let c : Shared<Counter> = share new Counter();
 
-    let a : Future<void> = spawn bump(c, 250);
-    let b : Future<void> = spawn bump(c, 250);
-    let d : Future<void> = spawn bump(c, 250);
-    let e : Future<void> = spawn bump(c, 250);
+    let a : Future<void> = spawn bump(mut c, 250);
+    let b : Future<void> = spawn bump(mut c, 250);
+    let d : Future<void> = spawn bump(mut c, 250);
+    let e : Future<void> = spawn bump(mut c, 250);
     await a;
     await b;
     await d;
@@ -453,7 +453,7 @@ fn produce(ch : BoundedChannel) : void ! InterruptedException {
 }
 
 fn consume(ch : BoundedChannel) : i32 ! InterruptedException {
-    let mut sum : i32 = 0;
+    var sum : i32 = 0;
     for (i of 0..3) { sum = sum + ch.receive(); }
     return sum;
 }
@@ -545,7 +545,7 @@ fn initWorker(ready : CountDownLatch) : i32 {
 fn main() : i32 ! InterruptedException {
     let ready : CountDownLatch = new CountDownLatch(3);
 
-    let mut workers : Future<i32>[3];
+    var workers : Future<i32>[3];
     for (w of 0..3) { workers[w] = spawn initWorker(ready); }
 
     for (w of 0..3) { await workers[w]; }        // park, not block
@@ -580,10 +580,10 @@ fn handleRequest(id : i32) : i32 {
 fn main() : i32 ! InterruptedException {
     let connPool : Semaphore = new Semaphore(8);
 
-    let mut batch : Future<i32>[8];
+    var batch : Future<i32>[8];
     for (i of 0..8) { batch[i] = spawn handleRequest(i); }
 
-    let mut served : i32 = 0;
+    var served : i32 = 0;
     for (i of 0..8) { served = served + await batch[i]; }
 
     // Eight permits, eight tasks already settled: no acquire() ever waits.
@@ -654,7 +654,7 @@ Cross-thread example:
 
 ```axle
 fn bump1000(hits : AtomicI32) : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 1000) {
         hits.incrementAndGet();
         i = i + 1;

@@ -14,7 +14,7 @@ class Counter {
 }
 
 fn main() : i32 {
-    let mut a : Counter = new Counter();
+    var a : Counter = new Counter();
     let b = a;
     drop a;
     return b.get();

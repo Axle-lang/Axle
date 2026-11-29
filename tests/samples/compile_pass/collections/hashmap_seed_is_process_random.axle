@@ -63,7 +63,7 @@ fn main() : i32 {
 
     // ── The seed is live ───────────────────────────────────────────
     // `hash_key(s) == hashString(s)` iff (k0, k1) == (0, 0).
-    let mut dead : i32 = 0;
+    var dead : i32 = 0;
     if (hash_key("alpha") == hashString("alpha")) { dead = dead + 1; }
     if (hash_key("beta") == hashString("beta")) { dead = dead + 1; }
     if (hash_key("gamma") == hashString("gamma")) { dead = dead + 1; }

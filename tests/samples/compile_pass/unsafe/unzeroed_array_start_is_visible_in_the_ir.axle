@@ -22,7 +22,7 @@ fn main() : i32 {
     if (z[0] != 0) {
         return 1;
     }
-    let mut u : i32[] = unzeroed(4);
+    var u : i32[] = unzeroed(4);
     u[0] = 5;
     if (u[0] != 5) {
         return 2;

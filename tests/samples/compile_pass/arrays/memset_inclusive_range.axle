@@ -2,7 +2,7 @@
 // Inclusive range `0..=N-1`: byte count must be `(hi - lo + 1) * size`.
 // Verifies the last index is also written.
 fn main() : i32 {
-    let mut arr : i32[10] = i32[10](-1);
+    var arr : i32[10] = i32[10](-1);
     for (i of 0..=9) {
         arr[i] = 0;
     }

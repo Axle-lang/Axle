@@ -98,6 +98,7 @@ fn test_declaration_enum() {
         variants: vec![variant],
         methods: vec![],
         implements: vec![],
+        raw_conversion: RawConversion::NotOffered,
     };
 
     let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 10), NodeId::new(0));
@@ -120,7 +121,6 @@ fn test_declaration_trait() {
         generic_params: vec![],
         supertraits: vec![],
         methods: vec![method],
-        impls: vec![],
         annotations: Vec::new(),
         span: Span::new(0, 10),
     };

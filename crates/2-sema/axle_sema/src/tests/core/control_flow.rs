@@ -118,7 +118,7 @@ fn test_array_for_loop_desugars_to_a_counted_loop() {
 fn test_class_handle_without_an_iteration_protocol_for_loop_is_rejected() {
     let result = analyze_code(
         "class Bag { n : i32; constructor() { self.n = 0; } } \
-         fn main() : void { let mut b = share new Bag(); for x of b { } }",
+         fn main() : void { var b = share new Bag(); for x of b { } }",
     );
     assert!(
         result.is_err(),
@@ -151,24 +151,23 @@ fn test_if_condition_non_bool() {
 #[test]
 fn test_while_loop() {
     assert!(
-        analyze_code("fn main() : void { let mut i : i32 = 0; while i < 10 { i = i + 1; } }")
-            .is_ok()
+        analyze_code("fn main() : void { var i : i32 = 0; while i < 10 { i = i + 1; } }").is_ok()
     );
 }
 
 #[test]
 fn test_do_while_loop() {
-    assert!(analyze_code(
-        "fn main() : void { let mut i : i32 = 0; do { i = i + 1; } while i < 10; }"
-    )
-    .is_ok());
+    assert!(
+        analyze_code("fn main() : void { var i : i32 = 0; do { i = i + 1; } while i < 10; }")
+            .is_ok()
+    );
 }
 
 #[test]
 fn test_for_loop_with_condition() {
     // Classic C-style for loop with declared loop variable
     assert!(analyze_code(
-        "fn main() : void { let mut i : i32 = 0; for ; i < 10; i = i + 1 { Console::println(i); } }"
+        "fn main() : void { var i : i32 = 0; for ; i < 10; i = i + 1 { Console::println(i); } }"
     )
     .is_ok());
 }

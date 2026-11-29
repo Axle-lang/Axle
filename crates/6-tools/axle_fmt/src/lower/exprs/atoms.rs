@@ -47,6 +47,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::Upgrade(_)
         | ExpressionKind::Copy(_)
         | ExpressionKind::Own(_)
+        | ExpressionKind::Mutable(_)
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)
@@ -70,6 +71,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::StringInterpolation(_)
         | ExpressionKind::Identifier(_)
         | ExpressionKind::SelfExpr
+        | ExpressionKind::PrimitiveType(_)
         | ExpressionKind::NamedArg { .. }
         | ExpressionKind::SizeOf(_)
         | ExpressionKind::OffsetOf { .. }
@@ -100,7 +102,7 @@ pub(crate) fn bin_prec(op: &BinaryOp) -> u8 {
         BinaryOp::BitOr => 9,
         BinaryOp::BitXor => 11,
         BinaryOp::BitAnd => 13,
-        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::StrictEq => 15,
+        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::StrictEq | BinaryOp::StrictNotEq => 15,
         BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => 17,
         BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::UShiftRight => 19,
         BinaryOp::Range | BinaryOp::RangeInclusive => 19,
@@ -120,6 +122,7 @@ pub(crate) fn bin_sym(op: &BinaryOp) -> &'static str {
         BinaryOp::Eq => "==",
         BinaryOp::NotEq => "!=",
         BinaryOp::StrictEq => "===",
+        BinaryOp::StrictNotEq => "!==",
         BinaryOp::Less => "<",
         BinaryOp::LessEq => "<=",
         BinaryOp::Greater => ">",

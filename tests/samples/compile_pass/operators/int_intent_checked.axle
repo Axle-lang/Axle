@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// The checked intent methods answer `T | null`: the exact result when it fits the
+// receiver's width, `null` when it does not.
+fn main() : i32 {
+    let bytes : u8[] = [250, 10, 1, 5];
+    let overflowed : u8 | null = bytes[0].checkedAdd(bytes[1]);
+    if (overflowed != null) { return 1; }
+    let fits : u8 | null = bytes[0].checkedAdd(bytes[3]);
+    if ((fits ?? 0) != 255) { return 2; }
+    let below : u8 | null = bytes[2].checkedSub(bytes[3]);
+    if (below != null) { return 3; }
+    let words : i32[] = [2147483647, 2];
+    let tooBig : i32 | null = words[0].checkedMul(words[1]);
+    if (tooBig != null) { return 4; }
+    return 0;
+}

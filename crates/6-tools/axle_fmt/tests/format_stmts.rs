@@ -20,8 +20,8 @@ fn assert_formats(src: &str, expected: &str) {
 #[test]
 fn test_classic_for_loop_normalises_clause_spacing() {
     assert_formats(
-        "fn f() : void { for(let mut i=0;i<10;i+=1){Console::println(i);} }\n",
-        "fn f() : void {\n    for (let mut i = 0; i < 10; i += 1) {\n        Console::println(i);\n    }\n}\n",
+        "fn f() : void { for(var i=0;i<10;i+=1){Console::println(i);} }\n",
+        "fn f() : void {\n    for (var i = 0; i < 10; i += 1) {\n        Console::println(i);\n    }\n}\n",
     );
 }
 
@@ -92,9 +92,10 @@ fn test_throw_statement_keeps_one_space_before_expression() {
 
 #[test]
 fn test_super_call_forwards_constructor_args() {
-    let out =
-        fmt("class Base { constructor() {} }\nclass Derived : Base { constructor(){super();} }\n");
-    let expected = "class Base {\n    constructor() {}\n}\nclass Derived : Base {\n    constructor() {\n        super();\n    }\n}\n";
+    let out = fmt(
+        "class Base { constructor() {} }\nclass Derived extends Base { constructor(){super();} }\n",
+    );
+    let expected = "class Base {\n    constructor() {}\n}\nclass Derived extends Base {\n    constructor() {\n        super();\n    }\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out);
 }

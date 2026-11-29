@@ -14,7 +14,7 @@ fn opaque(v : i32) : i32 {
 
 fn main() : i32 {
     let a : i32[4] = [10, 20, 30, 40];
-    let mut x : i32 = 0;
+    var x : i32 = 0;
     if (x >= 0 && x < 4) {
         x = opaque(100);
         return a[x];

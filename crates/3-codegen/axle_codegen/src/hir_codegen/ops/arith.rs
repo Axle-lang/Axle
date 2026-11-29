@@ -5,18 +5,19 @@
 //! The integer div/mod UB guards and the reading of sema's per-node division
 //! facts live in [`super::div_guard`]; float division has no guard.
 
-use axle_hir::{ArithExactness, ArithOp, HirArithBinary, HirType, ScalarSignedness};
+use axle_hir::{ArithOp, ArithOverflow, HirArithBinary, HirType, PlainOverflow, ScalarSignedness};
 
 use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Float, FloatOperand, FnBuilder, Int, IntOperand, Value, Vector};
-use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags};
 
 use super::const_div;
 use super::div_guard::{self, DivPlan};
 use super::magic_div::{self, IntArithNode};
+use super::overflow::{self, CheckedOp, IntOperands, OverflowPlan};
 use super::vector_div_guard::emit_vector_div_guard;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::nullable;
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::{ArithCacheKey, ProgramCodegen};
@@ -46,6 +47,10 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let op = b.op;
+    // The node's own type is `T | null` here; the operands live at `unified_ty`.
+    if matches!(b.exactness.meaning, ArithOverflow::Reported) {
+        return arith_reported(cg, b, result_ty);
+    }
     let l = cg.lower_expr(&b.lhs)?;
     let r = cg.lower_expr(&b.rhs)?;
     // Both operands are already the same `<lanes x elem>` shape per sema's
@@ -81,6 +86,32 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     }
 }
 
+/// Lowers `checkedAdd` / `checkedSub` / `checkedMul`: the operands coerce to the
+/// operation's own integer type and the result is the `T | null` pair, absent
+/// when the exact result did not fit.
+fn arith_reported<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    b: &HirArithBinary,
+    result_ty: &HirType,
+) -> Result<Value<'ctx>, CodegenError> {
+    let operand_ty = &b.unified_ty;
+    let l = cg.lower_expr(&b.lhs)?;
+    let r = cg.lower_expr(&b.rhs)?;
+    let l = coerce_numeric(cg, l, &b.lhs.ty, operand_ty)?;
+    let r = coerce_numeric(cg, r, &b.rhs.ty, operand_ty)?;
+    let lhs = downcast::expect_int(l, "a reporting integer operation coerces the LHS to an int")?;
+    let rhs = downcast::expect_int(r, "a reporting integer operation coerces the RHS to an int")?;
+    let op =
+        CheckedOp::of(b.op).ok_or_else(|| internal_err(msg::REPORTED_ARITH_NEEDS_ADD_SUB_MUL))?;
+    let plan = OverflowPlan {
+        op,
+        safety: b.exactness,
+        signedness: b.signedness,
+    };
+    let (value, fits) = overflow::lower_reported(cg, plan, IntOperands { lhs, rhs })?;
+    nullable::present_when(cg, result_ty, fits, value.into())
+}
+
 /// Lowers an integer arithmetic node, reusing an identical instruction emitted
 /// earlier in the block when the operator is a function of its SSA operands alone.
 fn arith_int_node<'ctx, 'hir>(
@@ -103,16 +134,28 @@ fn arith_int_node<'ctx, 'hir>(
 /// Whether two nodes with the same operator and SSA operands emit the same
 /// instruction.
 ///
-/// The cache key holds no signedness, wrap flag or guard plan, so it can only
-/// stand for an instruction that has none: a wrapping `+` `-` `*` is
+/// The cache key holds no signedness, overflow meaning or guard plan, so it can
+/// only stand for an instruction that has none: a wrapping `+` `-` `*` is
 /// two's-complement whatever the signedness. A `/` `%` picks `sdiv` or `udiv`
-/// per node, and a flagged `+` `-` carries `nsw`/`nuw` its twin lacks, so a
-/// reuse across them answers the wrong value or poison.
+/// per node; a checked, saturating or reporting operation emits an instruction
+/// (or a guard) its wrapping twin lacks, and a reuse across them answers the
+/// wrong value or a missing trap.
+///
+/// An exact operation the engine proved in range is as repeatable as a wrapping
+/// one: it cannot trap, and the same SSA operands cannot leave the window at a
+/// second node when they did not at the first. A checked one stays per site, so
+/// each keeps its own guard.
 fn is_determined_by_operands(b: &HirArithBinary) -> bool {
     match b.op {
         ArithOp::Div | ArithOp::Mod => false,
-        ArithOp::Add | ArithOp::Sub => matches!(b.exactness, ArithExactness::Wrapping),
-        ArithOp::Mul => true,
+        ArithOp::Add | ArithOp::Sub | ArithOp::Mul => match b.exactness.meaning {
+            ArithOverflow::Wrapping => true,
+            ArithOverflow::Exact => match ArithOverflow::PLAIN_OPERATOR {
+                PlainOverflow::Wraps => true,
+                PlainOverflow::Traps => b.exactness.is_proven_exact(),
+            },
+            ArithOverflow::Saturating | ArithOverflow::Reported => false,
+        },
     }
 }
 
@@ -124,15 +167,17 @@ fn lower_int_node<'ctx, 'hir>(
     let IntArithNode {
         node: b, operands, ..
     } = node;
-    if let Some((flagged, flags)) = exact_op(b) {
-        let out = cg.ir().int_arith_flags(
-            flagged,
-            operands.lhs,
-            operands.rhs,
-            flags,
-            label_of(flagged),
-        )?;
-        return Ok(out.into());
+    if let Some(op) = CheckedOp::of(b.op) {
+        let plan = OverflowPlan {
+            op,
+            safety: b.exactness,
+            signedness: b.signedness,
+        };
+        let checked = IntOperands {
+            lhs: operands.lhs,
+            rhs: operands.rhs,
+        };
+        return Ok(overflow::lower_int(cg, plan, checked)?.into());
     }
     // A loop-invariant runtime divisor becomes a hoistable magic-multiply
     // (`magic_div::try_lower` owns the eligibility; `None` keeps the `idiv`).
@@ -140,30 +185,6 @@ fn lower_int_node<'ctx, 'hir>(
         return Ok(out.into());
     }
     Ok(arith_int(cg, operands, div_guard::plan(b))?.into())
-}
-
-/// The flagged form of `b` and the flags sema proved for it ([`ArithExactness`]);
-/// `None` keeps the language's wrapping instruction.
-fn exact_op(b: &HirArithBinary) -> Option<(FlaggedOp, IntWrapFlags)> {
-    let flags = match b.exactness {
-        ArithExactness::Wrapping => return None,
-        ArithExactness::NoSignedWrap => IntWrapFlags::NSW,
-        ArithExactness::NoWrap => IntWrapFlags::NSW_NUW,
-    };
-    let op = match b.op {
-        ArithOp::Add => FlaggedOp::Add,
-        ArithOp::Sub => FlaggedOp::Sub,
-        ArithOp::Mul | ArithOp::Div | ArithOp::Mod => return None,
-    };
-    Some((op, flags))
-}
-
-/// The label of `op`'s integer instruction.
-fn label_of(op: FlaggedOp) -> &'static str {
-    match op {
-        FlaggedOp::Add => labels::LL_ADD,
-        FlaggedOp::Sub => labels::LL_SUB,
-    }
 }
 
 /// Emits the float instruction for a scalar `Float` or a `<N x f>` `Vector`
@@ -335,14 +356,15 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FpMode, HirExpr, HirExprKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind,
-        ParamId,
+        ArithFit, ArithOverflow, FpMode, HirExpr, HirExprKind, HirNodeId, HirParameter, HirProgram,
+        HirStmt, HirStmtKind, OverflowSafety, ParamId, PassId, PlainOverflow, Reason, Stamped,
     };
 
     use axle_codegen_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::ops::overflow::assert_unproven_plain;
     use crate::hir_codegen::test_support::fn_from_stmts;
 
     /// Lane count of the four-lane fixtures.
@@ -357,6 +379,36 @@ mod tests {
             ty.clone(),
             HirExprKind::Param(ParamId::new(index)),
         )
+    }
+
+    /// What a fixture's integer node says about its overflow: the operation
+    /// wraps, saturates, keeps its check, or sema proved it stays inside its
+    /// window (lowered to the flag the node's signedness reads).
+    #[derive(Clone, Copy)]
+    enum ArithExactness {
+        Wrapping,
+        Saturating,
+        /// An exact operation no analysis reached: it keeps its check.
+        Unproven,
+        Proven,
+    }
+
+    impl ArithExactness {
+        fn safety(self) -> OverflowSafety {
+            match self {
+                ArithExactness::Wrapping => OverflowSafety::of(ArithOverflow::Wrapping),
+                ArithExactness::Saturating => OverflowSafety::of(ArithOverflow::Saturating),
+                ArithExactness::Unproven => OverflowSafety::of(ArithOverflow::Exact),
+                ArithExactness::Proven => OverflowSafety {
+                    meaning: ArithOverflow::Exact,
+                    fit: Stamped::new(
+                        ArithFit::Proven,
+                        PassId::ArithFit,
+                        Reason::OperandsFitTheWindow,
+                    ),
+                },
+            }
+        }
     }
 
     fn binop(
@@ -377,7 +429,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty.clone(),
-                exactness,
+                exactness: exactness.safety(),
             }),
         )
     }
@@ -530,7 +582,7 @@ mod tests {
             binop(
                 &i32_ty,
                 ArithOp::Add,
-                ArithExactness::NoSignedWrap,
+                ArithExactness::Proven,
                 param(&i32_ty, 0),
                 param(&i32_ty, 1),
             )
@@ -757,5 +809,73 @@ mod tests {
         );
         let lanes_ty = format!("<{PAIR_LANES} x double>");
         assert_eq!(count_op_on(&ir, "frem", &lanes_ty), 1, "IR was:\n{ir}");
+    }
+
+    /// `a + b` over two `i32` parameters under `meaning`, as IR text.
+    fn i32_sum_ir(meaning: ArithExactness) -> String {
+        let i32_ty = HirType::I32;
+        let sum = binop(
+            &i32_ty,
+            ArithOp::Add,
+            meaning,
+            param(&i32_ty, 0),
+            param(&i32_ty, 1),
+        );
+        probe_ir(
+            &i32_ty,
+            &[i32_ty.clone(), i32_ty.clone()],
+            sum,
+            FpMode::Strict,
+        )
+    }
+
+    /// An exact sum the engine proved in range is a flagged `add` and carries no
+    /// check at all.
+    #[test]
+    fn test_arith_proven_exact_add_is_flagged_and_unchecked() {
+        let ir = i32_sum_ir(ArithExactness::Proven);
+        assert_eq!(count_op_on(&ir, "add nsw", "i32"), 1, "IR was:\n{ir}");
+        assert!(
+            !ir.contains("with.overflow"),
+            "a proven sum needs no check:\n{ir}"
+        );
+        assert!(
+            !ir.contains("arith.ovf"),
+            "a proven sum needs no guard:\n{ir}"
+        );
+    }
+
+    /// A plain sum nothing proved lowers as the policy says: the overflow
+    /// intrinsic and the abort on its bit when the plain operator traps, the
+    /// plain `add` when it wraps.
+    #[test]
+    fn test_arith_unproven_plain_add_follows_the_plain_operator_policy() {
+        let ir = i32_sum_ir(ArithExactness::Unproven);
+        assert_unproven_plain(&ir, "llvm.sadd.with.overflow.i32", "add i32");
+        let guard = ir.contains("arith.ovf.panic");
+        let traps = ArithOverflow::PLAIN_OPERATOR == PlainOverflow::Traps;
+        assert_eq!(
+            guard, traps,
+            "the guard block exists iff the sum traps:\n{ir}"
+        );
+    }
+
+    /// A wrapping sum is the plain instruction, with neither flag nor check.
+    #[test]
+    fn test_arith_wrapping_add_is_the_plain_instruction() {
+        let ir = i32_sum_ir(ArithExactness::Wrapping);
+        assert_eq!(count_op_on(&ir, "add", "i32"), 1, "IR was:\n{ir}");
+        assert!(
+            !ir.contains("nsw") && !ir.contains("with.overflow"),
+            "IR was:\n{ir}"
+        );
+    }
+
+    /// A saturating sum clamps through LLVM's own intrinsic.
+    #[test]
+    fn test_arith_saturating_add_uses_the_saturating_intrinsic() {
+        let ir = i32_sum_ir(ArithExactness::Saturating);
+        assert!(ir.contains("llvm.sadd.sat.i32"), "IR was:\n{ir}");
+        assert!(!ir.contains("arith.ovf"), "a clamp has no guard:\n{ir}");
     }
 }

@@ -4,8 +4,8 @@
 // detect the outer continue → keep update_bb so the outer increment
 // runs after the continue jump.
 fn main() : i32 {
-    let mut touched : i32 = 0;
-    let mut outer : i32 = 0;
+    var touched : i32 = 0;
+    var outer : i32 = 0;
     for (r of 0..4) {
         outer = outer + 1;
         if (r == 1) { continue; } // outer continue

@@ -4,8 +4,8 @@
 // colour-conversion shape. One group, window `[0, 2]`, stride 3: one precheck
 // covers the three guards, and the sum is the program's.
 fn luma(px : i32[], n : i32) : i32 {
-    let mut total : i32 = 0;
-    let mut source : i32 = 0;
+    var total : i32 = 0;
+    var source : i32 = 0;
     for (i of 0..n) {
         total = total + px[source] + px[source + 1] + px[source + 2];
         source = source + 3;
@@ -14,7 +14,7 @@ fn luma(px : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut px : i32[] = new i32[9];
+    var px : i32[] = new i32[9];
     for (k of 0..9) {
         px[k] = k;
     }

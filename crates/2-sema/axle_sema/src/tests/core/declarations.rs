@@ -126,7 +126,7 @@ fn test_function_no_params() {
 fn test_function_multiple_params() {
     assert!(analyze_code(
         "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } \
-             fn main() : void { let mut n = add(1, 2, 3); }"
+             fn main() : void { var n = add(1, 2, 3); }"
     )
     .is_ok());
 }
@@ -155,7 +155,7 @@ fn test_function_recursion() {
                if n <= 1 { return 1; } \
                return n * factorial(n - 1); \
              } \
-             fn main() : void { let mut n = factorial(5); }"
+             fn main() : void { var n = factorial(5); }"
     )
     .is_ok());
 }
@@ -373,7 +373,7 @@ fn test_static_call_on_generic_template_is_refused() {
             pub fn get(self) : T { return self.v; } \
             pub static fn kindName() : string { return \"box\"; } \
         } \
-        fn main() : void { let mut n : i64 = Box::kindName().byteLength; }";
+        fn main() : void { var n : i64 = Box::kindName().byteLength; }";
     let errs = analyze_code(src).expect_err("a template's static has no body to call");
     assert!(
         errs.iter().any(|e| e.code == ErrorCode::E0759),
@@ -393,7 +393,7 @@ fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
             constructor(v : T) { self.v = v; } \
             pub static fn kindName() : string { return \"box\"; } \
         } \
-        fn main() : void { let mut b : bool = Box::kindName().equals(\"box\"); }";
+        fn main() : void { var b : bool = Box::kindName().equals(\"box\"); }";
     let errs = analyze_code(src).expect_err("the template call is still refused");
     assert!(
         !errs.iter().any(|e| e.code == ErrorCode::E0015),
@@ -401,13 +401,14 @@ fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
     );
 }
 
-/// Pass 1 reserves a function slot for every impl-block arm and pass 3
+/// Pass 1 reserves a function slot for every impl-block method and pass 3
 /// writes it. A target that does not resolve is not dispatchable, but its
 /// slot is still written — once, with an explicit error body.
 #[test]
 fn test_impl_block_unresolved_target_slot_is_written_with_an_error_body() {
     let (program, errors) = analyze_code_recovering(
-        "trait Doubler { fn double(self) : i32; impl Ghost : Doubler { double => 0 } } \
+        "trait Doubler { fn double(self) : i32; } \
+         impl Doubler for Ghost { fn double(self) : i32 { return 0; } } \
          fn main() : void { }",
     );
     assert!(
@@ -439,8 +440,9 @@ fn test_impl_block_unresolved_target_slot_is_written_with_an_error_body() {
 #[test]
 fn test_impl_block_answers_every_method_of_a_multi_method_trait() {
     let (program, errors) = analyze_code_recovering(
-        "trait Two { fn a(self) : i32; fn b(self) : i32; \
-         impl i32 : Two { a => 1, b => 2 } } fn main() : void { }",
+        "trait Two { fn a(self) : i32; fn b(self) : i32; } \
+         impl Two for i32 { fn a(self) : i32 { return 1; } fn b(self) : i32 { return 2; } } \
+         fn main() : void { }",
     );
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -457,7 +459,8 @@ fn test_impl_block_answers_every_method_of_a_multi_method_trait() {
 #[test]
 fn test_impl_block_unknown_method_is_e0781() {
     let (_program, errors) = analyze_code_recovering(
-        "trait One { fn a(self) : i32; impl i32 : One { a => 1, ghost => 2 } } \
+        "trait One { fn a(self) : i32; } \
+         impl One for i32 { fn a(self) : i32 { return 1; } fn ghost(self) : i32 { return 2; } } \
          fn main() : void { }",
     );
     let refused: Vec<_> = errors
@@ -475,8 +478,8 @@ fn test_impl_block_unknown_method_is_e0781() {
 #[test]
 fn test_impl_block_missing_method_is_e0782() {
     let (_program, errors) = analyze_code_recovering(
-        "trait Two { fn a(self) : i32; fn b(self) : i32; \
-         impl i32 : Two { a => 1 } } fn main() : void { }",
+        "trait Two { fn a(self) : i32; fn b(self) : i32; } \
+         impl Two for i32 { fn a(self) : i32 { return 1; } } fn main() : void { }",
     );
     let refused: Vec<_> = errors
         .iter()
@@ -489,8 +492,9 @@ fn test_impl_block_missing_method_is_e0782() {
 #[test]
 fn test_impl_block_duplicate_target_is_e0783() {
     let (_program, errors) = analyze_code_recovering(
-        "trait One { fn a(self) : i32; \
-         impl i32 : One { a => 1 } impl i32 : One { a => 2 } } fn main() : void { }",
+        "trait One { fn a(self) : i32; } \
+         impl One for i32 { fn a(self) : i32 { return 1; } } \
+         impl One for i32 { fn a(self) : i32 { return 2; } } fn main() : void { }",
     );
     assert!(
         errors.iter().any(|e| e.code == ErrorCode::E0783),
@@ -499,9 +503,10 @@ fn test_impl_block_duplicate_target_is_e0783() {
 }
 
 #[test]
-fn test_impl_block_duplicate_arm_is_e0786() {
+fn test_impl_block_duplicate_method_is_e0786() {
     let (_program, errors) = analyze_code_recovering(
-        "trait One { fn a(self) : i32; impl i32 : One { a => 1, a => 2 } } \
+        "trait One { fn a(self) : i32; } \
+         impl One for i32 { fn a(self) : i32 { return 1; } fn a(self) : i32 { return 2; } } \
          fn main() : void { }",
     );
     assert!(
@@ -513,8 +518,8 @@ fn test_impl_block_duplicate_arm_is_e0786() {
 #[test]
 fn test_impl_block_generic_trait_is_e0780() {
     let (_program, errors) = analyze_code_recovering(
-        "trait Source<T> { fn pull(self) : T; impl i32 : Source { pull => 1 } } \
-         fn main() : void { }",
+        "trait Source<T> { fn pull(self) : T; } \
+         impl Source<i32> for i32 { fn pull(self) : i32 { return 1; } } fn main() : void { }",
     );
     assert!(
         errors.iter().any(|e| e.code == ErrorCode::E0780),
@@ -523,22 +528,44 @@ fn test_impl_block_generic_trait_is_e0780() {
 }
 
 #[test]
-fn test_impl_block_other_trait_header_is_e0779() {
+fn test_impl_block_for_a_trait_of_another_crate_is_e0800() {
     let (_program, errors) = analyze_code_recovering(
-        "trait A { fn a(self) : i32; } \
-         trait B { fn b(self) : i32; impl i32 : A { b => 1 } } fn main() : void { }",
+        "impl Closeable for i32 { fn close(self) : void ! IOException { } } \
+         fn main() : void { }",
     );
     assert!(
-        errors.iter().any(|e| e.code == ErrorCode::E0779),
+        errors.iter().any(|e| e.code == ErrorCode::E0800),
         "{errors:?}"
     );
 }
 
 #[test]
+fn test_impl_block_method_with_another_signature_is_e0029() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait One { fn a(self, n : i32) : i32; } \
+         impl One for i32 { fn a(self, n : i64) : i32 { return 1; } } fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0029),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_method_reads_its_own_parameter_names() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait Add { fn add(self, n : i32) : i32; } \
+         impl Add for i32 { fn add(self, other : i32) : i32 { return self + other; } } \
+         fn main() : void { }",
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
 fn test_impl_block_default_method_is_lowered_for_the_target() {
     let (program, errors) = analyze_code_recovering(
-        "trait Named { fn name(self) : i32; fn label(self) : i32 { return self.name() + 1; } \
-         impl i32 : Named { name => 1 } } fn main() : void { }",
+        "trait Named { fn name(self) : i32; fn label(self) : i32 { return self.name() + 1; } } \
+         impl Named for i32 { fn name(self) : i32 { return 1; } } fn main() : void { }",
     );
     assert!(errors.is_empty(), "{errors:?}");
     assert!(
@@ -551,12 +578,14 @@ fn test_impl_block_default_method_is_lowered_for_the_target() {
 }
 
 #[test]
-fn test_impl_block_on_a_struct_naming_the_trait_is_e0783_whatever_the_order() {
+fn test_impl_block_on_a_struct_of_the_crate_is_e0784_whatever_the_order() {
     let (_program, errors) = analyze_code_recovering(
-        "trait Area { fn area(self) : i32; impl Rect : Area { area => 1 } }          struct Rect : Area { w : i32; fn area(self) : i32 { return self.w; } }          fn main() : void { }",
+        "trait Area { fn area(self) : i32; } \
+         impl Area for Rect { fn area(self) : i32 { return 1; } } \
+         struct Rect { w : i32; } fn main() : void { }",
     );
     assert!(
-        errors.iter().any(|e| e.code == ErrorCode::E0783),
+        errors.iter().any(|e| e.code == ErrorCode::E0784),
         "{errors:?}"
     );
 }
@@ -564,7 +593,9 @@ fn test_impl_block_on_a_struct_naming_the_trait_is_e0783_whatever_the_order() {
 #[test]
 fn test_impl_block_on_a_generic_struct_is_e0784() {
     let (_program, errors) = analyze_code_recovering(
-        "trait One { fn a(self) : i32; impl Pair : One { a => 1 } }          struct Pair<T> { a : T; } fn main() : void { }",
+        "trait One { fn a(self) : i32; } \
+         impl One for Pair { fn a(self) : i32 { return 1; } } \
+         struct Pair<T> { a : T; } fn main() : void { }",
     );
     assert!(
         errors.iter().any(|e| e.code == ErrorCode::E0784),
@@ -575,7 +606,8 @@ fn test_impl_block_on_a_generic_struct_is_e0784() {
 #[test]
 fn test_impl_block_on_an_exception_is_refused_as_a_throwable() {
     let (_program, errors) = analyze_code_recovering(
-        "exception Boom {} trait One { fn a(self) : i32; impl Boom : One { a => 1 } }          fn main() : void { }",
+        "exception Boom {} trait One { fn a(self) : i32; } \
+         impl One for Boom { fn a(self) : i32 { return 1; } } fn main() : void { }",
     );
     assert!(
         errors.iter().any(|e| e.code == ErrorCode::E0609),
@@ -584,9 +616,11 @@ fn test_impl_block_on_an_exception_is_refused_as_a_throwable() {
 }
 
 #[test]
-fn test_impl_block_two_traits_one_method_is_e0785() {
+fn test_impl_block_two_traits_one_method_bare_call_is_e0785() {
     let (_program, errors) = analyze_code_recovering(
-        "trait A { fn run(self) : i32; impl i32 : A { run => 1 } }          trait B { fn run(self) : i32; impl i32 : B { run => 2 } } fn main() : void { }",
+        "trait A { fn run(self) : i32; } impl A for i32 { fn run(self) : i32 { return 1; } } \
+         trait B { fn run(self) : i32; } impl B for i32 { fn run(self) : i32 { return 2; } } \
+         fn main() : i32 { let n : i32 = 5; return n.run(); }",
     );
     assert!(
         errors.iter().any(|e| e.code == ErrorCode::E0785),
@@ -595,9 +629,32 @@ fn test_impl_block_two_traits_one_method_is_e0785() {
 }
 
 #[test]
-fn test_impl_block_unsupported_arm_reserves_no_slot_and_still_satisfies_the_contract() {
+fn test_impl_block_two_traits_one_method_name_without_a_bare_call_is_accepted() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait A { fn run(self) : i32; } impl A for i32 { fn run(self) : i32 { return 1; } } \
+         trait B { fn run(self) : i32; } impl B for i32 { fn run(self) : i32 { return 2; } } \
+         fn main() : i32 { let n : i32 = 5; return A::run(n) + B::run(n); }",
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn test_qualified_call_on_a_value_outside_the_trait_is_e0601() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait A { fn run(self) : i32; } fn main() : i32 { let s = \"x\"; return A::run(s); }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0601),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_unsupported_method_reserves_no_slot_and_still_satisfies_the_contract() {
     let (program, errors) = analyze_code_recovering(
-        "trait P { fn run(self) : i32; fn stop(self) : i32;          impl i32 : P { run => 1, stop => unsupported \"no\" } } fn main() : void { }",
+        "trait P { fn run(self) : i32; fn stop(self) : i32; } \
+         impl P for i32 { fn run(self) : i32 { return 1; } \
+         fn stop(self) : i32 { unsupported \"no\" } } fn main() : void { }",
     );
     assert!(errors.is_empty(), "{errors:?}");
     let methods: Vec<_> = program
@@ -611,6 +668,6 @@ fn test_impl_block_unsupported_arm_reserves_no_slot_and_still_satisfies_the_cont
             .functions
             .iter()
             .all(|f| f.name != naming::impl_method_fn("P", "stop", 0)),
-        "an unsupported arm has no function"
+        "an unsupported method has no function"
     );
 }

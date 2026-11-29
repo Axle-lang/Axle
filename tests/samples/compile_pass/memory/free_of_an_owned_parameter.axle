@@ -13,9 +13,9 @@ fn release(own xs : i64[]) {
 }
 
 fn main() : i32 {
-    let mut a : i64[] = new i64[4];
+    var a : i64[] = new i64[4];
     a[0] = 7;
     let seen : i64 = a[0];
-    release(a);
+    release(own a);
     return seen as i32 - 7;
 }

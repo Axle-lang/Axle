@@ -13,7 +13,7 @@
 //! # Two shapes, one budget
 //!
 //! A `HeapOwned<T>` names its concrete class, so codegen can emit that class's
-//! destructor. A trait-typed value (`dyn Trait`) is the same ownership with the
+//! destructor. A trait-typed value (`Trait`) is the same ownership with the
 //! class erased: the object is a heap allocation this scope owns, but which
 //! destructor runs is a runtime fact. It is released by dispatching on the
 //! object's `__type_id` over the trait's implementers — [`OwnedObjectKind::Trait`]
@@ -35,7 +35,7 @@ pub(in super::super) enum OwnedObjectKind {
     /// A concrete class (or a non-class pointee): the class's destructor, when
     /// it has one, then the release of the allocation.
     Class,
-    /// A `dyn Trait` value: dispatch on the object's `__type_id` over the
+    /// A `Trait` value: dispatch on the object's `__type_id` over the
     /// trait's implementer closure, running the concrete class's destructor
     /// (when it has one) then releasing the object.
     Trait(TypeId),

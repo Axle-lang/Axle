@@ -9,7 +9,7 @@ use std::collections::HashMap;
 fn main() : i32 {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
     let window : i64 = 1000;
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 200000) {
         m.put(i, i * 3);
         if (i >= window) {
@@ -19,12 +19,12 @@ fn main() : i32 {
     }
     if (m.size() != 1000) { return 2; }
 
-    let mut k : i64 = 200000 - window;
+    var k : i64 = 200000 - window;
     while (k < 200000) {
         if ((m.get(k) ?? -1) != k * 3) { return 3; }
         k = k + 1;
     }
-    let mut gone : i64 = 200000 - window - 2000;
+    var gone : i64 = 200000 - window - 2000;
     while (gone < 200000 - window) {
         if (m.containsKey(gone)) { return 4; }
         gone = gone + 1;
@@ -33,7 +33,7 @@ fn main() : i32 {
     // Dense phase: remove every other key of a nearly full table, so removals
     // happen inside long runs of occupied slots and beside gaps alike.
     let d : HashMap<i64, i64> = new HashMap<i64, i64>();
-    let mut j : i64 = 0;
+    var j : i64 = 0;
     while (j < 3000) {
         d.put(j, j);
         j = j + 1;

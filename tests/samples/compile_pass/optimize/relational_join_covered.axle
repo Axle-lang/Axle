@@ -11,16 +11,16 @@
 use std::collections::ArrayList;
 
 fn descend(h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     if (size <= h.size() && size > 0) {
         let n : i64 = size - 1;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (true) {
             let l : i64 = 2 * i + 1;
             if (l >= n) {
                 break;
             }
-            let mut smallest : i64 = l;
+            var smallest : i64 = l;
             let r : i64 = l + 1;
             if (r < n && (h.get(r) ?? 0) < (h.get(l) ?? 0)) {
                 smallest = r;
@@ -34,7 +34,7 @@ fn descend(h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let h : ArrayList<i64> = new ArrayList<i64>();
-    let mut k : i64 = 1;
+    var k : i64 = 1;
     while (k <= 7) {
         h.add(k);
         k = k + 1;

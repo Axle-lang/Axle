@@ -18,7 +18,7 @@
 //  101 — a payload enum did not survive construction + match
 //  102 — the payload of a forward-declared enum did not compare equal
 
-enum Scancode : i32 {
+enum Scancode as i32 {
     Unknown = 0,
     A = 4,
     Escape = 41,
@@ -45,7 +45,7 @@ enum Event {
     }
 }
 
-enum Button : i8 {
+enum Button as i8 {
     Left = 1,
     Right = 2,
 }

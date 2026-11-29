@@ -26,7 +26,7 @@ fn deferred(x : i64) : i64 {
 }
 
 fn finally_dropped(x : i64) : i64 {
-    let mut a : Node = new Node(x);
+    var a : Node = new Node(x);
     if (x > 5) {
         return 1;
     }
@@ -42,7 +42,7 @@ fn finally_dropped(x : i64) : i64 {
 }
 
 fn finally_raising(x : i64) : i64 ! Boom {
-    let mut a : Node = new Node(x);
+    var a : Node = new Node(x);
     if (x > 7) {
         return 1;
     }
@@ -58,10 +58,10 @@ fn finally_raising(x : i64) : i64 ! Boom {
 }
 
 fn main() : i32 {
-    let mut round : i64 = 0;
-    let mut total : i64 = 0;
-    let mut finals : i64 = 0;
-    let mut raised : i64 = 0;
+    var round : i64 = 0;
+    var total : i64 = 0;
+    var finals : i64 = 0;
+    var raised : i64 = 0;
     while (round < 10) {
         total = total + deferred(round);
         finals = finals + finally_dropped(round);

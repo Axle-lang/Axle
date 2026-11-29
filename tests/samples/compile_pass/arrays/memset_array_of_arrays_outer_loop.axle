@@ -4,9 +4,9 @@
 // fresh new.array SSA pointers correctly (each iteration creates
 // a new buffer, idiom must fire on each one independently).
 fn main() : i32 {
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (round of 0..3) {
-        let mut scratch : i32[8] = i32[8](999);
+        var scratch : i32[8] = i32[8](999);
         for (i of 0..8) {
             scratch[i] = 0; // memset each round
         }

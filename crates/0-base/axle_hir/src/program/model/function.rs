@@ -27,7 +27,7 @@ use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::tables::atomics::AtomicLowering;
 use crate::tables::intrinsics::IntrinsicLowering;
-use crate::ty::HirType;
+use crate::ty::{HirType, SlotWindow};
 use crate::verdict::PointerNullability;
 use crate::verdict::SelfAbiKind;
 
@@ -446,6 +446,16 @@ pub struct HirFunction {
     /// per-compilation.
     #[serde(skip)]
     pub return_pointer_claim: crate::ReturnPointerClaim,
+    /// The window every value this function returns lies in, when it declares a
+    /// bounded integer result and nothing lets a value out unchecked: each
+    /// `return` and the tail of the body store through the window check. Codegen
+    /// lowers it to LLVM `range` on the return slot. Written through
+    /// [`Self::set_result_window`] by `hir_analyses::window_claims` alone.
+    ///
+    /// `None` states nothing. Not serialised: it is concluded from per-compilation
+    /// facts (the exception set, the address-taken set).
+    #[serde(skip)]
+    pub result_window: Option<SlotWindow>,
 }
 
 #[cfg(test)]

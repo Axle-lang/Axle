@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0004
 // A plain `let` is immutable: reassigning it is the same refusal `const` used
-// to raise, and `let mut` is the spelling that says the binding is written.
+// to raise, and `var` is the spelling that says the binding is written.
 fn main() : void {
     let PI : f64 = 3.14;
     PI = 6.28;

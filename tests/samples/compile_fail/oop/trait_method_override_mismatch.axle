@@ -10,7 +10,7 @@ class Base : Reader {
     constructor() {}
     fn read(self) : i32 { return 1; }
 }
-class Derived : Base {
+class Derived extends Base {
     constructor() {}
     fn read(self) : i64 { return 2; }
 }

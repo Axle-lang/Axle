@@ -7,8 +7,8 @@
 //!    its block is dropped. "Pure" is the
 //!    [`can_be_discarded`](HirExpr::can_be_discarded) predicate — literals, locals, params, `self`,
 //!    and pure arith / bit / cmp trees over those leaves in which no
-//!    division can still trap (an unread `a / b` is the only place
-//!    its zero-divisor abort is written). Anything reachable through
+//!    division or overflowing `+ - *` can still trap (an unread `a / b` is
+//!    the only place its zero-divisor abort is written). Anything reachable through
 //!    `Call` / `Field` / `Index` / `HeapAlloc` / … is conservatively
 //!    kept (the init may have allocated, written, or thrown).
 //!
@@ -32,8 +32,8 @@ use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit, HirVisitMut,
 };
 use axle_hir::{
-    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    LocalId,
+    ArithOverflow, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt,
+    HirStmtKind, LocalId, PlainOverflow,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
@@ -101,12 +101,21 @@ impl LiveLocals {
     /// Whether `stmt` binds an unused local to a pure value, or computes a pure
     /// value only to discard it.
     fn leaves_dead(&self, stmt: &HirStmt) -> bool {
+        self.leaves_dead_under(stmt, ArithOverflow::PLAIN_OPERATOR)
+    }
+
+    /// [`Self::leaves_dead`] under an explicit overflow `policy`, so each
+    /// policy's answer can be asked whatever the language chose.
+    fn leaves_dead_under(&self, stmt: &HirStmt, policy: PlainOverflow) -> bool {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            let init_pure = d.init.as_ref().is_none_or(HirExpr::can_be_discarded);
+            let init_pure = d
+                .init
+                .as_ref()
+                .is_none_or(|init| init.can_be_discarded_under(policy));
             return init_pure && !self.locals.contains(&d.local);
         }
         if let HirStmtKind::Expression(e) = &stmt.kind {
-            return e.can_be_discarded();
+            return e.can_be_discarded_under(policy);
         }
         false
     }
@@ -158,9 +167,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        builtins, ArithOp, CallEffect, CmpOp, HirArithBinary, HirAssignExpr, HirCallExpr,
-        HirCallTarget, HirCmpBinary, HirFunction, HirIfStmt, HirNodeId, HirType, HirVariableDecl,
-        LocalId, ScalarSignedness, TypeId,
+        builtins, ArithFit, ArithOp, ArithOverflow, CallEffect, CmpOp, HirArithBinary,
+        HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirFunction, HirIfStmt, HirNodeId,
+        HirType, HirVariableDecl, LocalId, OverflowSafety, PassId, Reason, ScalarSignedness,
+        Stamped, TypeId,
     };
 
     use super::*;
@@ -426,19 +436,76 @@ mod tests {
         assert_eq!(prog.functions[0].body.stmts.len(), 1, "`a % b` may trap");
     }
 
-    /// The control for the three tests above: an unread pure sum is dead and
-    /// goes, so their survival is the trap and not the shape.
+    /// `lhs <op> rhs` under the overflow verdict a test is about.
+    fn arith_under(safety: OverflowSafety, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        let mut sum = arith(ArithOp::Add, lhs, rhs);
+        if let HirExprKind::ArithBinary(b) = &mut sum.kind {
+            b.exactness = safety;
+        }
+        sum
+    }
+
+    fn proven_to_fit() -> OverflowSafety {
+        let mut safety = OverflowSafety::default();
+        safety.set_fit(Stamped::new(
+            ArithFit::Proven,
+            PassId::ArithFit,
+            Reason::OperandsFitTheWindow,
+        ));
+        safety
+    }
+
+    /// The control for the tests above: an unread sum that cannot trap is dead
+    /// and goes, so their survival is the trap and not the shape.
     #[test]
-    fn test_dce_drops_expression_statement_that_is_pure_arithmetic() {
+    fn test_dce_drops_expression_statement_that_is_wrapping_arithmetic() {
         let mut prog = function_over(HirBlock::new(
-            vec![expr_stmt(arith(ArithOp::Add, local_read(2), int(1)))],
+            vec![expr_stmt(arith_under(
+                OverflowSafety::of(ArithOverflow::Wrapping),
+                local_read(2),
+                int(1),
+            ))],
             sp(),
         ));
         run(&mut prog);
         assert!(
             prog.functions[0].body.stmts.is_empty(),
-            "`a + 1;` has no effect"
+            "a wrapping `a + 1;` has no effect"
         );
+    }
+
+    #[test]
+    fn test_dce_drops_expression_statement_that_is_a_proven_sum() {
+        let mut prog = function_over(HirBlock::new(
+            vec![expr_stmt(arith_under(
+                proven_to_fit(),
+                local_read(2),
+                int(1),
+            ))],
+            sp(),
+        ));
+        run(&mut prog);
+        assert!(
+            prog.functions[0].body.stmts.is_empty(),
+            "a sum proven to fit cannot trap and has no effect"
+        );
+    }
+
+    /// An exact sum no analysis proved to fit traps on overflow: removing it
+    /// would remove that abort.
+    #[test]
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn test_dce_keeps_expression_statement_that_is_an_unproven_sum() {
+        let mut prog = function_over(HirBlock::new(
+            vec![expr_stmt(arith_under(
+                OverflowSafety::default(),
+                local_read(2),
+                int(1),
+            ))],
+            sp(),
+        ));
+        run(&mut prog);
+        assert_eq!(prog.functions[0].body.stmts.len(), 1, "`a + 1;` may trap");
     }
 
     /// A call is the side effect, so the statement stays whatever its value.
@@ -537,8 +604,8 @@ mod tests {
             .collect()
     }
 
-    /// The same shape as the unit tests, through the front end: an unread pure
-    /// `let` is removed from a real function.
+    /// The same shape as the unit tests, through the front end: an unread
+    /// `let` that cannot trap is removed from a real function.
     #[test]
     fn test_dce_front_end_drops_unused_pure_local() {
         let src = "fn f(a : i32) : i32 {
@@ -574,6 +641,43 @@ fn f(a : i32) : i32 {
                 .iter()
                 .any(|n| n.as_str() == "unused"),
             "a call may have effects, so its binding is kept"
+        );
+    }
+
+    /// While the plain operator wraps, an unread plain `a + b` cannot trap and
+    /// is removed like an unread `wrappingAdd`.
+    #[test]
+    fn test_dce_front_end_drops_unused_local_of_a_plain_sum_while_the_plain_operator_wraps() {
+        let src = "fn f(a : i32, b : i32) : i32 {
+    let s : i32 = a + b;
+    return a;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            !decl_names(&program, "f").iter().any(|n| n.as_str() == "s"),
+            "a wrapping sum has no effect, so its binding is dead"
+        );
+    }
+
+    /// An unread binding of an unproven plain sum: dead only under the policy
+    /// where the plain operator wraps. Both policies are asked directly.
+    #[test]
+    fn test_dce_unread_unproven_sum_follows_the_overflow_policy() {
+        let block = HirBlock::new(
+            vec![decl_stmt(
+                1,
+                arith(ArithOp::Add, local_read(2), local_read(3)),
+            )],
+            sp(),
+        );
+        let live = LiveLocals::of(&block);
+        let decl = &block.stmts[0];
+        assert!(live.leaves_dead_under(decl, PlainOverflow::Wraps));
+        assert!(!live.leaves_dead_under(decl, PlainOverflow::Traps));
+        assert_eq!(
+            live.leaves_dead(decl),
+            ArithOverflow::PLAIN_OPERATOR == PlainOverflow::Wraps
         );
     }
 

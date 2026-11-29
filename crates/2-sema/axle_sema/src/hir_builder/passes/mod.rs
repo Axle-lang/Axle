@@ -46,6 +46,7 @@ mod global_const_fold;
 mod global_const_literals;
 mod global_const_operands;
 mod global_constants;
+mod impl_index;
 mod inheritance_check;
 mod inheritance_clause;
 pub(crate) mod link_libs;
@@ -93,6 +94,7 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
         traits: trait_decl_map(ast),
         classes: class_decl_map(ast),
         constants: global_constants::GlobalConstants::of_unit(ast),
+        impls: impl_index::ImplIndex::of_unit(ast),
     };
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
     // One uncatalogued C symbol, one binding per crate: refuse the second
@@ -149,7 +151,8 @@ pub(super) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
     // Index trait declarations by name so a class's omitted-but-defaulted
     // trait method can reach the (AST-only) default body when it is grafted.
     let traits = trait_decl_map(ast);
-    let mut v = lower_decls::LowerDeclarationsVisitor { traits };
+    let impls = impl_index::ImplIndex::of_unit(ast);
+    let mut v = lower_decls::LowerDeclarationsVisitor { traits, impls };
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 

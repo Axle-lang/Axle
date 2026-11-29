@@ -211,8 +211,11 @@ fn scalar_bytes(ty: &HirType) -> Option<u32> {
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)
         | HirType::Borrow(_) => Some(POINTER_BYTES),
-        // The primitives were answered by `storage_size_bytes` above.
-        HirType::I8
+        // The primitives were answered by `storage_size_bytes` above; the
+        // `Bounded` arm only serves exhaustiveness, a bounded type being answered
+        // there through its base integer.
+        HirType::Bounded { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64

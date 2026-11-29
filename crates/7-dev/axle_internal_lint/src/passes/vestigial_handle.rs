@@ -66,6 +66,7 @@ impl AxlePass for VestigialHandle {
                     | DeclarationKind::Variable(_)
                     | DeclarationKind::Struct(_)
                     | DeclarationKind::Trait(_)
+                    | DeclarationKind::Impl(_)
                     | DeclarationKind::Enum(_)
                     | DeclarationKind::TypeAlias(_)
                     | DeclarationKind::Use(_) => continue,

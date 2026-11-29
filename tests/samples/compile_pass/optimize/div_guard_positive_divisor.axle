@@ -21,7 +21,7 @@
 // exit code would not be 0. The computed sum is deterministic and checked.
 
 fn harmonic_scaled(x : i64, n : i64) : i64 {
-    let mut total : i64 = 0;
+    var total : i64 = 0;
     // d ranges 1, 2, ..., n-1 — every value is >= 1.
     for d of 1..n {
         total = total + (x / d);
@@ -37,7 +37,7 @@ fn main() : i32 {
     }
     // A second shape: `% d` with the same `1..n` induction, exercising the
     // Mod arm of the same guard elision.
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for d of 1..4 {
         acc = acc + (7 % d);
     }

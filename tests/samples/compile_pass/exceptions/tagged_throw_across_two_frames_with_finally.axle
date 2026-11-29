@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A failure leaves two fallible frames in a row, each with a `finally`, and is
 // caught by the third. exit 1..4 name the check that failed.
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -22,7 +22,7 @@ fn inner(mut t : Trail, n : i32) : i32 ! Boom {
 
 fn middle(mut t : Trail, n : i32) : i32 ! Boom {
     try {
-        return inner(t, n) + 1;
+        return inner(mut t, n) + 1;
     } finally {
         t.mark(2);
     }
@@ -31,14 +31,14 @@ fn middle(mut t : Trail, n : i32) : i32 ! Boom {
 fn main() : i32 {
     let t : Trail = new Trail();
     try {
-        if (middle(t, 4) != 5) { return 1; }
+        if (middle(mut t, 4) != 5) { return 1; }
     } catch e : Boom {
         return 5;
     }
     if (t.v != 12) { return 2; }
     let u : Trail = new Trail();
     try {
-        let v : i32 = middle(u, -1);
+        let v : i32 = middle(mut u, -1);
         return 3;
     } catch e : Boom {
         if (u.v != 12) { return 4; }

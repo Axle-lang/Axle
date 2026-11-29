@@ -18,7 +18,7 @@ fn is_prime(n : i64) : i32 {
         }
         return 0;
     }
-    let mut d : i64 = 3;
+    var d : i64 = 3;
     while (d * d <= n) {
         if (n % d == 0) {
             return 0;
@@ -31,9 +31,9 @@ fn is_prime(n : i64) : i32 {
 fn main() : i32 {
     let K : i64 = 100000;
 
-    let mut count : i64 = 0;
-    let mut cand : i64 = 1;
-    let mut prime : i64 = 2;
+    var count : i64 = 0;
+    var cand : i64 = 1;
+    var prime : i64 = 2;
     while (count < K) {
         cand = cand + 1;
         if (is_prime(cand) == 1) {

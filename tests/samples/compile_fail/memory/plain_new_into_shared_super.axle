@@ -10,7 +10,7 @@ class Report {
 class Base {
     constructor(r : Shared<Report>) { }
 }
-class Derived : Base {
+class Derived extends Base {
     constructor() { super(new Report(2)); }
 }
 fn main() : i32 {

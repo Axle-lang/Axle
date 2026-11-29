@@ -22,7 +22,7 @@ pub struct ExceptionDecl {
     /// `None` only for the root `Exception`, the one type that cannot derive
     /// itself.
     pub base: Option<AxleType>,
-    /// Entries written after the base in `exception E : Base, Trait`. Sema
+    /// The `:` entries of `exception E extends Base : Trait`. Sema
     /// refuses them (E0609): an exception keeps its `__type_id` in a trailing
     /// slot for the runtime `ExceptionPayload` ABI, and trait dispatch reads a
     /// leading one. They are parsed so the refusal can point at them.

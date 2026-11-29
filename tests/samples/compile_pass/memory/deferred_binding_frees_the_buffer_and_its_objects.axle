@@ -1,5 +1,5 @@
 // A binding may declare no value and receive its buffer from a store —
-// `let mut items : Item[];` then `items = build();`. The declaration says
+// `var items : Item[];` then `items = build();`. The declaration says
 // nothing about ownership; the store does, and the element proof reads it
 // there: the buffer and every object in it are released once.
 //
@@ -19,10 +19,10 @@ fn build() : Item[] {
 }
 
 fn main() : i32 {
-    let mut items : Item[];
+    var items : Item[];
     items = build();
 
-    let mut sum : i64 = 0;
+    var sum : i64 = 0;
     for (i of 0..items.length) {
         sum = sum + items[i].v;
     }

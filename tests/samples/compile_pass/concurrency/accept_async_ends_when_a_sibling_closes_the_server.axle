@@ -43,7 +43,7 @@ fn main() : i32 ! IOException {
     let a : Future<i32> = spawn acceptor(srv, armed);
     let c : Future<i32> = spawn closer(srv, armed);
     await c;
-    let mut got : i32 = 1;
+    var got : i32 = 1;
     try {
         got = a.timeout(5000);
     } catch t : TimeoutException {

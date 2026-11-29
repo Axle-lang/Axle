@@ -32,7 +32,7 @@ class Cell {
 fn main() : i32 {
     let s : Shared<Cell> = share new Cell(55);
     {
-        let mut arr : Weak<Cell>[] = new Weak<Cell>[2];
+        var arr : Weak<Cell>[] = new Weak<Cell>[2];
         let w : Weak<Cell> = downgrade s; // NAMED weak local
         arr[0] = w; // moved into the slot
     }

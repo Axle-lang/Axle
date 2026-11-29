@@ -16,7 +16,7 @@ struct State {
 }
 
 fn main() : i32 {
-    let mut s : State = State { count: 0, pos: Coord { x: 0, y: 0 } };
+    var s : State = State { count: 0, pos: Coord { x: 0, y: 0 } };
 
     for (i of 0..4) {
         s.count = s.count + 1; // direct scalar field write

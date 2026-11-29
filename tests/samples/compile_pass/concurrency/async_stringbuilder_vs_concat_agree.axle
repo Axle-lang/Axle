@@ -37,7 +37,7 @@ async fn viaBuilder(n : i32) : string {
 
 async fn viaConcat(n : i32) : string {
     await Async::sleep(1);
-    let mut s : string = "";
+    var s : string = "";
     for (i of 0..n) {
         s = s + i64ToString(i as i64) + "-";
     }

@@ -14,7 +14,7 @@ class Buf {
         let old : i32[] = self.data;
         self.data = new i32[32];
         let n : i64 = len;
-        let mut i : i64 = 0;
+        var i : i64 = 0;
         while (i < n) {
             self.data[i] = old[i];
             i = i + 1;

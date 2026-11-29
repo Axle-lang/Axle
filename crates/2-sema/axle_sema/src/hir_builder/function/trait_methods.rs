@@ -102,6 +102,7 @@ pub(crate) fn convert_default_method(
         receiver,
         method,
         body: default_body,
+        serves,
     } = graft;
     let return_type = resolve_type(ctx, &method.return_type, span);
     let throws = resolve_throws(ctx, &method.throws, span);
@@ -109,7 +110,8 @@ pub(crate) fn convert_default_method(
         .with_params(trait_method_user_params(method))
         .with_return_type(return_type)
         .with_throws(throws)
-        .with_kind(KindTemplate::Method(owner));
+        .with_kind(KindTemplate::Method(owner))
+        .serving_trait(serves);
     let builder = match receiver {
         DefaultReceiver::Pointer => builder
             .with_self(owner, true, trait_method_self_ownership(method))
@@ -140,6 +142,8 @@ pub(crate) struct LocalDefault<'a> {
     /// The method as declared, for its signature and receiver ownership.
     pub method: &'a TraitMethod,
     pub body: &'a AstBlock,
+    /// The trait the default belongs to, when its id is known.
+    pub serves: Option<TypeId>,
 }
 
 /// A default body whose trait another crate declares, with what lowering it onto
@@ -155,6 +159,8 @@ pub(crate) struct DependencyDefault<'a> {
     /// The method as declared, for its receiver ownership.
     pub method: &'a TraitMethod,
     pub body: &'a AstBlock,
+    /// The trait the default belongs to.
+    pub serves: TypeId,
 }
 
 /// Lower a default body whose trait another crate declares, onto its implementer.
@@ -176,13 +182,15 @@ pub(crate) fn convert_dependency_default_method(
         contract,
         method,
         body,
+        serves,
     } = *graft;
     // Cloned: the program keeps the contract, this function takes its own copy.
     let builder = HirFunctionBuilder::new(ctx, key.to_string(), span)
         .with_resolved_params(&contract.params)
         .with_return_type(contract.return_type.clone())
         .with_throws(contract.throws.clone())
-        .with_kind(KindTemplate::Method(owner));
+        .with_kind(KindTemplate::Method(owner))
+        .serving_trait(Some(serves));
     let builder = match receiver {
         DefaultReceiver::Pointer => builder
             .with_self(owner, true, trait_method_self_ownership(method))

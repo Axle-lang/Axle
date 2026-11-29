@@ -41,7 +41,7 @@ fn moveSel(mut a : App, t : Table, delta : i32) : void {
     if (t.view == 0) {
         return;
     }
-    let mut row : i32 = t.rowOf(a.selPid);
+    var row : i32 = t.rowOf(a.selPid);
     if (row < 0) {
         row = 0;
     } else {
@@ -224,7 +224,7 @@ fn onText(mut a : App, c : i32) : void {
 fn onMotion(mut a : App, t : Table, x : i32, y : i32) : void {
     a.mouseX = x;
     a.mouseY = y;
-    let mut row : i32 = -1;
+    var row : i32 = -1;
     if (!a.modal) {
         row = table::rowAt(y, a.scroll, t.view);
     }

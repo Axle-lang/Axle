@@ -15,7 +15,7 @@ class Box<T> {
     pub fn get(self) : T { return self.value; }
 }
 
-class IntBox : Box<i32> {
+class IntBox extends Box<i32> {
     constructor(v : i32) { super(v); }
 }
 

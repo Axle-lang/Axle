@@ -262,6 +262,7 @@ mod tests {
     #[test]
     fn test_rebound_fields_increment_of_a_watched_field_is_reported() {
         let increment = expression_statement(node(HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: field_target(node(HirExprKind::SelfExpr), WATCHED_FIELD),
             op: IncDecOp::PostInc,
         })));

@@ -22,29 +22,29 @@ fn bump(mut p : P) : void { p.x = p.x + 1; }
 
 fn double_then_bump(mut p : P) : void {
     p.x = p.x * 2;
-    bump(p);
+    bump(mut p);
 }
 
 fn bump_twice(mut p : P) : void {
-    bump(p);
-    bump(p);
+    bump(mut p);
+    bump(mut p);
 }
 
 fn main() : i32 {
-    let mut a = P { x : 5, y : 5 };
-    reset(a);
+    var a = P { x : 5, y : 5 };
+    reset(mut a);
     if (a.x != 9 || a.y != 8) { return 1; }
 
-    let mut b = P { x : 0, y : 0 };
-    reset_then_bump(b);
+    var b = P { x : 0, y : 0 };
+    reset_then_bump(mut b);
     if (b.x != 11 || b.y != 1) { return 2; }
 
-    let mut c = P { x : 3, y : 0 };
-    double_then_bump(c);
+    var c = P { x : 3, y : 0 };
+    double_then_bump(mut c);
     if (c.x != 7) { return 3; }
 
-    let mut d = P { x : 0, y : 0 };
-    bump_twice(d);
+    var d = P { x : 0, y : 0 };
+    bump_twice(mut d);
     if (d.x != 2) { return 4; }
     return 0;
 }

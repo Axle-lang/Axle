@@ -6,8 +6,8 @@
 // return a large positive quotient and a positive remainder.
 
 fn quotient(steps : i32) : i64 {
-    let mut counter : i64 = 9223372036854775000;
-    let mut k : i32 = 0;
+    var counter : i64 = 9223372036854775000;
+    var k : i32 = 0;
     while (k < steps) {
         counter = counter + 1001;
         k = k + 1;
@@ -16,8 +16,8 @@ fn quotient(steps : i32) : i64 {
 }
 
 fn remainder(steps : i32) : i64 {
-    let mut counter : i64 = 9223372036854775000;
-    let mut k : i32 = 0;
+    var counter : i64 = 9223372036854775000;
+    var k : i32 = 0;
     while (k < steps) {
         counter = counter + 1001;
         k = k + 1;

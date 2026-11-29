@@ -9,30 +9,48 @@ The operator table with precedence and short-circuit behaviour, and every contro
 | Group | Operators |
 |---|---|
 | Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
-| Comparison | `==` `!=` `===` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
+| Comparison | `==` `!=` `===` `!==` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
 | Logical | `&&` `\|\|` `!` |
 | Bitwise | `&` `\|` `^` `~` `<<` `>>` `>>>` (integer operands) |
 | Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `&&=` `\|\|=` `??=` |
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
 
-**`===` is equality of two operands of the same type.** `==` converts to make
-its sides meet: it widens an `i32` to an `i64`, floats a `T | null` against a
-concrete value, and joins two numerics at the wider of the two.
+**`===` / `!==` are reference identity.** They ask whether two names hold the
+same object, and are allowed on objects, `T[]` arrays, `Shared<T>`, `Weak<T>`,
+trait objects and the nullable forms of those (`x === null` included).
 
-`===` refuses to do any of that. A pair whose two sides are not the same type
-is **E0772**, instead of an answer that depends on a conversion the reader
-cannot see.
+On a value (a number, `bool`, `char`, `string`, enum, struct, tuple, `T[N]`) the
+question has no meaning and the pair is **E0772**, with a hint toward `==`.
+Sema decides it in `crates/2-sema/axle_sema/src/hir_builder/expr/binary/cmp.rs` through `HirProgram::has_identity`;
+the node that reaches codegen is the same `CmpBinary` an address comparison of
+two handles already is, so codegen has no identity path of its own.
 
-- `i32 === i32` compares.
-- Two `string`s compare by content.
-- An object compares by its address, as `==` does for that pair.
-- `i32 === i64` does not compile.
+A `User(id)` whose definition is not registered yet when a body lowers reads
+as a reference there: only a definition already in the type table is held to
+the value rule. The node carries no comparison kind of its own, so nothing
+later can re-ask the question once the definition is known.
 
-A literal is not a conversion. `255` has no type of its own and takes its
-counterpart's width, so `n === 0` on an `i64` is the same pair. A shape no
-comparison lowering consumes (a struct, a tuple) is the same **E0761** that the
-pair written with `==` earns.
+An identity comparison is stamped on its `CmpBinary` by a `Ptr(None)` common
+operand type (`HirCmpBinary::identity_type`, read back by
+`HirCmpBinary::compares_addresses`): codegen compares two addresses, and
+`aggregate_equality` leaves the node alone whatever the operand types. `==` is
+**not** identity.
+
+**`==` is content equality.** Numbers and `string`s compare by value, a
+payload-free enum by tag. A struct, an enum with a payload and a class compare
+through their `equals` (`@derive(Eq)` or hand-written): `crates/2-sema/axle_sema/src/hir_builder/expr/binary/structural.rs`
+rewrites `a == b` into `a.equals(b)` at lowering, and `!=` into that call
+compared with `false`. A type with no `equals` keeps its `CmpBinary` and
+`aggregate_equality` refuses it with **E0761**, whose hint names `@derive(Eq)`
+and `===`. A tuple and a `T[N]` have no `equals` to call and are refused the
+same way, and a mixed-width numeric pair (`i32 == u32`, `i64 == f64`) compares
+at the join of the two types, not exactly.
+
+`@derive(Eq, Hashable)` applies to a struct and an enum as well as a class: the
+parser desugar (`crates/1-frontend/axle_parser/src/declarations/derive/value.rs`) pushes `equals` /
+`hashCode` onto the declaration's method list. An enum's `equals` is a
+`match self` over the variants, each arm a `match other` comparing the payload.
 
 `>>` takes its meaning from the operand's type. On a signed value it is the
 arithmetic shift and replicates the sign bit, so `-16 >> 2 == -4`. On an
@@ -96,6 +114,47 @@ index could re-run user code) is refused with **E0001**
 (`logical_compound_target_impure`), and the hint is to stage the
 receiver in a local first.
 
+**`+=` on a `string` concatenates.** `s += t` is `s = s + t`: a new string
+replaces the old one, through the canonical `+` on strings, so any value `+`
+renders may be appended (`s += 7`). It rides the same desugar and the same
+pure-target gate as the short-circuit compounds. Every other arithmetic
+compound needs a number or a SIMD vector target, updated in place; a struct,
+a class or an array target is refused with **E0001**
+(`arith_compound_non_numeric`).
+
+### Integer overflow wraps, and one switch says so
+
+An integer `+ - *`, unary `-`, `+= -= *=` and `++ --` is taken modulo 2^bits. The
+node carries what the source meant (`ArithOverflow`: `Exact` for the plain
+operator, `Wrapping`, `Saturating`, `Reported`) and, for a plain one, the
+engine's verdict (`ArithFit`): a proven operation lowers to `add nsw` / `nuw`, an
+unproven one to the plain instruction. [`value-range/arith-fit.md`](../sema/analyses/value-range/arith-fit.md)
+holds the engine, the writers of the verdict and the policy.
+
+What the plain operator does outside the width is one constant,
+`ArithOverflow::PLAIN_OPERATOR` (`PlainOverflow::Wraps` or `Traps`), read by
+`OverflowSafety::can_trap` and `permits_modular_rewrite` for every pass and by
+codegen's `ops::overflow` table for the instruction. Under `Traps` an unproven
+plain operation lowers to `llvm.*.with.overflow` and an abort, and the rewrites
+below require it to wrap or be proven; under `Wraps` they hold for every plain
+operation.
+
+The intent methods — `wrappingAdd/Sub/Mul/Neg`, `saturatingAdd/Sub/Mul`,
+`checkedAdd/Sub/Mul` — are rows of `axle_hir::integer_intents`, lowered by
+`hir_builder::expr::dispatch::calls::intrinsics::integer_intents` to an arithmetic
+node with that meaning (`wrappingNeg` is `0 wrappingSub x`; `checked*` is typed
+`T | null`). The receiver and the operand are one integer type: an integer literal
+retypes to it when it fits, anything else is **E0810**, and a wrong argument count
+is **E0811**. A constant expression of the plain operator that overflows is E0001;
+an intent method on literals is not folded or diagnosed.
+
+Three rewrites need the operation to wrap or be proven: `Mul` by a power of two
+as a shift (and a negative factor is never reduced), a sum folded into a product,
+and lane-wise vectorisation of `+ - *` and of a sum reduction. Hoisting an
+operation out of a loop, or merging two of them (CSE keys on the meaning), obeys
+the same rule. A SIMD operation is lane-wise modular by construction. A trapping
+policy keeps a reduction scalar, because the abort sits in its loop body.
+
 ### Safe navigation `?.`
 
 `receiver?.field` and `receiver?.method(args)` reach through a possibly-null
@@ -144,6 +203,8 @@ That equivalence is the definition of the array form. Sema desugars it, so `v` b
 | anything else (a call, for instance) | never: it is read once, before the loop |
 
 When the end is read once, the start is read once first, unless it is a literal, so the two keep the order they are written in. For a per-iteration read, write a `while`.
+
+**A range held in a value is walked from its fields.** `for (i of r)` over a `Range<T>` that is a binding, a field, a parameter or a call result is written by sema as `if (r.inclusive) { for (i of r.start ..= r.end) … } else { for (i of r.start .. r.end) … }`, the body lowered once per arm, so the counted loop codegen lowers is the same one a header range reaches (`hir_builder/stmt/loops/for_of_range_value.rs`). A path to a binding is read where it is written; a computed range is evaluated once into a `$for_range_value` local. A held inclusive range ending at its element type's maximum is walked in full, like the same range written in the header: no `end + 1` is formed.
 
 The loop takes what the type *says* is a run of elements. A `new T[n]` buffer is a `T[]` and is accepted. A pointer to one heap object is refused: iterating it would walk off its end.
 
@@ -261,10 +322,12 @@ escape, and the block then emits its body alone.
 
 | Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
 |---|---|---|---|
-| `a === b` with `i32` and `i64` | operands are not one type | E0772 | `compile_fail/operators/strict_equals_across_widths_is_e0772.axle` |
-| `s === p` on structs | aggregate has no equality | E0761 | none located |
+| `a === b` on numbers (`i32` and `i64`) | a value has no identity | E0772 | `compile_fail/operators/strict_equals_across_widths_is_e0772.axle` |
+| `a === b` on `string`s | a value has no identity | E0772 | `compile_fail/operators/identity_on_string_is_e0772.axle` |
+| `a !== b` on enums | a value has no identity | E0772 | `compile_fail/operators/not_identical_on_enum_is_e0772.axle` |
 | `1 << 32` | literal shift count outside the width | E0001 (`shift_count_too_wide`) | `compile_fail/shift_count_overflow.axle` |
-| `a[i] &&= b` | target has a call or index | E0001 (`logical_compound_target_impure`) | none located |
+| `a[i] &&= b`, `xs[i] += "t"` on a `string[]` | target has a call or index | E0001 (`logical_compound_target_impure`) | none located |
+| `c += d` on a class, struct or array | `+=` updates a number or a vector in place | E0001 (`arith_compound_non_numeric`) | `compile_fail/ownership/borrow_escape_compound.axle` |
 | `obj.field` on a `T \| null` that is not narrowed | use `?.`, or narrow first | E0001 (`field_on_nullable_receiver`) | `compile_fail/field_on_nullable_unproven.axle` |
 | `for (x of obj)` | not a range, an array, or a type with an iteration protocol | E0517 | `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_trait_typed_iterator.axle` |
 | `for (f of 0.0..2.0)` | range element is not an integer | E0518 | `compile_fail/loops/s08_for_of_float_range.axle` |
@@ -296,5 +359,4 @@ escape, and the block then emits its body alone.
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
 | Control flow, `for … of`: "Everything else is **E0517**: a `string`, a `T \| null`, … The first and last are iterated by index over `0..items.length`." | Reads as if the compiler iterates them by index. It does not: both are refused, and the hint only tells the author to write the `for (i of 0..items.length)` loop by hand. Also disagrees with this page's Limits row on strings | wrong | `crates/2-sema/axle_sema/src/error/msg/flow.rs` (`for_of_non_range_iterable`) |
-| `for … of` accepts "a range (`0..n`, `0..=n`)" | A range held in a variable is refused (E0517, `for_of_range_not_written_in_place`); the range must be written in the loop header. Not in this page's Limits | missing | `crates/2-sema/axle_sema/src/hir_builder/stmt/loops.rs`; `tests/samples/compile_fail/loops/for_of_range_in_variable.axle` |
 

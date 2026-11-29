@@ -56,7 +56,7 @@ fn test_reassignment_releases_the_displaced_object() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     a = new Node(2, log);
     a = new Node(3, log);
 }
@@ -71,7 +71,7 @@ fn test_reassignment_in_a_loop() {
         6,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(0, log);
+    var a : Node = new Node(0, log);
     for (i of 0..5) { a = new Node(i, log); }
 }
 "#,
@@ -85,7 +85,7 @@ fn test_explicit_drop_without_rebind_drops_once() {
         1,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     drop a;
 }
 "#,
@@ -99,7 +99,7 @@ fn test_explicit_drop_then_rebind() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     drop a;
     a = new Node(2, log);
 }
@@ -114,7 +114,7 @@ fn test_explicit_drop_then_rebind_twice() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     drop a;
     a = new Node(2, log);
     drop a;
@@ -131,7 +131,7 @@ fn test_explicit_drop_then_rebind_in_a_loop() {
         4,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(9, log);
+    var a : Node = new Node(9, log);
     for (i of 0..3) { drop a; a = new Node(i, log); }
 }
 "#,
@@ -145,7 +145,7 @@ fn test_explicit_drop_then_rebind_in_a_taken_branch() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     if (log.n == 0) { drop a; a = new Node(2, log); }
 }
 "#,
@@ -159,7 +159,7 @@ fn test_explicit_drop_then_rebind_in_a_skipped_branch() {
         1,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     if (log.n == 7) { drop a; a = new Node(2, log); }
 }
 "#,
@@ -173,7 +173,7 @@ fn test_explicit_drop_in_a_branch_then_rebind_after_the_join() {
         2,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     if (log.n == 0) { drop a; }
     a = new Node(2, log);
 }
@@ -189,8 +189,8 @@ fn test_own_move_then_rebind() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    eat(a);
+    var a : Node = new Node(1, log);
+    eat(own a);
     a = new Node(2, log);
 }
 "#,
@@ -205,8 +205,8 @@ fn test_own_move_then_rebind_in_a_loop() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(9, log);
-    for (i of 0..3) { eat(a); a = new Node(i, log); }
+    var a : Node = new Node(9, log);
+    for (i of 0..3) { eat(own a); a = new Node(i, log); }
 }
 "#,
     );
@@ -221,8 +221,8 @@ fn test_own_move_then_rebind_to_a_factory_result() {
 fn eat(own n : Node) : void {}
 fn remake(log : Shared<Log>) : Node { return new Node(7, log); }
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    eat(a);
+    var a : Node = new Node(1, log);
+    eat(own a);
     a = remake(log);
 }
 "#,
@@ -237,10 +237,10 @@ fn test_own_move_then_rebind_then_move_again() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    eat(a);
+    var a : Node = new Node(1, log);
+    eat(own a);
     a = new Node(2, log);
-    eat(a);
+    eat(own a);
 }
 "#,
     );
@@ -254,8 +254,8 @@ fn test_own_move_then_rebind_in_a_taken_branch() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); a = new Node(2, log); }
+    var a : Node = new Node(1, log);
+    if (log.n == 0) { eat(own a); a = new Node(2, log); }
 }
 "#,
     );
@@ -269,8 +269,8 @@ fn test_own_move_then_rebind_in_a_skipped_branch() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); a = new Node(2, log); }
+    var a : Node = new Node(1, log);
+    if (log.n == 7) { eat(own a); a = new Node(2, log); }
 }
 "#,
     );
@@ -284,8 +284,8 @@ fn test_own_move_in_a_taken_branch_then_rebind_after_the_join() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); }
+    var a : Node = new Node(1, log);
+    if (log.n == 0) { eat(own a); }
     a = new Node(2, log);
 }
 "#,
@@ -300,8 +300,8 @@ fn test_own_move_in_a_skipped_branch_then_rebind_after_the_join() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); }
+    var a : Node = new Node(1, log);
+    if (log.n == 7) { eat(own a); }
     a = new Node(2, log);
 }
 "#,
@@ -317,7 +317,7 @@ fn test_own_move_in_a_taken_branch_without_rebind() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); }
+    if (log.n == 0) { eat(own a); }
 }
 "#,
     );
@@ -332,7 +332,7 @@ fn test_own_move_in_a_skipped_branch_without_rebind() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); }
+    if (log.n == 7) { eat(own a); }
 }
 "#,
     );
@@ -348,7 +348,7 @@ fn eat(own n : Node) : void {}
 fn make(log : Shared<Log>) : Node { return new Node(1, log); }
 fn scenario(log : Shared<Log>) : void {
     let b : Node = make(log);
-    if (log.n == 0) { eat(b); }
+    if (log.n == 0) { eat(own b); }
 }
 "#,
     );
@@ -364,7 +364,7 @@ fn eat(own n : Node) : void {}
 fn make(log : Shared<Log>) : Node { return new Node(1, log); }
 fn scenario(log : Shared<Log>) : void {
     let b : Node = make(log);
-    if (log.n == 7) { eat(b); }
+    if (log.n == 7) { eat(own b); }
 }
 "#,
     );
@@ -379,8 +379,8 @@ fn test_own_move_of_a_call_result_in_a_skipped_branch_then_rebind_after_the_join
 fn eat(own n : Node) : void {}
 fn make(log : Shared<Log>) : Node { return new Node(1, log); }
 fn scenario(log : Shared<Log>) : void {
-    let mut b : Node = make(log);
-    if (log.n == 7) { eat(b); }
+    var b : Node = make(log);
+    if (log.n == 7) { eat(own b); }
     b = make(log);
 }
 "#,
@@ -395,8 +395,8 @@ fn test_own_move_in_one_arm_and_rebind_in_the_other_taken() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    if (log.n == 0) { eat(a); } else { a = new Node(2, log); }
+    var a : Node = new Node(1, log);
+    if (log.n == 0) { eat(own a); } else { a = new Node(2, log); }
 }
 "#,
     );
@@ -410,8 +410,8 @@ fn test_own_move_in_one_arm_and_rebind_in_the_other_skipped() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    if (log.n == 7) { eat(a); } else { a = new Node(2, log); }
+    var a : Node = new Node(1, log);
+    if (log.n == 7) { eat(own a); } else { a = new Node(2, log); }
 }
 "#,
     );
@@ -425,8 +425,8 @@ fn test_own_move_on_one_iteration_of_a_loop_then_rebind() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(0, log);
-    for (i of 0..4) { if (i == 2) { eat(a); a = new Node(10, log); } }
+    var a : Node = new Node(0, log);
+    for (i of 0..4) { if (i == 2) { eat(own a); a = new Node(10, log); } }
 }
 "#,
     );
@@ -441,7 +441,7 @@ fn test_own_move_on_the_last_iteration_of_a_loop() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(0, log);
-    for (i of 0..3) { if (i == 2) { eat(a); break; } }
+    for (i of 0..3) { if (i == 2) { eat(own a); break; } }
 }
 "#,
     );
@@ -455,12 +455,12 @@ fn test_own_move_into_a_callee_that_raises_then_caught() {
         "own_move_into_a_callee_that_raises_then_caught",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     if (log.n == 0) {
-        try { eatThenFail(a); } catch e : Boom { }
+        try { eatThenFail(own a); } catch e : Boom { }
     }
 }
 "#,
@@ -473,12 +473,12 @@ fn test_own_move_skipped_before_a_try_releases_at_exit() {
         "own_move_skipped_before_a_try_releases_at_exit",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     if (log.n == 7) {
-        try { eatThenFail(a); } catch e : Boom { }
+        try { eatThenFail(own a); } catch e : Boom { }
     }
 }
 "#,
@@ -540,7 +540,7 @@ fn test_array_of_objects_drops_each_slot() {
         5,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Node[] = new Node[5];
+    var xs : Node[] = new Node[5];
     for (i of 0..5) { xs[i as i64] = new Node(i, log); }
 }
 "#,
@@ -579,7 +579,7 @@ fn test_explicit_drop_then_rebind_then_return() {
         2,
         r#"
 fn remake(log : Shared<Log>) : Node {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     drop a;
     a = new Node(2, log);
     return a;
@@ -596,7 +596,7 @@ fn test_rebind_then_return_is_released_by_the_caller() {
         2,
         r#"
 fn remake(log : Shared<Log>) : Node {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     a = new Node(2, log);
     return a;
 }
@@ -612,7 +612,7 @@ fn test_own_parameter_is_dropped_by_the_callee() {
         1,
         r#"
 fn take(own n : Node) : i32 { return n.v; }
-fn scenario(log : Shared<Log>) : void { let a : Node = new Node(3, log); let v = take(a); }
+fn scenario(log : Shared<Log>) : void { let a : Node = new Node(3, log); let v = take(own a); }
 "#,
     );
 }
@@ -674,7 +674,7 @@ class Pair {
 fn scenario(log : Shared<Log>) : void {
     let x : Node = new Node(1, log);
     let y : Node = new Node(2, log);
-    let p : Pair = new Pair(x, y);
+    let p : Pair = new Pair(own x, own y);
 }
 "#,
     );
@@ -692,7 +692,7 @@ class Slot {
     pub fn replace(mut self, v : i32) : void { self.cur = new Node(v, self.log); }
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut s : Slot = new Slot(log);
+    var s : Slot = new Slot(log);
     s.replace(1); s.replace(2);
 }
 "#,
@@ -725,7 +725,7 @@ class Maybe {
     constructor() {}
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut m : Maybe = new Maybe();
+    var m : Maybe = new Maybe();
     m.cur = new Node(1, log);
     m.cur = null;
 }
@@ -744,7 +744,7 @@ class Maybe {
     constructor() {}
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut m : Maybe = new Maybe();
+    var m : Maybe = new Maybe();
     m.cur = new Node(1, log);
 }
 "#,
@@ -757,7 +757,7 @@ fn test_exception_after_a_local_is_built() {
         "exception_after_a_local_is_built",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : void ! Boom {
     let a : Node = new Node(1, log);
     throw Boom("x");
@@ -775,7 +775,7 @@ fn test_exception_between_two_locals() {
         "exception_between_two_locals",
         1,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn fail(n : i32) : i32 ! Boom { if (n > 0) { throw Boom("x"); } return n; }
 fn risky(log : Shared<Log>) : void ! Boom {
     let a : Node = new Node(1, log);
@@ -831,7 +831,7 @@ fn test_break_out_of_a_loop_drops_the_iteration_local() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (true) {
         let a : Node = new Node(i, log);
         if (i == 2) { break; }
@@ -1003,8 +1003,8 @@ class Child {
     drop() { self.log.n = self.log.n + 1; }
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut p : Shared<Parent> = share new Parent(log);
-    let mut c : Shared<Child> = share new Child(log);
+    var p : Shared<Parent> = share new Parent(log);
+    var c : Shared<Child> = share new Child(log);
     c.parent = downgrade p;
     p.child = c;
 }
@@ -1077,7 +1077,7 @@ fn test_shared_array_drops_each_once() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Shared<Node>[] = new Shared<Node>[3];
+    var xs : Shared<Node>[] = new Shared<Node>[3];
     for (i of 0..3) { xs[i as i64] = share new Node(i, log); }
 }
 "#,
@@ -1092,7 +1092,7 @@ fn test_shared_array_sharing_one_node() {
         r#"
 fn scenario(log : Shared<Log>) : void {
     let n : Shared<Node> = share new Node(1, log);
-    let mut xs : Shared<Node>[] = new Shared<Node>[3];
+    var xs : Shared<Node>[] = new Shared<Node>[3];
     for (i of 0..3) { xs[i as i64] = n; }
 }
 "#,
@@ -1106,7 +1106,7 @@ fn test_object_rebuilt_in_both_branches() {
         3,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(0, log);
+    var a : Node = new Node(0, log);
     if (log.n == 0) { a = new Node(1, log); } else { a = new Node(2, log); }
     a = new Node(3, log);
 }
@@ -1148,13 +1148,13 @@ fn test_scratch_array_beside_objects_built_in_a_loop() {
         20,
         r#"
 fn scratch(n : i64) : i64 {
-    let mut buf : i64[] = new i64[n];
-    let mut j : i64 = 0;
+    var buf : i64[] = new i64[n];
+    var j : i64 = 0;
     while (j < n) { buf[j] = j; j = j + 1; }
     return buf[n - 1];
 }
 fn scenario(log : Shared<Log>) : void {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..20) {
         let a : Node = new Node(i, log);
         acc = acc + scratch(8 + (i as i64));
@@ -1206,18 +1206,18 @@ fn test_scratch_array_and_object_lent_in_the_same_iteration() {
         r#"
 fn sum_of(xs : i64[]) : i64 {
     let len : i64 = xs.length;
-    let mut sum : i64 = 0;
-    let mut j : i64 = 0;
+    var sum : i64 = 0;
+    var j : i64 = 0;
     while (j < len) { sum = sum + xs[j]; j = j + 1; }
     return sum;
 }
 fn peek(n : Node) : i32 { return n.v; }
 fn scenario(log : Shared<Log>) : void {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..30) {
         let n : i64 = 4 + (i as i64);
-        let mut buf : i64[] = new i64[n];
-        let mut j : i64 = 0;
+        var buf : i64[] = new i64[n];
+        var j : i64 = 0;
         while (j < n) { buf[j] = j; j = j + 1; }
         let a : Node = new Node(i, log);
         acc = acc + sum_of(buf) + (peek(a) as i64);
@@ -1233,12 +1233,12 @@ fn test_caught_exception_in_a_loop_with_scratch_array_and_object() {
         "caught_exception_in_a_loop_with_scratch_array_and_object",
         12,
         r#"
-exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
 fn check(k : i64) : i64 ! Boom { if (k % 2 == 0) { throw Boom("x"); } return k; }
 fn scenario(log : Shared<Log>) : void {
     for (i of 0..12) {
         let a : Node = new Node(i, log);
-        let mut buf : i64[] = new i64[4 + (i as i64)];
+        var buf : i64[] = new i64[4 + (i as i64)];
         buf[0] = i as i64;
         try { let c = check(buf[0]); } catch e : Boom { buf[1] = 5; }
     }
@@ -1268,7 +1268,7 @@ class Pool {
     done : CountDownLatch;
     constructor(own k : Kernel) {
         self.done = new CountDownLatch(1);
-        try { Thread::run(work, self.done, k); } catch e : IllegalStateException {}
+        try { Thread::run(work, self.done, mut k); } catch e : IllegalStateException {}
     }
     pub fn waitFor(self) : void {
         try { self.done.waitFor(); } catch e : InterruptedException {}
@@ -1277,7 +1277,7 @@ class Pool {
 
 fn viaPool() : void {
     let k : Kernel = new Kernel();
-    let p : Pool = new Pool(k);
+    let p : Pool = new Pool(own k);
     p.waitFor();
 }
 
@@ -1303,14 +1303,14 @@ fn test_nested_loops_each_with_a_scratch_array_and_an_object() {
         16,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut acc : i64 = 0;
+    var acc : i64 = 0;
     for (i of 0..4) {
         let outer : Node = new Node(i, log);
-        let mut big : i64[] = new i64[6 + (i as i64)];
+        var big : i64[] = new i64[6 + (i as i64)];
         big[0] = 1;
         for (k of 0..3) {
             let inner : Node = new Node(k, log);
-            let mut small : i64[] = new i64[3 + (k as i64)];
+            var small : i64[] = new i64[3 + (k as i64)];
             small[0] = 2;
             acc = acc + big[0] + small[0];
         }
@@ -1327,7 +1327,7 @@ fn test_array_slot_overwrite_drops_the_old_object() {
         6,
         r#"
 fn scenario(log : Shared<Log>) : void {
-    let mut xs : Node[] = new Node[5];
+    var xs : Node[] = new Node[5];
     for (i of 0..5) { xs[i as i64] = new Node(i, log); }
     xs[0] = new Node(10, log);
 }
@@ -1335,7 +1335,7 @@ fn scenario(log : Shared<Log>) : void {
     );
 }
 
-/// The two implementers and the trait every `dyn Shape[]` scenario below shares.
+/// The two implementers and the trait every `Shape[]` scenario below shares.
 const SHAPES: &str = r#"
 trait Shape { fn area(self) : i32; }
 class Sq : Shape {
@@ -1353,19 +1353,19 @@ class Tri : Shape {
 "#;
 
 #[test]
-fn test_dyn_trait_array_runs_every_drop() {
+fn test_trait_array_runs_every_drop() {
     let scenario = format!(
         "{SHAPES}
 fn scenario(log : Shared<Log>) : void {{
     let a : Sq = new Sq(1, log);
     let b : Tri = new Tri(2, log);
     let c : Sq = new Sq(3, log);
-    let all : dyn Shape[] = [a, b, c];
+    let all : Shape[] = [a, b, c];
     let first = all[0].area();
 }}
 "
     );
-    assert_drop_count("dyn_trait_array_runs_every_drop", 3, &scenario);
+    assert_drop_count("trait_array_runs_every_drop", 3, &scenario);
 }
 
 #[test]
@@ -1412,7 +1412,7 @@ class Hold {
 }
 
 fn scenario(log : Shared<Log>) : void {
-    let mut h : Hold = new Hold(1, log);
+    var h : Hold = new Hold(1, log);
     h.refill(10, log);
     h.refill(20, log);
     let seen : i32 = h.output().v;
@@ -1431,7 +1431,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 0) { eat(b); }
+    if (log.n == 0) { eat(own b); }
 }
 "#,
     );
@@ -1447,7 +1447,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 7) { eat(b); }
+    if (log.n == 7) { eat(own b); }
 }
 "#,
     );
@@ -1463,7 +1463,7 @@ fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 7) { eat(a); }
+    if (log.n == 7) { eat(own a); }
 }
 "#,
     );
@@ -1480,7 +1480,7 @@ fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
     let c : Node = b;
-    if (log.n == 0) { eat(c); }
+    if (log.n == 0) { eat(own c); }
 }
 "#,
     );
@@ -1497,7 +1497,7 @@ fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
     let b : Node = a;
     let c : Node = b;
-    if (log.n == 7) { eat(c); }
+    if (log.n == 7) { eat(own c); }
 }
 "#,
     );
@@ -1512,7 +1512,7 @@ fn test_own_move_of_an_alias_declared_in_the_branch_in_a_taken_branch() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 0) { let b : Node = a; eat(b); }
+    if (log.n == 0) { let b : Node = a; eat(own b); }
 }
 "#,
     );
@@ -1527,7 +1527,7 @@ fn test_own_move_of_an_alias_declared_in_the_branch_in_a_skipped_branch() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(1, log);
-    if (log.n == 7) { let b : Node = a; eat(b); }
+    if (log.n == 7) { let b : Node = a; eat(own b); }
 }
 "#,
     );
@@ -1542,8 +1542,8 @@ fn test_own_move_into_own_store_in_one_arm_taken() {
 fn eat(own n : Node) : void {}
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
-    let mut b : Node = new Node(1, log);
-    if (log.n == 0) { eat(b); } else { b = grow(b, log); }
+    var b : Node = new Node(1, log);
+    if (log.n == 0) { eat(own b); } else { b = grow(own b, log); }
 }
 "#,
     );
@@ -1558,8 +1558,8 @@ fn test_own_move_into_own_store_in_one_arm_skipped() {
 fn eat(own n : Node) : void {}
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
-    let mut b : Node = new Node(1, log);
-    if (log.n == 7) { eat(b); } else { b = grow(b, log); }
+    var b : Node = new Node(1, log);
+    if (log.n == 7) { eat(own b); } else { b = grow(own b, log); }
 }
 "#,
     );
@@ -1573,8 +1573,8 @@ fn test_own_move_into_own_store_under_a_condition_taken() {
         r#"
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
-    let mut b : Node = new Node(1, log);
-    if (log.n == 0) { b = grow(b, log); }
+    var b : Node = new Node(1, log);
+    if (log.n == 0) { b = grow(own b, log); }
 }
 "#,
     );
@@ -1588,8 +1588,8 @@ fn test_own_move_into_own_store_in_a_loop() {
         r#"
 fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
 fn scenario(log : Shared<Log>) : void {
-    let mut b : Node = new Node(1, log);
-    for (i of 0..3) { b = grow(b, log); }
+    var b : Node = new Node(1, log);
+    for (i of 0..3) { b = grow(own b, log); }
 }
 "#,
     );
@@ -1603,9 +1603,9 @@ fn test_own_move_of_an_alias_set_with_a_store_taken() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 0) { eat(b); return; }
+    if (log.n == 0) { eat(own b); return; }
     a = new Node(2, log);
 }
 "#,
@@ -1620,9 +1620,9 @@ fn test_own_move_of_an_alias_set_with_a_store_skipped() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     let b : Node = a;
-    if (log.n == 7) { eat(b); return; }
+    if (log.n == 7) { eat(own b); return; }
     a = new Node(2, log);
 }
 "#,
@@ -1637,10 +1637,10 @@ fn test_own_move_of_an_alias_set_with_a_store_before_the_move() {
         r#"
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
+    var a : Node = new Node(1, log);
     let b : Node = a;
     a = new Node(2, log);
-    if (log.n == 0) { eat(b); }
+    if (log.n == 0) { eat(own b); }
 }
 "#,
     );
@@ -1689,10 +1689,10 @@ class Box {
 fn keep(own b : Box) : i32 { return b.inner.v; }
 fn once(log : Shared<Log>, take : bool) : i32 {
     let a : Node = new Node(1, log);
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     if (take) {
-        let b : Box = new Box(a);
-        r = keep(b);
+        let b : Box = new Box(own a);
+        r = keep(own b);
     }
     return r;
 }
@@ -1711,7 +1711,7 @@ fn test_share_on_one_path_releases_on_the_other() {
         r#"
 fn once(log : Shared<Log>, take : bool) : i32 {
     let a : Node = new Node(1, log);
-    let mut r : i32 = 0;
+    var r : i32 = 0;
     if (take) {
         let s : Shared<Node> = share a;
         r = s.v;
@@ -1758,7 +1758,7 @@ fn test_store_into_a_field_a_literal_carried_never_releases_twice() {
             "{TWO_NODES}
 fn scenario(log : Shared<Log>) : void {{
     let named : Node = keep(1, log);
-    let mut two : Two = Two {{ a: new Node(2, log), b: named }};
+    var two : Two = Two {{ a: new Node(2, log), b: named }};
     two.b = new Node(3, log);
 }}
 "
@@ -1777,7 +1777,7 @@ fn test_store_into_a_field_a_literal_carried_from_a_borrowed_parameter_never_rel
         &format!(
             "{TWO_NODES}
 fn carry(log : Shared<Log>, named : Node) : void {{
-    let mut two : Two = Two {{ a: new Node(2, log), b: named }};
+    var two : Two = Two {{ a: new Node(2, log), b: named }};
     two.b = new Node(3, log);
 }}
 fn scenario(log : Shared<Log>) : void {{
@@ -1800,7 +1800,7 @@ fn test_store_into_a_field_a_literal_carried_on_one_path_releases_once() {
             "{TWO_NODES}
 fn once(log : Shared<Log>, take : bool) : void {{
     let named : Node = keep(1, log);
-    let mut two : Two = Two {{ a: new Node(2, log), b: named }};
+    var two : Two = Two {{ a: new Node(2, log), b: named }};
     if (take) {{ two.b = new Node(3, log); }}
 }}
 fn scenario(log : Shared<Log>) : void {{

@@ -69,7 +69,7 @@ fn main() : i32 ! IOException {
     // 1500 ms. The call must come back on its own deadline.
     let silent : Future<i32> = spawn stall(srv);
     let started : i64 = nanoTime();
-    let mut waited : i64 = 0;
+    var waited : i64 = 0;
     try {
         client.get(url, RequestOptions { timeoutMillis: 300 });
         waited = millisSince(started);
@@ -98,7 +98,7 @@ fn main() : i32 ! IOException {
     srv.close();
     let splitting = RequestOptions { contentType: "text/plain\r\nX-Injected: 1" };
     if (splitting.contentType.length < 1) { return 6; }
-    let mut refused : bool = false;
+    var refused : bool = false;
     try {
         client.post(url, "body", splitting);
     } catch e : IOException {

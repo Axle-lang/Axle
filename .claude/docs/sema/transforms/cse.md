@@ -42,7 +42,7 @@ let b = (r * 3) + 1;                // not merged with a: its value changed
 | Requirement | Why |
 |---|---|
 | A non-trivial pure-arithmetic tree: a `Unary` / `ArithBinary` / `BitBinary` / `CmpBinary` root over locals, params, `self` and literals | no memory read, call or allocation, so evaluating once loses no effect; a bare leaf is free to recompute |
-| No `Div` / `Mod` anywhere in it | materialising it once before the first use never moves a divide-by-zero trap: a trap is not a value |
+| No `Div` / `Mod` in it that can trap (`HirArithBinary::division_cannot_trap` is false) | materialising it once before the first use never moves a trap: a trap is not a value. A float division, a literal divisor other than `0` / `-1`, and a divisor the stamps prove `>= 1` (`DivGuard::ProvenPositiveDivisor`, `MagicMultiplyProvenPositive`) cannot trap for any dividend, so they are keyed like any other arithmetic. The same holds for `+ - *`: the key does not carry the overflow proof, so one that `HirArithBinary::can_trap_on_overflow` says can abort (an unproven plain operation under a trapping policy) is not keyed, else it would merge with a proven sum of the same operands and drop the abort |
 | No operand it reads is written at or before that occurrence | every textual occurrence then evaluates to the same value |
 
 The third rule is the `WriteWindow` in `writes.rs`. It records each binding's
@@ -133,14 +133,15 @@ pattern for a saved instruction. Associativity is never normalised, for any type
 `hir_passes/transforms_schedule/post_check.rs`), `PassTier::Optimise`:
 
 ```text
-  … peephole_cleanup ──► licm ──► cse ──► dce ──► … auto_vectorize
-                                                        │
-                                                        ▼
-                                     gather_prefetch, strength_reduce
+  … peephole_cleanup ──► div_guard ──► licm ──► cse ──► dce ──► … auto_vectorize
+                                                                       │
+                                                                       ▼
+                                                    gather_prefetch, strength_reduce
 ```
 
 | Neighbour | Relation |
 |---|---|
+| `div_guard` | `cse` `requires` it: the stamp is what `division_cannot_trap` reads, so a division by a literal or by a bounded slot whose window floor is `>= 1` is keyed and shared like any other arithmetic. A divisor proved only by `range` is stamped after `cse` and is not shared here |
 | `licm` | `cse` `requires` it: a licm-hoisted invariant is itself a candidate |
 | `dce` | `requires` `cse`: the single-use temporary `cse` may leave is cleaned up there |
 | `strength_reduce` | runs later, after `auto_vectorize`, so it canonicalises the shapes `cse` leaves, and not the reverse |
@@ -159,4 +160,4 @@ because it rewrites user expressions into synthesised temporaries.
 |---|---|---|
 | Subexpressions spanning blocks, `if` bodies, ternaries, match arms or short-circuit operands | Not implemented. The descent stops at nested blocks, and each block is processed on its own. | the block-level `cse_run` in `cse/mod.rs`, with a dominance fact from the caller |
 | Inter-block CSE (a value repeated across two blocks) | Not implemented. | a dominance-aware availability pass; not present in the tree |
-| `Div` / `Mod`, memory reads, calls, allocations | Excluded by design. A trap is not a value, a read can change between occurrences, and a call or allocation has an effect. | not a plug-in point; the exclusion is the soundness argument |
+| A `Div` / `Mod` that can trap, memory reads, calls, allocations | Excluded by design. A trap is not a value, a read can change between occurrences, and a call or allocation has an effect. | not a plug-in point; the exclusion is the soundness argument |

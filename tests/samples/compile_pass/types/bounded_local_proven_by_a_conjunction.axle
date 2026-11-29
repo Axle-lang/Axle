@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 12
+// Inside `if (x >= 0 && x < 28)` both conjuncts hold, so `x` sits in `0..28` and
+// the store into the bounded local needs nothing more. An argument of a bounded
+// parameter goes through the same proof.
+fn next_day(day : i32<0..28>) : i32 {
+    return day + 1;
+}
+
+fn store_when_inside(x : i32) : i32 {
+    if (x >= 0 && x < 28) {
+        let a : i32<0..28> = x;
+        return next_day(a);
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    return store_when_inside(11);
+}

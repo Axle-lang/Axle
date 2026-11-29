@@ -43,7 +43,8 @@ pub struct DestructureDecl {
     /// element `i`.
     pub bindings: Vec<DestructureBinding>,
     pub initializer: Expression,
-    /// One flag for every name: `let` binds immutably, `let mut` mutably.
+    /// One flag for every name: `let` names are never re-bound, `var` names
+    /// may be.
     /// The syntax has no per-name marker, and a second one would make the
     /// binding a list of declarations rather than one.
     pub mutability: Mutability,

@@ -33,7 +33,7 @@ fn t8(n : i32) : i32 { return n + 17; }
 fn t9(n : i32) : i32 { return n * 5; }
 
 fn giant(n : i32) : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     let seen : HashMap<i32, i32> = new HashMap<i32, i32>();
     for (i of 0..n) {
         let p = new Point(i % 31, i % 17);
@@ -45,7 +45,7 @@ fn giant(n : i32) : i32 {
         acc = acc + q.sum();
         acc = acc % 100000;
     }
-    let mut found : i32 = 0;
+    var found : i32 = 0;
     for (k of 0..64) {
         if (seen.containsKey(k)) { found = found + 1; }
     }

@@ -39,24 +39,24 @@ class Pile {
 }
 
 fn main() : i32 {
-    let mut tally : Tally = new Tally();
-    let mut passes : i32 = 0;
+    var tally : Tally = new Tally();
+    var passes : i32 = 0;
     for (i of 0..tally.bound()) {
         passes = passes + 1;
     }
     if (passes != 6) { return 1; }
     if (tally.calls != 1) { return 2; }
 
-    let mut n : i32 = 5;
-    let mut shrunk : i32 = 0;
+    var n : i32 = 5;
+    var shrunk : i32 = 0;
     for (i of 0..n) {
         n = n - 1;
         shrunk = shrunk + 1;
     }
     if (shrunk != 5) { return 3; }
 
-    let mut pile : Pile = new Pile(4);
-    let mut removed : i32 = 0;
+    var pile : Pile = new Pile(4);
+    var removed : i32 = 0;
     for (i of 0..pile.size) {
         pile.shrink();
         removed = removed + 1;
@@ -64,7 +64,7 @@ fn main() : i32 {
     if (removed != 4) { return 4; }
 
     let fixed : i32 = 3;
-    let mut counted : i32 = 0;
+    var counted : i32 = 0;
     for (i of 0..fixed) {
         counted = counted + 1;
     }

@@ -4,7 +4,7 @@
 // later owns that allocation. The declaration states no provenance of its own,
 // so the release is filed against the first store into it.
 fn main() : i32 {
-    let mut a : i64[];
+    var a : i64[];
     a = new i64[4];
     a[0] = 5;
     return a[0] as i32;

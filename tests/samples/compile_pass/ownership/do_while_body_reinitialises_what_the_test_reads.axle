@@ -6,8 +6,8 @@ class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
 fn eat(own n : Node) : void {}
 
 fn main() : i32 {
-    let mut a : Node = new Node(0);
-    eat(a);
+    var a : Node = new Node(0);
+    eat(own a);
     do {
         a = new Node(5);
     } while (a.v < 3);

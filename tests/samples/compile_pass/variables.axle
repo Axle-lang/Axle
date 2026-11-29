@@ -20,17 +20,17 @@ fn main() : i32 {
     let pi : f64 = 3.14159;
 
     let widened : i32 = (y as i32) * 5; // 35
-    let mut f_ok : i32 = 0;
+    var f_ok : i32 = 0;
     if (pi > 3.0 && pi < 4.0) { f_ok = 1; }
 
-    let mut ctr : i32 = 10;
-    let mut i : i32 = 0;
+    var ctr : i32 = 10;
+    var i : i32 = 0;
     while (i < 5) {
         ctr = ctr + 1; // 15 after the loop
         i = i + 1;
     }
 
-    let mut logic : i32 = 0;
+    var logic : i32 = 0;
     if (f_ok == 1 && ctr == 15) { logic = 1; }
 
     println(x);

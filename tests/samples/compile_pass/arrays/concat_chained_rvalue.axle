@@ -29,7 +29,7 @@ fn makeShared() : Shared<Cell>[] {
 }
 
 fn main() : i32 {
-    let mut acc : i32 = 0;
+    var acc : i32 = 0;
     for (i of 0..64) {
         let a : Shared<Cell>[] = [share new Cell(1)];
         let c : Shared<Cell>[] = [share new Cell(2)];

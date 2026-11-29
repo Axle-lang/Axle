@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 fn main() : i32 {
-    let mut i : i64 = 0;
+    var i : i64 = 0;
     while (i < 100000) {
         let m : HashMap<string, i32> = new HashMap<string, i32>();
         m.put("key_" + i.toString(), i as i32);

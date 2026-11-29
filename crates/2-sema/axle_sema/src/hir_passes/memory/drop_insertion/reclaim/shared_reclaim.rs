@@ -201,7 +201,7 @@ fn main() : i32 {{
     /// leaves the scope-exit dec alone.
     #[test]
     fn test_fresh_store_releases_the_displaced_reference() {
-        let body = "    let mut p : Shared<G> = share new G(1);
+        let body = "    var p : Shared<G> = share new G(1);
     p = share new G(2);";
         assert_eq!(releases_in_main(body), 2);
     }
@@ -209,7 +209,7 @@ fn main() : i32 {{
     /// The same store parked in the tail of an `if` is settled into its block.
     #[test]
     fn test_fresh_store_in_a_block_tail_releases_the_displaced_reference() {
-        let body = "    let mut p : Shared<G> = share new G(1);
+        let body = "    var p : Shared<G> = share new G(1);
     let c : bool = true;
     if (c) { p = share new G(2); }";
         assert_eq!(releases_in_main(body), 2);
@@ -219,7 +219,7 @@ fn main() : i32 {{
     /// iteration site, plus the final value at scope exit.
     #[test]
     fn test_fresh_store_in_a_loop_releases_the_displaced_reference() {
-        let body = "    let mut p : Shared<G> = share new G(0);
+        let body = "    var p : Shared<G> = share new G(0);
     for (i of 0..3) { p = share new G(i); }";
         assert_eq!(releases_in_main(body), 2);
     }
@@ -229,7 +229,7 @@ fn main() : i32 {{
     /// `p`'s entry leaves two.
     #[test]
     fn test_alias_store_keeps_both_scope_exit_releases() {
-        let body = "    let mut p : Shared<G> = share new G(1);
+        let body = "    var p : Shared<G> = share new G(1);
     let q : Shared<G> = share new G(2);
     p = q;";
         assert_eq!(releases_in_main(body), 3);

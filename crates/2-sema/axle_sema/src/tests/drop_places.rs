@@ -27,7 +27,7 @@ fn codes(source: &str) -> Vec<ErrorCode> {
 fn test_read_of_a_slot_after_its_constant_drop_is_use_after_drop() {
     let found = codes(
         "fn go() : i32 {
-            let mut a : i32[][] = new i32[][2];
+            var a : i32[][] = new i32[][2];
             a[0] = new i32[2];
             drop a[0];
             return a[0][0];
@@ -40,7 +40,7 @@ fn test_read_of_a_slot_after_its_constant_drop_is_use_after_drop() {
 fn test_second_drop_of_the_same_constant_slot_is_use_after_drop() {
     let found = codes(
         "fn go() : void {
-            let mut a : i32[][] = new i32[][2];
+            var a : i32[][] = new i32[][2];
             a[0] = new i32[2];
             drop a[0];
             drop a[0];
@@ -53,7 +53,7 @@ fn test_second_drop_of_the_same_constant_slot_is_use_after_drop() {
 fn test_slot_refilled_after_its_drop_may_be_dropped_again() {
     let found = codes(
         "fn go() : void {
-            let mut a : i32[][] = new i32[][2];
+            var a : i32[][] = new i32[][2];
             a[0] = new i32[2];
             drop a[0];
             a[0] = new i32[2];
@@ -67,7 +67,7 @@ fn test_slot_refilled_after_its_drop_may_be_dropped_again() {
 fn test_variable_index_drops_are_not_refused() {
     let found = codes(
         "fn go(i : i32) : void {
-            let mut a : i32[][] = new i32[][2];
+            var a : i32[][] = new i32[][2];
             a[0] = new i32[2];
             drop a[i];
             drop a[i];
@@ -86,8 +86,8 @@ fn test_drop_of_a_slot_of_a_borrowed_array_is_refused() {
 fn test_read_of_a_field_through_its_container_after_dropping_an_alias_is_refused() {
     let source = format!(
         "{CELL}fn go() : i32 {{
-            let mut h : Cell = new Cell();
-            let mut a : i32[] = h.buf;
+            var h : Cell = new Cell();
+            var a : i32[] = h.buf;
             drop a;
             return h.buf[0];
         }}"
@@ -99,8 +99,8 @@ fn test_read_of_a_field_through_its_container_after_dropping_an_alias_is_refused
 fn test_read_of_an_alias_after_dropping_the_field_is_refused() {
     let source = format!(
         "{CELL}fn go() : i32 {{
-            let mut h : Cell = new Cell();
-            let mut a : i32[] = h.buf;
+            var h : Cell = new Cell();
+            var a : i32[] = h.buf;
             drop h.buf;
             return a[0];
         }}"
@@ -112,8 +112,8 @@ fn test_read_of_an_alias_after_dropping_the_field_is_refused() {
 fn test_alias_of_a_field_the_body_refills_names_the_old_storage() {
     let source = format!(
         "{CELL}fn go() : i32 {{
-            let mut h : Cell = new Cell();
-            let mut old : i32[] = h.buf;
+            var h : Cell = new Cell();
+            var old : i32[] = h.buf;
             h.buf = new i32[4];
             drop old;
             return h.buf[0];
@@ -140,7 +140,7 @@ fn slot_clears(program: &HirProgram, function: &str) -> usize {
 fn test_drop_of_a_stable_slot_empties_it() {
     let program = analyze_code(
         "fn go(i : i32) : void {
-            let mut a : i32[][] = new i32[][2];
+            var a : i32[][] = new i32[][2];
             a[0] = new i32[2];
             a[1] = new i32[2];
             drop a[0];

@@ -14,7 +14,7 @@ mod members;
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, Declaration, DeclarationKind, DestructureDecl, ExternLink,
-    FunctionDecl, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, DERIVE,
+    FunctionDecl, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, DERIVE,
     SELF_RECEIVER_NAME,
 };
 
@@ -56,13 +56,24 @@ pub(crate) fn lower_decl_skipping_annotations(
 }
 
 /// Whether a declaration must be re-emitted verbatim from source rather
-/// than reconstructed: a `trait` (its impl blocks are not rebuilt), or a
-/// class carrying `@derive` (whose methods the parser already synthesised in
-/// place, so reconstructing them would duplicate them on recompile).
+/// than reconstructed: a `trait` or an `impl` block (their method bodies are
+/// not rebuilt), or a
+/// class, struct or enum carrying `@derive` (whose methods the parser already
+/// synthesised in place, so reconstructing them would duplicate them on
+/// recompile).
 fn is_verbatim_decl(decl: &Declaration) -> bool {
-    matches!(decl.kind, DeclarationKind::Trait(_))
-        || (matches!(decl.kind, DeclarationKind::Class(_))
-            && decl.annotations.iter().any(|a| a.name == DERIVE))
+    let derives = decl.annotations.iter().any(|a| a.name == DERIVE);
+    match decl.kind {
+        DeclarationKind::Trait(_) | DeclarationKind::Impl(_) => true,
+        DeclarationKind::Class(_) | DeclarationKind::Struct(_) | DeclarationKind::Enum(_) => {
+            derives
+        }
+        DeclarationKind::Function(_)
+        | DeclarationKind::Variable(_)
+        | DeclarationKind::Exception(_)
+        | DeclarationKind::TypeAlias(_)
+        | DeclarationKind::Use(_) => false,
+    }
 }
 
 /// Re-emit a declaration's exact source text over its extent. Drains the
@@ -86,9 +97,10 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, extent: axle_ast::
         DeclarationKind::Struct(s) => aggregates::struct_doc(cx, s, body_end),
         DeclarationKind::Class(c) => aggregates::class_doc(cx, c, body_end),
         DeclarationKind::Exception(e) => aggregates::exception_doc(cx, e, body_end),
-        // A `trait` reaches here only through a direct call; `lower_decl`
-        // routes it (and `@derive` classes) to the verbatim path first.
-        DeclarationKind::Trait(_) => verbatim_decl(cx, extent),
+        // A `trait` or an `impl` block reaches here only through a direct
+        // call; `lower_decl` routes it (and `@derive` classes) to the verbatim
+        // path first.
+        DeclarationKind::Trait(_) | DeclarationKind::Impl(_) => verbatim_decl(cx, extent),
         DeclarationKind::Enum(e) => aggregates::enum_doc(cx, e, body_end),
         DeclarationKind::TypeAlias(t) => type_alias_doc(t),
         DeclarationKind::Use(u) => use_doc(u),
@@ -188,16 +200,11 @@ pub fn throws_doc(throws: &[axle_ast::AxleType]) -> Doc {
     text(format!(" ! {}", list.join(", ")))
 }
 
-/// A binding — `let name [: T] [= v];`, or `let mut` when it is written.
+/// A binding — `let name [: T] [= v];`, or `var` when it is reassigned.
 /// [`DeclEnd::Open`] in a `for`-header, where the loop's own clause separators
 /// terminate it.
 pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, end: DeclEnd) -> Doc {
-    let keyword = if v.mutability == Mutability::Mutable {
-        "let mut"
-    } else {
-        "let"
-    };
-    var_decl_with(cx, v, keyword, end)
+    var_decl_with(cx, v, v.mutability.binding_keyword(), end)
 }
 
 /// A file-scope constant — `const NAME [: T] [= v];`.
@@ -231,18 +238,14 @@ fn var_decl_with(cx: &mut LowerCtx, v: &VariableDecl, keyword: &str, end: DeclEn
     concat(parts)
 }
 
-/// A destructuring binding — `let (a, b) = init;`, or `let mut` when any name
-/// is written. [`DeclEnd::Open`] in a `for`-header, like [`var_decl_doc`].
+/// A destructuring binding — `let (a, b) = init;`, or `var` when any name
+/// is reassigned. [`DeclEnd::Open`] in a `for`-header, like [`var_decl_doc`].
 ///
 /// The name list is never broken across lines: it is a fixed, short list of
 /// bare identifiers, and a wrap would put the `=` on a line whose left side
 /// reads as a call.
 pub fn destructure_doc(cx: &mut LowerCtx, d: &DestructureDecl, end: DeclEnd) -> Doc {
-    let keyword = if d.mutability == Mutability::Mutable {
-        "let mut"
-    } else {
-        "let"
-    };
+    let keyword = d.mutability.binding_keyword();
     let names: Vec<&str> = d.bindings.iter().map(|b| b.name.as_str()).collect();
     let mut parts = vec![
         text(format!("{} ({}) = ", keyword, names.join(", "))),

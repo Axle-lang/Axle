@@ -10,12 +10,12 @@ class Node {
 }
 
 fn reset(mut h : Node) : void {
-    let mut d = h.cell();
+    var d = h.cell();
     d.n = 0;
 }
 
 fn main() : i32 {
     let h = new Node();
-    reset(h);
+    reset(mut h);
     return h.n;
 }

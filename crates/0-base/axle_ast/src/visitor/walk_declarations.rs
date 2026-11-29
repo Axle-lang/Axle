@@ -1,7 +1,7 @@
 use super::{walk_block, walk_expression, walk_type, AstVisitor};
 use crate::declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl,
-    ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TraitImplBody, TypePattern,
+    ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TraitImpl, TraitImplBody, TypePattern,
 };
 use crate::program::Program;
 
@@ -20,6 +20,7 @@ pub fn walk_declaration(visitor: &mut dyn AstVisitor, decl: &Declaration) {
         DeclarationKind::Exception(e) => walk_exception(visitor, e),
         DeclarationKind::Struct(s) => walk_struct(visitor, s),
         DeclarationKind::Trait(t) => walk_trait(visitor, t),
+        DeclarationKind::Impl(block) => walk_impl(visitor, block),
         DeclarationKind::Enum(e) => walk_enum(visitor, e),
         DeclarationKind::Variable(v) => {
             if let Some(ty) = &v.var_type {
@@ -75,7 +76,7 @@ fn walk_class_members(visitor: &mut dyn AstVisitor, members: &[ClassMember]) {
 pub fn walk_exception(visitor: &mut dyn AstVisitor, exception: &ExceptionDecl) {
     visitor.visit_exception(exception);
     // The header's type references, for the same reason a class's are walked:
-    // `exception E : Base, Trait` names real types, and a pass collecting every
+    // `exception E extends Base : Trait` names real types, and a pass collecting every
     // mention (LSP hover, a bound walk) must see them — the trait entries
     // included, since the refusal that meets them needs their spans.
     if let Some(base) = &exception.base {
@@ -140,15 +141,25 @@ pub fn walk_trait(visitor: &mut dyn AstVisitor, trait_decl: &TraitDecl) {
             walk_block(visitor, body);
         }
     }
-    // Each impl block carries a receiver type and its method bodies.
-    for block in &trait_decl.impls {
-        walk_type(visitor, &block.target);
-        for method in &block.methods {
-            match &method.body {
-                TraitImplBody::Expr(expr) => walk_expression(visitor, expr),
-                TraitImplBody::Block(body) => walk_block(visitor, body),
-                TraitImplBody::Unsupported(_) => {}
-            }
+}
+
+/// Walk an `impl Trait for Type` block: the trait and the target it names, then
+/// each method's signature and body.
+pub fn walk_impl(visitor: &mut dyn AstVisitor, impl_decl: &TraitImpl) {
+    visitor.visit_impl(impl_decl);
+    walk_type(visitor, &impl_decl.trait_ref);
+    walk_type(visitor, &impl_decl.target);
+    for method in &impl_decl.methods {
+        for param in &method.params {
+            walk_type(visitor, &param.param_type);
+        }
+        walk_type(visitor, &method.return_type);
+        for thrown in &method.throws {
+            walk_type(visitor, thrown);
+        }
+        match &method.body {
+            TraitImplBody::Block(body) => walk_block(visitor, body),
+            TraitImplBody::Unsupported(_) => {}
         }
     }
 }
@@ -174,7 +185,7 @@ pub fn walk_type_pattern(visitor: &mut dyn AstVisitor, pattern: &TypePattern) {
 
 pub fn walk_enum(visitor: &mut dyn AstVisitor, enum_decl: &EnumDecl) {
     visitor.visit_enum(enum_decl);
-    // `enum E : i32` — the backing integer type is a real type reference
+    // `enum E as i32` — the backing integer type is a real type reference
     // controlling the tag width; a walk that skipped it never sees it.
     if let Some(backing) = &enum_decl.backing {
         walk_type(visitor, backing);
@@ -220,8 +231,8 @@ mod tests {
     use super::*;
     use crate::declaration::{
         AnnotationArg, ClassMember, ConstructorDecl, DestructorDecl, EnumVariant, GenericParam,
-        Mutability, Parameter, StructField, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
-        Visibility, WhenBlock,
+        Mutability, Parameter, RawConversion, StructField, TraitImpl, TraitImplBody,
+        TraitImplMethod, TraitMethod, Visibility, WhenBlock,
     };
     use crate::declaration::{TypeAliasDecl, UseDecl, UseTree, VariableDecl};
     use crate::expression::{Expression, ExpressionKind};
@@ -257,6 +268,7 @@ mod tests {
                 DeclarationKind::Exception(e) => format!("decl_exception:{}", e.name),
                 DeclarationKind::Struct(s) => format!("decl_struct:{}", s.name),
                 DeclarationKind::Trait(t) => format!("decl_trait:{}", t.name),
+                DeclarationKind::Impl(_) => "decl_impl".to_string(),
                 DeclarationKind::Enum(e) => format!("decl_enum:{}", e.name),
                 DeclarationKind::Variable(v) => format!("decl_var:{}", v.name),
                 DeclarationKind::TypeAlias(ta) => format!("decl_alias:{}", ta.name),
@@ -490,7 +502,6 @@ mod tests {
         func.throws = vec![AxleType::Named {
             name: "RiskyException".to_string(),
             generic_args: vec![],
-            is_dyn: false,
         }];
         let mut v = DeclRecorder::default();
         walk_function(&mut v, &func);
@@ -615,18 +626,15 @@ mod tests {
             base_class: Some(AxleType::Named {
                 name: "Animal".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }),
             traits: vec![
                 AxleType::Named {
                     name: "Speaks".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
                 AxleType::Named {
                     name: "Runs".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
             ],
             members: vec![ClassMember::Field(StructField {
@@ -677,7 +685,7 @@ mod tests {
     }
 
     /// The exception header carries real type references, exactly as a class's
-    /// does: `exception Boom : Base, Loggable`. This proves the walk descends
+    /// does: `exception Boom extends Base : Loggable`. This proves the walk descends
     /// into `base` then each entry of `traits`, in order, before the members —
     /// deleting either descent in `walk_exception` turns this red.
     #[test]
@@ -687,18 +695,15 @@ mod tests {
             base: Some(AxleType::Named {
                 name: "Base".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }),
             traits: vec![
                 AxleType::Named {
                     name: "Loggable".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
                 AxleType::Named {
                     name: "Retryable".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 },
             ],
             members: vec![ClassMember::Field(StructField {
@@ -803,7 +808,6 @@ mod tests {
             supertraits: vec![AxleType::Named {
                 name: "Show".to_string(),
                 generic_args: vec![],
-                is_dyn: false,
             }],
             methods: vec![TraitMethod {
                 name: "speak".to_string(),
@@ -812,7 +816,6 @@ mod tests {
                 throws: vec![AxleType::Named {
                     name: "SpeakError".to_string(),
                     generic_args: vec![],
-                    is_dyn: false,
                 }],
                 default_body: Some(Block::new(
                     vec![Statement::new(
@@ -822,16 +825,6 @@ mod tests {
                     )],
                     Span::new(0, 1),
                 )),
-                span: Span::new(0, 1),
-            }],
-            impls: vec![TraitImpl {
-                trait_name: "Speak".to_string(),
-                target: AxleType::I32,
-                methods: vec![TraitImplMethod {
-                    name: "speak".to_string(),
-                    body: TraitImplBody::Expr(expr_int(11)),
-                    span: Span::new(0, 1),
-                }],
                 span: Span::new(0, 1),
             }],
             span: Span::new(0, 1),
@@ -850,46 +843,50 @@ mod tests {
                 "block:1".to_string(),         // method default body
                 "stmt".to_string(),
                 "expr:3".to_string(),
-                "type:i32".to_string(), // impl target
-                "expr:11".to_string(),  // impl arm body
             ]
         );
     }
 
-    #[test]
-    fn test_walk_trait_impl_block_body_visits_the_block() {
-        let trait_decl = TraitDecl {
-            name: "Zero".to_string(),
-            generic_params: vec![],
-            supertraits: vec![],
-            methods: vec![],
-            impls: vec![TraitImpl {
-                trait_name: "Zero".to_string(),
-                target: AxleType::F64,
-                methods: vec![TraitImplMethod {
-                    name: "zero".to_string(),
-                    body: TraitImplBody::Block(Block::new(
-                        vec![Statement::new(
-                            StatementKind::Expression(expr_int(1)),
-                            Span::new(0, 1),
-                            NodeId::new(0),
-                        )],
-                        Span::new(0, 1),
-                    )),
-                    span: Span::new(0, 1),
-                }],
+    fn impl_of(target: AxleType, body: TraitImplBody) -> TraitImpl {
+        TraitImpl {
+            trait_ref: AxleType::Named {
+                name: "Zero".to_string(),
+                generic_args: vec![],
+            },
+            target,
+            methods: vec![TraitImplMethod {
+                name: "zero".to_string(),
+                params: vec![param("scale", AxleType::I64)],
+                return_type: AxleType::Boolean,
+                throws: vec![],
+                body,
                 span: Span::new(0, 1),
             }],
             span: Span::new(0, 1),
-            annotations: Vec::new(),
-        };
+        }
+    }
+
+    /// An impl block names two types, then each method's signature and body:
+    /// deleting any descent in `walk_impl` turns this red.
+    #[test]
+    fn test_walk_impl_visits_trait_target_signature_then_body() {
+        let body = TraitImplBody::Block(Block::new(
+            vec![Statement::new(
+                StatementKind::Expression(expr_int(1)),
+                Span::new(0, 1),
+                NodeId::new(0),
+            )],
+            Span::new(0, 1),
+        ));
         let mut v = DeclRecorder::default();
-        walk_trait(&mut v, &trait_decl);
+        walk_impl(&mut v, &impl_of(AxleType::F64, body));
         assert_eq!(
             v.events,
             vec![
-                "trait:Zero".to_string(),
+                "type:Zero".to_string(),
                 "type:f64".to_string(),
+                "type:i64".to_string(),
+                "type:bool".to_string(),
                 "block:1".to_string(),
                 "stmt".to_string(),
                 "expr:1".to_string(),
@@ -900,30 +897,18 @@ mod tests {
     /// `Unsupported` carries only a string; walking it must not attempt to
     /// descend into a nonexistent sub-node.
     #[test]
-    fn test_walk_trait_impl_unsupported_carries_no_walkable_child() {
-        let trait_decl = TraitDecl {
-            name: "Delegated".to_string(),
-            generic_params: vec![],
-            supertraits: vec![],
-            methods: vec![],
-            impls: vec![TraitImpl {
-                trait_name: "Delegated".to_string(),
-                target: AxleType::String,
-                methods: vec![TraitImplMethod {
-                    name: "run".to_string(),
-                    body: TraitImplBody::Unsupported("nope".to_string()),
-                    span: Span::new(0, 1),
-                }],
-                span: Span::new(0, 1),
-            }],
-            span: Span::new(0, 1),
-            annotations: Vec::new(),
-        };
+    fn test_walk_impl_unsupported_carries_no_walkable_child() {
+        let body = TraitImplBody::Unsupported("nope".to_string());
         let mut v = DeclRecorder::default();
-        walk_trait(&mut v, &trait_decl);
+        walk_impl(&mut v, &impl_of(AxleType::String, body));
         assert_eq!(
             v.events,
-            vec!["trait:Delegated".to_string(), "type:String".to_string()]
+            vec![
+                "type:Zero".to_string(),
+                "type:String".to_string(),
+                "type:i64".to_string(),
+                "type:bool".to_string(),
+            ]
         );
     }
 
@@ -981,6 +966,7 @@ mod tests {
             ],
             methods: vec![],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);
@@ -1008,6 +994,7 @@ mod tests {
             variants: vec![],
             methods: vec![empty_function("opposite")],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);
@@ -1022,7 +1009,7 @@ mod tests {
         );
     }
 
-    /// `enum Color : i32 { Red = 5, Green }` carries a backing type and an
+    /// `enum Color as i32 { Red = 5, Green }` carries a backing type and an
     /// explicit discriminant initializer. This proves the walk descends into
     /// `backing` then each present `variant.discriminant` — deleting either
     /// descent in `walk_enum` turns this red. A variant with no discriminant
@@ -1048,6 +1035,7 @@ mod tests {
             ],
             methods: vec![],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);
@@ -1069,6 +1057,7 @@ mod tests {
             variants: vec![],
             methods: vec![],
             implements: vec![],
+            raw_conversion: RawConversion::NotOffered,
         };
         let mut v = DeclRecorder::default();
         walk_enum(&mut v, &enum_decl);

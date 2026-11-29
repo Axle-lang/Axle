@@ -5,10 +5,10 @@
 // the bound check (no spurious reload), AND the conditional rewrite
 // must propagate.
 fn main() : i32 {
-    let mut pascal : i32[10] = i32[10];
+    var pascal : i32[10] = i32[10];
     pascal[0] = 1;
     for (row of 0..6) {
-        let mut col : i32 = row;
+        var col : i32 = row;
         while (col > 0) {
             pascal[col] = pascal[col] + pascal[col - 1];
             if (pascal[col] > 100) {

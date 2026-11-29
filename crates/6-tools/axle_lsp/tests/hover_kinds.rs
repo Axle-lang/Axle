@@ -76,7 +76,7 @@ fn test_hover_on_new_keyword_shows_stack_allocation_role() {
     // cursor on the `new` keyword sits before the nested constructor call's
     // own span begins, so only the wrapper's span covers it.
     let src = "class Point { x : i32, y : i32, constructor(x : i32, y : i32) { self.x = x; self.y = y; } }\n\
-               fn main() : void { let mut p = new Point(1, 2); }\n";
+               fn main() : void { var p = new Point(1, 2); }\n";
     let doc = doc_with(src);
     let idx = src.find("new Point(1, 2)").unwrap();
     let prefix = &src[..idx];

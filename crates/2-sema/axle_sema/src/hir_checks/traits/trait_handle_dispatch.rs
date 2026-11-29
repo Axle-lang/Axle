@@ -16,8 +16,10 @@
 //! No call dispatches *through* `Closeable`, so rejecting the declaration would
 //! remove that check to prevent a call nobody makes.
 //!
-//! The gate is the pair: a trait some call site dispatches through, and an
-//! implementor whose receiver is a handle. Without it the pair fails in
+//! The gate is the pair: a call site dispatching through a trait, and an
+//! implementor it can reach whose receiver is a handle. A call reaches the
+//! classes serving its receiver's trait, so a stream dispatching `close` does
+//! not reach `Process` even though both are `Closeable`. Without it the pair fails in
 //! `module.verify()` as `Call parameter type does not match function
 //! signature!`, on a mangled symbol, in the unit holding the call.
 //!
@@ -50,76 +52,72 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::pretty::type_name;
 
-/// Reject every `(trait, handle class)` pair whose trait some call site
-/// dispatches through. One E0610 per pair, at the dispatch.
+/// Reject every `(trait, handle class)` pair a call site dispatches to. One
+/// E0610 per pair, at the first call that reaches it.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     // The common case: no handle class at all.
     if program.stdlib_handle_classes.is_empty() {
         return;
     }
-    let dispatched = DispatchCollector::collect(program);
-    if dispatched.is_empty() {
-        return;
-    }
+    let reached = DispatchCollector::collect(program);
 
-    // `trait_dispatch_rows` is a `HashMap`; sort so diagnostics are stable.
-    let mut offending: Vec<(TypeId, TypeId)> = program
-        .trait_dispatch_rows
-        .keys()
-        .filter(|(trait_id, class_id)| {
-            dispatched.contains_key(trait_id) && program.stdlib_handle_classes.contains(class_id)
-        })
-        .copied()
-        .collect();
-    offending.sort_by_key(|(t, c)| (t.0, c.0));
+    // Collected in a `HashMap`; sort so diagnostics are stable.
+    let mut offending: Vec<((TypeId, TypeId), Span)> = reached.into_iter().collect();
+    offending.sort_by_key(|((t, c), _)| (t.0, c.0));
 
-    for (trait_id, class_id) in offending {
+    for ((trait_id, class_id), span) in offending {
         // An unresolved name is a table inconsistency, not a user error; report what is known.
         let class_name = type_name(&program.types, class_id).unwrap_or("<class>");
         let trait_name = type_name(&program.types, trait_id).unwrap_or("<trait>");
-        let Some(span) = dispatched.get(&trait_id).copied() else {
-            continue;
-        };
         errors.push(SemanticError::handle_class_implements_trait(
             class_name, trait_name, span,
         ));
     }
 }
 
-/// Every trait id some call in the program dispatches through, paired with the
-/// first call site that does.
+/// Every `(trait, handle class)` pair some call dispatches to, with the first
+/// call site that does.
 ///
-/// Read off the call targets, not `trait_dispatch_rows`: a row exists for every
-/// implementor, but only a call forces the two conventions to meet. The call site
-/// is the span, since a synthesised handle class has no declaration here.
-struct DispatchCollector {
-    traits: HashMap<TypeId, Span>,
+/// Read off the calls, not `trait_dispatch_rows`: a row exists for every
+/// implementor, but only a call forces the two conventions to meet, and only
+/// on the classes it can reach (`HirProgram::trait_call_classes`, the classes
+/// serving the receiver's trait). The call site is the span, since a
+/// synthesised handle class has no declaration here.
+struct DispatchCollector<'p> {
+    program: &'p HirProgram,
+    reached: HashMap<(TypeId, TypeId), Span>,
 }
 
-impl DispatchCollector {
-    /// Every trait some function body dispatches through, with the first call
-    /// site that does.
-    fn collect(program: &HirProgram) -> HashMap<TypeId, Span> {
+impl<'p> DispatchCollector<'p> {
+    fn collect(program: &'p HirProgram) -> HashMap<(TypeId, TypeId), Span> {
         let mut v = DispatchCollector {
-            traits: HashMap::new(),
+            program,
+            reached: HashMap::new(),
         };
         for f in &program.functions {
             walk_hir_block(&mut v, &f.body);
         }
-        v.traits
+        v.reached
     }
 }
 
-impl HirVisit for DispatchCollector {
+impl HirVisit for DispatchCollector<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Call(c) = &expr.kind {
             if let HirCallTarget::TraitMethod { trait_id, .. } = &c.target {
-                self.traits.entry(*trait_id).or_insert(c.callee_span);
+                let receiver = c.args.first().map_or(&HirType::Unit, |arg| &arg.ty);
+                for class in self.program.trait_call_classes(*trait_id, receiver) {
+                    if self.program.stdlib_handle_classes.contains(&class) {
+                        self.reached
+                            .entry((*trait_id, class))
+                            .or_insert(c.callee_span);
+                    }
+                }
             }
         }
         walk_hir_expr(self, expr);
@@ -129,7 +127,7 @@ impl HirVisit for DispatchCollector {
 #[cfg(test)]
 mod tests {
     use axle_hir::{
-        HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef,
+        HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirTypeDef,
     };
 
     use super::*;

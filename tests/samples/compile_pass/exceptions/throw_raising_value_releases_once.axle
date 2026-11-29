@@ -25,7 +25,7 @@ class Node {
     drop() { self.log.n = self.log.n + 1; }
 }
 
-exception Boom : RuntimeException {
+exception Boom extends RuntimeException {
     constructor(m : string) { super(m); }
 }
 
@@ -34,7 +34,7 @@ fn refuse() : string ! Boom {
     throw Boom("refused");
 }
 
-exception Fussy : RuntimeException {
+exception Fussy extends RuntimeException {
     constructor(m : string) ! Boom { super(refuse()); }
 }
 

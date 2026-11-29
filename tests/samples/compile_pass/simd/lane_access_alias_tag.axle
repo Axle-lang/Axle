@@ -28,7 +28,7 @@ fn lanesThroughPointer(p : ptr<Planes>) : void {
 }
 
 fn main() : i32 {
-    let mut planes : Planes = Planes { bytes: new u8[64], words: new i16[32] };
+    var planes : Planes = Planes { bytes: new u8[64], words: new i16[32] };
     for (i of 0..32) {
         planes.bytes[i] = i as u8;
         planes.words[i] = (i * 100) as i16;

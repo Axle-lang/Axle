@@ -19,10 +19,10 @@
 //  2 — both agree but on the wrong total (they drifted together)
 
 fn main() : i32 {
-    let mut a : i32[] = new i32[37];
-    let mut b : i32[] = new i32[37];
-    let mut v : i32[] = new i32[37];
-    let mut s : i32[] = new i32[37];
+    var a : i32[] = new i32[37];
+    var b : i32[] = new i32[37];
+    var v : i32[] = new i32[37];
+    var s : i32[] = new i32[37];
 
     for (i of 0..37) {
         a[i] = i * 3 + 1; // scalar: `i` used as a value
@@ -43,13 +43,13 @@ fn main() : i32 {
         s[i] = x * 2 + y;
     }
 
-    let mut diff : i32 = 0;
+    var diff : i32 = 0;
     for (i of 0..37) {
         if (v[i] != s[i]) { diff = diff + 1; }
     }
     if (diff != 0) { return 1; }
 
-    let mut total : i32 = 0;
+    var total : i32 = 0;
     for (i of 0..37) {
         total = total + v[i];
     }

@@ -15,7 +15,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut i : i32 = 0;
+    var i : i32 = 0;
     while (i < 50) {
         let owned = new Cell(i);                         // own Cell
         let shared : Shared<Cell> = share owned; // owned consumed

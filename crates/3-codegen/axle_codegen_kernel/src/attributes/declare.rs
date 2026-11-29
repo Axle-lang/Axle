@@ -13,6 +13,7 @@ use super::alloc_kind::AllocFnKind;
 use super::effects::MemoryEffectSpec;
 use super::kind::{enum_attr, enum_kind_id, valued_attr, AttrKind};
 use super::labels::{LL_ALIGN, LL_ALLOCKIND, LL_ALLOCSIZE, LL_DEREFERENCEABLE, LL_MEMORY};
+use super::value_range::ValueRange;
 use crate::builder::sealed::Wraps;
 use crate::builder::{Function, Types};
 
@@ -147,6 +148,34 @@ pub(crate) fn apply_param_align<'ctx>(
         AttributeLoc::Param(param_idx),
         valued_attr(types.context(), LL_ALIGN, u64::from(alignment.bytes())),
     );
+}
+
+/// Attach `range(iN lo, hi)` to parameter `param_idx` — every value the caller
+/// passes lies in `range`, and a value outside it is `poison`. The caller owes the
+/// promise's soundness, and that `param_idx` is an integer of `range`'s width,
+/// which `apply_fn_plan` screens before this runs.
+pub(crate) fn apply_param_range<'ctx>(
+    types: Types<'ctx>,
+    function: Function<'ctx>,
+    range: ValueRange,
+    param_idx: u32,
+) {
+    function.llvm().add_attribute(
+        AttributeLoc::Param(param_idx),
+        range.attribute(types.context()),
+    );
+}
+
+/// Attach `range(iN lo, hi)` to the **return** position — the return mirror of
+/// [`apply_param_range`]: every value the function returns lies in `range`.
+pub(crate) fn apply_return_range<'ctx>(
+    types: Types<'ctx>,
+    function: Function<'ctx>,
+    range: ValueRange,
+) {
+    function
+        .llvm()
+        .add_attribute(AttributeLoc::Return, range.attribute(types.context()));
 }
 
 /// Attach a zero-payload enum attribute (`noalias`, `nonnull`, `noundef`)
