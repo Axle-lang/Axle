@@ -457,34 +457,29 @@ de bras inatteignable dans l'interpréteur. **Garde** : à écrire. **Coût** : 
 
 ### 1.15 — Les stamps de range arrivent après les transforms qui les liraient
 
-`cse`, `licm` et `auto_vectorize` sont des transforms (phase 4b) ; `trip_count`, `loop_unroll`,
-`index_signedness`, `div_guard`, `range` et `positive_range` sont des analyses (phase 5), plus tard. La
-lecture du stamp de diviseur par `division_cannot_trap` et la fusion CSE des divisions sans trappe ne jouent
-que pour un diviseur littéral ; `auto_vectorize/legality.rs` (`is_profitable`) ne voit pas le `trip_count`
-que `range` stampe ; ce stamp n'atteint que le poids `!prof`, pas `loop_unroll` ; `index_signedness` ne lit
-pas `range`, donc `seed & 255` reste `Signed` et un `lo..hi` borné par `range` reste `MixedSigned`.
-**Repro** : une boucle dont le corps répète `x / d` avec `d : i32<1..9>` ne fusionne pas les deux divisions.
+Ce que `range` prouve est un fait de flux, posé en phase 5 après `cse`, `licm` et `auto_vectorize` : ces trois
+rangées ne le voient pas (un diviseur borné seulement par `range`, comme l'induction de `for (d of 1..n)`,
+n'est ni hissé ni fusionné), et le plafond que `range` stampe sur un `for` (`range/counter.rs`) arrive après
+`loop_unroll` et `auto_vectorize/legality.rs`, donc il n'atteint que le poids `!prof`. `index_signedness` tourne
+avant `range` et ne lit pas ses intervalles : `seed & 255` reste `Signed` et un `lo..hi` borné par `range`
+reste `MixedSigned`. **Repro** : `let i : i32 = seed & 255; a[i]` attend un `zext` ; `for (i of 0..n)` avec
+`n` seulement borné par les sites d'appel garde son `loop_unroll` d'origine.
 
 **Ce qui est décidé.** Faire tourner `range` avant les mouvements est **faux** : un fait de flux est vrai à
 la position du nœud, et `licm` déplace un `let` vers un préheader de boucle qui peut ne jamais tourner (un
 diviseur `≥ 1` seulement sous `while (d > 0)`, hissé, devient un `sdiv` par 0). Tant que la dernière
 rangée de mouvement n'a pas tourné, le HIR ne porte que des faits **indépendants de la position** :
-littéraux, et fenêtres déclarées de slots que le corps n'écrit ni ne prend par adresse. Les faits de flux
-restent posés après les mouvements, sur le nœud, par `range`.
+littéraux, et fenêtres déclarées de slots que le corps n'écrit ni ne prend par adresse (`BoundedSlots`, qui
+alimente déjà `div_guard`, `trip_count`, `LaneSpan::is_profitable` et `window_seed`). Les faits de flux restent
+posés après les mouvements, sur le nœud, par `range`.
 
-**Conception retenue (P, zéro interprétation de plus).** Un mécanisme `BoundedSlots::of(&HirFunction)`
-(`axle_hir_facts`, jamais persisté, recalculé par un parcours de `binding_writes`) donne l'intervalle d'un
-`Local`/`Param` borné jamais écrit. Il alimente : `div_guard` (déplacé des analyses vers les transforms,
-juste avant `licm`, `requires` de `licm`/`cse`/`auto_vectorize`), `trip_count` (plafond depuis les bornes
-sans position), `auto_vectorize/legality.rs`, `index_signedness::window_seed`. `range` relève sur le nœud,
-monotone et par une porte chacune : `idx_signedness` vers `KnownNonNeg`, `RangeBinary.signedness` vers
-`BothNonNeg`, et `short_trip` gère le `for` borné. Rejetés : une passe d'intervalles avant les transforms
-(non sûre), la même passe deux fois (double le coût de `range`), une pré-passe incrémentale (le
-`len_source` manque avant). **Garde** : un test d'ordre (`whole_order`) : aucun écrivain de faits de flux
-avant une rangée de mouvement, `div_guard` avant `licm`/`cse`/`auto_vectorize`, et le test licm
-`while (d > 0) { x / d }` qui doit rester non hissé. **Mesure avant de commencer** : temps de compilation sur
+**Ce qui reste (P, zéro interprétation de plus).** `range` relève sur le nœud, monotone et par une porte
+chacune : `idx_signedness` vers `KnownNonNeg` et `RangeBinary.signedness` vers `BothNonNeg`. Rejetés : une
+passe d'intervalles avant les transforms (non sûre), la même passe deux fois (double le coût de `range`), une
+pré-passe incrémentale (le `len_source` manque avant). **Garde** : à écrire, un test où `range` relève
+`idx_signedness` sans jamais l'abaisser. **Mesure avant de commencer** : temps de compilation sur
 `tests/programs/jpeg`, `md5`, `mario3d` (`axle build -O 2 --timings`, médiane de 5) et `--emit=decisions`
-avant/après. **Coût** : 🟠.
+avant/après. **Coût** : 🟡.
 
 ### 1.16 — Ce que le plafond d'une boucle n'atteint toujours pas
 
@@ -508,13 +503,20 @@ d'intervalle par la porte unique `nonneg_facts`. **Coût** : 🟡.
 
 ### 1.19 — Les faits que LLVM ne reçoit pas
 
-Pas de `range(iN lo, hi)` sur un paramètre ou un retour borné (`AttrKind` n'a pas de variante,
-`param_abi_attrs.rs` ne dérive que `nonnull`/`noundef`/`noalias`) ; pas de `assume` ni de `!range` sur le
-résultat d'un appel dont `declared_result` est une fenêtre (`args.rs` n'annonce que des arguments) ; pas de
-`!range` sur le chargement d'un champ borné (`range_md.rs` le neutralise exprès : une écriture étrangère ou
-`unsafe` fausserait la promesse) ; `NarrowingFit` n'a pas de lecture non signée (`trunc nuw`), et sa doc dit à
-tort que tout entier Axle est signé. **Piège** : exclure les points d'entrée `extern`, exportés, `main` et
-C-appelables ; un champ borné reste soumis aux écritures qui contournent la porte. **Coût** : 🟡.
+Trois restes. (1) `NarrowingFit` n'a pas de lecture non signée : un `UnsignedValue` donnerait `trunc nuw`
+quand l'intervalle de l'opérande tient dans `[0, 2^N − 1]`, quel que soit le signe du type source, et
+`range/carry.rs::narrowing_fit` (`settle_value_fit(fits: bool)`) est le seul écrivain, à étendre à trois
+verdicts ; `casts.rs::narrow` lirait la variante. **Repro** : `let b : u8 = (n & 255) as u8` avec `n : u64`
+sort `trunc` sans `nuw`. **Fait manquant** : la variante et son stamp, un opérande dont l'intervalle est
+non négatif étant le seul cas où la lecture non signée égale la lecture signée. (2) Un champ borné ne porte
+aucun `!range` à la lecture, délibérément : une écriture étrangère ou `unsafe`, et le zéro d'un objet neuf,
+fausseraient la promesse ; il dépend de §1.21. (3) La fenêtre n'est annoncée que sur une fonction que seuls
+des appels directs atteignent (`HirFunction::windows_are_kept`) : une valeur-fonction, une ligne de dispatch
+de trait ou une cible de `spawn` n'en reçoit pas, bien que leurs appelants passent par la même porte
+(`check_indirect_signature`, l'égalité exacte des signatures de trait et d'une valeur-fonction). **Repro** :
+`fn f(c : i32<0..28>) : i32 { … } let g = f; g(3)` — `f` sort sans `range`. **Fait manquant** : une preuve que
+chaque appelant émis hors du coercer d'arguments (la table de dispatch, le thunk de `spawn`, le pilote de
+coroutine) passe des valeurs déjà tenues à la fenêtre. **Coût** : 🟡.
 
 ### 1.20 — Décisions de langage que les fenêtres rendent possibles
 
