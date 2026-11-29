@@ -15,8 +15,14 @@ use super::legend::{Mod, Tok};
 /// done by the collector's `walk_hir_expr`, not here.
 pub(super) fn color_expr(c: &mut TokenCollector, expr: &HirExpr) {
     match &expr.kind {
-        HirExprKind::Local(_) => c.push(expr.span, Tok::Variable),
-        HirExprKind::Param(_) => c.push(expr.span, Tok::Parameter),
+        HirExprKind::Local(id) => {
+            let mods = c.bindings.local_modifiers(*id);
+            c.push_mod(expr.span, Tok::Variable, mods)
+        }
+        HirExprKind::Param(id) => {
+            let mods = c.bindings.param_modifiers(*id);
+            c.push_mod(expr.span, Tok::Parameter, mods)
+        }
         // A global read materialises a compile-time constant — flag it
         // read-only so the theme can distinguish it from a mutable local.
         HirExprKind::Global(_) => c.push_mod(expr.span, Tok::Variable, Mod::Readonly.bit()),
@@ -35,8 +41,9 @@ pub(super) fn color_expr(c: &mut TokenCollector, expr: &HirExpr) {
             c.push(expr.span, Tok::String)
         }
         HirExprKind::IntLiteral(_) | HirExprKind::FloatLiteral(_) => c.push(expr.span, Tok::Number),
-        HirExprKind::BoolLiteral(_) | HirExprKind::NullLiteral => c.push(expr.span, Tok::Keyword),
-        HirExprKind::SelfExpr => c.push(expr.span, Tok::Keyword),
+        HirExprKind::BoolLiteral(_) => c.push(expr.span, Tok::Boolean),
+        HirExprKind::NullLiteral => c.push(expr.span, Tok::NullLiteral),
+        HirExprKind::SelfExpr => c.push(expr.span, Tok::SelfKeyword),
         HirExprKind::StructInit(s) => c.push(s.name_span, c.type_token_for(s.ty)),
         HirExprKind::ScopedPath { namespace, .. } => c.push_scoped_path(expr.span, *namespace),
         // The receiver and any sub-expressions colour themselves through

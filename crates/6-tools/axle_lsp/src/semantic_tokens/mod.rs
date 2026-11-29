@@ -12,11 +12,18 @@
 //! first tuple is absolute and subsequent ones are deltas — handled by
 //! [`encode::encode_tokens`].
 //!
+//! A second, lexical layer ([`lexical`]) paints what no HIR node stands for —
+//! keywords, primitive types, annotations, and type names written in type
+//! position — from a re-lex of the document. It runs after the HIR walk and
+//! never replaces a token sema decided.
+//!
 //! Module layout:
 //! - [`legend`] — the `Tok` / `Mod` SSOT enums + the advertised legend;
 //! - [`collector`] — the HIR walker + span filtering + `::`-path splitting;
 //! - [`exprs`] — per-`HirExprKind` colouring (use sites);
 //! - [`decls`] — declaration colouring (type heads, fields, params, …);
+//! - [`bindings`] — the `var` locals and `mut` parameters of a function;
+//! - [`lexical`] — keyword / primitive / annotation / type-name colouring;
 //! - [`encode`] — UTF-16 resolution + delta compression.
 //!
 //! **Scope discipline.** `Call` / `StructInit` / `ScopedPath` HIR nodes
@@ -25,11 +32,13 @@
 //! the collector emits a token strictly on the identifier; the recursive
 //! walker handles each argument / field separately by its own kind.
 
+mod bindings;
 mod collector;
 mod decls;
 mod encode;
 mod exprs;
 mod legend;
+mod lexical;
 
 use collector::TokenCollector;
 pub use legend::{legend, token_modifiers, token_types};

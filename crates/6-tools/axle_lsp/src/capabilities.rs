@@ -126,4 +126,39 @@ mod tests {
         );
         assert!(!opts.legend.token_types.is_empty());
     }
+
+    /// The editor client maps colours by these exact ids, so the advertised
+    /// legend must carry every one of them — the custom ids included.
+    #[test]
+    fn semantic_tokens_legend_advertises_the_colouring_ids() {
+        let caps = server_capabilities();
+        let Some(SemanticTokensServerCapabilities::SemanticTokensOptions(opts)) =
+            caps.semantic_tokens_provider
+        else {
+            panic!("semantic tokens must be advertised as options");
+        };
+        let types: Vec<&str> = opts.legend.token_types.iter().map(|t| t.as_str()).collect();
+        for id in [
+            "struct",
+            "decorator",
+            "builtinType",
+            "selfKeyword",
+            "boolean",
+            "nullLiteral",
+        ] {
+            assert!(types.contains(&id), "token type `{id}` is not advertised");
+        }
+        let modifiers: Vec<&str> = opts
+            .legend
+            .token_modifiers
+            .iter()
+            .map(|m| m.as_str())
+            .collect();
+        for id in ["mutable", "defaultLibrary", "controlFlow", "unsafe"] {
+            assert!(
+                modifiers.contains(&id),
+                "token modifier `{id}` is not advertised"
+            );
+        }
+    }
 }

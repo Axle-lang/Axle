@@ -5,14 +5,20 @@
 //! parameter / local lists. Every identifier here carries the
 //! [`Mod::Declaration`] modifier, plus the structural ones sema already
 //! stamped (`static`, `async`, `abstract`, a body ⇒ `definition`).
+//!
+//! A declaration's stamped span is its *first token* (`class`, `pub`, `fn`, `@`,
+//! `mut`), not its name, so every name here is recovered by [`binding_name_span`].
+//! Painting the stamped span itself would put the type colour on the keyword and
+//! hide the keyword colour the lexical layer gives it.
 
-use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
+use axle_diagnostics::{SourceId, Span};
+use axle_hir::{naming, HirField, HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
 
 use axle_lexer::Token;
 
 use super::collector::TokenCollector;
 use super::legend::{Mod, Tok};
+use crate::type_refs;
 
 /// Colour every user type declaration head, plus its fields / variants /
 /// trait-method signatures.
@@ -24,35 +30,37 @@ pub(super) fn color_type_defs(c: &mut TokenCollector, program: &HirProgram) {
 
 fn color_type_def(c: &mut TokenCollector, def: &HirTypeDef) {
     let decl = Mod::Declaration.bit();
+    let ty = Tok::of_type_def(def);
     match def {
         HirTypeDef::Class {
+            name,
             fields,
             type_params,
             span,
             ..
         } => {
-            c.push_mod(*span, Tok::Class, decl);
+            let head = color_head(c, *span, name, ty);
             // `class Box<T>` — colour the generic parameter list following
             // the class name. Non-empty only on the source template.
-            color_generic_params(c, *span, type_params);
-            for f in fields {
-                c.push_mod(f.span, Tok::Property, decl);
-            }
+            color_generic_params(c, head, type_params);
+            color_fields(c, fields);
         }
-        HirTypeDef::Exception { fields, span, .. } => {
-            c.push_mod(*span, Tok::Class, decl);
-            for f in fields {
-                c.push_mod(f.span, Tok::Property, decl);
-            }
+        HirTypeDef::Exception {
+            name, fields, span, ..
         }
-        HirTypeDef::Struct { fields, span, .. } => {
-            c.push_mod(*span, Tok::Type, decl);
-            for f in fields {
-                c.push_mod(f.span, Tok::Property, decl);
-            }
+        | HirTypeDef::Struct {
+            name, fields, span, ..
+        } => {
+            color_head(c, *span, name, ty);
+            color_fields(c, fields);
         }
-        HirTypeDef::Trait { methods, span, .. } => {
-            c.push_mod(*span, Tok::Interface, decl);
+        HirTypeDef::Trait {
+            name,
+            methods,
+            span,
+            ..
+        } => {
+            color_head(c, *span, name, ty);
             for m in methods {
                 // A defaulted method carries a body — mark it `Definition`
                 // so editors shade it differently from an abstract contract.
@@ -61,16 +69,52 @@ fn color_type_def(c: &mut TokenCollector, def: &HirTypeDef) {
                 } else {
                     decl | Mod::Abstract.bit()
                 };
-                c.push_mod(m.span, Tok::Method, method_mods);
+                color_named(c, m.span, &m.name, Tok::Method, method_mods);
             }
         }
-        HirTypeDef::Enum { variants, span, .. } => {
-            c.push_mod(*span, Tok::Enum, decl);
+        HirTypeDef::Enum {
+            name,
+            variants,
+            span,
+            ..
+        } => {
+            color_head(c, *span, name, ty);
             for v in variants {
-                c.push_mod(v.span, Tok::EnumMember, decl);
+                color_named(c, v.span, &v.name, Tok::EnumMember, decl);
             }
         }
-        HirTypeDef::Alias { span, .. } => c.push_mod(*span, Tok::Type, decl),
+        HirTypeDef::Alias { name, span, .. } => {
+            color_head(c, *span, name, ty);
+        }
+    }
+}
+
+/// Colour a type's name as a declaration and return its span, or the stamped
+/// head span when the name cannot be found there (a generic-parameter scan
+/// started from the head still reaches the `<`).
+fn color_head(c: &mut TokenCollector, head: Span, name: &str, ty: Tok) -> Span {
+    let bare = type_refs::bare_name(name);
+    match binding_name_span(c, head, bare) {
+        Some(span) => {
+            c.push_mod(span, ty, Mod::Declaration.bit());
+            span
+        }
+        None => head,
+    }
+}
+
+/// Colour each field name as a property declaration.
+fn color_fields(c: &mut TokenCollector, fields: &[HirField]) {
+    for f in fields {
+        color_named(c, f.span, &f.name, Tok::Property, Mod::Declaration.bit());
+    }
+}
+
+/// Colour the identifier `name` found at or after `anchor`, a declaration's
+/// stamped first-token span.
+fn color_named(c: &mut TokenCollector, anchor: Span, name: &str, ty: Tok, mods: u32) {
+    if let Some(span) = binding_name_span(c, anchor, name) {
+        c.push_mod(span, ty, mods);
     }
 }
 
@@ -114,16 +158,18 @@ pub(super) fn color_function_decl(c: &mut TokenCollector, f: &HirFunction) {
         if p.name == naming::SELF_PARAM_NAME {
             continue;
         }
-        c.push_mod(p.span, Tok::Parameter, Mod::Declaration.bit());
+        // A parameter's span starts at its `mut` / `own` prefix when it has
+        // one, so the name is searched for rather than assumed at the start.
+        let mods = Mod::Declaration.bit() | c.bindings.param_modifiers(p.id);
+        color_named(c, p.span, &p.name, Tok::Parameter, mods);
     }
     // A local's `span` covers its whole `let` statement; painting it would
     // emit a token overlapping every identifier on the line (the call, its
     // receiver, its args) and — because overlapping tokens render as the
     // outermost — whiten the binding. Anchor on the name instead.
     for l in &f.locals {
-        if let Some(span) = binding_name_span(c, l.span, &l.name) {
-            c.push_mod(span, Tok::Variable, Mod::Declaration.bit());
-        }
+        let mods = Mod::Declaration.bit() | c.bindings.local_modifiers(l.id);
+        color_named(c, l.span, &l.name, Tok::Variable, mods);
     }
 }
 
@@ -135,11 +181,18 @@ pub(super) fn color_function_decl(c: &mut TokenCollector, f: &HirFunction) {
 /// keyword tokens, never identifiers, so the first identifier match is the
 /// binding name (its own initialiser can only mention `name` *after* the
 /// binding position).
+///
+/// `None` for a span of another source (a stdlib or synthesised declaration),
+/// whose offsets index a different text. The lex recovers from a stray
+/// character, so a half-typed declaration keeps its name.
 fn binding_name_span(c: &TokenCollector, decl_span: Span, name: &str) -> Option<Span> {
+    if decl_span.source() != c.source {
+        return None;
+    }
     let start = decl_span.start() as usize;
     let end = (start + BINDING_LOOKAHEAD).min(c.rope.len_bytes());
     let slice = c.rope.get_byte_slice(start..end)?.to_string();
-    let toks = axle_lexer::tokenize(&slice).ok()?;
+    let (toks, _) = axle_lexer::tokenize_recovering(&slice, SourceId::ANONYMOUS);
     let ident = toks
         .iter()
         .find(|t| matches!(&t.token, Token::Identifier(n) if n == name))?;

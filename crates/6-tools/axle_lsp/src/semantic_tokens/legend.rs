@@ -12,8 +12,26 @@
 
 use tower_lsp::lsp_types::{SemanticTokenModifier, SemanticTokenType, SemanticTokensLegend};
 
+use axle_hir::HirTypeDef;
+
+/// Legend name of [`Tok::BuiltinType`], a type id no standard list carries.
+const BUILTIN_TYPE_ID: &str = "builtinType";
+/// Legend name of [`Tok::SelfKeyword`].
+const SELF_KEYWORD_ID: &str = "selfKeyword";
+/// Legend name of [`Tok::Boolean`].
+const BOOLEAN_ID: &str = "boolean";
+/// Legend name of [`Tok::NullLiteral`].
+const NULL_LITERAL_ID: &str = "nullLiteral";
+/// Legend name of [`Mod::Mutable`].
+const MUTABLE_ID: &str = "mutable";
+/// Legend name of [`Mod::ControlFlow`].
+const CONTROL_FLOW_ID: &str = "controlFlow";
+/// Legend name of [`Mod::Unsafe`].
+const UNSAFE_ID: &str = "unsafe";
+
 /// The semantic-token *types* Axle emits. Each variant's discriminant is
-/// its index in the advertised [`token_types`] legend.
+/// its index in the advertised [`token_types`] legend. The legend is a
+/// public contract: a new kind is appended, never inserted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub(super) enum Tok {
@@ -33,12 +51,25 @@ pub(super) enum Tok {
     Namespace,
     /// A generic type-parameter name (`T` in `fn id<T>` or `class Box<T>`).
     TypeParameter,
+    /// A `struct` type name — a value type, told apart from a heap `class`.
+    Struct,
+    /// An annotation, `@` included (`@float(fast)` paints `@float`).
+    Decorator,
+    /// A primitive scalar or SIMD vector type spelling (`i32`, `string`,
+    /// `f32x4`).
+    BuiltinType,
+    /// The `self` receiver.
+    SelfKeyword,
+    /// `true` / `false`.
+    Boolean,
+    /// `null`.
+    NullLiteral,
 }
 
 impl Tok {
     /// Every kind in legend (= discriminant) order. The
     /// `tok_all_in_discriminant_order` test enforces `ALL[i] as u32 == i`.
-    const ALL: [Tok; 15] = [
+    const ALL: [Tok; 21] = [
         Tok::Variable,
         Tok::Parameter,
         Tok::Function,
@@ -54,7 +85,26 @@ impl Tok {
         Tok::EnumMember,
         Tok::Namespace,
         Tok::TypeParameter,
+        Tok::Struct,
+        Tok::Decorator,
+        Tok::BuiltinType,
+        Tok::SelfKeyword,
+        Tok::Boolean,
+        Tok::NullLiteral,
     ];
+
+    /// The most specific kind the legend offers for a registered type: the
+    /// one place a type's nature becomes a colour, so a use site, a path
+    /// head and a name written in an annotation never disagree.
+    pub(super) fn of_type_def(def: &HirTypeDef) -> Tok {
+        match def {
+            HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } => Tok::Class,
+            HirTypeDef::Struct { .. } => Tok::Struct,
+            HirTypeDef::Trait { .. } => Tok::Interface,
+            HirTypeDef::Enum { .. } => Tok::Enum,
+            HirTypeDef::Alias { .. } => Tok::Type,
+        }
+    }
 
     /// The LSP protocol token type this kind advertises in the legend.
     fn lsp_type(self) -> SemanticTokenType {
@@ -74,6 +124,12 @@ impl Tok {
             Tok::EnumMember => SemanticTokenType::ENUM_MEMBER,
             Tok::Namespace => SemanticTokenType::NAMESPACE,
             Tok::TypeParameter => SemanticTokenType::TYPE_PARAMETER,
+            Tok::Struct => SemanticTokenType::STRUCT,
+            Tok::Decorator => SemanticTokenType::DECORATOR,
+            Tok::BuiltinType => SemanticTokenType::new(BUILTIN_TYPE_ID),
+            Tok::SelfKeyword => SemanticTokenType::new(SELF_KEYWORD_ID),
+            Tok::Boolean => SemanticTokenType::new(BOOLEAN_ID),
+            Tok::NullLiteral => SemanticTokenType::new(NULL_LITERAL_ID),
         }
     }
 }
@@ -83,9 +139,9 @@ impl Tok {
 /// modifier bitset is the OR of its modifiers. The legend lists them in
 /// this order so a client maps bit `i` back to `ALL[i]`.
 ///
-/// Every modifier here is actually emitted by [`super::decls`] /
-/// [`super::exprs`]; the legend advertises exactly the set the collector
-/// produces, never a superset a client could not observe.
+/// The legend advertises every slot, in append-only order. One slot,
+/// [`Mod::DefaultLibrary`], is reserved: sema stamps no origin fact for a
+/// trait, an enum, a struct or a function, so nothing emits it yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub(super) enum Mod {
@@ -103,18 +159,31 @@ pub(super) enum Mod {
     /// An abstract trait-method contract — declared, body supplied by an
     /// implementor.
     Abstract,
+    /// A `var` local or a `mut` parameter, at its declaration and at every
+    /// use — the binding the body may write.
+    Mutable,
+    /// Comes from the standard library. Advertised but not emitted.
+    DefaultLibrary,
+    /// A keyword that moves control: `if`, `for`, `return`, `throw`, …
+    ControlFlow,
+    /// The `unsafe` keyword.
+    Unsafe,
 }
 
 impl Mod {
     /// Every modifier in legend (= bit) order. The
     /// `mod_all_in_discriminant_order` test enforces `ALL[i] as u32 == i`.
-    const ALL: [Mod; 6] = [
+    const ALL: [Mod; 10] = [
         Mod::Declaration,
         Mod::Definition,
         Mod::Readonly,
         Mod::Static,
         Mod::Async,
         Mod::Abstract,
+        Mod::Mutable,
+        Mod::DefaultLibrary,
+        Mod::ControlFlow,
+        Mod::Unsafe,
     ];
 
     /// The bit this modifier sets in a token's `token_modifiers_bitset`.
@@ -131,6 +200,10 @@ impl Mod {
             Mod::Static => SemanticTokenModifier::STATIC,
             Mod::Async => SemanticTokenModifier::ASYNC,
             Mod::Abstract => SemanticTokenModifier::ABSTRACT,
+            Mod::Mutable => SemanticTokenModifier::new(MUTABLE_ID),
+            Mod::DefaultLibrary => SemanticTokenModifier::DEFAULT_LIBRARY,
+            Mod::ControlFlow => SemanticTokenModifier::new(CONTROL_FLOW_ID),
+            Mod::Unsafe => SemanticTokenModifier::new(UNSAFE_ID),
         }
     }
 }
@@ -185,5 +258,54 @@ mod tests {
             assert_eq!(m.bit(), 1 << i, "Mod::ALL[{i}] bit mismatch");
         }
         assert_eq!(Mod::ALL.len(), token_modifiers().len());
+    }
+
+    /// The first fifteen types are what every released client already maps;
+    /// the new kinds only ever follow them, in this order.
+    #[test]
+    fn legend_keeps_the_original_types_and_appends_the_new_ones() {
+        let expected: Vec<SemanticTokenType> = vec![
+            SemanticTokenType::VARIABLE,
+            SemanticTokenType::PARAMETER,
+            SemanticTokenType::FUNCTION,
+            SemanticTokenType::METHOD,
+            SemanticTokenType::PROPERTY,
+            SemanticTokenType::TYPE,
+            SemanticTokenType::STRING,
+            SemanticTokenType::NUMBER,
+            SemanticTokenType::KEYWORD,
+            SemanticTokenType::CLASS,
+            SemanticTokenType::INTERFACE,
+            SemanticTokenType::ENUM,
+            SemanticTokenType::ENUM_MEMBER,
+            SemanticTokenType::NAMESPACE,
+            SemanticTokenType::TYPE_PARAMETER,
+            SemanticTokenType::STRUCT,
+            SemanticTokenType::DECORATOR,
+            SemanticTokenType::new("builtinType"),
+            SemanticTokenType::new("selfKeyword"),
+            SemanticTokenType::new("boolean"),
+            SemanticTokenType::new("nullLiteral"),
+        ];
+        assert_eq!(token_types(), expected);
+    }
+
+    /// Same contract for the modifier bits: the six released bits keep their
+    /// positions and the new ones take bits 6 to 9.
+    #[test]
+    fn legend_keeps_the_original_modifiers_and_appends_the_new_ones() {
+        let expected: Vec<SemanticTokenModifier> = vec![
+            SemanticTokenModifier::DECLARATION,
+            SemanticTokenModifier::DEFINITION,
+            SemanticTokenModifier::READONLY,
+            SemanticTokenModifier::STATIC,
+            SemanticTokenModifier::ASYNC,
+            SemanticTokenModifier::ABSTRACT,
+            SemanticTokenModifier::new("mutable"),
+            SemanticTokenModifier::DEFAULT_LIBRARY,
+            SemanticTokenModifier::new("controlFlow"),
+            SemanticTokenModifier::new("unsafe"),
+        ];
+        assert_eq!(token_modifiers(), expected);
     }
 }

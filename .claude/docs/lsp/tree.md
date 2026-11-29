@@ -109,14 +109,14 @@ src/
   capabilities.rs                            107
   code_actions.rs                            345
   code_actions_gen.rs                        388
-  code_lens.rs                               221
+  code_lens.rs                               245
   conversions.rs                              57
   diagnostics.rs                             215
   dispatch.rs                                134
   doc_comments.rs                            205
   document.rs                                150
   document_link.rs                           109
-  document_symbols.rs                        210
+  document_symbols.rs                        218
   folding.rs                                  72
   goto.rs                                    171
   highlight.rs                                71
@@ -139,8 +139,8 @@ src/
   stdlib.rs                                   93
   type_hierarchy.rs                          186
   type_nav.rs                                105
-  type_refs.rs                               285
-  workspace_symbols.rs                       121
+  type_refs.rs                               291
+  workspace_symbols.rs                       143
   bin/                                        22  (1 fichiers)
     axle-lsp.rs                               22
   code_actions/                              160  (1 fichiers)
@@ -160,13 +160,15 @@ src/
     kinds.rs                                 130
   inlay_hints/                               156  (1 fichiers)
     anchors.rs                               156
-  semantic_tokens/                           834  (6 fichiers)
-    collector.rs                             212
-    decls.rs                                 266
+  semantic_tokens/                          1285  (8 fichiers)
+    bindings.rs                               77
+    collector.rs                             222
+    decls.rs                                 319
     encode.rs                                 78
-    exprs.rs                                  48
-    legend.rs                                157
-    mod.rs                                    73
+    exprs.rs                                  55
+    legend.rs                                230
+    lexical.rs                               222
+    mod.rs                                    82
   signature_help/                           1104  (4 fichiers)
     export.rs                                243
     lexical.rs                               337

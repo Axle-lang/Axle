@@ -150,7 +150,7 @@ pub(crate) fn type_by_name(hir: &HirProgram, name: &str) -> Option<TypeId> {
 
 /// The bare, un-qualified, un-parameterised name of a user type
 /// (`Box` for `mathx::Box<i32>`), or `None` when it isn't registered.
-fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
+pub(crate) fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
     let (_, def) = hir.types.get(id.0 as usize)?;
     let full = match def {
         HirTypeDef::Struct { name, .. }
@@ -160,9 +160,15 @@ fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name.as_str(),
     };
-    let short = full.rsplit([':', '.']).next().unwrap_or(full);
-    let short = short.split('<').next().unwrap_or(short).trim();
+    let short = bare_name(full);
     (!short.is_empty()).then(|| short.to_string())
+}
+
+/// `Box` for `mathx::Box<i32>`: the generic arguments are cut first so a
+/// qualified argument (`Box<mathx::Item>`) cannot lend its own path to the name.
+pub(crate) fn bare_name(full: &str) -> &str {
+    let head = full.split('<').next().unwrap_or(full);
+    head.rsplit([':', '.']).next().unwrap_or(head).trim()
 }
 
 /// The declared fields of a type def, empty for the field-less shapes.

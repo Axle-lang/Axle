@@ -73,7 +73,7 @@ means it has no use case.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/semanticTokens/full` | Implemented | 15 token types + 6 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)). Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`. Token columns + lengths go through `SourceMap::span_to_lsp_range` (UTF-16 code units), so a multi-byte character before a token doesn't shift it. |
+| `textDocument/semanticTokens/full` | Implemented | 21 token types + 10 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)), from the HIR plus a lexical layer for keywords, primitive types, annotations and type names in type position. Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`. Token columns + lengths go through `SourceMap::span_to_lsp_range` (UTF-16 code units), so a multi-byte character before a token doesn't shift it. |
 | `textDocument/semanticTokens/full/delta` | Planned | Always sends the full token vector. |
 | `textDocument/semanticTokens/range` | Implemented | `range: Some(true)`; `semantic_tokens::tokens_in_range` shares the full walk + UTF-16 encoding, filtering to the requested line window. |
 | `textDocument/inlayHint` | Implemented | Inferred type annotations on `let` and on lambda parameters, and parameter-name hints at call sites (the callee's parameter names labelled against each argument, receiver-offset aware for method calls; constructor / trait / builtin / vector / lambda / import targets are left alone since they carry ambiguous indices or no single resolvable callee). Gated client-side behind `axle.inlayHints.*`. Lambda return-type hints are planned. |

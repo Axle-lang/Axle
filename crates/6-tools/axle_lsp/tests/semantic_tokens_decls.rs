@@ -65,14 +65,24 @@ fn class_head_is_a_class_declaration_token() {
 
     let class = type_index(&SemanticTokenType::CLASS);
     let decl = mod_bit(&SemanticTokenModifier::DECLARATION);
+    // `class` and `Point` are both five letters, so only the column tells the
+    // keyword from the name: the declaration sits on the name.
+    let name_column = "class ".len() as u32;
     let hit = decoded
         .iter()
-        .find(|(_, _, len, ty, _)| *ty == class && *len == 5);
-    let (_, _, _, _, mods) =
-        hit.unwrap_or_else(|| panic!("no CLASS token for `Point` in {decoded:?}"));
+        .find(|(line, ch, _, ty, _)| *line == 0 && *ch == name_column && *ty == class);
+    let (_, _, len, _, mods) =
+        hit.unwrap_or_else(|| panic!("no CLASS token on the name `Point` in {decoded:?}"));
+    assert_eq!(*len, "Point".len() as u32, "the token covers the name");
     assert!(
         mods & decl != 0,
         "CLASS head must carry the declaration modifier, got bits {mods:#b}"
+    );
+    assert!(
+        !decoded
+            .iter()
+            .any(|(line, ch, _, ty, _)| *line == 0 && *ch == 0 && *ty == class),
+        "the `class` keyword must not take the type colour: {decoded:?}"
     );
 }
 
@@ -119,22 +129,32 @@ fn generic_function_type_parameter_is_a_declaration() {
 
     let tparam = type_index(&SemanticTokenType::TYPE_PARAMETER);
     let decl = mod_bit(&SemanticTokenModifier::DECLARATION);
-    // Only the `<T>` declaration is coloured; the `T`s in the parameter /
-    // return annotations are not (type annotations carry no token), so the
-    // document holds exactly one TYPE_PARAMETER token.
+    // `T` appears three times: the `<T>` declaration, the parameter
+    // annotation and the return annotation. All three are TYPE_PARAMETER;
+    // only the declaration carries the declaration modifier.
     let params: Vec<_> = decoded
         .iter()
         .filter(|(_, _, _, ty, _)| *ty == tparam)
         .collect();
     assert_eq!(
         params.len(),
-        1,
-        "the generic parameter `<T>` must yield one TYPE_PARAMETER token, got {params:?}"
+        3,
+        "`T` must be a TYPE_PARAMETER at its declaration and at both annotations, got {params:?}"
     );
-    let (_, _, len, _, mods) = params[0];
-    assert!(
-        *len == 1 && mods & decl != 0,
-        "`T` must be a length-1 declaration TYPE_PARAMETER, got len {len} bits {mods:#b}"
+    let declarations: Vec<_> = params
+        .iter()
+        .filter(|(_, _, _, _, mods)| mods & decl != 0)
+        .collect();
+    assert_eq!(
+        declarations.len(),
+        1,
+        "only `<T>` is a declaration, got {declarations:?}"
+    );
+    let (_, character, len, _, _) = declarations[0];
+    assert_eq!(
+        (*character, *len),
+        ("fn id<".len() as u32, 1),
+        "the declaration is the `T` inside `<T>`"
     );
 }
 

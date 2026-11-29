@@ -6,17 +6,22 @@
 //! delegate to [`super::exprs`] / [`super::decls`]. The collector owns no
 //! semantic logic — it reads spans and kinds sema already stamped on the
 //! HIR and maps them to legend indices.
+//!
+//! Order is the overlap rule: the HIR walk runs first and
+//! [`super::lexical`] last, and the encoder keeps the first token of any
+//! position, so what sema decided is never replaced by a lexical guess.
 
 use ropey::Rope;
 
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
-    walk_hir_expr, walk_hir_function, walk_hir_program, HirExpr, HirFunction, HirProgram,
-    HirTypeDef, HirVisit, TypeId,
+    walk_hir_expr, walk_hir_function, walk_hir_lambda, walk_hir_program, HirExpr, HirFunction,
+    HirLambda, HirProgram, HirTypeDef, HirVisit, TypeId,
 };
 
+use super::bindings::Bindings;
 use super::legend::Tok;
-use super::{decls, exprs};
+use super::{decls, exprs, lexical};
 use crate::{imports, render};
 
 /// Raw, pre-encoding token: byte span, token type, and modifier bitset.
@@ -32,6 +37,9 @@ pub(super) struct TokenCollector<'a> {
     pub(super) source: SourceId,
     pub(super) hir: &'a HirProgram,
     pub(super) rope: &'a Rope,
+    /// The writable bindings of the function being walked; replaced at each
+    /// function and emptied for a lambda, whose locals are not tracked.
+    pub(super) bindings: Bindings,
 }
 
 impl<'a> TokenCollector<'a> {
@@ -41,6 +49,7 @@ impl<'a> TokenCollector<'a> {
             source,
             hir,
             rope,
+            bindings: Bindings::default(),
         }
     }
 
@@ -61,14 +70,13 @@ impl<'a> TokenCollector<'a> {
     }
 
     /// Classify a user-defined `TypeId` into the most specific token type
-    /// the legend offers — CLASS / INTERFACE / ENUM beat the generic TYPE
-    /// so the editor's theme can colour them distinctly.
+    /// the legend offers, so the editor's theme can colour a class, a
+    /// struct, a trait and an enum distinctly. An id outside the table
+    /// falls back to the generic type.
     pub(super) fn type_token_for(&self, id: TypeId) -> Tok {
-        match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
-            Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => Tok::Class,
-            Some(HirTypeDef::Trait { .. }) => Tok::Interface,
-            Some(HirTypeDef::Enum { .. }) => Tok::Enum,
-            _ => Tok::Type,
+        match self.hir.types.get(id.0 as usize) {
+            Some((_, def)) => Tok::of_type_def(def),
+            None => Tok::Type,
         }
     }
 
@@ -84,12 +92,7 @@ impl<'a> TokenCollector<'a> {
                 if render::type_name(self.hir, TypeId::new(idx as u32)).as_deref() != Some(name) {
                     return None;
                 }
-                Some(match def {
-                    HirTypeDef::Class { .. } => Tok::Class,
-                    HirTypeDef::Trait { .. } => Tok::Interface,
-                    HirTypeDef::Enum { .. } => Tok::Enum,
-                    _ => Tok::Type,
-                })
+                Some(Tok::of_type_def(def))
             })
     }
 
@@ -198,11 +201,18 @@ impl HirVisit for TokenCollector<'_> {
         decls::color_type_defs(self, program);
         decls::color_globals(self, program);
         walk_hir_program(self, program);
+        lexical::color(self);
     }
 
     fn visit_function(&mut self, function: &HirFunction) {
+        self.bindings = Bindings::of_function(function);
         decls::color_function_decl(self, function);
         walk_hir_function(self, function);
+    }
+
+    fn visit_lambda(&mut self, lambda: &HirLambda) {
+        self.bindings = Bindings::default();
+        walk_hir_lambda(self, lambda);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
