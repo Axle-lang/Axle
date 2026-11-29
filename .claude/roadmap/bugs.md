@@ -541,30 +541,6 @@ netaudit outside the corpus.
 
 **Severity** : 🟡 (leak on a correct path; the program does not double-release).
 
-### §467 — netaudit stops after 10–30 s: index out of bounds on a length 0, or SIGSEGV 🟡
-
-A real program (netaudit, `~/Documents/personel/axle-netaudit`) dies in about one run out
-of two, between 10 and 30 s, either on `axle: index 412 out of bounds for length 0`, or by
-SIGSEGV with no message. The rate is **the same on the compiler from before this batch**
-(4/6 on 30 s runs) and with the deferred-bindings rule disabled (3/6) — so it comes from
-none of the fixes in this batch, but it remains a reproducible crash of an Axle program.
-
-**Where** : not established. The message is Axle's bounds check; a length of 0 on an array
-that should be filled points either to a `/proc` read that returns zero entries (a race
-with the kernel), or to a freed buffer whose header is read back.
-
-**Repro** : `axle build` on the project, then run `target/netaudit` for thirty seconds or
-so, several times.
-
-**What blocks** : reduce it to a deterministic sample — the program is external and
-depends on the state of the machine. Once the cause is named, it has its place here with
-its sample and its `EXPECTED_EXIT`.
-
-**Guard** : none until the cause is reduced; then a `compile_pass` sample with
-`EXPECTED_EXIT: 0` that reproduces the shape of the read.
-
-**Severity** : 🟡 (the program stops; no silent corruption observed).
-
 ## Concurrency and runtime
 
 ### §174 — Four `Thread` results are leaked on purpose (tuple, alias, trait slot, `async fn`) 🟡

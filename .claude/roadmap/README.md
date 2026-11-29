@@ -313,7 +313,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§368` | An applied or generic trait keeps its `switch` per site | [`perf.md`](perf.md) |
 | `§372` | Class methods are chosen on the actual class, `@override` required (Java/JS behaviour) | [`features.md`](features.md) |
 | `§466` | A pool of reused cells leaks its moved cells: the resetting of a grid grows without end | [`bugs.md`](bugs.md) |
-| `§467` | netaudit stops after 10–30 s: index out of bounds on a length 0, or SIGSEGV | [`bugs.md`](bugs.md) |
 | `§524` | `mut` is accepted on a scalar or enum parameter, where it changes nothing | [`bugs.md`](bugs.md) |
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | [`bugs.md`](bugs.md) |
 | `§527` | A `for … of` variable or a `try` resource cannot be written | [`bugs.md`](bugs.md) |
