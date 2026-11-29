@@ -94,7 +94,7 @@ web:reference:
 # job environment (CI/CD variables) — Vite picks up `PUBLIC_*` at build,
 # wrangler reads `CLOUDFLARE_*` at deploy.
 .web-node:
-  image: node:22
+  image: node:24
   before_script:
     - corepack enable
     - corepack prepare pnpm@10 --activate
@@ -195,7 +195,7 @@ web:bench:
         fi
       done < bench-list.txt
     # gen-bench only uses node builtins — no install step.
-    - node web/tools/gen-bench.mjs
+    - node web/tools/gen-bench.ts
     - |
       if git diff --quiet -- web/apps/landing/src/lib/data/benchmarks.json; then
         echo 'benchmarks unchanged'
