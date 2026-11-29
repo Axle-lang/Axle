@@ -310,7 +310,7 @@ src/
         memory.rs                            254
         mod.rs                                41
         types.rs                             103
-  hir_codegen/                             49398  (330 fichiers)
+  hir_codegen/                             49550  (331 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -493,16 +493,16 @@ src/
         locals.rs                             76
         mod.rs                                12
         string_literal.rs                    147
-    functions/                               955  (9 fichiers)
+    functions/                               959  (9 fichiers)
       arena_scope.rs                          72
       bind_params.rs                          73
-      declare.rs                             360
+      declare.rs                             364
       emit_body.rs                           157
       main_prologue.rs                        93
       mod.rs                                  20
       prof_hooks.rs                          110
       return_policy.rs                        70
-      tests.rs                               738  [test]
+      tests.rs                               959  [test]
     loops/                                  2952  (16 fichiers)
       bulk_bounds.rs                         141
       bulk_bounds_tests.rs                   310
@@ -569,27 +569,28 @@ src/
       cmp/                                   313  (2 fichiers)
         nullable.rs                          128
         strings.rs                           185
-    optimization/                           3464  (36 fichiers)
+    optimization/                           3600  (37 fichiers)
       mod.rs                                  31
-      attrs/                                1784  (16 fichiers)
+      attrs/                                1911  (17 fichiers)
         call_conv.rs                          78
         inline_hint.rs                        61
         memory_effect.rs                      66
-        mod.rs                                41
+        mod.rs                                44
         names.rs                              37
         pointee.rs                            91
-        return_attrs.rs                       73
-        param_attrs/                         282  (5 fichiers)
+        return_attrs.rs                       78
+        value_window.rs                       85
+        param_attrs/                         316  (5 fichiers)
           annotated.rs                        32
           dereferenceable.rs                  42
-          mod.rs                             111
+          mod.rs                             145
           nullness.rs                         49
           ref_attrs.rs                        48
         runtime_attrs/                      1055  (4 fichiers)
           catalogue.rs                      1026
           hoist_tests.rs                     189  [test]
           mod.rs                              29
-          plan.rs                           2280  [test]
+          plan.rs                           2281  [test]
       intrinsics/                            410  (6 fichiers)
         assume.rs                             48
         fast_math.rs                          49
@@ -597,7 +598,7 @@ src/
         memcpy_inline.rs                      96
         memset_inline.rs                      91
         mod.rs                                20
-      metadata/                             1239  (13 fichiers)
+      metadata/                             1248  (13 fichiers)
         align_md.rs                           51
         branch_weights.rs                    139
         dereferenceable_md.rs                 53
@@ -605,20 +606,20 @@ src/
         mod.rs                                21
         nonnull_md.rs                         44
         noundef_md.rs                         29
-        range_md.rs                          175
+        range_md.rs                          184
         unpredictable_md.rs                   29
         tbaa/                                588  (4 fichiers)
           class.rs                            42
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2455  (18 fichiers)
-      function.rs                            322
+    read/                                   2467  (18 fichiers)
+      function.rs                            328
       layout.rs                               40
       local.rs                                47
       memory.rs                               29
       mod.rs                                  36
-      parameter.rs                            23
+      parameter.rs                            29
       place.rs                               188
       program.rs                              98
       program_tests.rs                       217
