@@ -12,7 +12,7 @@ export const DEFAULT_DOMAINS = {
 } as const;
 
 /** Canonical source repository — single source for repo/issues/roadmap links. */
-const REPO = 'https://gitlab.com/axle-lang/axle';
+const REPO = 'https://github.com/Axle-lang/axle';
 
 type SiteKind = 'landing' | 'docs';
 type InternalRoute = { site: SiteKind; path: string };

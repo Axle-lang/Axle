@@ -1,6 +1,6 @@
 # Axle for VS Code
 
-Language support for the [Axle programming language](https://gitlab.com/axle-lang/axle).
+Language support for the [Axle programming language](https://github.com/Axle-lang/axle).
 
 ## Features
 
@@ -74,13 +74,13 @@ sudo apt install axle
 which axle-lsp
 ```
 
-See the [install guide](https://gitlab.com/axle-lang/axle/-/blob/main/docs/src/install.md)
+See the [install guide](https://github.com/Axle-lang/axle/blob/main/docs/src/install.md)
 for macOS / Windows / Docker instructions.
 
 ### Build from source
 
 ```bash
-git clone https://gitlab.com/axle-lang/axle.git
+git clone https://github.com/Axle-lang/axle.git
 cd axle
 cargo build --release -p axle_lsp --bin axle-lsp
 # Point the extension at the just-built binary:
@@ -299,7 +299,7 @@ The language server is pre-1.0. Remaining gaps:
   `${workspaceFolder}` in `axle.server.path`.
 
 Track progress on the
-[issue tracker](https://gitlab.com/axle-lang/axle/-/issues).
+[issue tracker](https://github.com/Axle-lang/axle/issues).
 
 ## Building the extension locally
 
@@ -320,4 +320,4 @@ npm run package
 
 ## License
 
-[AGPL-3.0-only](https://gitlab.com/axle-lang/axle/-/blob/main/LICENSE), the same as the parent repository.
+[AGPL-3.0-only](https://github.com/Axle-lang/axle/blob/main/LICENSE), the same as the parent repository.

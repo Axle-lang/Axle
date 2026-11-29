@@ -79,7 +79,7 @@ so the page's URLs never change.
 
 The keys the page links to live in
 `apps/landing/src/lib/site.ts` (`artifacts`) and **must** match the keys
-the CI upload writes (`.gitlab/ci/release.yml`, `release:r2`):
+the CI upload writes (`.github/workflows/release.yml`, the `release-r2` job):
 
 | Key                              | Source artifact         |
 | -------------------------------- | ----------------------- |

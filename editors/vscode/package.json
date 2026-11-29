@@ -10,12 +10,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://gitlab.com/axle-lang/axle.git",
+    "url": "https://github.com/Axle-lang/axle.git",
     "directory": "editors/vscode"
   },
-  "homepage": "https://gitlab.com/axle-lang/axle",
+  "homepage": "https://github.com/Axle-lang/axle",
   "bugs": {
-    "url": "https://gitlab.com/axle-lang/axle/-/issues"
+    "url": "https://github.com/Axle-lang/axle/issues"
   },
   "license": "AGPL-3.0-only",
   "engines": {

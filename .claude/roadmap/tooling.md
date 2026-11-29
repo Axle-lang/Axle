@@ -2151,8 +2151,8 @@ Principles:
 - **The contract before the implementation**: formats of `axle.toml` (git sources),
   `axle.lock` and of the resolved graph, versioned (§X2). The implementation
   language becomes reversible.
-- **Generic git source** (`git = "…"`, `tag` / `rev` / `branch`), not GitHub hard-coded:
-  the repository is on GitLab, and companies have internal servers. First
+- **Generic git source** (`git = "…"`, `tag` / `rev` / `branch`), not tied to one host:
+  companies have internal servers. First
   version: call the `git` binary (no git protocol or TLS to write).
 - **Lockfile**: exact commit + **SHA-256** of the content + resolved features. In text
   (TOML), never in an internal binary format — §22.2 shows what a dying serialization

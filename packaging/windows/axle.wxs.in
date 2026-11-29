@@ -45,7 +45,7 @@
              InstallScope="perMachine"
              Manufacturer="Axle Contributors"
              Description="Axle language compiler ${VERSION}"
-             Comments="AGPL-3.0-only. https://gitlab.com/axle-lang/axle"/>
+             Comments="AGPL-3.0-only. https://github.com/Axle-lang/axle"/>
 
     <MediaTemplate EmbedCab="yes"/>
 

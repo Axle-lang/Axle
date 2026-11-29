@@ -2,7 +2,7 @@
 #
 # Goal: catch yanked crates, security advisories from RustSec, and
 # license drift before they reach a tagged release. Run from CI in
-# `.gitlab/ci/test.yml::test:deny`.
+# the `deny` job of `.github/workflows/ci.yml`.
 #
 # This config errs on the side of "warn loudly, don't break the
 # build for cosmetics" — banning a crate or rejecting a license

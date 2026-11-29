@@ -29,7 +29,7 @@ const AXLE_SOURCE: &str = "axle";
 /// that wouldn't resolve. Surfaced as the `code_description` a client
 /// renders as a clickable "code" link beside the message.
 const ERROR_DOCS_URL: &str =
-    "https://gitlab.com/axle-lang/axle/-/blob/main/docs/src/errors/errors.md";
+    "https://github.com/Axle-lang/axle/blob/main/docs/src/errors/errors.md";
 
 /// Wire code carried by a lexer error (lexer errors aren't `E`-coded; this
 /// gives the diagnostic a stable, filterable identity + a docs link).

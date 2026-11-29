@@ -19,7 +19,7 @@ cta:
     Pre-1.0 and moving fast. Install the toolchain and write your first program in a couple
     of minutes.
   ctaPrimary: Read the guide
-  ctaRepo: GitLab
+  ctaRepo: GitHub
 optimiser:
   eyebrow: Inside the optimiser
   title: 'Safety you <span class="mark text-accent">stop paying for</span>.'

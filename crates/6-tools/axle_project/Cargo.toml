@@ -5,8 +5,8 @@ edition = "2021"
 license.workspace = true
 description = "Axle language compiler — project & module resolution (manifest, local imports)"
 readme = "../../../README.md"
-homepage = "https://gitlab.com/axle-lang/axle"
-repository = "https://gitlab.com/axle-lang/axle"
+homepage = "https://github.com/Axle-lang/axle"
+repository = "https://github.com/Axle-lang/axle"
 
 [lib]
 name = "axle_project"

@@ -225,7 +225,7 @@ lto = "thin"
 # panicking request handler via `catch_unwind` so one bad request can't
 # kill the whole server — a guard that is a silent no-op under
 # `panic = "abort"`. The LSP is therefore built with this profile (see
-# `.gitlab/ci/build.yml`); it inherits every `release` optimisation and
+# `.github/workflows/build.yml`); it inherits every `release` optimisation and
 # only flips the panic strategy, so the compiler and the user-linked
 # staticlibs keep `abort` and their lean unwind-table-free size.
 [profile.release-lsp]
@@ -244,7 +244,7 @@ panic = "unwind"
 # `opt-level = 3`; what stops being inlined is the transcoder calling into it,
 # per request, against work measured in milliseconds. The compiler and the
 # user-linked staticlibs keep thin LTO — they are `release`, and this profile
-# is only ever used for `-p axle_lsp` (see `.gitlab/ci/build.yml`, which builds
+# is only ever used for `-p axle_lsp` (see `.github/workflows/build.yml`, which builds
 # the workspace with `--exclude axle_lsp` and the LSP with this profile).
 lto = false
 

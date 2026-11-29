@@ -99,23 +99,14 @@ heavy-duty coverage-guided complement.
 
 ## CI
 
-`.gitlab/ci/fuzz.yml` defines five jobs for the front-end targets
-(`fuzz:lexer`, `fuzz:parse`, `fuzz:sema`, `fuzz:codegen`,
-`fuzz:hir_meta_roundtrip`) gated on
-`$CI_PIPELINE_SOURCE == "schedule"` or `$RUN_FUZZ == "true"`. The three
-`fuzz_runtime_*` targets are buildable locally but not wired into a CI
-job yet. Each
-gets `FUZZ_MAX_TOTAL_TIME` seconds of libfuzzer time (default 180s)
-plus a 20-minute hard CI timeout.
-
-Set up the recurring run from **Settings → CI/CD → Schedules** in
-the GitLab UI; the schedule provides the `CI_PIPELINE_SOURCE`
-condition. For a one-shot run, hit **Build → Pipelines → Run
-pipeline** and add `RUN_FUZZ=true` as a variable (with optional
-`FUZZ_MAX_TOTAL_TIME` override).
-
-Artifacts (the failing input under `artifacts/<target>/`) are
-uploaded on failure with a 30-day retention.
+`.github/workflows/fuzz.yml` runs the five front-end targets (`fuzz_lexer`,
+`fuzz_parse`, `fuzz_sema`, `fuzz_codegen`, `fuzz_hir_meta_roundtrip`) in
+parallel, nightly and on demand (**Actions → fuzz → Run workflow**, with an
+optional `max_total_time`). The three `fuzz_runtime_*` targets are buildable
+locally but not wired into a CI job yet. Each target gets a libfuzzer time
+budget (default 180s), a 45-minute hard timeout, and its own corpus, restored
+from the Actions cache, extended, minimised with `cargo fuzz cmin` and saved
+back. `.gitlab/ci/fuzz.yml` is the GitLab equivalent.
 
 ## Reproducing a crash
 

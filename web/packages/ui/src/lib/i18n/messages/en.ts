@@ -23,7 +23,7 @@ export default {
       guide: 'Guide',
       reference: 'Stdlib reference',
       recipes: 'Recipes',
-      repo: 'GitLab',
+      repo: 'GitHub',
       roadmap: 'Roadmap',
       issues: 'Issues',
       memory: 'Memory model',
