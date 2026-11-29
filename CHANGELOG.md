@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-11-29
+
 ### Added
 
 - **Bounded integer types.** `i32<0..28>` is an `i32` slot that holds `0` through `27`, and
